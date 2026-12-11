@@ -51,7 +51,6 @@ func mapConfig(t *testing.T, engine storepb.Engine, config db.ConnectionConfig) 
 func TestConfig(t *testing.T) {
 	extra := map[string]string{"k": "v"}
 	cluster := []*storepb.DataSource_Address{{Host: "n2", Port: "2"}, {Host: "[2001:db8::3]", Port: "3"}}
-	taskRunUID := int64(7)
 	for _, tc := range []struct {
 		name   string
 		engine storepb.Engine
@@ -62,45 +61,33 @@ func TestConfig(t *testing.T) {
 		{engine: storepb.Engine_BIGQUERY, want: func(c *odriver.Config) { c.Options = bigquerydriver.Options{} }},
 		{engine: storepb.Engine_CASSANDRA, want: func(c *odriver.Config) { c.Host = "db.example.com:1234" }},
 		{engine: storepb.Engine_CLICKHOUSE, want: func(c *odriver.Config) { c.Params = extra }},
-		{engine: storepb.Engine_COCKROACHDB, want: func(c *odriver.Config) { c.ApplicationName = "bytebase" }},
+		{engine: storepb.Engine_COCKROACHDB},
 		{engine: storepb.Engine_COSMOSDB, want: func(c *odriver.Config) {
 			c.User, c.Password, c.Options = "", "", cosmosdbdriver.Options{Auth: cosmosdbdriver.AuthDefault}
 		}},
 		{engine: storepb.Engine_DATABRICKS, want: func(c *odriver.Config) { c.Options = databricksdriver.Options{} }},
-		{engine: storepb.Engine_DORIS, want: func(c *odriver.Config) { c.ApplicationName = "bytebase" }},
+		{engine: storepb.Engine_DORIS},
 		{engine: storepb.Engine_ELASTICSEARCH},
 		{engine: storepb.Engine_HIVE, want: func(c *odriver.Config) { c.Params = extra }},
-		{engine: storepb.Engine_MARIADB, want: func(c *odriver.Config) { c.ApplicationName, c.Params = "bytebase", extra }},
+		{engine: storepb.Engine_MARIADB, want: func(c *odriver.Config) { c.Params = extra }},
 		{engine: storepb.Engine_MONGODB, want: func(c *odriver.Config) {
 			c.Host, c.Params, c.Options = "db.example.com:1234", extra, mongodriver.Options{}
 		}},
 		{engine: storepb.Engine_MSSQL, want: func(c *odriver.Config) { c.Params, c.Options = extra, mssqldriver.Options{} }},
-		{engine: storepb.Engine_MYSQL, want: func(c *odriver.Config) { c.ApplicationName, c.Params = "bytebase", extra }},
-		{engine: storepb.Engine_OCEANBASE, want: func(c *odriver.Config) { c.ApplicationName, c.Params = "bytebase", extra }},
+		{engine: storepb.Engine_MYSQL, want: func(c *odriver.Config) { c.Params = extra }},
+		{engine: storepb.Engine_OCEANBASE, want: func(c *odriver.Config) { c.Params = extra }},
 		{engine: storepb.Engine_ORACLE, want: func(c *odriver.Config) { c.Params, c.Options = extra, oracledriver.Options{} }},
 		{engine: storepb.Engine_POSTGRES, want: func(c *odriver.Config) {
-			c.ApplicationName, c.Params, c.Options = "bytebase", extra, pgdriver.Options{}
+			c.Params, c.Options = extra, pgdriver.Options{}
 		}},
 		{engine: storepb.Engine_REDIS, want: func(c *odriver.Config) { c.Host = "db.example.com:1234" }},
 		{engine: storepb.Engine_REDSHIFT, want: func(c *odriver.Config) { c.Options = redshiftdriver.Options{} }},
 		{engine: storepb.Engine_SNOWFLAKE, want: func(c *odriver.Config) { c.Options = snowflakedriver.Options{} }},
 		{engine: storepb.Engine_SPANNER, want: func(c *odriver.Config) { c.Options = spannerdriver.Options{} }},
-		{engine: storepb.Engine_STARROCKS, want: func(c *odriver.Config) { c.ApplicationName = "bytebase" }},
-		{engine: storepb.Engine_TIDB, want: func(c *odriver.Config) { c.ApplicationName, c.Params = "bytebase", extra }},
+		{engine: storepb.Engine_STARROCKS},
+		{engine: storepb.Engine_TIDB, want: func(c *odriver.Config) { c.Params = extra }},
 		{engine: storepb.Engine_TRINO},
 
-		{
-			name: "task run", engine: storepb.Engine_POSTGRES,
-			edit: func(c *db.ConnectionConfig) { c.ConnectionContext.TaskRunUID = &taskRunUID },
-			want: func(c *odriver.Config) {
-				c.ApplicationName, c.Params, c.Options = "bytebase-taskrun-7", extra, pgdriver.Options{}
-			},
-		},
-		{
-			name: "task run", engine: storepb.Engine_COCKROACHDB,
-			edit: func(c *db.ConnectionConfig) { c.ConnectionContext.TaskRunUID = &taskRunUID },
-			want: func(c *odriver.Config) { c.ApplicationName = "bytebase-taskrun-7" },
-		},
 		{name: "half a certificate", engine: storepb.Engine_POSTGRES, edit: func(c *db.ConnectionConfig) { c.DataSource.SslCert = "cert" }, err: "ssl-cert and ssl-key must be both set or unset"},
 		{name: "half a certificate", engine: storepb.Engine_REDSHIFT, edit: func(c *db.ConnectionConfig) { c.DataSource.SslCert = "cert" }, err: "ssl-cert and ssl-key must be both set or unset"},
 		{name: "half a certificate", engine: storepb.Engine_COCKROACHDB, edit: func(c *db.ConnectionConfig) { c.DataSource.SslKey = "key" }, err: "ssl-cert and ssl-key must be both set or unset"},
@@ -267,7 +254,7 @@ func TestConfig(t *testing.T) {
 				c.ConnectionContext.TenantMode, c.ConnectionContext.Vendor = true, storepb.Vendor_NEON
 			},
 			want: func(c *odriver.Config) {
-				c.ApplicationName, c.Params, c.Options = "bytebase", extra, pgdriver.Options{TenantMode: true, Neon: true}
+				c.Params, c.Options = extra, pgdriver.Options{TenantMode: true, Neon: true}
 			},
 		},
 	} {
@@ -275,6 +262,7 @@ func TestConfig(t *testing.T) {
 			config := testConnection()
 			want := odriver.Config{
 				Host: "db.example.com", Port: "1234", Database: "app", User: "dba", Password: "secret", ReadOnly: true, EngineVersion: "1.0",
+				ApplicationName: "bytebase",
 			}
 			if tc.edit != nil {
 				tc.edit(&config)
@@ -306,6 +294,22 @@ func TestConfig(t *testing.T) {
 		got, err := mapConfig(t, engine, config)
 		require.NoError(t, err)
 		require.Equal(t, "from-data-source", got.Database, engine)
+	}
+}
+
+func TestConfigApplicationName(t *testing.T) {
+	setHermeticAWSEnv(t)
+	taskRunUID := int64(7)
+	for engine := range specs {
+		config := testConnection()
+		got, err := mapConfig(t, engine, config)
+		require.NoError(t, err, engine)
+		require.Equal(t, "bytebase", got.ApplicationName, engine)
+
+		config.ConnectionContext.TaskRunUID = &taskRunUID
+		got, err = mapConfig(t, engine, config)
+		require.NoError(t, err, engine)
+		require.Equal(t, "bytebase-taskrun-7", got.ApplicationName, engine)
 	}
 }
 
