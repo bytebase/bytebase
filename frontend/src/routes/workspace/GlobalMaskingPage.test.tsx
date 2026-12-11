@@ -474,7 +474,10 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-import { GlobalMaskingPage } from "./GlobalMaskingPage";
+import {
+  collectReferencedLegacySemanticTypeIds,
+  GlobalMaskingPage,
+} from "./GlobalMaskingPage";
 import {
   applyMaskingRuleDraftInEditor,
   getMaskingRuleEditorSnapshot,
@@ -2058,6 +2061,35 @@ describe("GlobalMaskingPage", () => {
     ]);
   });
 
+  it("shows an algorithm-free legacy semantic type once", async () => {
+    state.getOrFetchPolicyByParentAndType.mockResolvedValue({
+      policy: {
+        case: "maskingRulePolicy",
+        value: {
+          rules: [
+            {
+              id: "rule-email",
+              semanticType: "bb.email",
+              condition: {
+                title: "Legacy email rule",
+                expression: 'resource.column_name == "email"',
+              },
+            },
+          ],
+        },
+      },
+    });
+    render(<GlobalMaskingPage />);
+    await screen.findByText("Legacy email rule");
+
+    fireEvent.click(screen.getByRole("button", { name: prefix + "edit-rule" }));
+    const name = await screen.findByRole("textbox", { name: prefix + "name" });
+    await waitFor(() => expect(name).toBeEnabled());
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Email")).toBeInTheDocument();
+    expect(within(dialog).queryByText("(Email)")).not.toBeInTheDocument();
+  });
+
   it("does not downgrade a legacy bb.default-partial agent draft to a range mask on apply", async () => {
     await createManualDraft();
     const snapshot = await getMaskingRuleEditorSnapshot(agentContext);
@@ -2348,5 +2380,33 @@ describe("GlobalMaskingPage", () => {
         },
       },
     ]);
+  });
+});
+
+describe("collectReferencedLegacySemanticTypeIds", () => {
+  const ids = ["bb.default", "bb.default-partial", "bb.email"];
+
+  it("matches a legacy ID only as a whole string literal", () => {
+    expect(
+      collectReferencedLegacySemanticTypeIds(
+        ['resource.semantic_type == "bb.default-partial"'],
+        ids
+      )
+    ).toEqual(new Set(["bb.default-partial"]));
+    expect(
+      collectReferencedLegacySemanticTypeIds(
+        ["resource.semantic_type in ['bb.default', 'bb.default-partial']"],
+        ids
+      )
+    ).toEqual(new Set(["bb.default", "bb.default-partial"]));
+  });
+
+  it("ignores non-legacy IDs and unrelated expressions", () => {
+    expect(
+      collectReferencedLegacySemanticTypeIds(
+        ['resource.semantic_type == "bb.email"', 'resource.column_name == "bb.defaults"'],
+        ids
+      )
+    ).toEqual(new Set());
   });
 });

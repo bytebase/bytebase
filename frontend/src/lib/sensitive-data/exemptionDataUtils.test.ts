@@ -36,6 +36,7 @@ import {
   generateGrantTitle,
   getConditionExpression,
   groupByMember,
+  hasMultipleClassificationLevels,
   parseClassificationLevel,
   parseExpirationTimestamp,
 } from "./exemptionDataUtils";
@@ -114,6 +115,23 @@ describe("parseClassificationLevel", () => {
       "resource.classification_level <= 10"
     );
     expect(result).toEqual({ operator: "<=", value: 10 });
+  });
+
+  test("returns undefined for several distinct bounds", () => {
+    const expr =
+      "resource.classification_level > 0 && resource.classification_level <= 2";
+    expect(parseClassificationLevel(expr)).toBeUndefined();
+    expect(hasMultipleClassificationLevels(expr)).toBe(true);
+  });
+
+  test("treats a bound repeated across OR branches as one", () => {
+    const expr =
+      '(resource.database == "a" && resource.classification_level <= 3) || (resource.database == "b" && resource.classification_level <= 3)';
+    expect(parseClassificationLevel(expr)).toEqual({
+      operator: "<=",
+      value: 3,
+    });
+    expect(hasMultipleClassificationLevels(expr)).toBe(false);
   });
 });
 
@@ -210,6 +228,21 @@ describe("groupByMember", () => {
     // Latest created grant first (reversed order)
     expect(result[0].grants[0].description).toBe("Grant 2");
     expect(result[0].grants[1].description).toBe("Grant 1");
+  });
+
+  test("shows the raw condition when a grant has a classification range", () => {
+    const conditionExpression =
+      'resource.database == "instances/i/databases/a" && resource.classification_level > 0 && resource.classification_level <= 2';
+    const [member] = groupByMember([
+      makeAccessUser({
+        databaseResources: [{ databaseFullName: "instances/i/databases/a" }],
+        conditionExpression,
+        rawExpression: conditionExpression,
+      }),
+    ]);
+    expect(member.grants[0].databaseResources).toBeUndefined();
+    expect(member.grants[0].classificationLevel).toBeUndefined();
+    expect(generateGrantTitle(member.grants[0])).toBe("Condition");
   });
 
   test("separates different members", () => {

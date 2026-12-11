@@ -329,7 +329,7 @@ const convertToCELString = (
       return [
         databaseExpression(condition.database),
         getArrayExpressionString(
-          CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
+          CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
           condition.schema
         ),
       ]
@@ -554,6 +554,29 @@ const exactResourceAttributes = new Set([
   CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
 ]);
 
+// Collects each distinct `resource.classification_level <op> <value>`
+// comparison. Generated OR branches repeat one bound, which counts once.
+const collectClassificationLevelBounds = (
+  expr: Expr | undefined,
+  bounds = new Set<string>()
+): Set<string> => {
+  const call = callOf(expr);
+  if (!call) return bounds;
+  if (
+    factorNameOf(call.args[0]) === CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL
+  ) {
+    const value = call.args[1]?.exprKind;
+    const constant =
+      value?.case === "constExpr" ? value.value.constantKind.value : undefined;
+    bounds.add(`${call.function} ${String(constant)}`);
+    return bounds;
+  }
+  for (const arg of call.args) {
+    collectClassificationLevelBounds(arg, bounds);
+  }
+  return bounds;
+};
+
 const hasSummarizableScope = (expr: Expr): boolean => {
   if (expr.exprKind.case === "constExpr") {
     const constant = expr.exprKind.value.constantKind;
@@ -759,8 +782,13 @@ const convertFromSimpleExpr = (simpleExpr: SimpleExpr): ConditionExpression => {
 export const convertFromExpr = (
   expr: Expr
 ): ConditionExpression | undefined => {
-  // A partial resource summary would silently omit constraints such as contains.
-  if (!hasSummarizableScope(expr)) {
+  // A partial resource summary would silently omit constraints such as
+  // contains. A summary shows a single classification bound, so a range such
+  // as `> 0 && <= 2` or differing per-branch bounds stay raw.
+  if (
+    !hasSummarizableScope(expr) ||
+    collectClassificationLevelBounds(expr).size > 1
+  ) {
     return undefined;
   }
   const branches = splitOrBranches(resolveCELExpr(expr));

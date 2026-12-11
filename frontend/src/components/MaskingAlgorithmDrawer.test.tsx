@@ -72,7 +72,7 @@ describe("MaskingAlgorithmDrawer", () => {
     expect(onApply.mock.calls[0][0].mask.case).toBe("sha256Mask");
   });
 
-  it("defaults API-created empty FullMask substitution to ****** and submits on Enter", () => {
+  it("shows ****** for an API-created empty FullMask substitution without marking it dirty", () => {
     const onApply = vi.fn();
     const onDismiss = vi.fn();
     const emptyFullMask = create(AlgorithmSchema, {
@@ -95,13 +95,15 @@ describe("MaskingAlgorithmDrawer", () => {
       /settings\.sensitive-data\.algorithms\.full-mask\.substitution/
     );
     expect(subInput).toHaveValue("******");
+    expect(screen.getByRole("button", { name: "common.update" })).toBeDisabled();
 
+    fireEvent.change(subInput, { target: { value: "#" } });
     fireEvent.submit(subInput.closest("form")!);
     expect(onApply).toHaveBeenCalledTimes(1);
     expect(onApply.mock.calls[0][0].mask).toEqual(
       expect.objectContaining({
         case: "fullMask",
-        value: expect.objectContaining({ substitution: "******" }),
+        value: expect.objectContaining({ substitution: "#" }),
       })
     );
   });
