@@ -3715,7 +3715,9 @@
       "load-more": "Load {{count}} more",
       "manifest_one": "{{count}} file · newest {{version}}",
       "manifest_other": "{{count}} files · newest {{version}}",
+      "open-full-schema": "Open full schema",
       "schema": "Schema",
+      "schema-truncated": "This schema is too large to show in full.",
       "show-fewer": "Show fewer"
     },
     "empty": {
@@ -3864,7 +3866,8 @@
     "task": {
       "no-tasks": "No tasks in this stage",
       "selected-count": "Selected tasks: {{count}}",
-      "statement-truncated-hint": "Statement truncated due to large size."
+      "statement-truncated-hint": "Statement truncated due to large size.",
+      "up-to-date": "Already up to date. The database matches the schema."
     },
     "task-execution-errors": "Task execution errors"
   },
@@ -5501,7 +5504,8 @@
         "applied-again": "Applied again",
         "canceled": "Canceled",
         "failed": "Failed",
-        "running": "Running"
+        "running": "Running",
+        "up-to-date": "Already up to date"
       },
       "will-apply": "Will apply",
       "will-apply-again": "Will apply again · revision deleted"

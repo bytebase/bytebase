@@ -1421,4 +1421,34 @@ describe("TaskRunLogViewer release spine", () => {
     expect(within(view.container).getByTestId("release-spine")).toBeDefined();
     view.unmount();
   });
+
+  test("a declarative release's failed run is a spine whose file holds the error, with no alert", () => {
+    const error = 'ERROR: could not create unique index "k" (SQLSTATE 23505)';
+    mocks.useTaskRunLogData.mockReturnValue({
+      ...createDefaultData(),
+      entries: [
+        create(TaskRunLogEntrySchema, {
+          type: TaskRunLogEntry_Type.RELEASE_FILE_EXECUTE,
+          logTime: ts(1),
+          releaseFileExecute: { version: "20261127.175506" },
+        }),
+        run(2, error),
+      ],
+      release: {
+        name: "projects/p/releases/r2",
+        type: 2,
+        files: [{ version: "20261127.175506", path: "schema/*.sql", sheet: "projects/p/sheets/s" }],
+      },
+    });
+    const view = renderViewer({
+      taskRunStatus: TaskRun_Status.FAILED,
+      runError: `failed to execute declarative release: ${error}`,
+      renderErrorAlert: () => <div data-testid="error-alert" />,
+    });
+    expect(within(view.container).queryByTestId("error-alert")).toBeNull();
+    expect(within(view.container).queryByTestId("spine-count")).toBeNull();
+    expect(within(view.container).getByTestId("spine-file-20261127.175506").textContent).toContain("Failed");
+    expect(within(view.container).queryByTestId("spine-run-failed")).toBeNull();
+    view.unmount();
+  });
 });

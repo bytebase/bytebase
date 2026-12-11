@@ -109,6 +109,28 @@ const isLogCacheFresh = (
   TERMINAL_TASK_RUN_STATUSES.has(taskRunStatus) &&
   cached.status === taskRunStatus;
 
+// One request per run and status at a time, so readers of one run's log share
+// it. The status is part of the key: a request a running run started never
+// answers for its finished log.
+const inflightLogRequests = new Map<string, Promise<TaskRunLogEntry[]>>();
+const requestTaskRunLog = (
+  taskRunName: string,
+  taskRunStatus?: TaskRun_Status
+): Promise<TaskRunLogEntry[]> => {
+  const key = `${taskRunName}|${taskRunStatus ?? ""}`;
+  const inflight = inflightLogRequests.get(key);
+  if (inflight) return inflight;
+  const request = rolloutServiceClientConnect
+    .getTaskRunLog(
+      create(GetTaskRunLogRequestSchema, { parent: taskRunName }),
+      { contextValues: createContextValues().set(silentContextKey, true) }
+    )
+    .then((response) => response.entries)
+    .finally(() => inflightLogRequests.delete(key));
+  inflightLogRequests.set(key, request);
+  return request;
+};
+
 // A running task appends log entries as it executes; poll on this cadence so
 // the log grows live instead of freezing until the run's status flips.
 const LIVE_LOG_POLL_INTERVAL_MS = 5000;
@@ -308,6 +330,56 @@ const seedSheetSlice = (
   return sheetlessSlice({ status: "loading", source: "sheet" });
 };
 
+interface FinishedLogSlice {
+  entries: TaskRunLogEntry[];
+  status: FetchStatus;
+}
+
+// A finished run's log entries, from the cache and request the log viewer
+// uses. Idle when `taskRunName` is undefined.
+export const useFinishedTaskRunLogEntries = (
+  taskRunName: string | undefined,
+  taskRunStatus: TaskRun_Status
+): FinishedLogSlice => {
+  const [slice, setSlice] = useSeededState<FinishedLogSlice>(
+    `${taskRunName ?? ""}|${taskRunStatus}`,
+    () => {
+      if (!taskRunName) return { entries: [], status: "idle" };
+      const cached = taskRunLogEntriesCache.get(taskRunName);
+      return cached && isLogCacheFresh(cached, taskRunStatus)
+        ? { entries: cached.entries, status: "success" }
+        : { entries: [], status: "loading" };
+    }
+  );
+  useEffect(() => {
+    if (!taskRunName) return;
+    const cached = taskRunLogEntriesCache.get(taskRunName);
+    if (cached && isLogCacheFresh(cached, taskRunStatus)) {
+      // The viewer may have cached the log after this hook seeded.
+      setSlice((prev) =>
+        prev.status === "success"
+          ? prev
+          : { entries: cached.entries, status: "success" }
+      );
+      return;
+    }
+    let canceled = false;
+    requestTaskRunLog(taskRunName, taskRunStatus)
+      .then((entries) => {
+        if (canceled) return;
+        cacheLogEntries(taskRunName, { entries, status: taskRunStatus });
+        setSlice({ entries, status: "success" });
+      })
+      .catch(() => {
+        if (!canceled) setSlice({ entries: [], status: "error" });
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [taskRunName, taskRunStatus, setSlice]);
+  return slice;
+};
+
 export const useTaskRunLogData = (
   taskRunName?: string,
   // When provided, a terminal status lets a cached log skip revalidation
@@ -420,12 +492,8 @@ export const useTaskRunLogData = (
     // overlapping tick while the RPC is in flight — otherwise a call slower than
     // the poll interval would be invalidated by the next tick's seq bump and the
     // log could stay loading/stale under sustained latency.
-    return rolloutServiceClientConnect
-      .getTaskRunLog(
-        create(GetTaskRunLogRequestSchema, { parent: taskRunName }),
-        { contextValues: createContextValues().set(silentContextKey, true) }
-      )
-      .then((response) => {
+    return requestTaskRunLog(taskRunName, taskRunStatus)
+      .then((responseEntries) => {
         if (
           seq !== logFetchSeq.current ||
           requestedTaskRunName !== taskRunNameRef.current
@@ -433,14 +501,14 @@ export const useTaskRunLogData = (
           return;
         }
         cacheLogEntries(requestedTaskRunName, {
-          entries: response.entries,
+          entries: responseEntries,
           status: taskRunStatus,
         });
         setLogSlice((prev) => {
           const sameEntries = sameMessageList(
             TaskRunLogEntrySchema,
             prev.entries,
-            response.entries
+            responseEntries
           );
           if (
             sameEntries &&
@@ -451,7 +519,7 @@ export const useTaskRunLogData = (
             return prev;
           }
           return {
-            entries: sameEntries ? prev.entries : response.entries,
+            entries: sameEntries ? prev.entries : responseEntries,
             state: { status: "success" },
             logSnapshot: {
               taskRunName: requestedTaskRunName,
