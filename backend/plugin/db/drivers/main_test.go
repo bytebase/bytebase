@@ -21,12 +21,11 @@ type fakeDriver struct {
 	execScript string
 	execOpts   odriver.ExecuteOptions
 	execFn     func(script string, opts odriver.ExecuteOptions) (int64, error)
-	pingErr    error
 	sessionErr error
 	closed     bool
 }
 
-func (f *fakeDriver) Ping(context.Context) error { return f.pingErr }
+func (*fakeDriver) Ping(context.Context) error { return nil }
 func (f *fakeDriver) Close() error {
 	f.closed = true
 	return nil
@@ -88,7 +87,7 @@ func (s *fakeSession) Close() error {
 	return nil
 }
 
-// fakeOmni is a Driver over the fake with the spec under test.
-func fakeOmni(s spec, f odriver.Driver) *Driver {
-	return &Driver{spec: s, Driver: f}
+// fakeOmni is a Driver over the fake.
+func fakeOmni(f odriver.Driver) *Driver {
+	return &Driver{Driver: f}
 }

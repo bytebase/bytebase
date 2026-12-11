@@ -5537,9 +5537,21 @@ type ColumnMetadata struct {
 	Sparse bool `protobuf:"varint,28,opt,name=sparse,proto3" json:"sparse,omitempty"`
 	// Whether the table has the column only because a table it inherits from
 	// does. PostgreSQL specific field.
-	Inherited     bool `protobuf:"varint,30,opt,name=inherited,proto3" json:"inherited,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Inherited bool `protobuf:"varint,30,opt,name=inherited,proto3" json:"inherited,omitempty"`
+	// The name of the column's NOT NULL constraint. Empty when the column is
+	// nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+	NotNullConstraintName string `protobuf:"bytes,31,opt,name=not_null_constraint_name,json=notNullConstraintName,proto3" json:"not_null_constraint_name,omitempty"`
+	// Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+	// later.
+	NotNullNoInherit bool `protobuf:"varint,32,opt,name=not_null_no_inherit,json=notNullNoInherit,proto3" json:"not_null_no_inherit,omitempty"`
+	// Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+	// later.
+	NotNullNotValidated bool `protobuf:"varint,33,opt,name=not_null_not_validated,json=notNullNotValidated,proto3" json:"not_null_not_validated,omitempty"`
+	// Whether the table has the column's NOT NULL constraint only because a
+	// table it inherits from does. PostgreSQL 18 and later.
+	NotNullInherited bool `protobuf:"varint,34,opt,name=not_null_inherited,json=notNullInherited,proto3" json:"not_null_inherited,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ColumnMetadata) Reset() {
@@ -5778,6 +5790,34 @@ func (x *ColumnMetadata) GetSparse() bool {
 func (x *ColumnMetadata) GetInherited() bool {
 	if x != nil {
 		return x.Inherited
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetNotNullConstraintName() string {
+	if x != nil {
+		return x.NotNullConstraintName
+	}
+	return ""
+}
+
+func (x *ColumnMetadata) GetNotNullNoInherit() bool {
+	if x != nil {
+		return x.NotNullNoInherit
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetNotNullNotValidated() bool {
+	if x != nil {
+		return x.NotNullNotValidated
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetNotNullInherited() bool {
+	if x != nil {
+		return x.NotNullInherited
 	}
 	return false
 }
@@ -7996,8 +8036,11 @@ type ForeignKeyMetadata struct {
 	Deferrable bool `protobuf:"varint,13,opt,name=deferrable,proto3" json:"deferrable,omitempty"`
 	// Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
 	InitiallyDeferred bool `protobuf:"varint,14,opt,name=initially_deferred,json=initiallyDeferred,proto3" json:"initially_deferred,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
+	// and later.
+	Period        bool `protobuf:"varint,15,opt,name=period,proto3" json:"period,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ForeignKeyMetadata) Reset() {
@@ -8124,6 +8167,13 @@ func (x *ForeignKeyMetadata) GetDeferrable() bool {
 func (x *ForeignKeyMetadata) GetInitiallyDeferred() bool {
 	if x != nil {
 		return x.InitiallyDeferred
+	}
+	return false
+}
+
+func (x *ForeignKeyMetadata) GetPeriod() bool {
+	if x != nil {
+		return x.Period
 	}
 	return false
 }
@@ -8826,8 +8876,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\n" +
 	"LINEAR_KEY\x10\b\x12\x0f\n" +
 	"\vSYSTEM_TIME\x10\tB\r\n" +
-	"\v_tablespace\"\xd6\n" +
-	"\n" +
+	"\v_tablespace\"\xa1\f\n" +
 	"\x0eColumnMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\bposition\x18\x02 \x01(\x05R\bposition\x12%\n" +
@@ -8863,7 +8912,11 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x13collation_inherited\x18\x1a \x01(\bH\x02R\x12collationInherited\x88\x01\x01\x12:\n" +
 	"\x19without_system_versioning\x18\x1b \x01(\bR\x17withoutSystemVersioning\x12\x16\n" +
 	"\x06sparse\x18\x1c \x01(\bR\x06sparse\x12\x1c\n" +
-	"\tinherited\x18\x1e \x01(\bR\tinherited\"U\n" +
+	"\tinherited\x18\x1e \x01(\bR\tinherited\x127\n" +
+	"\x18not_null_constraint_name\x18\x1f \x01(\tR\x15notNullConstraintName\x12-\n" +
+	"\x13not_null_no_inherit\x18  \x01(\bR\x10notNullNoInherit\x123\n" +
+	"\x16not_null_not_validated\x18! \x01(\bR\x13notNullNotValidated\x12,\n" +
+	"\x12not_null_inherited\x18\" \x01(\bR\x10notNullInherited\"U\n" +
 	"\x12IdentityGeneration\x12#\n" +
 	"\x1fIDENTITY_GENERATION_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
@@ -9115,7 +9168,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06schema\x18\x02 \x01(\tR\x06schema\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x12 \n" +
-	"\vdescription\x18\x04 \x01(\tR\vdescription\"\x83\x04\n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\"\x9b\x04\n" +
 	"\x12ForeignKeyMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\acolumns\x18\x02 \x03(\tR\acolumns\x12+\n" +
@@ -9134,7 +9187,8 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\n" +
 	"deferrable\x18\r \x01(\bR\n" +
 	"deferrable\x12-\n" +
-	"\x12initially_deferred\x18\x0e \x01(\bR\x11initiallyDeferred\"(\n" +
+	"\x12initially_deferred\x18\x0e \x01(\bR\x11initiallyDeferred\x12\x16\n" +
+	"\x06period\x18\x0f \x01(\bR\x06period\"(\n" +
 	"\x0eDatabaseSchema\x12\x16\n" +
 	"\x06schema\x18\x01 \x01(\tR\x06schema\"T\n" +
 	"\x11DatabaseSDLSchema\x12\x16\n" +

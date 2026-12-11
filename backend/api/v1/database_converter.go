@@ -672,6 +672,7 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 			NotForReplication: foreignKey.NotForReplication,
 			Deferrable:        foreignKey.Deferrable,
 			InitiallyDeferred: foreignKey.InitiallyDeferred,
+			Period:            foreignKey.Period,
 		})
 	}
 	t.CheckConstraints = convertStoreCheckConstraints(table.CheckConstraints)
@@ -958,6 +959,10 @@ func convertStoreColumnMetadata(column *metadatapb.ColumnMetadata) *v1pb.ColumnM
 		WithoutSystemVersioning:      column.WithoutSystemVersioning,
 		Sparse:                       column.IsSparse,
 		Inherited:                    column.Inherited,
+		NotNullConstraintName:        column.NotNullConstraintName,
+		NotNullNoInherit:             column.NotNullNoInherit,
+		NotNullNotValidated:          column.NotNullNotValidated,
+		NotNullInherited:             column.NotNullInherited,
 	}
 	switch column.IdentityGeneration {
 	case metadatapb.ColumnMetadata_ALWAYS:
@@ -1774,6 +1779,7 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 			NotForReplication: foreignKey.NotForReplication,
 			Deferrable:        foreignKey.Deferrable,
 			InitiallyDeferred: foreignKey.InitiallyDeferred,
+			Period:            foreignKey.Period,
 		})
 	}
 	for _, partition := range table.Partitions {
@@ -1940,6 +1946,10 @@ func convertV1ColumnMetadata(column *v1pb.ColumnMetadata) *metadatapb.ColumnMeta
 		WithoutSystemVersioning:        column.WithoutSystemVersioning,
 		IsSparse:                       column.Sparse,
 		Inherited:                      column.Inherited,
+		NotNullConstraintName:          column.NotNullConstraintName,
+		NotNullNoInherit:               column.NotNullNoInherit,
+		NotNullNotValidated:            column.NotNullNotValidated,
+		NotNullInherited:               column.NotNullInherited,
 	}
 
 	switch column.IdentityGeneration {

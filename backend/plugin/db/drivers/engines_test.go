@@ -11,6 +11,7 @@ import (
 	cosmosdbdriver "github.com/bytebase/omni/cosmosdb/driver"
 	databricksdriver "github.com/bytebase/omni/databricks/driver"
 	odriver "github.com/bytebase/omni/driver"
+	hivedriver "github.com/bytebase/omni/hive/driver"
 	mongodriver "github.com/bytebase/omni/mongo/driver"
 	mssqldriver "github.com/bytebase/omni/mssql/driver"
 	oracledriver "github.com/bytebase/omni/oracle/driver"
@@ -43,9 +44,9 @@ func testConnection() db.ConnectionConfig {
 // mapConfig maps config as the engine does, without opening its driver.
 func mapConfig(t *testing.T, engine storepb.Engine, config db.ConnectionConfig) (odriver.Config, error) {
 	t.Helper()
-	d := &Driver{spec: specs[engine]}
+	d := &Driver{}
 	t.Cleanup(func() { _ = d.Close(context.Background()) })
-	return d.spec.mapConfig(context.Background(), d, config)
+	return specs[engine].mapConfig(context.Background(), d, config)
 }
 
 func TestConfig(t *testing.T) {
@@ -168,9 +169,18 @@ func TestConfig(t *testing.T) {
 		{
 			name: "kerberos", engine: storepb.Engine_HIVE,
 			edit: func(c *db.ConnectionConfig) {
-				c.DataSource.SaslConfig = &storepb.SASLConfig{Mechanism: &storepb.SASLConfig_KrbConfig{KrbConfig: &storepb.KerberosConfig{Primary: "p"}}}
+				c.DataSource.SaslConfig = &storepb.SASLConfig{Mechanism: &storepb.SASLConfig_KrbConfig{KrbConfig: &storepb.KerberosConfig{
+					Primary: "p", Instance: "i", Realm: "EXAMPLE.COM", Keytab: []byte("keytab"),
+					KdcHost: "kdc.example.com", KdcPort: "88", KdcTransportProtocol: "tcp",
+				}}}
 			},
-			want: func(c *odriver.Config) { c.Params = map[string]string{"auth": "KERBEROS", "service": "p", "k": "v"} },
+			want: func(c *odriver.Config) {
+				c.Params = map[string]string{"k": "v"}
+				c.Options = hivedriver.Options{Kerberos: &hivedriver.Kerberos{
+					Primary: "p", Instance: "i", Realm: "EXAMPLE.COM", Keytab: []byte("keytab"),
+					KDCHost: "kdc.example.com", KDCPort: "88", KDCTransportProtocol: "tcp",
+				}}
+			},
 		},
 		{
 			name: "no SSH", engine: storepb.Engine_HIVE,

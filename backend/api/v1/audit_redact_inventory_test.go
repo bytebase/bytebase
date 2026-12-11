@@ -325,6 +325,7 @@ var auditRecordedFields = []string{
 	"bytebase.v1.ColumnMetadata.default",
 	"bytebase.v1.ColumnMetadata.default_constraint_name",
 	"bytebase.v1.ColumnMetadata.name",
+	"bytebase.v1.ColumnMetadata.not_null_constraint_name",
 	"bytebase.v1.ColumnMetadata.on_update",
 	"bytebase.v1.ColumnMetadata.options",
 	"bytebase.v1.ColumnMetadata.type",
