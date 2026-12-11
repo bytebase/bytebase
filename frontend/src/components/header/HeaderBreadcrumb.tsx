@@ -344,7 +344,7 @@ export function ProjectSegment({
           <PopoverContent
             align="start"
             sideOffset={6}
-            className="w-[24rem] max-w-[calc(100vw-2rem)] p-0! py-3!"
+            className="w-[24rem] max-w-[calc(100vw-2rem)]"
           >
             <ProjectSwitchPanel
               currentProjectName={currentProjectName}

@@ -987,7 +987,7 @@ for (const width of [320, 390, 1280]) {
       await expect(page.getByRole("button", { name: "Query database", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /^New project$/i })).toHaveCount(0);
       await expect(sqlComposer(page)).toBeVisible();
-      await expect(sqlComposer(page)).toContainText(`Context: ${workspace.title}`);
+      await expect(sqlComposer(page).getByText(workspace.title, { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
       await expectControlsToFit(sqlComposer(page), width);
       const composerBox = (await sqlComposer(page).boundingBox())!;
@@ -997,6 +997,9 @@ for (const width of [320, 390, 1280]) {
       expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(searchBox!.y);
       const tableBox = (await chooser.getByRole("table").boundingBox())!;
       expect(searchBox!.y + searchBox!.height).toBeLessThanOrEqual(tableBox.y);
+      expect(Math.abs(tableBox.x - titleBox.x), "embedded picker aligns with the Projects heading").toBeLessThanOrEqual(1);
+      expect(Math.abs(tableBox.x - directoryBox.x), "embedded picker has no extra left inset").toBeLessThanOrEqual(1);
+      expect(Math.abs(tableBox.x + tableBox.width - directoryBox.x - directoryBox.width), "embedded picker uses the full section width").toBeLessThanOrEqual(1);
       expect(tableBox.x).toBeGreaterThanOrEqual(0);
       expect(tableBox.x + tableBox.width).toBeLessThanOrEqual(width);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -1028,6 +1031,13 @@ for (const width of [320, 390, 1280]) {
       await expect(sqlComposer(page)).toBeVisible();
       const recentKey = storageKeyRecentProjects(workspaceCacheScope(true, workspace.name), users[0]);
       await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]"), recentKey)).toContain(env.project);
+      await page.getByRole("button", { name: "Select project", exact: true }).click();
+      const picker = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "All", exact: true }) });
+      const back = picker.getByRole("button", { name: "Back to workspace", exact: true });
+      await expect(back).toBeVisible();
+      const backBox = (await back.boundingBox())!;
+      const pickerTableBox = (await picker.getByRole("table").boundingBox())!;
+      expect(Math.abs(backBox.x - pickerTableBox.x), "Back to workspace shares the picker content inset").toBeLessThanOrEqual(1);
       expect(provider.requests).toEqual([]);
       expect(executions).toEqual([]);
     } finally {
@@ -1177,8 +1187,19 @@ for (const { width, height, administrator } of [
       expect(pickerBox.y).toBeGreaterThanOrEqual(0);
       expect(pickerBox.y + pickerBox.height).toBeLessThanOrEqual(height);
       const tableBox = (await picker.getByRole("table").boundingBox())!;
-      expect(tableBox.x).toBeGreaterThanOrEqual(pickerBox.x);
-      expect(tableBox.x + tableBox.width).toBeLessThanOrEqual(pickerBox.x + pickerBox.width);
+      expect(tableBox.x - pickerBox.x, "project table left padding").toBeGreaterThanOrEqual(12);
+      expect(pickerBox.x + pickerBox.width - tableBox.x - tableBox.width, "project table right padding").toBeGreaterThanOrEqual(12);
+      const insetControls = [
+        picker.getByRole("tablist"),
+        picker.getByRole("textbox", { name: "Search", exact: true }),
+        picker.getByRole("combobox"),
+        ...(administrator ? [createProjectButton] : []),
+      ];
+      for (const control of insetControls) {
+        const box = (await control.boundingBox())!;
+        expect(box.x - pickerBox.x, "picker control left padding").toBeGreaterThanOrEqual(12);
+        expect(pickerBox.x + pickerBox.width - box.x - box.width, "picker control right padding").toBeGreaterThanOrEqual(12);
+      }
       await expect(picker.getByRole("combobox")).toBeInViewport({ ratio: 1 });
       if (shortViewportProjects.length) {
         const footerY = (await picker.getByRole("combobox").boundingBox())!.y;
