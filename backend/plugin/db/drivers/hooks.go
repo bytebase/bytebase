@@ -16,8 +16,7 @@ import (
 )
 
 // cosmosdbQuery runs `SELECT * FROM {container} [alias]` in the container the
-// query context names, which a statement cannot name itself. A failed statement
-// is the call's error, not a result.
+// query context names, which a statement cannot name itself.
 func cosmosdbQuery(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 	if queryContext.Container == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("container argument is required for CosmosDB"))
@@ -28,24 +27,8 @@ func cosmosdbQuery(ctx context.Context, d *Driver, statement string, queryContex
 	opts := queryOptions(queryContext)
 	opts.Schema = queryContext.Container
 	results, err := d.querySession(ctx, statement, opts)
-	if err == nil {
-		err = firstError(results)
-	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	return d.spec.queryResults(results, queryContext.MaximumSQLResultSize), nil
-}
-
-// elasticsearchQuery runs each request of a read-only script. A request that
-// fails fails the call, so the results before it are not answered either.
-func elasticsearchQuery(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-	results, err := d.querySession(ctx, statement, queryOptions(queryContext))
-	if err == nil {
-		err = firstError(results)
-	}
-	if err != nil {
-		return nil, err
 	}
 	return d.spec.queryResults(results, queryContext.MaximumSQLResultSize), nil
 }
