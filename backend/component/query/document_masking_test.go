@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/bytebase/omni/document"
+	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -19,8 +20,10 @@ import (
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
+	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func TestMaskingFeatures(t *testing.T) {
@@ -179,58 +182,639 @@ func TestEvaluateDocumentTableV11(t *testing.T) {
 		},
 	}
 
-	// Tagged fields apply rule algorithms, exemptions, and legacy fallback.
 	p1 := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
 		{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: innerAlg},
 		{Id: "r-phone", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`}, Algorithm: shaAlg},
 	}}
 	exPhone := []*storepb.MaskingExemptionPolicy_Exemption{{Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`}}}
-	set1 := newDocumentMaskerSet()
-	s1, err := evaluateDocumentTable(dbMsg, "", usersTable, newMaskingEvaluator(p1, nil, stSetting), exPhone, set1)
-	require.NoError(t, err)
-	got, err := document.MaskJSON(`{"email":"alice@example.com","legacy":"top-secret","name":"Alice","phone":"555-1234"}`, s1, set1.maskFunc())
-	require.NoError(t, err)
-	require.Equal(t, `{"email":"al***********.com","legacy":"LEGACY","name":"Alice","phone":"555-1234"}`, got)
 
-	// Coordinate-scoped collection rule masks untagged/unsampled values while keeping field rules & exemptions.
-	p2 := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+	t.Run("rule algorithms, exemptions, and legacy fallback", func(t *testing.T) {
+		t.Parallel()
+		setNoEx := newDocumentMaskerSet()
+		sNoEx, err := evaluateDocumentTable(dbMsg, "", usersTable, newMaskingEvaluator(p1, nil, stSetting), nil, setNoEx)
+		require.NoError(t, err)
+		gotNoEx, err := document.MaskJSON(`{"_id":"1","email":"alice@example.com","extra":{"k":"v"},"legacy":"top-secret","name":"Alice","phone":"555-1234"}`, sNoEx, setNoEx.maskFunc())
+		require.NoError(t, err)
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal([]byte(gotNoEx), &decoded))
+		require.Equal(t, "1", decoded["_id"])
+		require.Equal(t, "al***********.com", decoded["email"])
+		require.Equal(t, map[string]any{"k": "v"}, decoded["extra"])
+		require.Equal(t, "LEGACY", decoded["legacy"])
+		require.Equal(t, "Alice", decoded["name"])
+		phoneDigest, ok := decoded["phone"].(string)
+		require.True(t, ok)
+		require.Len(t, phoneDigest, 64)
+		require.NotEqual(t, "555-1234", phoneDigest)
+
+		setEx := newDocumentMaskerSet()
+		sEx, err := evaluateDocumentTable(dbMsg, "", usersTable, newMaskingEvaluator(p1, nil, stSetting), exPhone, setEx)
+		require.NoError(t, err)
+		gotEx, err := document.MaskJSON(`{"_id":"1","email":"alice@example.com","extra":{"k":"v"},"legacy":"top-secret","name":"Alice","phone":"555-1234"}`, sEx, setEx.maskFunc())
+		require.NoError(t, err)
+		require.Equal(t, `{"_id":"1","email":"al***********.com","extra":{"k":"v"},"legacy":"LEGACY","name":"Alice","phone":"555-1234"}`, gotEx)
+	})
+
+	t.Run("coordinate-scoped rule applies only to semantic-type nodes", func(t *testing.T) {
+		t.Parallel()
+		p2 := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+			{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: innerAlg},
+			{Id: "r-users", Condition: &expr.Expr{Expression: `resource.environment_id == "prod" && resource.table_name == "users"`}, Algorithm: fullAlg},
+		}}
+		set2 := newDocumentMaskerSet()
+		eval2 := newMaskingEvaluator(p2, nil, stSetting)
+		s2, err := evaluateDocumentTable(dbMsg, "", usersTable, eval2, exPhone, set2)
+		require.NoError(t, err)
+		got, err := document.MaskJSON(`{"_id":"1","email":"alice@example.com","extra":{"k":"secret"},"legacy":"top-secret","name":"Alice","phone":"555-1234"}`, s2, set2.maskFunc())
+		require.NoError(t, err)
+		require.Equal(t, `{"_id":"1","email":"al***********.com","extra":{"k":"secret"},"legacy":"******","name":"Alice","phone":"555-1234"}`, got)
+
+		sNoSchema, err := evaluateDocumentTable(dbMsg, "", &storepb.TableCatalog{Name: "users"}, eval2, nil, newDocumentMaskerSet())
+		require.NoError(t, err)
+		require.Nil(t, sNoSchema)
+	})
+
+	t.Run("column_name rule does not match document fields", func(t *testing.T) {
+		t.Parallel()
+		pCol := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+			{Id: "r-col", Condition: &expr.Expr{Expression: `resource.column_name == "email"`}, Algorithm: fullAlg},
+		}}
+		s, err := evaluateDocumentTable(dbMsg, "", &storepb.TableCatalog{
+			Name: "users",
+			ObjectSchema: &storepb.ObjectSchema{
+				Type: storepb.ObjectSchema_OBJECT,
+				Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+					"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
+				}}},
+			},
+		}, newMaskingEvaluator(pCol, nil, stSetting), nil, newDocumentMaskerSet())
+		require.NoError(t, err)
+		require.Nil(t, s)
+	})
+
+	t.Run("table exemption and unmatched classification_level return nil schema", func(t *testing.T) {
+		t.Parallel()
+		s3, err := evaluateDocumentTable(dbMsg, "", usersTable, newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+			{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: fullAlg},
+		}}, nil, stSetting), []*storepb.MaskingExemptionPolicy_Exemption{{Condition: &expr.Expr{Expression: `resource.table_name == "users"`}}}, newDocumentMaskerSet())
+		require.NoError(t, err)
+		require.Nil(t, s3)
+
+		s4, err := evaluateDocumentTable(dbMsg, "", &storepb.TableCatalog{Name: "users", ObjectSchema: &storepb.ObjectSchema{
+			Type: storepb.ObjectSchema_OBJECT,
+			Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+				"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
+			}}},
+		}}, newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+			{Id: "r-l3", Condition: &expr.Expr{Expression: `resource.classification_level >= 3`}, Algorithm: fullAlg},
+		}}, nil, stSetting), nil, newDocumentMaskerSet())
+		require.NoError(t, err)
+		require.Nil(t, s4)
+	})
+
+	t.Run("nested parent and child exemptions and masks", func(t *testing.T) {
+		t.Parallel()
+		nestedTable := &storepb.TableCatalog{
+			Name: "accounts",
+			ObjectSchema: &storepb.ObjectSchema{
+				Type: storepb.ObjectSchema_OBJECT,
+				Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+					"contact": {
+						Type:         storepb.ObjectSchema_OBJECT,
+						SemanticType: "bb.contact",
+						Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+							"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
+							"city":  {Type: storepb.ObjectSchema_STRING},
+						}}},
+					},
+					"payload": {
+						Type:         storepb.ObjectSchema_OBJECT,
+						SemanticType: "bb.secret",
+						Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+							"phone": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.PhoneSemanticTypeID},
+						}}},
+					},
+				}}},
+			},
+		}
+		policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+			{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: innerAlg},
+			{Id: "r-all", Condition: &expr.Expr{Expression: `resource.environment_id == "prod"`}, Algorithm: fullAlg},
+		}}
+		exemptions := []*storepb.MaskingExemptionPolicy_Exemption{
+			{Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.contact"`}},
+			{Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`}},
+		}
+		set := newDocumentMaskerSet()
+		s, err := evaluateDocumentTable(dbMsg, "", nestedTable, newMaskingEvaluator(policy, nil, stSetting), exemptions, set)
+		require.NoError(t, err)
+		got, err := document.MaskJSON(`{"contact":{"city":"NYC","email":"alice@example.com"},"payload":{"phone":"555-1234"}}`, s, set.maskFunc())
+		require.NoError(t, err)
+		require.Equal(t, `{"contact":{"city":"NYC","email":"al***********.com"},"payload":"******"}`, got)
+	})
+
+	t.Run("derived tag full-masks and maskerSet deduplicates", func(t *testing.T) {
+		t.Parallel()
+		set := newDocumentMaskerSet()
+		got, masked, err := set.maskFunc()(document.DerivedTag, "alice@e")
+		require.NoError(t, err)
+		require.True(t, masked)
+		require.Equal(t, "******", got)
+
+		got, masked, err = set.maskFunc()("unknown", "alice@e")
+		require.NoError(t, err)
+		require.False(t, masked)
+		require.Equal(t, "alice@e", got)
+
+		salt, err := masker.NewQuerySalt()
+		require.NoError(t, err)
+		m1, err := masker.ForAlgorithm(shaAlg, salt)
+		require.NoError(t, err)
+		m2, err := masker.ForAlgorithm(shaAlg, salt)
+		require.NoError(t, err)
+		require.Equal(t, "bb.phone", set.registerMasker("bb.phone", m1))
+		require.Equal(t, "bb.phone", set.registerMasker("bb.phone", m2))
+		require.NotEqual(t, "bb.phone", set.registerMasker("bb.phone", masker.NewDefaultFullMasker()))
+	})
+}
+
+type fakeMappingDriver struct {
+	db.Driver
+	mappings document.Mappings
+}
+
+func (d fakeMappingDriver) FieldMappings(context.Context, []string) (document.Mappings, error) {
+	return d.mappings, nil
+}
+
+func newTestDocumentQueryMasker(engine storepb.Engine, dbMsg *store.DatabaseMessage, protoMeta *metadatapb.DatabaseSchemaMetadata, tables []*storepb.TableCatalog, rules []*storepb.MaskingRulePolicy_MaskingRule, exemptions []*storepb.MaskingExemptionPolicy_Exemption) *queryMasker {
+	config := &storepb.DatabaseConfig{
+		Schemas: []*storepb.SchemaCatalog{{Tables: tables}},
+	}
+	schema := model.NewDatabaseMetadata(protoMeta, nil, config, engine, true)
+	stSetting := &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes(nil)}
+	return &queryMasker{
+		eval: newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: rules}, nil, stSetting),
+		dbs: map[string]*dbMaskScope{
+			dbMsg.DatabaseName: {db: dbMsg, schema: schema},
+		},
+		projects: map[string]*projectMaskScope{
+			dbMsg.ProjectID: {exemptions: exemptions},
+		},
+	}
+}
+
+func queryResultStrings(columns []string, rows ...string) []*v1pb.QueryResult {
+	qRows := make([]*v1pb.QueryRow, len(rows))
+	for i, r := range rows {
+		qRows[i] = &v1pb.QueryRow{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: r}}}}
+	}
+	return []*v1pb.QueryResult{{ColumnNames: columns, Rows: qRows, RowsCount: int64(len(rows))}}
+}
+
+func TestDocumentMaskingMongoDB(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	envProd := "prod"
+	dbMsg := &store.DatabaseMessage{EffectiveEnvironmentID: &envProd, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "shop"}
+	innerAlg := &storepb.Algorithm{Mask: &storepb.Algorithm_InnerOuterMask_{InnerOuterMask: &storepb.Algorithm_InnerOuterMask{Type: storepb.Algorithm_InnerOuterMask_INNER, PrefixLen: 2, SuffixLen: 4, Substitution: "*"}}}
+	fullAlg := &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}}
+
+	protoMeta := &metadatapb.DatabaseSchemaMetadata{
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Tables: []*metadatapb.TableMetadata{{Name: "users"}, {Name: "orders"}, {Name: "logs"}},
+		}},
+	}
+	tables := []*storepb.TableCatalog{
+		{
+			Name: "users",
+			ObjectSchema: &storepb.ObjectSchema{
+				Type: storepb.ObjectSchema_OBJECT,
+				Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+					"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
+					"phone": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.PhoneSemanticTypeID},
+					"name":  {Type: storepb.ObjectSchema_STRING},
+				}}},
+			},
+		},
+		{
+			Name: "orders",
+			ObjectSchema: &storepb.ObjectSchema{
+				Type: storepb.ObjectSchema_OBJECT,
+				Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+					"secret": {Type: storepb.ObjectSchema_STRING, SemanticType: "bb.secret"},
+					"total":  {Type: storepb.ObjectSchema_NUMBER},
+				}}},
+			},
+		},
+	}
+	rules := []*storepb.MaskingRulePolicy_MaskingRule{
 		{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: innerAlg},
-		{Id: "r-users", Condition: &expr.Expr{Expression: `resource.environment_id == "prod" && resource.table_name == "users"`}, Algorithm: fullAlg},
+		{Id: "r-prod", Condition: &expr.Expr{Expression: `resource.environment_id == "prod"`}, Algorithm: fullAlg},
+	}
+	exemptions := []*storepb.MaskingExemptionPolicy_Exemption{
+		{Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`}},
+	}
+	runPrepare := func(t *testing.T, stmt string) (*documentMaskingPlan, string) {
+		t.Helper()
+		qm := newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, tables, rules, exemptions)
+		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_MONGODB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
+		require.NoError(t, err)
+		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_MONGODB, dbMsg, nil, nil, spans, "")
+		require.NoError(t, err)
+		return plan, refusal
+	}
+
+	t.Run("find masks tagged fields and allows exempted or unlisted predicates", func(t *testing.T) {
+		t.Parallel()
+		for _, stmt := range []string{`db.users.find({phone: "555-1234"})`, `db.users.find({_id: "1"})`} {
+			plan, refusal := runPrepare(t, stmt)
+			require.Empty(t, refusal, stmt)
+			res := queryResultStrings(nil, `{"_id":"1","email":"alice@example.com","extra":"ok","name":"Alice","phone":"555-1234"}`)
+			require.NoError(t, plan.maskResults(res))
+			require.Equal(t, `{"_id":"1","email":"al***********.com","extra":"ok","name":"Alice","phone":"555-1234"}`, res[0].Rows[0].Values[0].GetStringValue())
+		}
+	})
+
+	t.Run("find refuses predicate on masked field", func(t *testing.T) {
+		t.Parallel()
+		plan, refusal := runPrepare(t, `db.users.find({email: "a@b.com"})`)
+		require.Nil(t, plan)
+		require.Contains(t, refusal, "email")
+		require.NotContains(t, refusal, masker.EmailSemanticTypeID)
+		require.NotContains(t, refusal, "#")
+	})
+
+	t.Run("lookup masks each collection with its own rule algorithm", func(t *testing.T) {
+		t.Parallel()
+		plan, refusal := runPrepare(t, `db.orders.aggregate([{$lookup: {from: "users", localField: "user_id", foreignField: "_id", as: "user"}}])`)
+		require.Empty(t, refusal)
+		res := queryResultStrings(nil, `{"_id":"o1","secret":"s3cr3t","total":42,"user":[{"_id":"u1","email":"alice@example.com","phone":"555-1234"}]}`)
+		require.NoError(t, plan.maskResults(res))
+		require.Equal(t, `{"_id":"o1","secret":"******","total":42,"user":[{"_id":"u1","email":"al***********.com","phone":"555-1234"}]}`, res[0].Rows[0].Values[0].GetStringValue())
+	})
+
+	t.Run("collection without ObjectSchema allows countDocuments under prod rule", func(t *testing.T) {
+		t.Parallel()
+		plan, refusal := runPrepare(t, `db.logs.countDocuments({})`)
+		require.Empty(t, refusal)
+		require.NotNil(t, plan)
+	})
+
+	t.Run("cross-database lookup on masked collection is refused", func(t *testing.T) {
+		t.Parallel()
+		hrDB := &store.DatabaseMessage{EffectiveEnvironmentID: &envProd, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "hr"}
+		hrProto := &metadatapb.DatabaseSchemaMetadata{
+			Schemas: []*metadatapb.SchemaMetadata{{
+				Tables: []*metadatapb.TableMetadata{{Name: "staff"}},
+			}},
+		}
+		hrConfig := &storepb.DatabaseConfig{
+			Schemas: []*storepb.SchemaCatalog{{Tables: []*storepb.TableCatalog{{
+				Name: "staff",
+				ObjectSchema: &storepb.ObjectSchema{
+					Type: storepb.ObjectSchema_OBJECT,
+					Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+						"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
+					}}},
+				},
+			}}}},
+		}
+		qm := newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, tables, rules, exemptions)
+		qm.dbs["hr"] = &dbMaskScope{db: hrDB, schema: model.NewDatabaseMetadata(hrProto, nil, hrConfig, storepb.Engine_MONGODB, true)}
+
+		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_MONGODB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{
+			{Text: `db.orders.aggregate([{$lookup: {from: {db: "hr", coll: "staff"}, localField: "staff_id", foreignField: "_id", as: "staff"}}])`},
+		})
+		require.NoError(t, err)
+		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_MONGODB, dbMsg, nil, nil, spans, "")
+		require.Nil(t, plan)
+		require.Empty(t, refusal)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		require.ErrorContains(t, err, `collection "staff" of database "hr"`)
+	})
+
+	t.Run("unwind masks scalar when StructKind and ArrayKind omit Type", func(t *testing.T) {
+		t.Parallel()
+		inferredTables := []*storepb.TableCatalog{{
+			Name: "users",
+			ObjectSchema: &storepb.ObjectSchema{
+				Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+					"emails": {
+						Kind: &storepb.ObjectSchema_ArrayKind_{ArrayKind: &storepb.ObjectSchema_ArrayKind{
+							Kind: &storepb.ObjectSchema{SemanticType: masker.EmailSemanticTypeID},
+						}},
+					},
+				}}},
+			},
+		}}
+		qm := newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, inferredTables, rules, exemptions)
+		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_MONGODB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{
+			{Text: `db.users.aggregate([{$unwind: "$emails"}])`},
+		})
+		require.NoError(t, err)
+		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_MONGODB, dbMsg, nil, nil, spans, "")
+		require.NoError(t, err)
+		require.Empty(t, refusal)
+		res := queryResultStrings(nil, `{"_id":"1","emails":"alice@example.com"}`)
+		require.NoError(t, plan.maskResults(res))
+		require.Equal(t, `{"_id":"1","emails":"al***********.com"}`, res[0].Rows[0].Values[0].GetStringValue())
+	})
+}
+
+func TestDocumentMaskingCosmosDB(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	envProd := "prod"
+	dbMsg := &store.DatabaseMessage{EffectiveEnvironmentID: &envProd, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "shop"}
+	innerAlg := &storepb.Algorithm{Mask: &storepb.Algorithm_InnerOuterMask_{InnerOuterMask: &storepb.Algorithm_InnerOuterMask{Type: storepb.Algorithm_InnerOuterMask_INNER, PrefixLen: 2, SuffixLen: 4, Substitution: "*"}}}
+	fullAlg := &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}}
+
+	protoMeta := &metadatapb.DatabaseSchemaMetadata{
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Tables: []*metadatapb.TableMetadata{{Name: "users"}, {Name: "logs"}},
+		}},
+	}
+	tables := []*storepb.TableCatalog{{
+		Name: "users",
+		ObjectSchema: &storepb.ObjectSchema{
+			Type: storepb.ObjectSchema_OBJECT,
+			Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+				"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
+				"phone": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.PhoneSemanticTypeID},
+				"name":  {Type: storepb.ObjectSchema_STRING},
+			}}},
+		},
 	}}
-	set2 := newDocumentMaskerSet()
-	s2, err := evaluateDocumentTable(dbMsg, "", usersTable, newMaskingEvaluator(p2, nil, stSetting), exPhone, set2)
-	require.NoError(t, err)
-	got, err = document.MaskJSON(`{"email":"alice@example.com","extra":{"k":"secret"},"name":"Alice","phone":"555-1234"}`, s2, set2.maskFunc())
-	require.NoError(t, err)
-	require.Equal(t, `{"email":"al***********.com","extra":{"k":"******"},"name":"******","phone":"555-1234"}`, got)
+	rules := []*storepb.MaskingRulePolicy_MaskingRule{
+		{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: innerAlg},
+		{Id: "r-prod", Condition: &expr.Expr{Expression: `resource.environment_id == "prod"`}, Algorithm: fullAlg},
+	}
+	exemptions := []*storepb.MaskingExemptionPolicy_Exemption{
+		{Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`}},
+	}
 
-	// Exempting all fields or unmatched classification_level returns nil schema.
-	s3, err := evaluateDocumentTable(dbMsg, "", usersTable, newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+	runPrepare := func(t *testing.T, container, stmt string) (*documentMaskingPlan, string) {
+		t.Helper()
+		qm := newTestDocumentQueryMasker(storepb.Engine_COSMOSDB, dbMsg, protoMeta, tables, rules, exemptions)
+		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_COSMOSDB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
+		require.NoError(t, err)
+		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_COSMOSDB, dbMsg, nil, nil, spans, container)
+		require.NoError(t, err)
+		return plan, refusal
+	}
+
+	t.Run("select masks tagged fields and allows exempted predicate", func(t *testing.T) {
+		t.Parallel()
+		plan, refusal := runPrepare(t, "users", `SELECT c.email, c.phone, c.name, c.extra FROM c WHERE c.phone = "555-1234"`)
+		require.Empty(t, refusal)
+		res := queryResultStrings(nil, `{"email":"alice@example.com","extra":"ok","name":"Alice","phone":"555-1234"}`)
+		require.NoError(t, plan.maskResults(res))
+		require.Equal(t, `{"email":"al***********.com","extra":"ok","name":"Alice","phone":"555-1234"}`, res[0].Rows[0].Values[0].GetStringValue())
+	})
+
+	t.Run("derived expression promotes to full mask while direct field keeps partial mask", func(t *testing.T) {
+		t.Parallel()
+		plan, refusal := runPrepare(t, "users", `SELECT c.email, SUBSTRING(c.email, 0, 7) AS sub FROM c`)
+		require.Empty(t, refusal)
+		res := queryResultStrings(nil, `{"email":"alice@example.com","sub":"alice@e"}`)
+		require.NoError(t, plan.maskResults(res))
+		require.Equal(t, `{"email":"al***********.com","sub":"******"}`, res[0].Rows[0].Values[0].GetStringValue())
+	})
+
+	t.Run("derived expression on exempted field stays unmasked", func(t *testing.T) {
+		t.Parallel()
+		plan, refusal := runPrepare(t, "users", `SELECT SUBSTRING(c.phone, 0, 3) AS sub FROM c`)
+		require.Empty(t, refusal)
+		res := queryResultStrings(nil, `{"sub":"555"}`)
+		require.NoError(t, plan.maskResults(res))
+		require.Equal(t, `{"sub":"555"}`, res[0].Rows[0].Values[0].GetStringValue())
+	})
+
+	t.Run("inferred container types mask arrays and refuse predicates when Type is unspecified", func(t *testing.T) {
+		t.Parallel()
+		inferredTables := []*storepb.TableCatalog{{
+			Name: "users",
+			ObjectSchema: &storepb.ObjectSchema{
+				Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+					"email": {SemanticType: masker.EmailSemanticTypeID},
+					"emails": {
+						Kind: &storepb.ObjectSchema_ArrayKind_{ArrayKind: &storepb.ObjectSchema_ArrayKind{
+							Kind: &storepb.ObjectSchema{SemanticType: masker.EmailSemanticTypeID},
+						}},
+					},
+				}}},
+			},
+		}}
+		prepareInferred := func(stmt string) (*documentMaskingPlan, string) {
+			qm := newTestDocumentQueryMasker(storepb.Engine_COSMOSDB, dbMsg, protoMeta, inferredTables, rules, exemptions)
+			spans, err := parser.GetQuerySpan(ctx, storepb.Engine_COSMOSDB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
+			require.NoError(t, err)
+			plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_COSMOSDB, dbMsg, nil, nil, spans, "users")
+			require.NoError(t, err)
+			return plan, refusal
+		}
+
+		plan, refusal := prepareInferred(`SELECT c.email, c.emails FROM c`)
+		require.Empty(t, refusal)
+		res := queryResultStrings(nil, `{"email":"alice@example.com","emails":["alice@example.com","bob@example.com"]}`)
+		require.NoError(t, plan.maskResults(res))
+		require.Equal(t, `{"email":"al***********.com","emails":["al***********.com","bo*********.com"]}`, res[0].Rows[0].Values[0].GetStringValue())
+
+		for _, stmt := range []string{
+			`SELECT * FROM c WHERE c.email = "alice@example.com"`,
+			`SELECT * FROM c WHERE c.emails[0] = "alice@example.com"`,
+		} {
+			plan, refusal = prepareInferred(stmt)
+			require.Nil(t, plan, stmt)
+			require.NotEmpty(t, refusal, stmt)
+		}
+	})
+
+	t.Run("where predicate on masked field is refused", func(t *testing.T) {
+		t.Parallel()
+		plan, refusal := runPrepare(t, "users", `SELECT * FROM c WHERE c.email = "alice@example.com"`)
+		require.Nil(t, plan)
+		require.Contains(t, refusal, "email")
+		require.NotContains(t, refusal, masker.EmailSemanticTypeID)
+		require.NotContains(t, refusal, "#")
+	})
+
+	t.Run("container without ObjectSchema is unmasked under prod rule", func(t *testing.T) {
+		t.Parallel()
+		plan, refusal := runPrepare(t, "logs", `SELECT * FROM c WHERE c.email = "alice@example.com"`)
+		require.Empty(t, refusal)
+		res := queryResultStrings(nil, `{"email":"alice@example.com"}`)
+		require.NoError(t, plan.maskResults(res))
+		require.Equal(t, `{"email":"alice@example.com"}`, res[0].Rows[0].Values[0].GetStringValue())
+	})
+}
+
+func TestDocumentMaskingElasticsearch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	envProd := "prod"
+	dbMsg := &store.DatabaseMessage{EffectiveEnvironmentID: &envProd, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "default"}
+	innerAlg := &storepb.Algorithm{Mask: &storepb.Algorithm_InnerOuterMask_{InnerOuterMask: &storepb.Algorithm_InnerOuterMask{Type: storepb.Algorithm_InnerOuterMask_INNER, PrefixLen: 2, SuffixLen: 4, Substitution: "*"}}}
+	fullAlg := &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}}
+
+	protoMeta := &metadatapb.DatabaseSchemaMetadata{
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Tables: []*metadatapb.TableMetadata{{Name: "users"}, {Name: "logs"}},
+		}},
+	}
+	tables := []*storepb.TableCatalog{{
+		Name: "users",
+		ObjectSchema: &storepb.ObjectSchema{
+			Type: storepb.ObjectSchema_OBJECT,
+			Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+				"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
+				"phone": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.PhoneSemanticTypeID},
+				"name":  {Type: storepb.ObjectSchema_STRING},
+			}}},
+		},
+	}}
+	rules := []*storepb.MaskingRulePolicy_MaskingRule{
+		{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: innerAlg},
+		{Id: "r-prod", Condition: &expr.Expr{Expression: `resource.environment_id == "prod"`}, Algorithm: fullAlg},
+	}
+	exemptions := []*storepb.MaskingExemptionPolicy_Exemption{
+		{Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`}},
+	}
+	driver := fakeMappingDriver{
+		mappings: document.Mappings{
+			"users": {
+				"email": {Type: "keyword"},
+				"phone": {Type: "keyword"},
+				"name":  {Type: "text"},
+			},
+			"logs": {
+				"email": {Type: "keyword"},
+			},
+		},
+	}
+
+	runPrepare := func(t *testing.T, stmt string) (*documentMaskingPlan, string) {
+		t.Helper()
+		qm := newTestDocumentQueryMasker(storepb.Engine_ELASTICSEARCH, dbMsg, protoMeta, tables, rules, exemptions)
+		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_ELASTICSEARCH, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
+		require.NoError(t, err)
+		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_ELASTICSEARCH, dbMsg, nil, driver, spans, "")
+		require.NoError(t, err)
+		return plan, refusal
+	}
+
+	t.Run("search masks source and fields while leaving exempted and unlisted fields unmasked", func(t *testing.T) {
+		t.Parallel()
+		plan, refusal := runPrepare(t, "GET /users/_search\n{\"query\":{\"term\":{\"phone\":\"555-1234\"}},\"fields\":[\"email\",\"phone\"]}")
+		require.Empty(t, refusal)
+		res := queryResultStrings(
+			[]string{"hits"},
+			`{"hits":[{"_index":"users","_source":{"email":"alice@example.com","extra":"ok","name":"Alice","phone":"555-1234"},"fields":{"email":["alice@example.com"],"phone":["555-1234"]}}]}`,
+		)
+		require.NoError(t, plan.maskResults(res))
+		require.Equal(
+			t,
+			`{"hits":[{"_index":"users","_source":{"email":"al***********.com","extra":"ok","name":"Alice","phone":"555-1234"},"fields":{"email":["al***********.com"],"phone":["555-1234"]}}]}`,
+			res[0].Rows[0].Values[0].GetStringValue(),
+		)
+	})
+
+	t.Run("search refuses predicate on masked field", func(t *testing.T) {
+		t.Parallel()
+		plan, refusal := runPrepare(t, "GET /users/_search\n{\"query\":{\"term\":{\"email\":\"alice@example.com\"}}}")
+		require.Nil(t, plan)
+		require.Contains(t, refusal, "email")
+		require.NotContains(t, refusal, masker.EmailSemanticTypeID)
+		require.NotContains(t, refusal, "#")
+	})
+
+	t.Run("index without ObjectSchema is unmasked under prod rule", func(t *testing.T) {
+		t.Parallel()
+		plan, refusal := runPrepare(t, "GET /logs/_search\n{\"query\":{\"term\":{\"email\":\"alice@example.com\"}}}")
+		require.Empty(t, refusal)
+		res := queryResultStrings(
+			[]string{"hits"},
+			`{"hits":[{"_index":"logs","_source":{"email":"alice@example.com"}}]}`,
+		)
+		require.NoError(t, plan.maskResults(res))
+		require.Equal(
+			t,
+			`{"hits":[{"_index":"logs","_source":{"email":"alice@example.com"}}]}`,
+			res[0].Rows[0].Values[0].GetStringValue(),
+		)
+	})
+}
+
+func TestLoadDocumentDatabaseFindLast(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	envProd := "prod"
+	dbMsg := &store.DatabaseMessage{EffectiveEnvironmentID: &envProd, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "shop"}
+	fullAlg := &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}}
+	rules := []*storepb.MaskingRulePolicy_MaskingRule{
 		{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: fullAlg},
-	}}, nil, stSetting), []*storepb.MaskingExemptionPolicy_Exemption{{Condition: &expr.Expr{Expression: `resource.table_name == "users"`}}}, newDocumentMaskerSet())
-	require.NoError(t, err)
-	require.Nil(t, s3)
+	}
+	maskedUsers := &storepb.TableCatalog{
+		Name: "users",
+		ObjectSchema: &storepb.ObjectSchema{
+			Type: storepb.ObjectSchema_OBJECT,
+			Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+				"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
+			}}},
+		},
+	}
+	untaggedNotes := &storepb.TableCatalog{
+		Name: "notes",
+		ObjectSchema: &storepb.ObjectSchema{
+			Type: storepb.ObjectSchema_OBJECT,
+			Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+				"title": {Type: storepb.ObjectSchema_STRING},
+			}}},
+		},
+	}
+	load := func(t *testing.T, schemas []*storepb.SchemaCatalog) *document.Database {
+		t.Helper()
+		qm := &queryMasker{
+			eval: newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: rules}, nil, &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes(nil)}),
+			dbs: map[string]*dbMaskScope{
+				dbMsg.DatabaseName: {
+					db:     dbMsg,
+					schema: model.NewDatabaseMetadata(nil, nil, &storepb.DatabaseConfig{Schemas: schemas}, storepb.Engine_MONGODB, true),
+				},
+			},
+			projects: map[string]*projectMaskScope{dbMsg.ProjectID: {}},
+		}
+		got, err := loadDocumentDatabase(ctx, qm, dbMsg.InstanceID, dbMsg.DatabaseName, nil, newDocumentMaskerSet())
+		require.NoError(t, err)
+		return got
+	}
 
-	s4, err := evaluateDocumentTable(dbMsg, "", &storepb.TableCatalog{Name: "users", ObjectSchema: &storepb.ObjectSchema{
-		Type: storepb.ObjectSchema_OBJECT,
-		Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
-			"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
-		}}},
-	}}, newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-		{Id: "r-l3", Condition: &expr.Expr{Expression: `resource.classification_level >= 3`}, Algorithm: fullAlg},
-	}}, nil, stSetting), nil, newDocumentMaskerSet())
-	require.NoError(t, err)
-	require.Nil(t, s4)
+	t.Run("later ObjectSchema overrides earlier empty catalog and omits nil schemas", func(t *testing.T) {
+		t.Parallel()
+		got := load(t, []*storepb.SchemaCatalog{
+			{Tables: []*storepb.TableCatalog{{Name: "users"}, untaggedNotes}},
+			{Tables: []*storepb.TableCatalog{maskedUsers}},
+		})
+		require.Len(t, got.Tables, 1)
+		require.Equal(t, "users", got.Tables[0].Name)
+		require.NotNil(t, got.Schema("users"))
+		require.Nil(t, got.Schema("notes"))
+	})
 
-	// documentMaskerSet reuses equal maskers and disambiguates distinct ones.
-	salt, err := masker.NewQuerySalt()
-	require.NoError(t, err)
-	m1, err := masker.ForAlgorithm(shaAlg, salt)
-	require.NoError(t, err)
-	m2, err := masker.ForAlgorithm(shaAlg, salt)
-	require.NoError(t, err)
-	set3 := newDocumentMaskerSet()
-	require.Equal(t, "bb.phone", set3.registerMasker("bb.phone", m1))
-	require.Equal(t, "bb.phone", set3.registerMasker("bb.phone", m2))
-	require.NotEqual(t, "bb.phone", set3.registerMasker("bb.phone", masker.NewDefaultFullMasker()))
+	t.Run("trailing empty catalog overrides earlier masked entry across and within schemas", func(t *testing.T) {
+		t.Parallel()
+		acrossSchemas := load(t, []*storepb.SchemaCatalog{
+			{Tables: []*storepb.TableCatalog{maskedUsers}},
+			{Tables: []*storepb.TableCatalog{{Name: "users"}}},
+		})
+		require.Empty(t, acrossSchemas.Tables)
+		require.Nil(t, acrossSchemas.Schema("users"))
+
+		withinSchema := load(t, []*storepb.SchemaCatalog{
+			{Tables: []*storepb.TableCatalog{maskedUsers, {Name: "users"}}},
+		})
+		require.Empty(t, withinSchema.Tables)
+		require.Nil(t, withinSchema.Schema("users"))
+	})
 }
