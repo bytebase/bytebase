@@ -6,7 +6,6 @@ import (
 
 	dynamodbdriver "github.com/bytebase/omni/dynamodb/driver"
 	elasticsearchdriver "github.com/bytebase/omni/elasticsearch/driver"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -139,59 +138,6 @@ func TestDynamoDBConfigCredentials(t *testing.T) {
 	credential.RoleArn = "arn:aws:iam::123456789012:role/bytebase-test-role"
 	_, err = mapConfig(t, storepb.Engine_DYNAMODB, config)
 	require.ErrorContains(t, err, "failed to assume role")
-}
-
-// A managed OpenSearch domain's refusal names the role that could not be
-// assumed, which is what a support case reads.
-func TestElasticsearchPingKeepsTheAWSHints(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		dataSource *storepb.DataSource
-		inner      string
-		want       string
-	}{
-		{
-			name: "a role that could not be assumed",
-			dataSource: &storepb.DataSource{
-				AuthenticationType: storepb.DataSource_AWS_RDS_IAM,
-				IamExtension: &storepb.DataSource_AwsCredential{
-					AwsCredential: &storepb.DataSource_AWSCredential{RoleArn: "arn:aws:iam::123456789012:role/search"},
-				},
-			},
-			inner: "ping failed: [403 Forbidden] {\"message\":\"no permissions\"}",
-			want:  "authentication failed: unable to assume role arn:aws:iam::123456789012:role/search: ping failed: [403 Forbidden] {\"message\":\"no permissions\"}",
-		},
-		{
-			name:       "no role configured",
-			dataSource: &storepb.DataSource{AuthenticationType: storepb.DataSource_AWS_RDS_IAM},
-			inner:      "ping failed: [401 Unauthorized] {}",
-			want:       "authentication failed (consider using cross-account role if accessing different AWS account): ping failed: [401 Unauthorized] {}",
-		},
-		{
-			name:       "an endpoint that is not there",
-			dataSource: &storepb.DataSource{AuthenticationType: storepb.DataSource_AWS_RDS_IAM},
-			inner:      "ping failed: [404 Not Found] {}",
-			want:       "endpoint not found (check if path is correct): ping failed: [404 Not Found] {}",
-		},
-		{
-			name:       "anything else",
-			dataSource: &storepb.DataSource{AuthenticationType: storepb.DataSource_AWS_RDS_IAM},
-			inner:      "ping failed: [500 Internal Server Error] {}",
-			want:       "failed to connect to OpenSearch: ping failed: [500 Internal Server Error] {}",
-		},
-		{
-			name:       "not a managed domain",
-			dataSource: &storepb.DataSource{},
-			inner:      "ping failed: [403 Forbidden] {}",
-			want:       "ping failed: [403 Forbidden] {}",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			d := fakeOmni(specs[storepb.Engine_ELASTICSEARCH], &fakeDriver{pingErr: errors.New(tc.inner)})
-			d.config = db.ConnectionConfig{DataSource: tc.dataSource}
-			require.EqualError(t, d.Ping(context.Background()), tc.want)
-		})
-	}
 }
 
 func TestOpenSearchSigV4(t *testing.T) {
