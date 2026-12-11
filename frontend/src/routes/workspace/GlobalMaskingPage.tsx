@@ -394,6 +394,27 @@ function TableLoadingSkeleton({
   );
 }
 
+// Matches the ID as a whole CEL string literal, so "bb.default-partial" does
+// not count as a reference to "bb.default".
+export function collectReferencedLegacySemanticTypeIds(
+  expressions: string[],
+  semanticTypeIds: string[]
+): Set<string> {
+  const referenced = new Set<string>();
+  for (const id of semanticTypeIds) {
+    if (!isLegacyBuiltinSemanticTypeId(id)) continue;
+    const literals = [`"${id}"`, `'${id}'`];
+    if (
+      expressions.some((expr) =>
+        literals.some((literal) => expr.includes(literal))
+      )
+    ) {
+      referenced.add(id);
+    }
+  }
+  return referenced;
+}
+
 export function GlobalMaskingPage() {
   const { t } = useTranslation();
   const hasSensitiveDataFeature = useAppStore((s) =>
@@ -870,18 +891,14 @@ export function GlobalMaskingPage() {
     () => getClassificationLevelOptions(),
     [classificationSettingsByName]
   );
-  const referencedLegacySemanticTypeIds = useMemo(() => {
-    const referenced = new Set<string>();
-    for (const rule of rules) {
-      const exprText = rule.condition?.expression ?? "";
-      for (const st of semanticTypes) {
-        if (isLegacyBuiltinSemanticTypeId(st.id) && exprText.includes(st.id)) {
-          referenced.add(st.id);
-        }
-      }
-    }
-    return referenced;
-  }, [rules, semanticTypes]);
+  const referencedLegacySemanticTypeIds = useMemo(
+    () =>
+      collectReferencedLegacySemanticTypeIds(
+        rules.map((rule) => rule.condition?.expression ?? ""),
+        semanticTypes.map((st) => st.id)
+      ),
+    [rules, semanticTypes]
+  );
   const semanticTypeOptions = useMemo(
     () =>
       filterSelectableSemanticTypes(

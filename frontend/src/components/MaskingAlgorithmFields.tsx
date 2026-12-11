@@ -31,7 +31,7 @@ import {
   AlgorithmSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
 
-interface RangeMaskSlice {
+export interface RangeMaskSlice {
   start: number;
   end: number;
   substitution: string;
@@ -39,10 +39,77 @@ interface RangeMaskSlice {
 
 export const DEFAULT_FULL_MASK_SUBSTITUTION = "******";
 const MAX_SUBSTITUTION_BYTES = 16;
+const INT32_MIN = -(2 ** 31);
+const INT32_MAX = 2 ** 31 - 1;
 const utf8Encoder = new TextEncoder();
 
 function utf8ByteLength(value: string): number {
   return utf8Encoder.encode(value).length;
+}
+
+function isInt32(value: number): boolean {
+  return Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX;
+}
+
+/**
+ * Mirrors the backend's ValidateRangeSliceBounds. A negative bound counts from
+ * the end of the value, so `start >= 0, end < 0` and `start < end < 0` are valid.
+ */
+export function isValidRangeSliceBounds(start: number, end: number): boolean {
+  if (!isInt32(start) || !isInt32(end)) return false;
+  if (start >= 0 === end >= 0) return start < end;
+  return start >= 0;
+}
+
+// Slices can only be compared when both bounds of both slices are anchored to
+// the same end of the value; otherwise overlap depends on the value's length.
+function rangeSlicesOverlap(a: RangeMaskSlice, b: RangeMaskSlice): boolean {
+  const anchor = (s: RangeMaskSlice) =>
+    s.start >= 0 && s.end >= 0
+      ? "head"
+      : s.start < 0 && s.end < 0
+        ? "tail"
+        : "";
+  const anchorA = anchor(a);
+  if (!anchorA || anchorA !== anchor(b)) return false;
+  return a.start < b.end && b.start < a.end;
+}
+
+export type RangeMaskSliceError =
+  | ""
+  | "slice-required"
+  | "slice-invalid-number"
+  | "slice-overlap"
+  | "substitution-required"
+  | "substitution-length";
+
+export function validateRangeMaskSlices(
+  slices: RangeMaskSlice[]
+): RangeMaskSliceError {
+  if (slices.length === 0) return "slice-required";
+  for (let i = 0; i < slices.length; i++) {
+    const slice = slices[i];
+    if (!isValidRangeSliceBounds(slice.start, slice.end)) {
+      return "slice-invalid-number";
+    }
+    for (let j = 0; j < i; j++) {
+      if (rangeSlicesOverlap(slice, slices[j])) return "slice-overlap";
+    }
+    if (!slice.substitution) return "substitution-required";
+    if (utf8ByteLength(slice.substitution) > MAX_SUBSTITUTION_BYTES) {
+      return "substitution-length";
+    }
+  }
+  return "";
+}
+
+/** Appends a one-character slice right after the furthest head-anchored slice. */
+export function nextRangeMaskSlice(slices: RangeMaskSlice[]): RangeMaskSlice {
+  const start = Math.max(
+    0,
+    ...slices.filter((s) => s.end >= 0).map((s) => s.end)
+  );
+  return { start, end: start + 1, substitution: "*" };
 }
 
 export function createDefaultFullMaskAlgorithm(): Algorithm {
@@ -91,11 +158,14 @@ export function MaskingAlgorithmFields({
   const initialType = getMaskingType(initialAlgorithm) ?? "full-mask";
 
   const [maskingType, setMaskingType] = useState<MaskingType>(initialType);
-  const [fullMaskSubstitution, setFullMaskSubstitution] = useState(
+  const storedFullMaskSubstitution =
     initialAlgorithm?.mask?.case === "fullMask"
-      ? initialAlgorithm.mask.value.substitution ||
-          DEFAULT_FULL_MASK_SUBSTITUTION
-      : DEFAULT_FULL_MASK_SUBSTITUTION
+      ? initialAlgorithm.mask.value.substitution
+      : undefined;
+  // An empty stored substitution means the backend default, so show the
+  // effective value without treating the unedited form as changed.
+  const [fullMaskSubstitution, setFullMaskSubstitution] = useState(
+    storedFullMaskSubstitution || DEFAULT_FULL_MASK_SUBSTITUTION
   );
   const [rangeMaskSlices, setRangeMaskSlices] = useState<RangeMaskSlice[]>(
     initialAlgorithm?.mask?.case === "rangeMask"
@@ -175,39 +245,26 @@ export function MaskingAlgorithmFields({
   };
 
   const rangeMaskErrorMessage = useMemo(() => {
-    if (rangeMaskSlices.length === 0) {
-      return t("settings.sensitive-data.algorithms.error.slice-required");
-    }
-    for (let i = 0; i < rangeMaskSlices.length; i++) {
-      const slice = rangeMaskSlices[i];
-      if (Number.isNaN(slice.start) || Number.isNaN(slice.end)) {
+    switch (validateRangeMaskSlices(rangeMaskSlices)) {
+      case "slice-required":
+        return t("settings.sensitive-data.algorithms.error.slice-required");
+      case "slice-invalid-number":
         return t(
           "settings.sensitive-data.algorithms.error.slice-invalid-number"
         );
-      }
-      if (slice.start < 0 || slice.end <= slice.start) {
-        return t(
-          "settings.sensitive-data.algorithms.error.slice-invalid-number"
-        );
-      }
-      for (let j = 0; j < i; j++) {
-        const pre = rangeMaskSlices[j];
-        if (!(slice.start >= pre.end || pre.start >= slice.end)) {
-          return t("settings.sensitive-data.algorithms.error.slice-overlap");
-        }
-      }
-      if (!slice.substitution) {
+      case "slice-overlap":
+        return t("settings.sensitive-data.algorithms.error.slice-overlap");
+      case "substitution-required":
         return t(
           "settings.sensitive-data.algorithms.error.substitution-required"
         );
-      }
-      if (utf8ByteLength(slice.substitution) > MAX_SUBSTITUTION_BYTES) {
+      case "substitution-length":
         return t(
           "settings.sensitive-data.algorithms.error.substitution-length"
         );
-      }
+      case "":
+        return "";
     }
-    return "";
   }, [rangeMaskSlices, t]);
 
   const errorMessage = useMemo(() => {
@@ -272,7 +329,11 @@ export function MaskingAlgorithmFields({
           mask: {
             case: "fullMask",
             value: create(Algorithm_FullMaskSchema, {
-              substitution: fullMaskSubstitution,
+              substitution:
+                storedFullMaskSubstitution === "" &&
+                fullMaskSubstitution === DEFAULT_FULL_MASK_SUBSTITUTION
+                  ? ""
+                  : fullMaskSubstitution,
             }),
           },
         });
@@ -317,6 +378,7 @@ export function MaskingAlgorithmFields({
     }
   }, [
     maskingType,
+    storedFullMaskSubstitution,
     fullMaskSubstitution,
     rangeMaskSlices,
     md5Salt,
@@ -467,6 +529,7 @@ export function MaskingAlgorithmFields({
                   <Input
                     id={startId}
                     type="number"
+                    step={1}
                     value={slice.start}
                     disabled={disabled}
                     className="w-20"
@@ -474,12 +537,16 @@ export function MaskingAlgorithmFields({
                     aria-describedby={
                       showRangeError ? rangeMaskErrorId : undefined
                     }
-                    onChange={(e) =>
-                      updateSlice(i, {
-                        start: Number(e.target.value),
-                        end: Math.max(Number(e.target.value) + 1, slice.end),
-                      })
-                    }
+                    onChange={(e) => {
+                      const start = Number(e.target.value);
+                      // Keep a head-anchored slice non-empty while typing;
+                      // tail-anchored ends are left as the user set them.
+                      const end =
+                        start >= 0 && slice.end >= 0 && slice.end <= start
+                          ? start + 1
+                          : slice.end;
+                      updateSlice(i, { start, end });
+                    }}
                     onBlur={() => markTouched("rangeMask")}
                   />
                 </div>
@@ -493,6 +560,7 @@ export function MaskingAlgorithmFields({
                   <Input
                     id={endId}
                     type="number"
+                    step={1}
                     value={slice.end}
                     disabled={disabled}
                     className="w-20"
@@ -555,17 +623,7 @@ export function MaskingAlgorithmFields({
             disabled={disabled}
             className="ml-auto"
             onClick={() =>
-              setRangeMaskSlices((prev) => {
-                const last = prev[prev.length - 1];
-                return [
-                  ...prev,
-                  {
-                    start: (last?.start ?? -1) + 1,
-                    end: (last?.end ?? 0) + 1,
-                    substitution: "*",
-                  },
-                ];
-              })
+              setRangeMaskSlices((prev) => [...prev, nextRangeMaskSlice(prev)])
             }
           >
             {t("common.add")}

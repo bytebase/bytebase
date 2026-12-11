@@ -75,6 +75,16 @@ describe("stringifyConditionExpression", () => {
       })
     ).toBe('resource.environment_id in ["staging", "prod"]');
   });
+
+  test("a schema-level resource emits resource.schema_name", () => {
+    expect(
+      stringifyConditionExpression({
+        databaseResources: [{ databaseFullName: A, schema: "public" }],
+      })
+    ).toBe(
+      '(resource.database == "instances/i/databases/a" && resource.schema_name in ["public"])'
+    );
+  });
 });
 
 describe("readableCondition proves the environments and keeps the rest best-effort", () => {
@@ -322,6 +332,50 @@ describe("convertFromExpr preserves unsupported scopes as raw conditions", () =>
       databaseResources: [{ databaseFullName: A }],
       expiredTime: "2026-10-01T00:00:00.000Z",
     });
+  });
+
+  test("keeps a classification range raw instead of summarizing one bound", () => {
+    expect(
+      convertFromExpr(
+        and(
+          eq("database", A),
+          call("_>_", resource("classification_level"), int(0)),
+          call("_<=_", resource("classification_level"), int(2))
+        )
+      )
+    ).toBeUndefined();
+    expect(
+      convertFromExpr(
+        or(
+          and(
+            eq("database", A),
+            call("_<=_", resource("classification_level"), int(1))
+          ),
+          and(
+            eq("database", "instances/i/databases/b"),
+            call("_<=_", resource("classification_level"), int(3))
+          )
+        )
+      )
+    ).toBeUndefined();
+  });
+
+  test("summarizes a classification bound repeated in every OR branch", () => {
+    const B = "instances/i/databases/b";
+    expect(
+      convertFromExpr(
+        or(
+          and(
+            eq("database", A),
+            call("_<=_", resource("classification_level"), int(3))
+          ),
+          and(
+            eq("database", B),
+            call("_<=_", resource("classification_level"), int(3))
+          )
+        )
+      )?.databaseResources
+    ).toEqual([{ databaseFullName: A }, { databaseFullName: B }]);
   });
 
   test("keeps a guaranteed expiration when the resource scope stays raw", () => {

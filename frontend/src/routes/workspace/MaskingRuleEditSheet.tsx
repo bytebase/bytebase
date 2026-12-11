@@ -281,6 +281,16 @@ function MaskingRuleEditForm({
     [isLegacyRule, legacySemanticType, maskingRule.semanticType]
   );
 
+  const legacyAlgorithmLabel = isLegacyRule
+    ? resolveLegacySemanticTypeAlgorithmLabel(
+        legacySemanticType,
+        maskingRule.semanticType,
+        t
+      )
+    : "";
+  const legacySemanticTypeLabel =
+    legacySemanticType?.title || maskingRule.semanticType;
+
   const [title, setTitle] = useState(
     initialDraft?.draft.title ?? maskingRule.condition?.title ?? ""
   );
@@ -790,17 +800,13 @@ function MaskingRuleEditForm({
                 {preservingLegacy ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="wrap-anywhere text-sm text-main">
-                      {resolveLegacySemanticTypeAlgorithmLabel(
-                        legacySemanticType,
-                        maskingRule.semanticType,
-                        t
-                      ) ||
-                        legacySemanticType?.title ||
-                        maskingRule.semanticType}
+                      {legacyAlgorithmLabel || legacySemanticTypeLabel}
                     </span>
-                    <span className="text-xs text-control-light">
-                      ({legacySemanticType?.title || maskingRule.semanticType})
-                    </span>
+                    {legacyAlgorithmLabel && (
+                      <span className="text-xs text-control-light">
+                        ({legacySemanticTypeLabel})
+                      </span>
+                    )}
                     <Badge variant="attention">
                       {t(
                         "settings.sensitive-data.global-rules.legacy-rule-badge"
