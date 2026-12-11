@@ -39,6 +39,11 @@ func TestNormalizeURL(t *testing.T) {
 			want: "https://contoso-eu.sharepoint.com/sites/finance/Exports",
 		},
 		{
+			name: "custom host",
+			raw:  "https://teams.example.com/sites/finance/Shared%20Documents/Exports",
+			want: "https://teams.example.com/sites/finance/Shared%20Documents/Exports",
+		},
+		{
 			name: "query, fragment, duplicate and trailing slashes",
 			raw:  "  https://contoso.sharepoint.com//sites/finance//Exports/project-a/?web=1#top ",
 			want: "https://contoso.sharepoint.com/sites/finance/Exports/project-a",
@@ -81,9 +86,6 @@ func TestNormalizeURL(t *testing.T) {
 		{name: "token sharing link", raw: "https://contoso.sharepoint.com/:x:/s/finance/EaBcDeF", wantErr: "sharing links are not supported"},
 		{name: "guest sharing link", raw: "https://contoso.sharepoint.com/:x:/g/finance/EaBcDeF", wantErr: "browser's address bar"},
 		{name: "http", raw: "http://contoso.sharepoint.com/sites/finance/Exports", wantErr: "https://"},
-		{name: "not sharepoint", raw: "https://contoso.example.com/sites/finance/Exports", wantErr: "not a SharePoint Online host"},
-		{name: "lookalike host", raw: "https://contoso.sharepoint.com.evil.com/sites/finance/Exports", wantErr: "not a SharePoint Online host"},
-		{name: "bare sharepoint host", raw: "https://sharepoint.com/sites/finance/Exports", wantErr: "not a SharePoint Online host"},
 		{name: "onedrive", raw: "https://contoso-my.sharepoint.com/personal/alice_contoso_com/Documents", wantErr: "OneDrive"},
 		{name: "port", raw: "https://contoso.sharepoint.com:8443/sites/finance/Exports", wantErr: "port"},
 		{name: "host only", raw: "https://contoso.sharepoint.com/", wantErr: "points to a site"},

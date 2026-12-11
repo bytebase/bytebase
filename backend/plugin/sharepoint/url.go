@@ -29,11 +29,7 @@ func NormalizeURL(raw string) (string, error) {
 		return "", errors.New("the SharePoint URL must not contain a user name or port")
 	}
 	host := strings.ToLower(u.Hostname())
-	tenant, ok := strings.CutSuffix(host, ".sharepoint.com")
-	if !ok || tenant == "" || strings.Contains(tenant, ".") {
-		return "", errors.Errorf("%q is not a SharePoint Online host; the URL must be on a *.sharepoint.com host", host)
-	}
-	if strings.HasSuffix(tenant, "-my") {
+	if tenant, ok := strings.CutSuffix(host, ".sharepoint.com"); ok && strings.HasSuffix(tenant, "-my") {
 		return "", errors.New("OneDrive URLs are not supported; use a document library or folder on a SharePoint site")
 	}
 
