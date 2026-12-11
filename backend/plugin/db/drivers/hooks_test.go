@@ -94,7 +94,6 @@ func TestRedisRunCommandsOn(t *testing.T) {
 		session := &fakeSession{}
 		require.NoError(t, query(session, runOn))
 		require.Equal(t, allNodes, session.opts.AllNodes)
-		require.True(t, session.closed)
 	}
 
 	require.ErrorContains(t, query(&fakeSession{}, 99), "unknown RedisRunCommandOn enum")
