@@ -16,6 +16,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/utils"
@@ -202,10 +203,31 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 	return "", nil
 }
 
+// check refuses spans whose conditions read masked columns or fields, and plans
+// the masking of document results when documents is set.
+func (m *queryMasker) check(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string, columns, documents bool) (*documentMaskingPlan, string, error) {
+	if columns {
+		if refusal, err := m.checkPredicates(ctx, spans, instance, user); err != nil || refusal != "" {
+			return nil, refusal, err
+		}
+	}
+	if !documents {
+		return nil, "", nil
+	}
+	return prepareDocumentMasking(ctx, m, instance.Metadata.GetEngine(), database, user, driver, spans, container)
+}
+
 // MaskResults masks query results in-place based on dynamic masking policies.
 func (m *queryMasker) MaskResults(ctx context.Context, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, instance *store.InstanceMessage, user *store.UserMessage) error {
 	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.ColumnMasking) {
 		return nil
+	}
+	// A result set beyond the resolved spans, such as a procedure's second one,
+	// has no lineage to mask by.
+	for _, result := range results[min(len(spans), len(results)):] {
+		if len(result.Rows) > 0 {
+			return errors.Errorf("masking cannot be applied: the query returned %d result sets but Bytebase resolved %d, so the query was not returned", len(results), len(spans))
+		}
 	}
 	for i := range min(len(spans), len(results)) {
 		span, result := spans[i], results[i]
@@ -316,17 +338,22 @@ func (m *queryMasker) columnMasker(instance *store.InstanceMessage, col omnianal
 		return masker.NewNoneMasker(), nil, nil
 	}
 	scope := m.dbs[col.Database]
-	if scope == nil || scope.db == nil || m.projects[scope.db.ProjectID] == nil {
+	if scope == nil || scope.db == nil {
 		return masker.NewNoneMasker(), nil, nil
 	}
 	colMeta, colCatalog := scope.column(col)
 	if colMeta == nil {
 		return masker.NewNoneMasker(), nil, nil
 	}
-	proj := m.projects[scope.db.ProjectID]
+	// A project that cannot be loaded grants no exemptions, and workspace rules still apply.
+	var classificationID string
+	var exemptions []*storepb.MaskingExemptionPolicy_Exemption
+	if proj := m.projects[scope.db.ProjectID]; proj != nil {
+		classificationID, exemptions = proj.classificationID, proj.exemptions
+	}
 	mk, reason, _, err := m.eval.evaluate(maskTarget{
 		db: scope.db, schema: col.Schema, table: col.Table, column: col.Column,
-		classificationID: proj.classificationID, catalog: colCatalog, exemptions: proj.exemptions,
+		classificationID: classificationID, catalog: colCatalog, exemptions: exemptions,
 	})
 	if err != nil {
 		return nil, nil, errors.Wrapf(err, "failed to evaluate masking level of database %q, schema %q, table %q, column %q", col.Database, col.Schema, col.Table, col.Column)
@@ -352,6 +379,8 @@ func maskingBlockedByUnresolvedColumns(span *omnianalysis.ResolvedSpan, instance
 	return span != nil && span.UnresolvedColumnsError != nil && instance != nil && engines.Supports(instance.Metadata.GetEngine(), engines.ColumnMasking)
 }
 
+// columnsMisalignedWithSpan includes DML, whose RETURNING or OUTPUT columns are
+// masked by position like a query's.
 func columnsMisalignedWithSpan(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult) bool {
-	return span.Type != omnianalysis.DML && span.Type != omnianalysis.DDL && len(result.Rows) > 0 && len(result.ColumnNames) != len(span.Results)
+	return span.Type != omnianalysis.DDL && len(result.Rows) > 0 && len(result.ColumnNames) != len(span.Results)
 }
