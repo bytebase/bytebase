@@ -94,7 +94,7 @@ export function ProjectSwitchPanel({
         <Button
           appearance="secondary"
           size="sm"
-          className="mb-2 mx-3 w-fit px-0 text-control-light hover:bg-transparent hover:text-control"
+          className="mb-2 w-fit px-0 text-control-light hover:bg-transparent hover:text-control"
           onClick={handleGotoWorkspace}
         >
           <ChevronLeft size={16} className="opacity-80" />
@@ -105,7 +105,7 @@ export function ProjectSwitchPanel({
         currentProjectName={currentProjectName}
         excludeDefaultProject={excludeDefaultProject}
         onSelectProject={handleProjectSelect}
-        scrollAreaClassName="max-h-[26rem] overflow-y-auto overflow-x-hidden"
+        scrollAreaClassName="-mx-3 max-h-[26rem] overflow-y-auto overflow-x-hidden"
         toolbarActions={
           allowToCreateProject ? (
             <Tooltip content={t("quick-action.new-project")}>

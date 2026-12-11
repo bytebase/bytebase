@@ -410,6 +410,57 @@ function sqlComposer(page: Page) {
   });
 }
 
+async function expectFullBleedProjectTable(picker: Locator) {
+  const table = picker.getByRole("table");
+  await expect(table.getByRole("button").first()).toBeVisible();
+  const inner = await picker.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left + element.clientLeft, right: rect.left + element.clientLeft + element.clientWidth };
+  });
+  const geometry = await table.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const scroller = element.parentElement!;
+    const scrollRect = scroller.getBoundingClientRect();
+    return {
+      tableLeft: rect.left,
+      tableRight: rect.right,
+      scrollerLeft: scrollRect.left,
+      scrollerRight: scrollRect.right,
+      contentLeft: scrollRect.left + scroller.clientLeft,
+      contentRight: scrollRect.left + scroller.clientLeft + scroller.clientWidth,
+    };
+  });
+  expect(Math.abs(geometry.scrollerLeft - inner.left), "project table scroller reaches the popup left edge").toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.scrollerRight - inner.right), "project table scroller reaches the popup right edge").toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.tableLeft - geometry.contentLeft), "project table fills the scroller left edge").toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.tableRight - geometry.contentRight), "project table fills the scroller before its scrollbar").toBeLessThanOrEqual(1);
+  const cells = await table.locator("th,td").evaluateAll((elements) => elements.flatMap((element) => {
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height || !element.textContent?.trim()) return [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let text = walker.nextNode();
+    while (text && !text.textContent?.trim()) text = walker.nextNode();
+    if (!text) return [];
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const style = getComputedStyle(element);
+    return [{
+      label: element.textContent.trim(),
+      tag: element.tagName,
+      paddingStart: Number.parseFloat(style.paddingInlineStart),
+      paddingEnd: Number.parseFloat(style.paddingInlineEnd),
+      textInset: range.getBoundingClientRect().left - rect.left,
+    }];
+  }));
+  expect(cells.some((cell) => cell.tag === "TH")).toBe(true);
+  expect(cells.some((cell) => cell.tag === "TD")).toBe(true);
+  for (const cell of cells) {
+    expect(cell.paddingStart, `${cell.label} inline start padding`).toBe(16);
+    expect(cell.paddingEnd, `${cell.label} inline end padding`).toBe(16);
+    expect(Math.abs(cell.textInset - 16), `${cell.label} rendered text inset`).toBeLessThanOrEqual(1);
+  }
+}
+
 async function expectControlsToFit(region: Locator, width: number, skipTable = false) {
   const controls = await region.locator("a,button").evaluateAll((elements, skipTable) => elements
     .filter((element) => !skipTable || !element.closest("table"))
@@ -987,7 +1038,7 @@ for (const width of [320, 390, 1280]) {
       await expect(page.getByRole("button", { name: "Query database", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /^New project$/i })).toHaveCount(0);
       await expect(sqlComposer(page)).toBeVisible();
-      await expect(sqlComposer(page)).toContainText(`Context: ${workspace.title}`);
+      await expect(sqlComposer(page).getByText(workspace.title, { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
       await expectControlsToFit(sqlComposer(page), width);
       const composerBox = (await sqlComposer(page).boundingBox())!;
@@ -997,6 +1048,9 @@ for (const width of [320, 390, 1280]) {
       expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(searchBox!.y);
       const tableBox = (await chooser.getByRole("table").boundingBox())!;
       expect(searchBox!.y + searchBox!.height).toBeLessThanOrEqual(tableBox.y);
+      expect(Math.abs(tableBox.x - titleBox.x), "embedded picker aligns with the Projects heading").toBeLessThanOrEqual(1);
+      expect(Math.abs(tableBox.x - directoryBox.x), "embedded picker has no extra left inset").toBeLessThanOrEqual(1);
+      expect(Math.abs(tableBox.x + tableBox.width - directoryBox.x - directoryBox.width), "embedded picker uses the full section width").toBeLessThanOrEqual(1);
       expect(tableBox.x).toBeGreaterThanOrEqual(0);
       expect(tableBox.x + tableBox.width).toBeLessThanOrEqual(width);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -1028,6 +1082,17 @@ for (const width of [320, 390, 1280]) {
       await expect(sqlComposer(page)).toBeVisible();
       const recentKey = storageKeyRecentProjects(workspaceCacheScope(true, workspace.name), users[0]);
       await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]"), recentKey)).toContain(env.project);
+      await page.getByRole("button", { name: "Select project", exact: true }).click();
+      const picker = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "All", exact: true }) });
+      const back = picker.getByRole("button", { name: "Back to workspace", exact: true });
+      await expect(back).toBeVisible();
+      await expect(picker.getByRole("tab", { name: "Recent", exact: true })).toHaveAttribute("aria-selected", "true");
+      const backBox = (await back.boundingBox())!;
+      const pickerBox = (await picker.boundingBox())!;
+      const toolbarBox = (await picker.getByRole("tablist").boundingBox())!;
+      expect(backBox.x - pickerBox.x, "Back to workspace outer inset").toBeGreaterThanOrEqual(12);
+      expect(Math.abs(backBox.x - toolbarBox.x), "Back to workspace shares the toolbar inset").toBeLessThanOrEqual(1);
+      await expectFullBleedProjectTable(picker);
       expect(provider.requests).toEqual([]);
       expect(executions).toEqual([]);
     } finally {
@@ -1176,9 +1241,18 @@ for (const { width, height, administrator } of [
       expect(pickerBox.x + pickerBox.width).toBeLessThanOrEqual(width);
       expect(pickerBox.y).toBeGreaterThanOrEqual(0);
       expect(pickerBox.y + pickerBox.height).toBeLessThanOrEqual(height);
-      const tableBox = (await picker.getByRole("table").boundingBox())!;
-      expect(tableBox.x).toBeGreaterThanOrEqual(pickerBox.x);
-      expect(tableBox.x + tableBox.width).toBeLessThanOrEqual(pickerBox.x + pickerBox.width);
+      await expectFullBleedProjectTable(picker);
+      const insetControls = [
+        picker.getByRole("tablist"),
+        picker.getByRole("textbox", { name: "Search", exact: true }),
+        picker.getByRole("combobox"),
+        ...(administrator ? [createProjectButton] : []),
+      ];
+      for (const control of insetControls) {
+        const box = (await control.boundingBox())!;
+        expect(box.x - pickerBox.x, "picker control left padding").toBeGreaterThanOrEqual(12);
+        expect(pickerBox.x + pickerBox.width - box.x - box.width, "picker control right padding").toBeGreaterThanOrEqual(12);
+      }
       await expect(picker.getByRole("combobox")).toBeInViewport({ ratio: 1 });
       if (shortViewportProjects.length) {
         const footerY = (await picker.getByRole("combobox").boundingBox())!.y;
