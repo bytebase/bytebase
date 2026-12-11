@@ -1134,6 +1134,58 @@ describe("approval configuration explanations", () => {
     expect(reviewers.parametersSchema.properties).not.toHaveProperty("project");
   });
 
+  test("advertises static health checks through the existing read-only overview", () => {
+    const overview = getToolDefinitions({ runMode: "read-only" }).find(
+      (tool) => tool.name === "get_approval_overview"
+    )!;
+    expect(overview.description).toContain("configuration health");
+    expect(overview.description).toContain("exact duplicate conditions");
+    expect(overview.description).toContain("same request type");
+    expect(overview.description).toContain("bb.settings.get");
+    expect(overview.description).toContain("No Project selection");
+  });
+
+  test("reads configuration health without write or reviewer permissions or Project intake", async () => {
+    const hasWorkspacePermission =
+      useAppStore.getState().hasWorkspacePermission;
+    const health = JSON.stringify({
+      policy: {
+        status: "available",
+        healthCheck: { checkedRules: 0, partial: false, findings: [] },
+      },
+    });
+    vi.mocked(createApprovalOverviewTool).mockReturnValueOnce(
+      vi.fn(async () => health)
+    );
+    useAppStore.setState({
+      hasWorkspacePermission: (permission) => permission === "bb.settings.get",
+    });
+    try {
+      const execute = createToolExecutor({} as AppRouterInstance, {
+        context: approvalScope.workspaceName,
+        workspaceName: approvalScope.workspaceName,
+        userName: "users/member@example.com",
+        chatId: "approval-health",
+        approvalScope,
+        runMode: "read-only",
+      });
+      expect(
+        await execute("get_approval_overview", {}, "health")
+      ).toMatchObject({
+        result: health,
+      });
+      expect(createApprovalOverviewTool).toHaveBeenLastCalledWith({
+        projectName: undefined,
+        isCurrent: expect.any(Function),
+      });
+      expect(approvalDraftApi.snapshot).not.toHaveBeenCalled();
+      expect(approvalDraftApi.prepare).not.toHaveBeenCalled();
+      expect(projectApi.getProject).not.toHaveBeenCalled();
+    } finally {
+      useAppStore.setState({ hasWorkspacePermission });
+    }
+  });
+
   test("reviewer guidance accepts verified typed Projects without allowing tool-level retargeting", () => {
     const reviewers = getToolDefinitions().find(
       (tool) => tool.name === "get_approval_reviewers"
