@@ -68,7 +68,7 @@ func TestPGCloudSQLIAMDialerClosesWithDriver(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, opened.Close(ctx))
 
-	d := &Driver{spec: specs[storepb.Engine_POSTGRES]}
+	d := &Driver{}
 	impl := openPG(t, d, config)
 	t.Cleanup(func() { _ = impl.Close() })
 	require.NoError(t, d.Close(ctx))

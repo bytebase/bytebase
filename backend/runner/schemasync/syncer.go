@@ -572,7 +572,7 @@ func (s *Syncer) doSyncDatabaseSchema(ctx context.Context, database *store.Datab
 		return "", errors.Wrapf(err, "failed to sync database schema for database %q", database.DatabaseName)
 	}
 	var schemaBuf bytes.Buffer
-	if err := driver.Dump(deadlineCtx, &schemaBuf, syncedDatabaseMetadata); err != nil {
+	if err := driver.Dump(deadlineCtx, &schemaBuf, withoutPriorBackupSchema(instance.Metadata.GetEngine(), syncedDatabaseMetadata)); err != nil {
 		return "", errors.Wrapf(err, "failed to dump database schema for database %q", database.DatabaseName)
 	}
 	rawDump := schemaBuf.Bytes()
@@ -705,4 +705,19 @@ func getOrDefaultLastSyncTime(t *timestamppb.Timestamp) time.Time {
 		return t.AsTime()
 	}
 	return time.Unix(0, 0)
+}
+
+// withoutPriorBackupSchema leaves out the schema an engine keeps prior backups
+// in, since a dump restores the user's database. It returns a copy and leaves
+// metadata unchanged.
+func withoutPriorBackupSchema(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) *metadatapb.DatabaseSchemaMetadata {
+	location, backupSchema := engines.PriorBackup(engine)
+	if location != engines.BackupInSchema || metadata == nil {
+		return metadata
+	}
+	filtered := proto.CloneOf(metadata)
+	filtered.Schemas = slices.DeleteFunc(filtered.Schemas, func(schema *metadatapb.SchemaMetadata) bool {
+		return schema.Name == backupSchema
+	})
+	return filtered
 }

@@ -15,7 +15,6 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
@@ -35,7 +34,7 @@ func TestInstanceMetadata(t *testing.T) {
 
 func TestQueryOptions(t *testing.T) {
 	session := &fakeSession{}
-	_, err := fakeOmni(specs[storepb.Engine_MYSQL], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "SELECT 1", db.QueryContext{
+	_, err := fakeOmni(&fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "SELECT 1", db.QueryContext{
 		Schema:               "app",
 		Limit:                25,
 		Explain:              true,

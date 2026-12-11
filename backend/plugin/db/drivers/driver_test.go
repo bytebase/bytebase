@@ -12,6 +12,7 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 	dorisdriver "github.com/bytebase/omni/doris/driver"
 	odriver "github.com/bytebase/omni/driver"
+	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 	mariadbdriver "github.com/bytebase/omni/mariadb/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
 	mysqldriver "github.com/bytebase/omni/mysql/driver"
@@ -21,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
@@ -46,29 +48,30 @@ func TestOpenRoutesToTheEngineDriver(t *testing.T) {
 func TestOpenClosesWhatConfigAcquired(t *testing.T) {
 	ctx := context.Background()
 	closed := 0
+	var opened *fakeDriver
+	var openErr error
 	s := spec{
+		engine: odriver.NewEngine[odriver.NoOptions](func(context.Context, odriver.Config) (*fakeDriver, error) {
+			return opened, openErr
+		}, nil),
 		config: []step{func(o *opening) error {
 			o.d.closers = append(o.d.closers, func() error { closed++; return nil })
 			return nil
 		}},
-		open: func(context.Context, odriver.Engine, odriver.Config, db.ConnectionConfig) (odriver.Driver, error) {
-			return nil, errors.New("open failed")
-		},
 	}
+	openErr = errors.New("open failed")
 	_, err := openSpec(ctx, s, db.ConnectionConfig{})
 	require.EqualError(t, err, "open failed")
 	require.Equal(t, 1, closed)
 
-	fake, session := &fakeDriver{}, &fakeSession{}
-	s.open = func(context.Context, odriver.Engine, odriver.Config, db.ConnectionConfig) (odriver.Driver, error) {
-		return fake, nil
-	}
-	opened, err := openSpec(ctx, s, db.ConnectionConfig{})
+	opened, openErr = &fakeDriver{}, nil
+	session := &fakeSession{}
+	d, err := openSpec(ctx, s, db.ConnectionConfig{})
 	require.NoError(t, err)
-	opened.(*Driver).session = session
-	require.NoError(t, opened.Close(ctx))
+	d.(*Driver).session = session
+	require.NoError(t, d.Close(ctx))
 	require.True(t, session.closed)
-	require.True(t, fake.closed)
+	require.True(t, opened.closed)
 	require.Equal(t, 2, closed)
 }
 
@@ -85,15 +88,15 @@ func (*capableDriver) Activity(context.Context, string) (*odriver.Activity, erro
 
 func TestDriverCapabilities(t *testing.T) {
 	ctx := context.Background()
-	plain := fakeOmni(spec{}, &fakeDriver{})
+	plain := fakeOmni(&fakeDriver{})
 	_, ok := db.As[odriver.Prober](plain)
 	require.False(t, ok)
 	_, ok = db.As[odriver.ActivityReader](plain)
 	require.False(t, ok)
-	_, err := fakeOmni(spec{}, struct{ odriver.Driver }{}).Execute(ctx, "SELECT 1", db.ExecuteOptions{})
+	_, err := fakeOmni(struct{ odriver.Driver }{}).Execute(ctx, "SELECT 1", db.ExecuteOptions{})
 	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
 
-	capable := fakeOmni(spec{}, &capableDriver{})
+	capable := fakeOmni(&capableDriver{})
 	prober, ok := db.As[odriver.Prober](capable)
 	require.True(t, ok)
 	// The advisor asks the probe it holds for the driver's other capabilities.
@@ -131,7 +134,7 @@ func TestQuerySession(t *testing.T) {
 			return nil, nil
 		}}
 		fake := &fakeDriver{sessions: []*fakeSession{session}}
-		d := fakeOmni(spec{}, fake)
+		d := fakeOmni(fake)
 		var wg sync.WaitGroup
 		for range 4 {
 			wg.Go(func() { _, _ = d.QueryConn(ctx, "SELECT 1", db.QueryContext{}) })
@@ -147,7 +150,7 @@ func TestQuerySession(t *testing.T) {
 			return []*odriver.Result{{Statement: "SELECT 1"}}, failed
 		}}
 		fake := &fakeDriver{sessions: []*fakeSession{session}}
-		d := fakeOmni(spec{}, fake)
+		d := fakeOmni(fake)
 		results, err := d.QueryConn(ctx, "SELECT 1", db.QueryContext{})
 		require.ErrorIs(t, err, failed)
 		require.Nil(t, results)
@@ -160,7 +163,7 @@ func TestQuerySession(t *testing.T) {
 	t.Run("a session that can tell decides", func(t *testing.T) {
 		session := &checkedSession{usable: func(err error) bool { return err != nil }}
 		session.queryFn = func(context.Context, string) ([]*odriver.Result, error) { return nil, failed }
-		d := fakeOmni(spec{}, &fakeDriver{})
+		d := fakeOmni(&fakeDriver{})
 		d.session = session
 		_, err := d.QueryConn(ctx, "SELECT 1", db.QueryContext{})
 		require.ErrorIs(t, err, failed)
@@ -176,7 +179,7 @@ func TestQuerySession(t *testing.T) {
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 		session := &checkedSession{usable: func(error) bool { return true }}
-		d := fakeOmni(spec{}, &fakeDriver{})
+		d := fakeOmni(&fakeDriver{})
 		d.session = session
 		_, err := d.QueryConn(canceled, "SELECT 1", db.QueryContext{})
 		require.NoError(t, err)
@@ -185,7 +188,7 @@ func TestQuerySession(t *testing.T) {
 	})
 
 	t.Run("an open failure is the call's", func(t *testing.T) {
-		_, err := fakeOmni(spec{}, &fakeDriver{sessionErr: failed}).QueryConn(ctx, "SELECT 1", db.QueryContext{})
+		_, err := fakeOmni(&fakeDriver{sessionErr: failed}).QueryConn(ctx, "SELECT 1", db.QueryContext{})
 		require.ErrorIs(t, err, failed)
 	})
 }
@@ -209,7 +212,7 @@ func (*syncingDriver) SyncDatabase(context.Context) (*metadatapb.DatabaseSchemaM
 
 func TestSync(t *testing.T) {
 	ctx := context.Background()
-	d := fakeOmni(spec{}, &syncingDriver{})
+	d := fakeOmni(&syncingDriver{})
 	instance, err := d.SyncInstance(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "8.0.0", instance.Version)
@@ -253,4 +256,55 @@ func TestExplainFormats(t *testing.T) {
 	// Databricks plans a statement through its own SQL, so it takes the text
 	// plan every engine without a reader of its own reports.
 	require.Equal(t, []omnianalysis.ExplainFormat{omnianalysis.ExplainFormatText}, formats(storepb.Engine_DATABRICKS))
+}
+
+// TestElasticsearchReadsFieldMappings pins that an opened Elasticsearch
+// driver offers the field mapping reader data masking asks for through db.As.
+func TestElasticsearchReadsFieldMappings(t *testing.T) {
+	driver, err := Open(context.Background(), storepb.Engine_ELASTICSEARCH, db.ConnectionConfig{DataSource: &storepb.DataSource{Host: "localhost", Port: "9200"}})
+	require.NoError(t, err)
+	defer func() { _ = driver.Close(context.Background()) }()
+	_, ok := db.As[interface {
+		FieldMappings(ctx context.Context, tables []string) (esanalysis.Mappings, error)
+	}](driver)
+	require.True(t, ok)
+}
+
+func TestQueryReportsAFailedStatementOnItsResult(t *testing.T) {
+	for engine, queryContext := range map[storepb.Engine]db.QueryContext{
+		storepb.Engine_COSMOSDB:      {Container: "cities"},
+		storepb.Engine_ELASTICSEARCH: {},
+	} {
+		session := &fakeSession{results: []*odriver.Result{
+			{Statement: "first", Columns: []odriver.Column{{Name: "result"}}, Rows: [][]odriver.Value{{{Kind: odriver.String, String: "ok"}}}},
+			{Statement: "second", Err: errors.New("not found")},
+		}}
+		results, err := fakeOmni(&fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "SELECT * FROM c", queryContext)
+		require.NoError(t, err, engine)
+		require.Len(t, results, 2, engine)
+		require.Empty(t, results[0].Error, engine)
+		require.Equal(t, int64(1), results[0].RowsCount, engine)
+		require.Equal(t, "second", results[1].Statement, engine)
+		require.Equal(t, "not found", results[1].Error, engine)
+	}
+}
+
+func TestRedisRunCommandsOn(t *testing.T) {
+	query := func(session *fakeSession, runOn v1pb.QueryOption_RedisRunCommandsOn) error {
+		_, err := fakeOmni(&fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "DBSIZE", db.QueryContext{
+			Option: &v1pb.QueryOption{RedisRunCommandsOn: runOn},
+		})
+		return err
+	}
+	for runOn, allNodes := range map[v1pb.QueryOption_RedisRunCommandsOn]bool{
+		v1pb.QueryOption_REDIS_RUN_COMMANDS_ON_UNSPECIFIED: false,
+		v1pb.QueryOption_SINGLE_NODE:                       false,
+		v1pb.QueryOption_ALL_NODES:                         true,
+	} {
+		session := &fakeSession{}
+		require.NoError(t, query(session, runOn))
+		require.Equal(t, allNodes, session.opts.AllNodes)
+	}
+
+	require.ErrorContains(t, query(&fakeSession{}, 99), "unknown RedisRunCommandOn enum")
 }

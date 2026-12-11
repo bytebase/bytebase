@@ -8971,6 +8971,10 @@ This field is populated when syncing from the database. When empty (e.g., when p
 | without_system_versioning | [bool](#bool) |  | Whether the column of a system-versioned table is declared WITHOUT SYSTEM VERSIONING. MariaDB specific field. |
 | sparse | [bool](#bool) |  | Whether the column is SPARSE. SQL Server specific field. |
 | inherited | [bool](#bool) |  | Whether the table has the column only because a table it inherits from does. PostgreSQL specific field. |
+| not_null_constraint_name | [string](#string) |  | The name of the column&#39;s NOT NULL constraint. Empty when the column is nullable or the server catalogs no such constraint. PostgreSQL 18 and later. |
+| not_null_no_inherit | [bool](#bool) |  | Whether the column&#39;s NOT NULL constraint is NO INHERIT. PostgreSQL 18 and later. |
+| not_null_not_validated | [bool](#bool) |  | Whether the column&#39;s NOT NULL constraint is NOT VALID. PostgreSQL 18 and later. |
+| not_null_inherited | [bool](#bool) |  | Whether the table has the column&#39;s NOT NULL constraint only because a table it inherits from does. PostgreSQL 18 and later. |
 
 
 
@@ -9442,6 +9446,7 @@ ForeignKeyMetadata is the metadata for foreign keys.
 | not_for_replication | [bool](#bool) |  | Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field. |
 | deferrable | [bool](#bool) |  | Whether the foreign key is DEFERRABLE. PostgreSQL specific field. |
 | initially_deferred | [bool](#bool) |  | Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field. |
+| period | [bool](#bool) |  | Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18 and later. |
 
 
 

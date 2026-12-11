@@ -88,11 +88,11 @@ func TestExecuteLogsCommandRangesInTheSheet(t *testing.T) {
 		"byte order mark, no directive": "\uFEFFCREATE TABLE t (id INT, name VARCHAR(20));\nINSERT INTO t VALUES (1, '你好🙂');\nUPDATE t SET name = 'ü' WHERE id = 1;",
 		"leading blanks":                "\n\n  -- txn-mode = off  \n\nCREATE TABLE t (id INT, name VARCHAR(20)); INSERT INTO t VALUES (1, '你好🙂'); UPDATE t SET name = 'ü' WHERE id = 1;",
 	}
-	for engine, s := range specs {
+	for engine := range specs {
 		for name, sheet := range sheets {
 			t.Run(engine.String()+"/"+name, func(t *testing.T) {
 				executor := &locatingExecutor{statements: statements}
-				d := fakeOmni(s, executor)
+				d := fakeOmni(executor)
 				var got []string
 				_, err := d.Execute(context.Background(), sheet, db.ExecuteOptions{
 					CreateTaskRunLog: func(_ time.Time, entry *storepb.TaskRunLog) error {
