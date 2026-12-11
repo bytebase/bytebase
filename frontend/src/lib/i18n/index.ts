@@ -1,13 +1,16 @@
 import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
+import arSADynamic from "@/locales/dynamic/ar-SA.json";
 import enUSDynamic from "@/locales/dynamic/en-US.json";
 import esESDynamic from "@/locales/dynamic/es-ES.json";
 import jaJPDynamic from "@/locales/dynamic/ja-JP.json";
 import viVNDynamic from "@/locales/dynamic/vi-VN.json";
 import zhCNDynamic from "@/locales/dynamic/zh-CN.json";
+import arSA from "@/locales/ar-SA.json";
 import enUS from "@/locales/en-US.json";
 import esES from "@/locales/es-ES.json";
 import jaJP from "@/locales/ja-JP.json";
+import arSASQLReview from "@/locales/sql-review/ar-SA.json";
 import enUSSQLReview from "@/locales/sql-review/en-US.json";
 import esESSQLReview from "@/locales/sql-review/es-ES.json";
 import jaJPSQLReview from "@/locales/sql-review/ja-JP.json";
@@ -34,11 +37,14 @@ function getLocale(): string {
     }
   }
   const nav = navigator.language;
+  // Regional Arabic (ar-EG, ar-AE, ...) uses the one Arabic bundle.
+  if (nav.split("-")[0] === "ar") return "ar-SA";
   const mapping: Record<string, string> = {
     en: "en-US",
     ja: "ja-JP",
     es: "es-ES",
     vi: "vi-VN",
+    ar: "ar-SA",
   };
   return mapping[nav] ?? (nav.includes("-") ? nav : "en-US");
 }
@@ -89,6 +95,13 @@ const resources = {
       main: viVN,
       dynamic: viVNDynamic,
       sqlReview: viVNSQLReview,
+    }),
+  },
+  "ar-SA": {
+    translation: buildTranslation({
+      main: arSA,
+      dynamic: arSADynamic,
+      sqlReview: arSASQLReview,
     }),
   },
 };
