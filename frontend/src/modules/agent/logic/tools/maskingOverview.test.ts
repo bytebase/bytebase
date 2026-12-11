@@ -616,10 +616,11 @@ describe("masking overview", () => {
     });
     expect(result.semanticTypes.types).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({
+        {
           id: "bb.email",
-          algorithm: { kind: "unspecified" },
-        }),
+          title: expect.any(String),
+          description: expect.any(String),
+        },
         expect.objectContaining({
           id: "bb.default",
           algorithm: expect.objectContaining({ kind: "default-full-mask" }),
@@ -899,10 +900,11 @@ describe("masking overview", () => {
       totalTypes: 13,
       truncated: false,
       types: expect.arrayContaining([
-        expect.objectContaining({
+        {
           id: "bb.email",
-          algorithm: { kind: "unspecified" },
-        }),
+          title: expect.any(String),
+          description: expect.any(String),
+        },
         expect.objectContaining({
           id: "bb.default",
           algorithm: { kind: "default-full-mask", substitution: "******" },
@@ -968,12 +970,11 @@ describe("masking overview", () => {
     expect(result.semanticTypes.types).toHaveLength(100);
     expect(result.semanticTypes.totalTypes).toBe(113);
     expect(result.semanticTypes.truncated).toBe(true);
-    expect(result.semanticTypes.types[0]).toEqual(
-      expect.objectContaining({
-        id: "bb.email",
-        algorithm: { kind: "unspecified" },
-      })
-    );
+    expect(result.semanticTypes.types[0]).toEqual({
+      id: "bb.email",
+      title: expect.any(String),
+      description: expect.any(String),
+    });
     expect(result.semanticTypes.types[11]).toEqual(
       expect.objectContaining({
         id: "bb.default",

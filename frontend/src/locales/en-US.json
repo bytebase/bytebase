@@ -291,10 +291,10 @@
         "workspace": "All workspace databases"
       },
       "semantic-type-choice": {
-        "create": "Create a custom masking type…",
-        "create-description": "Prepare a new semantic type with your masking settings.",
-        "create-placeholder": "Describe how values should be masked",
-        "question": "Which semantic type should mask these columns?"
+        "create": "Create a custom semantic type…",
+        "create-description": "Prepare a new semantic type to tag sensitive columns.",
+        "create-placeholder": "Describe the data this type identifies",
+        "question": "Which semantic type should this rule match?"
       },
       "unmask-method": {
         "exemption": "Masking exemption",

@@ -291,10 +291,10 @@
         "workspace": "Todas las bases de datos del espacio de trabajo"
       },
       "semantic-type-choice": {
-        "create": "Crear un tipo de enmascaramiento personalizado…",
-        "create-description": "Preparar un nuevo tipo semántico con su configuración de enmascaramiento.",
-        "create-placeholder": "Describe cómo deben enmascararse los valores",
-        "question": "¿Qué tipo semántico debe enmascarar estas columnas?"
+        "create": "Crear un tipo semántico personalizado…",
+        "create-description": "Preparar un nuevo tipo semántico para etiquetar columnas sensibles.",
+        "create-placeholder": "Describe los datos que identifica este tipo",
+        "question": "¿Con qué tipo semántico debe coincidir esta regla?"
       },
       "unmask-method": {
         "exemption": "Exención de enmascaramiento",

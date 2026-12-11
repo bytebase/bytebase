@@ -63,7 +63,8 @@ export interface MaskingOverviewArgs {
   semanticTypeId?: string;
 }
 
-function summarizeAlgorithm(algorithm?: Algorithm) {
+// Never exposes an MD5 salt; reports only whether one is configured.
+export function summarizeAlgorithm(algorithm?: Algorithm) {
   switch (algorithm?.mask?.case) {
     case "fullMask":
       return {
@@ -209,7 +210,7 @@ function summarizeSemanticTypeAlgorithm(id: string, algorithm?: Algorithm) {
       },
     };
   }
-  return summarizeAlgorithm(algorithm);
+  return algorithm?.mask?.case ? summarizeAlgorithm(algorithm) : undefined;
 }
 
 function summarizeSemanticTypes(
@@ -232,12 +233,15 @@ function summarizeSemanticTypes(
           requestedTypeId: semanticTypeId,
           requestedTypeFound: selected.length > 0,
         }),
-    types: selected.map((type) => ({
-      id: boundedText(type.id),
-      title: boundedText(type.title),
-      description: boundedText(type.description),
-      algorithm: summarizeSemanticTypeAlgorithm(type.id, type.algorithm),
-    })),
+    types: selected.map((type) => {
+      const algorithm = summarizeSemanticTypeAlgorithm(type.id, type.algorithm);
+      return {
+        id: boundedText(type.id),
+        title: boundedText(type.title),
+        description: boundedText(type.description),
+        ...(algorithm ? { algorithm } : {}),
+      };
+    }),
     totalTypes: types.length,
     truncated: semanticTypeId === undefined && types.length > MAX_POLICY_ITEMS,
   };

@@ -26,7 +26,10 @@ import {
   IssueSchema,
 } from "@/types/proto-es/v1/issue_service_pb";
 import { PolicySchema } from "@/types/proto-es/v1/org_policy_service_pb";
-import { WorkspaceApprovalSetting_Rule_Source as ApprovalSource } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  AlgorithmSchema,
+  WorkspaceApprovalSetting_Rule_Source as ApprovalSource,
+} from "@/types/proto-es/v1/setting_service_pb";
 import {
   PlanType,
   SubscriptionSchema,
@@ -688,7 +691,8 @@ vi.mock("./instanceOverview", () => ({
   createInstanceOverviewTool: instanceOverviewApi.create,
   resolveInstanceNameFromPagePath: instanceOverviewApi.resolveName,
 }));
-vi.mock("./maskingOverview", () => ({
+vi.mock("./maskingOverview", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./maskingOverview")>()),
   createMaskingOverviewTool: maskingOverviewApi.create,
 }));
 vi.mock("./domAction", () => ({
@@ -3127,6 +3131,46 @@ describe("done tool", () => {
       });
       expect(JSON.parse(prepared.result)).not.toHaveProperty("draftId");
     }
+  });
+
+  test("never returns an unsaved editor's MD5 salt to the model", async () => {
+    const snapshot = {
+      sessionId: "editor-md5",
+      revision: "3",
+      mode: "edit" as const,
+      title: "Hash email",
+      condition: 'resource.column_name == "email"',
+      algorithm: create(AlgorithmSchema, {
+        mask: { case: "md5Mask", value: { salt: "plaintext-salt" } },
+      }),
+    };
+    maskingDraftApi.snapshot.mockResolvedValueOnce(snapshot);
+    const executor = createToolExecutor({} as AppRouterInstance, {
+      chatId: "chat-1",
+      userName: "users/1",
+      workspaceName: "workspaces/test",
+    });
+
+    const result = await executor("get_masking_rule_draft", {}, "read-md5");
+    expect(result.kind).toBe("tool_result");
+    if (result.kind === "tool_result") {
+      expect(result.result).not.toContain("plaintext-salt");
+      expect(JSON.parse(result.result).draft).toEqual({
+        sessionId: "editor-md5",
+        revision: "3",
+        mode: "edit",
+        title: "Hash email",
+        condition: 'resource.column_name == "email"',
+        algorithm: { kind: "md5-mask", saltConfigured: true },
+      });
+    }
+
+    await executor("prepare_masking_rule_draft", {}, "prepare-md5");
+    expect(maskingDraftApi.prepare).toHaveBeenLastCalledWith(
+      {},
+      expect.anything(),
+      { requireSourceMatch: true, source: snapshot }
+    );
   });
 
   test("anchors a refinement to the unsaved snapshot actually read by this run", async () => {

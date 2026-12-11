@@ -291,10 +291,10 @@
         "workspace": "ワークスペース内のすべてのデータベース"
       },
       "semantic-type-choice": {
-        "create": "カスタムマスキングタイプを作成…",
-        "create-description": "指定したマスキング設定で新しいセマンティックタイプを準備します。",
-        "create-placeholder": "希望するマスキング方法を入力",
-        "question": "これらの列に使用するセマンティックタイプを選択してください。"
+        "create": "カスタムセマンティックタイプを作成…",
+        "create-description": "機密列にタグ付けする新しいセマンティックタイプを準備します。",
+        "create-placeholder": "このタイプで識別するデータを入力",
+        "question": "このルールで対象とするセマンティックタイプを選択してください。"
       },
       "unmask-method": {
         "exemption": "マスキング免除",
