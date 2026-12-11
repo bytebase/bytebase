@@ -417,6 +417,44 @@ export const instanceV1SupportsSchemaRollback = (engine: Engine): boolean => {
   ].includes(engine);
 };
 
+export type IsolationLevel =
+  | "READ_UNCOMMITTED"
+  | "READ_COMMITTED"
+  | "REPEATABLE_READ"
+  | "SERIALIZABLE";
+
+export const ISOLATION_LEVELS: IsolationLevel[] = [
+  "READ_UNCOMMITTED",
+  "READ_COMMITTED",
+  "REPEATABLE_READ",
+  "SERIALIZABLE",
+];
+
+// The levels each engine runs a change script's -- txn-isolation directive at.
+// TiDB refuses READ UNCOMMITTED and SERIALIZABLE, and OceanBase runs READ
+// UNCOMMITTED as READ COMMITTED.
+const ENGINE_ISOLATION_LEVELS = new Map<Engine, IsolationLevel[]>([
+  [Engine.MYSQL, ISOLATION_LEVELS],
+  [Engine.MARIADB, ISOLATION_LEVELS],
+  [Engine.TIDB, ["READ_COMMITTED", "REPEATABLE_READ"]],
+  [Engine.OCEANBASE, ["READ_COMMITTED", "REPEATABLE_READ", "SERIALIZABLE"]],
+]);
+
+// isolationLevelsForEngines returns the levels every engine runs, none when
+// there is no engine or one of them takes no isolation directive.
+export const isolationLevelsForEngines = (
+  engines: Engine[]
+): IsolationLevel[] => {
+  if (engines.length === 0) {
+    return [];
+  }
+  return ISOLATION_LEVELS.filter((level) =>
+    engines.every((engine) =>
+      ENGINE_ISOLATION_LEVELS.get(engine)?.includes(level)
+    )
+  );
+};
+
 // Engines whose prior backup a change can request.
 export const BACKUP_AVAILABLE_ENGINES = [
   Engine.MYSQL,

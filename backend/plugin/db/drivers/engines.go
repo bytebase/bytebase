@@ -33,8 +33,8 @@ var specs = map[storepb.Engine]spec{
 	storepb.Engine_CLICKHOUSE: {config: []step{extraParams, staticTLS, tunnel}},
 	// CockroachDB and Redshift print timestamps as PostgreSQL does.
 	storepb.Engine_COCKROACHDB: {
-		config:    []step{certKeyPair, fallbackDatabase, taskRunApplicationName, hostTLS, tunnel},
-		noRetries: true, fillZeroAffectedRows: true, formatTimestamp: pgdriver.FormatTimestamp,
+		config:               []step{certKeyPair, fallbackDatabase, taskRunApplicationName, hostTLS, tunnel},
+		fillZeroAffectedRows: true, formatTimestamp: pgdriver.FormatTimestamp,
 	},
 	// Cosmos DB executes nothing: the query language has no statement that
 	// changes data, and the omni driver has no Executor.
@@ -55,7 +55,7 @@ var specs = map[storepb.Engine]spec{
 		fallbackDatabase, extraParams, mssqlEncryption, azureToken,
 	}},
 	storepb.Engine_MYSQL: {
-		config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true, noRetries: true,
+		config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true,
 	},
 	storepb.Engine_OCEANBASE: {
 		config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true,
@@ -75,7 +75,9 @@ var specs = map[storepb.Engine]spec{
 	},
 	storepb.Engine_SPANNER:   {config: []step{fallbackDatabase, gcpCredential, spannerOptions, spannerTLS}},
 	storepb.Engine_STARROCKS: {config: []step{bytebaseApplicationName, tunnel, staticTLS}},
-	storepb.Engine_TIDB:      {config: []step{bytebaseApplicationName, extraParams, tunnel, staticTLS}},
+	storepb.Engine_TIDB: {
+		config: []step{bytebaseApplicationName, extraParams, tunnel, staticTLS}, passIsolation: true,
+	},
 	// Trino's database is the catalog.
 	storepb.Engine_TRINO: {config: []step{fallbackDatabase, staticTLS}, fillZeroAffectedRows: true},
 }

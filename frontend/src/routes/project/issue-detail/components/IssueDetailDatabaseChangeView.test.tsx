@@ -283,7 +283,9 @@ vi.mock("@/utils/v1/databaseGroup", () => ({
 
 vi.mock("@/utils/v1/instance", () => ({
   BACKUP_AVAILABLE_ENGINES: [],
+  ISOLATION_LEVELS: [],
   instanceV1SupportsTransactionMode: mocks.instanceV1SupportsTransactionMode,
+  isolationLevelsForEngines: () => [],
 }));
 
 vi.mock("@/utils/v1/issue/plan", () => ({
