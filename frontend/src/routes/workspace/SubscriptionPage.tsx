@@ -10,8 +10,10 @@ import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormLabel } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip } from "@/components/ui/tooltip";
 import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
 import {
   useNotify,
@@ -20,6 +22,7 @@ import {
 } from "@/hooks/useAppState";
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { getResourceId, workspaceNamePrefix } from "@/lib/resourceName";
+import { cn } from "@/lib/utils";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
@@ -296,19 +299,26 @@ export function SubscriptionPage({
               >
                 {t("settings.general.workspace.id")}
               </FormLabel>
-              <Button
-                appearance="secondary"
-                size="sm"
-                onClick={handleCopy}
-                title={t("common.copy")}
+              <Tooltip
+                content={t("common.copy-workspace-id")}
+                render={
+                  <IconButton
+                    icon={Copy}
+                    appearance="outline"
+                    size="md"
+                    onClick={handleCopy}
+                    aria-label={t("common.copy-workspace-id")}
+                  />
+                }
               >
-                <Copy className="h-4 w-4" />
-              </Button>
-              {copied && (
-                <span className="text-sm text-success">
-                  {t("common.copied")}
-                </span>
-              )}
+                {null}
+              </Tooltip>
+              <span
+                className={cn("text-sm text-success", !copied && "invisible")}
+                aria-hidden={!copied}
+              >
+                {t("common.copied")}
+              </span>
             </div>
           </FormField>
           <hr className="my-6 border-t border-block-border" />

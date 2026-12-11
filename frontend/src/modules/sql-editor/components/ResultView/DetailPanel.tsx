@@ -17,6 +17,7 @@ import {
   PlainCellValue,
 } from "@/components/PlainCellValue";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   Sheet,
   SheetContent,
@@ -322,6 +323,12 @@ export function DetailPanel({
   }, [copyContent]);
 
   const isOpen = !!detail;
+  const copyLabel =
+    detailContent?.kind === "row"
+      ? t("sql-editor.result-detail.copy-row")
+      : detailContent?.kind === "document"
+        ? t("common.copy-document")
+        : t("common.copy-value");
   const handleOpenChange = (next: boolean) => {
     if (!next) setDetail(undefined);
   };
@@ -403,23 +410,28 @@ export function DetailPanel({
             )}
           />
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-2">
             {guessedIsJSON && detailContent?.kind === "cell" && (
-              <Tooltip content={t("sql-editor.format")}>
-                <Button
-                  size="sm"
-                  appearance={format ? "solid" : "outline"}
-                  className="px-1.5"
-                  onClick={() => setFormat(!format)}
-                >
-                  <BracesIcon className="size-4" />
-                </Button>
+              <Tooltip
+                content={t("sql-editor.format")}
+                render={
+                  <IconButton
+                    icon={BracesIcon}
+                    size="sm"
+                    appearance={format ? "solid" : "outline"}
+                    aria-label={t("sql-editor.format")}
+                    onClick={() => setFormat(!format)}
+                  />
+                }
+              >
+                {null}
               </Tooltip>
             )}
 
             {detailContent?.kind === "cell" &&
               detailContent.value?.kind?.case === "bytesValue" && (
                 <BinaryFormatButton
+                  context="toolbar"
                   format={detailContent.binaryFormat}
                   onFormatChange={(next) =>
                     setBinaryFormat({
@@ -432,19 +444,18 @@ export function DetailPanel({
               )}
 
             {!disallowCopyingData && (
-              <Tooltip content={t("common.copy")}>
-                <Button
-                  size="sm"
-                  appearance="secondary"
-                  className="w-7 p-0"
-                  onClick={handleCopy}
-                >
-                  {copied ? (
-                    <CheckIcon className="size-4" />
-                  ) : (
-                    <CopyIcon className="size-4" />
-                  )}
-                </Button>
+              <Tooltip
+                content={copyLabel}
+                render={
+                  <IconButton
+                    icon={copied ? CheckIcon : CopyIcon}
+                    size="sm"
+                    aria-label={copyLabel}
+                    onClick={handleCopy}
+                  />
+                }
+              >
+                {null}
               </Tooltip>
             )}
           </div>

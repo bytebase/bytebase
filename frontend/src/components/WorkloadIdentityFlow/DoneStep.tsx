@@ -1,3 +1,4 @@
+import { Copy } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
 import { ExternalUrlConfigureAction } from "@/components/ExternalUrlAlert";
 import { Alert, AlertActions } from "@/components/ui/alert";
@@ -5,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { FormFieldGroup } from "@/components/ui/form";
 import { Separator } from "@/components/ui/separator";
+import { copyControlIconSize } from "@/components/ui/styles.stylex";
 import { useServerState } from "@/hooks/useAppState";
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { useAppStore } from "@/stores/app";
@@ -150,9 +152,11 @@ export function DoneStep(props: DoneStepProps) {
                 type="button"
                 appearance="link"
                 size="sm"
-                className="h-auto shrink-0 p-0 text-sm font-medium"
+                className="h-auto shrink-0 p-0 text-sm leading-5"
+                aria-label={t("common.copy-email")}
                 onClick={() => void copyEmail()}
               >
+                <Copy size={copyControlIconSize.compactLabel} />
                 {t("common.copy")}
               </Button>
             </div>
@@ -226,6 +230,7 @@ function CodeBlock({
   readonly fileHint?: string;
   readonly code: string;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="overflow-hidden rounded-sm border border-block-border">
       <div
@@ -241,7 +246,7 @@ function CodeBlock({
           )}
         </span>
         <div className="shrink-0">
-          <CopyButton content={code} size="sm" />
+          <CopyButton content={code} size="sm" label={t("common.copy-code")} />
         </div>
       </div>
       <pre className="overflow-x-auto bg-control-bg p-3 font-mono text-xs whitespace-pre text-main">

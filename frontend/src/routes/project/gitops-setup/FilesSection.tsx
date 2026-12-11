@@ -441,7 +441,11 @@ function FileBlock({
           size="sm"
           appearance="solid"
           disabled={copyOff}
-          label={copyOff ? t("gitops.setup.files.copy-off") : undefined}
+          label={
+            copyOff
+              ? t("gitops.setup.files.copy-off")
+              : t("common.copy-file-contents")
+          }
           className="shrink-0"
         >
           {t("common.copy")}

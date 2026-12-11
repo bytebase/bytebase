@@ -376,7 +376,10 @@ function GroupRow({
                 </span>
                 {group.name && (
                   <div onClick={(event) => event.stopPropagation()}>
-                    <CopyButton content={group.name} />
+                    <CopyButton
+                      content={group.name}
+                      label={t("common.copy-resource-name")}
+                    />
                   </div>
                 )}
               </div>

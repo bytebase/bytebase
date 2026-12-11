@@ -446,7 +446,11 @@ export function DatabaseChangelogDetailPage({
                   ({formattedSchemaSize})
                 </span>
               ) : null}
-              <CopyButton content={resolvedChangelog.schema} size="sm" />
+              <CopyButton
+                content={resolvedChangelog.schema}
+                size="sm"
+                label={t("common.copy-schema")}
+              />
             </p>
 
             <div className="flex items-center justify-between gap-x-2">

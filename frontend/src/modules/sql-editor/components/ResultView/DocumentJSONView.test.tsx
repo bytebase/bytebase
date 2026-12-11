@@ -175,8 +175,8 @@ describe("DocumentJSONView", () => {
       handlers.mouseMove?.({ target: { position: { lineNumber: 6 } } });
     });
 
-    const copyButton = screen.getByRole("button", { name: "common.copy" });
-    expect(copyButton.parentElement?.parentElement).toHaveStyle({ left: "6px" });
+    const copyButton = screen.getByRole("button", { name: "common.copy-document" });
+    expect(copyButton.closest("[style]")).toHaveStyle({ left: "6px" });
     fireEvent.click(copyButton);
     expect(writeTextToClipboard).toHaveBeenCalledWith(secondDocument);
 
@@ -184,13 +184,13 @@ describe("DocumentJSONView", () => {
       handlers.mouseMove?.({ target: { position: { lineNumber: 1 } } });
     });
     expect(
-      screen.queryByRole("button", { name: "common.copy" })
+      screen.queryByRole("button", { name: "common.copy-document" })
     ).not.toBeInTheDocument();
 
     act(() => {
       handlers.mouseMove?.({ target: { position: { lineNumber: 3 } } });
     });
-    fireEvent.click(screen.getByRole("button", { name: "common.copy" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.copy-document" }));
     expect(writeTextToClipboard).toHaveBeenLastCalledWith(firstDocument);
 
     view.rerender(
@@ -204,7 +204,7 @@ describe("DocumentJSONView", () => {
       />
     );
     expect(
-      screen.queryByRole("button", { name: "common.copy" })
+      screen.queryByRole("button", { name: "common.copy-document" })
     ).not.toBeInTheDocument();
   });
 });

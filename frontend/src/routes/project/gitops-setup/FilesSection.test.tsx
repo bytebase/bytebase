@@ -1,0 +1,82 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { FilesSection } from "./FilesSection";
+
+const mocks = vi.hoisted(() => ({
+  writeTextToClipboard: vi.fn(),
+  notify: vi.fn(),
+}));
+
+vi.mock("react-i18next", () => ({
+  initReactI18next: { type: "3rdParty", init: () => undefined },
+  useTranslation: () => ({ t: (key: string) => key }),
+  Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey,
+}));
+vi.mock("@/lib/clipboard", () => ({
+  writeTextToClipboard: mocks.writeTextToClipboard,
+}));
+vi.mock("@/stores/app", () => ({
+  useAppStore: { getState: () => ({ notify: mocks.notify }) },
+}));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.writeTextToClipboard.mockResolvedValue(true);
+});
+afterEach(cleanup);
+
+const path = ".github/workflows/bytebase.yml";
+const content = "name: Bytebase\n".repeat(14);
+
+function renderFiles(urlMissing = false) {
+  render(
+    <FilesSection
+      declarative={false}
+      provider="github"
+      waitingFor={[]}
+      steps={{
+        folder: "migrations",
+        repositoryName: "",
+        repositoryUrl: "",
+        files: [{ path, content }],
+        urlMissing,
+        exportCandidates: [],
+        schemaDatabase: undefined,
+        schemaExport: undefined,
+        onSchemaDatabaseChange: vi.fn(),
+      }}
+    />
+  );
+}
+
+test("keeps file-content Copy primary and path Copy secondary", async () => {
+  renderFiles();
+  const copy = screen.getByRole("button", { name: "common.copy-file-contents" });
+  const copyPath = screen.getByRole("button", { name: "gitops.setup.files.copy-path" });
+  expect(copy).toHaveClass("bg-accent", "text-accent-text", "h-7", "text-xs", "gap-1.5");
+  expect(copy).not.toHaveClass("border-control-border");
+  expect(copy.querySelector("svg")).toHaveAttribute("width", "14");
+  expect(copyPath).toHaveClass("h-6", "text-control");
+  expect(copyPath).not.toHaveClass("bg-accent");
+
+  await act(async () => fireEvent.click(copy));
+  expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith(content);
+  expect(mocks.notify).toHaveBeenCalledExactlyOnceWith({
+    module: "bytebase",
+    style: "SUCCESS",
+    title: "common.copied",
+  });
+});
+
+test("retains missing-URL disabling without disabling path Copy", async () => {
+  renderFiles(true);
+  const copy = screen.getByRole("button", { name: "gitops.setup.files.copy-off" });
+  const copyPath = screen.getByRole("button", { name: "gitops.setup.files.copy-path" });
+  expect(copy).toBeDisabled();
+  expect(copyPath).toBeEnabled();
+
+  await act(async () => fireEvent.click(copy));
+  expect(mocks.writeTextToClipboard).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(copyPath));
+  expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith(path);
+});

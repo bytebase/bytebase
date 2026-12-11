@@ -192,8 +192,9 @@ function ExternalURLInfo({ type }: { type: IdentityProviderType }) {
               />
               <CopyButton
                 content={redirectUrl}
+                label={t("sql-editor.copy-url")}
                 appearance="outline"
-                size="sm"
+                size="md"
               />
             </div>
           </div>

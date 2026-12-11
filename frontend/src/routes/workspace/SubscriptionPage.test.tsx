@@ -11,6 +11,11 @@ const mocks = vi.hoisted(() => ({
   exportVCSProviderUsers: vi.fn(),
   hasWorkspacePermissionV2: vi.fn(),
   notify: vi.fn(),
+  writeTextToClipboard: vi.fn(),
+}));
+
+vi.mock("@/lib/clipboard", () => ({
+  writeTextToClipboard: mocks.writeTextToClipboard,
 }));
 
 vi.mock("@/api", () => ({
@@ -117,6 +122,7 @@ describe("SubscriptionPage", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 4, 28, 17, 10, 11));
     mocks.hasWorkspacePermissionV2.mockReturnValue(true);
+    mocks.writeTextToClipboard.mockResolvedValue(true);
     mocks.exportVCSProviderUsers.mockResolvedValue({
       content: new TextEncoder().encode(
         "vcs_type,user_id,user_name,display_name,last_seen_at\ngithub,123,alice,Alice,2026-05-28T09:00:00Z\n"
@@ -149,6 +155,73 @@ describe("SubscriptionPage", () => {
       )
     ).toBe(true);
     expect(container.textContent?.includes("3/10")).toBe(true);
+
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("copies the workspace ID and keeps its feedback footprint reserved", async () => {
+    act(() => {
+      root.render(<SubscriptionPage />);
+    });
+    const button = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="common.copy-workspace-id"]'
+    );
+    expect(button).not.toBeNull();
+    const feedback = button!.nextElementSibling;
+    expect(feedback).toHaveTextContent("common.copied");
+    expect(feedback).toHaveClass("invisible");
+    expect(feedback).toHaveAttribute("aria-hidden", "true");
+
+    await act(async () => button!.click());
+    expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith("workspace-id");
+    expect(button!.nextElementSibling).toBe(feedback);
+    expect(feedback).not.toHaveClass("invisible");
+    expect(feedback).toHaveAttribute("aria-hidden", "false");
+    expect(mocks.notify).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(2000));
+    expect(button!.nextElementSibling).toBe(feedback);
+    expect(feedback).toHaveClass("invisible");
+    expect(feedback).toHaveAttribute("aria-hidden", "true");
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("keeps workspace copy failure silent without showing success", async () => {
+    mocks.writeTextToClipboard.mockResolvedValue(false);
+    act(() => {
+      root.render(<SubscriptionPage />);
+    });
+    const button = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="common.copy-workspace-id"]'
+    );
+
+    await act(async () => button!.click());
+    expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith("workspace-id");
+    expect(button!.nextElementSibling).toHaveClass("invisible");
+    expect(mocks.notify).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("names workspace copy in a tooltip on keyboard focus", async () => {
+    act(() => {
+      root.render(<SubscriptionPage />);
+    });
+    const button = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="common.copy-workspace-id"]'
+    );
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      button!.focus();
+      vi.advanceTimersByTime(100);
+    });
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("data-base-ui-tooltip-trigger");
+    expect(document.getElementById("bb-react-layer-overlay")?.textContent).toContain(
+      "common.copy-workspace-id"
+    );
 
     act(() => root.unmount());
     container.remove();

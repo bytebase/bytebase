@@ -7,6 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { copyControlIconSize } from "@/components/ui/styles.stylex";
 import { useSelectionContext } from "./context";
 import { formatAsCSV, formatAsSQL, formatAsText } from "./copy-formats";
 
@@ -83,11 +84,11 @@ export function SelectionCopyTooltips() {
               <span key={i} className="inline-flex items-center">
                 <Button
                   size="xs"
-                  variant="default"
+                  appearance="solid"
                   className="rounded-r-none"
                   onClick={() => copy("selected", formatAsText)}
                 >
-                  <CopyIcon className="size-3" />
+                  <CopyIcon size={copyControlIconSize.compactLabel} />
                   {t("common.copy")}
                 </Button>
                 <DropdownMenu>
@@ -97,28 +98,29 @@ export function SelectionCopyTooltips() {
                     render={
                       <Button
                         size="xs"
-                        variant="default"
-                        aria-label={t("common.copy")}
-                        className="rounded-l-none border-l border-accent-text/30"
+                        appearance="solid"
+                        aria-label={t("common.copy-format")}
+                        title={t("common.copy-format")}
+                        className="w-6 px-0 rounded-l-none border-l border-accent-text/30"
                       >
-                        <ChevronDownIcon className="size-3" />
+                        <ChevronDownIcon
+                          size={copyControlIconSize.compactLabel}
+                        />
                       </Button>
                     }
                   />
                   <DropdownMenuContent align="end" className="min-w-0">
                     <DropdownMenuItem
                       onClick={() => copy("selected", formatAsCSV)}
-                      className="px-2 py-1 text-xs gap-x-1.5"
                     >
-                      <CopyIcon className="size-3" />
+                      <CopyIcon size={copyControlIconSize.menu} />
                       {t("sql-editor.copy-selected-rows-as-csv")}
                     </DropdownMenuItem>
                     {canCopyAsInsert && (
                       <DropdownMenuItem
                         onClick={() => copy("selected", formatAsSQL)}
-                        className="px-2 py-1 text-xs gap-x-1.5"
                       >
-                        <CopyIcon className="size-3" />
+                        <CopyIcon size={copyControlIconSize.menu} />
                         {t("sql-editor.copy-selected-rows-as-sql")}
                       </DropdownMenuItem>
                     )}
@@ -130,8 +132,8 @@ export function SelectionCopyTooltips() {
           return <span key={i}>{token}</span>;
         })}
       </p>
-      <div className="ml-1">
-        <Button size="sm" appearance="secondary" onClick={deselect}>
+      <div className="ml-1 flex items-center">
+        <Button size="xs" appearance="secondary" onClick={deselect}>
           {t("sql-editor.cancel-selection")}
         </Button>
       </div>

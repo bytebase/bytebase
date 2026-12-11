@@ -132,8 +132,9 @@ export function AADSyncSheet({
                 <Input readOnly value={scimUrl} className="flex-1 text-sm" />
                 <CopyButton
                   content={scimUrl}
+                  label={t("sql-editor.copy-url")}
                   appearance="outline"
-                  size="sm"
+                  size="md"
                   disabled={!scimUrl}
                 />
               </FormControlRow>
@@ -155,8 +156,9 @@ export function AADSyncSheet({
                       />
                       <CopyButton
                         content={mintedToken}
+                        label={t("common.copy-token")}
                         appearance="outline"
-                        size="sm"
+                        size="md"
                       />
                     </FormControlRow>
                     <Alert

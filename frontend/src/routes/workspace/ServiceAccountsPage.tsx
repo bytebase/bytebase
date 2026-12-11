@@ -21,6 +21,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { copyControlIconSize } from "@/components/ui/styles.stylex";
 import {
   Table,
   TableBody,
@@ -36,6 +37,7 @@ import {
 import { PagedTableFooter, usePagedData } from "@/hooks/usePagedData";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { writeTextToClipboard } from "@/lib/clipboard";
+import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { projectNamePrefix } from "@/stores/modules/v1/common";
@@ -247,18 +249,41 @@ function ServiceAccountTable({
   // returned once.
   const renderKeyAction = (sa: ServiceAccount) => {
     const feedback = keyFeedback.get(sa.name);
+    const labels = [
+      t("settings.members.copy-service-key"),
+      t("settings.members.service-key-reset-and-copied"),
+      t("common.copied"),
+    ];
+    const renderLabel = (activeLabel: string) => (
+      <span className="inline-grid">
+        {labels.map((label) => (
+          <span
+            key={label}
+            className={cn(
+              "col-start-1 row-start-1",
+              label !== activeLabel && "invisible"
+            )}
+            aria-hidden={label !== activeLabel}
+          >
+            {label}
+          </span>
+        ))}
+      </span>
+    );
     if (feedback) {
       return (
         <Button
           appearance="outline"
-          size="xs"
+          size="sm"
           disabled
           className="text-success disabled:opacity-100"
         >
-          <Check className="size-3" />
-          {feedback === "reset"
-            ? t("settings.members.service-key-reset-and-copied")
-            : t("common.copied")}
+          <Check size={copyControlIconSize.compactLabel} />
+          {renderLabel(
+            feedback === "reset"
+              ? t("settings.members.service-key-reset-and-copied")
+              : t("common.copied")
+          )}
         </Button>
       );
     }
@@ -266,11 +291,11 @@ function ServiceAccountTable({
     return (
       <Button
         appearance="outline"
-        size="xs"
+        size="sm"
         onClick={() => void handleCopyKey(sa)}
       >
-        <Copy className="size-3" />
-        {t("settings.members.copy-service-key")}
+        <Copy size={copyControlIconSize.compactLabel} />
+        {renderLabel(t("settings.members.copy-service-key"))}
       </Button>
     );
   };

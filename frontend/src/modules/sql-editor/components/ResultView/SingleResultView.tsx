@@ -32,6 +32,7 @@ import {
   SegmentedControl,
   type SegmentedControlOption,
 } from "@/components/ui/segmented-control";
+import { copyControlIconSize } from "@/components/ui/styles.stylex";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useAppDatabaseMetadata } from "@/hooks/useAppDatabaseMetadata";
@@ -731,7 +732,7 @@ function SingleResultViewInner({
                   onValueChange={setDocumentViewMode}
                   ariaLabel={t("sql-editor.result-view-mode")}
                   appearance="soft"
-                  className="flex-nowrap"
+                  className="min-h-7 flex-nowrap"
                   size="xs"
                 />
               ) : supportsTableViewToggle ? (
@@ -752,7 +753,7 @@ function SingleResultViewInner({
                   onValueChange={setLayout}
                   ariaLabel={t("sql-editor.result-view-mode")}
                   appearance="soft"
-                  className="flex-nowrap"
+                  className="min-h-7 flex-nowrap"
                   size="xs"
                 />
               ) : (
@@ -771,13 +772,8 @@ function SingleResultViewInner({
                 )
               )}
               {!disallowCopyingData && rows.length > 0 && isJSONView && (
-                <Button
-                  size="sm"
-                  appearance="outline"
-                  className="px-2 text-control border-control-border hover:bg-control-bg-hover"
-                  onClick={handleCopyJSON}
-                >
-                  <CopyIcon className="size-4" />
+                <Button size="sm" appearance="outline" onClick={handleCopyJSON}>
+                  <CopyIcon size={copyControlIconSize.compactLabel} />
                   {t("common.copy-all")}
                 </Button>
               )}
