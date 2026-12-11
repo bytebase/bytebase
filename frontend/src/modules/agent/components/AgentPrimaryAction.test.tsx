@@ -37,6 +37,48 @@ function expectTrailingIcon(action: Element, iconClass: string) {
 }
 
 describe("AgentPrimaryAction", () => {
+  test.each(
+    (["open", "view", "retry"] as const).flatMap((actionKind) =>
+      [false, true].map((link) => ({ actionKind, link }))
+    )
+  )("can hide the idle $actionKind icon without changing sizing or activation for link=$link", ({ actionKind, link }) => {
+    const click = vi.fn();
+    const container = render(link
+      ? <AgentPrimaryActionLink actionKind={actionKind} showIcon={false} to="/settings/global-masking" onClick={click}>Review SQL fix</AgentPrimaryActionLink>
+      : <AgentPrimaryAction actionKind={actionKind} showIcon={false} onClick={click}>Review SQL fix</AgentPrimaryAction>);
+    const action = container.querySelector<HTMLButtonElement | HTMLAnchorElement>("button, a")!;
+
+    expectResponseCommand(action);
+    expect(action).toHaveTextContent("Review SQL fix");
+    expect(action.title).toBe("Review SQL fix");
+    expect(action.querySelector("svg")).toBeNull();
+    expect(action).not.toHaveAttribute("showIcon");
+    act(() => action.click());
+    expect(click).toHaveBeenCalledOnce();
+    expect(mocks.push).toHaveBeenCalledTimes(link ? 1 : 0);
+  });
+
+  test.each(
+    [
+      { loading: true, completed: false, icon: "lucide-loader-circle" },
+      { loading: false, completed: true, icon: "lucide-check" },
+    ].flatMap((presentation) => [false, true].map((link) => ({ ...presentation, link })))
+  )("retains $icon status feedback with hidden action icons for link=$link", ({ icon, link, ...presentation }) => {
+    const click = vi.fn();
+    const container = render(link
+      ? <AgentPrimaryActionLink actionKind="view" showIcon={false} {...presentation} to="/settings/global-masking" onClick={click}>Review SQL fix</AgentPrimaryActionLink>
+      : <AgentPrimaryAction actionKind="view" showIcon={false} {...presentation} onClick={click}>Review SQL fix</AgentPrimaryAction>);
+    const action = container.querySelector<HTMLButtonElement | HTMLAnchorElement>("button, a")!;
+
+    expectResponseCommand(action);
+    expectTrailingIcon(action, icon);
+    if (link) expect(action).toHaveAttribute("aria-disabled", "true");
+    else expect(action).toBeDisabled();
+    act(() => action.click());
+    expect(click).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
   test.each([false, true])("keeps a secondary view action transparent with regular sizing for link=%s", (link) => {
     const control = link
       ? <AgentPrimaryActionLink emphasis="secondary" actionKind="view" to="/settings/global-masking">View suggestion</AgentPrimaryActionLink>

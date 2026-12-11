@@ -961,10 +961,12 @@ export type PreferencesSlice = {
 
 // Org policy slice: keyed by the policy resource name. Async fetchers dedupe
 // via `policyRequests`. `getQueryDataPolicyByParent` returns a stable empty
-// fallback when the policy isn't cached.
+// fallback when the policy isn't cached. Failed reads preserve the cache and
+// expose `policyErrorsByName` for consumers that must reject stale policy data.
 export type PolicySlice = {
   policyMapByName: Record<string, Policy>;
   policyRequests: Record<string, Promise<Policy | null | undefined>>;
+  policyErrorsByName: Record<string, Error | undefined>;
   getOrFetchPolicyByName: (
     name: string,
     refresh?: boolean

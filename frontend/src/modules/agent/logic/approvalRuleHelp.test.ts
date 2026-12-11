@@ -179,30 +179,42 @@ describe("approvalRuleHelp", () => {
     ).toBe(options.prompt);
   });
 
-  test.each(["server", "setting"])(
-    "refuses saved-rule refinement when %s AI is disabled",
-    (reason) => {
+  test("refuses saved-rule refinement when public AI is disabled", () => {
+    const options = input();
+    options.editor.mode = "edit";
+    options.editor.savedRule = { index: 0, baselineHash: "a".repeat(64) };
+    useAppStore.setState({
+      serverInfo: create(ActuatorInfoSchema, {
+        workspace: context.workspaceName,
+        aiEnabled: false,
+      }),
+    });
+    expect(startApprovalRuleHelp(options)).toBe(false);
+    expect(useAgentStore.getState().queuedUserMessagesByChatId).toEqual({});
+  });
+
+  test.each([undefined, false, true])(
+    "starts saved-rule refinement with public AI enabled and private setting %s",
+    (enabled) => {
       const options = input();
       options.editor.mode = "edit";
       options.editor.savedRule = { index: 0, baselineHash: "a".repeat(64) };
-      if (reason === "server")
-        useAppStore.setState({
-          serverInfo: create(ActuatorInfoSchema, {
-            workspace: context.workspaceName,
-            aiEnabled: false,
-          }),
-        });
-      else
-        useAppStore.setState({
-          settingsByName: {
-            "settings/AI": create(SettingSchema, {
-              name: "settings/AI",
-              value: { value: { case: "ai", value: { enabled: false } } },
-            }),
-          },
-        });
-      expect(startApprovalRuleHelp(options)).toBe(false);
-      expect(useAgentStore.getState().queuedUserMessagesByChatId).toEqual({});
+      useAppStore.setState({
+        settingsByName:
+          enabled === undefined
+            ? {}
+            : {
+                "settings/AI": create(SettingSchema, {
+                  name: "settings/AI",
+                  value: { value: { case: "ai", value: { enabled } } },
+                }),
+              },
+      });
+      expect(startApprovalRuleHelp(options)).toBe(true);
+      const state = useAgentStore.getState();
+      expect(state.queuedUserMessagesByChatId[state.currentChatId!]?.text).toBe(
+        options.prompt
+      );
     }
   );
 

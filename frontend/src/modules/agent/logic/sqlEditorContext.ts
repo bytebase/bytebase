@@ -39,6 +39,41 @@ type AgentSqlQueryOptions = Partial<
   Pick<QueryOption, "redisRunCommandsOn" | "explainFormat">
 >;
 
+export interface AgentSqlExecutionRef {
+  id: string;
+  resultIndex: number;
+  resultCount: number;
+  beginTimestampMS?: number;
+}
+
+export type AgentSqlExecutionAttachment = {
+  sql: string;
+  statement: string;
+  execution: AgentSqlExecutionRef;
+} & (
+  | {
+      kind: "execution-plan";
+      plan: {
+        source: string;
+        truncated: boolean;
+        origin: "execution" | "on-demand";
+        executed: boolean;
+        format?: string;
+      };
+    }
+  | {
+      kind: "query-error";
+      error: {
+        message: string;
+        truncated: boolean;
+        code?: string;
+        detail?: string;
+        hint?: string;
+        position?: { line: number; column: number };
+      };
+    }
+);
+
 export interface AgentSqlEditorSnapshot {
   version: 1;
   project?: string;
@@ -49,7 +84,17 @@ export interface AgentSqlEditorSnapshot {
   rowLimit?: number;
   queryOptions?: AgentSqlQueryOptions;
   editorTarget?: AgentSqlEditorTarget;
-  attachment?: { kind: "explain" | "find-problems" | "selection"; sql: string };
+  attachment?:
+    | { kind: "explain" | "find-problems" | "selection"; sql: string }
+    | AgentSqlExecutionAttachment;
+}
+
+export function isAgentSqlExecutionAttachment(
+  attachment: AgentSqlEditorSnapshot["attachment"]
+): attachment is AgentSqlExecutionAttachment {
+  return (
+    attachment?.kind === "execution-plan" || attachment?.kind === "query-error"
+  );
 }
 
 export type AgentSqlContextCapture =
@@ -136,6 +181,112 @@ const enumValue = <T extends number>(
   value: unknown,
   schema: GenEnum<T>
 ): value is T => schema.values.some((item) => item.number === value);
+
+const evidenceText = (value: unknown, maxBytes: number): value is string =>
+  typeof value === "string" &&
+  value.length <= maxBytes &&
+  value.isWellFormed() &&
+  !/\p{Cc}/u.test(value.replace(/[\t\r\n]/g, "")) &&
+  new TextEncoder().encode(value).length <= maxBytes;
+
+function normalizeExecutionRef(
+  value: unknown
+): AgentSqlExecutionRef | undefined {
+  if (
+    !record(value) ||
+    !evidenceText(value.id, 128) ||
+    !value.id.trim() ||
+    !count(value.resultIndex) ||
+    !count(value.resultCount) ||
+    value.resultIndex >= value.resultCount ||
+    (value.beginTimestampMS !== undefined && !count(value.beginTimestampMS))
+  )
+    return undefined;
+  return {
+    id: value.id,
+    resultIndex: value.resultIndex,
+    resultCount: value.resultCount,
+    ...(value.beginTimestampMS === undefined
+      ? {}
+      : { beginTimestampMS: value.beginTimestampMS }),
+  };
+}
+
+function normalizeExecutionAttachment(
+  value: Record<string, unknown>
+): AgentSqlExecutionAttachment | undefined {
+  if (
+    !evidenceText(value.sql, MAX_ATTACHMENT_BYTES) ||
+    !value.sql.trim() ||
+    !evidenceText(value.statement, MAX_ATTACHMENT_BYTES) ||
+    !value.statement.trim()
+  )
+    return undefined;
+  const execution = normalizeExecutionRef(value.execution);
+  if (!execution) return undefined;
+  const submitted = { sql: value.sql, statement: value.statement, execution };
+  if (value.kind === "execution-plan") {
+    const { plan } = value;
+    if (
+      !record(plan) ||
+      !evidenceText(plan.source, MAX_ATTACHMENT_BYTES) ||
+      typeof plan.truncated !== "boolean" ||
+      (plan.origin !== "execution" && plan.origin !== "on-demand") ||
+      typeof plan.executed !== "boolean" ||
+      (plan.format !== undefined && !evidenceText(plan.format, 64))
+    )
+      return undefined;
+    return {
+      kind: value.kind,
+      ...submitted,
+      plan: {
+        source: plan.source,
+        truncated: plan.truncated,
+        origin: plan.origin,
+        executed: plan.executed,
+        ...(plan.format === undefined ? {} : { format: plan.format }),
+      },
+    };
+  }
+  if (value.kind === "query-error") {
+    const { error } = value;
+    if (
+      !record(error) ||
+      !evidenceText(error.message, 8192) ||
+      typeof error.truncated !== "boolean" ||
+      (error.code !== undefined && !evidenceText(error.code, 128)) ||
+      (error.detail !== undefined && !evidenceText(error.detail, 4096)) ||
+      (error.hint !== undefined && !evidenceText(error.hint, 4096))
+    )
+      return undefined;
+    const { position } = error;
+    let normalizedPosition: { line: number; column: number } | undefined;
+    if (position !== undefined) {
+      if (
+        !record(position) ||
+        !count(position.line) ||
+        position.line === 0 ||
+        !count(position.column) ||
+        position.column === 0
+      )
+        return undefined;
+      normalizedPosition = { line: position.line, column: position.column };
+    }
+    return {
+      kind: value.kind,
+      ...submitted,
+      error: {
+        message: error.message,
+        truncated: error.truncated,
+        ...(error.code === undefined ? {} : { code: error.code }),
+        ...(error.detail === undefined ? {} : { detail: error.detail }),
+        ...(error.hint === undefined ? {} : { hint: error.hint }),
+        ...(normalizedPosition ? { position: normalizedPosition } : {}),
+      },
+    };
+  }
+  return undefined;
+}
 
 function normalizeConnection(
   value: unknown
@@ -334,18 +485,26 @@ export function normalizeAgentSqlEditorSnapshot(
   }
   if (value.attachment !== undefined) {
     const attachment = value.attachment;
+    if (!record(attachment)) return undefined;
     if (
-      !record(attachment) ||
-      (attachment.kind !== "explain" &&
-        attachment.kind !== "find-problems" &&
-        attachment.kind !== "selection") ||
-      !text(attachment.sql) ||
-      attachment.sql.length > MAX_ATTACHMENT_BYTES ||
-      !attachment.sql.isWellFormed() ||
-      new TextEncoder().encode(attachment.sql).length > MAX_ATTACHMENT_BYTES
-    )
-      return undefined;
-    snapshot.attachment = { kind: attachment.kind, sql: attachment.sql };
+      attachment.kind === "explain" ||
+      attachment.kind === "find-problems" ||
+      attachment.kind === "selection"
+    ) {
+      if (
+        !text(attachment.sql) ||
+        attachment.sql.length > MAX_ATTACHMENT_BYTES ||
+        !attachment.sql.isWellFormed() ||
+        new TextEncoder().encode(attachment.sql).length > MAX_ATTACHMENT_BYTES
+      )
+        return undefined;
+      snapshot.attachment = { kind: attachment.kind, sql: attachment.sql };
+    } else {
+      if (!snapshot.connection) return undefined;
+      const normalized = normalizeExecutionAttachment(attachment);
+      if (!normalized) return undefined;
+      snapshot.attachment = normalized;
+    }
   }
   return snapshot;
 }

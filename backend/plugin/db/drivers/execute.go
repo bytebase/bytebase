@@ -13,10 +13,11 @@ import (
 
 // executeOptions strips a byte order mark and the transaction directives from
 // statement, and maps them and opts onto the contract's options.
-func (s spec) executeOptions(statement string, opts db.ExecuteOptions) (string, odriver.ExecuteOptions) {
+func executeOptions(statement string, opts db.ExecuteOptions) (string, odriver.ExecuteOptions) {
 	config, script := parser.ParseTransactionConfig(statement)
 	execOpts := odriver.ExecuteOptions{
 		Transaction:    odriver.Transactional,
+		Isolation:      odriver.IsolationLevel(config.Isolation),
 		CreateDatabase: opts.CreateDatabase,
 		// A logged range is read against the caller's script (the sheet), not the
 		// script the driver runs.
@@ -24,9 +25,6 @@ func (s spec) executeOptions(statement string, opts db.ExecuteOptions) (string, 
 	}
 	if config.Mode == parser.TransactionModeOff {
 		execOpts.Transaction = odriver.AutoCommit
-	}
-	if s.passIsolation {
-		execOpts.Isolation = odriver.IsolationLevel(config.Isolation)
 	}
 	execOpts.MaxRetries = opts.MaximumRetries
 	return script, execOpts

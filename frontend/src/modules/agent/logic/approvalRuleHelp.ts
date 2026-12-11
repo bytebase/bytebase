@@ -3,7 +3,6 @@ import { useAppStore } from "@/stores/app";
 import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { type AgentState, useAgentStore } from "../store/agent";
-import { getAgentAIConfigurationEnabled } from "./aiConfiguration";
 import { isSavedApprovalRuleTarget } from "./approvalPageContext";
 import type { ApprovalRuleDraftEditorSnapshot } from "./approvalRuleDraftTarget";
 
@@ -28,8 +27,7 @@ function ownsWorkspace(context: ApprovalRuleHelpContext, state: AgentState) {
     app.hasWorkspacePermission("bb.settings.get") &&
     app.hasWorkspacePermission("bb.settings.set") &&
     app.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
-    app.serverInfo.aiEnabled !== false &&
-    getAgentAIConfigurationEnabled(app.settingsByName["settings/AI"]) !== false
+    app.serverInfo.aiEnabled !== false
   );
 }
 

@@ -114,23 +114,35 @@ describe("AgentDiagnosticHelpButton", () => {
     expect(screen.getByRole("button", { name: "Ask Agent" })).toBeVisible();
   });
 
-  test("hides help when the cached AI setting is disabled", () => {
+  test("uses public AI readiness even when a cached private setting is disabled", () => {
     const disabled = create(SettingSchema, {
       name: "settings/AI",
       value: { value: { case: "ai", value: { enabled: false } } },
     });
     useAppStore.setState({ settingsByName: { [disabled.name]: disabled } });
     render(<AgentDiagnosticHelpButton context={context} />);
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Ask Agent" })).toBeVisible();
     act(() => useAppStore.setState({ settingsByName: {} }));
     expect(screen.getByRole("button", { name: "Ask Agent" })).toBeVisible();
     expect(mocks.fetchConfiguration).not.toHaveBeenCalled();
   });
 
-  test("keeps help available when AI metadata has not loaded", () => {
+  test("waits for public AI readiness without reading private settings", () => {
     useAppStore.setState({ serverInfo: undefined, settingsByName: {} });
     render(<AgentDiagnosticHelpButton context={context} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    act(() => useAppStore.setState({
+      serverInfo: { ...useAppStore.getInitialState().serverInfo!, aiEnabled: true },
+    }));
     expect(screen.getByRole("button", { name: "Ask Agent" })).toBeVisible();
+    expect(mocks.fetchConfiguration).not.toHaveBeenCalled();
+  });
+
+  test("offers diagnostic help without workspace settings permissions", () => {
+    useAppStore.setState({ hasWorkspacePermission: () => false });
+    render(<AgentDiagnosticHelpButton context={context} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ask Agent" }));
+    expect(useAgentStore.getState().visible).toBe(true);
     expect(mocks.fetchConfiguration).not.toHaveBeenCalled();
   });
 

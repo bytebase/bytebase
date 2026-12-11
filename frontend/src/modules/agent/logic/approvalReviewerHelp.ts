@@ -4,7 +4,6 @@ import { useAppStore } from "@/stores/app";
 import type { Permission } from "@/types";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { useAgentStore } from "../store/agent";
-import { getAgentAIConfigurationEnabled } from "./aiConfiguration";
 import { normalizeApprovalReviewerFlow } from "./approvalPageContext";
 import type { ApprovalRuleHelpContext } from "./approvalRuleHelp";
 import type { ApprovalReviewerFlow } from "./types";
@@ -32,9 +31,7 @@ export function canStartApprovalReviewerHelp(context: ApprovalRuleHelpContext) {
       email &&
       APPROVAL_REVIEWER_PERMISSIONS.every(app.hasWorkspacePermission) &&
       app.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
-      app.serverInfo.aiEnabled !== false &&
-      getAgentAIConfigurationEnabled(app.settingsByName["settings/AI"]) !==
-        false &&
+      app.serverInfo.aiEnabled === true &&
       (!initialized ||
         (agent.workspaceName === context.workspaceName &&
           agent.userEmail === email &&

@@ -4,6 +4,7 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import enUS from "../../../src/locales/en-US.json";
 import jaJP from "../../../src/locales/ja-JP.json";
 import { AccessGrant_Status, AccessGrantSchema, SearchMyAccessGrantsRequestSchema, SearchMyAccessGrantsResponseSchema, type AccessGrant, type SearchMyAccessGrantsRequest } from "../../../src/types/proto-es/v1/access_grant_service_pb";
 import { ActuatorInfoSchema } from "../../../src/types/proto-es/v1/actuator_service_pb";
@@ -569,7 +570,7 @@ for (const width of [320, 390, 1280]) {
     await expect(composer).toContainText(`Context: ${projectTitle}`);
     await expect(composer.getByRole("button", { name: "Show databases in this project", exact: true })).toBeEnabled();
     await expect(composer.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "What can I do next?", exact: true })).toHaveCount(0);
     const composerBox = (await composer.boundingBox())!;
     const headerBox = (await landingHeader(page).boundingBox())!;
@@ -605,15 +606,15 @@ test("the native SQL Agent entry returns on an active tab and the composer retur
   const editor = new SqlEditorPage(page, env.baseURL);
   await openHome(page);
   await expect(sqlComposer(page)).toBeVisible();
-  await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
   await historySection(page).getByRole("list").getByText(statements[2], { exact: true }).click();
   await expect(editor.codeEditor).toBeVisible();
   await expect(sqlComposer(page)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await expect(projectHeading(page)).toBeVisible();
   await expect(sqlComposer(page)).toBeVisible();
-  await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
   expect(provider.requests).toEqual([]);
   expect(executions).toEqual([]);
 });
@@ -678,7 +679,7 @@ for (const { name, saas, enabled } of [
     const provider = await stubLandingAgent(page, { saas, enabled });
     await openHome(page);
     await expect(sqlComposer(page)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toBeVisible();
     await expect(databaseSection(page)).toBeVisible();
     await expect(historySection(page)).toBeVisible();
     expect(provider.requests).toEqual([]);
@@ -1039,7 +1040,7 @@ for (const width of [320, 390, 1280]) {
       await expect(page.getByRole("button", { name: /^New project$/i })).toHaveCount(0);
       await expect(sqlComposer(page)).toBeVisible();
       await expect(sqlComposer(page).getByText(workspace.title, { exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
       await expectControlsToFit(sqlComposer(page), width);
       const composerBox = (await sqlComposer(page).boundingBox())!;
       const directoryBox = (await chooser.boundingBox())!;
@@ -1116,8 +1117,8 @@ for (const width of [320, 1280]) {
         await gotoSqlEditor(page);
         await expect(workspaceLanding(page)).toBeVisible();
         const directory = projectDirectory(page);
-        await expect(directory.getByRole("button", { name: "AI Assistant", exact: true })).toBeVisible();
-        await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(1);
+        await expect(directory.getByRole("button", { name: enUS.agent.self, exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(1);
         await expect(page.getByRole("button", { name: "Query database", exact: true })).toHaveCount(0);
         await expect(page.getByRole("button", { name: /^New project$/i })).toHaveCount(0);
         await expect(page.getByRole("button", { name: "Home", exact: true })).toHaveCount(0);
@@ -1312,7 +1313,7 @@ for (const source of ["custom prompt", "SQL starter"] as const) {
       await expect(workspaceLanding(page)).toBeVisible();
       const composer = sqlComposer(page);
       await expect(composer).toBeVisible();
-      await expect(composer).toContainText(`Context: ${workspace.title}`);
+      await expect(composer.getByText(workspace.title, { exact: true })).toBeVisible();
       await expect(composer.getByRole("button", { name: "More suggestions", exact: true })).toHaveCount(0);
       await expect(composer.getByRole("button", { name: "Show projects I can access", exact: true })).toBeEnabled();
       await expect(composer.getByRole("button", { name: "Show databases in this project", exact: true })).toHaveCount(0);
@@ -1387,25 +1388,28 @@ for (const width of [390, 1280]) {
       await expect(databasePicker.getByRole("tab", { name: "Databases", exact: true })).toBeVisible();
       await expect(page.getByRole("dialog", { name: "Choose project", exact: true })).toHaveCount(0);
       await expect(databasePicker.getByRole("button", { name: "Change project", exact: true })).toHaveCount(0);
-      await expect(page.locator("[data-tab-id]")).toHaveCount(0);
+      const editor = new SqlEditorPage(page, env.baseURL);
+      await expect(page.locator("[data-tab-id]")).toHaveCount(1);
+      const blankTabId = await editor.activeTab().getAttribute("data-tab-id");
+      expect(blankTabId).toBeTruthy();
       await expect(databasePicker.getByRole("button", { name: "Close", exact: true })).toBeInViewport({ ratio: 1 });
       await expectControlsToFit(databasePicker, width);
       await captureLanding(page, testInfo, `sql-workspace-project-picker-${width}.png`);
       await databasePicker.getByRole("button", { name: "Close", exact: true }).click();
       await expect(databasePicker).not.toBeVisible();
-      await expect(projectHeading(page)).toBeVisible();
-      await expect(page).toHaveURL(`${env.baseURL}/sql-editor/${env.project}`);
-      await expect(page.locator("[data-tab-id]")).toHaveCount(0);
-      await expect(sqlComposer(page)).toContainText(`Context: ${projectTitle}`);
+      await expect(editor.codeEditor).toBeVisible();
+      await expect.poll(() => editor.readEditorContent()).toBe("");
+      await expect(editor.activeTab()).toHaveAttribute("data-tab-id", blankTabId!);
+      await expect(page.locator("[data-tab-id]")).toHaveCount(1);
 
-      await query.click();
+      await page.getByRole("button", { name: "Select a database to start", exact: true }).click();
       await expect(database).toBeVisible();
       await database.click();
-      const editor = new SqlEditorPage(page, env.baseURL);
       await expect(editor.codeEditor).toBeVisible();
       await expect.poll(() => editor.readEditorContent()).toBe("");
       await expect(editor.runButton).toBeDisabled();
       await expect(page.locator("[data-tab-id]")).toHaveCount(1);
+      await expect(editor.activeTab()).toHaveAttribute("data-tab-id", blankTabId!);
       await expect(page).toHaveURL(`${env.baseURL}/sql-editor/${env.project}/instances/${env.instanceId}/databases/${env.databaseId}`);
       expect(databases.every((request) => databaseDiscoveryInput(request).parent === env.project)).toBe(true);
       expect(provider.requests).toEqual([]);
@@ -1528,7 +1532,7 @@ test("a database deep link cannot leak retained SQL into the Workspace starter",
     await expect(page).toHaveURL(`${env.baseURL}/sql-editor`);
     await expect(page.locator("[data-tab-id]")).toHaveCount(0);
     const composer = sqlComposer(page);
-    await expect(composer).toContainText(`Context: ${workspace.title}`);
+    await expect(composer.getByText(workspace.title, { exact: true })).toBeVisible();
     await expect(composer.getByRole("button", { name: "More suggestions", exact: true })).toHaveCount(0);
     await composer.getByRole("button", { name: "Show projects I can access", exact: true }).click();
     await expect(page.locator("[data-agent-window]").getByTestId("agent-chat-main").getByText(provider.answer, { exact: true })).toBeVisible();
@@ -1922,7 +1926,7 @@ test("Project SQL Agent composer and access grants coexist without duplicate nav
   await openHome(page);
   await expect(sqlComposer(page)).toBeVisible();
   await expect(sqlComposer(page)).toContainText(`Context: ${projectTitle}`);
-  await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
   await expect(accessGrantSection(page).getByText(fixture.active.query, { exact: true })).toBeVisible();
   for (const section of [sqlComposer(page), databaseSection(page), historySection(page)]) {
     await expectControlsToFit(section, 1280);

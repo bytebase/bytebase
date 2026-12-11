@@ -522,6 +522,16 @@
       "unsaved-only": "Chỉ áp dụng vào bản nháp chưa lưu",
       "view-suggestion": "Xem đề xuất"
     },
+    "sql-review": {
+      "applied": "Đã áp dụng vào trình chỉnh sửa",
+      "apply": "Áp dụng vào trình chỉnh sửa",
+      "autosave": "Khi áp dụng, trình chỉnh sửa sẽ được cập nhật và truy vấn có thể được lưu tự động như bình thường. Truy vấn sẽ không được chạy.",
+      "not-run": "Truy vấn chưa được chạy.",
+      "review-correction": "Xem lại bản sửa SQL",
+      "review-proposal": "{{action}} ({{proposal}})",
+      "review-rewrite": "Xem phương án viết lại",
+      "sql-proposal": "SQL {{number}}"
+    },
     "stop": "Dừng",
     "storage": {
       "free-and-retry": "Giải phóng bộ nhớ và thử lại",
@@ -4784,6 +4794,14 @@
     "admin-mode": {
       "exit": "Thoát chế độ quản trị",
       "self": "Chế độ quản trị"
+    },
+    "agent": {
+      "analyze-plan": "Phân tích với Agent",
+      "context-unavailable": "Lần thực thi này không còn khả dụng. Hãy mở kết quả hiện tại và thử lại.",
+      "diagnose-error": "Chẩn đoán với Agent",
+      "error-prompt": "Chẩn đoán lỗi truy vấn này và đề xuất cách sửa mà không chạy SQL.",
+      "evidence-sharing-blocked": "Không thể gửi thông tin thực thi khi cơ sở dữ liệu hoặc chính sách sao chép dữ liệu không khả dụng, bị hạn chế hoặc đang được kiểm tra.",
+      "plan-prompt": "Phân tích kế hoạch thực thi này và đề xuất cải tiến an toàn mà không chạy SQL."
     },
     "and-more-grant": "… và {{count}} cấp quyền nữa",
     "and-more-grants": "… và {{count}} cấp quyền nữa",

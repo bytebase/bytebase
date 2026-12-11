@@ -2,13 +2,11 @@ import type * as monaco from "monaco-editor";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { MonacoModule } from "@/components/monaco/types";
-import { getAgentAIConfigurationEnabled } from "@/modules/agent/logic/aiConfiguration";
 import {
   type SqlEditorAgentAction as ChatAction,
   handoffSqlEditorAction,
 } from "@/modules/sql-editor/model/agentHandoff";
 import { useAppStore } from "@/stores/app";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 
 interface UseAIActionsOptions {
   monaco: MonacoModule | null;
@@ -19,8 +17,7 @@ interface UseAIActionsOptions {
 
 /**
  * Registers AI context-menu actions on the underlying Monaco editor.
- * Registration is gated on the AI setting's `enabled` flag from the app
- * store.
+ * Registration uses public AI availability, not access to private settings.
  */
 export function useAIActions({
   monaco,
@@ -29,19 +26,7 @@ export function useAIActions({
   activeStatement,
 }: UseAIActionsOptions) {
   const { t } = useTranslation();
-  const getOrFetchSettingByName = useAppStore((s) => s.getOrFetchSettingByName);
-  // Subscribe to the AI setting so the registered Monaco actions re-register
-  // or unregister live when an admin toggles AI access while the editor is
-  // mounted.
-  const aiEnabled = useAppStore((s) => {
-    const setting = s.getSettingByName(Setting_SettingName.AI);
-    return getAgentAIConfigurationEnabled(setting);
-  });
-  // Defensive fetch — the SQL editor route doesn't load the AI setting at
-  // bootstrap, and a deep-link to a code panel can land here first.
-  useEffect(() => {
-    void getOrFetchSettingByName(Setting_SettingName.AI, true);
-  }, [getOrFetchSettingByName]);
+  const aiEnabled = useAppStore((s) => s.serverInfo?.aiEnabled);
 
   useEffect(() => {
     if (!monaco || !editor || aiEnabled !== true) return;
