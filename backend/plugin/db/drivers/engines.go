@@ -33,30 +33,29 @@ var specs = map[storepb.Engine]spec{
 	storepb.Engine_CLICKHOUSE: {config: []step{extraParams, staticTLS, tunnel}},
 	// CockroachDB and Redshift print timestamps as PostgreSQL does.
 	storepb.Engine_COCKROACHDB: {
-		config:          []step{certKeyPair, fallbackDatabase, taskRunApplicationName, hostTLS, tunnel},
+		config:          []step{certKeyPair, fallbackDatabase, hostTLS, tunnel},
 		formatTimestamp: pgdriver.FormatTimestamp,
 	},
 	// Cosmos DB executes nothing: the query language has no statement that
 	// changes data, and the omni driver has no Executor.
 	storepb.Engine_COSMOSDB:   {config: []step{cosmosdbCredential}, query: cosmosdbQuery},
 	storepb.Engine_DATABRICKS: {config: []step{databricksToken}},
-	storepb.Engine_DORIS:      {config: []step{bytebaseApplicationName, tunnel, staticTLS}},
+	storepb.Engine_DORIS:      {config: []step{tunnel, staticTLS}},
 	storepb.Engine_DYNAMODB:   {config: []step{dynamodbLogin}},
 	storepb.Engine_ELASTICSEARCH: {
-		config: []step{elasticsearchTLS, openSearchIAMOrTunnel},
-		query:  elasticsearchQuery, ping: elasticsearchPing,
+		config: []step{elasticsearchTLS, openSearchIAMOrTunnel}, ping: elasticsearchPing,
 	},
 	storepb.Engine_HIVE:    {config: []step{hiveParams, staticTLS}, open: hiveOpen, ephemeral: true},
-	storepb.Engine_MARIADB: {config: []step{bytebaseApplicationName, extraParams, mysqlLogin}},
+	storepb.Engine_MARIADB: {config: []step{extraParams, mysqlLogin}},
 	storepb.Engine_MONGODB: {config: []step{allHosts, mongodbParams, hostTLS, tunnel}},
 	storepb.Engine_MSSQL: {config: []step{
 		fallbackDatabase, extraParams, mssqlEncryption, azureToken,
 	}},
-	storepb.Engine_MYSQL:     {config: []step{bytebaseApplicationName, extraParams, mysqlLogin}},
-	storepb.Engine_OCEANBASE: {config: []step{bytebaseApplicationName, extraParams, mysqlLogin}},
+	storepb.Engine_MYSQL:     {config: []step{extraParams, mysqlLogin}},
+	storepb.Engine_OCEANBASE: {config: []step{extraParams, mysqlLogin}},
 	storepb.Engine_ORACLE:    {config: []step{extraParams, oracleService, oracleTLS, tunnel}},
 	storepb.Engine_POSTGRES: {
-		config:          []step{certKeyPair, fallbackDatabase, extraParams, taskRunApplicationName, pgLogin, tunnel, pgMode},
+		config:          []step{certKeyPair, fallbackDatabase, extraParams, pgLogin, tunnel, pgMode},
 		formatTimestamp: pgdriver.FormatTimestamp,
 	},
 	storepb.Engine_REDIS: {config: []step{redisTopology}, ephemeral: true},
@@ -68,8 +67,8 @@ var specs = map[storepb.Engine]spec{
 		config: []step{snowflakeKey}, formatTimestamp: snowflakeTimestamp,
 	},
 	storepb.Engine_SPANNER:   {config: []step{fallbackDatabase, gcpCredential, spannerOptions, spannerTLS}},
-	storepb.Engine_STARROCKS: {config: []step{bytebaseApplicationName, tunnel, staticTLS}},
-	storepb.Engine_TIDB:      {config: []step{bytebaseApplicationName, extraParams, tunnel, staticTLS}},
+	storepb.Engine_STARROCKS: {config: []step{tunnel, staticTLS}},
+	storepb.Engine_TIDB:      {config: []step{extraParams, tunnel, staticTLS}},
 	// Trino's database is the catalog.
 	storepb.Engine_TRINO: {config: []step{fallbackDatabase, staticTLS}},
 }
@@ -88,18 +87,19 @@ type opening struct {
 }
 
 // mapConfig maps config onto the contract's Config: the data source's endpoint
-// and login, the connection's database and what the server last reported, then
-// the engine's steps.
+// and login, the connection's database, what the server last reported and the
+// session's application name, then the engine's steps.
 func (s spec) mapConfig(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
 	ds := config.DataSource
 	o := &opening{ctx: ctx, d: d, config: config, ds: ds, cfg: odriver.Config{
-		Host:          ds.GetHost(),
-		Port:          ds.GetPort(),
-		Database:      config.ConnectionContext.DatabaseName,
-		User:          ds.GetUsername(),
-		Password:      config.Password,
-		ReadOnly:      config.ConnectionContext.ReadOnly,
-		EngineVersion: config.ConnectionContext.EngineVersion,
+		Host:            ds.GetHost(),
+		Port:            ds.GetPort(),
+		Database:        config.ConnectionContext.DatabaseName,
+		User:            ds.GetUsername(),
+		Password:        config.Password,
+		ReadOnly:        config.ConnectionContext.ReadOnly,
+		EngineVersion:   config.ConnectionContext.EngineVersion,
+		ApplicationName: applicationName(config.ConnectionContext.TaskRunUID),
 	}}
 	for _, step := range s.config {
 		if err := step(o); err != nil {
@@ -136,19 +136,13 @@ func fallbackDatabase(o *opening) error {
 	return nil
 }
 
-func bytebaseApplicationName(o *opening) error {
-	o.cfg.ApplicationName = "bytebase"
-	return nil
-}
-
-// taskRunApplicationName names a task run's session by
-// db.TaskRunApplicationName, and any other "bytebase".
-func taskRunApplicationName(o *opening) error {
-	o.cfg.ApplicationName = "bytebase"
-	if uid := o.config.ConnectionContext.TaskRunUID; uid != nil {
-		o.cfg.ApplicationName = db.TaskRunApplicationName(*uid)
+// applicationName names a task run's session db.TaskRunApplicationName, by
+// which the rollout page finds it, and any other session "bytebase".
+func applicationName(taskRunUID *int64) string {
+	if taskRunUID == nil {
+		return "bytebase"
 	}
-	return nil
+	return db.TaskRunApplicationName(*taskRunUID)
 }
 
 // allHosts lists the data source's host and every additional address, each
@@ -185,7 +179,7 @@ func spannerOptions(o *opening) error {
 
 // mongodbParams maps the data source's connection settings onto connection
 // string options, which the extra parameters override. The driver defaults
-// authSource to admin and appName to "bytebase".
+// authSource to admin and appName to Config.ApplicationName.
 func mongodbParams(o *opening) error {
 	ds := o.ds
 	if authDatabase := ds.GetAuthenticationDatabase(); authDatabase != "" {

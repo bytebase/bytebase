@@ -62,16 +62,6 @@ func (s spec) queryResults(results []*odriver.Result, maxResultBytes int64) []*v
 	return converted
 }
 
-// firstError is the error of the first result that has one.
-func firstError(results []*odriver.Result) error {
-	for _, result := range results {
-		if result.Err != nil {
-			return result.Err
-		}
-	}
-	return nil
-}
-
 // queryResult converts one statement's result into the API's.
 func (s spec) queryResult(result *odriver.Result, maxResultBytes int64) *v1pb.QueryResult {
 	out := &v1pb.QueryResult{
