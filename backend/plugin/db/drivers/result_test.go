@@ -126,7 +126,7 @@ func TestQueryResult(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.result.Statement, tc.result.Latency = "SELECT 1", time.Second
 			tc.want.Statement, tc.want.Latency = "SELECT 1", durationpb.New(time.Second)
-			got := spec{}.queryResult(tc.result, 5<<20)
+			got := queryResult(tc.result, 5<<20)
 			require.True(t, proto.Equal(tc.want, got), "got %v, want %v", got, tc.want)
 		})
 	}
@@ -152,19 +152,6 @@ func TestRowValue(t *testing.T) {
 		{odriver.Value{Kind: odriver.Timestamp, Time: at.UTC(), Precision: 3}, &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampValue{TimestampValue: &v1pb.RowValue_Timestamp{GoogleTimestamp: timestamppb.New(at), Accuracy: 3}}}},
 		{odriver.Value{Kind: odriver.TimestampTZ, Time: at, Precision: 7}, &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampTzValue{TimestampTzValue: &v1pb.RowValue_TimestampTZ{GoogleTimestamp: timestamppb.New(at), Zone: "PDT", Offset: -7 * 60 * 60, Accuracy: 7}}}},
 	} {
-		for _, s := range []spec{{}, specs[storepb.Engine_POSTGRES], specs[storepb.Engine_SNOWFLAKE]} {
-			require.Equal(t, tc.want, s.rowValue(tc.value), tc.value.Kind)
-		}
+		require.Equal(t, tc.want, rowValue(tc.value), tc.value.Kind)
 	}
-
-	// A timestamp outside google.protobuf.Timestamp's years is text.
-	bc := odriver.Value{Kind: odriver.Timestamp, Time: time.Date(0, 1, 1, 0, 0, 0, 7000000, time.UTC)}
-	far := odriver.Value{Kind: odriver.TimestampTZ, Time: time.Date(10000, 1, 2, 3, 4, 5, 0, time.UTC)}
-	for _, s := range []spec{specs[storepb.Engine_POSTGRES], specs[storepb.Engine_COCKROACHDB], specs[storepb.Engine_REDSHIFT]} {
-		require.Equal(t, stringValue("0001-01-01 00:00:00.007 BC"), s.rowValue(bc))
-		require.Equal(t, stringValue("10000-01-02 03:04:05+00"), s.rowValue(far))
-	}
-	require.Equal(t, stringValue("0000-01-01 00:00:00.007"), specs[storepb.Engine_SNOWFLAKE].rowValue(bc))
-	require.Equal(t, stringValue("10000-01-02T03:04:05Z"), specs[storepb.Engine_SNOWFLAKE].rowValue(far))
-	require.NotNil(t, spec{}.rowValue(bc).GetTimestampValue())
 }

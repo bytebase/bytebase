@@ -12,7 +12,6 @@ import (
 	"context"
 	"io"
 	"sync"
-	"time"
 
 	"connectrpc.com/connect"
 	odriver "github.com/bytebase/omni/driver"
@@ -57,9 +56,6 @@ type spec struct {
 	// ephemeral runs each query on a session of its own rather than on the one
 	// the driver holds.
 	ephemeral bool
-	// formatTimestamp writes a timestamp google.protobuf.Timestamp cannot hold;
-	// nil leaves it to the API's timestamp.
-	formatTimestamp func(t time.Time, withTZ bool) string
 
 	// A nil hook takes the adapter's behavior.
 	ping func(ctx context.Context, d *Driver) error
@@ -160,7 +156,7 @@ func (d *Driver) QueryConn(ctx context.Context, statement string, queryContext d
 	if err != nil {
 		return nil, err
 	}
-	return d.spec.queryResults(results, queryContext.MaximumSQLResultSize), nil
+	return queryResults(results, queryContext.MaximumSQLResultSize), nil
 }
 
 // SyncInstance reads the server's version, databases and roles.
