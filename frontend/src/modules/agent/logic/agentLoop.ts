@@ -16,6 +16,10 @@ import {
 import { DEFAULT_AGENT_PREFERENCES } from "../store/preferences";
 import { parseCallApiResult } from "./callApiResult";
 import {
+  getAgentProviderRetryDelay,
+  waitForAgentProviderRetry,
+} from "./providerRetry";
+import {
   type AgentProviderAttemptDiagnostics,
   measureAgentRequest,
   normalizeAgentStopReason,
@@ -81,19 +85,13 @@ async function callWithRetry<T>(
       )
         throw lastError;
       if (signal?.aborted || lastError.name === "AbortError") throw lastError;
-      const msg = lastError.message.toLowerCase();
-      if (
-        msg.includes("400") ||
-        msg.includes("401") ||
-        msg.includes("403") ||
-        msg.includes("404")
-      ) {
-        throw lastError;
-      }
+      const delayMs = getAgentProviderRetryDelay(
+        lastError,
+        RETRY_BASE_DELAY_MS * (attempt + 1)
+      );
+      if (delayMs === undefined) throw lastError;
       if (attempt < MAX_RETRIES_PER_REQUEST) {
-        await new Promise((r) =>
-          setTimeout(r, RETRY_BASE_DELAY_MS * (attempt + 1))
-        );
+        await waitForAgentProviderRetry(delayMs, signal);
       }
     }
   }
