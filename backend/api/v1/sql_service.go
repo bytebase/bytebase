@@ -127,7 +127,7 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 			request.Limit,
 			database.ProjectID,
 		)
-		queryContext := buildQueryContext(queryRestriction, request.Schema, request.GetContainer(), false)
+		queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), false)
 
 		result, duration, queryErr := query.ExecuteWithTimeout(
 			ctx,
@@ -157,12 +157,16 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 
 // buildQueryContext assembles the common db.QueryContext fields from the effective
 // query policy. query.Env.Run/RunStatements read SkipMasking; drivers ignore it.
-func buildQueryContext(restriction *store.EffectiveQueryDataPolicy, schema *string, container string, skipMasking bool) db.QueryContext {
+func buildQueryContext(restriction *store.EffectiveQueryDataPolicy, engine storepb.Engine, schema *string, container string, skipMasking bool) db.QueryContext {
 	qc := db.QueryContext{
 		Limit:                int(restriction.MaximumResultRows),
 		MaximumSQLResultSize: restriction.MaximumResultSize,
-		Container:            container,
 		SkipMasking:          skipMasking,
+	}
+	// A driver takes the container as the query's schema, which the statement's
+	// spans do not see, so only an engine whose queries name one gets it.
+	if engines.Supports(engine, engines.Containers) {
+		qc.Container = container
 	}
 	if restriction.MaxQueryTimeoutInSeconds > 0 {
 		qc.Timeout = &durationpb.Duration{Seconds: restriction.MaxQueryTimeoutInSeconds}
@@ -369,7 +373,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	defer driver.Close(ctx)
 
 	startTime := time.Now()
-	queryContext := buildQueryContext(queryRestriction, request.Schema, request.GetContainer(), accessGrant != nil && accessGrant.Payload.Unmask)
+	queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), accessGrant != nil && accessGrant.Payload.Unmask)
 	queryContext.Explain = request.Explain
 	queryContext.DataSourceType = dataSource.GetType()
 	queryContext.Option = request.QueryOption
@@ -677,7 +681,7 @@ func doExport(
 		request.Limit,
 		database.ProjectID,
 	)
-	queryContext := buildQueryContext(queryRestriction, request.Schema, request.GetContainer(), skipMasking)
+	queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), skipMasking)
 	queryContext.DataSourceType = dataSource.GetType()
 
 	statements := splitStatements(instance.Metadata.GetEngine(), request.Statement)

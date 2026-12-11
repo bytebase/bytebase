@@ -4,34 +4,9 @@ import (
 	"context"
 	"io"
 
-	"connectrpc.com/connect"
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
-
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
-
-// cosmosdbQuery runs `SELECT * FROM {container} [alias]` in the container the
-// query context names, which a statement cannot name itself.
-func cosmosdbQuery(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-	if queryContext.Container == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("container argument is required for CosmosDB"))
-	}
-	if _, _, err := parser.ValidateSQLForEditor(storepb.Engine_COSMOSDB, statement); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("support simple SELECT statement for Cosmos DB engine only, err: %s", err.Error()))
-	}
-	opts := queryOptions(queryContext)
-	opts.Schema = queryContext.Container
-	results, err := d.querySession(ctx, statement, opts)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	return d.spec.queryResults(results, queryContext.MaximumSQLResultSize), nil
-}
 
 func elasticsearchPing(ctx context.Context, d *Driver) error {
 	if err := d.Driver.Ping(ctx); err != nil {

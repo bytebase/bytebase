@@ -56,8 +56,8 @@ type QueryContext struct {
 	// Schema is the specific schema for the query.
 	// Mainly used for the search path of PostgreSQL.
 	Schema string
-	// Container is the specific container for the query.
-	// Mainly used for CosmosDB.
+	// Container is the container the query reads, on an engine whose queries
+	// name one. A driver takes it as the query's schema.
 	Container string
 	// Limit is the maximum row count returned. No limit enforced if limit <= 0
 	Limit   int

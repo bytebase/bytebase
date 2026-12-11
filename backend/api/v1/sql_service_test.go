@@ -160,12 +160,12 @@ func TestBuildExportQueryContextPropagatesSkipMasking(t *testing.T) {
 	}
 
 	t.Run("grant with unmask=true sets SkipMasking", func(t *testing.T) {
-		qc := buildQueryContext(restriction, nil, "", true)
+		qc := buildQueryContext(restriction, storepb.Engine_POSTGRES, nil, "", true)
 		require.True(t, qc.SkipMasking, "SkipMasking must propagate so driver-level masking is bypassed")
 	})
 
 	t.Run("grant with unmask=false keeps SkipMasking false", func(t *testing.T) {
-		qc := buildQueryContext(restriction, nil, "", false)
+		qc := buildQueryContext(restriction, storepb.Engine_POSTGRES, nil, "", false)
 		require.False(t, qc.SkipMasking, "SkipMasking must stay false so masking still applies")
 	})
 }
@@ -181,7 +181,7 @@ func TestBuildExportQueryContextPropagatesOtherFields(t *testing.T) {
 		MaxQueryTimeoutInSeconds: 30,
 	}
 
-	qc := buildQueryContext(restriction, &schema, "customers", false)
+	qc := buildQueryContext(restriction, storepb.Engine_COSMOSDB, &schema, "customers", false)
 
 	require.Equal(t, 500, qc.Limit)
 	require.Equal(t, int64(2<<20), qc.MaximumSQLResultSize)
@@ -189,6 +189,19 @@ func TestBuildExportQueryContextPropagatesOtherFields(t *testing.T) {
 	require.Equal(t, "customers", qc.Container)
 	require.NotNil(t, qc.Timeout)
 	require.Equal(t, int64(30), qc.Timeout.Seconds)
+}
+
+func TestBuildQueryContextDropsContainerOnOtherEngines(t *testing.T) {
+	t.Parallel()
+	restriction := &store.EffectiveQueryDataPolicy{}
+	for value := range storepb.Engine_name {
+		engine := storepb.Engine(value)
+		want := ""
+		if engine == storepb.Engine_COSMOSDB {
+			want = "customers"
+		}
+		require.Equal(t, want, buildQueryContext(restriction, engine, nil, "customers", false).Container, engine)
+	}
 }
 
 // TestBuildExportQueryContextOmitsTimeoutWhenZero verifies that an unset
@@ -201,7 +214,7 @@ func TestBuildExportQueryContextOmitsTimeoutWhenZero(t *testing.T) {
 		MaximumResultSize: 1 << 20,
 	}
 
-	qc := buildQueryContext(restriction, nil, "", false)
+	qc := buildQueryContext(restriction, storepb.Engine_POSTGRES, nil, "", false)
 	require.Nil(t, qc.Timeout)
 	require.Equal(t, "", qc.Schema)
 }
