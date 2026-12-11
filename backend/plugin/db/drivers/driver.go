@@ -57,9 +57,6 @@ type spec struct {
 	// ephemeral runs each query on a session of its own rather than on the one
 	// the driver holds.
 	ephemeral bool
-	// fillZeroAffectedRows shows "Affected Rows 0" for a statement that reports
-	// neither rows nor a count.
-	fillZeroAffectedRows bool
 	// formatTimestamp writes a timestamp google.protobuf.Timestamp cannot hold;
 	// nil leaves it to the API's timestamp.
 	formatTimestamp func(t time.Time, withTZ bool) string
