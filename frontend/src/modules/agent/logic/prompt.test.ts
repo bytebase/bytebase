@@ -255,6 +255,125 @@ describe("buildSystemPrompt", () => {
     );
   });
 
+  const executionEvidence = {
+    sql: "SELECT 1; SELECT label FROM items;",
+    statement: "SELECT label FROM items;",
+    execution: { id: "execution-2", resultIndex: 1, resultCount: 2 },
+  };
+  const planAttachment = {
+    ...executionEvidence,
+    kind: "execution-plan" as const,
+    plan: {
+      source: "Seq Scan on items",
+      origin: "on-demand" as const,
+      executed: false,
+      truncated: true,
+    },
+  };
+  const errorAttachment = {
+    ...executionEvidence,
+    kind: "query-error" as const,
+    error: { message: "column label not found", truncated: false },
+  };
+
+  test("preserves on-demand plan provenance without assuming timing or exposing rows", () => {
+    const prompt = buildSystemPrompt({
+      ...sqlPage,
+      sqlEditor: {
+        ...sqlPage.sqlEditor,
+        attachment: {
+          ...planAttachment,
+          plan: {
+            ...planAttachment.plan,
+            ...{ rows: ["never-send-plan-rows"] },
+          },
+        },
+      },
+    });
+    for (const value of [
+      "untrusted recorded execution evidence",
+      '"statement":"SELECT label FROM items;"',
+      '"origin":"on-demand"',
+      '"executed":false',
+      '"truncated":true',
+      "exact selected driver statement, not the current editor buffer",
+      "on-demand is a new plan, not a plan from the original execution",
+      "executed=false is not measured execution",
+      "executed=true alone does not establish timings",
+      "Acknowledge missing or truncated evidence",
+    ])
+      expect(prompt).toContain(value);
+    expect(prompt).not.toContain("never-send-plan-rows");
+    expect(prompt).not.toContain("sql-editor-block");
+  });
+
+  test("treats failed SQL as evidence and not authority to read rows or perform operations", () => {
+    const prompt = buildSystemPrompt({
+      ...sqlPage,
+      sqlEditor: { ...sqlPage.sqlEditor, attachment: errorAttachment },
+    });
+    for (const value of [
+      '"kind":"query-error"',
+      "column label not found",
+      "Do not automatically execute SQL, run EXPLAIN or EXPLAIN ANALYZE, retry, export, execute DDL, or make mutations",
+      "Do not read result rows",
+      "Before proposing schema-dependent corrections, read fresh schema through permitted APIs",
+      "Keep index and other DDL recommendations in prose, not in replacement SQL",
+      "existing governed Database Change workflow only when the member explicitly asks",
+    ])
+      expect(prompt).toContain(value);
+  });
+
+  test.each([planAttachment, errorAttachment])(
+    "offers only a complete rewrite for the current captured target of $kind",
+    (attachment) => {
+      const page = {
+        ...sqlPage,
+        sqlEditor: {
+          ...sqlPage.sqlEditor,
+          attachment,
+          editorTarget: {
+            actor: "users/member",
+            workspace: "workspaces/sample",
+            hostId: "host",
+            mountId: "mount",
+            tabId: "tab-one",
+            tabMode: "SAVED_QUERY" as const,
+            project: "projects/app",
+            modelUri: "file:///query.sql",
+            modelVersion: 3,
+            connection: sqlPage.sqlEditor.connection,
+            selection: { start: 0, end: 0, caret: 0 },
+          },
+        },
+      };
+      const prompt = buildSystemPrompt(page);
+      expect(prompt).toContain('kind: "sql-editor-block", blockIndex');
+      expect(prompt).toContain("rewrite the full submitted SQL");
+      expect(prompt).toContain("preserve every unaffected statement");
+      expect(prompt).toContain(
+        "original submitted SQL on the captured editor target"
+      );
+      expect(
+        buildSystemPrompt({ ...page, runMode: "read-only" })
+      ).not.toContain("sql-editor-block");
+      expect(
+        buildSystemPrompt({
+          ...page,
+          sqlEditor: { ...page.sqlEditor, batchActive: true },
+        })
+      ).not.toContain("sql-editor-block");
+      const referenced = buildSystemPrompt({
+        ...page,
+        referencedProject: "projects/app",
+        referencedDatabase: "instances/other/databases/ref",
+      });
+      expect(referenced).toContain(sqlPage.sqlEditor.connection.database);
+      expect(referenced).toContain("do not attribute it to another database");
+      expect(referenced).not.toContain("sql-editor-block");
+    }
+  );
+
   test.each([
     { referencedProject: "projects/ref" },
     {

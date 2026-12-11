@@ -4,6 +4,7 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import enUS from "../../../src/locales/en-US.json";
 import jaJP from "../../../src/locales/ja-JP.json";
 import { AccessGrant_Status, AccessGrantSchema, SearchMyAccessGrantsRequestSchema, SearchMyAccessGrantsResponseSchema, type AccessGrant, type SearchMyAccessGrantsRequest } from "../../../src/types/proto-es/v1/access_grant_service_pb";
 import { ActuatorInfoSchema } from "../../../src/types/proto-es/v1/actuator_service_pb";
@@ -410,6 +411,57 @@ function sqlComposer(page: Page) {
   });
 }
 
+async function expectFullBleedProjectTable(picker: Locator) {
+  const table = picker.getByRole("table");
+  await expect(table.getByRole("button").first()).toBeVisible();
+  const inner = await picker.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left + element.clientLeft, right: rect.left + element.clientLeft + element.clientWidth };
+  });
+  const geometry = await table.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const scroller = element.parentElement!;
+    const scrollRect = scroller.getBoundingClientRect();
+    return {
+      tableLeft: rect.left,
+      tableRight: rect.right,
+      scrollerLeft: scrollRect.left,
+      scrollerRight: scrollRect.right,
+      contentLeft: scrollRect.left + scroller.clientLeft,
+      contentRight: scrollRect.left + scroller.clientLeft + scroller.clientWidth,
+    };
+  });
+  expect(Math.abs(geometry.scrollerLeft - inner.left), "project table scroller reaches the popup left edge").toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.scrollerRight - inner.right), "project table scroller reaches the popup right edge").toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.tableLeft - geometry.contentLeft), "project table fills the scroller left edge").toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.tableRight - geometry.contentRight), "project table fills the scroller before its scrollbar").toBeLessThanOrEqual(1);
+  const cells = await table.locator("th,td").evaluateAll((elements) => elements.flatMap((element) => {
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height || !element.textContent?.trim()) return [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let text = walker.nextNode();
+    while (text && !text.textContent?.trim()) text = walker.nextNode();
+    if (!text) return [];
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const style = getComputedStyle(element);
+    return [{
+      label: element.textContent.trim(),
+      tag: element.tagName,
+      paddingStart: Number.parseFloat(style.paddingInlineStart),
+      paddingEnd: Number.parseFloat(style.paddingInlineEnd),
+      textInset: range.getBoundingClientRect().left - rect.left,
+    }];
+  }));
+  expect(cells.some((cell) => cell.tag === "TH")).toBe(true);
+  expect(cells.some((cell) => cell.tag === "TD")).toBe(true);
+  for (const cell of cells) {
+    expect(cell.paddingStart, `${cell.label} inline start padding`).toBe(16);
+    expect(cell.paddingEnd, `${cell.label} inline end padding`).toBe(16);
+    expect(Math.abs(cell.textInset - 16), `${cell.label} rendered text inset`).toBeLessThanOrEqual(1);
+  }
+}
+
 async function expectControlsToFit(region: Locator, width: number, skipTable = false) {
   const controls = await region.locator("a,button").evaluateAll((elements, skipTable) => elements
     .filter((element) => !skipTable || !element.closest("table"))
@@ -518,7 +570,7 @@ for (const width of [320, 390, 1280]) {
     await expect(composer).toContainText(`Context: ${projectTitle}`);
     await expect(composer.getByRole("button", { name: "Show databases in this project", exact: true })).toBeEnabled();
     await expect(composer.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "What can I do next?", exact: true })).toHaveCount(0);
     const composerBox = (await composer.boundingBox())!;
     const headerBox = (await landingHeader(page).boundingBox())!;
@@ -554,15 +606,15 @@ test("the native SQL Agent entry returns on an active tab and the composer retur
   const editor = new SqlEditorPage(page, env.baseURL);
   await openHome(page);
   await expect(sqlComposer(page)).toBeVisible();
-  await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
   await historySection(page).getByRole("list").getByText(statements[2], { exact: true }).click();
   await expect(editor.codeEditor).toBeVisible();
   await expect(sqlComposer(page)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await expect(projectHeading(page)).toBeVisible();
   await expect(sqlComposer(page)).toBeVisible();
-  await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
   expect(provider.requests).toEqual([]);
   expect(executions).toEqual([]);
 });
@@ -627,7 +679,7 @@ for (const { name, saas, enabled } of [
     const provider = await stubLandingAgent(page, { saas, enabled });
     await openHome(page);
     await expect(sqlComposer(page)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toBeVisible();
     await expect(databaseSection(page)).toBeVisible();
     await expect(historySection(page)).toBeVisible();
     expect(provider.requests).toEqual([]);
@@ -987,8 +1039,8 @@ for (const width of [320, 390, 1280]) {
       await expect(page.getByRole("button", { name: "Query database", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /^New project$/i })).toHaveCount(0);
       await expect(sqlComposer(page)).toBeVisible();
-      await expect(sqlComposer(page)).toContainText(`Context: ${workspace.title}`);
-      await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
+      await expect(sqlComposer(page).getByText(workspace.title, { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
       await expectControlsToFit(sqlComposer(page), width);
       const composerBox = (await sqlComposer(page).boundingBox())!;
       const directoryBox = (await chooser.boundingBox())!;
@@ -997,6 +1049,9 @@ for (const width of [320, 390, 1280]) {
       expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(searchBox!.y);
       const tableBox = (await chooser.getByRole("table").boundingBox())!;
       expect(searchBox!.y + searchBox!.height).toBeLessThanOrEqual(tableBox.y);
+      expect(Math.abs(tableBox.x - titleBox.x), "embedded picker aligns with the Projects heading").toBeLessThanOrEqual(1);
+      expect(Math.abs(tableBox.x - directoryBox.x), "embedded picker has no extra left inset").toBeLessThanOrEqual(1);
+      expect(Math.abs(tableBox.x + tableBox.width - directoryBox.x - directoryBox.width), "embedded picker uses the full section width").toBeLessThanOrEqual(1);
       expect(tableBox.x).toBeGreaterThanOrEqual(0);
       expect(tableBox.x + tableBox.width).toBeLessThanOrEqual(width);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -1028,6 +1083,17 @@ for (const width of [320, 390, 1280]) {
       await expect(sqlComposer(page)).toBeVisible();
       const recentKey = storageKeyRecentProjects(workspaceCacheScope(true, workspace.name), users[0]);
       await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]"), recentKey)).toContain(env.project);
+      await page.getByRole("button", { name: "Select project", exact: true }).click();
+      const picker = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "All", exact: true }) });
+      const back = picker.getByRole("button", { name: "Back to workspace", exact: true });
+      await expect(back).toBeVisible();
+      await expect(picker.getByRole("tab", { name: "Recent", exact: true })).toHaveAttribute("aria-selected", "true");
+      const backBox = (await back.boundingBox())!;
+      const pickerBox = (await picker.boundingBox())!;
+      const toolbarBox = (await picker.getByRole("tablist").boundingBox())!;
+      expect(backBox.x - pickerBox.x, "Back to workspace outer inset").toBeGreaterThanOrEqual(12);
+      expect(Math.abs(backBox.x - toolbarBox.x), "Back to workspace shares the toolbar inset").toBeLessThanOrEqual(1);
+      await expectFullBleedProjectTable(picker);
       expect(provider.requests).toEqual([]);
       expect(executions).toEqual([]);
     } finally {
@@ -1051,8 +1117,8 @@ for (const width of [320, 1280]) {
         await gotoSqlEditor(page);
         await expect(workspaceLanding(page)).toBeVisible();
         const directory = projectDirectory(page);
-        await expect(directory.getByRole("button", { name: "AI Assistant", exact: true })).toBeVisible();
-        await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(1);
+        await expect(directory.getByRole("button", { name: enUS.agent.self, exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(1);
         await expect(page.getByRole("button", { name: "Query database", exact: true })).toHaveCount(0);
         await expect(page.getByRole("button", { name: /^New project$/i })).toHaveCount(0);
         await expect(page.getByRole("button", { name: "Home", exact: true })).toHaveCount(0);
@@ -1176,9 +1242,18 @@ for (const { width, height, administrator } of [
       expect(pickerBox.x + pickerBox.width).toBeLessThanOrEqual(width);
       expect(pickerBox.y).toBeGreaterThanOrEqual(0);
       expect(pickerBox.y + pickerBox.height).toBeLessThanOrEqual(height);
-      const tableBox = (await picker.getByRole("table").boundingBox())!;
-      expect(tableBox.x).toBeGreaterThanOrEqual(pickerBox.x);
-      expect(tableBox.x + tableBox.width).toBeLessThanOrEqual(pickerBox.x + pickerBox.width);
+      await expectFullBleedProjectTable(picker);
+      const insetControls = [
+        picker.getByRole("tablist"),
+        picker.getByRole("textbox", { name: "Search", exact: true }),
+        picker.getByRole("combobox"),
+        ...(administrator ? [createProjectButton] : []),
+      ];
+      for (const control of insetControls) {
+        const box = (await control.boundingBox())!;
+        expect(box.x - pickerBox.x, "picker control left padding").toBeGreaterThanOrEqual(12);
+        expect(pickerBox.x + pickerBox.width - box.x - box.width, "picker control right padding").toBeGreaterThanOrEqual(12);
+      }
       await expect(picker.getByRole("combobox")).toBeInViewport({ ratio: 1 });
       if (shortViewportProjects.length) {
         const footerY = (await picker.getByRole("combobox").boundingBox())!.y;
@@ -1238,7 +1313,7 @@ for (const source of ["custom prompt", "SQL starter"] as const) {
       await expect(workspaceLanding(page)).toBeVisible();
       const composer = sqlComposer(page);
       await expect(composer).toBeVisible();
-      await expect(composer).toContainText(`Context: ${workspace.title}`);
+      await expect(composer.getByText(workspace.title, { exact: true })).toBeVisible();
       await expect(composer.getByRole("button", { name: "More suggestions", exact: true })).toHaveCount(0);
       await expect(composer.getByRole("button", { name: "Show projects I can access", exact: true })).toBeEnabled();
       await expect(composer.getByRole("button", { name: "Show databases in this project", exact: true })).toHaveCount(0);
@@ -1313,25 +1388,28 @@ for (const width of [390, 1280]) {
       await expect(databasePicker.getByRole("tab", { name: "Databases", exact: true })).toBeVisible();
       await expect(page.getByRole("dialog", { name: "Choose project", exact: true })).toHaveCount(0);
       await expect(databasePicker.getByRole("button", { name: "Change project", exact: true })).toHaveCount(0);
-      await expect(page.locator("[data-tab-id]")).toHaveCount(0);
+      const editor = new SqlEditorPage(page, env.baseURL);
+      await expect(page.locator("[data-tab-id]")).toHaveCount(1);
+      const blankTabId = await editor.activeTab().getAttribute("data-tab-id");
+      expect(blankTabId).toBeTruthy();
       await expect(databasePicker.getByRole("button", { name: "Close", exact: true })).toBeInViewport({ ratio: 1 });
       await expectControlsToFit(databasePicker, width);
       await captureLanding(page, testInfo, `sql-workspace-project-picker-${width}.png`);
       await databasePicker.getByRole("button", { name: "Close", exact: true }).click();
       await expect(databasePicker).not.toBeVisible();
-      await expect(projectHeading(page)).toBeVisible();
-      await expect(page).toHaveURL(`${env.baseURL}/sql-editor/${env.project}`);
-      await expect(page.locator("[data-tab-id]")).toHaveCount(0);
-      await expect(sqlComposer(page)).toContainText(`Context: ${projectTitle}`);
+      await expect(editor.codeEditor).toBeVisible();
+      await expect.poll(() => editor.readEditorContent()).toBe("");
+      await expect(editor.activeTab()).toHaveAttribute("data-tab-id", blankTabId!);
+      await expect(page.locator("[data-tab-id]")).toHaveCount(1);
 
-      await query.click();
+      await page.getByRole("button", { name: "Select a database to start", exact: true }).click();
       await expect(database).toBeVisible();
       await database.click();
-      const editor = new SqlEditorPage(page, env.baseURL);
       await expect(editor.codeEditor).toBeVisible();
       await expect.poll(() => editor.readEditorContent()).toBe("");
       await expect(editor.runButton).toBeDisabled();
       await expect(page.locator("[data-tab-id]")).toHaveCount(1);
+      await expect(editor.activeTab()).toHaveAttribute("data-tab-id", blankTabId!);
       await expect(page).toHaveURL(`${env.baseURL}/sql-editor/${env.project}/instances/${env.instanceId}/databases/${env.databaseId}`);
       expect(databases.every((request) => databaseDiscoveryInput(request).parent === env.project)).toBe(true);
       expect(provider.requests).toEqual([]);
@@ -1454,7 +1532,7 @@ test("a database deep link cannot leak retained SQL into the Workspace starter",
     await expect(page).toHaveURL(`${env.baseURL}/sql-editor`);
     await expect(page.locator("[data-tab-id]")).toHaveCount(0);
     const composer = sqlComposer(page);
-    await expect(composer).toContainText(`Context: ${workspace.title}`);
+    await expect(composer.getByText(workspace.title, { exact: true })).toBeVisible();
     await expect(composer.getByRole("button", { name: "More suggestions", exact: true })).toHaveCount(0);
     await composer.getByRole("button", { name: "Show projects I can access", exact: true }).click();
     await expect(page.locator("[data-agent-window]").getByTestId("agent-chat-main").getByText(provider.answer, { exact: true })).toBeVisible();
@@ -1848,7 +1926,7 @@ test("Project SQL Agent composer and access grants coexist without duplicate nav
   await openHome(page);
   await expect(sqlComposer(page)).toBeVisible();
   await expect(sqlComposer(page)).toContainText(`Context: ${projectTitle}`);
-  await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
   await expect(accessGrantSection(page).getByText(fixture.active.query, { exact: true })).toBeVisible();
   for (const section of [sqlComposer(page), databaseSection(page), historySection(page)]) {
     await expectControlsToFit(section, 1280);

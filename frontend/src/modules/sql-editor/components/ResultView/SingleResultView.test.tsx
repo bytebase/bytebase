@@ -107,37 +107,21 @@ vi.mock("@/components/monaco/MonacoEditor", () => ({
   },
 }));
 
-const { runQuery } = vi.hoisted(() => ({ runQuery: vi.fn() }));
+const { runQuery, handoffSqlEditorExecution } = vi.hoisted(() => ({
+  runQuery: vi.fn(),
+  handoffSqlEditorExecution: vi.fn(() => true),
+}));
 
 vi.mock("@/hooks/useExecuteSQL", () => ({
   useExecuteSQL: () => ({ runQuery }),
 }));
 
-vi.mock("@/lib/clipboard", () => ({
-  writeTextToClipboard,
+vi.mock("@/modules/sql-editor/model/agentHandoff", () => ({
+  handoffSqlEditorExecution,
 }));
 
-vi.mock("@/components/ui/button", () => ({
-  Button: ({
-    children,
-    onClick,
-    disabled,
-    "aria-label": ariaLabel,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-    "aria-label"?: string;
-  }) => (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  ),
+vi.mock("@/lib/clipboard", () => ({
+  writeTextToClipboard,
 }));
 
 vi.mock("@/components/ui/dropdown-menu", () => ({
@@ -200,7 +184,7 @@ vi.mock("@/modules/sql-editor/store/tab", () => ({
     selector({
       currentTabId: "tab-1",
       tabsById: new Map([
-        ["tab-1", { mode: "READ_ONLY", resultLayout: tabState.resultLayout }],
+        ["tab-1", { mode: "SAVED_QUERY", resultLayout: tabState.resultLayout }],
       ]),
       updateCurrentTab,
     }),
@@ -276,7 +260,7 @@ vi.mock("./EmptyView", () => ({
 }));
 
 vi.mock("./ErrorView", () => ({
-  ErrorView: ({ error }: { error: string }) => <Alert variant="error" data-testid="error-view">{error}</Alert>,
+  ErrorView: ({ result }: { result: { error: string } }) => <Alert variant="error" data-testid="error-view">{result.error}</Alert>,
 }));
 
 vi.mock("./ResultStatusBar", () => ({
@@ -291,6 +275,7 @@ vi.mock("./QueryPlanResultView", () => ({
     loadPlan,
     estimated,
     disallowCopyingData,
+    onAnalyze,
   }: {
     rawPlan: string;
     initialPlan?: { source: string };
@@ -299,8 +284,10 @@ vi.mock("./QueryPlanResultView", () => ({
     >;
     estimated?: boolean;
     disallowCopyingData?: boolean;
+    onAnalyze?: (source: string, origin: "execution" | "on-demand") => void;
   }) => {
     const [plan, setPlan] = useState(initialPlan);
+    const source = plan?.source || rawPlan;
     return (
       <div
         data-testid="query-plan-result"
@@ -315,6 +302,11 @@ vi.mock("./QueryPlanResultView", () => ({
             onClick={() => void loadPlan().then(setPlan)}
           >
             common.plan
+          </button>
+        ) : null}
+        {onAnalyze && source ? (
+          <button type="button" onClick={() => onAnalyze(source, plan !== initialPlan || estimated ? "on-demand" : "execution")}>
+            analyze
           </button>
         ) : null}
       </div>
@@ -426,6 +418,9 @@ describe("SingleResultView document view", () => {
 
       expect(screen.getByText("sql-editor.table-view")).toBeInTheDocument();
       expect(screen.getByText("sql-editor.json-view")).toBeInTheDocument();
+      expect(screen.getByRole("radiogroup", {
+        name: "sql-editor.result-view-mode",
+      })).toHaveClass("min-h-7", "flex-nowrap");
       expect(
         screen.getByText("sql-editor.json-view").closest("label")
       ).toHaveClass("bg-accent/10", "text-accent");
@@ -678,6 +673,7 @@ const textPlanResult = (statement: string) =>
 describe("SingleResultView explain visualizer", () => {
   beforeEach(() => {
     runQuery.mockReset();
+    handoffSqlEditorExecution.mockClear();
   });
 
   test("PostgreSQL asks for the JSON plan instead of reusing the text plan", async () => {
@@ -947,6 +943,73 @@ describe("SingleResultView explain visualizer", () => {
 
     expect(runQuery).not.toHaveBeenCalled();
     expect(screen.getByTestId("inline-plan")).toHaveTextContent(plan);
+  });
+
+  test("hands off rendered execution plan evidence without executing SQL", () => {
+    updateCurrentTab.mockClear();
+    const source = '[{"Plan":{"Node Type":"Result"}}]';
+    const database = databaseForEngine(Engine.POSTGRES);
+    const submitted = {
+      ...params,
+      engine: Engine.POSTGRES,
+      statement: "EXPLAIN (ANALYZE, FORMAT JSON) SELECT 1 LIMIT 7",
+    };
+    const result = create(QueryResultSchema, {
+      columnNames: ["QUERY PLAN"],
+      statement: "EXPLAIN (ANALYZE, FORMAT JSON) SELECT 1 LIMIT 7",
+      queryPlan: create(QueryResult_QueryPlanSchema, {
+        format: QueryOption_ExplainFormat.JSON,
+        executed: true,
+      }),
+      rows: [create(QueryRowSchema, {
+        values: [create(RowValueSchema, { kind: { case: "stringValue", value: source } })],
+      })],
+    });
+    const execution = { id: "execution", beginTimestampMS: 123 };
+    render(
+      <SingleResultView
+        disallowCopyingData={false}
+        params={submitted}
+        database={database}
+        result={result}
+        execution={execution}
+        showExport={false}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "analyze" }));
+
+    expect(handoffSqlEditorExecution).toHaveBeenCalledExactlyOnceWith(
+      {
+        kind: "execution-plan",
+        database,
+        params: submitted,
+        execution,
+        result,
+        resultIndex: 0,
+        resultCount: 1,
+        plan: { source, origin: "execution", executed: true, format: "JSON" },
+      },
+      "sql-editor.agent.plan-prompt"
+    );
+    expect(runQuery).not.toHaveBeenCalled();
+    expect(updateCurrentTab).not.toHaveBeenCalled();
+  });
+
+  test.each([false, true])("keeps analysis absent with missing execution or copy protection (%s)", (disallowCopyingData) => {
+    render(
+      <SingleResultView
+        disallowCopyingData={disallowCopyingData}
+        params={{ ...params, engine: Engine.POSTGRES }}
+        database={databaseForEngine(Engine.POSTGRES)}
+        result={textPlanResult("EXPLAIN SELECT 1")}
+        execution={disallowCopyingData ? { id: "execution" } : undefined}
+        showExport={false}
+      />
+    );
+
+    expect(screen.getByTestId("query-plan-result")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "analyze" })).toBeNull();
   });
 
   test("does not offer a re-explain after the plan executed the query", () => {
@@ -1246,6 +1309,16 @@ describe("SingleResultView plan view", () => {
     // No button to load one: there is nothing left to ask the server for.
     expect(screen.queryByRole("button", { name: "common.plan" })).toBeNull();
     expect(runQuery).not.toHaveBeenCalled();
+  });
+
+  test("keeps the bordered view selector aligned with compact toolbar commands", () => {
+    renderRows(Engine.POSTGRES);
+
+    expect(screen.getByRole("radiogroup", {
+      name: "sql-editor.result-view-mode",
+    })).toHaveClass("min-h-7", "flex-nowrap");
+    expect(screen.getByRole("button", { name: "common.copy-all" })).toHaveClass("h-7");
+    expect(screen.getByRole("button", { name: "common.copy-format" })).toHaveClass("h-7");
   });
 
   test("offers Plan beside Table and Vertical and shows the plan in place", () => {

@@ -1,7 +1,8 @@
 import { fireEvent, within } from "@testing-library/react";
 import { createInstance } from "i18next";
+import { isEqual } from "lodash-es";
 import type { ReactElement } from "react";
-import { act, useState } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
@@ -15,6 +16,7 @@ import {
 import enUS from "@/locales/en-US.json";
 import type { AccessGrantDraft } from "@/modules/sql-editor/model/accessGrantDraft";
 import { reactI18nextStub } from "@/test-utils/i18n";
+import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { AgentApiAttempt } from "../logic/apiAttempt";
 import { agentApiExecutionEvidence } from "../logic/apiExecution";
 import type { RequestRoleDraft } from "../logic/deniedQueryAccess";
@@ -22,6 +24,12 @@ import { DraftHandoffBlockedError } from "../logic/draftHandoffError";
 import { registerAgentExpressionTarget } from "../logic/expressionDraft";
 import { buildOutboundHistory } from "../logic/outboundHistory";
 import { acceptAgentResponseActions } from "../logic/responseActions";
+import type { AgentSqlEditorSnapshot } from "../logic/sqlEditorContext";
+import {
+  type AgentSqlEditorHost,
+  registerAgentSqlEditorHost,
+} from "../logic/sqlEditorHost";
+import { bindAgentSqlBlockActions } from "../logic/sqlResponse";
 import type {
   AgentActionReceipt,
   AgentChat as AgentChatRecord,
@@ -219,6 +227,20 @@ vi.mock("@/components/monaco/MonacoEditor", () => ({
   MonacoEditor: ({ content }: { content: string }) => <pre>{content}</pre>,
 }));
 
+vi.mock("@/components/monaco/DiffMonaco", () => ({
+  DiffMonaco: ({ original, modified, onReady }: import("@/components/monaco/DiffMonaco").DiffMonacoProps) => {
+    useEffect(() => {
+      onReady?.({} as never, {} as never);
+    }, [onReady]);
+    return (
+      <>
+        <textarea aria-label="Original SQL" value={original} readOnly />
+        <textarea aria-label="Proposed SQL" value={modified} readOnly />
+      </>
+    );
+  },
+}));
+
 vi.mock("../logic/semanticTypeDraft", () => ({
   getSemanticTypeDraft: mocks.getSemanticTypeDraft,
   getSemanticTypeDraftSource: () => undefined,
@@ -315,6 +337,107 @@ const expectPrimaryResponseAction = (
   }
 };
 
+async function useEnglishSqlReviewLabels() {
+  const i18n = createInstance();
+  await i18n.init({
+    lng: "en-US",
+    fallbackLng: "en-US",
+    resources: { "en-US": { translation: enUS } },
+    interpolation: { escapeValue: false },
+  });
+  mocks.useTranslation.mockReturnValue({
+    t: (key: string, options?: Record<string, unknown>) => String(i18n.t(key, options)),
+    i18n: { language: "en-US" },
+  });
+}
+
+function prepareExecutionSqlResponse(
+  evidence: "execution-plan" | "query-error",
+  multiple = false,
+  markedIndexes = multiple ? [1, 2] : [0]
+) {
+  const store = useAgentStore.getState();
+  const chat = store.createChat({
+    context: "projects/demo",
+    workspaceName: "workspaces/demo",
+  });
+  const originalSql = "SELECT missing_column FROM accounts;";
+  const connection = {
+    project: "projects/demo",
+    database: "instances/main/databases/demo",
+    engine: Engine.POSTGRES,
+  };
+  const execution = { id: "execution", resultIndex: 0, resultCount: 1 };
+  const snapshot: AgentSqlEditorSnapshot = {
+    version: 1,
+    project: connection.project,
+    connection,
+    tab: { id: "sql-tab", mode: "SAVED_QUERY" },
+    attachment: evidence === "execution-plan"
+      ? {
+          kind: evidence, sql: originalSql, statement: originalSql, execution,
+          plan: { source: "Seq Scan on accounts", truncated: false, origin: "execution", executed: false },
+        }
+      : {
+          kind: evidence, sql: originalSql, statement: originalSql, execution,
+          error: { message: "Unknown column", truncated: false },
+        },
+    editorTarget: {
+      actor: "users/member@example.com",
+      workspace: "workspaces/demo",
+      hostId: "sql-host",
+      mountId: "sql-mount",
+      tabId: "sql-tab",
+      tabMode: "SAVED_QUERY",
+      modelUri: "file:///query.sql",
+      modelVersion: 3,
+      selection: { start: 0, end: 0, caret: 0 },
+      project: connection.project,
+      connection,
+    },
+  };
+  store.addMessage({
+    chatId: chat.id,
+    role: "user",
+    content: "Explain the selected execution",
+    metadata: { sqlEditor: snapshot },
+  });
+  const statements = multiple
+    ? ["SELECT 'example';", "SELECT account_id FROM accounts;", "SELECT account_id, status FROM accounts;"]
+    : ["SELECT account_id FROM accounts;"];
+  const message = store.addMessage({
+    chatId: chat.id,
+    role: "assistant",
+    content: `Proposed SQL:\n\n${statements.map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n\n")}\n\nClosing guidance after every SQL proposal.`,
+    metadata: {
+      sqlEditor: snapshot,
+      runId: "execution-review-run",
+      sqlActionProvenance: {
+        version: 1, runId: "execution-review-run", runMode: "default", diagnostic: false,
+      },
+      actions: markedIndexes.map((blockIndex) => ({ kind: "sql-editor-block", blockIndex })),
+      handoff: { kind: "open-issue", issue: "projects/demo/issues/8" },
+    },
+  })!;
+  const sources = bindAgentSqlBlockActions(message, store.getMessages(chat.id));
+  expect(sources.map(({ blockIndex }) => blockIndex)).toEqual(markedIndexes);
+  const slot = document.createElement("div");
+  document.body.appendChild(slot);
+  const inspect = vi.fn<NonNullable<AgentSqlEditorHost["inspect"]>>((target) => ({
+    status: isEqual(target, snapshot.editorTarget) ? "ready" : "stale",
+  }));
+  const applySql = vi.fn<NonNullable<AgentSqlEditorHost["applySql"]>>(() => ({ status: "applied" }));
+  const unregister = registerAgentSqlEditorHost({
+    id: "sql-host", slot, mainColumn: slot, resizer: slot, paneRatio: 0.3,
+    inspect, applySql,
+    captureContext: () => ({ kind: "ready", snapshot }),
+  });
+  return {
+    store, chat, message, snapshot, originalSql, statements, sources, inspect, applySql,
+    dispose: () => { unregister(); slot.remove(); },
+  };
+}
+
 beforeEach(async () => {
   vi.stubGlobal("localStorage", createMockStorage());
   const initialState = createAgentStore().getState();
@@ -386,6 +509,217 @@ afterEach(() => {
 });
 
 describe("AgentChat", () => {
+  describe("execution SQL review footer", () => {
+    test.each([
+      ["execution-plan", "agent.sql-review.review-rewrite"],
+      ["query-error", "agent.sql-review.review-correction"],
+    ] as const)("places accepted %s review after the complete answer, outside its Copy-only SQL block", (evidence, label) => {
+      const fixture = prepareExecutionSqlResponse(evidence);
+      const onRun = vi.fn();
+      const view = renderIntoContainer(<AgentChat onRun={onRun} />);
+      view.render();
+      try {
+        const answer = view.container.querySelector<HTMLElement>("[data-agent-answer]")!;
+        const footer = answer.querySelector<HTMLElement>("[data-agent-response-actions]");
+        expect(footer).not.toBeNull();
+        const review = within(footer!).getByRole("button", { name: label });
+        const closing = within(answer).getByText("Closing guidance after every SQL proposal.");
+        expect(closing.compareDocumentPosition(footer!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        const block = answer.querySelector<HTMLElement>("[data-agent-sql-block]")!;
+        expect(block).not.toContainElement(review);
+        expect(block.querySelector("[data-agent-sql-toolbar]")).toContainElement(
+          within(block).getByRole("button", { name: "agent.sql-block.copy" })
+        );
+        expect(within(block).getAllByRole("button")).toHaveLength(1);
+        for (const action of ["insert", "replace-selection", "run-query"]) {
+          expect(within(answer).queryByRole("button", { name: `agent.sql-block.${action}` })).toBeNull();
+        }
+        expect(fixture.applySql).not.toHaveBeenCalled();
+        expect(onRun).not.toHaveBeenCalled();
+      } finally {
+        view.unmount();
+        fixture.dispose();
+      }
+    });
+
+    test.each(["pending", "error", "archived", "legacy", "wrong-context"] as const)("does not expose execution review for a %s response", (state) => {
+      const fixture = prepareExecutionSqlResponse("query-error");
+      useAgentStore.setState((current) => ({
+        chats: current.chats.map((chat) => chat.id !== fixture.chat.id ? chat : {
+          ...chat,
+          ...(state === "archived" ? { archived: true } : {}),
+          ...(state === "wrong-context" ? { context: "projects/another" } : {}),
+          ...(state === "legacy" ? { legacySqlImport: { version: 1 as const, readOnly: true as const, sourceId: "legacy-sql", instance: "", database: "" } } : {}),
+        }),
+        messagesByChatId: {
+          ...current.messagesByChatId,
+          [fixture.chat.id]: current.getMessages(fixture.chat.id).map((message) => message.id !== fixture.message.id ? message : {
+            ...message,
+            metadata: {
+              ...message.metadata,
+              ...(state === "pending" ? { pending: true } : {}),
+              ...(state === "error" ? { error: "The provider failed" } : {}),
+            },
+          }),
+        },
+      }));
+      const view = renderIntoContainer(<AgentChat />);
+      view.render();
+      try {
+        expect(within(view.container).queryByRole("button", { name: "agent.sql-review.review-correction" })).toBeNull();
+        expect(fixture.applySql).not.toHaveBeenCalled();
+      } finally {
+        view.unmount();
+        fixture.dispose();
+      }
+    });
+
+    test.each(["execution-plan", "query-error"] as const)("does not promote unmarked %s SQL into a review proposal", (evidence) => {
+      const fixture = prepareExecutionSqlResponse(evidence, false, []);
+      const view = renderIntoContainer(<AgentChat />);
+      view.render();
+      try {
+        expect(view.container.querySelector("[data-agent-response-actions] button")).toBeNull();
+        const block = view.container.querySelector<HTMLElement>("[data-agent-sql-block]")!;
+        expect(within(block).getAllByRole("button")).toHaveLength(1);
+        expect(within(block).getByRole("button", { name: "agent.sql-block.copy" })).toBeEnabled();
+        expect(fixture.applySql).not.toHaveBeenCalled();
+      } finally {
+        view.unmount();
+        fixture.dispose();
+      }
+    });
+
+    test.each([
+      ["execution-plan", "Review rewrite"],
+      ["query-error", "Review SQL fix"],
+    ] as const)("numbers accepted %s proposals by fence index and reviews the chosen SQL 3", async (evidence, label) => {
+      await useEnglishSqlReviewLabels();
+      const fixture = prepareExecutionSqlResponse(evidence, true);
+      const view = renderIntoContainer(<AgentChat />);
+      document.body.appendChild(view.container);
+      view.render();
+      try {
+        const answer = view.container.querySelector<HTMLElement>("[data-agent-answer]")!;
+        const blocks = answer.querySelectorAll<HTMLElement>("[data-agent-sql-block]");
+        expect(blocks).toHaveLength(3);
+        expect(blocks[0].querySelector("[data-agent-sql-toolbar]")).not.toHaveTextContent("SQL 1");
+        expect(blocks[1].querySelector("[data-agent-sql-toolbar]")).toHaveTextContent("SQL 2");
+        expect(blocks[2].querySelector("[data-agent-sql-toolbar]")).toHaveTextContent("SQL 3");
+        const footer = answer.querySelector<HTMLElement>("[data-agent-response-actions]")!;
+        expect(within(footer).queryByRole("button", { name: `${label} (SQL 1)` })).toBeNull();
+        expect(within(footer).getByRole("button", { name: `${label} (SQL 2)` })).toBeEnabled();
+        await act(async () => fireEvent.click(within(footer).getByRole("button", { name: `${label} (SQL 3)` })));
+        const dialog = within(document.body).getByRole("dialog", { name: `${label} (SQL 3)` });
+        expect(await within(dialog).findByRole("textbox", { name: "Original SQL" })).toHaveValue("SELECT missing_column FROM accounts;");
+        expect(within(dialog).getByRole("textbox", { name: "Proposed SQL" })).toHaveValue("SELECT account_id, status FROM accounts;");
+        expect(fixture.applySql).not.toHaveBeenCalled();
+        await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply to editor" })));
+        expect(fixture.applySql).toHaveBeenCalledExactlyOnceWith({
+          target: fixture.snapshot.editorTarget,
+          sql: "SELECT account_id, status FROM accounts;",
+          mode: "replace-statement",
+          originalSql: "SELECT missing_column FROM accounts;",
+        });
+      } finally {
+        view.unmount();
+        view.container.remove();
+        fixture.dispose();
+      }
+    });
+
+    test("preserves applied footer feedback and the other footer action across parent and store renders", async () => {
+      const fixture = prepareExecutionSqlResponse("query-error");
+      function Host() {
+        const [revision, setRevision] = useState(0);
+        return <><button onClick={() => setRevision((value) => value + 1)}>Refresh response host</button><AgentChat className={`response-host-${revision}`} /></>;
+      }
+      const view = renderIntoContainer(<Host />);
+      document.body.appendChild(view.container);
+      view.render();
+      try {
+        const footer = view.container.querySelector<HTMLElement>("[data-agent-response-actions]")!;
+        expect(footer).not.toBeNull();
+        const otherAction = footer.querySelector("[data-agent-action-open]");
+        expect(otherAction).not.toBeNull();
+        await act(async () => fireEvent.click(within(footer).getByRole("button", { name: "agent.sql-review.review-correction" })));
+        const dialog = within(document.body).getByRole("dialog", { name: "agent.sql-review.review-correction" });
+        await within(dialog).findByRole("textbox", { name: "Proposed SQL" });
+        await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "agent.sql-review.apply" })));
+        const feedback = within(footer).getByRole("status");
+        expect(feedback).toHaveTextContent("agent.sql-review.applied");
+        expect(feedback).toHaveTextContent("agent.sql-review.not-run");
+        fireEvent.click(within(view.container).getByRole("button", { name: "Refresh response host" }));
+        act(() => fixture.store.addMessage({ chatId: fixture.chat.id, role: "assistant", content: "A later response." }));
+        const updatedFooter = view.container.querySelector<HTMLElement>("[data-agent-response-actions]")!;
+        expect(within(updatedFooter).getByRole("status")).toBe(feedback);
+        expect(updatedFooter.querySelector("[data-agent-action-open]")).toBe(otherAction);
+        expect(within(updatedFooter).queryByRole("button", { name: "agent.sql-review.review-correction" })).toBeNull();
+        expect(fixture.applySql).toHaveBeenCalledOnce();
+      } finally {
+        view.unmount();
+        view.container.remove();
+        fixture.dispose();
+      }
+    });
+  });
+
+  test("preserves SQL block feedback when its parent rerenders", async () => {
+    const store = useAgentStore.getState();
+    const chat = store.ensureCurrentChat();
+    store.addMessage({ chatId: chat.id, role: "user", content: "Show SQL" });
+    store.addMessage({
+      chatId: chat.id,
+      role: "assistant",
+      content: "```sql\nSELECT 1;\n```",
+    });
+    function Host() {
+      const [revision, setRevision] = useState(0);
+      return (
+        <>
+          <button onClick={() => setRevision((value) => value + 1)}>
+            Refresh host
+          </button>
+          <AgentChat className={`host-revision-${revision}`} />
+        </>
+      );
+    }
+    const view = renderIntoContainer(<Host />);
+    view.render();
+    try {
+      const copy = within(view.container).getByRole("button", {
+        name: "agent.sql-block.copy",
+      });
+      await act(async () => copy.click());
+      expect(copy.querySelector(".lucide-check")).not.toBeNull();
+
+      fireEvent.click(
+        within(view.container).getByRole("button", { name: "Refresh host" })
+      );
+      const updatedCopy = within(view.container).getByRole("button", {
+        name: "agent.sql-block.copy",
+      });
+      expect(updatedCopy).toBe(copy);
+      expect(updatedCopy.querySelector(".lucide-check")).not.toBeNull();
+
+      act(() => {
+        store.addMessage({
+          chatId: chat.id,
+          role: "assistant",
+          content: "```sql\nSELECT 1;\n```",
+        });
+      });
+      const copies = within(view.container).getAllByRole("button", {
+        name: "agent.sql-block.copy",
+      });
+      expect(copies[0]).toBe(copy);
+      expect(copies[0].querySelector(".lucide-check")).not.toBeNull();
+      expect(copies[1].querySelector(".lucide-copy")).not.toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("selected imported chat uses shared Markdown and stays read-only even after unarchive", async () => {
     const active = useAgentStore.getState().ensureCurrentChat();
     useAgentStore.getState().addMessage({chatId:active.id,role:"user",content:"Other private chat"});
@@ -577,7 +911,7 @@ describe("AgentChat", () => {
     const { container, render, unmount } = renderIntoContainer(<AgentChat />);
     render();
     try {
-      const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-label="common.copy"]');
+      const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-label="common.copy-message"]');
       expect(buttons).toHaveLength(2);
       await act(async () => buttons[0].click());
       await act(async () => buttons[1].click());
@@ -599,7 +933,7 @@ describe("AgentChat", () => {
     render();
     try {
       const footer = container.querySelector("[data-agent-message-actions]");
-      const copy = footer?.querySelector('button[aria-label="common.copy"]');
+      const copy = footer?.querySelector('button[aria-label="common.copy-message"]');
       const resend = footer?.querySelector('button[aria-label="agent.resend-message"]');
       const timestamp = footer?.querySelector("[data-agent-message-timestamp]");
       expect(copy).not.toBeNull();
@@ -633,7 +967,7 @@ describe("AgentChat", () => {
       const { container, render, unmount } = renderIntoContainer(<AgentChat onResend={vi.fn()} />);
       render();
       try {
-        const copy = container.querySelector<HTMLButtonElement>('button[aria-label="common.copy"]');
+        const copy = container.querySelector<HTMLButtonElement>('button[aria-label="common.copy-message"]');
         expect(copy).not.toBeNull();
         expect(copy).not.toBeDisabled();
         await act(async () => copy?.click());
@@ -664,7 +998,7 @@ describe("AgentChat", () => {
       expect(resend).toBeDisabled();
       act(() => resend?.click());
       expect(onResend).not.toHaveBeenCalled();
-      expect(view.container.querySelector('button[aria-label="common.copy"]')).toBeEnabled();
+      expect(view.container.querySelector('button[aria-label="common.copy-message"]')).toBeEnabled();
     } finally {
       view.unmount();
     }
@@ -688,7 +1022,7 @@ describe("AgentChat", () => {
       expect(view.container.textContent).toContain("Run query");
       expect(view.container.querySelector('button[aria-label="agent.resend-message"]')).toBeNull();
       expect(within(view.container).queryByRole("button", { name: "agent.retry-last-chat-turn" })).toBeNull();
-      expect(view.container.querySelector('button[aria-label="common.copy"]')).toBeEnabled();
+      expect(view.container.querySelector('button[aria-label="common.copy-message"]')).toBeEnabled();
     } finally {
       view.unmount();
     }
@@ -819,7 +1153,7 @@ describe("AgentChat", () => {
       ).toBeNull();
       expect(container.querySelector("[data-agent-follow-up]")).toBeNull();
       const copy = container.querySelector<HTMLButtonElement>(
-        '[aria-label="common.copy"]'
+        '[aria-label="common.copy-message"]'
       );
       expect(copy).not.toBeNull();
       expect(copy).not.toBeDisabled();

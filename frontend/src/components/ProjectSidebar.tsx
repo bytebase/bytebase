@@ -35,7 +35,7 @@ import {
   PROJECT_V1_ROUTE_WORKLOAD_IDENTITIES,
 } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useRecentVisit } from "@/hooks/useRecentVisit";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
@@ -265,10 +265,13 @@ function filterSidebarList(items: SidebarItem[]): SidebarItem[] {
 // Component
 // ---------------------------------------------------------------------------
 
-const parentRouteClass =
-  "group flex w-full items-center px-4 py-1.5 leading-normal font-medium rounded-xs text-main outline-item whitespace-nowrap text-sm!";
+const parentRouteClass = buttonVariants({
+  appearance: "secondary",
+  size: "md",
+  className: "group w-full shrink-0 justify-start text-main outline-item",
+});
 const childRouteClass =
-  "group flex w-full items-center pl-11 pr-4 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap";
+  "group flex w-full items-center pl-9 pr-3 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap";
 
 export function ProjectSidebar() {
   const { t } = useTranslation();
@@ -420,11 +423,16 @@ export function ProjectSidebar() {
             name: item.path,
             params: { projectId },
           }}
-          className={`${parentRouteClass} cursor-pointer no-underline text-inherit ${classes.join(" ")}`}
+          className={cn(parentRouteClass, "no-underline", classes)}
           aria-current={classes.length > 0 ? "page" : undefined}
           onClick={() => recordItemVisit(item.path!)}
         >
-          {Icon && <Icon className="mr-2 w-5 h-5 text-control-light" />}
+          {Icon && (
+            <Icon
+              className="size-4 shrink-0 text-control-light"
+              aria-hidden="true"
+            />
+          )}
           {item.title}
         </RouterLink>
       );

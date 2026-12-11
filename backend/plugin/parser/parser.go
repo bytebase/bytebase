@@ -18,8 +18,9 @@ import (
 )
 
 // SplitMultiSQL returns the script's non-empty statements and where each
-// starts. A script that is not blank but holds no statement, such as one of
-// only comments, is one statement with a zero Start, so it still runs.
+// starts. An engine that splits by parsing returns no segment for a script
+// holding no statement; such a script, unless blank, is one statement with a
+// zero Start, so it still runs.
 func SplitMultiSQL(engine storepb.Engine, script string) ([]omnianalysis.QuerySpanStatement, error) {
 	splitter, ok := Capability[omnianalysis.Splitter](engine)
 	if !ok {
@@ -29,8 +30,6 @@ func SplitMultiSQL(engine storepb.Engine, script string) ([]omnianalysis.QuerySp
 	if err != nil {
 		return nil, err
 	}
-	// An engine that splits by parsing returns no segment for a script holding
-	// no statement.
 	if len(statements) == 0 && strings.TrimSpace(script) != "" {
 		return []omnianalysis.QuerySpanStatement{{Text: script}}, nil
 	}
@@ -44,17 +43,13 @@ func SplitMultiSQL(engine storepb.Engine, script string) ([]omnianalysis.QuerySp
 	return result, nil
 }
 
-// ParseStatements parses the script and returns its non-empty statements.
+// ParseStatements parses the script and returns its statements.
 func ParseStatements(engine storepb.Engine, script string) ([]omnianalysis.ParsedStatement, error) {
 	parser, ok := Capability[omnianalysis.Parser](engine)
 	if !ok {
 		return nil, errors.Errorf("engine %s is not supported for ParseStatements", engine)
 	}
-	parsed, err := parser.Parse(script)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(parsed, func(p omnianalysis.ParsedStatement) bool { return p.Empty }), nil
+	return parser.Parse(script)
 }
 
 // StorePosition is an omni position as Bytebase stores and reports it.
@@ -119,26 +114,7 @@ func GetQuerySpan(ctx context.Context, engine storepb.Engine, request omnianalys
 			return database, nil
 		}
 	}
-	spans, err := resolver.QuerySpans(ctx, request, positioned)
-	if err != nil {
-		return nil, querySpanError(err)
-	}
-	return spans, nil
-}
-
-// querySpanError returns the not-found or unsupported-type error inside err,
-// which carries less noise, or err.
-// TODO(d): remove resource not found error checks.
-func querySpanError(err error) error {
-	var resourceNotFound *omnianalysis.ResourceNotFoundError
-	if errors.As(err, &resourceNotFound) {
-		return resourceNotFound
-	}
-	var typeNotSupported *omnianalysis.TypeNotSupportedError
-	if errors.As(err, &typeNotSupported) {
-		return typeNotSupported
-	}
-	return err
+	return resolver.QuerySpans(ctx, request, positioned)
 }
 
 // ValidateSQLForEditor reports whether the script can run in read-only mode

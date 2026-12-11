@@ -21,6 +21,7 @@ import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { projectNamePrefix } from "@/lib/resourceName";
 import type { AccessGrantDraft } from "@/modules/sql-editor/model/accessGrantDraft";
+import { canShareSqlExecutionSnapshots } from "@/modules/sql-editor/model/executionEvidencePolicy";
 import { useAppStore } from "@/stores/app";
 import {
   getNameParentTokens,
@@ -31,12 +32,8 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
 import type { Plan } from "@/types/proto-es/v1/plan_service_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { runAgentLoop } from "../logic/agentLoop";
-import {
-  getAgentAIConfigurationEnabled,
-  isAgentAIConfigurationError,
-} from "../logic/aiConfiguration";
+import { isAgentAIConfigurationError } from "../logic/aiConfiguration";
 import { priorUncertainApiAttemptIds } from "../logic/apiAttempt";
 import { getAgentApiRecoveryGuidance } from "../logic/apiResponseGuidance";
 import { parseCallApiResult } from "../logic/callApiResult";
@@ -116,7 +113,10 @@ import {
   getMaskingSkillGuidance,
   type MaskingSkillSection,
 } from "../logic/skills";
-import { getAgentSourceSqlEditorContext } from "../logic/sqlEditorContext";
+import {
+  getAgentSourceSqlEditorContext,
+  isAgentSqlExecutionAttachment,
+} from "../logic/sqlEditorContext";
 import {
   getCurrentAgentSqlEditorContext,
   getRegisteredAgentSqlEditorHost,
@@ -757,7 +757,6 @@ export function AgentInput({
       ? state.followUpQueuesByChatId[state.currentChatId]
       : undefined
   );
-  const getOrFetchSettingByName = useAppStore((s) => s.getOrFetchSettingByName);
   const currentUserName = useAppStore((s) => s.currentUser?.name ?? "");
   const editor = sqlHost && getCurrentAgentSqlEditorContext();
   const editorScoped = Boolean(editor);
@@ -1427,23 +1426,16 @@ export function AgentInput({
     }
   }, [contextProject, getOrFetchProjectByName, projectContext]);
 
-  const blockWhenAIIsNotConfigured = useCallback(
-    async (chatId: string) => {
-      const scope = useAgentStore.getState();
-      const setting = await getOrFetchSettingByName(
-        Setting_SettingName.AI,
-        true
-      );
-      if (!isCurrentChatScope(scope, chatId)) return true;
-      if (getAgentAIConfigurationEnabled(setting) !== false) return false;
+  const blockWhenAIIsNotConfigured = useCallback(async (chatId: string) => {
+    const scope = useAgentStore.getState();
+    if (!isCurrentChatScope(scope, chatId)) return true;
+    if (useAppStore.getState().serverInfo?.aiEnabled !== false) return false;
 
-      useAgentStore.getState().setChatStatus(chatId, "error", {
-        requiresAIConfiguration: true,
-      });
-      return true;
-    },
-    [getOrFetchSettingByName]
-  );
+    useAgentStore.getState().setChatStatus(chatId, "error", {
+      requiresAIConfiguration: true,
+    });
+    return true;
+  }, []);
 
   useEffect(() => {
     const chat = useAgentStore.getState().getChat(currentChatId);
@@ -1460,12 +1452,6 @@ export function AgentInput({
       useAgentStore.getState().clearError(chat.id);
     }
   }, [aiEnabled, currentChatId]);
-
-  useEffect(() => {
-    const chat = useAgentStore.getState().getChat(currentChatId);
-    if (!chat) return;
-    void blockWhenAIIsNotConfigured(chat.id);
-  }, [blockWhenAIIsNotConfigured, currentChatId]);
 
   const defaultAskDraft = useMemo<AgentDraft>(() => {
     const text = currentPendingAsk?.defaultValue ?? "";
@@ -1825,6 +1811,22 @@ export function AgentInput({
         ...(capability ? { capability } : {}),
       });
       const messages = store.getMessages(chatId);
+      // Earlier answers can retain execution evidence even on a new plain turn.
+      const executionSnapshots = [
+        page.sqlEditor,
+        ...messages.map((message) => message.metadata?.sqlEditor),
+      ].filter((snapshot) =>
+        isAgentSqlExecutionAttachment(snapshot?.attachment)
+      );
+      const getRequestBlockReason = () => {
+        if (!executionSnapshots.length) return undefined;
+        const app = useAppStore.getState();
+        return isCurrentChatScope(store, chatId) &&
+          app.workspaceResourceName() === store.workspaceName &&
+          canShareSqlExecutionSnapshots(app, executionSnapshots)
+          ? undefined
+          : t("sql-editor.agent.evidence-sharing-blocked");
+      };
       const maskingResumeArgs = capability
         ? undefined
         : getMaskingResumeArgs(messages);
@@ -1838,6 +1840,15 @@ export function AgentInput({
             ]
       );
       const toolOptions = {
+        ...(isAgentSqlExecutionAttachment(page.sqlEditor?.attachment) &&
+        page.sqlEditor?.connection
+          ? {
+              sqlExecutionReview: {
+                database: page.sqlEditor.connection.database,
+                project: page.sqlEditor.connection.project,
+              },
+            }
+          : {}),
         ...(page.sqlEditor?.editorTarget?.mountId &&
         page.sqlEditor.tab?.mode === "SAVED_QUERY" &&
         !page.sqlEditor.batchActive
@@ -1888,6 +1899,9 @@ export function AgentInput({
         (pageToolPath === undefined ||
           getCurrentPageSnapshot().path === pageToolPath);
       const executor = createToolExecutor(router, {
+        ...(toolOptions.sqlExecutionReview
+          ? { sqlExecutionReview: toolOptions.sqlExecutionReview }
+          : {}),
         ...(approvalRootIndex >= 0
           ? { approvalRuleDraftHistory: messages.slice(approvalRootIndex) }
           : {}),
@@ -2679,6 +2693,7 @@ export function AgentInput({
             allowPlainTextCompletion: runMode === "read-only",
             maxTotalTokens,
             resolveRequestContext,
+            getRequestBlockReason,
             ...(managed
               ? {
                   runId,

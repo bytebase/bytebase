@@ -13,7 +13,6 @@ import { type AccessGrant, AccessGrantSchema } from "@/types/proto-es/v1/access_
 import { Engine, State } from "@/types/proto-es/v1/common_pb";
 import { type AIChatResponse, AIChatResponseSchema } from "@/types/proto-es/v1/ai_service_pb";
 import { type DatabaseMetadata, DatabaseMetadataSchema } from "@/types/proto-es/v1/database_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { storageKeyAiConversations } from "@/utils/storage-keys";
 import { createAgentStore, getAgentStateKey, useAgentStore } from "../store/agent";
 import { DEFAULT_AGENT_PREFERENCES, getAgentPreferencesKey } from "../store/preferences";
@@ -7654,9 +7653,9 @@ describe("AgentWindow", () => {
     unmount();
   });
 
-  test("falls back to the AI setting when ai_enabled is unavailable", async () => {
+  test.each([true, undefined])("does not consult private AI settings when ai_enabled is %s", async (aiEnabled) => {
     const chatId = useAgentStore.getState().currentChatId!;
-    mocks.aiEnabled = undefined;
+    mocks.aiEnabled = aiEnabled;
     mocks.getOrFetchSettingByName.mockResolvedValue({
       value: {
         value: {
@@ -7674,13 +7673,8 @@ describe("AgentWindow", () => {
       await Promise.resolve();
     });
 
-    expect(mocks.getOrFetchSettingByName).toHaveBeenCalledWith(
-      Setting_SettingName.AI,
-      true
-    );
-    expect(useAgentStore.getState().getChat(chatId)).toMatchObject({
-      requiresAIConfiguration: true,
-    });
+    expect(mocks.getOrFetchSettingByName).not.toHaveBeenCalled();
+    expect(useAgentStore.getState().getChat(chatId)?.requiresAIConfiguration).not.toBe(true);
     unmount();
   });
 
@@ -8032,6 +8026,7 @@ describe("AgentWindow", () => {
         expect(confirmation).toHaveAttribute("role", "dialog");
         expectRegularAgentConfirmation(confirmation);
         expect(confirmation.textContent).toContain("agent.archive-chat-confirmation");
+        expect(confirmation.textContent).toContain("agent.archive-chat-consequences");
         expect(within(confirmation).getByRole("button", { name: "common.archive" })).toHaveClass("bg-error");
         expect(
           getLayerRoot("overlay").querySelector(

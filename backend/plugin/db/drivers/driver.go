@@ -54,17 +54,9 @@ type spec struct {
 	// open replaces engine.Open.
 	open func(ctx context.Context, engine odriver.Engine, cfg odriver.Config, config db.ConnectionConfig) (odriver.Driver, error)
 
-	// passIsolation applies a script's -- txn-isolation directive.
-	passIsolation bool
-	// noRetries ignores the project's execution retry policy.
-	noRetries bool
-
 	// ephemeral runs each query on a session of its own rather than on the one
 	// the driver holds.
 	ephemeral bool
-	// fillZeroAffectedRows shows "Affected Rows 0" for a statement that reports
-	// neither rows nor a count.
-	fillZeroAffectedRows bool
 	// formatTimestamp writes a timestamp google.protobuf.Timestamp cannot hold;
 	// nil leaves it to the API's timestamp.
 	formatTimestamp func(t time.Time, withTZ bool) string
@@ -156,7 +148,7 @@ func (d *Driver) Execute(ctx context.Context, statement string, opts db.ExecuteO
 	if !ok {
 		return 0, connect.NewError(connect.CodeUnimplemented, errors.New("method Execute unimplemented"))
 	}
-	script, execOpts := d.spec.executeOptions(statement, opts)
+	script, execOpts := executeOptions(statement, opts)
 	return executor.Execute(ctx, script, execOpts)
 }
 
@@ -164,6 +156,9 @@ func (d *Driver) Execute(ctx context.Context, statement string, opts db.ExecuteO
 func (d *Driver) QueryConn(ctx context.Context, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 	if d.spec.query != nil {
 		return d.spec.query(ctx, d, statement, queryContext)
+	}
+	if runOn := queryContext.Option.GetRedisRunCommandsOn(); v1pb.QueryOption_RedisRunCommandsOn_name[int32(runOn)] == "" {
+		return nil, errors.Errorf("unknown RedisRunCommandOn enum %v", runOn)
 	}
 	results, err := d.querySession(ctx, statement, queryOptions(queryContext))
 	if err != nil {
@@ -174,11 +169,7 @@ func (d *Driver) QueryConn(ctx context.Context, statement string, queryContext d
 
 // SyncInstance reads the server's version, databases and roles.
 func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error) {
-	syncer, ok := d.Driver.(odriver.Syncer)
-	if !ok {
-		return nil, errors.Errorf("driver %T does not implement omni/driver.Syncer", d.Driver)
-	}
-	instance, err := syncer.SyncInstance(ctx)
+	instance, err := d.Driver.SyncInstance(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -187,11 +178,7 @@ func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error)
 
 // SyncDBSchema reads the connected database's schema.
 func (d *Driver) SyncDBSchema(ctx context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
-	syncer, ok := d.Driver.(odriver.Syncer)
-	if !ok {
-		return nil, errors.Errorf("driver %T does not implement omni/driver.Syncer", d.Driver)
-	}
-	return syncer.SyncDatabase(ctx)
+	return d.SyncDatabase(ctx)
 }
 
 // Dump writes the database's schema DDL, nothing for an engine whose omni driver
@@ -200,19 +187,12 @@ func (d *Driver) Dump(ctx context.Context, out io.Writer, metadata *metadatapb.D
 	if d.spec.dump != nil {
 		return d.spec.dump(ctx, d, out, metadata)
 	}
-	if dumper, ok := d.Driver.(odriver.Dumper); ok {
-		return dumper.Dump(ctx, out, metadata)
-	}
-	return nil
+	return d.Driver.Dump(ctx, out, metadata)
 }
 
 // openSession opens a query session.
 func (d *Driver) openSession(ctx context.Context) (odriver.Session, error) {
-	querier, ok := d.Driver.(odriver.Querier)
-	if !ok {
-		return nil, errors.Errorf("driver %T does not implement omni/driver.Querier", d.Driver)
-	}
-	return querier.Session(ctx)
+	return d.Session(ctx)
 }
 
 // querySession runs statement on the held session, which it opens when there is

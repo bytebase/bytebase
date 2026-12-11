@@ -46,6 +46,7 @@ class ProviderAttemptLimitError extends Error {}
 class PersistenceBoundaryError extends Error {}
 class SupersededInvocationError extends Error {}
 class TokenBudgetPause extends Error {}
+class RequestBlockedError extends Error {}
 
 type LoopCheckpoint = Pick<AgentRunCheckpoint, "phase" | "finalizationText">;
 
@@ -75,7 +76,8 @@ async function callWithRetry<T>(
       lastError = err instanceof Error ? err : new Error(String(err));
       if (
         lastError instanceof PersistenceBoundaryError ||
-        lastError instanceof SupersededInvocationError
+        lastError instanceof SupersededInvocationError ||
+        lastError instanceof RequestBlockedError
       )
         throw lastError;
       if (signal?.aborted || lastError.name === "AbortError") throw lastError;
@@ -260,6 +262,7 @@ export interface AgentCallbacks {
 
 export interface AgentLoopOptions {
   allowPlainTextCompletion?: boolean;
+  getRequestBlockReason?: () => string | undefined;
   maxTotalTokens?: number;
   runId?: string;
   reserveProviderAttempt?: () => Promise<AgentAttemptReservation>;
@@ -380,6 +383,10 @@ export async function runAgentLoop(
     phase: awaitingTerminalCall ? "finalizing" : "working",
     ...(finalizationText !== undefined ? { finalizationText } : {}),
   });
+  const assertRequestAllowed = () => {
+    const reason = options.getRequestBlockReason?.();
+    if (reason !== undefined) throw new RequestBlockedError(reason);
+  };
   const persistCheckpoint = async () => {
     try {
       if (options.onCheckpoint && !(await options.onCheckpoint(checkpoint()))) {
@@ -483,6 +490,7 @@ export async function runAgentLoop(
           let providerError: unknown;
           let providerFailed = false;
           try {
+            assertRequestAllowed();
             result = await aiServiceClientConnect.chat(
               {
                 messages: protoMessages,
@@ -503,19 +511,29 @@ export async function runAgentLoop(
           const roundTripMs = measurement
             ? Math.max(0, performance.now() - startedAt)
             : 0;
-          const usage = result
+          const usage: AgentModelCallUsage | undefined = result
             ? {
                 ...getModelCallUsage("agent", result),
                 attemptId: reservation.attemptId,
               }
-            : undefined;
+            : providerError instanceof RequestBlockedError
+              ? {
+                  purpose: "agent",
+                  toolNames: [],
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  totalTokens: 0,
+                  attemptId: reservation.attemptId,
+                }
+              : undefined;
           const attempt: AgentModelAttempt = {
             attemptId: reservation.attemptId,
             runId,
             ordinal: reservation.ordinal,
             outcome: result
               ? "response"
-              : signal?.aborted ||
+              : providerError instanceof RequestBlockedError ||
+                  signal?.aborted ||
                   (providerError instanceof Error &&
                     providerError.name === "AbortError")
                 ? "aborted"
@@ -534,6 +552,8 @@ export async function runAgentLoop(
             }
           } else if (result) {
             callbacks?.onUsage?.(getModelCallUsage("agent", result));
+          } else if (usage) {
+            callbacks?.onUsage?.(usage);
           }
           if (measurement) {
             const { usage: _usage, ...identity } = attempt;
@@ -584,7 +604,9 @@ export async function runAgentLoop(
         },
         signal,
         async () => {
+          assertRequestAllowed();
           await persistCheckpoint();
+          assertRequestAllowed();
           if (options.reserveProviderAttempt) {
             let reserved: AgentAttemptReservation;
             try {

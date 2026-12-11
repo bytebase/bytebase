@@ -223,7 +223,7 @@ const mount = (props: HarnessProps, host: HTMLElement = document.body) => {
     copy: () =>
       Array.from(
         row.querySelectorAll<HTMLButtonElement>(
-          'button[aria-label="common.copy"]'
+          'button[aria-label="common.copy-sql"]'
         )
       ),
     payload: (kind: "line" | "error" | "block") =>
@@ -560,7 +560,7 @@ describe("SectionContent copy", () => {
     });
 
     expect(
-      view.container.querySelectorAll('button[aria-label="common.copy"]')
+      view.container.querySelectorAll('button[aria-label="common.copy-sql"]')
     ).toHaveLength(0);
 
     view.unmount();
@@ -668,7 +668,7 @@ describe("SectionContent row clicks", () => {
       Array.from(row.querySelectorAll("[role], [tabindex], button")).map(
         (element) => element.getAttribute("aria-label")
       )
-    ).toEqual([SHOW, "common.copy"]);
+    ).toEqual([SHOW, "common.copy-sql"]);
 
     view.unmount();
   });

@@ -28,11 +28,11 @@ beforeAll(async () => {
 afterEach(cleanup);
 beforeEach(() => { mocks.canConfigure = true; });
 
-function renderDoneStep(providerType = WorkloadIdentityConfig_ProviderType.GITHUB) {
+function renderDoneStep(providerType = WorkloadIdentityConfig_ProviderType.GITHUB, updated = true) {
   return render(
     <DoneStep
       email="automation@example.com"
-      updated
+      updated={updated}
       providerType={providerType}
       fields={{ owner: "example-org", ownerId: "", repo: "example-app" }}
       subjectPattern="repo:example-org/example-app:*"
@@ -40,6 +40,17 @@ function renderDoneStep(providerType = WorkloadIdentityConfig_ProviderType.GITHU
     />
   );
 }
+
+test("keeps email Copy content-sized within the compact identity field", () => {
+  renderDoneStep(WorkloadIdentityConfig_ProviderType.GITHUB, false);
+
+  const copy = screen.getByRole("button", { name: "Copy email" });
+  expect(copy).toHaveClass("text-accent", "hover:underline", "h-auto", "p-0", "text-sm", "leading-5", "gap-1.5");
+  expect(copy).not.toHaveClass("border-control-border", "bg-accent", "h-7", "px-2", "text-xs");
+  expect(copy.parentElement).toHaveClass("min-h-9", "items-center", "py-1.5");
+  expect(copy.querySelector("svg")).toHaveAttribute("width", "14");
+  expect(copy.querySelector("svg")).toHaveAttribute("height", "14");
+});
 
 test.each([
   WorkloadIdentityConfig_ProviderType.GITHUB,

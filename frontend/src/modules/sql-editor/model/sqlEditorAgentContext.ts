@@ -62,7 +62,7 @@ function captureViewerObject(tab: SQLEditorTab) {
   return { kind, name, schema: view.schema || undefined };
 }
 
-function captureConnection(
+export function captureSqlEditorConnection(
   connection: SQLEditorConnection,
   project: string,
   app: AppStoreState
@@ -150,7 +150,8 @@ export function getSqlEditorTargetScope(
   }
 
   const { database, instance, schema, table, dataSourceId } = tab.connection;
-  const connection = project && captureConnection(tab.connection, project, app);
+  const connection =
+    project && captureSqlEditorConnection(tab.connection, project, app);
   const canonical = connection
     ? normalizeAgentSqlEditorSnapshot({ version: 1, project, connection })
         ?.connection
@@ -228,7 +229,7 @@ export function captureSqlEditorContext(
         : undefined,
     queryOptions: { redisRunCommandsOn: redisCommandOption },
   };
-  const connection = captureConnection(tab.connection, project, app);
+  const connection = captureSqlEditorConnection(tab.connection, project, app);
   const viewerObject = connection ? captureViewerObject(tab) : undefined;
   const candidate = { ...queryContext, connection, viewerObject };
   const snapshot =

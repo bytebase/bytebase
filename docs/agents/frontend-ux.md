@@ -174,6 +174,78 @@ Use semantic utilities backed by CSS custom properties:
   in `frontend/AGENTS.md`. Feature code MUST NOT establish global stacking with
   raw z-index values or portal directly to `document.body`.
 
+## SQL Editor Entry
+
+- Project Home's Query database command MUST create and select a fresh,
+  disconnected local worksheet before opening the project-scoped database
+  drawer. Selecting a database connects that same worksheet without executing
+  SQL. Dismissing the drawer preserves the worksheet and returns editor focus.
+- Starting another query MUST preserve parked worksheets and their SQL,
+  connections, and batch targets. Blank worksheets MUST NOT create remote
+  saved queries until normal autosave has SQL content to save.
+
+## Copy Controls
+
+Determine the owning interaction group first: inline hint, toolbar, field, or
+dialog. The same Copy action does not imply the same geometry. Match the
+group's density, height, and sibling roles, preserve meaningful state and
+hierarchy, and apply the complete contextual recipe rather than a blanket
+default.
+
+Geometry and emphasis are independent. Size and alignment normalization MUST
+preserve the workflow's primary, secondary, link, destructive, and disabled
+treatments unless its action hierarchy is intentionally being redesigned.
+Do not add outlines to quiet links or demote a primary Copy action merely to
+match another Copy utility.
+
+Group Copy commands by purpose. Use [CopyButton](../../frontend/src/components/ui/copy-button.tsx)
+for ordinary text copying; icon-only CopyButton delegates its square geometry
+and managed icon to [IconButton](../../frontend/src/components/ui/icon-button.tsx).
+Choose a complete size contract rather than overriding padding, width, height,
+or icon size at the caller.
+
+The owning surface selects density; the presence of a Copy label does not.
+For example, Data Explorer keeps a regular `md` Copy split command beside its
+36px search field, while the SQL result view uses a compact `sm` action group.
+Measure the entire group, including borders and wrappers, against neighboring
+controls. Its local bordered view selector has a 28px outer minimum while
+retaining compact segment content; this is not a global segmented-control size
+change. Metadata Copy remains muted, not promoted to toolbar emphasis.
+Cell-detail Format and Copy tools share the `sm` square contract and an 8px
+sibling gap; binary-format controls inside the table keep their compact inline
+contract. Keep square tool dimensions stable when their emphasis changes.
+
+| Purpose | Contract |
+| --- | --- |
+| Inline identifier, value, or dense metadata/gutter utility | Icon-only CopyButton defaults to `xs`: 24px square, zero inline padding, and a 14px icon. The compact history-metadata pair and document gutter use this contract; standalone row/block toolbars use `sm` instead. |
+| Toolbar, row, message, or block utility | Icon-only `sm`: 28px square, zero inline padding, and a 16px icon. Use neutral `secondary` appearance and match adjacent tools. |
+| Form field suffix | Icon-only `md`: 36px square with a 16px icon when paired with a 36px field. Read-only content does not justify a smaller Copy target. |
+| Standalone labeled or split Copy | Dense action groups use `sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. Regular toolbars may select the full `md` contract: 36px height, 12px padding, 14/20px text, a 16px icon, and an 8px gap. A neutral utility may use the labeled CopyButton's default `outline`; preserve explicit primary emphasis for the main artifact action, such as copying a GitOps setup file. A split format trigger MUST share the command's density and height and use the shared menu. |
+| Inline selection-help group | Use `xs`: 24px high, 12/16px text, 14px icons, 6px inline padding on labeled commands, and a 6px icon-label gap. The Copy/caret split retains primary `solid` emphasis, with a subtle contrasting divider; Cancel remains neutral `secondary`. Both commands and the keyboard hint MUST share the 24px height. Keep 16px menu icons; standalone Copy all follows its owning toolbar's density instead. |
+| Menu or context-menu command | Use the shared menu row and a 16px leading icon where an icon is present. Keep copied scope and format explicit in the visible label; a format trigger names the choice, not just Copy. |
+| Compact joined field | The Share link's 28px input and 28px Copy inside a 32px group are a legitimate aligned composition. Preserve this compact contract rather than stretching every joined field to 36px. |
+| Dialog footer | The 2FA Copy command keeps primary `solid` emphasis and the `md` contract: 36px high with a 16px icon, beside neutral-outline Close. Do not shrink it to the compact labeled default or flatten the footer's action hierarchy. |
+| Inline copy link | Preserve a quiet, content-sized `link` matching the surrounding text and line box, with no control padding. The workload-identity email field uses 14/20px text and a 14px icon; its Copy link must fit that line box rather than increase the field's height. Do not introduce a bordered or padded command solely because the action copies text. |
+| Diagram image capture | Keep the canvas-owned toolbar contract. Image capture/download is not an ordinary text-copy utility; do not replace its role or geometry with the text-copy default. |
+
+- Icon-only Copy commands MUST have a localized, contextual accessible name
+  and matching tooltip identifying the copied object or format. The tooltip
+  MUST be discoverable on hover and keyboard focus and remain in the owning
+  semantic layer; Agent Copy tooltips belong to `agent`.
+- Preserve complete control geometry across copied, disabled, and loading
+  states, including existing coarse-pointer hit-area minimums. Do not size
+  Copy differently from equivalent adjacent commands.
+- Nested Copy actions MUST retain distinct hover feedback against the owning
+  row's hover surface; matching geometry must not make the action blend into
+  its clickable parent.
+- Visual normalization MUST preserve handlers, copied payloads and formats,
+  selection scope, masking, permission and policy guards, disabled/loading
+  behavior, clipboard outcomes, toasts, and feedback timers. Copying MUST NOT
+  introduce SQL execution, saving, export, or another side effect.
+- Secret-copy controls retain their existing reveal, retry, redaction, and
+  one-time-secret lifecycle. Styling changes MUST NOT create, reset, rotate,
+  reveal, or revoke a credential or change those lifecycle callbacks.
+
 ## Agent Controls
 
 Group Agent controls by purpose, not by the presence of a Bot icon. Controls
@@ -196,8 +268,9 @@ solely because that content appears inside a button.
 | --- | --- | --- |
 | Workspace/project dashboard header entry | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in `DashboardHeader` | `sm`, neutral `outline`, 14px Bot icon beside the 12px label; use a 16px icon in the narrow icon-only state. Keep the visible control border in both states. |
 | SQL Editor toolbar and fallback entry | [OpenAIButton](../../frontend/src/modules/sql-editor/components/OpenAIButton.tsx) | Shared `IconButton`, normally `sm`/28px square, neutral `secondary`, 16px Bot icon. Preserve the selected accent treatment and fallback/configuration states; do not copy the dashboard header border into this group. |
+| SQL execution-plan toolbar | [QueryPlanToolbar](../../frontend/src/apps/explain-visualizer/QueryPlanToolbar.tsx) with `AgentHelpButton` | Align plan status with the view labels' text baseline, not the padded tab buttons, and keep commands in a separate trailing group outside the tablist. Analyze uses neutral `outline`/`sm` with a 14px Bot icon and an 8px gap above the bottom divider. Keep both groups visible across views and let commands wrap on narrow screens without shrinking controls. |
 | Contextual page, form, expression, and diagnostic help | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) | Normally `ghost`/`md` with a 16px icon for page/form help; compact 12px labels use 14px icons. Icon-only expression help remains `sm` square with a 16px icon. Preserve explicit outlined approval controls and the neutral bordered `AlertActions` treatment described below. |
-| Window chrome, navigation rail, queued-message utilities, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or [CopyButton](../../frontend/src/components/ui/copy-button.tsx) with `shape="square"` | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Keep selected rail destinations accented and queue Remove's destructive hover/focus feedback. Rail and sidebar New Chat controls share this contract. Do not size Copy differently from its adjacent tools. |
+| Window chrome, navigation rail, queued-message utilities, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or icon-only [CopyButton](../../frontend/src/components/ui/copy-button.tsx) | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Keep selected rail destinations accented and queue Remove's destructive hover/focus feedback. Rail and sidebar New Chat controls share this contract. Do not size Copy differently from its adjacent tools. |
 | Composer commands and metadata triggers | [AgentComposerAction](../../frontend/src/modules/agent/components/AgentComposerAction.tsx), `AgentContextPicker`, and `AgentTokenUsage` | Fixed 28px height in one aligned footer. Labeled controls use 14px icons; composer commands use 16px icons when their labels are hidden. Use the compact composer recipe below. |
 | Landing-page suggested prompts | [LandingStarterSelector](../../frontend/src/modules/agent/components/LandingStarterSelector.tsx) | Borderless neutral `secondary`/`sm`, with a 28px minimum height, wrapping 12px labels, and neutral hover feedback. The overflow uses the matching `sm` IconButton. Keep the composer frame and the dashboard header Agent entry outlined; do not copy those borders onto suggested prompts. |
 | Response and recovery commands | [AgentPrimaryAction](../../frontend/src/modules/agent/components/AgentPrimaryAction.tsx) and `AgentPrimaryActionLink` | Use the wrapping compact command contract in [Alerts And Recovery Messages](#alerts-and-recovery-messages), not the fixed-height composer contract. Retry is neutral outline with a trailing 14px `RefreshCw` icon. |
@@ -212,6 +285,23 @@ solely because that content appears inside a button.
   surfaces so they remain in the owning layer family.
 - Visual changes MUST preserve command handlers, open versus toggle behavior,
   permission and AI-configuration gates, confirmations, and state feedback.
+- SQL execution help MUST attach the selected execution's SQL and displayed
+  plan or error, not the current editor buffer. Evidence analysis is review-only:
+  no query, retry, export, or write tools. SQL proposals use the shared native
+  Review dialog before Apply, disclose normal autosave, and revalidate the
+  original editor and connection. Apply MUST NOT execute the query.
+- Review actions for execution-evidence SQL proposals belong in the response's
+  bottom action bar, not the SQL-block toolbar. Keep Copy in the SQL header.
+  Multiple proposals MUST have matching SQL numbers in their headers and review
+  actions, with each action bound to its own proposal. The SQL fix review action
+  is text-only; other response actions retain their existing icons.
+- Agent availability MUST use public `ActuatorInfo.ai_enabled`, not private
+  `settings/AI` reads or permission to read settings. Availability checks MUST NOT
+  fetch private AI configuration; configuration editing retains its own permissions.
+- Execution evidence sharing MUST stay blocked until applicable copy policies
+  are known and allow it, including during a pending refresh. Recheck before
+  every AI request, including retries and recovered runs. Check captured targets
+  and retained evidence history, never the active editor's replacement target.
 - Queue header and per-message actions MUST align in one trailing control column.
 - Adjacent actions in one command or form-decision group MUST use the same
   base control height and typography. Content-sized commands MAY grow for
@@ -613,6 +703,9 @@ needs a new reusable size.
   destructive variant and names the operation precisely.
 - Dialog and alert-dialog content MUST have an accessible title and a concise
   description when consequences are not obvious.
+- Keep confirmations focused on the decision: summarize impact, use short bullets
+  for distinct consequences, and show only applicable exceptions. Do not repeat
+  resource inventories or internal IDs that do not help the user decide.
 
 ### Contextual Confirmation Popovers
 
@@ -633,6 +726,7 @@ needs a new reusable size.
   an operation already submitted.
 - Prevent duplicate submissions, show the pending state, and keep failures in
   the popover with a retry path rather than silently closing it.
+- Pending guards MUST also cover an enclosing Sheet or Dialog.
 - Await actual mutation success before closing or removing the target. Snapshot
   target IDs and scope, revalidate eligibility before submission, and reconcile
   partial results instead of retrying successful writes. An unknown write

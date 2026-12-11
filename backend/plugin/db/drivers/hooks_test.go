@@ -36,10 +36,6 @@ func TestCosmosDBQueryConn(t *testing.T) {
 	session, err = query("SELECT FROM WHERE", "cities")
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	require.Empty(t, session.statements, "invalid SQL is refused before it runs")
-
-	_, err = query("SELECT * FROM c", "missing", &odriver.Result{Err: errors.New("container not found")})
-	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
-	require.ErrorContains(t, err, "container not found")
 }
 
 // TestElasticsearchReadsFieldMappings pins that an opened Elasticsearch
@@ -54,13 +50,23 @@ func TestElasticsearchReadsFieldMappings(t *testing.T) {
 	require.True(t, ok)
 }
 
-// TestElasticsearchQueryFailsTheCall pins that a failed request answers none of
-// the results before it.
-func TestElasticsearchQueryFailsTheCall(t *testing.T) {
-	session := &fakeSession{results: []*odriver.Result{{}, {Err: errors.New("index_not_found_exception")}}}
-	results, err := fakeOmni(specs[storepb.Engine_ELASTICSEARCH], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "GET /nope/_search", db.QueryContext{})
-	require.Nil(t, results)
-	require.EqualError(t, err, "index_not_found_exception")
+func TestQueryReportsAFailedStatementOnItsResult(t *testing.T) {
+	for engine, queryContext := range map[storepb.Engine]db.QueryContext{
+		storepb.Engine_COSMOSDB:      {Container: "cities"},
+		storepb.Engine_ELASTICSEARCH: {},
+	} {
+		session := &fakeSession{results: []*odriver.Result{
+			{Statement: "first", Columns: []odriver.Column{{Name: "result"}}, Rows: [][]odriver.Value{{{Kind: odriver.String, String: "ok"}}}},
+			{Statement: "second", Err: errors.New("not found")},
+		}}
+		results, err := fakeOmni(specs[engine], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "SELECT * FROM c", queryContext)
+		require.NoError(t, err, engine)
+		require.Len(t, results, 2, engine)
+		require.Empty(t, results[0].Error, engine)
+		require.Equal(t, int64(1), results[0].RowsCount, engine)
+		require.Equal(t, "second", results[1].Statement, engine)
+		require.Equal(t, "not found", results[1].Error, engine)
+	}
 }
 
 type dumpingPGDriver struct {
@@ -93,26 +99,9 @@ func TestPGDumpOmitsBackupSchema(t *testing.T) {
 	require.Len(t, input.Schemas, 2, "Dump does not mutate the caller's metadata")
 }
 
-type clusterSession struct {
-	fakeSession
-	allNodes bool
-}
-
-func (s *clusterSession) QueryAllNodes(ctx context.Context, script string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-	s.allNodes = true
-	return s.Query(ctx, script, opts)
-}
-
-type clusterDriver struct {
-	fakeDriver
-	session odriver.Session
-}
-
-func (d *clusterDriver) Session(context.Context) (odriver.Session, error) { return d.session, nil }
-
 func TestRedisRunCommandsOn(t *testing.T) {
-	query := func(session odriver.Session, runOn v1pb.QueryOption_RedisRunCommandsOn) error {
-		_, err := fakeOmni(specs[storepb.Engine_REDIS], &clusterDriver{session: session}).QueryConn(context.Background(), "DBSIZE", db.QueryContext{
+	query := func(session *fakeSession, runOn v1pb.QueryOption_RedisRunCommandsOn) error {
+		_, err := fakeOmni(specs[storepb.Engine_REDIS], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "DBSIZE", db.QueryContext{
 			Option: &v1pb.QueryOption{RedisRunCommandsOn: runOn},
 		})
 		return err
@@ -122,14 +111,11 @@ func TestRedisRunCommandsOn(t *testing.T) {
 		v1pb.QueryOption_SINGLE_NODE:                       false,
 		v1pb.QueryOption_ALL_NODES:                         true,
 	} {
-		session := &clusterSession{}
+		session := &fakeSession{}
 		require.NoError(t, query(session, runOn))
-		require.Equal(t, allNodes, session.allNodes)
+		require.Equal(t, allNodes, session.opts.AllNodes)
 		require.True(t, session.closed)
 	}
 
-	require.ErrorContains(t, query(&clusterSession{}, 99), "unknown RedisRunCommandOn enum")
-	standalone := &fakeSession{}
-	require.ErrorContains(t, query(standalone, v1pb.QueryOption_ALL_NODES), "expect *redis.ClusterClient")
-	require.True(t, standalone.closed)
+	require.ErrorContains(t, query(&fakeSession{}, 99), "unknown RedisRunCommandOn enum")
 }

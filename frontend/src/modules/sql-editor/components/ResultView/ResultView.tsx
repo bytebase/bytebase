@@ -27,8 +27,14 @@ import {
   useSQLEditorDatabasesWithExport,
   useSQLEditorQueryDataPolicy,
 } from "@/modules/sql-editor/hooks/useSQLEditorState";
+import { handoffSqlEditorExecution } from "@/modules/sql-editor/model/agentHandoff";
+import type { SqlEditorExecutionIdentity } from "@/modules/sql-editor/model/executionEvidence";
+import { canShareSqlExecutionEvidence } from "@/modules/sql-editor/model/executionEvidencePolicy";
 import { useSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
-import { getSQLEditorTabsState } from "@/modules/sql-editor/store/tab";
+import {
+  getSQLEditorTabsState,
+  useSQLEditorTabState,
+} from "@/modules/sql-editor/store/tab";
 import { useAppStore } from "@/stores/app";
 import type { SQLEditorQueryParams, SQLResultSetV1 } from "@/types";
 import { isValidDatabaseName } from "@/types";
@@ -39,7 +45,10 @@ import {
 } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { PolicyType } from "@/types/proto-es/v1/org_policy_service_pb";
-import { ExportRequestSchema } from "@/types/proto-es/v1/sql_service_pb";
+import {
+  ExportRequestSchema,
+  type QueryResult,
+} from "@/types/proto-es/v1/sql_service_pb";
 import { hasProjectPermissionV2 } from "@/utils/iam/permission";
 import {
   extractDatabaseResourceName,
@@ -62,6 +71,7 @@ export interface ResultViewProps {
   // The saved query panel leaves this false to keep the flex-grow layout.
   compact?: boolean;
   presentation?: ResultViewPresentation;
+  execution?: SqlEditorExecutionIdentity;
 }
 
 type ViewMode = "SINGLE-RESULT" | "MULTI-RESULT" | "EMPTY" | "ERROR";
@@ -79,6 +89,7 @@ export function ResultView({
   loading,
   compact = false,
   presentation = "STANDARD",
+  execution,
 }: ResultViewProps) {
   const { t } = useTranslation();
   const project = useSQLEditorEditorState((s) => s.project);
@@ -141,6 +152,59 @@ export function ResultView({
     if (envQueryDataPolicy?.disableCopyData) return true;
     return false;
   }, [queryDataPolicy, envQueryDataPolicy]);
+
+  const isSavedQuery = useSQLEditorTabState(
+    (s) => s.tabsById.get(s.currentTabId)?.mode === "SAVED_QUERY"
+  );
+  const canShareExecutionEvidence = useAppStore((s) =>
+    canShareSqlExecutionEvidence(s, environment)
+  );
+  const canOfferExecutionHelp =
+    !!execution?.id &&
+    !!resultSet?.results.length &&
+    !resultSet.error &&
+    !disallowCopyingData &&
+    canShareExecutionEvidence &&
+    isSavedQuery &&
+    database.project === project &&
+    !compact &&
+    !loading &&
+    presentation === "STANDARD";
+  const aiEnabled = useAppStore((s) => s.serverInfo?.aiEnabled === true);
+  const agentExecution =
+    canOfferExecutionHelp && aiEnabled ? execution : undefined;
+
+  const diagnoseResult = (result: QueryResult, resultIndex: number) => {
+    if (
+      !agentExecution ||
+      !resultSet ||
+      !result.error.trim() ||
+      result.detailedError.case === "permissionDenied"
+    ) {
+      return undefined;
+    }
+    return () => {
+      const opened = handoffSqlEditorExecution(
+        {
+          kind: "query-error",
+          database,
+          params: executeParams,
+          execution: agentExecution,
+          result,
+          resultIndex,
+          resultCount: resultSet.results.length,
+        },
+        t("sql-editor.agent.error-prompt")
+      );
+      if (!opened) {
+        useAppStore.getState().notify({
+          module: "bytebase",
+          style: "WARN",
+          title: t("sql-editor.agent.context-unavailable"),
+        });
+      }
+    };
+  };
 
   const exportDatabases = useMemo(() => [database], [database]);
   const allowExport = useSQLEditorDatabasesWithExport(exportDatabases).has(
@@ -313,10 +377,10 @@ export function ResultView({
           {viewMode === "SINGLE-RESULT" &&
             (resultSet.results[0]?.error ? (
               <ErrorView
-                error={resultSet.results[0].error}
                 executeParams={executeParams}
-                resultSet={resultSet}
+                result={resultSet.results[0]}
                 suffix={errorViewSuffix(executeParams.statement)}
+                onDiagnose={diagnoseResult(resultSet.results[0], 0)}
               />
             ) : (
               <SingleResultView
@@ -324,6 +388,7 @@ export function ResultView({
                 params={executeParams}
                 database={database}
                 result={resultSet.results[0]}
+                execution={agentExecution}
                 showExport={showExport}
                 exportTooltip={exportTooltip}
                 exportDestination={exportDestination}
@@ -411,10 +476,13 @@ export function ResultView({
                 >
                   {result.error ? (
                     <ErrorView
-                      error={result.error}
                       executeParams={executeParams}
-                      resultSet={resultSet}
+                      result={result}
                       suffix={errorViewSuffix(result.statement)}
+                      onDiagnose={diagnoseResult(
+                        result,
+                        resultSet.results.indexOf(result)
+                      )}
                     />
                   ) : (
                     <SingleResultView
@@ -424,6 +492,7 @@ export function ResultView({
                       result={result}
                       results={resultSet.results}
                       resultIndex={resultSet.results.indexOf(result)}
+                      execution={agentExecution}
                       showExport={false}
                       maximumExportCount={queryDataPolicy?.maximumResultRows}
                       onExport={handleExport}

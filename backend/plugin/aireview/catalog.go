@@ -546,7 +546,7 @@ func (c *catalogTools) schemaless() bool {
 // index lists every object of the database on the first call.
 func (c *catalogTools) index() []*describe.Object {
 	if c.objects == nil {
-		c.objects = describe.Objects(engines.Kind(c.engine), c.schema, parser.ObjectDefinitions(c.engine))
+		c.objects = describe.Objects(engines.Kind(c.engine), c.schema, parser.Definitions(c.engine))
 	}
 	return c.objects
 }

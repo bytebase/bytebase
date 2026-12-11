@@ -356,13 +356,19 @@ test.each(["bb.settings.get", "bb.settings.set"])("hides saved-rule refinement w
   expect(screen.queryByRole("button", { name: "Refine with Agent" })).toBeNull();
 });
 
-test.each(["server", "setting"])("hides saved-rule refinement without %s AI availability", async (reason) => {
+test("hides saved-rule refinement when public AI availability is disabled", async () => {
   const rule = savedFixture();
-  if (reason === "server") availability.aiEnabled = false;
-  else availability.aiConfigured = false;
+  availability.aiEnabled = false;
   render(<RuleEditSheet {...baseProps()} mode="edit" rule={rule} />);
   await act(async () => {});
   expect(screen.queryByRole("button", { name: "Refine with Agent" })).toBeNull();
+});
+
+test("offers saved-rule refinement when public AI is enabled despite stale private settings", async () => {
+  const rule = savedFixture();
+  availability.aiConfigured = false;
+  render(<RuleEditSheet {...baseProps()} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
 });
 
 test("an unbound native approval snapshot survives the tool-result JSON round trip", async () => {
@@ -952,12 +958,20 @@ test.each(APPROVAL_REVIEWER_PERMISSIONS)("hides reviewer preview without %s", (p
   expect(screen.queryByRole("button", { name: "Who can review?" })).toBeNull();
 });
 
-test.each(["server AI", "AI setting", "Agent owner", "feature"])("hides reviewer preview when %s is unavailable", (reason) => {
+test.each(["server AI", "Agent owner", "feature"])("hides reviewer preview when %s is unavailable", (reason) => {
   if (reason === "server AI") availability.aiEnabled = false;
-  if (reason === "AI setting") availability.aiConfigured = false;
   if (reason === "Agent owner") availability.agentEmail = "other@example.com";
   render(<RuleEditSheet {...baseProps()} hasFeature={reason !== "feature"} initialAgentDraft={{ draft: draft(), origin }} />);
   expect(screen.queryByRole("button", { name: "Who can review?" })).toBeNull();
+});
+
+test("keeps reviewer preview available when the private AI setting cache is stale", () => {
+  availability.aiConfigured = false;
+  render(<RuleEditSheet {...baseProps()} initialAgentDraft={{ draft: draft(), origin }} />);
+  const preview = screen.getByRole("button", { name: "Who can review?" });
+  expect(preview).toBeEnabled();
+  fireEvent.click(preview);
+  expect(reviewer.start).toHaveBeenCalledOnce();
 });
 
 test("disables reviewer preview until the form has complete reviewer roles", async () => {
@@ -1028,13 +1042,12 @@ test("keeps the captured reviewer flow after closing and reopening the form", ()
   expect(captured).toEqual({ source: Source.REQUEST_ACCESS, title: "Agent review", roles: ["roles/workspaceAdmin"] });
 });
 
-test.each(["permission", "server AI", "AI setting", "owner"])("rechecks %s before capturing a reviewer flow", (reason) => {
+test.each(["permission", "server AI", "owner"])("rechecks %s before capturing a reviewer flow", (reason) => {
   const props = baseProps();
   render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
   const preview = screen.getByRole("button", { name: "Who can review?" });
   if (reason === "permission") availability.missingPermission = "bb.users.get";
   if (reason === "server AI") availability.aiEnabled = false;
-  if (reason === "AI setting") availability.aiConfigured = false;
   if (reason === "owner") identity.userName = "users/other@example.com";
   fireEvent.click(preview);
   expect(reviewer.start).not.toHaveBeenCalled();

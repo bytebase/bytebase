@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "@/stores/app";
-import { getAgentAIConfigurationEnabled } from "../logic/aiConfiguration";
 import {
   type AgentDiagnosticContext,
   buildAgentDiagnosticPrompt,
@@ -13,9 +12,6 @@ export function useAgentDiagnosticHelpAvailable(): boolean {
   const workspaceName = useAppStore((state) => state.workspace?.name);
   const currentUser = useAppStore((state) => state.currentUser);
   const aiEnabled = useAppStore((state) => state.serverInfo?.aiEnabled);
-  const aiSetting = useAppStore(
-    (state) => state.settingsByName?.["settings/AI"]
-  );
   const storedWorkspaceName = useAgentStore((state) => state.workspaceName);
   const storedUserEmail = useAgentStore((state) => state.userEmail);
   const storagePressure = useAgentStore((state) => state.storagePressure);
@@ -33,8 +29,7 @@ export function useAgentDiagnosticHelpAvailable(): boolean {
       currentUser.workspace === workspaceName &&
       initializationFailureIdentity !==
         JSON.stringify([workspaceName, currentUser.email]) &&
-      aiEnabled !== false &&
-      getAgentAIConfigurationEnabled(aiSetting) !== false &&
+      aiEnabled === true &&
       (!hasInitializedScope || (ownsScope && !storagePressure))
   );
 }

@@ -94,6 +94,25 @@ func TestSDLMigrationKeepsMySQLSessionContext(t *testing.T) {
 	require.Contains(t, migration, "SET sql_mode = 'PIPES_AS_CONCAT';\nSET @saved_cs_client = @@character_set_client;\nSET character_set_client = latin1;")
 }
 
+func TestDiffMigrationEngineVersion(t *testing.T) {
+	snapshot := func(columns ...*metadatapb.ColumnMetadata) *model.DatabaseMetadata {
+		return model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+			Name:    "postgres",
+			Schemas: []*metadatapb.SchemaMetadata{{Name: "public", Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: columns}}}},
+		}, nil, nil, storepb.Engine_POSTGRES, true)
+	}
+	x := &metadatapb.ColumnMetadata{Name: "x", Type: "integer", Nullable: true, Position: 1}
+	y := &metadatapb.ColumnMetadata{Name: "y", Type: "integer", Nullable: true, Position: 2, Generation: &metadatapb.GenerationMetadata{
+		Type: metadatapb.GenerationMetadata_TYPE_VIRTUAL, Expression: "(x + 1)",
+	}}
+
+	_, err := DiffMigration(storepb.Engine_POSTGRES, snapshot(x), snapshot(x, y), "17.0.12")
+	require.ErrorContains(t, err, "PostgreSQL 17 cannot run")
+	migration, err := DiffMigration(storepb.Engine_POSTGRES, snapshot(x), snapshot(x, y), "18.0.7")
+	require.NoError(t, err)
+	require.Contains(t, migration, "VIRTUAL")
+}
+
 func TestWalkThrough(t *testing.T) {
 	for _, tc := range []struct {
 		engine    storepb.Engine
@@ -109,9 +128,18 @@ func TestWalkThrough(t *testing.T) {
 	} {
 		state := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "test"}, nil, nil, tc.engine, true)
 		stmts, _ := StatementsForChecks(tc.engine, tc.statement)
-		require.Equal(t, tc.want, WalkThrough(context.Background(), tc.engine, tc.statement, "", state, stmts))
+		require.Equal(t, tc.want, WalkThrough(context.Background(), tc.engine, tc.statement, "", "", state, stmts))
 	}
-	require.Nil(t, WalkThrough(context.Background(), storepb.Engine_ORACLE, "DROP TABLE t", "", nil, nil))
+	require.Nil(t, WalkThrough(context.Background(), storepb.Engine_ORACLE, "DROP TABLE t", "", "", nil, nil))
+
+	// A VIRTUAL generated column is PostgreSQL 18's.
+	const virtual = "CREATE TABLE vg (x int, y int GENERATED ALWAYS AS (x + 1) VIRTUAL);"
+	for version, refused := range map[string]bool{"17.0.12": true, "18.0.7": false} {
+		pg := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "postgres", Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}}}, nil, nil, storepb.Engine_POSTGRES, true)
+		stmts, _ := StatementsForChecks(storepb.Engine_POSTGRES, virtual)
+		advice := WalkThrough(context.Background(), storepb.Engine_POSTGRES, virtual, "", version, pg, stmts)
+		require.Equal(t, refused, advice != nil, "%s: %v", version, advice)
+	}
 
 	cfg := &storepb.DatabaseConfig{Name: "postgres"}
 	state := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
@@ -121,7 +149,7 @@ func TestWalkThrough(t *testing.T) {
 			Tables: []*metadatapb.TableMetadata{{Name: "test", Owner: "alice", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer", Position: 1}}}},
 		}},
 	}, nil, cfg, storepb.Engine_POSTGRES, true)
-	require.Nil(t, WalkThrough(context.Background(), storepb.Engine_POSTGRES, `ALTER TABLE public.test OWNER TO bob;`, "", state, nil))
+	require.Nil(t, WalkThrough(context.Background(), storepb.Engine_POSTGRES, `ALTER TABLE public.test OWNER TO bob;`, "", "", state, nil))
 	require.Equal(t, "bob", state.GetSchemaMetadata("public").GetTable("test").GetProto().GetOwner())
 	require.Equal(t, cfg, state.GetConfig())
 	require.True(t, state.GetIsObjectCaseSensitive())
@@ -142,7 +170,7 @@ func TestUnsupportedEngineErrors(t *testing.T) {
 	_, err = SDLMigration(missing, "", nil, "")
 	require.EqualError(t, err, "engine 99913 is not supported for SDL migration")
 
-	_, err = DiffMigration(missing, nil, nil)
+	_, err = DiffMigration(missing, nil, nil, "")
 	require.EqualError(t, err, "engine 99913 is not supported")
 }
 
@@ -164,22 +192,19 @@ func TestDefinerCapabilities(t *testing.T) {
 			_, err := GetMultiFileDatabaseDefinition(e, meta)
 			return err
 		},
-		"schema": func(e storepb.Engine) error {
-			_, ok := Capability[omnianalysis.SchemaDefiner](e)
-			return supported(ok)
-		},
-		"table":             func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Table != nil) },
-		"view":              func(e storepb.Engine) error { return supported(ObjectDefinitions(e).View != nil) },
-		"materialized view": func(e storepb.Engine) error { return supported(ObjectDefinitions(e).MaterializedView != nil) },
-		"function":          func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Function != nil) },
-		"procedure":         func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Procedure != nil) },
-		"sequence":          func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Sequence != nil) },
+		"schema":            func(e storepb.Engine) error { return supported(Definitions(e).Schema != nil) },
+		"table":             func(e storepb.Engine) error { return supported(Definitions(e).Table != nil) },
+		"view":              func(e storepb.Engine) error { return supported(Definitions(e).View != nil) },
+		"materialized view": func(e storepb.Engine) error { return supported(Definitions(e).MaterializedView != nil) },
+		"function":          func(e storepb.Engine) error { return supported(Definitions(e).Function != nil) },
+		"procedure":         func(e storepb.Engine) error { return supported(Definitions(e).Procedure != nil) },
+		"sequence":          func(e storepb.Engine) error { return supported(Definitions(e).Sequence != nil) },
 		"metadata": func(e storepb.Engine) error {
 			_, err := GetDatabaseMetadata(e, "")
 			return err
 		},
 		"metadata migration": func(e storepb.Engine) error {
-			_, err := DiffMigration(e, nil, nil)
+			_, err := DiffMigration(e, nil, nil, "")
 			return err
 		},
 		"SDL migration": func(e storepb.Engine) error {
@@ -252,14 +277,14 @@ func TestPGBackupSchemaIsLeftOut(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
 	for _, f := range files {
-		require.NotContains(t, f.Name+f.Content, backup, f.Name)
+		require.NotContains(t, f.Path+f.Text, backup, f.Path)
 	}
 	require.Len(t, meta.Schemas, 2, "caller metadata must not be mutated")
 
 	snapshot := func(tables ...*metadatapb.TableMetadata) *model.DatabaseMetadata {
 		return model.NewDatabaseMetadata(metadata(tables...), nil, nil, storepb.Engine_POSTGRES, true)
 	}
-	migration, err := DiffMigration(storepb.Engine_POSTGRES, snapshot(table("t")), snapshot(table("t"), table("u")))
+	migration, err := DiffMigration(storepb.Engine_POSTGRES, snapshot(table("t")), snapshot(table("t"), table("u")), "")
 	require.NoError(t, err)
 	require.Contains(t, migration, `CREATE TABLE "public"."u"`)
 	require.NotContains(t, migration, backup)

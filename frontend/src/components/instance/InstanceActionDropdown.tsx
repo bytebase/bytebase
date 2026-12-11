@@ -1,8 +1,10 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { EllipsisVertical } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { INSTANCE_ROUTE_DASHBOARD } from "@/app/router/handles";
+import { Alert } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
@@ -41,33 +43,94 @@ export function InstanceActionDropdown({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
   const [forceArchive, setForceArchive] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [archiveOutcomeUnknown, setArchiveOutcomeUnknown] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const restoringRef = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const skipMenuFinalFocusRef = useRef(false);
-  const archiveTargetRef = useRef<string | null>(null);
+  const archiveTargetRef = useRef<{
+    name: string;
+    workspace: string | undefined;
+    user: string | undefined;
+  } | null>(null);
+  const archivingRef = useRef(false);
+  const instanceContextRef = useRef({ instance, project });
 
-  useEffect(() => {
-    setShowArchiveConfirm(false);
-    setShowDeleteConfirm(false);
-    setForceArchive(false);
+  useLayoutEffect(() => {
+    instanceContextRef.current = { instance, project };
+  }, [instance, project]);
+
+  const closeArchiveReview = useCallback(() => {
     archiveTargetRef.current = null;
-  }, [instance.name]);
+    setShowArchiveConfirm(false);
+    setForceArchive(false);
+    setArchiveOutcomeUnknown(false);
+  }, []);
+
+  useLayoutEffect(() => {
+    closeArchiveReview();
+    setShowDeleteConfirm(false);
+    return () => {
+      archiveTargetRef.current = null;
+    };
+  }, [instance.name, project?.name, closeArchiveReview]);
 
   const canArchive = hasInstancePermission(project, "bb.instances.delete");
   const canRestore = hasInstancePermission(project, "bb.instances.undelete");
 
-  const handleArchive = useCallback(async () => {
+  const isCurrentArchiveTarget = (target: typeof archiveTargetRef.current) => {
+    const current = instanceContextRef.current;
+    const { workspace, currentUser } = useAppStore.getState();
+    return (
+      !!target &&
+      archiveTargetRef.current === target &&
+      current.instance.name === target.name &&
+      current.instance.state === State.ACTIVE &&
+      workspace?.name === target.workspace &&
+      currentUser?.name === target.user &&
+      hasInstancePermission(current.project, "bb.instances.delete")
+    );
+  };
+
+  const changeForceArchive = (checked: boolean) => {
+    if (archivingRef.current || archiveOutcomeUnknown) return;
+    setForceArchive(checked);
+  };
+
+  const handleArchive = async () => {
+    const target = archiveTargetRef.current;
     if (
-      archiveTargetRef.current !== instance.name ||
-      !hasInstancePermission(project, "bb.instances.delete") ||
-      instance.state !== State.ACTIVE
+      archivingRef.current ||
+      archiveOutcomeUnknown ||
+      !target ||
+      !isCurrentArchiveTarget(target)
     )
       return false;
-    await useAppStore
-      .getState()
-      .archiveInstance(instance, !project && forceArchive);
+    const force =
+      target.name.startsWith("instances/") && !project && forceArchive;
+    archivingRef.current = true;
+    setArchiving(true);
+    try {
+      await useAppStore.getState().archiveInstance(instance, force);
+    } catch (error) {
+      const rejected =
+        error instanceof ConnectError &&
+        [
+          Code.InvalidArgument,
+          Code.PermissionDenied,
+          Code.Unauthenticated,
+          Code.FailedPrecondition,
+        ].includes(error.code);
+      if (!rejected && archiveTargetRef.current === target)
+        setArchiveOutcomeUnknown(true);
+      return false;
+    } finally {
+      archivingRef.current = false;
+      setArchiving(false);
+    }
+    if (archiveTargetRef.current !== target) return;
     pushNotification({
       module: "bytebase",
       style: "INFO",
@@ -80,10 +143,11 @@ export function InstanceActionDropdown({
     } else {
       router.replace({ name: INSTANCE_ROUTE_DASHBOARD });
     }
-  }, [forceArchive, instance, onArchived, project, t]);
+  };
 
   const handleRestore = useCallback(async () => {
     if (
+      archivingRef.current ||
       restoringRef.current ||
       !hasInstancePermission(project, "bb.instances.undelete")
     )
@@ -123,6 +187,7 @@ export function InstanceActionDropdown({
       <DropdownMenu
         open={menuOpen}
         onOpenChange={(open) => {
+          if (open && (archivingRef.current || restoringRef.current)) return;
           if (open) skipMenuFinalFocusRef.current = false;
           setMenuOpen(open);
         }}
@@ -134,7 +199,7 @@ export function InstanceActionDropdown({
             compact ? "size-6" : "size-8"
           )}
           aria-label={t("common.more")}
-          disabled={restoring}
+          disabled={archiving || restoring}
         >
           <EllipsisVertical className="size-4" />
         </DropdownMenuTrigger>
@@ -146,10 +211,16 @@ export function InstanceActionDropdown({
           {showArchive && (
             <DropdownMenuItem
               onClick={() => {
+                if (archivingRef.current || restoringRef.current) return;
                 skipMenuFinalFocusRef.current = true;
                 setMenuOpen(false);
                 setForceArchive(false);
-                archiveTargetRef.current = instance.name;
+                const { workspace, currentUser } = useAppStore.getState();
+                archiveTargetRef.current = {
+                  name: instance.name,
+                  workspace: workspace?.name,
+                  user: currentUser?.name,
+                };
                 setShowArchiveConfirm(true);
               }}
             >
@@ -165,6 +236,7 @@ export function InstanceActionDropdown({
             <DropdownMenuItem
               className="text-error"
               onClick={() => {
+                if (archivingRef.current || restoringRef.current) return;
                 skipMenuFinalFocusRef.current = true;
                 setMenuOpen(false);
                 setShowDeleteConfirm(true);
@@ -177,23 +249,37 @@ export function InstanceActionDropdown({
       </DropdownMenu>
       <ConfirmationPopover
         open={showArchiveConfirm}
-        onOpenChange={setShowArchiveConfirm}
+        onOpenChange={(open) => {
+          if (!open && !archivingRef.current) closeArchiveReview();
+        }}
         anchor={triggerRef}
         title={t("instance.archive-instance-instance-name", {
           0: instance.title,
         })}
-        description={t("instance.archived-instances-will-not-be-displayed")}
+        description={
+          <>
+            {t("instance.archived-instances-will-not-be-displayed")}{" "}
+            {t("instance.archive-preserves-databases")}
+          </>
+        }
         confirmLabel={t("common.archive")}
+        disabled={!showArchive || archiveOutcomeUnknown}
         onConfirm={handleArchive}
       >
-        {!project && (
+        {!project && instance.name.startsWith("instances/") && (
           <label className="flex items-start gap-2 text-sm text-control-light">
             <Checkbox
               checked={forceArchive}
-              onCheckedChange={setForceArchive}
+              disabled={archiving || archiveOutcomeUnknown}
+              onCheckedChange={changeForceArchive}
             />
-            {t("instance.force-archive-description")}
+            {t("instance.force-archive-review")}
           </label>
+        )}
+        {archiveOutcomeUnknown && (
+          <Alert variant="error" appearance="caption">
+            {t("common.action-outcome-unknown")}
+          </Alert>
         )}
       </ConfirmationPopover>
       <InstanceDeleteDialog

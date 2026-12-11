@@ -95,7 +95,8 @@ export function DatabaseDetailHeader({ database }: { database: Database }) {
           </span>
           <CopyButton
             content={database.name}
-            className="shrink-0 p-0.5 text-control-light hover:text-main"
+            label={t("common.copy-resource-name")}
+            className="shrink-0 text-control-light hover:text-main"
           />
         </div>
       </div>

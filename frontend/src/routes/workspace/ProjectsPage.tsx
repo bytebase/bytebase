@@ -1,6 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { Archive, Check, EllipsisVertical, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { projectServiceClientConnect } from "@/api";
 import { router, useCurrentRoute } from "@/app/router";
@@ -71,6 +78,7 @@ import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { getProjectName } from "@/stores/modules/v1/common";
+import { isDefaultProject } from "@/types";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
   GetProjectRequestSchema,
@@ -91,6 +99,20 @@ function projectHomeRoute(project: Project) {
   };
 }
 
+const isPurgeableProject = (project: Project) =>
+  project.state === State.DELETED && !isDefaultProject(project.name);
+
+function getPurgeableProjects(names: Iterable<string>) {
+  const store = useAppStore.getState();
+  const projects: Project[] = [];
+  for (const name of names) {
+    const project = store.getProjectByName(name);
+    if (project?.name !== name || !isPurgeableProject(project)) return;
+    projects.push(project);
+  }
+  return projects.length ? projects : undefined;
+}
+
 // ============================================================
 // ConfirmDialog
 // ============================================================
@@ -108,7 +130,7 @@ function ConfirmDialog({
   open: boolean;
   variant: "warning" | "error";
   title: string;
-  description: string;
+  description: ReactNode;
   okText: string;
   onOk: () => Promise<void | boolean>;
   onCancel: () => void;
@@ -153,7 +175,9 @@ function ConfirmDialog({
     >
       <Content className="max-w-lg">
         <Title>{title}</Title>
-        <Description className="mt-2">{description}</Description>
+        <Description render={<div />} className="mt-2">
+          {description}
+        </Description>
         {children && <div className="mt-4">{children}</div>}
         {failed && <FormError>{t("common.failed")}</FormError>}
         <div className="mt-6 flex justify-end gap-x-2">
@@ -501,7 +525,7 @@ export function ProjectsPage() {
 
   // Batch confirm dialog state + handlers (lifted from old BatchOperationsBar)
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<Project[]>();
   const [restoring, setRestoring] = useState(false);
   const restoringRef = useRef(false);
 
@@ -511,6 +535,10 @@ export function ProjectsPage() {
   const hasArchivedProjects = selectedProjectList.some(
     (p) => p.state === State.DELETED
   );
+  const canPurgeSelection =
+    selectedNames.size > 0 &&
+    selectedNames.size === selectedProjectList.length &&
+    selectedProjectList.every(isPurgeableProject);
 
   const handleBatchArchive = useCallback(async () => {
     try {
@@ -602,18 +630,23 @@ export function ProjectsPage() {
   }, [selectedProjectList, t, fetchProjects]);
 
   const handleBatchDelete = useCallback(async () => {
+    if (
+      !deleteTargets?.length ||
+      !hasWorkspacePermissionV2("bb.projects.delete")
+    )
+      return false;
+    const names = deleteTargets.map(({ name }) => name);
+    if (!getPurgeableProjects(names)) return false;
     try {
-      await useAppStore
-        .getState()
-        .batchPurgeProjects(selectedProjectList.map((p) => p.name));
+      await useAppStore.getState().batchPurgeProjects(names);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
         title: t("project.batch.delete.success", {
-          count: selectedProjectList.length,
+          count: names.length,
         }),
       });
-      setShowDeleteConfirm(false);
+      setDeleteTargets(undefined);
       handleBatchOperation();
     } catch (error: unknown) {
       const err = error as { message?: string };
@@ -625,7 +658,7 @@ export function ProjectsPage() {
       });
       return false;
     }
-  }, [selectedProjectList, t, handleBatchOperation]);
+  }, [deleteTargets, t, handleBatchOperation]);
 
   const batchActions: SelectionAction[] = [
     {
@@ -647,8 +680,14 @@ export function ProjectsPage() {
       key: "delete",
       label: t("common.delete"),
       icon: Trash2,
-      onClick: () => setShowDeleteConfirm(true),
-      disabled: restoring,
+      onClick: () => {
+        if (canPurgeSelection)
+          setDeleteTargets(getPurgeableProjects(selectedNames));
+      },
+      disabled: restoring || !canPurgeSelection,
+      disabledReason: !canPurgeSelection
+        ? t("project.batch.delete.archive-first")
+        : undefined,
       tone: "destructive",
     },
   ];
@@ -794,30 +833,29 @@ export function ProjectsPage() {
       </ConfirmDialog>
 
       <ConfirmDialog
-        open={showDeleteConfirm}
+        open={!!deleteTargets}
         variant="error"
         title={t("project.batch.delete.title", {
-          count: selectedProjectList.length,
+          count: deleteTargets?.length ?? 0,
         })}
-        description={t("project.batch.delete.description")}
+        description={
+          <div className="flex flex-col gap-y-3">
+            <p>{t("project.batch.delete.description")}</p>
+            <ul className="list-disc pl-5 flex flex-col gap-y-1">
+              <li>{t("project.delete-impact.workspace-databases")}</li>
+              <li>{t("project.delete-impact.project-instances")}</li>
+            </ul>
+            <p>{t("project.delete-impact.connected-databases")}</p>
+          </div>
+        }
         okText={t("common.delete")}
         onOk={handleBatchDelete}
-        onCancel={() => setShowDeleteConfirm(false)}
+        onCancel={() => setDeleteTargets(undefined)}
       >
-        <div className="flex flex-col gap-y-3">
-          <ProjectListPreview
-            projects={selectedProjectList}
-            iconColor="text-error"
-          />
-          <div className="rounded-sm border border-error bg-error/5 p-3">
-            <p className="text-sm font-medium text-error">
-              {t("common.cannot-undo-this-action")}
-            </p>
-            <p className="text-sm text-error/80 mt-1">
-              {t("project.batch.delete.warning")}
-            </p>
-          </div>
-        </div>
+        <ProjectListPreview
+          projects={deleteTargets ?? []}
+          iconColor="text-error"
+        />
       </ConfirmDialog>
     </WorkspacePageLayout>
   );

@@ -375,6 +375,22 @@ export function Welcome({
     }
   };
 
+  const handleQueryDatabase = () => {
+    const tabs = getSQLEditorTabsState();
+    const editor = getSQLEditorEditorState();
+    if (
+      !canConnect ||
+      !projectName ||
+      !editor.projectContextReady ||
+      editor.project !== projectName ||
+      currentActorKey() !== actorKey ||
+      tabs.currentTabId
+    )
+      return;
+    tabs.addTab();
+    onChangeConnection();
+  };
+
   const handleSelectDatabase = (database: ProjectDatabase) => {
     const app = useAppStore.getState();
     const tabs = getSQLEditorTabsState();
@@ -430,7 +446,7 @@ export function Welcome({
           databaseState === "loading" ||
           databaseState === "empty"
         }
-        onClick={onChangeConnection}
+        onClick={handleQueryDatabase}
       >
         <Database size={16} />
         {t("sql-editor.landing.query-database")}

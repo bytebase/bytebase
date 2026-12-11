@@ -15,7 +15,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { router } from "@/app/router";
 import {
@@ -108,6 +108,7 @@ import {
   bindAgentCompletedQueryActions,
   bindAgentSqlBlockActions,
   isAgentSqlActionChat,
+  isAgentSqlExecutionSource,
   readAgentSqlBlocks,
 } from "../logic/sqlResponse";
 import { getApiMethodDescriptor } from "../logic/tools/apiMethodClass";
@@ -143,6 +144,7 @@ import {
 import { AgentQueryResult } from "./AgentQueryResult";
 import { AgentSqlBlock } from "./AgentSqlBlock";
 import { AgentSqlFixReviewAction } from "./AgentSqlFixReviewAction";
+import { AgentSqlReviewAction } from "./AgentSqlReviewAction";
 import { AgentStorageStatus } from "./AgentStorageStatus";
 import { ApprovalRuleDraftButton } from "./ApprovalRuleDraftButton";
 import { MaskingExemptionDraftButton } from "./MaskingExemptionDraftButton";
@@ -189,6 +191,83 @@ const EMPTY_CHAT_STARTERS: Record<"workspace" | "project", LandingStarterId[]> =
   };
 
 const AgentCodeBlockContext = createContext(false);
+
+interface AgentMarkdownSqlBlocks {
+  positions: Map<number, ReturnType<typeof readAgentSqlBlocks>[number]>;
+  sources: Map<number, AgentSqlActionSource>;
+  executionReviews: AgentSqlActionSource[];
+}
+
+const AgentMarkdownSqlContext = createContext<{
+  sqlBlocks?: AgentMarkdownSqlBlocks;
+  completedQueries: ReturnType<typeof getAgentCompletedQueries>;
+  currentChat: ReturnType<typeof selectCurrentChat>;
+  workspaceName: string | null;
+  onRun?: AgentChatProps["onRun"];
+}>({ completedQueries: [], currentChat: null, workspaceName: null });
+
+function AgentMarkdownPre({
+  children,
+  node,
+}: ComponentProps<"pre"> & ExtraProps) {
+  const { sqlBlocks, completedQueries, currentChat, workspaceName, onRun } =
+    useContext(AgentMarkdownSqlContext);
+  const start = node?.position?.start.offset;
+  const block =
+    start === undefined ? undefined : sqlBlocks?.positions.get(start);
+  const isSqlBlock = !!block && block.end === node?.position?.end.offset;
+  if (
+    isSqlBlock &&
+    completedQueries.some(
+      (query) => query.statement.trim() === block.sql.trim()
+    )
+  )
+    return null;
+  const pre = (
+    <AgentCodeBlockContext.Provider value={true}>
+      <pre
+        className={cn(
+          "max-w-full overflow-x-auto p-2 text-xs whitespace-pre",
+          isSqlBlock
+            ? "m-0 bg-background"
+            : "my-1 rounded-xs bg-control-bg-hover"
+        )}
+      >
+        {children}
+      </pre>
+    </AgentCodeBlockContext.Provider>
+  );
+  if (!block || block.end !== node?.position?.end.offset) return pre;
+  const source = sqlBlocks?.sources.get(block.blockIndex);
+  const boundSource =
+    source &&
+    currentChat &&
+    source.chatId === currentChat.id &&
+    isAgentSqlActionChat(currentChat, source.snapshot, workspaceName)
+      ? source
+      : undefined;
+  return (
+    <AgentSqlBlock
+      key={
+        source
+          ? `${source.chatId}:${source.messageId}:${source.blockIndex}:${source.sourceHash}`
+          : block.sql
+      }
+      sql={block.sql}
+      source={boundSource}
+      proposalNumber={
+        boundSource &&
+        isAgentSqlExecutionSource(boundSource) &&
+        (sqlBlocks?.executionReviews.length ?? 0) > 1
+          ? boundSource.blockIndex + 1
+          : undefined
+      }
+      onRun={onRun}
+    >
+      {pre}
+    </AgentSqlBlock>
+  );
+}
 
 function AgentMarkdownCode({ children, className }: ComponentProps<"code">) {
   const block = useContext(AgentCodeBlockContext);
@@ -1063,13 +1142,7 @@ export function AgentChat({
     return accepted;
   }, [messages, currentChat?.capability, t]);
   const sqlBlocksByMessageId = useMemo(() => {
-    const answers = new Map<
-      string,
-      {
-        positions: Map<number, ReturnType<typeof readAgentSqlBlocks>[number]>;
-        sources: Map<number, AgentSqlActionSource>;
-      }
-    >();
+    const answers = new Map<string, AgentMarkdownSqlBlocks>();
     for (const message of messages) {
       if (
         message.role !== "assistant" ||
@@ -1079,14 +1152,11 @@ export function AgentChat({
         continue;
       const blocks = readAgentSqlBlocks(message.content);
       if (!blocks.length) continue;
+      const sources = bindAgentSqlBlockActions(message, messages);
       answers.set(message.id, {
         positions: new Map(blocks.map((block) => [block.start, block])),
-        sources: new Map(
-          bindAgentSqlBlockActions(message, messages).map((source) => [
-            source.blockIndex,
-            source,
-          ])
-        ),
+        sources: new Map(sources.map((source) => [source.blockIndex, source])),
+        executionReviews: sources.filter(isAgentSqlExecutionSource),
       });
     }
     return answers;
@@ -1512,6 +1582,17 @@ export function AgentChat({
           onRetry;
         const isPending = msg.metadata?.pending === true;
         const sqlBlocks = sqlBlocksByMessageId.get(msg.id);
+        const sqlReviewSources = currentChat
+          ? (sqlBlocks?.executionReviews.filter(
+              (source) =>
+                source.chatId === currentChat.id &&
+                isAgentSqlActionChat(
+                  currentChat,
+                  source.snapshot,
+                  workspaceName
+                )
+            ) ?? [])
+          : [];
         const completedQueries =
           completedQueryViews.byAnswerId.get(msg.id) ?? [];
         const actions = responseActionsByMessageId.get(msg.id) ?? [];
@@ -1557,6 +1638,18 @@ export function AgentChat({
         );
         const semanticTypeDraftAction = actions.find(
           (action) => action.kind === "draft-semantic-type"
+        );
+        const hasResponseAction = Boolean(
+          handoff ||
+            sqlFixAction ||
+            planDraftAction ||
+            issueCommentDraftAction ||
+            maskingRuleDraftAction ||
+            approvalRuleDraftAction ||
+            maskingExemptionDraftAction ||
+            semanticTypeDraftAction ||
+            msg.metadata?.accessRequestDraft ||
+            actionReceipts?.length
         );
         const boundReferences = normalizeAgentResourceReferences(
           msg.metadata?.resourceReferences,
@@ -1620,8 +1713,8 @@ export function AgentChat({
                 >
                   <CopyButton
                     content={content}
+                    label={t("common.copy-message")}
                     size="sm"
-                    shape="square"
                     tooltipLayer="agent"
                   />
                   {onResend &&
@@ -1660,129 +1753,82 @@ export function AgentChat({
                       className="w-fit min-w-0 max-w-full rounded-sm bg-control-bg px-3 py-2 text-sm wrap-anywhere"
                       data-agent-answer
                     >
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm]}
-                        components={{
-                          p: ({ children }) => (
-                            <p className="my-1 first:mt-0 last:mb-0">
-                              {children}
-                            </p>
-                          ),
-                          pre: ({ children, node }) => {
-                            const start = node?.position?.start.offset;
-                            const block =
-                              start === undefined
-                                ? undefined
-                                : sqlBlocks?.positions.get(start);
-                            const isSqlBlock =
-                              !!block &&
-                              block.end === node?.position?.end.offset;
-                            if (
-                              isSqlBlock &&
-                              completedQueries.some(
-                                (query) =>
-                                  query.statement.trim() === block.sql.trim()
-                              )
-                            )
-                              return null;
-                            const pre = (
-                              <AgentCodeBlockContext.Provider value={true}>
-                                <pre
-                                  className={cn(
-                                    "max-w-full overflow-x-auto p-2 text-xs whitespace-pre",
-                                    isSqlBlock
-                                      ? "m-0 bg-background"
-                                      : "my-1 rounded-xs bg-control-bg-hover"
-                                  )}
-                                >
-                                  {children}
-                                </pre>
-                              </AgentCodeBlockContext.Provider>
-                            );
-                            if (
-                              !block ||
-                              block.end !== node?.position?.end.offset
-                            )
-                              return pre;
-                            const source = sqlBlocks?.sources.get(
-                              block.blockIndex
-                            );
-                            return (
-                              <AgentSqlBlock
-                                sql={block.sql}
-                                source={
-                                  source &&
-                                  currentChat &&
-                                  source.chatId === currentChat.id &&
-                                  isAgentSqlActionChat(
-                                    currentChat,
-                                    source.snapshot,
-                                    workspaceName
-                                  )
-                                    ? source
-                                    : undefined
-                                }
-                                onRun={onRun}
-                              >
-                                {pre}
-                              </AgentSqlBlock>
-                            );
-                          },
-                          code: AgentMarkdownCode,
-                          ul: ({ children }) => (
-                            <ul className="my-1 list-disc pl-5">{children}</ul>
-                          ),
-                          ol: ({ children }) => (
-                            <ol className="my-1 list-decimal pl-5">
-                              {children}
-                            </ol>
-                          ),
-                          li: ({ children }) => (
-                            <li className="my-0.5">{children}</li>
-                          ),
-                          h1: ({ children }) => (
-                            <h1 className="my-1 font-semibold">{children}</h1>
-                          ),
-                          h2: ({ children }) => (
-                            <h2 className="my-1 font-semibold">{children}</h2>
-                          ),
-                          h3: ({ children }) => (
-                            <h3 className="my-1 font-semibold">{children}</h3>
-                          ),
-                          a: ({ children, href }) => (
-                            <a
-                              className="break-all text-accent underline"
-                              href={href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              {children}
-                            </a>
-                          ),
-                          blockquote: ({ children }) => (
-                            <blockquote className="my-1 border-l-2 border-control-border pl-2 text-control-light">
-                              {children}
-                            </blockquote>
-                          ),
-                          table: ({ children }) => (
-                            <Table className="my-1 border-collapse text-xs">
-                              {children}
-                            </Table>
-                          ),
-                          th: ({ children }) => (
-                            <th className="border border-control-border px-2 py-1">
-                              {children}
-                            </th>
-                          ),
-                          td: ({ children }) => (
-                            <td className="border border-control-border px-2 py-1">
-                              {children}
-                            </td>
-                          ),
+                      <AgentMarkdownSqlContext.Provider
+                        value={{
+                          sqlBlocks,
+                          completedQueries,
+                          currentChat,
+                          workspaceName,
+                          onRun,
                         }}
                       >
-                        {msg.content}
-                      </ReactMarkdown>
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{
+                            p: ({ children }) => (
+                              <p className="my-1 first:mt-0 last:mb-0">
+                                {children}
+                              </p>
+                            ),
+                            pre: AgentMarkdownPre,
+                            code: AgentMarkdownCode,
+                            ul: ({ children }) => (
+                              <ul className="my-1 list-disc pl-5">
+                                {children}
+                              </ul>
+                            ),
+                            ol: ({ children }) => (
+                              <ol className="my-1 list-decimal pl-5">
+                                {children}
+                              </ol>
+                            ),
+                            li: ({ children }) => (
+                              <li className="my-0.5">{children}</li>
+                            ),
+                            h1: ({ children }) => (
+                              <h1 className="my-1 font-semibold">{children}</h1>
+                            ),
+                            h2: ({ children }) => (
+                              <h2 className="my-1 font-semibold">{children}</h2>
+                            ),
+                            h3: ({ children }) => (
+                              <h3 className="my-1 font-semibold">{children}</h3>
+                            ),
+                            a: ({ children, href }) => (
+                              <a
+                                className="break-all text-accent underline"
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                {children}
+                              </a>
+                            ),
+                            blockquote: ({ children }) => (
+                              <blockquote className="my-1 border-l-2 border-control-border pl-2 text-control-light">
+                                {children}
+                              </blockquote>
+                            ),
+                            table: ({ children }) => (
+                              <Table className="my-1 border-collapse text-xs">
+                                {children}
+                              </Table>
+                            ),
+                            th: ({ children }) => (
+                              <th className="border border-control-border px-2 py-1">
+                                {children}
+                              </th>
+                            ),
+                            td: ({ children }) => (
+                              <td className="border border-control-border px-2 py-1">
+                                {children}
+                              </td>
+                            ),
+                          }}
+                        >
+                          {msg.content}
+                        </ReactMarkdown>
+                      </AgentMarkdownSqlContext.Provider>
                       {completedQueries.map((query) => {
                         const source = completedQueryViews.sourcesByAnswerId
                           .get(msg.id)
@@ -1831,76 +1877,92 @@ export function AgentChat({
                       {!currentChat?.archived &&
                         !msg.metadata?.pending &&
                         !msg.metadata?.error &&
-                        (handoff ||
-                          sqlFixAction ||
-                          planDraftAction ||
-                          issueCommentDraftAction ||
-                          maskingRuleDraftAction ||
-                          approvalRuleDraftAction ||
-                          maskingExemptionDraftAction ||
-                          semanticTypeDraftAction ||
-                          msg.metadata?.accessRequestDraft ||
-                          actionReceipts?.length) && (
-                          <AgentActionGroup align="start" className="mt-2">
-                            {actionReceipts?.length ? (
-                              <div className="flex min-w-0 flex-col gap-2">
-                                {actionReceipts.map((receipt) => (
-                                  <AgentActionReceiptActions
-                                    key={actionReceiptKey(receipt)}
-                                    chatId={msg.chatId}
-                                    messageId={msg.id}
-                                    receipt={receipt}
-                                  />
-                                ))}
-                              </div>
-                            ) : sqlFixAction ? (
-                              <AgentSqlFixReviewAction
-                                action={sqlFixAction}
-                                chatId={msg.chatId}
+                        (hasResponseAction || sqlReviewSources.length > 0) && (
+                          <AgentActionGroup
+                            align="start"
+                            className="mt-2"
+                            data-agent-response-actions
+                          >
+                            {sqlReviewSources.map((source) => (
+                              <AgentSqlReviewAction
+                                key={`${source.chatId}:${source.messageId}:${source.blockIndex}:${source.sourceHash}`}
+                                source={source}
+                                proposalNumber={
+                                  sqlReviewSources.length > 1
+                                    ? source.blockIndex + 1
+                                    : undefined
+                                }
+                                emphasis={
+                                  hasResponseAction ||
+                                  expressionDraft ||
+                                  sqlReviewSources.length > 1
+                                    ? "secondary"
+                                    : "primary"
+                                }
                               />
-                            ) : approvalRuleDraftAction ? (
-                              <ApprovalRuleDraftButton
-                                draftId={approvalRuleDraftAction.draftId}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                              />
-                            ) : semanticTypeDraftAction ? (
-                              <SemanticTypeDraftButton
-                                draftId={semanticTypeDraftAction.draftId}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                              />
-                            ) : maskingExemptionDraftAction ? (
-                              <MaskingExemptionDraftButton
-                                draftId={maskingExemptionDraftAction.draftId}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                              />
-                            ) : maskingRuleDraftAction ? (
-                              <MaskingRuleDraftButton
-                                draftId={maskingRuleDraftAction.draftId}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                              />
-                            ) : planDraftAction ? (
-                              <PlanDraftButton
-                                action={planDraftAction}
-                                answer={msg.content}
-                              />
-                            ) : issueCommentDraftAction ? (
-                              <IssueCommentDraftButton
-                                action={issueCommentDraftAction}
-                              />
-                            ) : msg.metadata?.accessRequestDraft ? (
-                              <AccessRequestDraftButton
-                                draft={msg.metadata.accessRequestDraft}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                                onOpenAccessGrantDraft={onOpenAccessGrantDraft}
-                              />
-                            ) : (
-                              <HandoffLink handoff={handoff} />
-                            )}
+                            ))}
+                            {hasResponseAction &&
+                              (actionReceipts?.length ? (
+                                <div className="flex min-w-0 flex-col gap-2">
+                                  {actionReceipts.map((receipt) => (
+                                    <AgentActionReceiptActions
+                                      key={actionReceiptKey(receipt)}
+                                      chatId={msg.chatId}
+                                      messageId={msg.id}
+                                      receipt={receipt}
+                                    />
+                                  ))}
+                                </div>
+                              ) : sqlFixAction ? (
+                                <AgentSqlFixReviewAction
+                                  action={sqlFixAction}
+                                  chatId={msg.chatId}
+                                />
+                              ) : approvalRuleDraftAction ? (
+                                <ApprovalRuleDraftButton
+                                  draftId={approvalRuleDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : semanticTypeDraftAction ? (
+                                <SemanticTypeDraftButton
+                                  draftId={semanticTypeDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : maskingExemptionDraftAction ? (
+                                <MaskingExemptionDraftButton
+                                  draftId={maskingExemptionDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : maskingRuleDraftAction ? (
+                                <MaskingRuleDraftButton
+                                  draftId={maskingRuleDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : planDraftAction ? (
+                                <PlanDraftButton
+                                  action={planDraftAction}
+                                  answer={msg.content}
+                                />
+                              ) : issueCommentDraftAction ? (
+                                <IssueCommentDraftButton
+                                  action={issueCommentDraftAction}
+                                />
+                              ) : msg.metadata?.accessRequestDraft ? (
+                                <AccessRequestDraftButton
+                                  draft={msg.metadata.accessRequestDraft}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                  onOpenAccessGrantDraft={
+                                    onOpenAccessGrantDraft
+                                  }
+                                />
+                              ) : (
+                                <HandoffLink handoff={handoff} />
+                              ))}
                           </AgentActionGroup>
                         )}
                       {expressionDraft && !currentChat?.archived && (

@@ -51,6 +51,11 @@ export const controlSize = {
 
 export type ControlSize = keyof typeof controlSize;
 
+export const copyControlIconSize = {
+  compactLabel: controlSize.xs.iconSize,
+  menu: controlSize.sm.iconSize,
+} as const;
+
 export const agentControlIconSize = {
   compactLabel: 14,
   standardLabel: controlSize.md.iconSize,
