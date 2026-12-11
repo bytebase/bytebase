@@ -694,7 +694,7 @@ export declare const QueryResult_QueryPlanSchema: GenMessage<QueryResult_QueryPl
  */
 export declare type MaskingReason = Message<"bytebase.v1.MaskingReason"> & {
   /**
-   * The semantic type that triggered masking (e.g., "SSN", "email", "phone").
+   * The semantic type that triggered masking (e.g., "bb.national_id", "bb.email", "bb.phone").
    *
    * @generated from field: string semantic_type_id = 1;
    */

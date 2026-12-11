@@ -527,7 +527,7 @@ message Algorithm {
   // Deprecated for new rules; retained for backward compatibility.
   message MD5Mask {
     // salt is the salt value to generate a different hash that with the word alone.
-    string salt = 1;
+    string salt = 1 [(bytebase.v1.audit_behavior) = SENSITIVE];
   }
 
   message InnerOuterMask {

@@ -132,7 +132,9 @@ func ValidateApprovalExprForSource(expression string, source storepb.WorkspaceAp
 	return nil
 }
 
-func compileConnectCEL(envFn func() (*cel.Env, error), expression string) (cel.Program, error) {
+// compileConnectCEL compiles expression in the env. A non-nil outputType
+// rejects expressions whose checked result type is anything else.
+func compileConnectCEL(envFn func() (*cel.Env, error), expression string, outputType *cel.Type) (cel.Program, error) {
 	e, err := envFn()
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -140,6 +142,9 @@ func compileConnectCEL(envFn func() (*cel.Env, error), expression string) (cel.P
 	ast, issues := e.Compile(expression)
 	if issues != nil && issues.Err() != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, issues.Err())
+	}
+	if outputType != nil && !ast.OutputType().IsExactType(outputType) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("expression must evaluate to %s, got %s", outputType, ast.OutputType()))
 	}
 	prog, err := e.Program(ast)
 	if err != nil {
@@ -161,21 +166,21 @@ func ValidateGroupCELExpr(expression string) (cel.Program, error) {
 }
 
 func ValidateMaskingRuleCELExpr(expression string) (cel.Program, error) {
-	return compileConnectCEL(MaskingRuleCELEnv, expression)
+	return compileConnectCEL(MaskingRuleCELEnv, expression, cel.BoolType)
 }
 
 func ValidateMaskingExemptionCELExpr(expression *expr.Expr) (cel.Program, error) {
 	if expression.GetExpression() == "" {
 		return nil, nil
 	}
-	return compileConnectCEL(MaskingExemptionCELEnv, expression.Expression)
+	return compileConnectCEL(MaskingExemptionCELEnv, expression.Expression, cel.BoolType)
 }
 
 func ValidateProjectMemberCELExpr(expression *expr.Expr) (cel.Program, error) {
 	if expression.GetExpression() == "" {
 		return nil, nil
 	}
-	return compileConnectCEL(IAMConditionCELEnv, expression.Expression)
+	return compileConnectCEL(IAMConditionCELEnv, expression.Expression, nil)
 }
 
 func EvalBindingCondition(expression string, requestTime time.Time) (bool, error) {
