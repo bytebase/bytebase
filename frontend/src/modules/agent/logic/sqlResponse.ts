@@ -23,6 +23,7 @@ import { supportsAgentRunRecovery } from "./runOwnership";
 import {
   type AgentSqlEditorSnapshot,
   getAgentSourceSqlEditorContext,
+  isAgentSqlExecutionAttachment,
   normalizeAgentSqlActionProvenance,
 } from "./sqlEditorContext";
 import {
@@ -351,6 +352,7 @@ export function inspectAgentSqlAction(
   source: AgentSqlActionSource,
   mode: "insert" | "replace-selection" = "insert"
 ): AgentSqlTargetState {
+  if (isAgentSqlExecutionSource(source)) return { status: "unavailable" };
   const target = source.snapshot.editorTarget;
   const host = getRegisteredAgentSqlEditorHost();
   if (!target || !host?.inspect || !host.applySql)
@@ -362,6 +364,50 @@ export function inspectAgentSqlAction(
   return live?.editorTarget
     ? host.inspect(live.editorTarget)
     : { status: "stale" };
+}
+
+export function isAgentSqlExecutionSource(
+  source?: AgentSqlActionSource
+): boolean {
+  return Boolean(
+    source &&
+      !source.queryResultMessageId &&
+      isAgentSqlExecutionAttachment(source.snapshot.attachment)
+  );
+}
+
+export function inspectAgentSqlReview(
+  source: AgentSqlActionSource
+): AgentSqlTargetState {
+  if (!isAgentSqlExecutionSource(source)) return { status: "unavailable" };
+  const current = getCurrentAgentSqlActionSource(source);
+  if (!current) return { status: "stale" };
+  const target = current.snapshot.editorTarget;
+  const host = getRegisteredAgentSqlEditorHost();
+  return target && host?.inspect && host.applySql
+    ? host.inspect(target)
+    : { status: "unavailable" };
+}
+
+export function applyAgentSqlReview(source: AgentSqlActionSource): boolean {
+  const current = getCurrentAgentSqlActionSource(source);
+  if (
+    !current ||
+    !isAgentSqlExecutionSource(current) ||
+    inspectAgentSqlReview(current).status !== "ready"
+  )
+    return false;
+  const target = current.snapshot.editorTarget;
+  const originalSql = current.snapshot.attachment?.sql;
+  if (!target || !originalSql) return false;
+  return (
+    getRegisteredAgentSqlEditorHost()?.applySql?.({
+      target,
+      sql: current.sql,
+      mode: "replace-statement",
+      originalSql,
+    }).status === "applied"
+  );
 }
 
 function getCompatibleSqlSnapshot(source: AgentSqlActionSource) {
@@ -419,6 +465,7 @@ export function canBeginAgentSqlResponseAction(
   source: AgentSqlActionSource,
   captured?: AgentSqlEditorSnapshot
 ): boolean {
+  if (isAgentSqlExecutionSource(source)) return false;
   const state = useAgentStore.getState();
   const chat = getIdleAgentSqlActionChat(source);
   const snapshot = captured ?? getCompatibleSqlSnapshot(source);
@@ -453,6 +500,7 @@ export function applyAgentSqlAction(
   source: AgentSqlActionSource,
   mode: "insert" | "replace-selection"
 ): boolean {
+  if (isAgentSqlExecutionSource(source)) return false;
   const current = getCurrentAgentSqlActionSource(source);
   const target =
     mode === "replace-selection"

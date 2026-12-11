@@ -104,9 +104,10 @@ export function createSqlEditorAgentTarget(
   };
   const applySql = (
     scope: SqlEditorTargetScope,
-    { target, sql, mode }: AgentSqlEditRequest,
+    request: AgentSqlEditRequest,
     expectedStatement?: string
   ): AgentSqlEditResult => {
+    const { target, sql, mode } = request;
     const live = validate(scope, target, expectedStatement);
     if (live.status !== "ready") return { status: live.status };
     const { model } = live;
@@ -115,18 +116,43 @@ export function createSqlEditorAgentTarget(
       typeof sql !== "string" ||
       !sql.trim() ||
       sql.includes("\0") ||
-      (mode !== "insert" && mode !== "replace-selection") ||
+      (mode !== "insert" &&
+        mode !== "replace-selection" &&
+        mode !== "replace-statement") ||
       (mode === "replace-selection" && start === end)
     ) {
       return { status: "unavailable" };
     }
 
-    const editStart = mode === "insert" ? caret : start;
-    const editEnd = mode === "insert" ? caret : end;
-    const from = model.getPositionAt(editStart);
-    const to = model.getPositionAt(editEnd);
+    let editStart = mode === "insert" ? caret : start;
+    let editEnd = mode === "insert" ? caret : end;
     const value = live.value ?? model.getValue();
     const eol = model.getEOL();
+    if (mode === "replace-statement") {
+      if (
+        typeof request.originalSql !== "string" ||
+        !request.originalSql.trim() ||
+        !request.originalSql.isWellFormed() ||
+        request.originalSql.includes("\0")
+      )
+        return { status: "unavailable" };
+      const original = request.originalSql.replace(/\r\n?|\n/g, eol).trim();
+      const selected = value.slice(start, end);
+      let matched: string;
+      if (value.trim() === original) {
+        editStart = 0;
+        matched = value;
+      } else if (start < end && selected.trim() === original) {
+        editStart = start;
+        matched = selected;
+      } else {
+        return { status: "unavailable" };
+      }
+      editEnd = editStart + matched.trimEnd().length;
+      editStart += matched.length - matched.trimStart().length;
+    }
+    const from = model.getPositionAt(editStart);
+    const to = model.getPositionAt(editEnd);
     const snippet = sql.replace(/\r\n?|\n/g, eol);
     const { text, cursorOffset } =
       mode === "insert"

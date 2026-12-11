@@ -74,6 +74,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   useAgentStore.setState(agentDefaults, true);
   useAppStore.setState(appDefaults, true);
   vi.clearAllTimers();
@@ -128,7 +129,7 @@ test("captures the flow before Agent startup can change the caller's fields", ()
   });
 });
 
-test.each(["permission", "server AI", "AI setting", "identity", "route"])(
+test.each(["permission", "server AI", "identity", "route"])(
   "rejects %s changes during Agent startup",
   (reason) => {
     useAgentStore.setState({
@@ -141,14 +142,6 @@ test.each(["permission", "server AI", "AI setting", "identity", "route"])(
               workspace: context.workspaceName,
               aiEnabled: false,
             }),
-          });
-        if (reason === "AI setting")
-          useAppStore.setState({
-            settingsByName: {
-              "settings/AI": create(SettingSchema, {
-                value: { value: { case: "ai", value: { enabled: false } } },
-              }),
-            },
           });
         if (reason === "identity")
           useAppStore.setState({
@@ -165,6 +158,35 @@ test.each(["permission", "server AI", "AI setting", "identity", "route"])(
     expect(startApprovalReviewerHelp(context, prompt, flow())).toBe(false);
     expect(useAgentStore.getState().visible).toBe(false);
     expect(useAgentStore.getState().chats).toHaveLength(0);
+  }
+);
+
+test.each(["before startup", "during startup"])(
+  "uses public AI readiness despite a stale disabled private setting %s",
+  (when) => {
+    const cacheDisabledSetting = () =>
+      useAppStore.setState({
+        settingsByName: {
+          "settings/AI": create(SettingSchema, {
+            value: { value: { case: "ai", value: { enabled: false } } },
+          }),
+        },
+      });
+    if (when === "before startup") cacheDisabledSetting();
+    else
+      useAgentStore.setState({
+        syncState: () => {
+          cacheDisabledSetting();
+          return true;
+        },
+      });
+    const readSetting = vi.spyOn(
+      useAppStore.getState(),
+      "getOrFetchSettingByName"
+    );
+    expect(startApprovalReviewerHelp(context, prompt, flow())).toBe(true);
+    expect(useAgentStore.getState().visible).toBe(true);
+    expect(readSetting).not.toHaveBeenCalled();
   }
 );
 

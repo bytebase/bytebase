@@ -41,8 +41,11 @@ import { writeTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import type { ExportDestinationState } from "@/modules/sql-editor/components/useExportDestination";
 import { useSQLEditorQueryDataPolicy } from "@/modules/sql-editor/hooks/useSQLEditorState";
+import { handoffSqlEditorExecution } from "@/modules/sql-editor/model/agentHandoff";
+import type { SqlEditorExecutionIdentity } from "@/modules/sql-editor/model/executionEvidence";
 import { useSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
 import { useSQLEditorTabState } from "@/modules/sql-editor/store/tab";
+import { useAppStore } from "@/stores/app";
 import type {
   ResultLayout,
   SQLEditorDatabaseQueryContext,
@@ -120,6 +123,7 @@ export interface SingleResultViewProps {
   // earlier results to decide whether replaying this statement is safe.
   results?: QueryResult[];
   resultIndex?: number;
+  execution?: SqlEditorExecutionIdentity;
   showExport: boolean;
   // Optional tooltip shown on the export button — used to explain when the
   // export is enabled by a JIT access grant rather than bb.sql.export.
@@ -307,6 +311,7 @@ function SingleResultViewInner({
   result,
   results = [],
   resultIndex = 0,
+  execution,
   showExport,
   exportTooltip,
   exportDestination,
@@ -532,6 +537,44 @@ function SingleResultViewInner({
   );
 
   const plan = result.queryPlan;
+  const analyzePlan =
+    execution?.id &&
+    !disallowCopyingData &&
+    !compact &&
+    currentTabMode === "SAVED_QUERY" &&
+    !result.error &&
+    result.detailedError.case !== "permissionDenied"
+      ? (source: string, origin: "execution" | "on-demand") => {
+          const opened = handoffSqlEditorExecution(
+            {
+              kind: "execution-plan",
+              database,
+              params,
+              execution,
+              result,
+              resultIndex,
+              resultCount: results.length || 1,
+              plan: {
+                source,
+                origin,
+                executed: origin === "execution" && plan?.executed === true,
+                format:
+                  origin === "execution" && plan?.format
+                    ? QueryOption_ExplainFormat[plan.format]
+                    : undefined,
+              },
+            },
+            t("sql-editor.agent.plan-prompt")
+          );
+          if (!opened) {
+            useAppStore.getState().notify({
+              module: "bytebase",
+              style: "WARN",
+              title: t("sql-editor.agent.context-unavailable"),
+            });
+          }
+        }
+      : undefined;
   const planInRows =
     isVisualizerEngine(engine) &&
     plan?.format ===
@@ -645,12 +688,13 @@ function SingleResultViewInner({
             )}
           >
             <QueryPlanResultView
-              key={`${database.name}\n${engine}\n${result.statement}`}
+              key={planViewKey(result)}
               rawPlan={planInResult?.source ?? ""}
               initialPlan={planInRows ? planInResult : undefined}
               engine={isVisualizerEngine(engine) ? engine : undefined}
               describeTable={describeTable}
               loadPlan={canReplay ? loadPlan : undefined}
+              onAnalyze={analyzePlan}
               disallowCopyingData={disallowCopyingData}
             />
           </div>
@@ -666,7 +710,7 @@ function SingleResultViewInner({
         <>
           {result.error && (
             <div className="w-full mb-2">
-              <ErrorView error={result.error} />
+              <ErrorView result={result} executeParams={params} />
             </div>
           )}
 
@@ -826,6 +870,7 @@ function SingleResultViewInner({
                 loadPlan={carriedPlan ? undefined : loadResultPlan}
                 estimated={!carriedPlan}
                 onCancel={() => setLayout("TABLE")}
+                onAnalyze={analyzePlan}
                 disallowCopyingData={disallowCopyingData}
               />
             </div>

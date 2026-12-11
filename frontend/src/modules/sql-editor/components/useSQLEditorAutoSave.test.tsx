@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getSavedQueryByName: vi.fn(),
   notify: vi.fn(),
   canCreateSavedQueryInProject: vi.fn(() => true),
+  isSavedQueryWritableV1: vi.fn(() => true),
   tab: {
     id: "tab-1",
     savedQuery: "",
@@ -81,13 +82,15 @@ vi.mock("@/stores/app", () => ({
 
 vi.mock("@/utils", () => ({
   canCreateSavedQueryInProject: mocks.canCreateSavedQueryInProject,
-  isSavedQueryWritableV1: vi.fn(() => true),
+  isSavedQueryWritableV1: mocks.isSavedQueryWritableV1,
 }));
 
 describe("useSQLEditorAutoSave", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    mocks.canCreateSavedQueryInProject.mockReturnValue(true);
+    mocks.isSavedQueryWritableV1.mockReturnValue(true);
     mocks.tab.savedQuery = "";
     mocks.tab.title = "";
     mocks.tab.status = "DIRTY";
@@ -122,6 +125,75 @@ describe("useSQLEditorAutoSave", () => {
       signal: expect.any(AbortSignal),
     });
   });
+
+  test("keeps nonempty SQL local when saved query creation is not permitted", async () => {
+    mocks.canCreateSavedQueryInProject.mockReturnValue(false);
+    renderHook(() => useSQLEditorAutoSave());
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(mocks.canCreateSavedQueryInProject).toHaveBeenCalledWith("projects/proj1");
+    expect(mocks.createSavedQuery).not.toHaveBeenCalled();
+    expect(mocks.maybeUpdateSavedQuery).not.toHaveBeenCalled();
+    expect(mocks.updateTab).not.toHaveBeenCalled();
+    expect(mocks.tab.statement).toBe("SELECT 1");
+    expect(mocks.tab.savedQuery).toBe("");
+    expect(mocks.tab.status).toBe("DIRTY");
+  });
+
+  test("keeps edited SQL local when the saved query is not writable", async () => {
+    mocks.tab.savedQuery = "projects/proj1/savedQueries/query1";
+    const savedQuery = { name: mocks.tab.savedQuery };
+    mocks.getSavedQueryByName.mockReturnValue(savedQuery);
+    mocks.isSavedQueryWritableV1.mockReturnValue(false);
+    renderHook(() => useSQLEditorAutoSave());
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(mocks.isSavedQueryWritableV1).toHaveBeenCalledWith(savedQuery);
+    expect(mocks.createSavedQuery).not.toHaveBeenCalled();
+    expect(mocks.maybeUpdateSavedQuery).not.toHaveBeenCalled();
+    expect(mocks.updateTab).not.toHaveBeenCalled();
+    expect(mocks.tab.statement).toBe("SELECT 1");
+    expect(mocks.tab.savedQuery).toBe(savedQuery.name);
+    expect(mocks.tab.status).toBe("DIRTY");
+  });
+
+  test.each(["create", "update"] as const)(
+    "rechecks %s permission when the debounce fires after access was revoked",
+    async (operation) => {
+      if (operation === "update") {
+        mocks.tab.savedQuery = "projects/proj1/savedQueries/query1";
+        mocks.getSavedQueryByName.mockReturnValue({ name: mocks.tab.savedQuery });
+      }
+      renderHook(() => useSQLEditorAutoSave());
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(mocks.createSavedQuery).not.toHaveBeenCalled();
+      expect(mocks.maybeUpdateSavedQuery).not.toHaveBeenCalled();
+      const permission = operation === "create"
+        ? mocks.canCreateSavedQueryInProject
+        : mocks.isSavedQueryWritableV1;
+      permission.mockReturnValue(false);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+
+      expect(permission).toHaveBeenCalledOnce();
+      expect(mocks.createSavedQuery).not.toHaveBeenCalled();
+      expect(mocks.maybeUpdateSavedQuery).not.toHaveBeenCalled();
+      expect(mocks.updateTab).not.toHaveBeenCalled();
+      expect(mocks.tab.statement).toBe("SELECT 1");
+      expect(mocks.tab.status).toBe("DIRTY");
+    }
+  );
 
   test("keeps a local draft title when it first auto-saves", async () => {
     mocks.tab.title = "Query history at 2026-09-16 16:30";

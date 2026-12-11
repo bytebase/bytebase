@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import { QueryPlanResultView } from "./QueryPlanResultView";
@@ -12,12 +12,14 @@ vi.mock("@/apps/explain-visualizer/QueryPlanView", () => ({
     planSource,
     textPlanSource,
     note,
+    actions,
     translate,
     disallowCopyingData,
   }: {
     planSource: string;
     textPlanSource?: string;
     note?: React.ReactNode;
+    actions?: React.ReactNode;
     translate: (key: "tab.text") => string;
     disallowCopyingData?: boolean;
   }) => (
@@ -26,7 +28,8 @@ vi.mock("@/apps/explain-visualizer/QueryPlanView", () => ({
       data-copy-disabled={disallowCopyingData}
     >
       {planSource}:{textPlanSource}:{translate("tab.text")}
-      {note ? <span>{note}</span> : null}
+      <span data-testid="plan-status">{note}</span>
+      <div data-testid="plan-actions">{actions}</div>
     </div>
   ),
 }));
@@ -36,9 +39,47 @@ vi.mock("@/apps/explain-visualizer/QueryPlanViewer", () => ({
 }));
 
 const COPY_PLAN = "sql-editor.query-plan-viewer.copy.plan";
+const ANALYZE_PLAN = "sql-editor.agent.analyze-plan";
 
 describe("QueryPlanResultView", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  test("separates estimate status from a neutral compact outlined analysis action", () => {
+    const onAnalyze = vi.fn();
+    render(
+      <QueryPlanResultView
+        engine={Engine.POSTGRES}
+        rawPlan="text plan"
+        initialPlan={{ source: "structured estimate" }}
+        estimated
+        onAnalyze={onAnalyze}
+      />
+    );
+    const status = screen.getByTestId("plan-status");
+    expect(status).toHaveTextContent("sql-editor.plan-estimated");
+    expect(within(status).queryByRole("button", { name: ANALYZE_PLAN })).toBeNull();
+    const action = within(screen.getByTestId("plan-actions")).getByRole("button", { name: ANALYZE_PLAN });
+    expect(action).toHaveClass("h-7", "text-xs", "text-control", "border", "border-control-border");
+    expect(action).not.toHaveClass("text-accent");
+    fireEvent.click(action);
+    expect(onAnalyze).toHaveBeenCalledExactlyOnceWith("structured estimate", "on-demand");
+  });
+
+  test("keeps status and analysis outside the text-only plan tablist", () => {
+    render(<QueryPlanResultView rawPlan="text estimate" estimated onAnalyze={vi.fn()} />);
+    const tabs = screen.getByRole("tablist");
+    expect(within(tabs).getByRole("tab", { name: "common.plan" })).toBeVisible();
+    expect(within(tabs).queryByText("sql-editor.plan-estimated")).toBeNull();
+    expect(within(tabs).queryByRole("button", { name: ANALYZE_PLAN })).toBeNull();
+    expect(screen.getByText("sql-editor.plan-estimated")).toBeVisible();
+    expect(screen.getByRole("button", { name: ANALYZE_PLAN })).toHaveClass("text-control");
+  });
+
+  test("retains estimate status when copy policy hides the analysis command", () => {
+    render(<QueryPlanResultView rawPlan="text estimate" estimated disallowCopyingData onAnalyze={vi.fn()} />);
+    expect(screen.getByText("sql-editor.plan-estimated")).toBeVisible();
+    expect(screen.queryByRole("button", { name: ANALYZE_PLAN })).toBeNull();
+  });
 
   test("passes the structured and text plans to the inline viewer", () => {
     render(
@@ -79,6 +120,56 @@ describe("QueryPlanResultView", () => {
       )
     );
     expect(loadPlan).toHaveBeenCalledTimes(1);
+  });
+
+  test("hands off the loaded plan rather than the text from the original execution", async () => {
+    const loadPlan = vi.fn().mockResolvedValue({ source: "structured plan" });
+    const onAnalyze = vi.fn();
+    render(
+      <QueryPlanResultView
+        engine={Engine.POSTGRES}
+        rawPlan="original plan"
+        loadPlan={loadPlan}
+        onAnalyze={onAnalyze}
+      />
+    );
+
+    expect(screen.queryByRole("button", { name: ANALYZE_PLAN })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: ANALYZE_PLAN }));
+
+    expect(onAnalyze).toHaveBeenCalledExactlyOnceWith(
+      "structured plan",
+      "on-demand"
+    );
+    expect(loadPlan).toHaveBeenCalledTimes(1);
+  });
+
+  test("hands off a cached estimate as on-demand evidence", () => {
+    const onAnalyze = vi.fn();
+    render(
+      <QueryPlanResultView
+        rawPlan=""
+        initialPlan={{ source: "cached estimate" }}
+        estimated
+        onAnalyze={onAnalyze}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: ANALYZE_PLAN }));
+
+    expect(onAnalyze).toHaveBeenCalledExactlyOnceWith(
+      "cached estimate",
+      "on-demand"
+    );
+  });
+
+  test("hands off the text plan when it is the plan on display", () => {
+    const onAnalyze = vi.fn();
+    render(<QueryPlanResultView rawPlan="text plan" onAnalyze={onAnalyze} />);
+
+    fireEvent.click(screen.getByRole("button", { name: ANALYZE_PLAN }));
+
+    expect(onAnalyze).toHaveBeenCalledExactlyOnceWith("text plan", "execution");
   });
 
   test("does not reload when only the loader identity changes", async () => {
@@ -122,12 +213,13 @@ describe("QueryPlanResultView", () => {
     );
   });
 
-  test("hides copying for a protected text plan", () => {
+  test("hides copying and Analysis for a protected text plan", () => {
     render(
-      <QueryPlanResultView rawPlan="text plan" disallowCopyingData />
+      <QueryPlanResultView rawPlan="text plan" disallowCopyingData onAnalyze={vi.fn()} />
     );
 
     expect(screen.queryByTestId("plan-copy-button")).toBeNull();
+    expect(screen.queryByRole("button", { name: ANALYZE_PLAN })).toBeNull();
     expect(screen.getByText("formatted:text plan").parentElement).toHaveClass(
       "select-none"
     );
@@ -139,6 +231,7 @@ describe("QueryPlanResultView", () => {
         engine={Engine.POSTGRES}
         rawPlan="text plan"
         loadPlan={vi.fn().mockResolvedValue(undefined)}
+        onAnalyze={vi.fn()}
       />
     );
 
@@ -151,6 +244,12 @@ describe("QueryPlanResultView", () => {
     expect(screen.getByTestId("plan-copy-button")).toHaveAccessibleName(
       COPY_PLAN
     );
+    expect(screen.queryByRole("button", { name: ANALYZE_PLAN })).toBeNull();
+  });
+
+  test("does not offer analysis for an empty plan", () => {
+    render(<QueryPlanResultView rawPlan="  " onAnalyze={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: ANALYZE_PLAN })).toBeNull();
   });
 
   test("loads a text plan on demand when no picture is available", async () => {

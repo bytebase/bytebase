@@ -14,11 +14,13 @@ export type AgentSqlSelectionCapture =
   | { status: "ready"; sql: string }
   | { status: Exclude<AgentSqlTargetState["status"], "ready"> };
 
-export interface AgentSqlEditRequest {
+export type AgentSqlEditRequest = {
   target: AgentSqlEditorTarget;
   sql: string;
-  mode: "insert" | "replace-selection";
-}
+} & (
+  | { mode: "insert" | "replace-selection" }
+  | { mode: "replace-statement"; originalSql: string }
+);
 
 export interface AgentSqlEditResult {
   status: "applied" | Exclude<AgentSqlTargetState["status"], "ready">;

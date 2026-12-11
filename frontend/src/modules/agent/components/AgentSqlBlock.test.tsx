@@ -51,7 +51,9 @@ afterEach(() => {
 function prepareBlock(
   selection: { start: number; end: number; caret: number },
   connected = false,
-  executed = false
+  executed = false,
+  evidence?: "execution-plan" | "query-error",
+  proposalNumber?: number
 ) {
   const workspaceName = "workspaces/sample";
   useAppStore.setState({ currentUser: create(UserSchema, { name: "users/member" }) });
@@ -66,9 +68,28 @@ function prepareBlock(
       }
     : undefined;
   const chat = store.ensureCurrentChat(undefined, connection?.project, workspaceName);
+  const originalSql = "SELECT 2;";
+  const execution = { id: "execution", resultIndex: 0, resultCount: 1 };
   const snapshot: AgentSqlEditorSnapshot = {
     version: 1,
     ...(connection ? { project: connection.project, connection, rowLimit: 100 } : {}),
+    attachment: evidence === "execution-plan"
+      ? {
+          kind: evidence,
+          sql: originalSql,
+          statement: originalSql,
+          execution,
+          plan: { source: "Seq Scan", truncated: false, origin: "execution", executed: false },
+        }
+      : evidence === "query-error"
+        ? {
+            kind: evidence,
+            sql: originalSql,
+            statement: originalSql,
+            execution,
+            error: { message: "Syntax error", truncated: false },
+          }
+        : undefined,
     tab: { id: "tab", mode: "SAVED_QUERY" },
     editorTarget: {
       actor: "users/member",
@@ -118,7 +139,7 @@ function prepareBlock(
   let unregister = registerAgentSqlEditorHost(host);
   const onRun = vi.fn(async () => true);
   const view = render(
-    <AgentSqlBlock source={source} sql={sql} onRun={onRun} executed={executed}>
+    <AgentSqlBlock source={source} sql={sql} onRun={onRun} executed={executed} proposalNumber={proposalNumber}>
       <pre>Highlighted SQL</pre>
     </AgentSqlBlock>
   );
@@ -143,6 +164,61 @@ function prepareBlock(
 }
 
 describe("AgentSqlBlock", () => {
+  test.each([
+    ["execution-plan", "review-rewrite"],
+    ["query-error", "review-correction"],
+  ] as const)("keeps %s evidence blocks Copy-only while review belongs to the message footer", (evidence, reviewLabel) => {
+    const view = prepareBlock({ start: 2, end: 5, caret: 5 }, true, false, evidence);
+    try {
+      for (const label of ["insert", "replace-selection", "run-query"]) {
+        expect(view.queryByRole("button", { name: `agent.sql-block.${label}` })).not.toBeInTheDocument();
+      }
+      expect(view.queryByRole("button", { name: `agent.sql-review.${reviewLabel}` })).not.toBeInTheDocument();
+      expect(view.getByRole("button", { name: "agent.sql-block.copy" })).toBeEnabled();
+      expect(view.getAllByRole("button")).toHaveLength(1);
+      expect(view.getByRole("group", { name: "agent.sql-block.actions" })).toHaveClass("justify-end");
+      expect(view.applySql).not.toHaveBeenCalled();
+      expect(view.onRun).not.toHaveBeenCalled();
+    } finally {
+      view.dispose();
+    }
+  });
+
+  test.each(["execution-plan", "query-error"] as const)("identifies numbered %s proposals without adding block-level review actions", (evidence) => {
+    const view = prepareBlock({ start: 2, end: 5, caret: 5 }, true, false, evidence, 2);
+    try {
+      expect(view.getByText('agent.sql-review.sql-proposal {"number":2}')).toBeVisible();
+      expect(view.queryByText("common.sql")).toBeNull();
+      expect(view.getAllByRole("button")).toHaveLength(1);
+      expect(view.getByRole("button", { name: "agent.sql-block.copy" })).toBeEnabled();
+    } finally {
+      view.dispose();
+    }
+  });
+
+  test("does not number ordinary SQL blocks", () => {
+    const view = prepareBlock({ start: 2, end: 5, caret: 5 }, true, false, undefined, 2);
+    try {
+      expect(view.getByText("common.sql")).toBeVisible();
+      expect(view.queryByText('agent.sql-review.sql-proposal {"number":2}')).toBeNull();
+      expect(view.getByRole("button", { name: "agent.sql-block.insert" })).toBeEnabled();
+      expect(view.getByRole("button", { name: "agent.sql-block.run-query" })).toBeEnabled();
+    } finally {
+      view.dispose();
+    }
+  });
+
+  test("keeps the executed SQL header instead of proposal numbering", () => {
+    const view = prepareBlock({ start: 2, end: 5, caret: 5 }, true, true, undefined, 2);
+    try {
+      expect(view.getByRole("button", { name: "agent.sql-block.executed-sql" })).toBeVisible();
+      expect(view.queryByText('agent.sql-review.sql-proposal {"number":2}')).toBeNull();
+      expect(view.getByRole("button", { name: "agent.sql-block.run-again" })).toBeEnabled();
+    } finally {
+      view.dispose();
+    }
+  });
+
   test("collapses executed SQL while keeping explicit Run again available", async () => {
     const view = prepareBlock({ start: 2, end: 2, caret: 2 }, true, true);
     try {
