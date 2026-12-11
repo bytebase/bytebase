@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"maps"
 	"strings"
-	"time"
 
 	bigquerydriver "github.com/bytebase/omni/bigquery/driver"
 	databricksdriver "github.com/bytebase/omni/databricks/driver"
@@ -28,14 +27,10 @@ import (
 // specs is every engine's driver. Its config steps run in order, so an engine
 // that fails two of them reports the first.
 var specs = map[storepb.Engine]spec{
-	storepb.Engine_BIGQUERY:   {config: []step{gcpCredential, bigqueryProject}},
-	storepb.Engine_CASSANDRA:  {config: []step{allHosts, hostTLS, tunnel}},
-	storepb.Engine_CLICKHOUSE: {config: []step{extraParams, staticTLS, tunnel}},
-	// CockroachDB and Redshift print timestamps as PostgreSQL does.
-	storepb.Engine_COCKROACHDB: {
-		config:          []step{certKeyPair, fallbackDatabase, hostTLS, tunnel},
-		formatTimestamp: pgdriver.FormatTimestamp,
-	},
+	storepb.Engine_BIGQUERY:    {config: []step{gcpCredential, bigqueryProject}},
+	storepb.Engine_CASSANDRA:   {config: []step{allHosts, hostTLS, tunnel}},
+	storepb.Engine_CLICKHOUSE:  {config: []step{extraParams, staticTLS, tunnel}},
+	storepb.Engine_COCKROACHDB: {config: []step{certKeyPair, fallbackDatabase, hostTLS, tunnel}},
 	// Cosmos DB executes nothing: the query language has no statement that
 	// changes data, and the omni driver has no Executor.
 	storepb.Engine_COSMOSDB:   {config: []step{cosmosdbCredential}},
@@ -55,17 +50,13 @@ var specs = map[storepb.Engine]spec{
 	storepb.Engine_OCEANBASE: {config: []step{extraParams, mysqlLogin}},
 	storepb.Engine_ORACLE:    {config: []step{extraParams, oracleService, oracleTLS, tunnel}},
 	storepb.Engine_POSTGRES: {
-		config:          []step{certKeyPair, fallbackDatabase, extraParams, pgLogin, tunnel, pgMode},
-		formatTimestamp: pgdriver.FormatTimestamp,
+		config: []step{certKeyPair, fallbackDatabase, extraParams, pgLogin, tunnel, pgMode},
 	},
 	storepb.Engine_REDIS: {config: []step{redisTopology}},
 	storepb.Engine_REDSHIFT: {
-		config:          []step{certKeyPair, fallbackDatabase, redshiftDatashare, clientCertTLS, tunnel},
-		formatTimestamp: pgdriver.FormatTimestamp,
+		config: []step{certKeyPair, fallbackDatabase, redshiftDatashare, clientCertTLS, tunnel},
 	},
-	storepb.Engine_SNOWFLAKE: {
-		config: []step{snowflakeKey}, formatTimestamp: snowflakeTimestamp,
-	},
+	storepb.Engine_SNOWFLAKE: {config: []step{snowflakeKey}},
 	storepb.Engine_SPANNER:   {config: []step{fallbackDatabase, gcpCredential, spannerOptions, spannerTLS}},
 	storepb.Engine_STARROCKS: {config: []step{tunnel, staticTLS}},
 	storepb.Engine_TIDB:      {config: []step{extraParams, tunnel, staticTLS}},
@@ -313,13 +304,4 @@ func snowflakeKey(o *opening) error {
 		PrivateKeyPassphrase: o.ds.GetAuthenticationPrivateKeyPassphrase(),
 	}
 	return nil
-}
-
-// snowflakeTimestamp writes a timestamp google.protobuf.Timestamp cannot hold:
-// RFC 3339 with its offset, or the UTC wall time without a zone.
-func snowflakeTimestamp(t time.Time, withTZ bool) string {
-	if withTZ {
-		return t.Format(time.RFC3339Nano)
-	}
-	return t.UTC().Format("2006-01-02 15:04:05.999999999")
 }

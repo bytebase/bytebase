@@ -55,16 +55,16 @@ func queryOptions(queryContext db.QueryContext) odriver.QueryOptions {
 }
 
 // queryResults converts a script's results into the API's.
-func (s spec) queryResults(results []*odriver.Result, maxResultBytes int64) []*v1pb.QueryResult {
+func queryResults(results []*odriver.Result, maxResultBytes int64) []*v1pb.QueryResult {
 	var converted []*v1pb.QueryResult
 	for _, result := range results {
-		converted = append(converted, s.queryResult(result, maxResultBytes))
+		converted = append(converted, queryResult(result, maxResultBytes))
 	}
 	return converted
 }
 
 // queryResult converts one statement's result into the API's.
-func (s spec) queryResult(result *odriver.Result, maxResultBytes int64) *v1pb.QueryResult {
+func queryResult(result *odriver.Result, maxResultBytes int64) *v1pb.QueryResult {
 	out := &v1pb.QueryResult{
 		Statement: result.Statement,
 		Latency:   durationpb.New(result.Latency),
@@ -80,7 +80,7 @@ func (s spec) queryResult(result *odriver.Result, maxResultBytes int64) *v1pb.Qu
 	for _, row := range result.Rows {
 		values := make([]*v1pb.RowValue, len(row))
 		for i, value := range row {
-			values[i] = s.rowValue(value)
+			values[i] = rowValue(value)
 		}
 		out.Rows = append(out.Rows, &v1pb.QueryRow{Values: values})
 	}
@@ -143,17 +143,6 @@ func postgresErrorDetail(pgErr *pgconn.PgError) *v1pb.QueryResult_PostgresError_
 			Routine:          pgErr.Routine,
 		},
 	}
-}
-
-// rowValue converts one cell, writing a timestamp outside
-// google.protobuf.Timestamp's years as text where the engine has a spelling.
-func (s spec) rowValue(value odriver.Value) *v1pb.RowValue {
-	if s.formatTimestamp != nil &&
-		(value.Kind == odriver.Timestamp || value.Kind == odriver.TimestampTZ) &&
-		timestamppb.New(value.Time).CheckValid() != nil {
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: s.formatTimestamp(value.Time, value.Kind == odriver.TimestampTZ)}}
-	}
-	return rowValue(value)
 }
 
 // rowValue converts one cell of a contract result into the API's RowValue.

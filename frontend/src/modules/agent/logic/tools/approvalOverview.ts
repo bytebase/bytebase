@@ -21,6 +21,60 @@ const MAX_ROLE_NAME = 200;
 const MAX_CONDITION = 2000;
 const MAX_TEXT = 500;
 
+function checkConfigurationHealth(rules: WorkspaceApprovalSetting_Rule[]) {
+  const findings: {
+    kind: "empty_condition" | "shadowed_by_catch_all" | "duplicate_condition";
+    rulePosition: number;
+    earlierRulePosition?: number;
+  }[] = [];
+  const catchAllPositions = new Map<Source, number>();
+  const conditionPositions = new Map<Source, Map<string, number>>();
+  let checkedRules = 0;
+
+  for (const [index, rule] of rules.slice(0, MAX_RULES).entries()) {
+    if (Source[rule.source] === undefined) continue;
+    checkedRules++;
+    const rulePosition = index + 1;
+    const condition = rule.condition?.expression ?? "";
+    if (condition === "") {
+      findings.push({ kind: "empty_condition", rulePosition });
+      continue;
+    }
+
+    const catchAllPosition = catchAllPositions.get(rule.source);
+    const earlierRulePosition = conditionPositions
+      .get(rule.source)
+      ?.get(condition);
+    if (catchAllPosition !== undefined) {
+      findings.push({
+        kind: "shadowed_by_catch_all",
+        rulePosition,
+        earlierRulePosition: catchAllPosition,
+      });
+    } else if (earlierRulePosition !== undefined) {
+      findings.push({
+        kind: "duplicate_condition",
+        rulePosition,
+        earlierRulePosition,
+      });
+    } else {
+      const positions =
+        conditionPositions.get(rule.source) ?? new Map<string, number>();
+      positions.set(condition, rulePosition);
+      conditionPositions.set(rule.source, positions);
+      if (condition === "true")
+        catchAllPositions.set(rule.source, rulePosition);
+    }
+  }
+
+  return {
+    checks: ["empty_condition", "shadowed_by_catch_all", "duplicate_condition"],
+    checkedRules,
+    partial: checkedRules < rules.length,
+    findings,
+  };
+}
+
 function summarizeRule(rule: WorkspaceApprovalSetting_Rule, index: number) {
   const condition = rule.condition?.expression ?? "";
   const flow = rule.template?.flow;
@@ -132,6 +186,7 @@ export function createApprovalOverviewTool({
                 (rule.template?.description.length ?? 0) > MAX_TEXT
             ),
           rules: rules.slice(0, MAX_RULES).map(summarizeRule),
+          healthCheck: checkConfigurationHealth(rules),
         }
       : unavailable(
           settingResult.status === "rejected" ? settingResult.reason : undefined
