@@ -43,8 +43,7 @@ var specs = map[storepb.Engine]spec{
 	storepb.Engine_DORIS:      {config: []step{bytebaseApplicationName, tunnel, staticTLS}},
 	storepb.Engine_DYNAMODB:   {config: []step{dynamodbLogin}},
 	storepb.Engine_ELASTICSEARCH: {
-		config: []step{elasticsearchTLS, openSearchIAMOrTunnel},
-		query:  elasticsearchQuery, ping: elasticsearchPing,
+		config: []step{elasticsearchTLS, openSearchIAMOrTunnel}, ping: elasticsearchPing,
 	},
 	storepb.Engine_HIVE:    {config: []step{hiveParams, staticTLS}, open: hiveOpen, ephemeral: true},
 	storepb.Engine_MARIADB: {config: []step{bytebaseApplicationName, extraParams, mysqlLogin}},
