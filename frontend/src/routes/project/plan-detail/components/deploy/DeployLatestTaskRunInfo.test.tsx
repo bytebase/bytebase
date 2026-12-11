@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { Engine } from "@/types/proto-es/v1/common_pb";
 import {
   TaskRun_Status,
   TaskRunSchema,
@@ -39,7 +40,7 @@ vi.mock("@/components/task-run-log", async () => {
   };
 });
 vi.mock("../PlanDetailTaskRunSession", () => ({
-  PlanDetailTaskRunSession: () => null,
+  PlanDetailTaskRunSession: () => <div data-testid="session" />,
 }));
 
 afterEach(cleanup);
@@ -71,4 +72,24 @@ test("opts the displayed latest run in and remounts on a status or name change",
   expect(replacement.dataset.taskRunName).toBe(`${prefix}4`);
   expect(replacement.textContent).toBe("");
   expect(mounts).toHaveBeenCalledTimes(3);
+});
+
+test.each([
+  [Engine.POSTGRES, TaskRun_Status.RUNNING, true],
+  [Engine.COCKROACHDB, TaskRun_Status.RUNNING, true],
+  [Engine.MYSQL, TaskRun_Status.RUNNING, false],
+  [Engine.COCKROACHDB, TaskRun_Status.DONE, false],
+])("shows the session of engine %i in status %i: %s", (engine, status, shown) => {
+  render(
+    <DeployLatestTaskRunInfo
+      databaseEngine={engine}
+      historyCount={1}
+      onShowHistory={() => {}}
+      taskRun={create(TaskRunSchema, {
+        name: "projects/example/plans/42/rollout/stages/prod/tasks/2/taskRuns/3",
+        status,
+      })}
+    />
+  );
+  expect(screen.queryByTestId("session") !== null).toBe(shown);
 });
