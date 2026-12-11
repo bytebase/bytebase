@@ -333,4 +333,36 @@ describe("MaskingReasonPopover", () => {
     expect(drawer?.getAttribute("data-unmask")).toBe("true");
     unmount();
   });
+
+  test.each([
+    {
+      name: "global masking rule without a semantic type",
+      context: "Global masking rule: Mask phone numbers",
+    },
+    { name: "multi-source column", context: "Multiple source columns" },
+  ])("renders the $name reason with its algorithm, context, and unmask action", ({
+    context,
+  }) => {
+    setupDefaultMocks(true);
+    const { container, render, unmount } = renderIntoContainer(
+      <MaskingReasonPopover
+        reason={makeReason({ algorithm: "Full mask", context })}
+        statement="SELECT * FROM t"
+        database="instances/inst1/databases/db1"
+      />
+    );
+    render();
+
+    const trigger = container.querySelector("[data-testid='popover-trigger']");
+    expect(trigger).not.toBeNull();
+    expect(trigger?.querySelector("img")).toBeNull();
+    const content = container.querySelector("[data-testid='popover-content']");
+    expect(content?.textContent).toContain("masking.algorithms.full-mask");
+    expect(content?.textContent).toContain(context);
+    expect(content?.textContent).not.toContain("masking.reason.semantic-type");
+    expect(
+      container.querySelector("[data-testid='jit-button']")?.textContent
+    ).toContain("sql-editor.request-unmask");
+    unmount();
+  });
 });

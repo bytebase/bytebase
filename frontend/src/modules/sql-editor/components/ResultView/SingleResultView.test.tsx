@@ -7,6 +7,7 @@ import type { SQLEditorQueryParams } from "@/types";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import {
+  MaskingReasonSchema,
   QueryOption_ExplainFormat,
   QueryResult_QueryPlanSchema,
   QueryResultSchema,
@@ -326,6 +327,7 @@ vi.mock("./VirtualDataTable", () => ({
   VirtualDataTable: ({
     rows,
     columns,
+    getMaskingReason,
   }: {
     rows: Array<{
       item: {
@@ -333,6 +335,7 @@ vi.mock("./VirtualDataTable", () => ({
       };
     }>;
     columns: Array<{ name: string }>;
+    getMaskingReason?: (index: number) => { context: string } | undefined;
   }) => (
     <div data-testid="result-table">
       {columns.map((column) => column.name).join(",")}
@@ -340,6 +343,14 @@ vi.mock("./VirtualDataTable", () => ({
         .flatMap((row) => row.item.values)
         .map((value) => String(value.kind.value ?? ""))
         .join(",")}
+      {columns.map((column, index) => {
+        const reason = getMaskingReason?.(index);
+        return reason ? (
+          <span key={column.name} data-testid={`masked-${column.name}`}>
+            {reason.context}
+          </span>
+        ) : null;
+      })}
     </div>
   ),
 }));
@@ -1383,5 +1394,63 @@ describe("SingleResultView plan view", () => {
     expect(
       screen.getByRole("radio", { name: "sql-editor.table-view" })
     ).toHaveAttribute("aria-checked", "true");
+  });
+});
+
+describe("SingleResultView masking indicators", () => {
+  test("marks every masked column, including ones masked without a semantic type", () => {
+    const columnNames = ["email", "phone", "full_name", "id"];
+    const result = create(QueryResultSchema, {
+      columnNames,
+      columnTypeNames: columnNames.map(() => "TEXT"),
+      rows: [
+        create(QueryRowSchema, {
+          values: columnNames.map(() =>
+            create(RowValueSchema, {
+              kind: { case: "stringValue", value: "******" },
+            })
+          ),
+        }),
+      ],
+      masked: [
+        create(MaskingReasonSchema, {
+          semanticTypeId: "email",
+          semanticTypeTitle: "Email",
+          algorithm: "Partial mask",
+          context: "Column-level semantic type: prod.main.public.users.email",
+        }),
+        create(MaskingReasonSchema, {
+          maskingRuleId: "rule-1",
+          algorithm: "Full mask",
+          context: "Global masking rule: Mask phone numbers",
+        }),
+        create(MaskingReasonSchema, {
+          algorithm: "Full mask",
+          context: "Multiple source columns",
+        }),
+        create(MaskingReasonSchema, {}),
+      ],
+    });
+
+    render(
+      <SingleResultView
+        disallowCopyingData={false}
+        params={{ ...params, engine: Engine.POSTGRES }}
+        database={databaseForEngine(Engine.POSTGRES)}
+        result={result}
+        showExport={false}
+      />
+    );
+
+    expect(screen.getByTestId("masked-email")).toHaveTextContent(
+      "Column-level semantic type: prod.main.public.users.email"
+    );
+    expect(screen.getByTestId("masked-phone")).toHaveTextContent(
+      "Global masking rule: Mask phone numbers"
+    );
+    expect(screen.getByTestId("masked-full_name")).toHaveTextContent(
+      "Multiple source columns"
+    );
+    expect(screen.queryByTestId("masked-id")).not.toBeInTheDocument();
   });
 });
