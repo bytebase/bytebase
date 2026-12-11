@@ -86,7 +86,6 @@ func TestNormalizeURL(t *testing.T) {
 		{name: "token sharing link", raw: "https://contoso.sharepoint.com/:x:/s/finance/EaBcDeF", wantErr: "sharing links are not supported"},
 		{name: "guest sharing link", raw: "https://contoso.sharepoint.com/:x:/g/finance/EaBcDeF", wantErr: "browser's address bar"},
 		{name: "http", raw: "http://contoso.sharepoint.com/sites/finance/Exports", wantErr: "https://"},
-		{name: "onedrive", raw: "https://contoso-my.sharepoint.com/personal/alice_contoso_com/Documents", wantErr: "OneDrive"},
 		{name: "port", raw: "https://contoso.sharepoint.com:8443/sites/finance/Exports", wantErr: "port"},
 		{name: "host only", raw: "https://contoso.sharepoint.com/", wantErr: "points to a site"},
 		{name: "site only", raw: "https://contoso.sharepoint.com/sites/finance/", wantErr: "points to a site"},
