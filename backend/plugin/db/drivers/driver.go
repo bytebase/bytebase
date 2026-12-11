@@ -54,9 +54,6 @@ type spec struct {
 	// open replaces engine.Open.
 	open func(ctx context.Context, engine odriver.Engine, cfg odriver.Config, config db.ConnectionConfig) (odriver.Driver, error)
 
-	// ephemeral runs each query on a session of its own rather than on the one
-	// the driver holds.
-	ephemeral bool
 	// formatTimestamp writes a timestamp google.protobuf.Timestamp cannot hold;
 	// nil leaves it to the API's timestamp.
 	formatTimestamp func(t time.Time, withTZ bool) string
@@ -194,14 +191,6 @@ func (d *Driver) openSession(ctx context.Context) (odriver.Session, error) {
 // querySession runs statement on the held session, which it opens when there is
 // none and drops when a query leaves it unusable.
 func (d *Driver) querySession(ctx context.Context, statement string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-	if d.spec.ephemeral {
-		session, err := d.openSession(ctx)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = session.Close() }()
-		return session.Query(ctx, statement, opts)
-	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.session == nil {

@@ -184,25 +184,10 @@ func TestQuerySession(t *testing.T) {
 		require.Nil(t, d.session)
 	})
 
-	t.Run("an ephemeral session serves one query", func(t *testing.T) {
-		session := &fakeSession{}
-		d := fakeOmni(spec{ephemeral: true}, &fakeDriver{sessions: []*fakeSession{session}})
-		_, err := d.QueryConn(ctx, "SELECT 1", db.QueryContext{})
-		require.NoError(t, err)
-		require.True(t, session.closed)
-		require.Nil(t, d.session)
-	})
-
 	t.Run("an open failure is the call's", func(t *testing.T) {
 		_, err := fakeOmni(spec{}, &fakeDriver{sessionErr: failed}).QueryConn(ctx, "SELECT 1", db.QueryContext{})
 		require.ErrorIs(t, err, failed)
 	})
-
-	// A statement of these engines may change its session's state, so what one
-	// query sets must not reach the next.
-	for engine, s := range specs {
-		require.Equal(t, engine == storepb.Engine_HIVE || engine == storepb.Engine_REDIS, s.ephemeral, engine)
-	}
 }
 
 type syncingDriver struct{ fakeDriver }

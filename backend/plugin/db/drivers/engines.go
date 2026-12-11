@@ -45,7 +45,7 @@ var specs = map[storepb.Engine]spec{
 	storepb.Engine_ELASTICSEARCH: {
 		config: []step{elasticsearchTLS, openSearchIAMOrTunnel}, ping: elasticsearchPing,
 	},
-	storepb.Engine_HIVE:    {config: []step{hiveParams, staticTLS}, open: hiveOpen, ephemeral: true},
+	storepb.Engine_HIVE:    {config: []step{hiveParams, staticTLS}, open: hiveOpen},
 	storepb.Engine_MARIADB: {config: []step{extraParams, mysqlLogin}},
 	storepb.Engine_MONGODB: {config: []step{allHosts, mongodbParams, hostTLS, tunnel}},
 	storepb.Engine_MSSQL: {config: []step{
@@ -58,7 +58,7 @@ var specs = map[storepb.Engine]spec{
 		config:          []step{certKeyPair, fallbackDatabase, extraParams, pgLogin, tunnel, pgMode},
 		formatTimestamp: pgdriver.FormatTimestamp,
 	},
-	storepb.Engine_REDIS: {config: []step{redisTopology}, ephemeral: true},
+	storepb.Engine_REDIS: {config: []step{redisTopology}},
 	storepb.Engine_REDSHIFT: {
 		config:          []step{certKeyPair, fallbackDatabase, redshiftDatashare, clientCertTLS, tunnel},
 		formatTimestamp: pgdriver.FormatTimestamp,
