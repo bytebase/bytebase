@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -26,22 +27,13 @@ type documentMaskingPlan struct {
 	maskFn  document.MaskFunc
 }
 
-type documentCollectionMask struct {
-	collMasker, rootMasker masker.Masker
-	schema                 *document.Schema
-}
-
 type documentMaskerSet struct {
-	maskers     map[string]masker.Masker
-	collections map[string]*documentCollectionMask
-	exempt      map[*document.Schema]bool
-	nextSeq     int
+	maskers map[string]masker.Masker
+	nextSeq int
 }
 
 func newDocumentMaskerSet() *documentMaskerSet {
-	return &documentMaskerSet{
-		maskers: map[string]masker.Masker{}, collections: map[string]*documentCollectionMask{}, exempt: map[*document.Schema]bool{},
-	}
+	return &documentMaskerSet{maskers: map[string]masker.Masker{}}
 }
 
 func (s *documentMaskerSet) registerMasker(semanticType string, m masker.Masker) string {
@@ -56,12 +48,8 @@ func (s *documentMaskerSet) registerMasker(semanticType string, m masker.Masker)
 
 func (s *documentMaskerSet) maskFunc() document.MaskFunc {
 	return func(tag string, value any) (any, bool, error) {
-		if coll, ok := s.collections[tag]; ok {
-			if masker.MasksValues(coll.rootMasker) {
-				masked, err := maskSingleValue(coll.rootMasker, value)
-				return masked, true, err
-			}
-			masked, err := s.maskCollectionValue(value, coll.schema, coll.collMasker)
+		if tag == document.DerivedTag {
+			masked, err := maskSingleValue(masker.NewDefaultFullMasker(), value)
 			return masked, true, err
 		}
 		if m, ok := s.maskers[tag]; ok {
@@ -69,48 +57,6 @@ func (s *documentMaskerSet) maskFunc() document.MaskFunc {
 			return masked, true, err
 		}
 		return value, false, nil
-	}
-}
-
-func (s *documentMaskerSet) maskCollectionValue(value any, node *document.Schema, fallback masker.Masker) (any, error) {
-	if node != nil {
-		if m, ok := s.maskers[node.Tag]; ok && masker.MasksValues(m) {
-			return maskSingleValue(m, value)
-		}
-		if s.exempt[node] {
-			fallback = masker.NewNoneMasker()
-		}
-	}
-	switch v := value.(type) {
-	case map[string]any:
-		for key, child := range v {
-			var childNode *document.Schema
-			if node != nil {
-				childNode = node.Properties[key]
-			}
-			var err error
-			if v[key], err = s.maskCollectionValue(child, childNode, fallback); err != nil {
-				return nil, err
-			}
-		}
-		return v, nil
-	case []any:
-		var itemNode *document.Schema
-		if node != nil {
-			itemNode = node.Items
-		}
-		for i, item := range v {
-			var err error
-			if v[i], err = s.maskCollectionValue(item, itemNode, fallback); err != nil {
-				return nil, err
-			}
-		}
-		return v, nil
-	default:
-		if !masker.MasksValues(fallback) {
-			return value, nil
-		}
-		return maskSingleValue(fallback, value)
 	}
 }
 
@@ -283,32 +229,18 @@ func loadDocumentDatabase(ctx context.Context, qm *queryMasker, instanceID, data
 	}
 	result := &document.Database{Metadata: scope.schema.GetProto()}
 	seen := map[string]bool{}
-	add := func(t *storepb.TableCatalog, keepNil bool) error {
-		if seen[t.GetName()] {
-			return nil
-		}
-		seen[t.GetName()] = true
-		docSchema, err := evaluateDocumentTable(dbMsg, classID, t, qm.eval, exemptions, maskerSet)
-		if err != nil {
-			return errors.Wrapf(err, "failed to evaluate masking for collection %q", t.GetName())
-		}
-		if docSchema != nil || keepNil {
-			result.Tables = append(result.Tables, document.Table{Name: t.GetName(), Schema: docSchema})
-		}
-		return nil
-	}
-	for _, s := range scope.schema.GetConfig().GetSchemas() {
-		for _, t := range s.GetTables() {
-			if err := add(t, true); err != nil {
-				return nil, err
+	for _, s := range slices.Backward(scope.schema.GetConfig().GetSchemas()) {
+		for _, t := range slices.Backward(s.GetTables()) {
+			if seen[t.GetName()] {
+				continue
 			}
-		}
-	}
-	// Evaluate synced collections without a TableCatalog entry so coordinate-scoped rules still apply.
-	for _, s := range scope.schema.GetProto().GetSchemas() {
-		for _, t := range s.GetTables() {
-			if err := add(&storepb.TableCatalog{Name: t.GetName()}, false); err != nil {
-				return nil, err
+			seen[t.GetName()] = true
+			docSchema, err := evaluateDocumentTable(dbMsg, classID, t, qm.eval, exemptions, maskerSet)
+			if err != nil {
+				return nil, errors.Wrapf(err, "failed to evaluate masking for collection %q", t.GetName())
+			}
+			if docSchema != nil {
+				result.Tables = append(result.Tables, document.Table{Name: t.GetName(), Schema: docSchema})
 			}
 		}
 	}
@@ -321,12 +253,6 @@ var docSchemaTypes = map[storepb.ObjectSchema_Type]document.Type{
 }
 
 func evaluateDocumentTable(database *store.DatabaseMessage, classificationID string, table *storepb.TableCatalog, eval *maskingEvaluator, exemptions []*storepb.MaskingExemptionPolicy_Exemption, maskerSet *documentMaskerSet) (*document.Schema, error) {
-	collMasker, _, _, err := eval.evaluate(maskTarget{
-		db: database, table: table.GetName(), classificationID: classificationID, exemptions: exemptions,
-	})
-	if err != nil {
-		return nil, err
-	}
 	var evalNode func(*storepb.ObjectSchema) (*document.Schema, error)
 	evalNode = func(schema *storepb.ObjectSchema) (*document.Schema, error) {
 		if schema == nil {
@@ -334,47 +260,47 @@ func evaluateDocumentTable(database *store.DatabaseMessage, classificationID str
 		}
 		node := &document.Schema{Type: docSchemaTypes[schema.GetType()]}
 		if st := schema.GetSemanticType(); st != "" {
-			mk, _, exempted, err := eval.evaluate(maskTarget{
+			mk, _, _, err := eval.evaluate(maskTarget{
 				db: database, table: table.GetName(), classificationID: classificationID,
 				catalog: &storepb.ColumnCatalog{SemanticType: st}, exemptions: exemptions,
 			})
 			if err != nil {
 				return nil, err
 			}
-			if exempted {
-				maskerSet.exempt[node] = true
-			} else if masker.MasksValues(mk) {
+			if masker.MasksValues(mk) {
 				node.Tag = maskerSet.registerMasker(st, mk)
 			}
 		}
-		if props := schema.GetStructKind().GetProperties(); len(props) > 0 {
-			node.Properties = make(map[string]*document.Schema, len(props))
-			for name, prop := range props {
-				if node.Properties[name], err = evalNode(prop); err != nil {
-					return nil, err
+		if sk := schema.GetStructKind(); sk != nil {
+			if node.Type == document.Other {
+				node.Type = document.Object
+			}
+			if props := sk.GetProperties(); len(props) > 0 {
+				node.Properties = make(map[string]*document.Schema, len(props))
+				for name, prop := range props {
+					child, err := evalNode(prop)
+					if err != nil {
+						return nil, err
+					}
+					node.Properties[name] = child
 				}
 			}
 		}
 		if ak := schema.GetArrayKind(); ak != nil {
-			if node.Items, err = evalNode(ak.GetKind()); err != nil {
+			if node.Type == document.Other {
+				node.Type = document.Array
+			}
+			items, err := evalNode(ak.GetKind())
+			if err != nil {
 				return nil, err
 			}
+			node.Items = items
 		}
 		return node, nil
 	}
 	docSchema, err := evalNode(table.GetObjectSchema())
 	if err != nil {
 		return nil, err
-	}
-	if masker.MasksValues(collMasker) {
-		if docSchema == nil {
-			docSchema = &document.Schema{Type: document.Object}
-		}
-		maskerSet.nextSeq++
-		key := fmt.Sprintf("__bb_coll_%s#%d", table.GetName(), maskerSet.nextSeq)
-		maskerSet.collections[key] = &documentCollectionMask{collMasker: collMasker, rootMasker: maskerSet.maskers[docSchema.Tag], schema: docSchema}
-		docSchema.Tag = key
-		return docSchema, nil
 	}
 	if !docSchema.Tagged() {
 		return nil, nil
