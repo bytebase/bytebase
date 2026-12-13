@@ -143,6 +143,7 @@ import {
 } from "./AgentPrimaryAction";
 import { AgentQueryResult } from "./AgentQueryResult";
 import { AgentSqlBlock } from "./AgentSqlBlock";
+import { AgentSqlCode } from "./AgentSqlCode";
 import { AgentSqlFixReviewAction } from "./AgentSqlFixReviewAction";
 import { AgentSqlReviewAction } from "./AgentSqlReviewAction";
 import { AgentStorageStatus } from "./AgentStorageStatus";
@@ -271,17 +272,19 @@ function AgentMarkdownPre({
 
 function AgentMarkdownCode({ children, className }: ComponentProps<"code">) {
   const block = useContext(AgentCodeBlockContext);
-  return (
-    <code
-      className={cn(
-        "font-mono text-xs",
-        block ? "block" : "break-all rounded-xs bg-control-bg-hover px-1",
-        className
-      )}
-    >
-      {children}
-    </code>
+  const codeClassName = cn(
+    "font-mono text-xs",
+    block ? "block" : "break-all rounded-xs bg-control-bg-hover px-1",
+    className
   );
+  if (
+    block &&
+    className?.toLowerCase().split(/\s+/).includes("language-sql") &&
+    typeof children === "string"
+  ) {
+    return <AgentSqlCode sql={children} className={codeClassName} />;
+  }
+  return <code className={codeClassName}>{children}</code>;
 }
 
 const ISSUE_NAME_PATTERN = /^projects\/([^/]+)\/issues\/([^/]+)$/;
@@ -1750,7 +1753,7 @@ export function AgentChat({
                     </div>
                   ) : msg.content ? (
                     <div
-                      className="w-fit min-w-0 max-w-full rounded-sm bg-control-bg px-3 py-2 text-sm wrap-anywhere"
+                      className="w-fit min-w-0 max-w-full rounded-sm bg-control-bg px-3 py-2 text-sm wrap-anywhere has-[pre]:w-full"
                       data-agent-answer
                     >
                       <AgentMarkdownSqlContext.Provider
@@ -1867,7 +1870,7 @@ export function AgentChat({
                               onRun={onRun}
                             >
                               <pre className="m-0 max-w-full overflow-x-auto bg-background p-2 text-xs whitespace-pre">
-                                <code>{query.statement}</code>
+                                <AgentSqlCode sql={query.statement} />
                               </pre>
                             </AgentSqlBlock>
                           </div>

@@ -44,7 +44,7 @@ import {
 } from "@/app/router";
 import { MobileSidebarSwitchers } from "@/components/header/HeaderBreadcrumb";
 import { RouterLink } from "@/components/RouterLink";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useIsSaaSMode } from "@/hooks/useAppState";
 import { cn } from "@/lib/utils";
 
@@ -282,10 +282,14 @@ function filterSidebarList(items: SidebarItem[]): SidebarItem[] {
 // Component
 // ---------------------------------------------------------------------------
 
-const parentRouteClass =
-  "group flex w-full items-center px-4 py-1.5 leading-normal font-medium rounded-xs text-main outline-item whitespace-nowrap text-sm!";
+const parentRouteClass = buttonVariants({
+  appearance: "secondary",
+  size: "lg",
+  className:
+    "group w-full shrink-0 justify-start text-left text-main hover:bg-link-hover",
+});
 const childRouteClass =
-  "group flex w-full items-center pl-11 pr-4 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap";
+  "group flex w-full items-center pl-11 pr-4 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap font-normal text-control";
 
 export function DashboardSidebar() {
   const { t } = useTranslation();
@@ -383,7 +387,7 @@ export function DashboardSidebar() {
                 to={{
                   name: child.name,
                 }}
-                className={`${childRouteClass} cursor-pointer no-underline text-inherit ${classes.join(" ")}`}
+                className={cn(childRouteClass, "no-underline", classes)}
                 aria-current={classes.length > 0 ? "page" : undefined}
               >
                 {child.title}
@@ -428,10 +432,15 @@ export function DashboardSidebar() {
           to={{
             name: item.name,
           }}
-          className={`${parentRouteClass} cursor-pointer no-underline text-inherit ${classes.join(" ")}`}
+          className={cn(parentRouteClass, "no-underline", classes)}
           aria-current={classes.length > 0 ? "page" : undefined}
         >
-          {Icon && <Icon className="mr-2 w-5 h-5 text-control-light" />}
+          {Icon && (
+            <Icon
+              className="size-5 shrink-0 text-control-light"
+              aria-hidden="true"
+            />
+          )}
           {item.title}
         </RouterLink>
       );
@@ -446,16 +455,16 @@ export function DashboardSidebar() {
         <div key={index}>
           <Button
             type="button"
-            size="md"
+            size="lg"
             appearance="secondary"
-            className={cn("w-full justify-start text-left text-main", classes)}
+            className={cn(parentRouteClass, classes)}
             title={item.title}
             aria-expanded={isExpanded}
             onClick={() => onGroupClick(item, key)}
           >
             {Icon && (
               <Icon
-                className="size-4 shrink-0 text-control-light"
+                className="size-5 shrink-0 text-control-light"
                 aria-hidden="true"
               />
             )}

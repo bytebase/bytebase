@@ -147,6 +147,64 @@ beforeEach(async () => {
 });
 
 describe("ProjectSidebar", () => {
+  test("uses the same typography and color for top-level routes and groups", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <ProjectSidebar />
+    );
+    render();
+
+    for (const label of [
+      "Home",
+      "Issues",
+      "CI/CD",
+      "Database",
+      "Data Access",
+      "Manage",
+      "Settings",
+    ]) {
+      const item = Array.from(container.querySelectorAll("a, button")).find(
+        (element) => element.textContent?.trim() === label
+      );
+
+      expect(item, label).toBeTruthy();
+      for (const className of [
+        "text-main",
+        "text-sm",
+        "leading-5",
+        "font-medium",
+        "hover:bg-link-hover",
+      ]) {
+        expect(item?.classList.contains(className), label).toBe(true);
+      }
+      for (const className of ["outline-item", "text-control", "text-inherit"]) {
+        expect(item?.classList.contains(className), label).toBe(false);
+      }
+    }
+
+    unmount();
+  });
+
+  test("keeps child navigation labels regular and secondary", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <ProjectSidebar />
+    );
+    render();
+
+    const childLinks = Array.from(container.querySelectorAll("a")).filter(
+      (link) => !["Home", "Issues", "Settings"].includes(link.textContent!.trim())
+    );
+    expect(childLinks.length).toBeGreaterThan(0);
+    for (const link of childLinks) {
+      for (const className of ["text-control", "font-normal"]) {
+        expect(link.classList.contains(className), link.textContent).toBe(true);
+      }
+      expect(link.classList.contains("text-inherit")).toBe(false);
+      expect(link.classList.contains("font-medium")).toBe(false);
+    }
+
+    unmount();
+  });
+
   test("uses focusable buttons with expanded state for project navigation groups", () => {
     const view = renderIntoContainer(<ProjectSidebar />);
     view.render();
