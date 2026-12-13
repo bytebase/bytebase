@@ -188,9 +188,10 @@ func (d *DatabaseMetadata) GetPartitionTable(schemaName, tableName string) *Tabl
 
 func hasPartitionInSchema(partitions []*metadatapb.TablePartitionMetadata, defaultSchema, targetSchema, targetTable string, caseSensitive bool) bool {
 	return slices.ContainsFunc(partitions, func(p *metadatapb.TablePartitionMetadata) bool {
-		return (sameObjectName(cmp.Or(p.GetSchema(), defaultSchema), targetSchema, caseSensitive) &&
+		schema := cmp.Or(p.GetSchema(), defaultSchema)
+		return (sameObjectName(schema, targetSchema, caseSensitive) &&
 			sameObjectName(p.GetName(), targetTable, caseSensitive)) ||
-			hasPartitionInSchema(p.GetSubpartitions(), defaultSchema, targetSchema, targetTable, caseSensitive)
+			hasPartitionInSchema(p.GetSubpartitions(), schema, targetSchema, targetTable, caseSensitive)
 	})
 }
 

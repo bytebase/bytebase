@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/productmetrics"
@@ -518,4 +519,19 @@ func TestSyncInstanceSkipsNeonPostgresDatabase(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, slices.ContainsFunc(storedAfterRestore, func(d *store.DatabaseMessage) bool { return d.DatabaseName == "postgres" && !d.Deleted }))
 	require.True(t, slices.ContainsFunc(storedAfterRestore, func(d *store.DatabaseMessage) bool { return d.DatabaseName == dbName && !d.Deleted }))
+}
+
+func TestWithoutPriorBackupSchema(t *testing.T) {
+	backupSchema := engines.BackupDatabaseName(storepb.Engine_POSTGRES)
+	input := &metadatapb.DatabaseSchemaMetadata{
+		Name:    "appdb",
+		Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}, {Name: backupSchema}},
+	}
+	got := withoutPriorBackupSchema(storepb.Engine_POSTGRES, input)
+	require.Len(t, got.Schemas, 1)
+	require.Equal(t, "public", got.Schemas[0].Name)
+	require.Len(t, input.Schemas, 2, "the synced metadata keeps the backup schema")
+
+	require.Same(t, input, withoutPriorBackupSchema(storepb.Engine_MYSQL, input))
+	require.Nil(t, withoutPriorBackupSchema(storepb.Engine_POSTGRES, nil))
 }

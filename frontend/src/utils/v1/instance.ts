@@ -431,13 +431,19 @@ export const ISOLATION_LEVELS: IsolationLevel[] = [
 ];
 
 // The levels each engine runs a change script's -- txn-isolation directive at.
-// TiDB refuses READ UNCOMMITTED and SERIALIZABLE, and OceanBase runs READ
-// UNCOMMITTED as READ COMMITTED.
+// A level the engine refuses or silently runs as another is left out: TiDB
+// and Oracle refuse theirs; Postgres, OceanBase and CockroachDB run READ
+// UNCOMMITTED as READ COMMITTED, and CockroachDB, by default, REPEATABLE READ
+// as SERIALIZABLE.
 const ENGINE_ISOLATION_LEVELS = new Map<Engine, IsolationLevel[]>([
   [Engine.MYSQL, ISOLATION_LEVELS],
   [Engine.MARIADB, ISOLATION_LEVELS],
+  [Engine.MSSQL, ISOLATION_LEVELS],
   [Engine.TIDB, ["READ_COMMITTED", "REPEATABLE_READ"]],
   [Engine.OCEANBASE, ["READ_COMMITTED", "REPEATABLE_READ", "SERIALIZABLE"]],
+  [Engine.POSTGRES, ["READ_COMMITTED", "REPEATABLE_READ", "SERIALIZABLE"]],
+  [Engine.ORACLE, ["READ_COMMITTED", "SERIALIZABLE"]],
+  [Engine.COCKROACHDB, ["READ_COMMITTED", "SERIALIZABLE"]],
 ]);
 
 // isolationLevelsForEngines returns the levels every engine runs, none when

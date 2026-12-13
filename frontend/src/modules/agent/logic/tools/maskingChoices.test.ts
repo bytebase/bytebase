@@ -343,13 +343,13 @@ test("offers built-in entity types before the semantic types setting exists", as
     "action:create-semantic-type",
   ]);
 });
-test("collects custom masking behavior with the creation choice", async () => {
+test("collects the custom semantic type description with the creation choice", async () => {
   const choices = await getMaskingSemanticTypeChoices(context);
 
   expect(choices.at(-1)).toMatchObject({
     value: "action:create-semantic-type",
     kind: "custom-input",
-    placeholder: "Describe how values should be masked",
+    placeholder: "Describe the data this type identifies",
   });
   expect(choices.slice(0, -1).every((option) => !option.kind)).toBe(true);
 });

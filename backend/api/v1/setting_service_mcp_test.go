@@ -162,7 +162,11 @@ func TestSemanticTypesSettingV11ValidationAndTerraformRoundTrip(t *testing.T) {
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), reserved)
 	}
 
-	err := updateSemanticTypes(callerCtx, service, &v1pb.SemanticTypeSetting_SemanticType{
+	// The empty id is the untagged-column sentinel.
+	err := updateSemanticTypes(callerCtx, service, &v1pb.SemanticTypeSetting_SemanticType{Id: "", Title: "Untagged"})
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	err = updateSemanticTypes(callerCtx, service, &v1pb.SemanticTypeSetting_SemanticType{
 		Id: "bad-inner", Title: "Bad Inner",
 		Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_InnerOuterMask_{
 			InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{Type: v1pb.Algorithm_InnerOuterMask_MASK_TYPE_UNSPECIFIED},

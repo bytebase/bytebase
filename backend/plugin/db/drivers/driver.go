@@ -3,14 +3,12 @@
 // the table in engines.go.
 //
 // An engine's spec holds what Bytebase owns about it: how a data source maps
-// onto the contract's Config (credentials, IAM, tunnels, TLS), and where the
-// product's execute and query calls differ from the shared ones.
-// Everything after the dial is the omni driver's.
+// onto the contract's Config (credentials, IAM, tunnels, TLS). Everything after
+// the dial is the omni driver's.
 package drivers
 
 import (
 	"context"
-	"io"
 	"sync"
 
 	"connectrpc.com/connect"
@@ -29,9 +27,6 @@ import (
 func init() {
 	for engine, s := range specs {
 		s.engine, _ = omnidrivers.Engine(engines.Kind(engine))
-		if location, schema := engines.PriorBackup(engine); location == engines.BackupInSchema {
-			s.dump = dumpWithout(schema)
-		}
 		specs[engine] = s
 	}
 }
@@ -43,26 +38,18 @@ func Capability[T any](engine storepb.Engine) (T, bool) {
 	return c, ok
 }
 
-// spec is what one engine's driver does beyond the shared adapter.
+// spec is one engine's driver.
 type spec struct {
 	// engine is the engine's omni driver, which init looks up.
 	engine odriver.Engine
 	// config maps the connection onto the contract's Config, one step after
 	// another.
 	config []step
-	// open replaces engine.Open.
-	open func(ctx context.Context, engine odriver.Engine, cfg odriver.Config, config db.ConnectionConfig) (odriver.Driver, error)
-
-	// A nil hook takes the adapter's behavior.
-	ping func(ctx context.Context, d *Driver) error
-	dump func(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error
 }
 
 // Driver is Bytebase's driver for every engine, over the engine's omni driver.
 type Driver struct {
 	odriver.Driver
-	spec    spec
-	config  db.ConnectionConfig
 	closers []func() error
 
 	// session is the held query session, opened by the first query. mu
@@ -81,16 +68,11 @@ func Open(ctx context.Context, engine storepb.Engine, config db.ConnectionConfig
 }
 
 func openSpec(ctx context.Context, s spec, config db.ConnectionConfig) (db.Driver, error) {
-	opened := &Driver{spec: s, config: config}
+	opened := &Driver{}
 	cfg, err := s.mapConfig(ctx, opened, config)
 	if err == nil {
 		var impl odriver.Driver
-		if s.open != nil {
-			impl, err = s.open(ctx, s.engine, cfg, config)
-		} else {
-			impl, err = s.engine.Open(ctx, cfg)
-		}
-		if err == nil {
+		if impl, err = s.engine.Open(ctx, cfg); err == nil {
 			opened.Driver = impl
 			return opened, nil
 		}
@@ -123,14 +105,6 @@ func (d *Driver) Close(context.Context) error {
 	}
 	d.closers = nil
 	return err
-}
-
-// Ping reaches the server.
-func (d *Driver) Ping(ctx context.Context) error {
-	if d.spec.ping != nil {
-		return d.spec.ping(ctx, d)
-	}
-	return d.Driver.Ping(ctx)
 }
 
 // Execute runs a change script, reporting each step to the task run log.
@@ -167,15 +141,6 @@ func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error)
 // SyncDBSchema reads the connected database's schema.
 func (d *Driver) SyncDBSchema(ctx context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
 	return d.SyncDatabase(ctx)
-}
-
-// Dump writes the database's schema DDL, nothing for an engine whose omni driver
-// renders none.
-func (d *Driver) Dump(ctx context.Context, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error {
-	if d.spec.dump != nil {
-		return d.spec.dump(ctx, d, out, metadata)
-	}
-	return d.Driver.Dump(ctx, out, metadata)
 }
 
 // openSession opens a query session.

@@ -940,7 +940,7 @@ func (*QueryResult_CommandError_) isQueryResult_DetailedError() {}
 
 type MaskingReason struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The semantic type that triggered masking (e.g., "SSN", "email", "phone").
+	// The semantic type that triggered masking (e.g., "bb.national_id", "bb.email", "bb.phone").
 	SemanticTypeId string `protobuf:"bytes,1,opt,name=semantic_type_id,json=semanticTypeId,proto3" json:"semantic_type_id,omitempty"`
 	// Human-readable semantic type title.
 	SemanticTypeTitle string `protobuf:"bytes,2,opt,name=semantic_type_title,json=semanticTypeTitle,proto3" json:"semantic_type_title,omitempty"`

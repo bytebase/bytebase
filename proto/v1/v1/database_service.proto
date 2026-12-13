@@ -1758,6 +1758,22 @@ message ColumnMetadata {
   // Whether the table has the column only because a table it inherits from
   // does. PostgreSQL specific field.
   bool inherited = 30;
+
+  // The name of the column's NOT NULL constraint. Empty when the column is
+  // nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+  string not_null_constraint_name = 31;
+
+  // Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+  // later.
+  bool not_null_no_inherit = 32;
+
+  // Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+  // later.
+  bool not_null_not_validated = 33;
+
+  // Whether the table has the column's NOT NULL constraint only because a
+  // table it inherits from does. PostgreSQL 18 and later.
+  bool not_null_inherited = 34;
 }
 
 message GenerationMetadata {
@@ -2345,6 +2361,10 @@ message ForeignKeyMetadata {
 
   // Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
   bool initially_deferred = 14;
+
+  // Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
+  // and later.
+  bool period = 15;
 }
 
 // DatabaseSchema is the metadata for databases.

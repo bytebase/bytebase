@@ -82,6 +82,13 @@ const context = {
 const project = "projects/example";
 const database = "instances/primary/databases/app.v2";
 const expression = 'resource.column_name == "email"';
+const legacyEmailType = {
+  id: "example.email",
+  title: "Email",
+  algorithm: {
+    mask: { case: "fullMask" as const, value: { substitution: "***" } },
+  },
+};
 const input: MaskingRuleDraft = {
   title: "Mask email",
   condition: expression,
@@ -203,7 +210,7 @@ beforeEach(() => {
       value: {
         value: {
           case: "semanticType",
-          value: { types: [{ id: "example.email", title: "Email" }] },
+          value: { types: [legacyEmailType] },
         },
       },
     })
@@ -614,10 +621,16 @@ describe("masking rule drafts", () => {
         rules: [
           { ...input, semanticType: "bb.default" },
           {
-            ...input,
             title: "Partially mask name",
             condition: nameCondition,
-            semanticType: "bb.default-partial",
+            algorithm: {
+              kind: "inner-outer-mask",
+              type: "inner",
+              prefixLen: 1,
+              suffixLen: 1,
+              substitution: "*",
+            },
+            scope: { kind: "workspace" },
           },
         ],
       },
@@ -626,8 +639,9 @@ describe("masking rule drafts", () => {
 
     expect(drafts.map((draft) => draft.semanticType)).toEqual([
       "bb.default",
-      "bb.default-partial",
+      undefined,
     ]);
+    expect(drafts[1].algorithm?.mask.case).toBe("innerOuterMask");
     expect(getMaskingRuleDrafts(draftId, context)).toEqual(drafts);
     expect(
       await parseMaskingRuleDraftCondition(drafts[0].condition)
@@ -991,6 +1005,63 @@ describe("masking rule drafts", () => {
         context
       )
     ).rejects.toThrow(/semantic type/i);
+  });
+
+  it.each(["bb.email", "bb.sensitive", "bb.default-partial", "example.tag"])(
+    "rejects a %s draft whose semantic type supplies no masking algorithm",
+    async (semanticType) => {
+      mocks.getSetting.mockResolvedValue(
+        create(SettingSchema, {
+          value: {
+            value: {
+              case: "semanticType",
+              value: { types: [{ id: "example.tag", title: "Tag" }] },
+            },
+          },
+        })
+      );
+      const proposal = { ...input, semanticType };
+
+      await expect(prepareMaskingRuleDraft(proposal, context)).rejects.toThrow(
+        /no masking algorithm/i
+      );
+      await expect(
+        prepareMaskingRuleDrafts(
+          { rules: [proposal, { ...input, semanticType: "bb.default" }] },
+          context
+        )
+      ).rejects.toThrow(/no masking algorithm/i);
+      await expect(
+        validateMaskingRuleDraft(proposal, context, { purpose: "review" })
+      ).resolves.toMatchObject({ semanticType });
+    }
+  );
+
+  it("prepares an algorithm draft without semantic type read evidence", async () => {
+    const setup = allowedSetup();
+    setup.steps[0].readAccess = {
+      ...setup.steps[0].readAccess,
+      status: "denied",
+      requiredPermissions: ["bb.settings.get"],
+      missingPermissions: ["bb.settings.get"],
+    };
+    mocks.getMaskingSetup.mockResolvedValue(setup);
+
+    const { draft } = await prepareMaskingRuleDraft(
+      {
+        title: "Hash email",
+        condition: expression,
+        algorithm: { kind: "sha256-mask" },
+        scope: { kind: "workspace" },
+      },
+      context
+    );
+
+    expect(draft.algorithm?.mask.case).toBe("sha256Mask");
+    expect(mocks.getSetting).not.toHaveBeenCalled();
+    await expect(prepareMaskingRuleDraft(input, context)).rejects.toThrow(
+      "Required permissions: bb.settings.get"
+    );
   });
 
   it.each(["denied", "unknown"] as const)(
@@ -1373,7 +1444,7 @@ describe("masking rule drafts", () => {
           value: {
             value: {
               case: "semanticType",
-              value: { types: [{ id: "example.email", title: "Email" }] },
+              value: { types: [legacyEmailType] },
             },
           },
         });
@@ -1422,7 +1493,7 @@ describe("masking rule drafts", () => {
         value: {
           value: {
             case: "semanticType",
-            value: { types: [{ id: "example.email" }] },
+            value: { types: [legacyEmailType] },
           },
         },
       });

@@ -112,6 +112,26 @@ func TestPartitionCatalogInheritance(t *testing.T) {
 	}
 }
 
+func TestGetPartitionTableSubpartitionInheritsPartitionSchema(t *testing.T) {
+	t.Parallel()
+	orders := metaTable("orders", "email")
+	orders.Partitions = []*metadatapb.TablePartitionMetadata{{
+		Name: "orders_2026", Schema: "archive",
+		Subpartitions: []*metadatapb.TablePartitionMetadata{{Name: "orders_2026_q1"}},
+	}}
+	db := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		Schemas: []*metadatapb.SchemaMetadata{{Name: "public", Tables: []*metadatapb.TableMetadata{orders}}, {Name: "archive"}},
+	}, nil, &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{
+		Name:   "public",
+		Tables: []*storepb.TableCatalog{{Name: "orders", Columns: []*storepb.ColumnCatalog{{Name: "email", SemanticType: "bb.email"}}}},
+	}}}, storepb.Engine_POSTGRES, true)
+
+	sub := db.GetPartitionTable("archive", "orders_2026_q1")
+	require.NotNil(t, sub)
+	require.Equal(t, "bb.email", sub.GetColumn("email").GetCatalog().GetSemanticType())
+	require.Nil(t, db.GetPartitionTable("public", "orders_2026_q1"))
+}
+
 func TestNewDatabaseMetadataNameCase(t *testing.T) {
 	t.Parallel()
 	cs := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{

@@ -238,23 +238,3 @@ func openSearchIAMOrTunnel(o *opening) error {
 	}
 	return nil
 }
-
-// openSearchConnectionError names what a managed OpenSearch domain's refusal
-// means, for a support case to read. The status is in the driver's error text.
-func openSearchConnectionError(dataSource *storepb.DataSource, err error) error {
-	if !isOpenSearchIAM(dataSource) {
-		return err
-	}
-	text := err.Error()
-	switch {
-	case strings.Contains(text, "401") || strings.Contains(text, "403"):
-		if roleARN := dataSource.GetAwsCredential().GetRoleArn(); roleARN != "" {
-			return errors.Errorf("authentication failed: unable to assume role %s: %v", roleARN, err)
-		}
-		return errors.Errorf("authentication failed (consider using cross-account role if accessing different AWS account): %v", err)
-	case strings.Contains(text, "404"):
-		return errors.Errorf("endpoint not found (check if path is correct): %v", err)
-	default:
-		return errors.Wrapf(err, "failed to connect to OpenSearch")
-	}
-}

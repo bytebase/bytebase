@@ -1909,6 +1909,18 @@ func (x *ColumnMetadata) Equal(y *ColumnMetadata) bool {
 	if x.Inherited != y.Inherited {
 		return false
 	}
+	if x.NotNullConstraintName != y.NotNullConstraintName {
+		return false
+	}
+	if x.NotNullNoInherit != y.NotNullNoInherit {
+		return false
+	}
+	if x.NotNullNotValidated != y.NotNullNotValidated {
+		return false
+	}
+	if x.NotNullInherited != y.NotNullInherited {
+		return false
+	}
 	return true
 }
 
@@ -2782,6 +2794,9 @@ func (x *ForeignKeyMetadata) Equal(y *ForeignKeyMetadata) bool {
 		return false
 	}
 	if x.InitiallyDeferred != y.InitiallyDeferred {
+		return false
+	}
+	if x.Period != y.Period {
 		return false
 	}
 	return true

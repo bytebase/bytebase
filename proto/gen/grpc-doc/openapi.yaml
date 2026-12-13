@@ -2430,6 +2430,38 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.tables.columns.notNullConstraintName
+          in: query
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_name
+        - name: metadata.schemas.tables.columns.notNullNoInherit
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_no_inherit
+        - name: metadata.schemas.tables.columns.notNullNotValidated
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_not_validated
+        - name: metadata.schemas.tables.columns.notNullInherited
+          in: query
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+          schema:
+            type: boolean
+            title: not_null_inherited
         - name: metadata.schemas.tables.indexes.name
           in: query
           description: The name is the name of an index.
@@ -3051,6 +3083,14 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.tables.foreignKeys.period
+          in: query
+          description: |-
+            Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
+             and later.
+          schema:
+            type: boolean
+            title: period
         - name: metadata.schemas.tables.partitions.name
           in: query
           description: The name is the name of a table partition.
@@ -4451,6 +4491,38 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.externalTables.columns.notNullConstraintName
+          in: query
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_name
+        - name: metadata.schemas.externalTables.columns.notNullNoInherit
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_no_inherit
+        - name: metadata.schemas.externalTables.columns.notNullNotValidated
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_not_validated
+        - name: metadata.schemas.externalTables.columns.notNullInherited
+          in: query
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+          schema:
+            type: boolean
+            title: not_null_inherited
         - name: metadata.schemas.externalTables.options
           in: query
           description: |-
@@ -4895,6 +4967,38 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.views.columns.notNullConstraintName
+          in: query
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_name
+        - name: metadata.schemas.views.columns.notNullNoInherit
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_no_inherit
+        - name: metadata.schemas.views.columns.notNullNotValidated
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_not_validated
+        - name: metadata.schemas.views.columns.notNullInherited
+          in: query
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+          schema:
+            type: boolean
+            title: not_null_inherited
         - name: metadata.schemas.views.triggers.name
           in: query
           description: The name is the name of the trigger.
@@ -6545,6 +6649,38 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.materializedViews.columns.notNullConstraintName
+          in: query
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_name
+        - name: metadata.schemas.materializedViews.columns.notNullNoInherit
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_no_inherit
+        - name: metadata.schemas.materializedViews.columns.notNullNotValidated
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_not_validated
+        - name: metadata.schemas.materializedViews.columns.notNullInherited
+          in: query
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+          schema:
+            type: boolean
+            title: not_null_inherited
         - name: metadata.schemas.materializedViews.tablespace
           in: query
           description: |-
@@ -8546,6 +8682,38 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.userDefinedTypes.columns.notNullConstraintName
+          in: query
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_name
+        - name: metadata.schemas.userDefinedTypes.columns.notNullNoInherit
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_no_inherit
+        - name: metadata.schemas.userDefinedTypes.columns.notNullNotValidated
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_not_validated
+        - name: metadata.schemas.userDefinedTypes.columns.notNullInherited
+          in: query
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+          schema:
+            type: boolean
+            title: not_null_inherited
         - name: metadata.schemas.userDefinedTypes.indexes.name
           in: query
           description: The name is the name of an index.
@@ -12504,6 +12672,38 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.tables.columns.notNullConstraintName
+          in: query
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_name
+        - name: metadata.schemas.tables.columns.notNullNoInherit
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_no_inherit
+        - name: metadata.schemas.tables.columns.notNullNotValidated
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_not_validated
+        - name: metadata.schemas.tables.columns.notNullInherited
+          in: query
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+          schema:
+            type: boolean
+            title: not_null_inherited
         - name: metadata.schemas.tables.indexes.name
           in: query
           description: The name is the name of an index.
@@ -13125,6 +13325,14 @@ paths:
           schema:
             type: boolean
             title: initially_deferred
+        - name: metadata.schemas.tables.foreignKeys.period
+          in: query
+          description: |-
+            Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
+             and later.
+          schema:
+            type: boolean
+            title: period
         - name: metadata.schemas.tables.partitions.name
           in: query
           description: The name is the name of a table partition.
@@ -14525,6 +14733,38 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.externalTables.columns.notNullConstraintName
+          in: query
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_name
+        - name: metadata.schemas.externalTables.columns.notNullNoInherit
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_no_inherit
+        - name: metadata.schemas.externalTables.columns.notNullNotValidated
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_not_validated
+        - name: metadata.schemas.externalTables.columns.notNullInherited
+          in: query
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+          schema:
+            type: boolean
+            title: not_null_inherited
         - name: metadata.schemas.externalTables.options
           in: query
           description: |-
@@ -14969,6 +15209,38 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.views.columns.notNullConstraintName
+          in: query
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_name
+        - name: metadata.schemas.views.columns.notNullNoInherit
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_no_inherit
+        - name: metadata.schemas.views.columns.notNullNotValidated
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_not_validated
+        - name: metadata.schemas.views.columns.notNullInherited
+          in: query
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+          schema:
+            type: boolean
+            title: not_null_inherited
         - name: metadata.schemas.views.triggers.name
           in: query
           description: The name is the name of the trigger.
@@ -16619,6 +16891,38 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.materializedViews.columns.notNullConstraintName
+          in: query
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_name
+        - name: metadata.schemas.materializedViews.columns.notNullNoInherit
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_no_inherit
+        - name: metadata.schemas.materializedViews.columns.notNullNotValidated
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_not_validated
+        - name: metadata.schemas.materializedViews.columns.notNullInherited
+          in: query
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+          schema:
+            type: boolean
+            title: not_null_inherited
         - name: metadata.schemas.materializedViews.tablespace
           in: query
           description: |-
@@ -18620,6 +18924,38 @@ paths:
           schema:
             type: boolean
             title: inherited
+        - name: metadata.schemas.userDefinedTypes.columns.notNullConstraintName
+          in: query
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_name
+        - name: metadata.schemas.userDefinedTypes.columns.notNullNoInherit
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_no_inherit
+        - name: metadata.schemas.userDefinedTypes.columns.notNullNotValidated
+          in: query
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+          schema:
+            type: boolean
+            title: not_null_not_validated
+        - name: metadata.schemas.userDefinedTypes.columns.notNullInherited
+          in: query
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+          schema:
+            type: boolean
+            title: not_null_inherited
         - name: metadata.schemas.userDefinedTypes.indexes.name
           in: query
           description: The name is the name of an index.
@@ -28597,6 +28933,30 @@ components:
           description: |-
             Whether the table has the column only because a table it inherits from
              does. PostgreSQL specific field.
+        notNullConstraintName:
+          type: string
+          title: not_null_constraint_name
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+        notNullNoInherit:
+          type: boolean
+          title: not_null_no_inherit
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+        notNullNotValidated:
+          type: boolean
+          title: not_null_not_validated
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+        notNullInherited:
+          type: boolean
+          title: not_null_inherited
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
       title: ColumnMetadata
       additionalProperties: false
       description: ColumnMetadata is the metadata for columns.
@@ -31432,6 +31792,12 @@ components:
           type: boolean
           title: initially_deferred
           description: Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
+        period:
+          type: boolean
+          title: period
+          description: |-
+            Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
+             and later.
       title: ForeignKeyMetadata
       additionalProperties: false
       description: ForeignKeyMetadata is the metadata for foreign keys.
@@ -35341,18 +35707,29 @@ components:
              The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
              If the condition is empty, means the user can access all databases without expiration.
 
+             The condition must evaluate to a bool.
+
              Support variables:
-             resource.instance_id: the instance resource id. Only support "==" operation.
-             resource.database_name: the database name. Only support "==" operation.
-             resource.schema_name: the schema name. Only support "==" operation.
-             resource.table_name: the table name. Only support "==" operation.
-             resource.column_name: the column name. Only support "==" operation.
-             request.time: the expiration. Only support "<" operation in `request.time < timestamp("{ISO datetime string format}")`
-             All variables should join with "&&" condition.
+             resource.instance_id: the instance resource id.
+             resource.database_name: the database name.
+             resource.schema_name: the schema name.
+             resource.table_name: the table name.
+             resource.column_name: the column name.
+             resource.semantic_type: the column semantic type id.
+             resource.classification_level: the classification level (integer).
+             request.time: the request time, compared against a timestamp to set an expiration.
+
+             Supported operations:
+             ==, !=: the value equals or not equals the target.
+             in: the value matches one of the targets.
+             <, <=, >, >=: numeric or timestamp comparison (classification_level and request.time).
+             &&, ||, !: combine conditions.
+             String helpers such as startsWith, endsWith, contains, matches, and the CEL strings extension.
 
              For example:
              resource.instance_id == "local" && resource.database_name == "employee" && request.time < timestamp("2025-04-30T11:10:39.000Z")
-             resource.instance_id == "local" && resource.database_name == "employee"
+             resource.semantic_type in ["bb.email", "bb.phone"] && resource.classification_level >= 3
+             resource.instance_id == "local" && resource.table_name.startsWith("user_")
       title: Exemption
       additionalProperties: false
     bytebase.v1.MaskingReason:
@@ -35361,7 +35738,7 @@ components:
         semanticTypeId:
           type: string
           title: semantic_type_id
-          description: The semantic type that triggered masking (e.g., "SSN", "email", "phone").
+          description: The semantic type that triggered masking (e.g., "bb.national_id", "bb.email", "bb.phone").
         semanticTypeTitle:
           type: string
           title: semantic_type_title

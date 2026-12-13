@@ -10,6 +10,7 @@ import (
 	bigquerydriver "github.com/bytebase/omni/bigquery/driver"
 	databricksdriver "github.com/bytebase/omni/databricks/driver"
 	odriver "github.com/bytebase/omni/driver"
+	hivedriver "github.com/bytebase/omni/hive/driver"
 	mongodriver "github.com/bytebase/omni/mongo/driver"
 	mssqldriver "github.com/bytebase/omni/mssql/driver"
 	oracledriver "github.com/bytebase/omni/oracle/driver"
@@ -33,16 +34,14 @@ var specs = map[storepb.Engine]spec{
 	storepb.Engine_COCKROACHDB: {config: []step{certKeyPair, fallbackDatabase, hostTLS, tunnel}},
 	// Cosmos DB executes nothing: the query language has no statement that
 	// changes data, and the omni driver has no Executor.
-	storepb.Engine_COSMOSDB:   {config: []step{cosmosdbCredential}},
-	storepb.Engine_DATABRICKS: {config: []step{databricksToken}},
-	storepb.Engine_DORIS:      {config: []step{tunnel, staticTLS}},
-	storepb.Engine_DYNAMODB:   {config: []step{dynamodbLogin}},
-	storepb.Engine_ELASTICSEARCH: {
-		config: []step{elasticsearchTLS, openSearchIAMOrTunnel}, ping: elasticsearchPing,
-	},
-	storepb.Engine_HIVE:    {config: []step{hiveParams, staticTLS}, open: hiveOpen},
-	storepb.Engine_MARIADB: {config: []step{extraParams, mysqlLogin}},
-	storepb.Engine_MONGODB: {config: []step{allHosts, mongodbParams, hostTLS, tunnel}},
+	storepb.Engine_COSMOSDB:      {config: []step{cosmosdbCredential}},
+	storepb.Engine_DATABRICKS:    {config: []step{databricksToken}},
+	storepb.Engine_DORIS:         {config: []step{tunnel, staticTLS}},
+	storepb.Engine_DYNAMODB:      {config: []step{dynamodbLogin}},
+	storepb.Engine_ELASTICSEARCH: {config: []step{elasticsearchTLS, openSearchIAMOrTunnel}},
+	storepb.Engine_HIVE:          {config: []step{hiveParams, staticTLS}},
+	storepb.Engine_MARIADB:       {config: []step{extraParams, mysqlLogin}},
+	storepb.Engine_MONGODB:       {config: []step{allHosts, mongodbParams, hostTLS, tunnel}},
 	storepb.Engine_MSSQL: {config: []step{
 		fallbackDatabase, extraParams, mssqlEncryption, azureToken,
 	}},
@@ -119,6 +118,27 @@ func mergeExtraParams(o *opening) error {
 		o.setParam(key, value)
 	}
 	return nil
+}
+
+// hiveParams logs in to HiveServer2 with the data source's Kerberos principal,
+// if it has one. Hive's client cannot dial through a tunnel.
+func hiveParams(o *opening) error {
+	ds := o.ds
+	if ds.GetSshHost() != "" {
+		return errors.Errorf("an SSH data source is not supported for Hive: forward a local port to %s:%s and use the forwarded host and port instead", ds.GetHost(), cmp.Or(ds.GetPort(), "10000"))
+	}
+	if krb := ds.GetSaslConfig().GetKrbConfig(); krb != nil {
+		o.cfg.Options = hivedriver.Options{Kerberos: &hivedriver.Kerberos{
+			Primary:              krb.Primary,
+			Instance:             krb.Instance,
+			Realm:                krb.Realm,
+			Keytab:               krb.Keytab,
+			KDCHost:              krb.KdcHost,
+			KDCPort:              krb.KdcPort,
+			KDCTransportProtocol: krb.KdcTransportProtocol,
+		}}
+	}
+	return mergeExtraParams(o)
 }
 
 // fallbackDatabase is the connection's database, else the data source's.

@@ -76,11 +76,29 @@ describe("getPlanOptionVisibility", () => {
       "REPEATABLE_READ",
       "SERIALIZABLE",
     ]);
+    expect(levels(Engine.MSSQL)).toEqual([
+      "READ_UNCOMMITTED",
+      "READ_COMMITTED",
+      "REPEATABLE_READ",
+      "SERIALIZABLE",
+    ]);
+    expect(levels(Engine.POSTGRES)).toEqual([
+      "READ_COMMITTED",
+      "REPEATABLE_READ",
+      "SERIALIZABLE",
+    ]);
+    expect(levels(Engine.ORACLE)).toEqual(["READ_COMMITTED", "SERIALIZABLE"]);
+    expect(levels(Engine.COCKROACHDB)).toEqual([
+      "READ_COMMITTED",
+      "SERIALIZABLE",
+    ]);
+    expect(levels(Engine.CLICKHOUSE)).toEqual([]);
     expect(levels(Engine.MYSQL, Engine.TIDB)).toEqual([
       "READ_COMMITTED",
       "REPEATABLE_READ",
     ]);
-    expect(levels(Engine.MYSQL, Engine.POSTGRES)).toEqual([]);
+    expect(levels(Engine.ORACLE, Engine.TIDB)).toEqual(["READ_COMMITTED"]);
+    expect(levels(Engine.MYSQL, Engine.CLICKHOUSE)).toEqual([]);
   });
 
   test("hides all options until target databases are loaded", () => {

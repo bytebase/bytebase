@@ -2673,7 +2673,7 @@ QueryHistoryService manages query history records of SQL Editor queries and expo
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| semantic_type_id | [string](#string) |  | The semantic type that triggered masking (e.g., &#34;SSN&#34;, &#34;email&#34;, &#34;phone&#34;). |
+| semantic_type_id | [string](#string) |  | The semantic type that triggered masking (e.g., &#34;bb.national_id&#34;, &#34;bb.email&#34;, &#34;bb.phone&#34;). |
 | semantic_type_title | [string](#string) |  | Human-readable semantic type title. |
 | masking_rule_id | [string](#string) |  | The masking rule ID that matched (if applicable). |
 | algorithm | [string](#string) |  | The masking algorithm used. |
@@ -8971,6 +8971,10 @@ This field is populated when syncing from the database. When empty (e.g., when p
 | without_system_versioning | [bool](#bool) |  | Whether the column of a system-versioned table is declared WITHOUT SYSTEM VERSIONING. MariaDB specific field. |
 | sparse | [bool](#bool) |  | Whether the column is SPARSE. SQL Server specific field. |
 | inherited | [bool](#bool) |  | Whether the table has the column only because a table it inherits from does. PostgreSQL specific field. |
+| not_null_constraint_name | [string](#string) |  | The name of the column&#39;s NOT NULL constraint. Empty when the column is nullable or the server catalogs no such constraint. PostgreSQL 18 and later. |
+| not_null_no_inherit | [bool](#bool) |  | Whether the column&#39;s NOT NULL constraint is NO INHERIT. PostgreSQL 18 and later. |
+| not_null_not_validated | [bool](#bool) |  | Whether the column&#39;s NOT NULL constraint is NOT VALID. PostgreSQL 18 and later. |
+| not_null_inherited | [bool](#bool) |  | Whether the table has the column&#39;s NOT NULL constraint only because a table it inherits from does. PostgreSQL 18 and later. |
 
 
 
@@ -9442,6 +9446,7 @@ ForeignKeyMetadata is the metadata for foreign keys.
 | not_for_replication | [bool](#bool) |  | Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field. |
 | deferrable | [bool](#bool) |  | Whether the foreign key is DEFERRABLE. PostgreSQL specific field. |
 | initially_deferred | [bool](#bool) |  | Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field. |
+| period | [bool](#bool) |  | Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18 and later. |
 
 
 
@@ -10931,9 +10936,13 @@ MaskingExemptionPolicy is the allowlist of users who can access sensitive data.
 | members | [string](#string) | repeated | Specifies the principals who are exempt from masking. For users, the member should be: user:{email} For groups, the member should be: group:{email} For service accounts, the member should be: serviceAccount:{email} For workload identities, the member should be: workloadIdentity:{email} |
 | condition | [google.type.Expr](#google-type-Expr) |  | The condition that is associated with this exception policy instance. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec If the condition is empty, means the user can access all databases without expiration.
 
-Support variables: resource.instance_id: the instance resource id. Only support &#34;==&#34; operation. resource.database_name: the database name. Only support &#34;==&#34; operation. resource.schema_name: the schema name. Only support &#34;==&#34; operation. resource.table_name: the table name. Only support &#34;==&#34; operation. resource.column_name: the column name. Only support &#34;==&#34; operation. request.time: the expiration. Only support &#34;&lt;&#34; operation in `request.time &lt; timestamp(&#34;{ISO datetime string format}&#34;)` All variables should join with &#34;&amp;&amp;&#34; condition.
+The condition must evaluate to a bool.
 
-For example: resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; request.time &lt; timestamp(&#34;2025-04-30T11:10:39.000Z&#34;) resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; |
+Support variables: resource.instance_id: the instance resource id. resource.database_name: the database name. resource.schema_name: the schema name. resource.table_name: the table name. resource.column_name: the column name. resource.semantic_type: the column semantic type id. resource.classification_level: the classification level (integer). request.time: the request time, compared against a timestamp to set an expiration.
+
+Supported operations: ==, !=: the value equals or not equals the target. in: the value matches one of the targets. &lt;, &lt;=, &gt;, &gt;=: numeric or timestamp comparison (classification_level and request.time). &amp;&amp;, ||, !: combine conditions. String helpers such as startsWith, endsWith, contains, matches, and the CEL strings extension.
+
+For example: resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; request.time &lt; timestamp(&#34;2025-04-30T11:10:39.000Z&#34;) resource.semantic_type in [&#34;bb.email&#34;, &#34;bb.phone&#34;] &amp;&amp; resource.classification_level &gt;= 3 resource.instance_id == &#34;local&#34; &amp;&amp; resource.table_name.startsWith(&#34;user_&#34;) |
 
 
 

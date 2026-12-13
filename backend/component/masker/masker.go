@@ -52,7 +52,8 @@ func MasksValues(m Masker) bool {
 	}
 }
 
-// MasksEveryValue reports whether m is a full mask, the only masker that hides NULL too.
+// MasksEveryValue reports whether m is a full mask, which replaces every value
+// with the same substitution and so reveals nothing of it.
 func MasksEveryValue(m Masker) bool {
 	_, full := m.(*fullMasker)
 	return full
@@ -92,10 +93,16 @@ func clampIndex(length, val int32) int32 {
 	return max(0, length+val+1)
 }
 
-func (m *rangeMasker) formatRanges(maxLen int32) []rangeSlice {
+// formatRanges resolves negative indexes against length and merges overlapping
+// slices. It reports false when a slice with a negative index covers nothing,
+// as the value is too short to keep the parts the slice leaves visible.
+func (m *rangeMasker) formatRanges(length int32) ([]rangeSlice, bool) {
 	clamped := make([]rangeSlice, len(m.slices))
 	for i, r := range m.slices {
-		start, end := clampIndex(maxLen, r.start), clampIndex(maxLen, r.end)
+		start, end := clampIndex(length, r.start), clampIndex(length, r.end)
+		if start >= end && (r.start < 0 || r.end < 0) {
+			return nil, false
+		}
 		if start > end {
 			end = start + 1
 		}
@@ -104,19 +111,23 @@ func (m *rangeMasker) formatRanges(maxLen int32) []rangeSlice {
 	slices.SortStableFunc(clamped, func(a, b rangeSlice) int { return cmp.Compare(a.start, b.start) })
 	var merged []rangeSlice
 	for _, r := range clamped {
-		if n := len(merged); n > 0 && merged[n-1].end >= r.start {
+		if n := len(merged); n > 0 && merged[n-1].end > r.start {
 			merged[n-1].end = max(merged[n-1].end, r.end)
 		} else {
 			merged = append(merged, r)
 		}
 	}
-	return merged
+	return merged, true
 }
 
 func applyRanges[T ~byte | ~rune](m *rangeMasker, s []T, conv func(string) []T) []T {
+	ranges, ok := m.formatRanges(int32(len(s)))
+	if !ok {
+		return conv(DefaultFullMaskSubstitution)
+	}
 	var ret []T
 	prevEnd := 0
-	for _, r := range m.formatRanges(int32(len(s))) {
+	for _, r := range ranges {
 		if prevEnd >= len(s) {
 			break
 		}
@@ -253,7 +264,7 @@ func maskRowValue(m Masker, v *v1pb.RowValue, nullBoolSub string, maskStr func(s
 	case *v1pb.RowValue_Uint64Value:
 		return stringRow(maskStr(strconv.FormatUint(k.Uint64Value, 10)))
 	case *v1pb.RowValue_FloatValue:
-		return stringRow(maskStr(strconv.FormatFloat(float64(k.FloatValue), 'f', -1, 64)))
+		return stringRow(maskStr(strconv.FormatFloat(float64(k.FloatValue), 'f', -1, 32)))
 	case *v1pb.RowValue_DoubleValue:
 		return stringRow(maskStr(strconv.FormatFloat(k.DoubleValue, 'f', -1, 64)))
 	case *v1pb.RowValue_TimestampValue:

@@ -92,7 +92,9 @@ func TestColumnsMisalignedWithSpan(t *testing.T) {
 	require.True(t, columnsMisalignedWithSpan(spanOf(4), resOf(5, 2)))
 	require.True(t, columnsMisalignedWithSpan(spanOf(3), resOf(2, 2)))
 	require.False(t, columnsMisalignedWithSpan(spanOf(3), resOf(0, 0)))
-	require.False(t, columnsMisalignedWithSpan(&omnianalysis.ResolvedSpan{Type: omnianalysis.DML}, resOf(1, 1)))
+	require.True(t, columnsMisalignedWithSpan(&omnianalysis.ResolvedSpan{Type: omnianalysis.DML}, resOf(1, 1)))
+	require.False(t, columnsMisalignedWithSpan(&omnianalysis.ResolvedSpan{Type: omnianalysis.DML}, resOf(1, 0)))
+	require.False(t, columnsMisalignedWithSpan(&omnianalysis.ResolvedSpan{Type: omnianalysis.DDL}, resOf(1, 1)))
 }
 
 func TestReturnsPlan(t *testing.T) {
@@ -349,4 +351,59 @@ func TestMaskResultsErrorRedactionAndFailClosed(t *testing.T) {
 	for _, engine := range []storepb.Engine{storepb.Engine_COCKROACHDB, storepb.Engine_MONGODB} {
 		require.NoError(t, (&queryMasker{}).MaskResults(ctx, []*omnianalysis.ResolvedSpan{unpreloaded}, []*v1pb.QueryResult{{ColumnNames: []string{"email"}}}, instanceOn(engine), nil), engine)
 	}
+}
+
+func TestMaskResultsDMLAndExtraResultSets(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+		Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
+		Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
+	}}}
+	cols := []*storepb.ColumnCatalog{{Name: "id"}, {Name: "email", SemanticType: masker.EmailSemanticTypeID}}
+	idCol := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "id"}
+	emailCol := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "email"}
+	pg := instanceOn(storepb.Engine_POSTGRES)
+	str := func(s string) *v1pb.RowValue { return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: s}} }
+	qm := newTestQueryMasker("prod", policy, nil, cols)
+
+	// A write without RETURNING reports its count, which masks nothing.
+	write := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}
+	affected := &v1pb.QueryResult{ColumnNames: []string{"Affected Rows"}, Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_Int64Value{Int64Value: 3}}}}}}
+	require.NoError(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{write}, []*v1pb.QueryResult{affected}, pg, nil))
+	require.Equal(t, int64(3), affected.Rows[0].Values[0].GetInt64Value())
+
+	returning := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML, Results: []omnianalysis.QuerySpanResult{
+		{Name: "id", IsPlainField: true, SourceColumns: omnianalysis.ColumnSet{idCol: true}},
+		{Name: "email", IsPlainField: true, SourceColumns: omnianalysis.ColumnSet{emailCol: true}},
+	}}
+	aligned := &v1pb.QueryResult{ColumnNames: []string{"id", "email"}, Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{str("1"), str("alice@example.com")}}}}
+	require.NoError(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{returning}, []*v1pb.QueryResult{aligned}, pg, nil))
+	require.Equal(t, masker.DefaultFullMaskSubstitution, aligned.Rows[0].Values[1].GetStringValue())
+
+	// The table gained a column the synced schema lacks, so positions no longer match.
+	drifted := &v1pb.QueryResult{ColumnNames: []string{"id", "note", "email"}, Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{str("1"), str("n"), str("alice@example.com")}}}}
+	require.ErrorContains(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{returning}, []*v1pb.QueryResult{drifted}, pg, nil), "returned 3 columns but Bytebase resolved 2")
+
+	selectID := &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, Results: []omnianalysis.QuerySpanResult{{Name: "id", IsPlainField: true, SourceColumns: omnianalysis.ColumnSet{idCol: true}}}}
+	idRow := func() *v1pb.QueryResult {
+		return &v1pb.QueryResult{ColumnNames: []string{"id"}, Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{str("1")}}}}
+	}
+	extra := &v1pb.QueryResult{ColumnNames: []string{"email"}, Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{str("alice@example.com")}}}}
+	require.ErrorContains(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{selectID}, []*v1pb.QueryResult{idRow(), extra}, pg, nil), "returned 2 result sets but Bytebase resolved 1")
+	require.NoError(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{selectID}, []*v1pb.QueryResult{idRow(), {ColumnNames: []string{"email"}}}, pg, nil))
+}
+
+func TestColumnMaskerWithoutLoadedProject(t *testing.T) {
+	t.Parallel()
+	policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+		Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
+		Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
+	}}}
+	qm := newTestQueryMasker("prod", policy, nil, []*storepb.ColumnCatalog{{Name: "email", SemanticType: masker.EmailSemanticTypeID}})
+	qm.projects = map[string]*projectMaskScope{}
+	mk, reason, err := qm.columnMasker(instanceOn(storepb.Engine_POSTGRES), omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "email"})
+	require.NoError(t, err)
+	require.True(t, masker.MasksEveryValue(mk))
+	require.NotNil(t, reason)
 }

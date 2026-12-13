@@ -1111,18 +1111,29 @@ type MaskingExemptionPolicy_Exemption struct {
 	// The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 	// If the condition is empty, means the user can access all databases without expiration.
 	//
+	// The condition must evaluate to a bool.
+	//
 	// Support variables:
-	// resource.instance_id: the instance resource id. Only support "==" operation.
-	// resource.database_name: the database name. Only support "==" operation.
-	// resource.schema_name: the schema name. Only support "==" operation.
-	// resource.table_name: the table name. Only support "==" operation.
-	// resource.column_name: the column name. Only support "==" operation.
-	// request.time: the expiration. Only support "<" operation in `request.time < timestamp("{ISO datetime string format}")`
-	// All variables should join with "&&" condition.
+	// resource.instance_id: the instance resource id.
+	// resource.database_name: the database name.
+	// resource.schema_name: the schema name.
+	// resource.table_name: the table name.
+	// resource.column_name: the column name.
+	// resource.semantic_type: the column semantic type id.
+	// resource.classification_level: the classification level (integer).
+	// request.time: the request time, compared against a timestamp to set an expiration.
+	//
+	// Supported operations:
+	// ==, !=: the value equals or not equals the target.
+	// in: the value matches one of the targets.
+	// <, <=, >, >=: numeric or timestamp comparison (classification_level and request.time).
+	// &&, ||, !: combine conditions.
+	// String helpers such as startsWith, endsWith, contains, matches, and the CEL strings extension.
 	//
 	// For example:
 	// resource.instance_id == "local" && resource.database_name == "employee" && request.time < timestamp("2025-04-30T11:10:39.000Z")
-	// resource.instance_id == "local" && resource.database_name == "employee"
+	// resource.semantic_type in ["bb.email", "bb.phone"] && resource.classification_level >= 3
+	// resource.instance_id == "local" && resource.table_name.startsWith("user_")
 	Condition     *expr.Expr `protobuf:"bytes,2,opt,name=condition,proto3" json:"condition,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

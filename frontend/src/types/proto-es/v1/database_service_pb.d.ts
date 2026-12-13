@@ -3398,6 +3398,38 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
    * @generated from field: bool inherited = 30;
    */
   inherited: boolean;
+
+  /**
+   * The name of the column's NOT NULL constraint. Empty when the column is
+   * nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+   *
+   * @generated from field: string not_null_constraint_name = 31;
+   */
+  notNullConstraintName: string;
+
+  /**
+   * Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+   * later.
+   *
+   * @generated from field: bool not_null_no_inherit = 32;
+   */
+  notNullNoInherit: boolean;
+
+  /**
+   * Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+   * later.
+   *
+   * @generated from field: bool not_null_not_validated = 33;
+   */
+  notNullNotValidated: boolean;
+
+  /**
+   * Whether the table has the column's NOT NULL constraint only because a
+   * table it inherits from does. PostgreSQL 18 and later.
+   *
+   * @generated from field: bool not_null_inherited = 34;
+   */
+  notNullInherited: boolean;
 };
 
 /**
@@ -4970,6 +5002,14 @@ export declare type ForeignKeyMetadata = Message<"bytebase.v1.ForeignKeyMetadata
    * @generated from field: bool initially_deferred = 14;
    */
   initiallyDeferred: boolean;
+
+  /**
+   * Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
+   * and later.
+   *
+   * @generated from field: bool period = 15;
+   */
+  period: boolean;
 };
 
 /**
