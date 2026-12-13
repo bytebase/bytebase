@@ -23,7 +23,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func TestMaskingFeatures(t *testing.T) {
@@ -416,7 +415,7 @@ func newTestDocumentQueryMasker(engine storepb.Engine, dbMsg *store.DatabaseMess
 	config := &storepb.DatabaseConfig{
 		Schemas: []*storepb.SchemaCatalog{{Tables: tables}},
 	}
-	schema := model.NewDatabaseMetadata(protoMeta, nil, config, engine, true)
+	schema := store.NewDatabaseMetadata(protoMeta, nil, config, engine, true)
 	stSetting := &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes(nil)}
 	return &queryMasker{
 		eval: newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: rules}, nil, stSetting),
@@ -546,7 +545,7 @@ func TestDocumentMaskingMongoDB(t *testing.T) {
 			}}}},
 		}
 		qm := newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, tables, rules, exemptions)
-		qm.dbs["hr"] = &dbMaskScope{db: hrDB, schema: model.NewDatabaseMetadata(hrProto, nil, hrConfig, storepb.Engine_MONGODB, true)}
+		qm.dbs["hr"] = &dbMaskScope{db: hrDB, schema: store.NewDatabaseMetadata(hrProto, nil, hrConfig, storepb.Engine_MONGODB, true)}
 
 		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_MONGODB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{
 			{Text: `db.orders.aggregate([{$lookup: {from: {db: "hr", coll: "staff"}, localField: "staff_id", foreignField: "_id", as: "staff"}}])`},
@@ -845,7 +844,7 @@ func TestLoadDocumentDatabaseFindLast(t *testing.T) {
 			dbs: map[string]*dbMaskScope{
 				dbMsg.DatabaseName: {
 					db:     dbMsg,
-					schema: model.NewDatabaseMetadata(nil, nil, &storepb.DatabaseConfig{Schemas: schemas}, storepb.Engine_MONGODB, true),
+					schema: store.NewDatabaseMetadata(nil, nil, &storepb.DatabaseConfig{Schemas: schemas}, storepb.Engine_MONGODB, true),
 				},
 			},
 			projects: map[string]*projectMaskScope{dbMsg.ProjectID: {}},

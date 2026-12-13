@@ -657,7 +657,7 @@ Port it when omni owns the metadata model, because these tests assert engine
 fidelity and that is omni's to assert. Not to make the suite faster.
 
 The blocker is that the round-trip is expressed in Bytebase's metadata proto
-(`storepb`, `plugin/schema`, `store/model`), so omni must own the metadata model
+(`storepb`, `plugin/schema`, `backend/store`), so omni must own the metadata model
 first. The ownership split above is the plan: all of `plugin/schema/*` moves,
 all of `plugin/db/*` stays, because that is our driver. The figures in the rest
 of this section are the ones the analysis was done against; the split they

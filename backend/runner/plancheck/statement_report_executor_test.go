@@ -15,7 +15,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func TestCalculateAffectedRows(t *testing.T) {
@@ -134,7 +133,7 @@ func TestCalculateAffectedRows(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changeSummary := &parser.ChangeSummary{
-				ChangedResources: model.NewChangedResources(nil /* dbMetadata */),
+				ChangedResources: parser.NewChangedResources(nil /* dbMetadata */),
 				Changes:          omnianalysis.Changes{DMLCount: tc.dmlCount, InsertCount: tc.insertCount},
 			}
 			estimates := map[string]estimate{}

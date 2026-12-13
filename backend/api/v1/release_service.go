@@ -23,7 +23,6 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 type ReleaseService struct {
@@ -419,11 +418,11 @@ func validateAndSanitizeReleaseFiles(files []*v1pb.Release_File, releaseType v1p
 	// Create files with additional parsed version data for sorting.
 	type fileWithVersion struct {
 		file    *v1pb.Release_File
-		version *model.Version
+		version *version
 	}
 	var filesWithVersions []fileWithVersion
 	for _, f := range files {
-		version, err := model.NewVersion(f.Version)
+		version, err := newVersion(f.Version)
 		if err != nil {
 			return nil, err
 		}
@@ -433,7 +432,7 @@ func validateAndSanitizeReleaseFiles(files []*v1pb.Release_File, releaseType v1p
 		})
 	}
 	slices.SortFunc(filesWithVersions, func(a, b fileWithVersion) int {
-		if a.version.LessThan(b.version) {
+		if a.version.lessThan(b.version) {
 			return -1
 		}
 		return 1

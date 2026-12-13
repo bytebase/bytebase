@@ -1,4 +1,4 @@
-package model
+package store
 
 import (
 	"cmp"
@@ -27,29 +27,6 @@ type DatabaseMetadata struct {
 	isDatabaseNameCaseSensitive bool
 
 	lookup *omnianalysis.Lookup
-}
-
-// SchemaMetadata is the unified metadata for a schema, combining proto metadata and catalog config.
-type SchemaMetadata struct {
-	*omnianalysis.SchemaLookup
-	isObjectCaseSensitive bool
-	isDetailCaseSensitive bool
-	config                *storepb.SchemaCatalog
-}
-
-// TableMetadata is the unified metadata for a table, combining proto metadata and catalog config.
-// A partition inherits column catalog metadata from its root table when untagged.
-type TableMetadata struct {
-	isDetailCaseSensitive bool
-	proto                 *metadatapb.TableMetadata
-	config                *storepb.TableCatalog
-	parentConfig          *storepb.TableCatalog
-}
-
-// ColumnMetadata is the unified metadata for a column, combining proto metadata and catalog config.
-type ColumnMetadata struct {
-	proto  *metadatapb.ColumnMetadata
-	config *storepb.ColumnCatalog
 }
 
 func findLast[T interface{ GetName() string }](items []T, name string, caseSensitive bool) T {
@@ -124,66 +101,57 @@ func (d *DatabaseMetadata) Omni() *omnianalysis.Database {
 	return &omnianalysis.Database{Name: d.DatabaseName(), Metadata: d.proto, ObjectCaseSensitive: d.isObjectCaseSensitive}
 }
 
-func (d *DatabaseMetadata) GetSchemaMetadata(name string) *SchemaMetadata {
-	schema := d.lookup.Schema(name)
-	if schema == nil {
-		return nil
-	}
-	return &SchemaMetadata{
-		SchemaLookup:          schema,
-		isObjectCaseSensitive: d.isObjectCaseSensitive,
-		isDetailCaseSensitive: d.isDetailCaseSensitive,
-		config:                findLast(d.config.GetSchemas(), schema.Proto().GetName(), true),
-	}
+// Schema finds the schema's synced objects by name, nil when there is no such schema.
+func (d *DatabaseMetadata) Schema(name string) *omnianalysis.SchemaLookup {
+	return d.lookup.Schema(name)
 }
 
-// GetTable gets the table, or the table of the partition, by name.
-func (s *SchemaMetadata) GetTable(name string) *TableMetadata {
-	if s == nil {
-		return nil
+// IsDatabase reports whether the server reads name as this database. Metadata
+// without a database name matches any.
+func (d *DatabaseMetadata) IsDatabase(name string) bool {
+	own := d.DatabaseName()
+	return own == "" || sameObjectName(name, own, d.isDatabaseNameCaseSensitive)
+}
+
+// Column returns a column and its catalog, nil when the database has no such
+// column. A partition's column inherits what its catalog leaves unset from the
+// root table's.
+func (d *DatabaseMetadata) Column(schemaName, tableName, columnName string) (*metadatapb.ColumnMetadata, *storepb.ColumnCatalog) {
+	table, own, root := d.tableCatalogs(schemaName, tableName)
+	column := findLast(table.GetColumns(), columnName, d.isDetailCaseSensitive)
+	if column == nil {
+		return nil, nil
 	}
-	table := s.Table(name)
-	if table == nil {
-		return nil
-	}
-	rootConfig := findLast(s.config.GetTables(), table.GetName(), true)
-	if sameObjectName(table.GetName(), name, s.isObjectCaseSensitive) {
-		return &TableMetadata{
-			isDetailCaseSensitive: s.isDetailCaseSensitive,
-			proto:                 table,
-			config:                rootConfig,
+	return column, mergeColumnCatalog(
+		findLast(own.GetColumns(), column.GetName(), true),
+		findLast(root.GetColumns(), column.GetName(), true),
+	)
+}
+
+// tableCatalogs returns the table, or the root table of the partition, of that
+// name with its catalog, and for a partition the root table's catalog.
+func (d *DatabaseMetadata) tableCatalogs(schemaName, tableName string) (table *metadatapb.TableMetadata, own, root *storepb.TableCatalog) {
+	if schema := d.Schema(schemaName); schema != nil {
+		if table := schema.Table(tableName); table != nil {
+			tables := findLast(d.config.GetSchemas(), schema.Proto().GetName(), true).GetTables()
+			tableCatalog := findLast(tables, table.GetName(), true)
+			if sameObjectName(table.GetName(), tableName, d.isObjectCaseSensitive) {
+				return table, tableCatalog, nil
+			}
+			return table, findLast(tables, tableName, d.isObjectCaseSensitive), tableCatalog
 		}
 	}
-	return &TableMetadata{
-		isDetailCaseSensitive: s.isDetailCaseSensitive,
-		proto:                 table,
-		config:                findLast(s.config.GetTables(), name, s.isObjectCaseSensitive),
-		parentConfig:          rootConfig,
-	}
-}
-
-// GetPartitionTable resolves a PostgreSQL partition in schemaName whose root
-// partitioned table lives in another schema, inheriting the root table's catalog
-// when the partition itself is untagged.
-func (d *DatabaseMetadata) GetPartitionTable(schemaName, tableName string) *TableMetadata {
-	if d == nil || d.proto == nil {
-		return nil
-	}
-	for _, sc := range d.proto.GetSchemas() {
-		for _, tbl := range sc.GetTables() {
-			if hasPartitionInSchema(tbl.GetPartitions(), sc.GetName(), schemaName, tableName, d.isObjectCaseSensitive) {
-				parentSchemaCfg := findLast(d.config.GetSchemas(), sc.GetName(), true)
-				ownSchemaCfg := findLast(d.config.GetSchemas(), schemaName, d.isObjectCaseSensitive)
-				return &TableMetadata{
-					isDetailCaseSensitive: d.isDetailCaseSensitive,
-					proto:                 tbl,
-					config:                findLast(ownSchemaCfg.GetTables(), tableName, d.isObjectCaseSensitive),
-					parentConfig:          findLast(parentSchemaCfg.GetTables(), tbl.GetName(), true),
-				}
+	// A PostgreSQL partition can live in another schema than its root table.
+	for _, schema := range d.proto.GetSchemas() {
+		for _, table := range schema.GetTables() {
+			if hasPartitionInSchema(table.GetPartitions(), schema.GetName(), schemaName, tableName, d.isObjectCaseSensitive) {
+				return table,
+					findLast(findLast(d.config.GetSchemas(), schemaName, d.isObjectCaseSensitive).GetTables(), tableName, d.isObjectCaseSensitive),
+					findLast(findLast(d.config.GetSchemas(), schema.GetName(), true).GetTables(), table.GetName(), true)
 			}
 		}
 	}
-	return nil
+	return nil, nil, nil
 }
 
 func hasPartitionInSchema(partitions []*metadatapb.TablePartitionMetadata, defaultSchema, targetSchema, targetTable string, caseSensitive bool) bool {
@@ -193,31 +161,6 @@ func hasPartitionInSchema(partitions []*metadatapb.TablePartitionMetadata, defau
 			sameObjectName(p.GetName(), targetTable, caseSensitive)) ||
 			hasPartitionInSchema(p.GetSubpartitions(), schema, targetSchema, targetTable, caseSensitive)
 	})
-}
-
-func (s *SchemaMetadata) GetSequencesByOwnerTable(name string) []*metadatapb.SequenceMetadata {
-	var result []*metadatapb.SequenceMetadata
-	for _, seq := range s.Proto().GetSequences() {
-		if sameObjectName(seq.OwnerTable, name, s.isObjectCaseSensitive) {
-			result = append(result, seq)
-		}
-	}
-	return result
-}
-
-func (t *TableMetadata) GetColumn(name string) *ColumnMetadata {
-	if t == nil {
-		return nil
-	}
-	col := findLast(t.proto.GetColumns(), name, t.isDetailCaseSensitive)
-	if col == nil {
-		return nil
-	}
-	cfg := findLast(t.config.GetColumns(), col.GetName(), true)
-	if t.parentConfig != nil {
-		cfg = mergeColumnCatalog(cfg, findLast(t.parentConfig.GetColumns(), col.GetName(), true))
-	}
-	return &ColumnMetadata{proto: col, config: cfg}
 }
 
 func mergeColumnCatalog(own, parent *storepb.ColumnCatalog) *storepb.ColumnCatalog {
@@ -232,15 +175,3 @@ func mergeColumnCatalog(own, parent *storepb.ColumnCatalog) *storepb.ColumnCatal
 	merged.Classification = cmp.Or(own.Classification, parent.Classification)
 	return merged
 }
-
-func (t *TableMetadata) GetProto() *metadatapb.TableMetadata { return t.proto }
-
-func (t *TableMetadata) GetCatalog() *storepb.TableCatalog {
-	if t == nil {
-		return nil
-	}
-	return t.config
-}
-
-func (c *ColumnMetadata) GetProto() *metadatapb.ColumnMetadata { return c.proto }
-func (c *ColumnMetadata) GetCatalog() *storepb.ColumnCatalog   { return c.config }

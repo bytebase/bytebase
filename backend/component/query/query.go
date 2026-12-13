@@ -27,7 +27,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // Env holds the services a query reads besides its request.
@@ -336,9 +335,9 @@ func refusedQueryResults(refusal, statement string) []*v1pb.QueryResult {
 	return []*v1pb.QueryResult{{Error: refusal, Statement: statement}}
 }
 
-func getSchemaMetadata(engine storepb.Engine, dbMetadata *model.DatabaseMetadata) *model.SchemaMetadata {
+func getSchemaMetadata(engine storepb.Engine, dbMetadata *store.DatabaseMetadata) *omnianalysis.SchemaLookup {
 	_, schema := engines.PriorBackup(engine)
-	return dbMetadata.GetSchemaMetadata(schema)
+	return dbMetadata.Schema(schema)
 }
 
 func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*omnianalysis.ResolvedSpan) error {
@@ -367,7 +366,7 @@ func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, inst
 
 // remapBackupTableColumns points the columns span reads from backup tables at
 // the source columns, whose masking policies apply to the backups too.
-func remapBackupTableColumns(engine storepb.Engine, span *omnianalysis.ResolvedSpan, schema *model.SchemaMetadata) {
+func remapBackupTableColumns(engine storepb.Engine, span *omnianalysis.ResolvedSpan, schema *omnianalysis.SchemaLookup) {
 	span.SourceColumns = generateNewSourceColumnSet(engine, span.SourceColumns, schema)
 	span.PredicateColumns = generateNewSourceColumnSet(engine, span.PredicateColumns, schema)
 	for i := range span.Results {
@@ -375,7 +374,7 @@ func remapBackupTableColumns(engine storepb.Engine, span *omnianalysis.ResolvedS
 	}
 }
 
-func generateNewSourceColumnSet(engine storepb.Engine, origin omnianalysis.ColumnSet, schema *model.SchemaMetadata) omnianalysis.ColumnSet {
+func generateNewSourceColumnSet(engine storepb.Engine, origin omnianalysis.ColumnSet, schema *omnianalysis.SchemaLookup) omnianalysis.ColumnSet {
 	result := make(omnianalysis.ColumnSet)
 	for column := range origin {
 		if isBackupTable(engine, column) {
@@ -388,14 +387,14 @@ func generateNewSourceColumnSet(engine storepb.Engine, origin omnianalysis.Colum
 
 // backupSourceColumn returns the source column of a backup table's column, or
 // the column itself when the table's comment names no source.
-func backupSourceColumn(engine storepb.Engine, column omnianalysis.ColumnResource, schema *model.SchemaMetadata) omnianalysis.ColumnResource {
-	table := schema.GetTable(column.Table)
+func backupSourceColumn(engine storepb.Engine, column omnianalysis.ColumnResource, schema *omnianalysis.SchemaLookup) omnianalysis.ColumnResource {
+	table := schema.Table(column.Table)
 	if table == nil {
 		return column
 	}
-	names := omnianalysis.BackupCommentNames(table.GetProto().GetComment())
+	names := omnianalysis.BackupCommentNames(table.GetComment())
 	if names == nil {
-		slog.Debug("failed to extract source table", slog.String("comment", table.GetProto().GetComment()))
+		slog.Debug("failed to extract source table", slog.String("comment", table.GetComment()))
 		return column
 	}
 	// A comment names the source schema and table of a backup in a schema, and

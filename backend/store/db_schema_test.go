@@ -254,7 +254,7 @@ func requireStoredSchema(ctx context.Context, t *testing.T, fixture *storePostgr
 		DatabaseName: databaseName,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, schema.GetSchemaMetadata("public").GetTable(table))
+	require.NotNil(t, schema.Schema("public").Table(table))
 	require.Equal(t, table, string(schema.GetRawDump()))
 }
 

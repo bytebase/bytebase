@@ -19,11 +19,10 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func TestRemapBackupTableColumns(t *testing.T) {
-	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	dbMeta := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: "db",
 		Schemas: []*metadatapb.SchemaMetadata{{
 			Name:   engines.BackupDatabaseName(storepb.Engine_POSTGRES),
@@ -48,7 +47,7 @@ func TestRemapBackupTableColumns(t *testing.T) {
 
 func TestRemapBackupTableColumnsMSSQLReadsOnlyDbo(t *testing.T) {
 	backupDB := engines.BackupDatabaseName(storepb.Engine_MSSQL)
-	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	dbMeta := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: backupDB,
 		Schemas: []*metadatapb.SchemaMetadata{{
 			Name:   "dbo",

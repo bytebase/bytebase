@@ -12,7 +12,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // TestCheckReleaseDatabaseTarget pins how a release check confines its
@@ -60,7 +59,7 @@ func TestCheckReleaseDatabaseTarget(t *testing.T) {
 }
 
 func TestReleaseSDLDropAdvices(t *testing.T) {
-	meta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{
+	meta := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{
 		Name:   "public",
 		Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}}}},
 	}}}, nil, nil, storepb.Engine_POSTGRES, false)

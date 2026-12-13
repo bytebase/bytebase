@@ -18,7 +18,6 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
@@ -26,27 +25,14 @@ const maskedQueryErrorMessage = "Query execution failed. Error details are hidde
 
 type dbMaskScope struct {
 	db     *store.DatabaseMessage
-	schema *model.DatabaseMetadata
+	schema *store.DatabaseMetadata
 }
 
 func (s *dbMaskScope) column(col omnianalysis.ColumnResource) (*metadatapb.ColumnMetadata, *storepb.ColumnCatalog) {
 	if s == nil || s.schema == nil {
 		return nil, nil
 	}
-	var t *model.TableMetadata
-	if sm := s.schema.GetSchemaMetadata(col.Schema); sm != nil {
-		t = sm.GetTable(col.Table)
-	}
-	if t == nil {
-		t = s.schema.GetPartitionTable(col.Schema, col.Table)
-	}
-	if t == nil {
-		return nil, nil
-	}
-	if c := t.GetColumn(col.Column); c != nil {
-		return c.GetProto(), c.GetCatalog()
-	}
-	return nil, nil
+	return s.schema.Column(col.Schema, col.Table, col.Column)
 }
 
 type projectMaskScope struct {

@@ -19,7 +19,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // TestClassifyRolloutError pins the two answers a rollout caller acts on. The
@@ -356,7 +355,7 @@ func TestGenerateRestoreSQL(t *testing.T) {
 		Indexes: []*metadatapb.IndexMetadata{{Name: "pk", Primary: true, Unique: true, Expressions: []string{"id"}}},
 	}}}}}
 	catalog := omnianalysis.Catalog{GetDatabase: func(context.Context, string) (*omnianalysis.Database, error) {
-		return model.NewDatabaseMetadata(database, nil, nil, storepb.Engine_POSTGRES, false).Omni(), nil
+		return store.NewDatabaseMetadata(database, nil, nil, storepb.Engine_POSTGRES, false).Omni(), nil
 	}}
 	item := &storepb.PriorBackupDetail_Item{
 		SourceTable:   &storepb.PriorBackupDetail_Item_Table{Database: "projects/p1/instances/i1/databases/db", Table: "t"},

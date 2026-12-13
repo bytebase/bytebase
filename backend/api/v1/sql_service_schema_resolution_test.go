@@ -11,7 +11,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // TestSchemaForWriteTargetResolution pins the per-engine default schema used to resolve
@@ -21,7 +20,7 @@ import (
 func TestSchemaForWriteTargetResolution(t *testing.T) {
 	t.Parallel()
 	const dbName = "ORADB"
-	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	dbMeta := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Schemas: []*metadatapb.SchemaMetadata{{Name: "other_schema"}},
 	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
 	tests := []struct {
@@ -84,7 +83,7 @@ func TestWriteTargetsFromChangeSummaryReadsMariaDBOnlyStatements(t *testing.T) {
 
 func TestMSSQLDMLWriteTargetGrantConditions(t *testing.T) {
 	t.Parallel()
-	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	dbMeta := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: "db",
 		Schemas: []*metadatapb.SchemaMetadata{{
 			Name:   "dbo",
