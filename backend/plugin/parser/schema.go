@@ -9,7 +9,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store/model"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 func notSupportedError(engine storepb.Engine, feature string) error {
@@ -86,7 +86,7 @@ func CheckSDL(engine storepb.Engine, files []omnianalysis.SDLFile) [][]*storepb.
 // against the user SDL. engineVersion is the target server's version string (e.g.
 // "8.0.32"); MySQL returns an error for a server older than 8.0, and other engines
 // ignore it.
-func SDLMigration(engine storepb.Engine, userSDLText string, currentSchema *model.DatabaseMetadata, engineVersion string) (string, error) {
+func SDLMigration(engine storepb.Engine, userSDLText string, currentSchema *store.DatabaseMetadata, engineVersion string) (string, error) {
 	migrator, ok := Capability[omnianalysis.SDLMigrator](engine)
 	if !ok {
 		return "", notSupportedError(engine, "SDL migration")
@@ -107,7 +107,7 @@ func SDLMigration(engine storepb.Engine, userSDLText string, currentSchema *mode
 // SDLDropAdvices analyzes the SDL migration for destructive operations and returns warnings.
 // engineVersion is the target server's version string; MySQL reports a server older
 // than 8.0 as an error advice, and other engines ignore it.
-func SDLDropAdvices(engine storepb.Engine, userSDLText string, currentSchema *model.DatabaseMetadata, engineVersion string) ([]*storepb.Advice, error) {
+func SDLDropAdvices(engine storepb.Engine, userSDLText string, currentSchema *store.DatabaseMetadata, engineVersion string) ([]*storepb.Advice, error) {
 	migrator, ok := Capability[omnianalysis.SDLMigrator](engine)
 	if !ok {
 		return nil, notSupportedError(engine, "SDL drop advices")
@@ -155,7 +155,7 @@ func adviceStatus(isError bool) storepb.Advice_Status {
 
 // DiffMigration computes the migration SQL between two database metadata states,
 // for a server of engineVersion ("" when unknown).
-func DiffMigration(engine storepb.Engine, oldSchema, newSchema *model.DatabaseMetadata, engineVersion string) (string, error) {
+func DiffMigration(engine storepb.Engine, oldSchema, newSchema *store.DatabaseMetadata, engineVersion string) (string, error) {
 	migrator, ok := Capability[omnianalysis.MetadataMigrator](engine)
 	if !ok {
 		return "", notSupportedError(engine, "")
@@ -169,7 +169,7 @@ func DiffMigration(engine storepb.Engine, oldSchema, newSchema *model.DatabaseMe
 }
 
 // MetadataToSDL returns the database's SDL, without the backup schema.
-func MetadataToSDL(engine storepb.Engine, meta *model.DatabaseMetadata) (string, error) {
+func MetadataToSDL(engine storepb.Engine, meta *store.DatabaseMetadata) (string, error) {
 	if meta.GetProto() == nil {
 		return "", nil
 	}
@@ -185,7 +185,7 @@ func HasWalkThrough(engine storepb.Engine) bool {
 // WalkThrough simulates script, whose statements are given parsed, on d, and returns
 // the first problem it finds. It replaces d with the schema after the script
 // when the walk-through returns one.
-func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser, engineVersion string, d *model.DatabaseMetadata, statements []omnianalysis.ParsedStatement) *storepb.Advice {
+func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser, engineVersion string, d *store.DatabaseMetadata, statements []omnianalysis.ParsedStatement) *storepb.Advice {
 	walker, ok := Capability[omnianalysis.WalkThrougher](engine)
 	if !ok {
 		return nil
@@ -197,7 +197,7 @@ func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser
 		EngineVersion: engineVersion,
 	}, statements)
 	if result.Database != nil {
-		d.ReplaceFrom(model.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), engine, result.Database.ObjectCaseSensitive))
+		d.ReplaceFrom(store.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), engine, result.Database.ObjectCaseSensitive))
 	}
 	finding := result.Finding
 	if finding == nil {

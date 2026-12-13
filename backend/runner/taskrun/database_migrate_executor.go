@@ -844,7 +844,7 @@ func diff(ctx context.Context, s *store.Store, instance *store.InstanceMessage, 
 	}
 
 	// MySQL rejects a declarative change on a server older than 8.0, so it needs the
-	// synced server version, which model.DatabaseMetadata does not carry.
+	// synced server version, which store.DatabaseMetadata does not carry.
 	migrationSQL, err := parser.SDLMigration(instance.Metadata.GetEngine(), sheetContent, dbMetadata, instance.Metadata.GetVersion())
 	if err != nil {
 		return "", errors.Wrapf(err, "failed to compute SDL migration")

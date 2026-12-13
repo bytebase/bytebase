@@ -57,7 +57,7 @@ a tracked follow-up to replace with a native parser). ANTLR (`github.com/antlr4-
 
 **Metadata — in omni.** `omni/metadata` (generated from omni's `proto/omni/metadata/database.proto`)
 is the database schema snapshot type, imported across 117 files in `backend`; the store proto no
-longer defines it. Bytebase persists it and wraps it in `backend/store/model` for indexed lookup.
+longer defines it. Bytebase persists it and wraps it in `store.DatabaseMetadata` for indexed lookup.
 
 **Walk-through and simulation — in omni.** `backend/plugin/schema/schema.go`
 and the engine table drive omni catalogs (`New`, `Exec`, `LoadMetadata`) using

@@ -1,4 +1,4 @@
-package model
+package v1
 
 import (
 	"slices"
@@ -8,16 +8,16 @@ import (
 	"github.com/pkg/errors"
 )
 
-type Version struct {
+type version struct {
 	parts []uint64
 }
 
-func NewVersion(v string) (*Version, error) {
+func newVersion(v string) (*version, error) {
 	if v == "" {
 		return nil, errors.New("version cannot be empty")
 	}
 	parts := strings.Split(v, ".")
-	r := &Version{}
+	r := &version{}
 	for _, p := range parts {
 		n, err := strconv.ParseUint(p, 10, 64)
 		if err != nil {
@@ -28,10 +28,10 @@ func NewVersion(v string) (*Version, error) {
 	return r, nil
 }
 
-func (v *Version) LessThan(other *Version) bool {
+func (v *version) lessThan(other *version) bool {
 	return slices.Compare(v.parts, other.parts) < 0
 }
 
-func (v *Version) LessThanOrEqual(other *Version) bool {
-	return !other.LessThan(v)
+func (v *version) lessThanOrEqual(other *version) bool {
+	return !other.lessThan(v)
 }

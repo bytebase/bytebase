@@ -19,7 +19,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store/model"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // TestCheck pins what one rule hands omni and makes of its advice.
@@ -85,7 +85,7 @@ func TestCheck(t *testing.T) {
 
 	backup.Level = storepb.SQLReviewRule_WARNING
 	r.EnablePriorBackup = true
-	r.OriginalMetadata = model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Name: "bbdataarchive"}}}, nil, nil, storepb.Engine_POSTGRES, true)
+	r.OriginalMetadata = store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Name: "bbdataarchive"}}}, nil, nil, storepb.Engine_POSTGRES, true)
 	_, err = r.check(context.Background(), backup)
 	require.NoError(t, err)
 	require.Equal(t, &v1review.PriorBackupFacts{TotalSize: 42, MaxSize: 2 * 1024 * 1024, Database: "bbdataarchive", DatabaseExists: true}, got.PriorBackup)
@@ -184,8 +184,8 @@ func TestRules(t *testing.T) {
 		if schema == nil {
 			schema = one
 		}
-		snapshot := func() *model.DatabaseMetadata {
-			return model.NewDatabaseMetadata(proto.CloneOf(schema), nil, nil, tc.engine, true)
+		snapshot := func() *store.DatabaseMetadata {
+			return store.NewDatabaseMetadata(proto.CloneOf(schema), nil, nil, tc.engine, true)
 		}
 		rule := &storepb.SQLReviewRule{Type: tc.rule, Level: warning, Engine: tc.engine, Payload: tc.payload.GetPayload()}
 		advices, err := SQLReviewCheck(context.Background(), tc.statement, []*storepb.SQLReviewRule{rule}, Context{

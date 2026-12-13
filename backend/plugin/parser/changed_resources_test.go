@@ -1,4 +1,4 @@
-package model_test
+package parser
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store/model"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 func TestCountAffectedTableRows(t *testing.T) {
@@ -59,7 +59,7 @@ func TestCountAffectedTableRows(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			changedResources := model.NewChangedResources(newChangedResourcesTestMetadata(tc.engine), tc.changes...)
+			changedResources := NewChangedResources(newChangedResourcesTestMetadata(tc.engine), tc.changes...)
 			require.Equal(t, tc.want, changedResources.CountAffectedTableRows())
 		})
 	}
@@ -78,7 +78,7 @@ func TestCountAffectedTableRowsMSSQLDatabaseNameCase(t *testing.T) {
 		{"case_sensitive_server_case_insensitive_database", false, true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			metadata := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+			metadata := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 				Name:               "db",
 				CaseSensitiveNames: tc.databaseCaseSensitive,
 				Schemas: []*metadatapb.SchemaMetadata{{
@@ -87,14 +87,14 @@ func TestCountAffectedTableRowsMSSQLDatabaseNameCase(t *testing.T) {
 				}},
 			}, nil, nil, storepb.Engine_MSSQL, false)
 			metadata.SetDatabaseNameCaseSensitive(tc.serverDatabaseNamesCaseSensitive)
-			changedResources := model.NewChangedResources(metadata, omnianalysis.ChangedResource{Database: "DB", Schema: "dbo", Table: "t", AffectsData: true})
+			changedResources := NewChangedResources(metadata, omnianalysis.ChangedResource{Database: "DB", Schema: "dbo", Table: "t", AffectsData: true})
 			require.Equal(t, tc.want, changedResources.CountAffectedTableRows())
 		})
 	}
 }
 
 func TestBuildChangedResources(t *testing.T) {
-	changedResources := model.NewChangedResources(newChangedResourcesTestMetadata(storepb.Engine_POSTGRES),
+	changedResources := NewChangedResources(newChangedResourcesTestMetadata(storepb.Engine_POSTGRES),
 		omnianalysis.ChangedResource{Database: "other_db", Schema: "public", Table: "t"},
 		omnianalysis.ChangedResource{Database: "db", Schema: "public", Table: "t"},
 		omnianalysis.ChangedResource{Database: "db", Schema: "public", Table: "events"},
@@ -117,8 +117,8 @@ func TestBuildChangedResources(t *testing.T) {
 
 // newChangedResourcesTestMetadata is the reviewed database "db". MySQL metadata is built
 // case-insensitive, as on a server with lower_case_table_names set.
-func newChangedResourcesTestMetadata(engine storepb.Engine) *model.DatabaseMetadata {
-	return model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+func newChangedResourcesTestMetadata(engine storepb.Engine) *store.DatabaseMetadata {
+	return store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: "db",
 		Schemas: []*metadatapb.SchemaMetadata{{
 			Name: "public",

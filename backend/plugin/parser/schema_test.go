@@ -12,12 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store/model"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // The SDL Bytebase exports passes the check of the declarative release it feeds.
 func TestCheckSDL(t *testing.T) {
-	meta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	meta := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name:       "app",
 		Extensions: []*metadatapb.ExtensionMetadata{{Name: "pg_trgm", Schema: "public", Version: "1.6"}},
 		Schemas: []*metadatapb.SchemaMetadata{{
@@ -49,7 +49,7 @@ func TestSDLDropAdvices(t *testing.T) {
 		return &metadatapb.TableMetadata{Name: name, Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}}}
 	}
 	for _, engine := range []storepb.Engine{storepb.Engine_POSTGRES, storepb.Engine_COCKROACHDB} {
-		meta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{
+		meta := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{
 			Name:   "public",
 			Tables: []*metadatapb.TableMetadata{table("t")},
 			Functions: []*metadatapb.FunctionMetadata{{
@@ -80,7 +80,7 @@ func TestSDLDropAdvices(t *testing.T) {
 // A MySQL routine is recreated under the session context the current schema
 // records for it, not the deploying session's.
 func TestSDLMigrationKeepsMySQLSessionContext(t *testing.T) {
-	current := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{
+	current := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{
 		Procedures: []*metadatapb.ProcedureMetadata{{
 			Name:                "p",
 			Definition:          "CREATE PROCEDURE `p`() SELECT 1",
@@ -95,8 +95,8 @@ func TestSDLMigrationKeepsMySQLSessionContext(t *testing.T) {
 }
 
 func TestDiffMigrationEngineVersion(t *testing.T) {
-	snapshot := func(columns ...*metadatapb.ColumnMetadata) *model.DatabaseMetadata {
-		return model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	snapshot := func(columns ...*metadatapb.ColumnMetadata) *store.DatabaseMetadata {
+		return store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 			Name:    "postgres",
 			Schemas: []*metadatapb.SchemaMetadata{{Name: "public", Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: columns}}}},
 		}, nil, nil, storepb.Engine_POSTGRES, true)
@@ -126,7 +126,7 @@ func TestWalkThrough(t *testing.T) {
 			Status: storepb.Advice_WARNING, Code: int32(code.DatabaseIsDeleted), Title: "Database `test` is deleted", Content: "Database `test` is deleted", StartPosition: &storepb.Position{Line: 1, Column: 24},
 		}},
 	} {
-		state := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "test"}, nil, nil, tc.engine, true)
+		state := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "test"}, nil, nil, tc.engine, true)
 		stmts, _ := StatementsForChecks(tc.engine, tc.statement)
 		require.Equal(t, tc.want, WalkThrough(context.Background(), tc.engine, tc.statement, "", "", state, stmts))
 	}
@@ -135,14 +135,14 @@ func TestWalkThrough(t *testing.T) {
 	// A VIRTUAL generated column is PostgreSQL 18's.
 	const virtual = "CREATE TABLE vg (x int, y int GENERATED ALWAYS AS (x + 1) VIRTUAL);"
 	for version, refused := range map[string]bool{"17.0.12": true, "18.0.7": false} {
-		pg := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "postgres", Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}}}, nil, nil, storepb.Engine_POSTGRES, true)
+		pg := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "postgres", Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}}}, nil, nil, storepb.Engine_POSTGRES, true)
 		stmts, _ := StatementsForChecks(storepb.Engine_POSTGRES, virtual)
 		advice := WalkThrough(context.Background(), storepb.Engine_POSTGRES, virtual, "", version, pg, stmts)
 		require.Equal(t, refused, advice != nil, "%s: %v", version, advice)
 	}
 
 	cfg := &storepb.DatabaseConfig{Name: "postgres"}
-	state := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	state := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: "postgres",
 		Schemas: []*metadatapb.SchemaMetadata{{
 			Name:   "public",
@@ -150,7 +150,7 @@ func TestWalkThrough(t *testing.T) {
 		}},
 	}, nil, cfg, storepb.Engine_POSTGRES, true)
 	require.Nil(t, WalkThrough(context.Background(), storepb.Engine_POSTGRES, `ALTER TABLE public.test OWNER TO bob;`, "", "", state, nil))
-	require.Equal(t, "bob", state.GetSchemaMetadata("public").GetTable("test").GetProto().GetOwner())
+	require.Equal(t, "bob", state.Schema("public").Table("test").GetOwner())
 	require.Equal(t, cfg, state.GetConfig())
 	require.True(t, state.GetIsObjectCaseSensitive())
 }
@@ -281,8 +281,8 @@ func TestPGBackupSchemaIsLeftOut(t *testing.T) {
 	}
 	require.Len(t, meta.Schemas, 2, "caller metadata must not be mutated")
 
-	snapshot := func(tables ...*metadatapb.TableMetadata) *model.DatabaseMetadata {
-		return model.NewDatabaseMetadata(metadata(tables...), nil, nil, storepb.Engine_POSTGRES, true)
+	snapshot := func(tables ...*metadatapb.TableMetadata) *store.DatabaseMetadata {
+		return store.NewDatabaseMetadata(metadata(tables...), nil, nil, storepb.Engine_POSTGRES, true)
 	}
 	migration, err := DiffMigration(storepb.Engine_POSTGRES, snapshot(table("t")), snapshot(table("t"), table("u")), "")
 	require.NoError(t, err)

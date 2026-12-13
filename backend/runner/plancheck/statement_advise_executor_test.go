@@ -11,7 +11,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func TestReviewContext(t *testing.T) {
@@ -79,8 +78,8 @@ func TestReviewContext(t *testing.T) {
 				Version:     tc.version,
 				DataSources: []*storepb.DataSource{{Type: storepb.DataSourceType_ADMIN, Username: "admin"}},
 			}}
-			snapshot := func() *model.DatabaseMetadata {
-				return model.NewDatabaseMetadata(proto.CloneOf(tc.schema), nil, nil, tc.engine, true)
+			snapshot := func() *store.DatabaseMetadata {
+				return store.NewDatabaseMetadata(proto.CloneOf(tc.schema), nil, nil, tc.engine, true)
 			}
 			checkContext := ReviewContext(nil, &store.ProjectMessage{Setting: &storepb.Project{}}, instance, &store.DatabaseMessage{DatabaseName: tc.schema.GetName()}, snapshot(), snapshot(), nil)
 			checkContext.NoAppendBuiltin = true

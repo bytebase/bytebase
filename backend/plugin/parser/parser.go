@@ -14,7 +14,7 @@ import (
 	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store/model"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // SplitMultiSQL returns the script's non-empty statements and where each
@@ -144,11 +144,11 @@ func Execution(engine storepb.Engine) omnianalysis.Execution {
 // ChangeSummary is what a script changes.
 type ChangeSummary struct {
 	omnianalysis.Changes
-	ChangedResources *model.ChangedResources
+	ChangedResources *ChangedResources
 }
 
 // ExtractChangedResources extracts the changed resources from the SQL.
-func ExtractChangedResources(engine storepb.Engine, currentDatabase string, currentSchema string, dbMetadata *model.DatabaseMetadata, statements []omnianalysis.ParsedStatement, script string) (*ChangeSummary, error) {
+func ExtractChangedResources(engine storepb.Engine, currentDatabase string, currentSchema string, dbMetadata *store.DatabaseMetadata, statements []omnianalysis.ParsedStatement, script string) (*ChangeSummary, error) {
 	extractor, ok := Capability[omnianalysis.ChangeExtractor](engine)
 	if !ok {
 		return nil, notSupportedError(engine, "")
@@ -162,7 +162,7 @@ func ExtractChangedResources(engine storepb.Engine, currentDatabase string, curr
 	if err != nil {
 		return nil, err
 	}
-	return &ChangeSummary{Changes: *changes, ChangedResources: model.NewChangedResources(dbMetadata, changes.Resources...)}, nil
+	return &ChangeSummary{Changes: *changes, ChangedResources: NewChangedResources(dbMetadata, changes.Resources...)}, nil
 }
 
 // SyntaxErrorTitle is the error title for syntax error.

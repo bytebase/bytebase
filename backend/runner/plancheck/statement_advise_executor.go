@@ -16,7 +16,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
@@ -106,7 +105,7 @@ func (e *StatementAdviseExecutor) runReview(
 	}
 
 	// The review walks the statements through the final metadata, so it gets a copy.
-	finalMetadata := model.NewDatabaseMetadata(proto.CloneOf(dbMetadata.GetProto()), nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
+	finalMetadata := store.NewDatabaseMetadata(proto.CloneOf(dbMetadata.GetProto()), nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
 
 	project, err := e.store.GetProject(ctx, &store.FindProjectMessage{Workspace: instance.Workspace, ResourceID: &database.ProjectID})
 	if err != nil {
@@ -178,7 +177,7 @@ func ReviewContext(
 	project *store.ProjectMessage,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	original, final *model.DatabaseMetadata,
+	original, final *store.DatabaseMetadata,
 	prober odriver.Prober,
 ) parser.Context {
 	return parser.Context{

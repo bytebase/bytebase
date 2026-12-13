@@ -13,7 +13,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
-	"github.com/bytebase/bytebase/backend/store/model"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 func srid(v uint32) *uint32 { return &v }
@@ -113,8 +113,8 @@ func TestDiffMetadataPreservesSRIDInvisible(t *testing.T) {
 
 	storeTarget := convertV1DatabaseMetadata(nil, mkV1("new"))
 
-	source := model.NewDatabaseMetadata(storeSource, nil, nil, storepb.Engine_MYSQL, true)
-	target := model.NewDatabaseMetadata(storeTarget, nil, nil, storepb.Engine_MYSQL, true)
+	source := store.NewDatabaseMetadata(storeSource, nil, nil, storepb.Engine_MYSQL, true)
+	target := store.NewDatabaseMetadata(storeTarget, nil, nil, storepb.Engine_MYSQL, true)
 	diff, err := parser.DiffMigration(storepb.Engine_MYSQL, source, target, "")
 	require.NoError(t, err)
 
@@ -125,9 +125,9 @@ func TestDiffMetadataPreservesSRIDInvisible(t *testing.T) {
 
 	// Sanity: an identical source/target yields no diff at all — the SRID/INVISIBLE columns
 	// are stable under the v1<->store conversion (no phantom churn).
-	same := model.NewDatabaseMetadata(convertV1DatabaseMetadata(nil, mkV1("same")), nil, nil, storepb.Engine_MYSQL, true)
+	same := store.NewDatabaseMetadata(convertV1DatabaseMetadata(nil, mkV1("same")), nil, nil, storepb.Engine_MYSQL, true)
 	sameDiff, err := parser.DiffMigration(storepb.Engine_MYSQL, same,
-		model.NewDatabaseMetadata(convertV1DatabaseMetadata(nil, mkV1("same")), nil, nil, storepb.Engine_MYSQL, true), "")
+		store.NewDatabaseMetadata(convertV1DatabaseMetadata(nil, mkV1("same")), nil, nil, storepb.Engine_MYSQL, true), "")
 	require.NoError(t, err)
 	require.Empty(t, strings.TrimSpace(sameDiff), "identical metadata must self-diff empty")
 }

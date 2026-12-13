@@ -20,15 +20,15 @@ import (
 	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/store/model"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // Context is what a review reads besides the statements and the rules.
 type Context struct {
 	DBType                storepb.Engine
 	DBSchema              *metadatapb.DatabaseSchemaMetadata
-	OriginalMetadata      *model.DatabaseMetadata
-	FinalMetadata         *model.DatabaseMetadata
+	OriginalMetadata      *store.DatabaseMetadata
+	FinalMetadata         *store.DatabaseMetadata
 	IsObjectCaseSensitive bool
 	CurrentDatabase       string
 	SessionUser           string
@@ -234,7 +234,7 @@ func (r *ruleReview) check(ctx context.Context, rule *storepb.SQLReviewRule) (ad
 		database := engines.BackupDatabaseName(r.DBType)
 		var exists bool
 		if location, _ := engines.PriorBackup(r.DBType); location == engines.BackupInSchema {
-			exists = r.OriginalMetadata.GetSchemaMetadata(database) != nil
+			exists = r.OriginalMetadata.Schema(database) != nil
 		} else {
 			exists = r.databaseExists(ctx, database)
 		}
@@ -305,7 +305,7 @@ func payloadOf(rule *storepb.SQLReviewRule) v1review.Payload {
 	return p
 }
 
-func schemaOf(m *model.DatabaseMetadata) *v1review.Schema {
+func schemaOf(m *store.DatabaseMetadata) *v1review.Schema {
 	if m == nil {
 		return nil
 	}

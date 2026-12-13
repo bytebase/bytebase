@@ -37,7 +37,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/sharepoint"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
@@ -1487,9 +1486,9 @@ const unresolvedSchemaSentinel = "\x00bb_unresolved_schema\x00"
 // sentinel when the engine cannot say before execution or the request schema is not synced:
 // a guessed default, such as the synced search_path a pg-family extractor would fill in,
 // could wrongly match a schema-scoped grant. SUP-222 / BYT-9698.
-func schemaForWriteTargetResolution(engine storepb.Engine, databaseName, requestSchema string, dbMeta *model.DatabaseMetadata) string {
+func schemaForWriteTargetResolution(engine storepb.Engine, databaseName, requestSchema string, dbMeta *store.DatabaseMetadata) string {
 	resolver, ok := parser.Capability[omnianalysis.SessionSchemaResolver](engine)
-	if !ok || (requestSchema != "" && dbMeta.GetSchemaMetadata(requestSchema) == nil) {
+	if !ok || (requestSchema != "" && dbMeta.Schema(requestSchema) == nil) {
 		return unresolvedSchemaSentinel
 	}
 	if schema, ok := resolver.SessionSchema(databaseName, requestSchema); ok {

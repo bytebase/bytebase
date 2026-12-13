@@ -1,23 +1,23 @@
-package model
+package parser
 
 import (
 	"cmp"
 	"slices"
-	"strings"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // ChangedResources is the objects a script run in dbMetadata's database writes.
 type ChangedResources struct {
 	resources  []omnianalysis.ChangedResource
-	dbMetadata *DatabaseMetadata
+	dbMetadata *store.DatabaseMetadata
 }
 
-func NewChangedResources(dbMetadata *DatabaseMetadata, resources ...omnianalysis.ChangedResource) *ChangedResources {
+func NewChangedResources(dbMetadata *store.DatabaseMetadata, resources ...omnianalysis.ChangedResource) *ChangedResources {
 	return &ChangedResources{resources: resources, dbMetadata: dbMetadata}
 }
 
@@ -54,18 +54,10 @@ func (r *ChangedResources) Build() *storepb.ChangedResources {
 // describes the reviewed database, so a table qualified with another database has none,
 // even when the reviewed database has a table of the same name.
 func (r *ChangedResources) tableMetadata(resource omnianalysis.ChangedResource) *metadatapb.TableMetadata {
-	if r.dbMetadata == nil {
+	if r.dbMetadata == nil || !r.dbMetadata.IsDatabase(resource.Database) {
 		return nil
 	}
-	if name := r.dbMetadata.DatabaseName(); name != "" && resource.Database != name {
-		if r.dbMetadata.isDatabaseNameCaseSensitive || !strings.EqualFold(resource.Database, name) {
-			return nil
-		}
-	}
-	if table := r.dbMetadata.GetSchemaMetadata(resource.Schema).GetTable(resource.Table); table != nil {
-		return table.GetProto()
-	}
-	return nil
+	return r.dbMetadata.Schema(resource.Schema).Table(resource.Table)
 }
 
 // GetDatabaseOnlyTargets returns the databases a qualified object DDL (CREATE VIEW, DROP

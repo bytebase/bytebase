@@ -15,7 +15,6 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func instanceOn(engine storepb.Engine) *store.InstanceMessage {
@@ -39,7 +38,7 @@ func newTestQueryMaskerIn(engine storepb.Engine, database, schema, table, env st
 	for i, c := range cols {
 		metaCols[i] = &metadatapb.ColumnMetadata{Name: c.Name}
 	}
-	dbMeta := model.NewDatabaseMetadata(
+	dbMeta := store.NewDatabaseMetadata(
 		&metadatapb.DatabaseSchemaMetadata{Name: database, Schemas: []*metadatapb.SchemaMetadata{{Name: schema, Tables: []*metadatapb.TableMetadata{{Name: table, Columns: metaCols}}}}},
 		nil,
 		&storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{Name: schema, Tables: []*storepb.TableCatalog{{Name: table, Columns: cols}}}}},

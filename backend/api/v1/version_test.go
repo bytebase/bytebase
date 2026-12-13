@@ -1,4 +1,4 @@
-package model
+package v1
 
 import (
 	"testing"
@@ -59,13 +59,13 @@ func TestVersionLessThan(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			v1, err := NewVersion(tt.v1)
+			v1, err := newVersion(tt.v1)
 			require.NoError(t, err)
 
-			v2, err := NewVersion(tt.v2)
+			v2, err := newVersion(tt.v2)
 			require.NoError(t, err)
 
-			result := v1.LessThan(v2)
+			result := v1.lessThan(v2)
 			require.Equal(t, tt.want, result)
 		})
 	}
