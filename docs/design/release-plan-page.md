@@ -91,7 +91,7 @@ What follows from it:
 
 **D1 · Changes lists every file by parsed version, newest first, grouped by the version's shape.**
 The store already holds a release's files ascending by parsed version
-(`validateAndSanitizeReleaseFiles`, see Problem; `newVersion` takes digits and dots, and the
+(`validateAndSanitizeReleaseFiles`, see Problem; `parseVersion` takes digits and dots, and the
 action strips an optional `v` or `V` prefix in `extractVersion`), rejects duplicate versions, and
 the executor runs them in that order. The rail shows the same list reversed, not re-sorted, so two
 versions that parse equal (`1` and `01`) keep the executor's order, and the newest file is

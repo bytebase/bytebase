@@ -146,7 +146,7 @@ func (s *RevisionService) createRevisions(
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("request.Revision is not set"))
 		}
 		// Validate the version format.
-		if _, err := newVersion(revisionReq.Version); err != nil {
+		if _, err := parseVersion(revisionReq.Version); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse version %q", revisionReq.Version))
 		}
 
