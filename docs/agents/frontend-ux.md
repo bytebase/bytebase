@@ -298,6 +298,9 @@ solely because that content appears inside a button.
 - Agent availability MUST use public `ActuatorInfo.ai_enabled`, not private
   `settings/AI` reads or permission to read settings. Availability checks MUST NOT
   fetch private AI configuration; configuration editing retains its own permissions.
+- Agent responses containing code blocks MUST use the available response width
+  while retaining horizontal scrolling inside code. Plain prose and member
+  messages SHOULD remain content-sized.
 - Execution evidence sharing MUST stay blocked until applicable copy policies
   are known and allow it, including during a pending refresh. Recheck before
   every AI request, including retries and recovered runs. Check captured targets

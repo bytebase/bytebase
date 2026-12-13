@@ -204,6 +204,65 @@ beforeEach(async () => {
 });
 
 describe("DashboardSidebar", () => {
+  test.each(["IAM & Admin", "CI/CD", "Data Access", "Integration", "Settings"])(
+    "uses primary navigation padding, icon size, and spacing for %s",
+    (title) => {
+      const view = renderIntoContainer(<DashboardSidebar />);
+      view.render();
+      try {
+        const group = Array.from(view.container.querySelectorAll("button")).find(
+          (button) => button.textContent?.trim() === title
+        );
+        expect(group?.classList).toContain("px-4");
+        expect(group?.classList).toContain("gap-2");
+        expect(group?.querySelector("svg")?.classList).toContain("size-5");
+      } finally {
+        view.unmount();
+      }
+    }
+  );
+
+  test("uses consistent typography for top-level links and group headings", () => {
+    const view = renderIntoContainer(<DashboardSidebar />);
+    view.render();
+    try {
+      const rows = view.container.querySelectorAll(
+        "nav > div:last-child > a, nav > div:last-child > div > button"
+      );
+      expect(rows).toHaveLength(10);
+      for (const row of rows) {
+        expect(row.classList).toContain("text-main");
+        expect(row.classList).toContain("text-sm");
+        expect(row.classList).toContain("leading-5");
+        expect(row.classList).toContain("font-medium");
+        expect(row.classList).toContain("hover:bg-link-hover");
+        expect(row.classList).not.toContain("outline-item");
+        expect(row.classList).not.toContain("text-inherit");
+      }
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("uses regular secondary typography for child links", () => {
+    mocks.currentRoute.name = WORKSPACE_ROUTE_MEMBERS;
+    const view = renderIntoContainer(<DashboardSidebar />);
+    view.render();
+    try {
+      const children = view.container.querySelectorAll(
+        "nav > div:last-child > div > div a"
+      );
+      expect(children.length).toBeGreaterThan(0);
+      for (const child of children) {
+        expect(child.classList).toContain("font-normal");
+        expect(child.classList).toContain("text-control");
+        expect(child.classList).not.toContain("text-inherit");
+      }
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("uses named buttons to expand navigation groups", () => {
     const view = renderIntoContainer(<DashboardSidebar />);
     view.render();

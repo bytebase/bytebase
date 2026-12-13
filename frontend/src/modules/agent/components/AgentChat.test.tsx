@@ -5102,14 +5102,15 @@ describe("AgentChat", () => {
   );
 
   test.each([
-    { fence: "sql", code: "SELECT * FROM employee;" },
-    { fence: "sql", code: "SELECT id, name\nFROM employee\nWHERE active = true;" },
+    { fence: "sql", code: "SELECT '<tag>&' AS name FROM employee;" },
+    { fence: "SQL", code: "SELECT id, 'active' AS name\nFROM employee\nWHERE active = true;" },
     { fence: "", code: "SELECT * FROM employee;" },
     { fence: "json", code: '{ "name": "example" }' },
+    { fence: "javascript", code: "SELECT 'unchanged';" },
   ])("separates fenced $fence code styling from inline code", ({ fence, code }) => {
     useAgentStore.getState().addMessage({
       role: "assistant",
-      content: `Select from \`employee\`:\n\n\`\`\`${fence}\n${code}\n\`\`\`\n\nI have not executed it.`,
+      content: `Inline \`SELECT 'employee';\`:\n\n\`\`\`${fence}\n${code}\n\`\`\`\n\nI have not executed it.`,
     });
     const view = renderIntoContainer(<AgentChat />);
     view.render();
@@ -5117,11 +5118,48 @@ describe("AgentChat", () => {
       const answer = view.container.querySelector("[data-agent-answer]")!;
       const inline = answer.querySelector("p code");
       const fenced = answer.querySelector("pre code");
-      expect(inline).toHaveTextContent("employee");
+      expect(inline?.textContent).toBe("SELECT 'employee';");
       expect(inline).toHaveClass("bg-control-bg-hover", "px-1");
+      expect(inline?.querySelector("span")).toBeNull();
       expect(fenced?.textContent).toBe(`${code}\n`);
       expect(fenced).not.toHaveClass("bg-control-bg-hover", "px-1", "break-all");
+      if (fence.toLowerCase() === "sql") {
+        expect(fenced?.querySelector(".hljs-keyword")).toHaveTextContent("SELECT");
+        expect(fenced?.querySelector(".hljs-string")?.textContent).toBe(
+          fence === "sql" ? "'<tag>&'" : "'active'"
+        );
+        expect(fenced?.querySelector("tag")).toBeNull();
+      } else {
+        expect(fenced?.querySelector("span")).toBeNull();
+      }
       expect(answer.querySelector("pre")).toHaveClass("overflow-x-auto", "whitespace-pre");
+    } finally { view.unmount(); }
+  });
+
+  test("updates highlighted SQL as the assistant streams a fenced answer", () => {
+    const store = useAgentStore.getState();
+    const chat = store.ensureCurrentChat();
+    store.setChatStatus(chat.id, "running");
+    const message = store.addMessage({
+      role: "assistant",
+      content: "```sql\nSELECT 'first';",
+    })!;
+    const view = renderIntoContainer(<AgentChat />);
+    view.render();
+    try {
+      const code = () => view.container.querySelector("[data-agent-answer] pre code");
+      expect(code()?.textContent).toBe("SELECT 'first';\n");
+      expect(code()?.querySelector(".hljs-string")).toHaveTextContent("'first'");
+      act(() => useAgentStore.setState((state) => ({
+        messagesByChatId: {
+          ...state.messagesByChatId,
+          [chat.id]: state.getMessages(chat.id).map((current) => current.id === message.id
+            ? { ...current, content: "```sql\nSELECT 'first', 'next';\n```" }
+            : current),
+        },
+      })));
+      expect(code()?.textContent).toBe("SELECT 'first', 'next';\n");
+      expect(Array.from(code()!.querySelectorAll(".hljs-string"), (span) => span.textContent)).toEqual(["'first'", "'next'"]);
     } finally { view.unmount(); }
   });
 
@@ -5142,6 +5180,39 @@ describe("AgentChat", () => {
       unmount();
     }
   });
+
+  test.each([
+    {
+      fence: "sql",
+      code: "SELECT eval_label\nFROM eval_records\nWHERE id = 7;",
+      prefix: "",
+    },
+    { fence: "json", code: '{ "status": "ready" }', prefix: "" },
+    {
+      fence: "sql",
+      code: "SELECT 1;",
+      prefix: "Review this statement:\n\n",
+    },
+  ])(
+    "lets fenced $fence replies use the available answer width",
+    ({ fence, code, prefix }) => {
+      useAgentStore.getState().addMessage({
+        role: "assistant",
+        content: `${prefix}\`\`\`${fence}\n${code}\n\`\`\``,
+      });
+      const view = renderIntoContainer(<AgentChat />);
+      view.render();
+      try {
+        const answer = view.container.querySelector("[data-agent-answer]")!;
+        expect(answer).toHaveClass("has-[pre]:w-full", "min-w-0", "max-w-full");
+        const pre = answer.querySelector("pre");
+        expect(pre?.textContent).toBe(`${code}\n`);
+        expect(pre).toHaveClass("overflow-x-auto", "whitespace-pre");
+      } finally {
+        view.unmount();
+      }
+    }
+  );
 
   test.each([
     {
@@ -5493,9 +5564,10 @@ describe("AgentChat", () => {
     unmount();
   });
 
-  test("presents a completed query once inside its final answer, with executed SQL secondary", () => {
+  test("presents a completed query once inside its final answer, with executed SQL secondary", async () => {
     const store = useAgentStore.getState();
     const chat = store.ensureCurrentChat();
+    const sql = "SELECT private_value FROM records WHERE status = '<tag>&';";
     store.addMessage({ chatId: chat.id, role: "user", content: "Show records" });
     store.addMessage({
       chatId: chat.id,
@@ -5504,7 +5576,7 @@ describe("AgentChat", () => {
         id: "completed-query",
         name: "call_api",
         arguments: JSON.stringify({ operationId: "SQLService/Query", body: {
-          name: "instances/example/databases/sample", statement: "SELECT private_value FROM records;",
+          name: "instances/example/databases/sample", statement: sql,
         } }),
       }],
       metadata: { runId: "query-run" },
@@ -5527,7 +5599,7 @@ describe("AgentChat", () => {
     store.addMessage({
       chatId: chat.id,
       role: "assistant",
-      content: "Returned one masked row.\n\n```sql\nSELECT private_value FROM records;\n```\n\nValues remain masked.",
+      content: `Returned one masked row.\n\n\`\`\`sql\n${sql}\n\`\`\`\n\nValues remain masked.`,
       metadata: { runId: "query-run" },
     });
     const view = renderIntoContainer(<AgentChat />);
@@ -5542,7 +5614,13 @@ describe("AgentChat", () => {
       expect(answer.querySelector("pre")).toBeNull();
       const details = within(answer as HTMLElement).getByRole("button", { name: "agent.sql-block.executed-sql" });
       fireEvent.click(details);
-      expect(answer.querySelector("pre")?.textContent).toBe("SELECT private_value FROM records;");
+      const code = answer.querySelector("pre code");
+      expect(code?.textContent).toBe(sql);
+      expect(code?.querySelector(".hljs-keyword")).toHaveTextContent("SELECT");
+      expect(code?.querySelector(".hljs-string")?.textContent).toBe("'<tag>&'");
+      expect(code?.querySelector("tag")).toBeNull();
+      await act(async () => within(answer as HTMLElement).getByRole("button", { name: "agent.sql-block.copy" }).click());
+      expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith(sql);
     } finally { view.unmount(); }
   });
 
