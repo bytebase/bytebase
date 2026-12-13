@@ -526,16 +526,16 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list revisions"))
 		}
 		if len(revisions) > 0 {
-			rv, err := newVersion(revisions[0].Version)
+			rv, err := parseVersion(revisions[0].Version)
 			if err != nil {
 				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to parse version %q", revisions[0].Version))
 			}
 			for _, file := range files {
-				fv, err := newVersion(file.Version)
+				fv, err := parseVersion(file.Version)
 				if err != nil {
 					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to parse version %q", file.Version))
 				}
-				if fv.lessThanOrEqual(rv) {
+				if slices.Compare(fv, rv) <= 0 {
 					checkResult := &v1pb.CheckReleaseResponse_CheckResult{
 						File:   file.Path,
 						Target: target.name,
