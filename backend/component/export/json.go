@@ -37,6 +37,8 @@ type jsonEncoder struct {
 	fields        []jsonField
 	hasDuplicates bool
 	rowCount      int
+	closed        bool
+	closeErr      error
 	scratch       []byte
 	valBuf        bytes.Buffer
 	valEnc        *json.Encoder
@@ -159,16 +161,23 @@ func (e *jsonEncoder) writeField(prefix []byte, value *v1pb.RowValue, needComma 
 }
 
 func (e *jsonEncoder) Close() error {
+	if e.closed {
+		return e.closeErr
+	}
+	e.closed = true
 	if e.rowCount == 0 {
 		if _, err := e.bw.WriteString("[]"); err != nil {
+			e.closeErr = err
 			return err
 		}
 	} else {
 		if _, err := e.bw.WriteString("\n]"); err != nil {
+			e.closeErr = err
 			return err
 		}
 	}
-	return e.bw.Flush()
+	e.closeErr = e.bw.Flush()
+	return e.closeErr
 }
 
 func (e *jsonEncoder) writeValue(value *v1pb.RowValue) error {

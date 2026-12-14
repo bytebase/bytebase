@@ -408,7 +408,26 @@ func TestJSONEncoderParity(t *testing.T) {
 		var buf bytes.Buffer
 		enc := NewJSONEncoder(&buf)
 		require.NoError(t, enc.Close())
+		require.NoError(t, enc.Close())
 		require.Equal(t, "[]", buf.String())
+	})
+
+	t.Run("idempotent Close on 0-row and multi-row", func(t *testing.T) {
+		var zeroBuf bytes.Buffer
+		zeroEnc := NewJSONEncoder(&zeroBuf)
+		require.NoError(t, zeroEnc.WriteHeader([]string{"a"}))
+		require.NoError(t, zeroEnc.Close())
+		require.NoError(t, zeroEnc.Close())
+		require.Equal(t, "[]", zeroBuf.String())
+
+		var multiBuf bytes.Buffer
+		multiEnc := NewJSONEncoder(&multiBuf)
+		require.NoError(t, multiEnc.WriteHeader([]string{"a"}))
+		require.NoError(t, multiEnc.WriteRow([]*v1pb.RowValue{{Kind: &v1pb.RowValue_Int32Value{Int32Value: 1}}}))
+		require.NoError(t, multiEnc.WriteRow([]*v1pb.RowValue{{Kind: &v1pb.RowValue_Int32Value{Int32Value: 2}}}))
+		require.NoError(t, multiEnc.Close())
+		require.NoError(t, multiEnc.Close())
+		require.Equal(t, "[\n  {\n    \"a\": 1\n  },\n  {\n    \"a\": 2\n  }\n]", multiBuf.String())
 	})
 
 	t.Run("NaN returns error", func(t *testing.T) {

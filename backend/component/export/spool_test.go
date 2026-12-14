@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -521,4 +522,120 @@ func TestDefaultStatfsFreeBytes(t *testing.T) {
 	free, err := defaultStatfsFreeBytes(t.TempDir())
 	require.NoError(t, err)
 	require.Greater(t, free, int64(0))
+}
+
+func TestStatfsAvailableBytes(t *testing.T) {
+	tests := []struct {
+		name   string
+		bavail uint64
+		bsize  int64
+		want   int64
+	}{
+		{name: "wrapped minus one", bavail: ^uint64(0), bsize: 4096, want: 0},
+		{name: "wrapped min int64", bavail: 1 << 63, bsize: 4096, want: 0},
+		{name: "zero blocks", bavail: 0, bsize: 4096, want: 0},
+		{name: "non-positive block size", bavail: 1024, bsize: 0, want: 0},
+		{name: "negative block size", bavail: 1024, bsize: -4096, want: 0},
+		{name: "normal blocks", bavail: 1000, bsize: 4096, want: 4096000},
+		{name: "max non-overflow boundary", bavail: uint64(math.MaxInt64 / 4096), bsize: 4096, want: (math.MaxInt64 / 4096) * 4096},
+		{name: "positive overflow clamped", bavail: uint64(math.MaxInt64/4096) + 1, bsize: 4096, want: math.MaxInt64},
+		{name: "max int64 blocks clamped", bavail: math.MaxInt64, bsize: 4096, want: math.MaxInt64},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, statfsAvailableBytes(tc.bavail, tc.bsize))
+		})
+	}
+}
+
+func TestFramedSpoolSpillToDiskRollback(t *testing.T) {
+	enospc := errors.New("no space left on device")
+	for _, failAtCall := range []int{2, 3} {
+		name := "fail on existing memFrame"
+		if failAtCall == 3 {
+			name = "fail on newFrame"
+		}
+		t.Run(name, func(t *testing.T) {
+			tempDir := t.TempDir()
+			budget := NewDiskBudget(1 << 20)
+			spool := NewFramedSpool(SpoolOptions{
+				TempDir:              tempDir,
+				DisableCompression:   true,
+				FrameSize:            32,
+				MaxMemoryBytes:       64, // 2 frames stay in RAM, 3rd triggers spill
+				DiskBudget:           budget,
+				FreeDiskReserveBytes: -1,
+			})
+			defer spool.Close()
+
+			calls := 0
+			spool.writeFileAt = func(f *os.File, p []byte, off int64) (int, error) {
+				calls++
+				if calls == failAtCall {
+					return 0, enospc
+				}
+				return f.WriteAt(p, off)
+			}
+
+			_, err := spool.Write(bytes.Repeat([]byte("A"), 64))
+			require.NoError(t, err)
+			require.Nil(t, spool.file)
+			require.Len(t, spool.memFrames, 2)
+
+			_, err = spool.Write(bytes.Repeat([]byte("B"), 32))
+			require.ErrorIs(t, err, enospc)
+
+			require.Nil(t, spool.file)
+			require.Empty(t, spool.filePath)
+			require.Zero(t, spool.fileSize)
+			require.Zero(t, spool.diskReserved)
+			require.Zero(t, budget.Used())
+			require.Len(t, spool.memFrames, 2)
+			require.Len(t, spool.frames, 2)
+			for i, f := range spool.frames {
+				require.Zero(t, f.diskOffset, "frame %d diskOffset must remain 0", i)
+			}
+
+			entries, err := os.ReadDir(tempDir)
+			require.NoError(t, err)
+			require.Empty(t, entries)
+		})
+	}
+}
+
+func TestFramedSpoolTruncatedFileReturnsUnexpectedEOF(t *testing.T) {
+	for _, disableCompression := range []bool{false, true} {
+		mode := "compressed"
+		if disableCompression {
+			mode = "uncompressed"
+		}
+		t.Run(mode, func(t *testing.T) {
+			spool := NewFramedSpool(SpoolOptions{
+				TempDir:              t.TempDir(),
+				DisableCompression:   disableCompression,
+				FrameSize:            4096,
+				MaxMemoryBytes:       128,
+				DiskBudget:           NewDiskBudget(1 << 20),
+				FreeDiskReserveBytes: -1,
+			})
+			defer spool.Close()
+
+			_, err := spool.Write(makeCompressibleData(4096*2 + 512))
+			require.NoError(t, err)
+			require.NoError(t, spool.Finish())
+			require.NotNil(t, spool.file)
+
+			// Truncate the backing file so ReadAt hits premature EOF on the spilled frame.
+			require.NoError(t, os.Truncate(spool.filePath, 10))
+
+			buf := make([]byte, 4096)
+			_, err = spool.ReadAt(buf, 0)
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			require.False(t, errors.Is(err, io.EOF))
+
+			_, err = spool.ReadAt(buf, 4096)
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			require.False(t, errors.Is(err, io.EOF))
+		})
+	}
 }

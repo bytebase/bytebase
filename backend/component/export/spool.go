@@ -3,6 +3,7 @@ package export
 import (
 	stderrors "errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -183,6 +184,7 @@ type FramedSpool struct {
 	diskBudget           *DiskBudget
 	freeDiskReserveBytes int64
 	statfsFreeBytes      func(dir string) (int64, error)
+	writeFileAt          func(f *os.File, p []byte, off int64) (int, error)
 
 	rawBuf       []byte
 	logicalSize  int64
@@ -369,6 +371,13 @@ func (s *FramedSpool) flushFrame() error {
 	return nil
 }
 
+func (s *FramedSpool) fileWriteAt(f *os.File, p []byte, off int64) (int, error) {
+	if s.writeFileAt != nil {
+		return s.writeFileAt(f, p, off)
+	}
+	return f.WriteAt(p, off)
+}
+
 func (s *FramedSpool) spillToDisk(newFrame []byte, newRawLen int, newCompressed bool) error {
 	totalToSpill := s.storedBytes + int64(len(newFrame))
 	if err := s.reserveDiskSpace(totalToSpill); err != nil {
@@ -381,19 +390,33 @@ func (s *FramedSpool) spillToDisk(newFrame []byte, newRawLen int, newCompressed 
 		s.diskReserved -= totalToSpill
 		return errors.Wrap(err, "failed to create spool file")
 	}
-	s.file = f
-	s.filePath = f.Name()
 
+	rollback := func() {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+		s.diskBudget.Release(totalToSpill)
+		s.diskReserved -= totalToSpill
+	}
+
+	offsets := make([]int64, len(s.memFrames))
 	var offset int64
 	for i, mf := range s.memFrames {
-		if _, err := s.file.WriteAt(mf, offset); err != nil {
+		if _, err := s.fileWriteAt(f, mf, offset); err != nil {
+			rollback()
 			return errors.Wrap(err, "failed to spill spool frame to disk")
 		}
-		s.frames[i].diskOffset = offset
+		offsets[i] = offset
 		offset += int64(len(mf))
 	}
-	if _, err := s.file.WriteAt(newFrame, offset); err != nil {
+	if _, err := s.fileWriteAt(f, newFrame, offset); err != nil {
+		rollback()
 		return errors.Wrap(err, "failed to write spool frame to disk")
+	}
+
+	s.file = f
+	s.filePath = f.Name()
+	for i, off := range offsets {
+		s.frames[i].diskOffset = off
 	}
 	s.frames = append(s.frames, spoolFrame{
 		diskOffset: offset,
@@ -540,8 +563,13 @@ func (s *FramedSpool) ReadAt(p []byte, off int64) (int, error) {
 func (s *FramedSpool) readFromFrame(frameIdx int, f spoolFrame, intraOff int, dst []byte) error {
 	if !f.compressed {
 		if s.file != nil {
-			_, err := s.file.ReadAt(dst, f.diskOffset+int64(intraOff))
-			return err
+			if _, err := s.file.ReadAt(dst, f.diskOffset+int64(intraOff)); err != nil {
+				if errors.Is(err, io.EOF) {
+					return io.ErrUnexpectedEOF
+				}
+				return err
+			}
+			return nil
 		}
 		copy(dst, s.memFrames[frameIdx][intraOff:intraOff+len(dst)])
 		return nil
@@ -551,6 +579,9 @@ func (s *FramedSpool) readFromFrame(frameIdx int, f spoolFrame, intraOff int, ds
 	if s.file != nil {
 		compBytes = make([]byte, f.storedLen)
 		if _, err := s.file.ReadAt(compBytes, f.diskOffset); err != nil {
+			if errors.Is(err, io.EOF) {
+				return io.ErrUnexpectedEOF
+			}
 			return err
 		}
 	} else {
@@ -584,6 +615,20 @@ func (s *FramedSpool) readFromFrame(frameIdx int, f spoolFrame, intraOff int, ds
 	}
 	copy(dst, decoded[intraOff:intraOff+len(dst)])
 	return nil
+}
+
+// statfsAvailableBytes converts statfs block counts into available bytes.
+// On 64-bit Linux, f_bavail is signed in the kernel ABI and wraps negative
+// values into the top half of uint64, which must clamp to 0.
+func statfsAvailableBytes(bavail uint64, bsize int64) int64 {
+	if bsize <= 0 || bavail == 0 || bavail >= 1<<63 {
+		return 0
+	}
+	avail := int64(bavail)
+	if avail > math.MaxInt64/bsize {
+		return math.MaxInt64
+	}
+	return avail * bsize
 }
 
 func getZstdEncoder() *zstd.Encoder {
