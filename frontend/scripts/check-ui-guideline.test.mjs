@@ -50,6 +50,32 @@ describe("check-ui-guideline", () => {
     }
   );
 
+  test.each(["AgentPopoverContent", "PopoverContent"])(
+    "checks %s independently of its trigger's alert actions",
+    (surface) => {
+      const scanPopover = (feedback) => scanSource(
+        `const result = <AlertActions>
+          <${surface}><div>
+            <FormControlGroup><FormError>Invalid limit</FormError></FormControlGroup>
+            {failed && ${feedback}}
+          </div></${surface}>
+        </AlertActions>;`,
+        "src/Recovery.tsx"
+      );
+      expect(scanPopover('<Alert variant="error">Save failed</Alert>')).toEqual([]);
+      expect(scanPopover("<FormError>Save failed</FormError>")).toEqual([
+        expect.objectContaining({ rule: "no-standalone-form-error", token: surface }),
+      ]);
+      expect(scanPopover("<AlertActions><Alert>Failed</Alert></AlertActions>")).toEqual([
+        expect.objectContaining({ rule: "no-alert-in-actions" }),
+      ]);
+      expect(scanSource(
+        `const result = <Alert>Saved.<${surface}><pre className="max-h-32">Preview</pre></${surface}></Alert>;`,
+        "src/Recovery.tsx"
+      )).toEqual([]);
+    }
+  );
+
   test("allows content-aligned action props and inline captions", () => {
     expect(
       scanSource(

@@ -45,25 +45,27 @@ const mocks = vi.hoisted(() => ({
 
 let ProjectDatabasesPage: typeof import("./ProjectDatabasesPage").ProjectDatabasesPage;
 
-vi.mock("react-i18next", () => ({
-  initReactI18next: { type: "3rdParty", init: () => {} },
-  Trans: ({
-    i18nKey,
-    components,
-  }: {
-    i18nKey: string;
-    components?: { instance?: React.ReactNode };
-  }) => (
-    <>
-      {i18nKey}
-      {components?.instance}
-    </>
-  ),
-  useTranslation: () => ({
-    t: (key: string, options?: { instance?: string }) =>
-      options?.instance ? `${key}:${options.instance}` : key,
-  }),
-}));
+vi.mock("react-i18next", async (importOriginal) => {
+  const { Trans } = await importOriginal<typeof import("react-i18next")>();
+  const { createInstance } = await import("i18next");
+  const { default: enUS } = await import("@/locales/en-US.json");
+  const i18n = createInstance();
+  await i18n.init({ lng: "en-US", resources: { "en-US": { translation: enUS } } });
+  return {
+    initReactI18next: { type: "3rdParty", init: () => {} },
+    Trans: ({
+      i18nKey,
+      components,
+    }: {
+      i18nKey: string;
+      components: Record<string, React.ReactElement>;
+    }) => <Trans i18n={i18n} i18nKey={i18nKey} components={components} />,
+    useTranslation: () => ({
+      t: (key: string, options?: { instance?: string }) =>
+        options?.instance ? `${key}:${options.instance}` : key,
+    }),
+  };
+});
 
 vi.mock("@/app/router", () => ({
   router: {
@@ -642,24 +644,21 @@ describe("ProjectDatabasesPage", () => {
       root.render(<ProjectDatabasesPage projectId="demo" />);
     });
 
-    expect(container.textContent).toContain(
-      "db.project-instance-syncing-titleProd Instance"
-    );
-    expect(container.textContent).not.toContain(
-      "db.project-instance-syncing-titleprod"
-    );
-    expect(container.textContent).toContain(
-      "db.project-instance-syncing-description"
-    );
-    expect(container.textContent).toContain("common.refresh");
+    const alert = within(container).getByRole("alert");
+    expect(alert).toHaveTextContent("Databases from Prod Instance are syncing.");
+    expect(
+      within(alert).getByRole("link", { name: "Prod Instance" })
+    ).toHaveAttribute("href");
+    expect(alert).toHaveTextContent("db.project-instance-syncing-description");
     expect(container.textContent).toContain(
       "db.project-instance-syncing-empty"
     );
     expect(container.textContent).not.toContain("project.connect-database");
 
-    const refreshButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("common.refresh")
-    ) as HTMLButtonElement;
+    const refreshButton = within(container).getByRole("button", {
+      name: "common.refresh",
+    });
+    expect(alert).toContainElement(refreshButton);
     expect(refreshButton.closest('[data-slot="alert-actions"]')).toHaveClass(
       "mt-3"
     );
@@ -689,7 +688,7 @@ describe("ProjectDatabasesPage", () => {
     });
 
     expect(container.textContent).not.toContain(
-      "db.project-instance-syncing-title"
+      "db.project-instance-syncing-description"
     );
 
     mocks.routerCurrentQuery = { syncingInstance: "prod" };
@@ -698,7 +697,7 @@ describe("ProjectDatabasesPage", () => {
     });
 
     expect(container.textContent).toContain(
-      "db.project-instance-syncing-titleProd Instance"
+      "Databases from Prod Instance are syncing."
     );
 
     act(() => {
@@ -721,7 +720,7 @@ describe("ProjectDatabasesPage", () => {
     });
 
     expect(container.textContent).toContain(
-      "db.project-instance-syncing-title"
+      "db.project-instance-syncing-description"
     );
 
     await act(async () => {
@@ -730,7 +729,7 @@ describe("ProjectDatabasesPage", () => {
     });
 
     expect(container.textContent).not.toContain(
-      "db.project-instance-syncing-title"
+      "db.project-instance-syncing-description"
     );
     const button = container.querySelector("button") as HTMLButtonElement;
     expect(button.textContent?.trim()).toContain("database.create-database");
@@ -778,7 +777,7 @@ describe("ProjectDatabasesPage", () => {
       "db.project-instance-synced-sql-editor-action"
     );
     expect(container.textContent).not.toContain(
-      "db.project-instance-syncing-title"
+      "db.project-instance-syncing-description"
     );
     expect(
       container

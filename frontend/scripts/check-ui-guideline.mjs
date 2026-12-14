@@ -267,11 +267,16 @@ const scanTextPill = (node, path, counts) => {
 };
 
 const alertTags = new Set(["Alert", "ProjectPageInfo", "WorkspacePageInfo"]);
-const operationSurfaces = new Set([
+const portaledSurfaces = new Set([
+  "AgentPopoverContent",
   "AlertDialogContent",
-  "ConfirmationPopover",
   "DialogContent",
+  "PopoverContent",
   "SheetContent",
+]);
+const operationSurfaces = new Set([
+  ...portaledSurfaces,
+  "ConfirmationPopover",
   "ProjectPageLayout",
   "WorkspacePageLayout",
 ]);
@@ -287,6 +292,7 @@ const scanAlertContract = (node, path, counts) => {
       if (ts.isJsxAttribute(parent)) break;
       if (!ts.isJsxElement(parent)) continue;
       const surface = getTagName(parent.openingElement.tagName);
+      if (surface === "div") continue;
       if (operationSurfaces.has(surface)) {
         addViolation(counts, path, "no-standalone-form-error", surface);
       }
@@ -310,7 +316,11 @@ const scanAlertContract = (node, path, counts) => {
     addViolation(counts, path, "no-hidden-alert-icon", "showIcon");
   }
   for (let parent = node.parent; parent && !ts.isFunctionLike(parent); parent = parent.parent) {
-    if (ts.isJsxElement(parent) && getTagName(parent.openingElement.tagName) === "AlertActions") {
+    if (!ts.isJsxElement(parent)) continue;
+    const tag = getTagName(parent.openingElement.tagName);
+    // A popup renders outside the action row that owns its trigger.
+    if (portaledSurfaces.has(tag)) break;
+    if (tag === "AlertActions") {
       addViolation(counts, path, "no-alert-in-actions", "AlertActions");
       break;
     }
@@ -335,7 +345,7 @@ const scanAlertContract = (node, path, counts) => {
   const visitChild = (child) => {
     if (ts.isJsxElement(child)) {
       const tag = getTagName(child.openingElement.tagName);
-      if (alertTags.has(tag)) return;
+      if (alertTags.has(tag) || portaledSurfaces.has(tag)) return;
       if (tag === "p" || tag === "pre") scanCopy(child.openingElement);
       if (tag === "AlertActions") {
         addViolation(counts, path, "no-alert-action-children", tag);

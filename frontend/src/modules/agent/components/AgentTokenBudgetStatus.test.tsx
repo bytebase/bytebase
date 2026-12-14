@@ -290,7 +290,10 @@ describe("AgentTokenBudgetStatus", () => {
     const input = await openIncrease();
     fireEvent.change(input, { target: { value } });
     expect(input).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByRole("alert")).toHaveTextContent("Enter a limit greater than 1.1 K tokens, with up to 3 decimal places.");
+    const validation = screen.getByRole("alert");
+    expect(validation).toHaveTextContent("Enter a limit greater than 1.1 K tokens, with up to 3 decimal places.");
+    expect(input).toHaveAccessibleDescription(/Enter a limit greater than 1\.1 K tokens/);
+    expect(validation).toHaveAttribute("data-slot", "form-error");
     expect(screen.getByRole("button", { name: "Increase and resume" })).toBeDisabled();
     expect(onIncreaseLimit).not.toHaveBeenCalled();
   });
@@ -304,23 +307,30 @@ describe("AgentTokenBudgetStatus", () => {
     expect(onResume).not.toHaveBeenCalled();
   });
 
-  test("keeps a rejected increase and resume editable without showing Resume", async () => {
+  test("frames an increase failure above the popover decisions and keeps the limit editable", async () => {
     const { onIncreaseLimit, onResume } = setup({ ...chat, status: "paused", runCheckpoint: checkpoint, runBudget: { ...chat.runBudget!, totalTokensUsed: 1100 } });
     onIncreaseLimit.mockResolvedValueOnce(false);
     const input = await openIncrease();
     fireEvent.change(input, { target: { value: "2" } });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Increase and resume" })));
     expect(screen.getByRole("spinbutton")).toHaveValue(2);
-    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't update this run. Try again.");
+    const failure = screen.getByRole("alert");
+    expect(failure).toHaveTextContent("Couldn't update this run. Try again.");
+    expect(failure).toHaveClass("border-error/40", "bg-error/10", "text-sm");
+    expect(failure.querySelector("svg.lucide-circle-alert")).not.toBeNull();
+    expect(failure.closest('[data-slot="alert-actions"]')).toBeNull();
     const confirm = screen.getByRole("button", { name: "Increase and resume" });
     const actions = confirm.parentElement!;
     expect(actions).toHaveClass("w-full", "flex-wrap", "justify-end", "gap-2");
     expect(actions.parentElement?.lastElementChild).toBe(actions);
-    expect(screen.getByRole("alert").compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(actions.previousElementSibling).toBe(failure);
     for (const command of actions.querySelectorAll("button")) {
       expectRegularCommand(command, false);
     }
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(onResume).not.toHaveBeenCalled();
   });
 
@@ -609,9 +619,11 @@ describe("AgentTokenBudgetStatus", () => {
     rerender(<AgentTokenBudgetStatus chat={{ ...exhaustedChat, runBudget: { ...exhaustedChat.runBudget, limit: 3000 } }} onIncreaseLimit={onIncreaseLimit} onResume={onResume} onEndRun={onEndRun} />);
     expect(screen.getByRole("spinbutton")).toHaveValue(3);
     await act(async () => finish(false));
-    expect(screen.getByText("Couldn't update this run. Try again.")).toHaveAttribute("role", "alert");
+    const failure = screen.getByText("Couldn't update this run. Try again.");
+    expect(failure.closest('[role="alert"]')).toHaveClass("border-error/40", "bg-error/10");
     expect(screen.getByRole("spinbutton")).toBeEnabled();
     fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "4" } });
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("button", { name: "Increase and resume" })).toBeEnabled();
     expect(onResume).not.toHaveBeenCalled();
   });

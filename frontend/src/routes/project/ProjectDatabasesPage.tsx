@@ -843,22 +843,13 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
         onDatabasesChange={setVisibleDatabases}
         refreshToken={refreshToken}
         emptyPlaceholder={
-          showSyncingInstanceHint ? (
-            <div className="flex flex-col items-center gap-y-3 text-center">
-              <div className="text-sm text-control-light">
-                {t("db.project-instance-syncing-empty")}
-              </div>
-              <Button size="sm" appearance="outline" onClick={refresh}>
-                {t("common.refresh")}
-              </Button>
-            </div>
-          ) : (
-            <span className="text-sm text-control-light">
-              {emptyProjectHasInstance
+          <span className="text-sm text-control-light">
+            {showSyncingInstanceHint
+              ? t("db.project-instance-syncing-empty")
+              : emptyProjectHasInstance
                 ? t("project.add-database-empty-placeholder")
                 : t("project.connect-instance-empty-placeholder")}
-            </span>
-          )
+          </span>
         }
       />
 

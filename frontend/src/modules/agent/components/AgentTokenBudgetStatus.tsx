@@ -105,6 +105,13 @@ function TokenBudgetStatus({
         ? formatter.format(budget.totalTokensUsed)
         : undefined;
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (pending) return;
+    setOpen(nextOpen);
+    setFailed(false);
+    if (nextOpen) setDraft(defaultLimit);
+  };
+
   const perform = async (
     action: () => Promise<boolean | void> | boolean | void
   ) => {
@@ -136,15 +143,7 @@ function TokenBudgetStatus({
         </Button>
       )}
       {(canIncrease || open) && (
-        <AgentPopover
-          open={open}
-          onOpenChange={(nextOpen) => {
-            if (pending) return;
-            setOpen(nextOpen);
-            setFailed(false);
-            if (nextOpen) setDraft(defaultLimit);
-          }}
-        >
+        <AgentPopover open={open} onOpenChange={handleOpenChange}>
           <AgentPopoverTrigger
             render={
               <Button
@@ -204,7 +203,9 @@ function TokenBudgetStatus({
                 )}
               </FormControlGroup>
               {failed && (
-                <FormError>{t("agent.token-budget.action-failed")}</FormError>
+                <Alert variant="error">
+                  {t("agent.token-budget.action-failed")}
+                </Alert>
               )}
               <AgentActionGroup data-agent-token-budget-popover-actions>
                 <Button
@@ -212,7 +213,7 @@ function TokenBudgetStatus({
                   className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   appearance="outline"
                   disabled={pending}
-                  onClick={() => setOpen(false)}
+                  onClick={() => handleOpenChange(false)}
                 >
                   {t("common.cancel")}
                 </Button>
