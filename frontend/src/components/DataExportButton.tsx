@@ -278,6 +278,18 @@ export function DataExportButton({
     destinations[0] ?? ExportDestination.DOWNLOAD
   );
   const isDownload = destination !== ExportDestination.SHAREPOINT;
+  const allowUnlimitedRows =
+    !isDownload && maximumExportCount === Number.MAX_VALUE;
+
+  const handleDestinationChange = (nextDestination: ExportDestination) => {
+    setDestination(nextDestination);
+    if (
+      nextDestination !== ExportDestination.SHAREPOINT &&
+      (limit === 0 || limit > presetMax)
+    ) {
+      setLimit(presetMax);
+    }
+  };
 
   const resetForm = useCallback(() => {
     setLimit(defaultLimit);
@@ -322,8 +334,9 @@ export function DataExportButton({
   );
 
   const validateOption = validate ?? (() => true);
+  const limitIsValid = limit > 0 || (allowUnlimitedRows && limit === 0);
   const formIsValid =
-    limit > 0 &&
+    limitIsValid &&
     destinations.includes(destination) &&
     validateOption(currentOption);
 
@@ -592,7 +605,9 @@ export function DataExportButton({
                       className="flex-col items-start gap-y-2"
                       value={String(destination)}
                       onValueChange={(value) =>
-                        setDestination(Number(value) as ExportDestination)
+                        handleDestinationChange(
+                          Number(value) as ExportDestination
+                        )
                       }
                     >
                       {destinations.map((option) => (
@@ -621,6 +636,7 @@ export function DataExportButton({
                     value={limit}
                     onChange={setLimit}
                     maximum={presetMax}
+                    allowUnlimited={allowUnlimitedRows}
                     className="h-9"
                   />
                 </FormField>

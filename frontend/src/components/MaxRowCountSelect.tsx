@@ -12,10 +12,13 @@ import {
 import { cn } from "@/lib/utils";
 import { minmax } from "@/utils";
 
+const INT32_MAX = 2_147_483_647;
+
 type MaxRowCountSelectProps = {
   readonly value: number;
   readonly onChange: (value: number) => void;
   readonly maximum: number;
+  readonly allowUnlimited?: boolean;
   readonly quaternary?: boolean;
   readonly className?: string;
 };
@@ -24,6 +27,7 @@ export function MaxRowCountSelect({
   value,
   onChange,
   maximum,
+  allowUnlimited = false,
   quaternary = false,
   className,
 }: MaxRowCountSelectProps) {
@@ -40,6 +44,12 @@ export function MaxRowCountSelect({
     return list;
   }, [maximum]);
 
+  const minLimit = first(rowCountOptions) ?? 1;
+  const maxLimit = allowUnlimited
+    ? INT32_MAX
+    : (last(rowCountOptions) ?? 100000);
+  const isUnlimited = allowUnlimited && value === 0;
+
   const handlePresetClick = (n: number) => {
     onChange(n);
     setOpen(false);
@@ -47,11 +57,8 @@ export function MaxRowCountSelect({
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawValue = Number(e.target.value);
-    const clamped = minmax(
-      Number.isNaN(rawValue) ? 0 : rawValue,
-      first(rowCountOptions) ?? 1,
-      last(rowCountOptions) ?? 100000
-    );
+    const normalized = Number.isFinite(rawValue) ? Math.trunc(rawValue) : 0;
+    const clamped = minmax(normalized, minLimit, maxLimit);
     onChange(clamped);
   };
 
@@ -67,7 +74,9 @@ export function MaxRowCountSelect({
         }
       >
         {t("sql-editor.result-limit.self")}{" "}
-        {t("common.rows.n-rows", { n: value })}
+        {isUnlimited
+          ? t("export-data.all-rows")
+          : t("common.rows.n-rows", { n: value })}
         <ChevronRight className="size-4 ml-1" />
       </PopoverTrigger>
       <PopoverContent side="bottom" align="start" className="p-1 min-w-32">
@@ -88,14 +97,32 @@ export function MaxRowCountSelect({
               {t("common.rows.n-rows", { n })}
             </Button>
           ))}
-          <div className="flex items-center gap-1 px-3 py-1.5 border-t mt-1">
+          {allowUnlimited && (
+            <Button
+              type="button"
+              appearance="secondary"
+              size="md"
+              className={cn(
+                "h-auto justify-start px-3 py-1.5 text-left text-sm",
+                "hover:bg-control-bg",
+                isUnlimited && "bg-control-bg font-medium"
+              )}
+              onClick={() => handlePresetClick(0)}
+            >
+              {t("export-data.all-rows")}
+            </Button>
+          )}
+          <div className="flex items-center gap-1 px-3 py-1.5 border-t border-block-border mt-1">
             <Input
               size="xs"
               type="number"
-              className="w-20 border border-control-border rounded-xs px-2 py-0.5 text-sm"
-              value={value}
-              min={first(rowCountOptions) ?? 1}
-              max={last(rowCountOptions) ?? 100000}
+              className={cn(
+                allowUnlimited ? "w-28" : "w-20",
+                "border border-control-border rounded-xs px-2 py-0.5 text-sm"
+              )}
+              value={isUnlimited ? "" : value}
+              min={minLimit}
+              max={maxLimit}
               onChange={handleInputChange}
             />
             <span className="text-sm">{t("common.rows.self")}</span>

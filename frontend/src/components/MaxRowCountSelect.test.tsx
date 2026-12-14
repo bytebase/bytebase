@@ -162,4 +162,127 @@ describe("MaxRowCountSelect", () => {
     expect(mocks.minmax).toHaveBeenCalled();
     unmount();
   });
+
+  test("default mode hides All rows and clamps custom input to 100000", () => {
+    const onChange = vi.fn();
+    mocks.minmax.mockImplementation((v: number, min: number, max: number) =>
+      Math.min(Math.max(v, min), max)
+    );
+    const { container, render, unmount } = renderIntoContainer(
+      <MaxRowCountSelect
+        value={1000}
+        onChange={onChange}
+        maximum={Number.MAX_VALUE}
+      />
+    );
+    render();
+
+    const content = container.querySelector("[data-testid='popover-content']");
+    expect(content?.textContent).not.toContain("export-data.all-rows");
+
+    const input = container.querySelector(
+      "[data-testid='popover-content'] input[type='number']"
+    ) as HTMLInputElement;
+    expect(input.max).toBe("100000");
+
+    act(() => {
+      Object.defineProperty(input, "value", {
+        writable: true,
+        value: "500000",
+      });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith(100000);
+    unmount();
+  });
+
+  test("allowUnlimited renders All rows, selects 0, and supports up to INT32_MAX", () => {
+    const onChange = vi.fn();
+    mocks.minmax.mockImplementation((v: number, min: number, max: number) =>
+      Math.min(Math.max(v, min), max)
+    );
+    const { container, render, unmount } = renderIntoContainer(
+      <MaxRowCountSelect
+        value={1000}
+        onChange={onChange}
+        maximum={100000}
+        allowUnlimited
+      />
+    );
+    render();
+
+    const buttons = Array.from(
+      container.querySelectorAll(
+        "[data-testid='popover-content'] button[type='button']"
+      )
+    );
+    const allRowsButton = buttons.find((b) =>
+      b.textContent?.includes("export-data.all-rows")
+    );
+    expect(allRowsButton).toBeTruthy();
+
+    act(() => {
+      (allRowsButton as HTMLButtonElement).click();
+    });
+    expect(onChange).toHaveBeenCalledWith(0);
+
+    const input = container.querySelector(
+      "[data-testid='popover-content'] input[type='number']"
+    ) as HTMLInputElement;
+    expect(input.max).toBe("2147483647");
+
+    act(() => {
+      Object.defineProperty(input, "value", {
+        writable: true,
+        value: "500000",
+      });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith(500000);
+
+    act(() => {
+      Object.defineProperty(input, "value", {
+        writable: true,
+        value: "9999999999",
+      });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith(2147483647);
+    unmount();
+  });
+
+  test("allowUnlimited displays All rows in trigger and empty custom input when value is 0", () => {
+    const onChange = vi.fn();
+    mocks.minmax.mockImplementation((v: number, min: number, max: number) =>
+      Math.min(Math.max(v, min), max)
+    );
+    const { container, render, unmount } = renderIntoContainer(
+      <MaxRowCountSelect
+        value={0}
+        onChange={onChange}
+        maximum={100000}
+        allowUnlimited
+      />
+    );
+    render();
+
+    const trigger = container.querySelector("[data-testid='popover-trigger']");
+    expect(trigger?.textContent).toContain("export-data.all-rows");
+    expect(trigger?.textContent).not.toContain("common.rows.n-rows");
+
+    const input = container.querySelector(
+      "[data-testid='popover-content'] input[type='number']"
+    ) as HTMLInputElement;
+    expect(input.value).toBe("");
+
+    act(() => {
+      Object.defineProperty(input, "value", {
+        writable: true,
+        value: "250000",
+      });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith(250000);
+    unmount();
+  });
 });

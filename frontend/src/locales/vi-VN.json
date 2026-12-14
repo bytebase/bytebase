@@ -1523,6 +1523,7 @@
     "unexpected-error-description": "Đã xảy ra lỗi không mong muốn khi hiển thị trang này. Tải lại thường sẽ khắc phục được; nếu lỗi tiếp diễn, vui lòng báo cáo cho quản trị viên."
   },
   "export-data": {
+    "all-rows": "Tất cả các hàng",
     "destination": {
       "download": "Tải xuống",
       "self": "Đích xuất",
