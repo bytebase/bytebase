@@ -153,16 +153,19 @@ vi.mock("./EmptyView", () => ({
 vi.mock("./SingleResultView", () => ({
   SingleResultView: ({
     execution,
+    exportGrantError,
     onExport,
     requestExportSlot,
     showExport,
   }: {
     execution?: unknown;
+    exportGrantError?: React.ReactNode;
     onExport: (request: unknown) => void;
     requestExportSlot?: React.ReactNode;
     showExport: boolean;
   }) => (
     <>
+      {exportGrantError}
       {execution && <button type="button">Analyze with Agent</button>}
       {showExport ? (
         <button
@@ -629,6 +632,22 @@ describe("ResultView", () => {
     error: "",
     results: [create(QueryResultSchema, { statement: "SELECT 1" })],
   };
+
+  test.each([1, 2])("keeps one retryable export error outside the controls for %i result sets", (count) => {
+    const retry = vi.fn();
+    useExportGrantBypass.mockReturnValue({
+      loading: false, failedDatabases: [database.name], matchedDatabases: [],
+      unmatchedDatabases: [database.name], grantName: "", retry,
+    });
+    render(<ResultView executeParams={executeParams} database={database}
+      resultSet={{ error: "", results: Array.from({ length: count }, () => queryResult.results[0]) }} />);
+    const notice = screen.getByRole("alert");
+    expect(notice).toHaveClass("bg-error/10", "border-error/40");
+    expect(notice.closest('[role="tablist"], .result-toolbar')).toBeNull();
+    expect(screen.queryByTestId("request-export")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "sql-editor.export-grant-lookup-retry" }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
 
   test("bb.sql.export offers Export without looking up a grant", () => {
     exportAccess.databasesWithExport = [database.name];

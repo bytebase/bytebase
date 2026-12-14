@@ -1007,7 +1007,6 @@ export function AgentResourcePicker({
                     <div className="p-2">
                       <Alert
                         variant="error"
-                        appearance="caption"
                         actions={
                           <AlertActions>
                             <AlertRetryButton

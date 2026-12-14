@@ -11,8 +11,12 @@ import {
 } from "@/app/router/handles";
 import { ExternalUrlAlert } from "@/components/ExternalUrlAlert";
 import { RouterLink } from "@/components/RouterLink";
-import { Alert, AlertActions } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
@@ -580,12 +584,7 @@ export function ProjectWebhookForm({
                         to={{ name: WORKSPACE_ROUTE_IM }}
                         target="_blank"
                         rel="noreferrer"
-                        className={buttonVariants({
-                          appearance: "outline",
-                          size: "sm",
-                          className:
-                            "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere",
-                        })}
+                        className={alertActionLinkClassName()}
                       >
                         {t("common.configure-now")}
                       </RouterLink>

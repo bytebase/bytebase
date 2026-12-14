@@ -286,9 +286,7 @@ export function InstanceActionDropdown({
           </label>
         )}
         {archiveOutcomeUnknown && (
-          <Alert variant="warning" appearance="caption">
-            {t("common.action-outcome-unknown")}
-          </Alert>
+          <Alert variant="warning">{t("common.action-outcome-unknown")}</Alert>
         )}
       </ConfirmationPopover>
       <InstanceDeleteDialog

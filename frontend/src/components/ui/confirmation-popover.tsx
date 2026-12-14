@@ -129,11 +129,7 @@ export function ConfirmationPopover({
             </div>
           )}
           {children}
-          {failed && (
-            <Alert variant="error" appearance="caption">
-              {t("common.failed")}
-            </Alert>
-          )}
+          {failed && <Alert variant="error">{t("common.failed")}</Alert>}
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               ref={cancelRef}

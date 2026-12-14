@@ -741,8 +741,12 @@ describe("AgentChat", () => {
     try{
       expect(view.container.textContent).toContain("Past question");
       expect(view.container.textContent).not.toContain("Other private chat");
-      expect(view.container.textContent).toContain("agent.interrupted");
-      expect(view.container.textContent).toContain("Source failure");
+      const notice = within(view.container).getByRole("note");
+      expect(notice).toHaveClass("border-error/40", "bg-error/10", "text-sm");
+      expect(notice.querySelector(":scope > svg")).toHaveClass("size-5");
+      expect(within(notice).getByRole("heading")).toHaveTextContent("agent.interrupted");
+      expect(within(notice).getByText("Source failure").closest(".wrap-anywhere")).not.toBeNull();
+      expect(within(notice).queryByRole("button")).toBeNull();
       expect(view.container.querySelector("[data-agent-user-message]")).not.toBeNull();
       expect(view.container.querySelector("[data-agent-answer] pre")).not.toBeNull();
       expect(view.container.querySelector('[aria-label="agent.resend-message"]')).toBeNull();
@@ -4263,12 +4267,11 @@ describe("AgentChat", () => {
       expect(result).not.toBeNull();
       expect(result?.textContent).toContain("agent.request-stopped-by-user");
       expect(result?.textContent).toContain("agent.request-stopped-retry-hint");
-      const stoppedTitle = Array.from(result!.querySelectorAll("span")).find(
-        (element) => element.textContent === "agent.request-stopped-by-user"
-      );
-      expect(stoppedTitle).toHaveClass("text-main");
-      expect(stoppedTitle).not.toHaveClass("text-warning");
-      expect(result?.querySelector("svg.lucide-triangle-alert")).not.toBeNull();
+      expect(result).toHaveAttribute("role", "status");
+      expect(result).toHaveClass("border-warning/40", "bg-warning/10", "text-main", "text-sm");
+      expect(result?.querySelector(":scope > svg")).toHaveClass("lucide-triangle-alert", "size-5");
+      expect(result?.querySelector("h5")).toHaveTextContent("agent.request-stopped-by-user");
+      expect(result?.querySelector('[data-slot="alert-footer"]')).toBeNull();
       expect(toolRow).toBeDefined();
       expect(
         toolRow &&
@@ -4349,6 +4352,7 @@ describe("AgentChat", () => {
         try {
           const result = container.querySelector(status === "error" ? '[role="alert"]' : "[data-agent-interruption-status]");
           expect(result?.textContent).toContain(status === "error" ? "Request stopped" : "agent.request-stopped-by-user");
+          expect(result?.querySelector('[data-slot="alert-footer"] [data-slot="alert-actions"]')).toHaveTextContent("agent.retry-last-chat-turn");
           expect(container.querySelector("[data-agent-interruption-status]") === null).toBe(status === "error");
           const retry = Array.from(result?.querySelectorAll("button") ?? []).find(
             (button) => button.textContent === "agent.retry-last-chat-turn"
@@ -4440,6 +4444,10 @@ describe("AgentChat", () => {
       expect(result).not.toBeNull();
       expect(result?.textContent).toContain("agent.interrupted");
       expect(result?.textContent).toContain("agent.interrupted-retry-hint");
+      expect(result).toHaveAttribute("role", "status");
+      expect(result).toHaveClass("border-error/40", "bg-error/10", "text-error", "text-sm");
+      expect(result?.querySelector(":scope > svg")).toHaveClass("lucide-circle-alert", "size-5");
+      expect(result?.querySelector('[data-slot="alert-footer"]')).toHaveTextContent("agent.retry-last-chat-turn");
       const retry = [...(result?.querySelectorAll("button") ?? [])].find(
         (button) => button.textContent === "agent.retry-last-chat-turn"
       );

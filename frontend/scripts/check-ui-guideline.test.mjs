@@ -21,12 +21,22 @@ describe("check-ui-guideline", () => {
     }
   );
 
-  test("allows content-aligned action props and separate Agent caption rows", () => {
+  test.each([
+    ['<Alert appearance="caption" actions={<Retry />} />', "no-caption-alert-actions"],
+    ['<Alert appearance={"caption"} actions={<Retry />} />', "no-caption-alert-actions"],
+    ['<ProjectPageInfo showIcon={false} />', "no-hidden-alert-icon"],
+    ['<AlertActions>{failed && <Alert variant="error">Failed</Alert>}</AlertActions>', "no-alert-in-actions"],
+  ])("rejects standalone alert layout overrides: %s", (jsx, rule) => {
+    expect(scanSource(`const result = ${jsx};`, "src/Recovery.tsx"))
+      .toEqual([expect.objectContaining({ rule, count: 1 })]);
+  });
+
+  test("allows content-aligned action props and inline captions", () => {
     expect(
       scanSource(
         `export const Recovery = () => <>
           <Alert actions={<AlertActions><Retry /></AlertActions>}>Request failed.</Alert>
-          <Alert appearance="caption">Continuation is unavailable.</Alert>
+          <Alert appearance="caption">Field unavailable.</Alert>
           <AlertActions><PrepareAgain /></AlertActions>
         </>;`,
         "src/Recovery.tsx"

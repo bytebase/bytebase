@@ -247,6 +247,7 @@ describe("WelcomeAccessGrants", () => {
       screen.queryByRole("button", { name: "sql-editor.request-access-grant" })
     ).toBeNull();
     expect(screen.getByText("sql-editor.landing.unavailable")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   test("filters foreign callers, foreign projects, and ineligible statuses", async () => {

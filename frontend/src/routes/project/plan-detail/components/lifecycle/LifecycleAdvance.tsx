@@ -16,9 +16,10 @@
 //
 // Callers reset it by navigation: key the element on the plan so a surface
 // opened for one plan cannot greet the reader on the next.
-import { CircleX, Clock3, Loader2 } from "lucide-react";
+import { Clock3, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import type { AdvanceBlocker, AdvanceDecision } from "./advanceState";
@@ -116,63 +117,57 @@ export function LifecycleAdvanceButton({
           initialFocus={false}
         >
           {showBlockers ? (
-            <div className="divide-y" role="alert">
-              <p className="px-4 py-2.5 text-sm font-medium text-error">
-                {heading}
-              </p>
-              {blockers.map((blocker) => (
-                <div
-                  className="flex items-start gap-x-2 px-4 py-2.5 text-sm text-control"
-                  key={blocker.id}
-                >
-                  {blocker.kind === "wait" ? (
-                    <Clock3 className="mt-0.5 size-4 shrink-0 text-warning" />
-                  ) : (
-                    <CircleX className="mt-0.5 size-4 shrink-0 text-error" />
-                  )}
-                  <span className="min-w-0 flex-1">{blocker.message}</span>
-                  {blocker.kind === "wait" && (
-                    <span className="shrink-0 text-xs text-control-light">
-                      {t("plan.blocker.clears-on-its-own")}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
+            <Alert variant="error" title={heading}>
+              <ul className="mt-1 flex list-disc flex-col gap-1 pl-4">
+                {blockers.map((blocker) => (
+                  <li key={blocker.id}>
+                    {blocker.message}
+                    {blocker.kind === "wait" && (
+                      <span className="flex items-center gap-1 text-xs text-control-light">
+                        <Clock3 className="size-3.5 shrink-0" />
+                        {t("plan.blocker.clears-on-its-own")}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Alert>
           ) : (
             decision && (
-              <div className="divide-y">
-                {/* Warning-toned: the action can still proceed, so this must not
-                    read as the error state the blocker list uses. */}
-                <p className="px-4 py-2.5 text-sm font-medium text-warning">
-                  {decision.headline}
-                </p>
-                <p className="px-4 py-2.5 text-sm text-control">
-                  {decision.body}
-                </p>
-                <div className="flex gap-x-2 rounded-b-sm bg-control-bg/50 px-4 py-2.5">
-                  <Button
-                    disabled={busy}
-                    onClick={() => {
-                      dismiss();
-                      onAdvance();
-                    }}
-                    size="sm"
-                    type="button"
-                  >
-                    {busy && <Loader2 className="size-4 animate-spin" />}
-                    {decision.verb}
-                  </Button>
-                  <Button
-                    appearance="outline"
-                    onClick={dismiss}
-                    size="sm"
-                    type="button"
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                </div>
-              </div>
+              <Alert
+                variant="warning"
+                role="note"
+                title={decision.headline}
+                description={decision.body}
+                actions={
+                  <AlertActions>
+                    <Button
+                      className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+                      disabled={busy}
+                      onClick={() => {
+                        dismiss();
+                        onAdvance();
+                      }}
+                      size="sm"
+                      type="button"
+                    >
+                      {busy && (
+                        <Loader2 className="size-3.5 shrink-0 animate-spin" />
+                      )}
+                      {decision.verb}
+                    </Button>
+                    <Button
+                      appearance="outline"
+                      className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+                      onClick={dismiss}
+                      size="sm"
+                      type="button"
+                    >
+                      {t("common.cancel")}
+                    </Button>
+                  </AlertActions>
+                }
+              />
             )
           )}
         </PopoverContent>

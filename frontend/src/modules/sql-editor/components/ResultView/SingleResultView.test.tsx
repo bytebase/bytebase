@@ -414,6 +414,23 @@ describe("SingleResultView document view", () => {
     expect(screen.getByTestId("result-table")).toBeInTheDocument();
   });
 
+  test("keeps export recovery outside the non-wrapping result toolbar", () => {
+    const { container } = render(
+      <SingleResultView
+        disallowCopyingData={false}
+        params={{ ...params, engine: Engine.POSTGRES }}
+        database={databaseForEngine(Engine.POSTGRES)}
+        result={documentResult()}
+        showExport={false}
+        exportGrantError={<div role="alert">Export lookup failed</div>}
+      />
+    );
+    const toolbar = container.querySelector(".result-toolbar");
+    expect(toolbar).not.toBeNull();
+    expect(toolbar?.previousElementSibling).toBe(screen.getByRole("alert"));
+    expect(screen.getByTestId("result-table")).toBeInTheDocument();
+  });
+
   test.each([Engine.COSMOSDB, Engine.MONGODB])(
     "defaults %s results to native JSON and switches to the table",
     (engine) => {

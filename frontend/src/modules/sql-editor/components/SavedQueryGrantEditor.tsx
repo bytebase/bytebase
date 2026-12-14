@@ -347,7 +347,6 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
     return (
       <Alert
         variant="error"
-        appearance="caption"
         actions={
           <AlertActions>
             <AlertRetryButton onClick={() => void load()}>

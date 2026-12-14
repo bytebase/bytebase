@@ -61,6 +61,7 @@ type Scenario =
   | "storage-unavailable"
   | "error-retry"
   | "error-no-retry"
+  | "imported-error"
   | "interrupted-unexpected"
   | "interrupted-user"
   | "interrupted-user-recoverable"
@@ -253,6 +254,18 @@ function layoutState(scenario: Scenario, workspace: string, project: string) {
         defaultValue: "development_orders",
       };
     }
+  } else if (scenario === "imported-error") {
+    chat.legacySqlImport = {
+      version: 1,
+      readOnly: true,
+      sourceId: "layout-transcript",
+      instance: "",
+      database: "",
+    };
+    messages[1].metadata = {
+      legacySqlStatus: "FAILED",
+      error: `Connection closed. Request ID: ${"abcdef0123456789".repeat(5)}`,
+    };
   } else if (scenario.startsWith("token-")) {
     const active = scenario === "token-warning" || scenario === "token-reached";
     const partial = scenario === "token-multi-action";
@@ -320,7 +333,8 @@ function layoutState(scenario: Scenario, workspace: string, project: string) {
       };
     }
     if (partial)
-      chat.lastError = "A provider attempt ended before usage was reported.";
+      chat.lastError =
+        "A provider attempt ended before usage was reported. The connection was closed before the full response arrived.";
   }
   return {
     currentChatId: chatId,
@@ -577,7 +591,7 @@ async function expectComposerToolbar(composer: Locator, actions: Locator[]) {
   }
 }
 
-async function expectAIConfigurationSpacing(
+async function expectAlertSpacing(
   alert: Locator,
   actions?: Locator
 ) {
@@ -697,7 +711,53 @@ async function captureScenario(
   });
 }
 
+for (const [width, height] of [[320, 568], [390, 667], [844, 390]]) {
+  test(`Agent keeps the composer reachable below expanded token details at ${width}x${height}`, async ({
+    page,
+    provider,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    const agent = await openLayoutFixture(page, "token-multi-action");
+    const status = agent.locator("[data-agent-token-budget]");
+    await status.getByRole("button", { name: "Error details" }).click();
+    await expect(status.locator("pre")).toContainText("The connection was closed");
+
+    const composer = agent.locator("[data-agent-composer]");
+    await expect(composer).toBeInViewport({ ratio: 1 });
+    await captureScenario(page, composer, "token-expanded", width, testInfo);
+    const actions = status.locator("[data-agent-token-budget-actions]");
+    await expect(actions).toBeInViewport({ ratio: 1 });
+    const partial = status.getByText("Some token usage was not reported.");
+    await partial.scrollIntoViewIfNeeded();
+    await expect(partial).toBeInViewport({ ratio: 1 });
+    await expect(actions).toBeInViewport({ ratio: 1 });
+    await captureScenario(page, status, "token-scrolled", width, testInfo);
+    await composer.locator("textarea").fill("A long draft.\n".repeat(30));
+    await expect(composer).toBeInViewport({ ratio: 1 });
+    await expect(actions).toBeInViewport({ ratio: 1 });
+    await expect(agent.locator("[data-agent-send]")).toBeInViewport({ ratio: 1 });
+    expect(provider.calls).toBe(0);
+  });
+}
+
 for (const width of widths) {
+  test(`Agent wraps imported errors without offering a retry at ${width}px`, async ({
+    page,
+    provider,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const agent = await openLayoutFixture(page, "imported-error");
+    const pane = agent.locator("[data-agent-chat-scroll-area]");
+    const note = pane.getByRole("note").filter({ hasText: "Connection closed" });
+    await expectContained(note, pane);
+    await expectContained(pane, agent);
+    await expectAlertSpacing(note);
+    await expect(agent.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
+    await expect(agent.locator("textarea")).toHaveCount(0);
+    await captureScenario(page, note, "imported-error", width, testInfo);
+    expect(provider.calls).toBe(0);
+  });
+
   for (const scenario of [
     "storage-full",
     "storage-unavailable",
@@ -903,16 +963,17 @@ for (const width of widths) {
           })
           .click();
       const reply = agent.getByRole("button", { name: "Reply", exact: true });
-      const composer =
-        scenario === "choose"
-          ? agent.getByRole("radiogroup").locator("../..")
-          : agent.locator("[data-agent-input-row]").locator("../..");
+      const composer = agent.locator("[data-agent-pending-request]").locator("..");
       if (scenario === "choose-custom")
         await agent
           .getByRole("textbox", { name: "Details", exact: true })
           .fill("development_orders");
       await expect(reply).toBeEnabled();
-      await expectAgentResponseActionSize(reply, "md");
+      if (scenario === "choose") {
+        await expectAgentResponseActionSize(reply, "md");
+      } else {
+        await expectComposerToolbar(agent.locator("[data-agent-composer]"), [reply]);
+      }
       await expectContained(reply, composer);
       await expectContained(composer, agent);
       if (scenario !== "input")
@@ -930,7 +991,7 @@ for (const width of widths) {
     const agent = await openLayoutFixture(page, "ai-configuration");
     const alert = agent.locator("[data-agent-ai-configuration]");
     const actions = alert.locator("[data-agent-ai-configuration-actions]");
-    await expectAIConfigurationSpacing(alert, actions);
+    await expectAlertSpacing(alert, actions);
     await expectBottomActions(actions, alert, [
       alert.getByText("AI Not Configured", { exact: true }),
       alert.getByText("AI is not configured for this workspace.", {
@@ -954,7 +1015,7 @@ for (const width of widths) {
     const agent = await openLayoutFixture(page, "ai-contextual-start");
     const alert = agent.locator("[data-agent-ai-configuration]");
     const actions = alert.locator("[data-agent-ai-configuration-actions]");
-    await expectAIConfigurationSpacing(alert, actions);
+    await expectAlertSpacing(alert, actions);
     await expectBottomActions(actions, alert, [
       alert.getByText("AI Not Configured", { exact: true }),
       alert.getByText("AI is not configured for this workspace.", {
@@ -1004,7 +1065,7 @@ for (const width of widths) {
         "Contact your workspace admin to configure AI.",
         { exact: true }
       );
-      await expectAIConfigurationSpacing(alert);
+      await expectAlertSpacing(alert);
       await expectContained(alert, agent);
       await expectContained(contact, alert);
       await expect(actions).toHaveCount(0);

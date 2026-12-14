@@ -14,7 +14,7 @@ import {
   useContext,
 } from "react";
 import { cn } from "@/lib/utils";
-import { Button, type ButtonProps } from "./button";
+import { Button, type ButtonProps, buttonVariants } from "./button";
 
 const alertVariants = cva(
   "relative flex w-full items-start gap-x-3 rounded-xs border px-4 py-3 text-sm leading-5 shadow-xs",
@@ -71,11 +71,23 @@ function useAlertActionClassName() {
   return useContext(AlertActionsContext) ? alertActionVariants() : undefined;
 }
 
+function alertActionLinkClassName() {
+  return buttonVariants({
+    appearance: "outline",
+    size: "sm",
+    className: [
+      alertActionVariants(),
+      "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere",
+    ],
+  });
+}
+
 type AlertProps = Omit<ComponentProps<"div">, "title"> &
   VariantProps<typeof alertVariants> & {
     title?: ReactNode;
     description?: ReactNode;
     actions?: ReactNode;
+    scrollable?: boolean;
     showIcon?: boolean;
     onDismiss?: () => void;
   };
@@ -88,12 +100,23 @@ function Alert({
   title,
   description,
   actions,
+  scrollable = false,
   onDismiss,
   children,
   ...props
 }: AlertProps) {
   const Icon = iconMap[variant ?? "info"];
-  const hasStructuredContent = title !== undefined || description !== undefined;
+  const content = (
+    <>
+      {title !== undefined && <h5 className="font-semibold">{title}</h5>}
+      {description !== undefined && (
+        <div className={title !== undefined ? "mt-1" : undefined}>
+          {description}
+        </div>
+      )}
+      {children}
+    </>
+  );
 
   return (
     <div
@@ -104,22 +127,19 @@ function Alert({
       {showIcon && (
         <Icon className={alertIconVariants({ appearance, variant })} />
       )}
-      <div className="min-w-0 flex-1 wrap-anywhere">
-        {hasStructuredContent ? (
-          <>
-            {title !== undefined && <h5 className="font-semibold">{title}</h5>}
-            {description !== undefined && (
-              <div className={title !== undefined ? "mt-1" : undefined}>
-                {description}
-              </div>
-            )}
-            {children}
-          </>
+      <div
+        className={cn(
+          "min-w-0 flex-1 wrap-anywhere",
+          scrollable && "flex flex-col self-stretch"
+        )}
+      >
+        {scrollable ? (
+          <div className="min-h-0 overflow-y-auto">{content}</div>
         ) : (
-          children
+          content
         )}
         {actions ? (
-          <div className="w-full min-w-0" data-slot="alert-footer">
+          <div className="w-full min-w-0 shrink-0" data-slot="alert-footer">
             {actions}
           </div>
         ) : null}
@@ -177,6 +197,7 @@ export {
   Alert,
   AlertActions,
   AlertRetryButton,
+  alertActionLinkClassName,
   alertVariants,
   useAlertActionClassName,
 };

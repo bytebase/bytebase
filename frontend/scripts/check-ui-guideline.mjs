@@ -271,14 +271,27 @@ const alertTags = new Set(["Alert", "ProjectPageInfo", "WorkspacePageInfo"]);
 const scanAlertContract = (node, path, counts) => {
   if (isSharedPrimitive(path) || !alertTags.has(getTagName(node.tagName))) return;
 
-  const variant = node.attributes.properties.find(
-    (property) => ts.isJsxAttribute(property) && property.name.getText() === "variant"
-  );
-  if (
-    variant?.initializer &&
-    ts.isStringLiteral(variant.initializer) &&
-    variant.initializer.text === "warning"
-  ) {
+  const attributes = new Map();
+  for (const property of node.attributes.properties) {
+    if (!ts.isJsxAttribute(property)) continue;
+    const value = property.initializer;
+    attributes.set(property.name.getText(), value && ts.isJsxExpression(value) ? value.expression : value);
+  }
+  const appearance = attributes.get("appearance");
+  if (appearance && ts.isStringLiteralLike(appearance) && appearance.text === "caption" && attributes.has("actions")) {
+    addViolation(counts, path, "no-caption-alert-actions", "actions");
+  }
+  if (attributes.get("showIcon")?.kind === ts.SyntaxKind.FalseKeyword) {
+    addViolation(counts, path, "no-hidden-alert-icon", "showIcon");
+  }
+  for (let parent = node.parent; parent && !ts.isFunctionLike(parent); parent = parent.parent) {
+    if (ts.isJsxElement(parent) && getTagName(parent.openingElement.tagName) === "AlertActions") {
+      addViolation(counts, path, "no-alert-in-actions", "AlertActions");
+      break;
+    }
+  }
+  const variant = attributes.get("variant");
+  if (variant && ts.isStringLiteralLike(variant) && variant.text === "warning") {
     for (const token of attributeTokens(node, new Set(["className"]))) {
       if (/^text-warning(?:[-/]|$)/.test(tailwindUtility(token) ?? "")) {
         addViolation(counts, path, "no-warning-alert-color-override", token);

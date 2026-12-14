@@ -200,11 +200,9 @@ describe("OAuth2ConsentPage", () => {
     );
     render();
     await flushPromises();
-    // The component now resolves error text via the i18n key. Our t() mock
-    // returns the key as-is, so we assert on the key rather than English.
-    expect(container.textContent).toContain(
-      "oauth2.consent.error-missing-params"
-    );
+    const error = container.querySelector('[role="alert"]');
+    expect(error).toHaveTextContent("oauth2.consent.error-missing-params");
+    expect(error?.querySelector('[data-slot="alert-footer"] button')).toHaveTextContent("common.go-back");
     unmount();
   });
 

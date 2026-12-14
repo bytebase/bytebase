@@ -176,7 +176,6 @@ export function FeatureAttention({
         // normal text color so the sentence reads first.
         <Alert
           variant="info"
-          className="rounded-sm shadow-none"
           actions={
             actionButton ? (
               <AlertActions>{actionButton}</AlertActions>

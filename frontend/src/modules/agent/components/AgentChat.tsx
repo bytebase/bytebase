@@ -2054,59 +2054,46 @@ export function AgentChat({
               (msg.metadata?.error ||
                 (msg.metadata?.legacySqlStatus &&
                   msg.metadata.legacySqlStatus !== "DONE")) && (
-                <p className="mt-1 text-xs text-error">
-                  {[
+                <Alert
+                  role="note"
+                  className="mt-3"
+                  variant="error"
+                  title={
                     msg.metadata.legacySqlStatus === "LOADING"
                       ? t("agent.interrupted")
                       : msg.metadata.legacySqlStatus === "FAILED"
                         ? t("agent.request-failed")
-                        : "",
-                    msg.metadata.error,
-                  ]
-                    .filter(Boolean)
-                    .join(": ")}
-                </p>
+                        : undefined
+                  }
+                  description={msg.metadata.error}
+                />
               )}
             {showInterruption && (
-              <div
+              <Alert
                 role="status"
                 data-agent-interruption-status
-                className="mt-3 rounded-sm border border-block-border bg-control-bg px-2 py-1.5 text-xs"
-              >
-                <Alert
-                  appearance="caption"
-                  variant={interruption.reason === "user" ? "warning" : "error"}
-                  role="presentation"
-                >
-                  <span
-                    className={cn(
-                      "min-w-0 break-words font-medium",
-                      interruption.reason === "user"
-                        ? "text-main"
-                        : "text-error"
-                    )}
-                  >
-                    {interruption.reason === "user"
-                      ? t("agent.request-stopped-by-user")
-                      : t("agent.interrupted")}
-                  </span>
-                </Alert>
-                <div className="mt-0.5 text-control-light">
-                  {interruption.reason === "user"
+                className="mt-3"
+                variant={interruption.reason === "user" ? "warning" : "error"}
+                title={
+                  interruption.reason === "user"
+                    ? t("agent.request-stopped-by-user")
+                    : t("agent.interrupted")
+                }
+                description={
+                  interruption.reason === "user"
                     ? t("agent.request-stopped-retry-hint")
-                    : t("agent.interrupted-retry-hint")}
-                </div>
-                {canRetry && (
-                  <AlertActions
-                    className="mt-2"
-                    data-agent-interruption-actions
-                  >
-                    <AgentPrimaryAction actionKind="retry" onClick={onRetry}>
-                      {t("agent.retry-last-chat-turn")}
-                    </AgentPrimaryAction>
-                  </AlertActions>
-                )}
-              </div>
+                    : t("agent.interrupted-retry-hint")
+                }
+                actions={
+                  canRetry ? (
+                    <AlertActions data-agent-interruption-actions>
+                      <AgentPrimaryAction actionKind="retry" onClick={onRetry}>
+                        {t("agent.retry-last-chat-turn")}
+                      </AgentPrimaryAction>
+                    </AlertActions>
+                  ) : undefined
+                }
+              />
             )}
           </div>
         );

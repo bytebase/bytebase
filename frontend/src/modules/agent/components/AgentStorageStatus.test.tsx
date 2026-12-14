@@ -247,6 +247,7 @@ describe("AgentStorageStatus", () => {
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" })));
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(within(dialog).getByRole("status")).toHaveTextContent("agent.storage.free-failed");
+    expect(within(dialog).getByRole("status")).toHaveClass("bg-error/10", "border-error/40", "text-sm");
     expect(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" })).toBeEnabled();
     expect(screen.getAllByRole("alert", { hidden: true })).toHaveLength(1);
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" })));

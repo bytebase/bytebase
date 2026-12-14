@@ -143,6 +143,8 @@ describe("LifecycleAdvance tier 1", () => {
     rerender(<Harness blockers={[fix("statement")]} />);
 
     const notice = screen.getByRole("alert");
+    expect(notice).toHaveClass("border-error/40", "bg-error/10");
+    expect(notice.querySelector(":scope > svg")).toHaveClass("size-5");
     expect(notice).toHaveTextContent("statement");
     expect(notice).not.toHaveTextContent("title");
   });
@@ -215,6 +217,11 @@ describe("LifecycleAdvance tier 2", () => {
     );
     expect(screen.getByTestId("popover")).toHaveTextContent(
       "issue.checks-warning-hint"
+    );
+    const warning = screen.getByRole("note");
+    expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "text-main");
+    expect(warning.querySelector('[data-slot="alert-footer"]')).toContainElement(
+      screen.getByRole("button", { name: "plan.submit-review-anyway" })
     );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

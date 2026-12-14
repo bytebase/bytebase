@@ -83,6 +83,7 @@ describe("ConfirmationPopover", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review deletion" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete rule" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Failed");
+    expect(screen.getByRole("alert")).toHaveClass("border-error/40", "bg-error/10", "text-sm");
     expect(screen.queryByText("private details")).toBeNull();
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("dialog")).toBeInTheDocument();

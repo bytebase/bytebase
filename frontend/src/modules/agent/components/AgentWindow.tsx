@@ -2617,7 +2617,7 @@ export function AgentWindow() {
           >
             <AgentChat
               onOpenAccessGrantDraft={openAccessGrantDraft}
-              className="min-h-0 flex-1"
+              className="min-h-14 flex-1"
               context={conversationContext}
               contextLabel={
                 conversationContext

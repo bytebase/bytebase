@@ -321,13 +321,13 @@ function AccessGrantsOverview({
             {t("common.loading")}
           </p>
         ) : (
-          <Alert appearance="caption" className="py-4" showIcon={false}>
+          <p className="py-4 text-sm text-control-light">
             {t(
               preview.status === "unavailable"
                 ? "sql-editor.landing.unavailable"
                 : "sql-editor.no-access-grants"
             )}
-          </Alert>
+          </p>
         )
       ) : (
         <AccessGrantsTable
@@ -347,7 +347,7 @@ function AccessGrantsOverview({
         />
       )}
       {openError && (
-        <Alert variant="warning" appearance="caption" className="mt-3">
+        <Alert variant="warning" className="mt-3">
           {t("sql-editor.landing.open-query-error")}
         </Alert>
       )}

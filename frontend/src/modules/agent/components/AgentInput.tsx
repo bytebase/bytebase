@@ -14,12 +14,12 @@ import {
 import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
 import { router } from "@/app/router";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Collapsible } from "@/components/ui/collapsible";
 import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { projectNamePrefix } from "@/lib/resourceName";
+import { cn } from "@/lib/utils";
 import type { AccessGrantDraft } from "@/modules/sql-editor/model/accessGrantDraft";
 import { canShareSqlExecutionSnapshots } from "@/modules/sql-editor/model/executionEvidencePolicy";
 import { useAppStore } from "@/stores/app";
@@ -171,10 +171,7 @@ import {
 } from "../store/agent";
 import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentChatbox, AgentChatboxFooter } from "./AgentChatbox";
-import {
-  AgentErrorDetailsPanel,
-  AgentErrorDetailsTrigger,
-} from "./AgentErrorDetails";
+import { AgentErrorDetails } from "./AgentErrorDetails";
 import { AgentFollowUpQueueList } from "./AgentFollowUpQueueList";
 import { AgentResourcePicker } from "./AgentResourcePicker";
 import { AgentTokenBudgetStatus } from "./AgentTokenBudgetStatus";
@@ -5118,11 +5115,8 @@ export function AgentInput({
     </div>
   );
 
-  return (
-    <div
-      ref={composerRef}
-      className="flex max-h-full min-h-0 flex-col gap-3 border-t p-3"
-    >
+  const notices = (
+    <div className="flex min-h-0 flex-col gap-3 overflow-y-auto empty:hidden">
       <AgentFollowUpQueueList
         queue={followUpQueue}
         disabled={remoteBusy}
@@ -5156,35 +5150,26 @@ export function AgentInput({
         </Button>
       )}
       {projectReferenceError?.chatId === currentChatId && (
-        <Alert appearance="caption" variant="error" role="alert">
+        <Alert variant="error">
           {t("agent.project-reference-unavailable")}
         </Alert>
       )}
       {(feedback === "execution-unavailable" ||
         (feedback === "continuation-unavailable" && currentChat)) && (
-        <Collapsible key={feedback} className="min-w-0">
-          <Alert appearance="caption" variant="warning" role="alert">
-            <span className="min-w-0 break-words">
-              {feedback === "execution-unavailable"
-                ? t("agent.token-budget.recovery-unavailable")
-                : t("agent.token-budget.continuation-unavailable")}
-            </span>
-            {feedback === "continuation-unavailable" &&
-              currentContinuationFailure?.endFailed && (
-                <FormError role="presentation">
-                  {t("agent.token-budget.action-failed")}
-                </FormError>
-              )}
-          </Alert>
-          {currentChat?.lastError && (
-            <>
-              <AlertActions>
-                <AgentErrorDetailsTrigger />
-              </AlertActions>
-              <AgentErrorDetailsPanel error={currentChat.lastError} />
-            </>
-          )}
-        </Collapsible>
+        <Alert key={`${currentChatId}:${feedback}`} variant="warning">
+          <div>
+            {feedback === "execution-unavailable"
+              ? t("agent.token-budget.recovery-unavailable")
+              : t("agent.token-budget.continuation-unavailable")}
+          </div>
+          {feedback === "continuation-unavailable" &&
+            currentContinuationFailure?.endFailed && (
+              <FormError role="presentation">
+                {t("agent.token-budget.action-failed")}
+              </FormError>
+            )}
+          <AgentErrorDetails error={currentChat?.lastError} />
+        </Alert>
       )}
       {feedback === "token-budget" && (
         <AgentTokenBudgetStatus
@@ -5251,7 +5236,18 @@ export function AgentInput({
           onEndRun={endCurrentRun}
         />
       )}
-      <div className="flex min-h-0 min-w-0 flex-col">
+    </div>
+  );
+
+  return (
+    <div
+      ref={composerRef}
+      className="flex max-h-full min-h-0 flex-col gap-3 border-t p-3"
+    >
+      {notices}
+      <div
+        className={cn("flex min-w-0 flex-col", currentPendingAsk && "min-h-0")}
+      >
         {/* Pending ask banner */}
         {currentPendingAsk && (
           <div

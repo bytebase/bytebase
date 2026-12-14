@@ -122,7 +122,7 @@ export function InstanceDeleteDialog({
           />
         </div>
         {failed && (
-          <Alert variant="error" appearance="caption" className="mt-3">
+          <Alert variant="error" className="mt-3">
             {t("common.failed")}
           </Alert>
         )}

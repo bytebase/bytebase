@@ -80,8 +80,7 @@ export function ReviewRejectionBanner({
 
   return (
     <Alert
-      className="mx-4 mt-3 w-auto px-3 py-2"
-      showIcon={false}
+      className="mx-4 mt-3 w-auto"
       variant="error"
       actions={
         isCreator && !page.readonly ? (
@@ -100,7 +99,7 @@ export function ReviewRejectionBanner({
         ) : undefined
       }
       title={
-        <span className="flex items-center gap-x-2 text-error">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>
             {t("plan.review.rejection.title", {
               user: principalLabel(rejector),
@@ -118,11 +117,9 @@ export function ReviewRejectionBanner({
         </span>
       }
     >
-      <div className="mt-1 flex flex-col gap-y-1 text-xs text-control-light">
+      <div className="mt-1 flex flex-col gap-y-1">
         {rejection.comment && (
-          <span className="wrap-anywhere whitespace-pre-wrap text-sm text-control">
-            {rejection.comment}
-          </span>
+          <span className="whitespace-pre-wrap">{rejection.comment}</span>
         )}
         <span>
           {t("plan.review.rejection.guidance-prefix")}{" "}

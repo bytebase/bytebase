@@ -309,7 +309,6 @@ export function DatabaseResourceSelector({
     if (!canListDatabases || !nextPageToken || loadingMore) return;
     const generation = requestGenerationRef.current;
     setLoadingMore(true);
-    setLoadError(false);
     try {
       const result = await useAppStore.getState().fetchDatabases({
         parent: projectName,
@@ -319,6 +318,7 @@ export function DatabaseResourceSelector({
         silent: true,
       });
       if (generation !== requestGenerationRef.current) return;
+      setLoadError(false);
       setDatabases((prev) => [...prev, ...result.databases]);
       setNextPageToken(result.nextPageToken);
     } catch (error) {
@@ -914,7 +914,7 @@ export function DatabaseResourceSelector({
   };
 
   return (
-    <div className="border border-control-border rounded-sm overflow-hidden">
+    <div className="@container/selector border border-control-border rounded-sm overflow-hidden">
       <div className="bg-control-bg border-b border-control-border px-2 py-1.5">
         <AdvancedSearch
           placeholder={t("common.filter")}
@@ -923,8 +923,11 @@ export function DatabaseResourceSelector({
           scopeOptions={scopeOptions}
         />
       </div>
-      <div className="flex" style={{ height: "min(24rem, 60vh)" }}>
-        <div className="flex-1 flex flex-col border-r border-control-border min-w-0">
+      <div
+        className="flex flex-col @md/selector:flex-row"
+        style={{ height: "min(24rem, 60vh)" }}
+      >
+        <div className="flex min-h-0 min-w-0 flex-2 flex-col border-b border-control-border @md/selector:flex-1 @md/selector:border-r @md/selector:border-b-0">
           <div className="flex items-center justify-between px-3 py-1.5 bg-control-bg border-b border-control-border text-xs text-control-light">
             <Button
               appearance="secondary"
@@ -1076,24 +1079,30 @@ export function DatabaseResourceSelector({
               <div className="px-3 py-2">
                 <Alert
                   variant="error"
-                  appearance="caption"
                   actions={
-                    !nextPageToken ? (
-                      <AlertActions>
+                    <AlertActions>
+                      {nextPageToken ? (
+                        <AlertRetryButton
+                          onClick={loadMore}
+                          disabled={loadingMore}
+                        >
+                          {t("common.retry")}
+                        </AlertRetryButton>
+                      ) : (
                         <AlertRetryButton
                           onClick={() => setRefreshToken((token) => token + 1)}
                         >
                           {t("common.refresh")}
                         </AlertRetryButton>
-                      </AlertActions>
-                    ) : undefined
+                      )}
+                    </AlertActions>
                   }
                 >
                   {t("database-group.load-database-failed")}
                 </Alert>
               </div>
             )}
-            {nextPageToken && (
+            {!loadError && nextPageToken && (
               <Button
                 appearance="secondary"
                 size="md"
@@ -1109,7 +1118,7 @@ export function DatabaseResourceSelector({
             )}
           </div>
         </div>
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex items-center px-3 py-1.5 bg-control-bg border-b border-control-border text-xs text-control-light">
             <span>
               {value.length} {t("common.items", { count: value.length })}{" "}

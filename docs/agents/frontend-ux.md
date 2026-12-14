@@ -383,9 +383,18 @@ solely because that content appears inside a button.
 - Framed alerts MUST keep their own actions inside the alert. Pass an
   `AlertActions` row through the shared `Alert`'s `actions` prop for a
   footer aligned with the title and body copy, not the severity icon.
-- Lightweight caption alerts in Agent responses MAY use a separate command row
-  below the caption, aligned with the containing response content. Do not move
-  a framed alert's actions outside its boundary to remove icon indentation.
+- Standalone notices and operation failures MUST use a framed alert, including
+  in dialogs, popovers, and Agent responses. This covers stopped or interrupted
+  runs, recovery blockers, and token-limit warnings. Keep the shared icon beside
+  the entire content column, including expandable details and commands. Do not
+  hide or replace the icon, indent the footer manually, or wrap a caption in a
+  custom status panel. An action failure belongs outside the action row.
+- In short Agent windows, let long diagnostics scroll without pushing recovery
+  actions or the composer out of view. Use `Alert`'s `scrollable` option for
+  height-constrained messages with a pinned footer.
+- Reserve captions for inline feedback within a field, tool result, or
+  permission preview. If the message owns a command (Retry, Refresh, Verify),
+  use a framed alert even in a picker. Ordinary empty states are not alerts.
 - Approval-reducing warnings, such as a draft that requires no approval, MUST
   use the full warning alert with a clear title and description, not a caption.
 - An embedded warning does not own the surrounding response's draft, open, or
@@ -407,7 +416,9 @@ solely because that content appears inside a button.
 - Contextual help and configuration actions in that row use a neutral surface
   and subtle control border so their padded bounds read as aligned without
   competing with the alert's severity color. Opt in through
-  `useAlertActionClassName`; other commands keep their existing appearances.
+  `useAlertActionClassName` inside `AlertActions` or
+  `alertActionLinkClassName()` for links. Other commands keep their existing
+  appearances.
 - Warning body text MUST use neutral text colors rather than the warning
   background/accent color. Let the shared `Alert` own its warning text and icon
   treatment; custom warning previews use `text-main` for body copy.

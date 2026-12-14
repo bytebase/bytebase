@@ -1,12 +1,6 @@
 import dayjs from "dayjs";
 import type { TFunction } from "i18next";
-import {
-  ArrowRight,
-  Calendar as CalendarIcon,
-  Check,
-  CircleAlert,
-  X,
-} from "lucide-react";
+import { ArrowRight, Calendar as CalendarIcon, Check, X } from "lucide-react";
 import {
   type ComponentProps,
   type SubmitEvent,
@@ -36,6 +30,7 @@ import {
   type TimeRange,
   timeOfDay,
 } from "./time-range";
+import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Calendar } from "./ui/calendar";
 import { Input } from "./ui/input";
@@ -233,10 +228,9 @@ export function TimeRangePicker({
   );
 
   const errorLine = error && (
-    <p role="alert" className="flex items-start gap-x-1.5 text-xs text-error">
-      <CircleAlert className="mt-px size-3.5 shrink-0" />
-      <span>{error}</span>
-    </p>
+    <Alert variant="error" appearance="caption">
+      {error}
+    </Alert>
   );
 
   const calendar = (

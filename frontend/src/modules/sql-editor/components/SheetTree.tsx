@@ -1652,7 +1652,6 @@ export function SheetTree({
     needsDeletionVerification ? (
       <Alert
         variant="warning"
-        appearance="caption"
         actions={
           <AlertActions>
             <Button
@@ -1722,9 +1721,7 @@ export function SheetTree({
             })}
           </DialogDescription>
           {dialogFailed && !needsDeletionVerification && (
-            <Alert variant="error" appearance="caption">
-              {t("common.failed")}
-            </Alert>
+            <Alert variant="error">{t("common.failed")}</Alert>
           )}
           {renderDeletionRecovery()}
           <div className="mt-4 flex flex-wrap justify-end gap-2">
@@ -1855,10 +1852,7 @@ export function SheetTree({
             })}
           </DialogDescription>
           {dialogFailed && (
-            <Alert
-              variant={mergeOutcomeUnknown ? "warning" : "error"}
-              appearance="caption"
-            >
+            <Alert variant={mergeOutcomeUnknown ? "warning" : "error"}>
               {t(
                 mergeOutcomeUnknown
                   ? "common.action-outcome-unknown"

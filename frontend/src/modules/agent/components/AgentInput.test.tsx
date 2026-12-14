@@ -732,7 +732,10 @@ describe("AgentInput", () => {
       const textarea = screen.getByRole<HTMLTextAreaElement>("textbox");
       await act(async () => { setTextareaValue(textarea, "billing"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
       await act(async () => { view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click(); });
-      expect(screen.getByRole("alert")).toHaveTextContent("agent.project-reference-unavailable");
+      const notice = screen.getByRole("alert");
+      expect(notice).toHaveTextContent("agent.project-reference-unavailable");
+      expect(notice).toHaveClass("border-error/40", "bg-error/10", "text-sm");
+      expect(notice.querySelector(":scope > svg")).toHaveClass("size-5");
       await act(async () => {
         if (change === "cancel") screen.getByRole("button", { name: "agent.cancel-request" }).click();
         else if (change === "end") store.cancelPendingAsk(chat.id);
@@ -2874,14 +2877,12 @@ describe("AgentInput", () => {
         expect(details.firstElementChild).toHaveClass("lucide-chevron-right", "group-aria-expanded:rotate-90");
         expect(details.firstElementChild).toHaveAttribute("width", "14");
         expect(details.firstElementChild).toHaveAttribute("height", "14");
-        const header = details.parentElement;
-        expect(header).toHaveAttribute("data-slot", "alert-actions");
-        expect(header).toHaveClass("mt-3", "gap-2");
-        expect(header).not.toHaveTextContent("agent.token-budget.continuation-unavailable");
+        expect(notice).toContainElement(details);
+        expect(notice).toHaveClass("bg-warning/10", "border-warning/40", "text-sm");
         const summary = within(notice).getByText("agent.token-budget.continuation-unavailable");
         expect(summary.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         await act(async () => details.click());
-        expect(header?.parentElement).toHaveTextContent("AgentStorageFullError");
+        expect(notice.querySelector("pre")).toHaveTextContent("AgentStorageFullError");
       } finally { view.unmount(); useAgentStore.setState({ freeAgentStorage }); }
     });
 
@@ -3085,9 +3086,9 @@ describe("AgentInput", () => {
           expect(details).not.toBeNull();
           if (unavailable || continuation) {
             const notice = screen.getByRole("alert");
-            const actions = details?.closest('[data-slot="alert-actions"]');
-            expect(actions).toHaveClass("mt-3", "gap-2");
-            expect(notice.nextElementSibling).toBe(actions);
+            expect(notice).toHaveClass("border-warning/40", "bg-warning/10", "text-sm", "leading-5");
+            expect(notice).toContainElement(details);
+            expect(notice.querySelector(":scope > svg")).toHaveClass("size-5");
             expect(notice).toHaveTextContent(title);
           }
           expect(view.container.textContent).not.toContain(rawError);
@@ -3416,7 +3417,7 @@ describe("AgentInput", () => {
       const notice = screen.getByRole("alert");
       const icon = notice.querySelector(":scope > svg");
       expect(icon).not.toBeNull();
-      expect(icon).toHaveClass("text-warning-hover", "size-3.5");
+      expect(icon).toHaveClass("text-warning-hover", "size-5");
       expect(icon).toHaveAttribute("aria-hidden", "true");
       expect(view.container.querySelector("[data-agent-token-budget]")).toBeNull();
       expect(store.getChat(chat.id)).toMatchObject({ status: "error", runId, totalTokensUsed, runBudget: budget });

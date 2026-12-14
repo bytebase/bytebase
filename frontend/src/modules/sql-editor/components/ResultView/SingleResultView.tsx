@@ -135,6 +135,7 @@ export interface SingleResultViewProps {
   // Rendered in the toolbar after the export button — e.g. a "Request export"
   // affordance when the user lacks bb.sql.export.
   requestExportSlot?: ReactNode;
+  exportGrantError?: ReactNode;
   // Compact layout (fixed-height, non-growing body) used by the terminal /
   // admin result panel. Defaults to the flex-grow saved query layout.
   compact?: boolean;
@@ -319,6 +320,7 @@ function SingleResultViewInner({
   maximumExportCount,
   onExport,
   requestExportSlot,
+  exportGrantError,
   engine,
   columns,
   rows,
@@ -714,6 +716,7 @@ function SingleResultViewInner({
             </div>
           )}
 
+          {exportGrantError}
           {/* Toolbar */}
           <div className="result-toolbar relative w-full shrink-0 flex flex-row gap-x-4 justify-between items-center mb-2 hide-scrollbar">
             <div className="flex flex-row justify-start items-center gap-x-2 mr-2 flex-1">

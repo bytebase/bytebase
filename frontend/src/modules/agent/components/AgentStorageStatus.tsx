@@ -143,9 +143,9 @@ export function AgentStorageStatus({
             {t("agent.storage.free-description")}
           </AgentDialogDescription>
           {freeFailed && (
-            <p role="status" className="mb-3 text-xs text-error">
+            <Alert variant="error" role="status" className="mb-3">
               {t("agent.storage.free-failed")}
-            </p>
+            </Alert>
           )}
           <div className="flex flex-wrap justify-end gap-2">
             <Button

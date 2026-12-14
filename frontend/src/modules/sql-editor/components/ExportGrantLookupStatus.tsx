@@ -24,8 +24,6 @@ export function ExportGrantLookupStatus({
   return (
     <Alert
       variant="error"
-      appearance="caption"
-      role="alert"
       actions={
         <AlertActions>
           <AlertRetryButton onClick={onRetry}>

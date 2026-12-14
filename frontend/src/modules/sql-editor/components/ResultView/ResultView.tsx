@@ -244,7 +244,7 @@ export function ResultView({
   // opens the access-grant drawer (pre-filled with this database, statement,
   // and unmask + export checked). The button self-hides when the project
   // doesn't allow just-in-time access.
-  const requestExportButton =
+  const exportSlot =
     grantLoading || failedDatabases.length > 0 ? (
       <ExportGrantLookupStatus
         loading={grantLoading}
@@ -257,6 +257,12 @@ export function ResultView({
         targets={[database.name]}
       />
     ) : null;
+
+  const lookupFailed = !grantLoading && failedDatabases.length > 0;
+  const requestExportButton = lookupFailed ? null : exportSlot;
+  const exportGrantError = lookupFailed ? (
+    <div className="mb-2 shrink-0">{exportSlot}</div>
+  ) : null;
 
   const filteredResults = useMemo(() => {
     if (!resultSet) return [];
@@ -395,6 +401,7 @@ export function ResultView({
                 maximumExportCount={queryDataPolicy?.maximumResultRows}
                 onExport={handleExport}
                 requestExportSlot={requestExportButton}
+                exportGrantError={exportGrantError}
                 compact={compact}
                 presentation={presentation}
               />
@@ -468,6 +475,7 @@ export function ResultView({
                   {requestExportButton}
                 </div>
               </div>
+              {exportGrantError}
               {filteredResults.map((result, i) => (
                 <TabsPanel
                   key={i}

@@ -187,6 +187,8 @@ test("keeps a page-local reload requirement after closing an ambiguous delete", 
   await acknowledgeConsequences(dialog);
   fireEvent.click(confirm);
   await screen.findAllByText("common.action-outcome-unknown");
+  expect(within(dialog).getByRole("alert")).toHaveClass("border-warning/40", "bg-warning/10", "text-sm");
+  expect(dialog).toHaveAccessibleDescription("common.action-outcome-unknown");
   fireEvent.click(within(dialog).getByRole("button", { name: "common.cancel" }));
   const warning = screen.getByText("common.action-outcome-unknown").closest('[role="alert"]');
   expect(warning).toHaveClass("bg-warning/10", "text-main");

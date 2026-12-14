@@ -190,15 +190,7 @@ export function AccessGrantActions({
                     ? t("sql-editor.revoke-confirm")
                     : t("sql-editor.activate-confirm")}
                 </p>
-                {error !== null && (
-                  <Alert
-                    variant="error"
-                    appearance="caption"
-                    className="break-words"
-                  >
-                    {error}
-                  </Alert>
-                )}
+                {error !== null && <Alert variant="error">{error}</Alert>}
                 <div className="flex flex-wrap justify-end gap-2">
                   <Button
                     appearance="outline"

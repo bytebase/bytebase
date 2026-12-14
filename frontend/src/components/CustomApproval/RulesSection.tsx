@@ -160,7 +160,7 @@ function SortableRow({
             title={t("custom-approval.delete-rule-title", { name: rule.title })}
             description={
               reloadRequired ? (
-                <Alert variant="warning" appearance="caption">
+                <Alert variant="warning">
                   {t("common.action-outcome-unknown")}
                 </Alert>
               ) : undefined

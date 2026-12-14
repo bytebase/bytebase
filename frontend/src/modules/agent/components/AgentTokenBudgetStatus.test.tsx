@@ -190,13 +190,11 @@ describe("AgentTokenBudgetStatus", () => {
     expect(actions).toHaveClass("flex", "w-full", "flex-wrap", "justify-start", "gap-2");
     expect(actions).not.toHaveClass("justify-end");
     const recovery = screen.getByRole("region");
-    const caption = recovery.querySelector('[role="presentation"]')!;
-    expect(recovery).toHaveClass("flex", "w-full", "min-w-0", "flex-col", "gap-2");
-    expect(actions.parentElement).toBe(recovery);
-    expect(actions.previousElementSibling).toBe(caption);
-    expect(caption).not.toBeNull();
-    expect(caption.contains(actions)).toBe(false);
-    expect(actions.parentElement?.lastElementChild).toBe(actions);
+    expect(recovery).toHaveClass("border", "w-full", "min-w-0", "text-sm", "leading-5");
+    expect(recovery).toHaveClass(totalTokensUsed >= 1000 ? "bg-warning/10" : "bg-info/10");
+    expect(recovery.querySelector(":scope > svg")).toHaveClass("size-5");
+    expect(recovery.querySelector('[data-slot="alert-footer"]')).toContainElement(actions);
+    expect(actions).toHaveClass("mt-3");
     expect(actions.lastElementChild).toBe(button);
     for (const content of [
       screen.getByText(`At least ${totalTokensUsed.toLocaleString("en-US")} / 1,000 tokens`),

@@ -1,8 +1,11 @@
 import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, AlertActions } from "@/components/ui/alert";
-import { buttonVariants } from "@/components/ui/button";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
 import { useAppStore } from "@/stores/app";
 
 export type ConnectionFailureCategory =
@@ -135,12 +138,7 @@ export function ConnectionRecovery({
       actions={
         <AlertActions>
           <a
-            className={buttonVariants({
-              appearance: "outline",
-              size: "sm",
-              className:
-                "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere",
-            })}
+            className={alertActionLinkClassName()}
             href={
               isSaaSMode
                 ? "https://docs.bytebase.com/get-started/cloud#prerequisites"

@@ -630,11 +630,13 @@ function EnvironmentDeleteDialog({
           {t("common.delete")} '{target.environment.title}'?
         </DialogTitle>
         {reloadRequired ? (
-          <DialogDescription>
-            {t("common.action-outcome-unknown")}
+          <DialogDescription render={<div />}>
+            <Alert className="mt-2" variant="warning">
+              {t("common.action-outcome-unknown")}
+            </Alert>
           </DialogDescription>
         ) : showEligibilityError ? (
-          <Alert className="mt-2" variant="error" appearance="caption">
+          <Alert className="mt-2" variant="error">
             {t("common.failed")}
           </Alert>
         ) : (
@@ -651,7 +653,7 @@ function EnvironmentDeleteDialog({
           </DialogDescription>
         )}
         {failed && eligible && (
-          <Alert className="mt-2" variant="error" appearance="caption">
+          <Alert className="mt-2" variant="error">
             {t("common.failed")}
           </Alert>
         )}

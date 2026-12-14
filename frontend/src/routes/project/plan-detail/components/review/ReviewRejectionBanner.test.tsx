@@ -35,6 +35,8 @@ test("places a compact re-request command below complete rejection guidance", as
   expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
   expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
   expect(actions?.closest('[role="alert"]')).toContainElement(action);
+  expect(screen.getByRole("alert")).toHaveClass("px-4", "py-3", "text-sm");
+  expect(screen.getByRole("alert").querySelector(":scope > svg")).toHaveClass("size-5", "lucide-circle-alert");
   expect(actions).not.toContainElement(screen.getByText("Update your changes to address the feedback, or re-request review without changes"));
   expect(screen.getAllByText("Update your changes to address the feedback, or re-request review without changes")).toHaveLength(1);
   expect(action).not.toHaveTextContent("without changes");

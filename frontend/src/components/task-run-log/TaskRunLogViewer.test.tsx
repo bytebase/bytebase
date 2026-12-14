@@ -928,7 +928,7 @@ describe("TaskRunLogViewer row folds", () => {
       "Logs are grouped by replica"
     );
     const notice = within(view.container).getByText(/Logs are grouped by replica/).parentElement!;
-    expect(notice).toHaveClass("text-main");
+    expect(notice).toHaveClass("text-main", "border-warning/40", "bg-warning/10", "text-sm");
     expect(notice).not.toHaveClass("text-warning");
     expect(notice.querySelector("svg")).toHaveClass("text-warning-hover");
     expect(view.block()?.textContent).toContain("ADD COLUMN c int;");

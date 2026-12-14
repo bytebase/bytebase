@@ -45,12 +45,11 @@ export function AgentApiRecovery({ attempt }: { attempt: AgentApiAttempt }) {
   return (
     <Alert
       variant="warning"
-      showIcon={false}
       data-agent-api-recovery
       role="region"
       aria-label={t("agent.api-recovery.title")}
     >
-      <div className="flex min-w-0 flex-col items-start gap-2 text-sm text-main">
+      <div className="flex min-w-0 flex-col items-start gap-2">
         <div>
           <p className="font-medium">
             {unresolvedDispatch ? (

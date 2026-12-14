@@ -145,6 +145,7 @@ describe("ProjectWebhookForm", () => {
     expect(link?.classList.contains("min-h-7")).toBe(true);
     expect(link?.classList.contains("whitespace-normal")).toBe(true);
     expect(link?.classList.contains("border-control-border")).toBe(true);
+    expect(link?.classList.contains("bg-background")).toBe(true);
   });
 
   test("invalidates deletion when the same form navigates to another webhook", async () => {

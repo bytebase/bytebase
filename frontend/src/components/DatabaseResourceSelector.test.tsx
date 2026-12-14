@@ -473,6 +473,7 @@ describe("DatabaseResourceSelector", () => {
       "gap-2", "mt-3"
     );
     expect(refresh.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(refresh.closest('[role="alert"]')).toHaveClass("bg-error/10", "border-error/40", "text-sm");
     expect(refresh.lastElementChild).toHaveClass("lucide-refresh-cw");
     expect(refresh.lastElementChild).toHaveClass("size-3.5", "shrink-0");
     act(() => within(container).getByRole("button", { name: "common.refresh" }).click());
@@ -527,26 +528,36 @@ describe("DatabaseResourceSelector", () => {
   });
 
   test("shows a next-page error while preserving rows and allowing retry", async () => {
+    let finishRetry!: () => void;
     mocks.fetchDatabases
       .mockResolvedValueOnce({
         databases: [{ name: "instances/prod/databases/db1" }],
         nextPageToken: "page-2",
       })
       .mockRejectedValueOnce(new ConnectError("unavailable", Code.Unavailable))
-      .mockResolvedValueOnce({
-        databases: [{ name: "instances/prod/databases/db2" }],
-        nextPageToken: "",
-      });
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finishRetry = () => resolve({
+          databases: [{ name: "instances/prod/databases/db2" }],
+          nextPageToken: "",
+        });
+      }));
     const { container, unmount } = renderIntoContainer(<Harness />);
     await flushPromises();
     act(() => within(container).getByRole("button", { name: "common.load-more" }).click());
     await flushPromises();
 
-    expect(within(container).getByRole("alert")).toHaveTextContent(
-      "database-group.load-database-failed"
-    );
+    const alert = within(container).getByRole("alert");
+    expect(alert).toHaveTextContent("database-group.load-database-failed");
+    expect(within(container).queryByRole("button", { name: "common.load-more" })).toBeNull();
+    const retry = within(alert).getByRole("button", { name: "common.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw");
     expect(container.textContent).toContain("db1");
-    act(() => within(container).getByRole("button", { name: "common.load-more" }).click());
+    act(() => retry.click());
+    expect(retry).toBeDisabled();
+    expect(mocks.fetchDatabases).toHaveBeenCalledTimes(3);
+    expect(mocks.fetchDatabases.mock.calls[2]).toEqual(mocks.fetchDatabases.mock.calls[1]);
+    finishRetry();
     await flushPromises();
 
     expect(mocks.fetchDatabases).toHaveBeenLastCalledWith(
