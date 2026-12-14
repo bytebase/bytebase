@@ -486,6 +486,8 @@ the E2E suite pass. This changes how people get around, so check the PR against 
 - Two columns: the change and its activity on the left, and on the right a quiet column of about 264px
   with Approval, Checks, Labels and Options. On narrow screens the right column goes below.
 - Databases are one line, grouped by environment, so Prod is marked once.
+- The picture shows a plan with one change. A plan with several keeps its change tabs
+  (`PlanDetailChangesBranch.tsx`), and the databases, SQL and Options follow the selected change.
 - The SQL keeps Edit. Everything else moves into the ⋯ menu.
 - Each thread appears in full once, under its line of SQL. Activity shows one line for it, and Show
   opens it.
@@ -505,9 +507,13 @@ comment links, and the Review button at the top right.
 `PlanDetailTaskRolloutActionPanel.tsx`.
 
 - The button names the place: **Deploy to Prod**. A small dialog lists the databases, offers Schedule
-  and asks once. It replaces the side sheet for this case.
-- Stages are tabs with counts. The SQL shows once below them, because every database runs the same
-  statement.
+  and asks once. It replaces the side sheet for running tasks, so it must also keep that sheet's
+  validation errors and its Skip prior backup option.
+- Stages are tabs with counts.
+- The SQL shows once below the stages **only when every task in the stage uses the same sheet**
+  (`sheetNameOfTaskV1`), as in the picture. A plan can hold several changes, or different SQL for each
+  database. Then keep each task's own SQL in its row, as `useDeployTaskStatement` loads it today.
+  Release tasks keep their own list of files, which can differ by database.
 - Bulk actions appear only after a database is ticked.
 - On failure, the failed database comes first and is open. Its own error is the headline and appears
   once. Below it is what happened to the data, then Skip and Ask Agent. The log is folded.
