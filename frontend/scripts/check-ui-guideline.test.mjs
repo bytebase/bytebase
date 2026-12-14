@@ -26,17 +26,36 @@ describe("check-ui-guideline", () => {
     ['<Alert appearance={"caption"} actions={<Retry />} />', "no-caption-alert-actions"],
     ['<ProjectPageInfo showIcon={false} />', "no-hidden-alert-icon"],
     ['<AlertActions>{failed && <Alert variant="error">Failed</Alert>}</AlertActions>', "no-alert-in-actions"],
+    ['<Alert appearance="caption" className="max-h-32 overflow-y-auto">Error</Alert>', "no-alert-height-limit"],
+    ['<Alert><pre className="sm:line-clamp-3">Error</pre></Alert>', "no-alert-height-limit"],
+    ['<Alert variant="warning"><p className="text-error">Evidence</p></Alert>', "no-warning-alert-color-override"],
   ])("rejects standalone alert layout overrides: %s", (jsx, rule) => {
     expect(scanSource(`const result = ${jsx};`, "src/Recovery.tsx"))
       .toEqual([expect.objectContaining({ rule, count: 1 })]);
   });
+
+  test.each(["AlertDialogContent", "ConfirmationPopover", "DialogContent", "SheetContent", "ProjectPageLayout", "WorkspacePageLayout"])(
+    "rejects standalone FormError in %s without flagging field feedback",
+    (surface) => {
+      expect(scanSource(
+        `const result = <${surface}>
+          {failed && <FormError>Save failed</FormError>}
+          <FormField><FormError>Required</FormError></FormField>
+          <FormError id="limit-error">Invalid limit</FormError>
+        </${surface}>;`,
+        "src/Recovery.tsx"
+      )).toEqual([
+        expect.objectContaining({ rule: "no-standalone-form-error", token: surface, count: 1 }),
+      ]);
+    }
+  );
 
   test("allows content-aligned action props and inline captions", () => {
     expect(
       scanSource(
         `export const Recovery = () => <>
           <Alert actions={<AlertActions><Retry /></AlertActions>}>Request failed.</Alert>
-          <Alert appearance="caption">Field unavailable.</Alert>
+          <Alert appearance="caption" className="max-h-none line-clamp-none">Field unavailable.</Alert>
           <AlertActions><PrepareAgain /></AlertActions>
         </>;`,
         "src/Recovery.tsx"

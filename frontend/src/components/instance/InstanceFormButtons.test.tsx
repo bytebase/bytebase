@@ -663,11 +663,11 @@ describe("InstanceFormButtons", () => {
       await flushPromises();
     });
 
-    expect(container.querySelector("p.text-error")).toHaveAttribute(
-      "data-agent-sensitive"
-    );
-    const alert = container.querySelector('[role="alert"]');
-    expect(alert).toContainElement(container.querySelector("p.text-error"));
+    const alert = within(container).getByRole("alert");
+    const evidence = alert.querySelector("p[data-agent-sensitive]");
+    expect(evidence).toHaveTextContent("private-host.example.com:5432: i/o timeout");
+    expect(evidence).toHaveClass("whitespace-pre-wrap", "wrap-anywhere", "text-main");
+    expect(evidence).not.toHaveClass("text-error");
 
     const askAgentButton = Array.from(
       container.querySelectorAll("button")
@@ -888,6 +888,7 @@ describe("InstanceFormButtons", () => {
     const evidence = within(alert).getByTestId("dialog-description");
     expect(evidence).toHaveTextContent("instance.unable-to-connect");
     expect(evidence).toHaveAttribute("data-agent-sensitive");
+    expect(evidence).toHaveClass("whitespace-pre-wrap", "wrap-anywhere", "text-main");
     const actions = alert.querySelector('[data-slot="alert-footer"] [data-slot="alert-actions"]');
     expect(actions).toContainElement(within(alert).getByRole("link"));
     const askAgentButton = within(alert).getByRole("button", {
@@ -1018,10 +1019,9 @@ describe("InstanceFormButtons", () => {
       await flushPromises();
     });
 
-    expect(
-      container.querySelector("p.text-error")?.closest('[role="alert"]')
-        ?.parentElement
-    ).toHaveClass("mx-auto", "w-full", "max-w-5xl");
+    expect(within(container).getByRole("alert").parentElement).toHaveClass(
+      "mx-auto", "w-full", "max-w-5xl"
+    );
 
     await act(async () => {
       root.unmount();

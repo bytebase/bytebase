@@ -12,6 +12,10 @@ const mocks = vi.hoisted(() => ({ deleteRevision: vi.fn(), refresh: vi.fn(), get
 const revisions = ["1", "2"].map((id) => create(RevisionSchema, {
   name: `instances/i/databases/db/revisions/${id}`, version: id, type: Revision_Type.VERSIONED,
 }));
+const deleteSurfaces = [
+  { surface: "dialog", type: Revision_Type.VERSIONED },
+  { surface: "popover", type: Revision_Type.DECLARATIVE },
+];
 vi.mock("@/stores/app", () => ({ useAppStore: (selector: (s: unknown) => unknown) => selector({ deleteRevision: mocks.deleteRevision, listRevisionsByDatabase: vi.fn() }) }));
 vi.mock("@/api", () => ({ revisionServiceClientConnect: { getRevision: mocks.getRevision } }));
 vi.mock("@/hooks/usePagedData", () => ({
@@ -30,17 +34,20 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); for (const revision of revisions) revision.type = Revision_Type.VERSIONED; });
 
-test("a partial deletion retains only failed revisions and retry never repeats successful requests", async () => {
+test.each(deleteSurfaces)("$surface shows one failure alert and retries only failed revisions", async ({ type }) => {
+  for (const revision of revisions) revision.type = type;
   mocks.deleteRevision.mockImplementation(async (name: string) => { if (name.endsWith("/2")) throw new Error("Delete failed"); });
   render(<DatabaseRevisionPanel database={{ name: "instances/i/databases/db", project: "projects/p" } as Database} />);
   fireEvent.click(screen.getByRole("button", { name: "Select revisions 0" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete (2)" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-  await waitFor(() => expect(screen.getByText("Delete failed")).toBeDefined());
+  await screen.findByText("Delete failed");
+  expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "border-error/40");
+  expect(screen.queryByRole("button", { name: "Verify" })).toBeNull();
   expect(screen.getByRole("button", { name: "Select revisions 1", hidden: true })).toBeDefined();
   mocks.deleteRevision.mockResolvedValue(undefined);
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Delete" })).toBeNull());
   expect(mocks.deleteRevision.mock.calls.map(([name]) => name)).toEqual([revisions[0].name, revisions[1].name, revisions[1].name]);
 });
 
@@ -72,14 +79,21 @@ test("reconciles a deleted revision after response loss through an uncached data
   expect(mocks.deleteRevision).toHaveBeenCalledTimes(2);
 });
 
-test("failed verification locks Delete even after reopening and offers read-only verification recovery", async () => {
+test.each(deleteSurfaces)("$surface keeps Verify inside one warning and locks Delete even after reopening", async ({ type }) => {
+  for (const revision of revisions) revision.type = type;
   mocks.deleteRevision.mockRejectedValue(new Error("Response lost"));
   mocks.getRevision.mockRejectedValue(new ConnectError("Read unavailable", Code.Unavailable));
   render(<DatabaseRevisionPanel database={{ name: "instances/i/databases/db", project: "projects/p" } as Database} />);
   fireEvent.click(screen.getByRole("button", { name: "Select revisions 0" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete (2)" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-  await screen.findByRole("button", { name: "Verify" });
+  const verify = await screen.findByRole("button", { name: "Verify" });
+  const warning = screen.getByRole("alert");
+  expect(warning).toHaveClass("bg-warning/10", "text-main");
+  expect(warning).toHaveTextContent("The delete outcome could not be verified.");
+  expect(
+    warning.querySelector('[data-slot="alert-footer"] [data-slot="alert-actions"]')
+  ).toContainElement(verify);
   await waitFor(() => expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled());
   expect(mocks.deleteRevision).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -88,9 +102,10 @@ test("failed verification locks Delete even after reopening and offers read-only
   mocks.getRevision.mockResolvedValueOnce(create(RevisionSchema, { ...revisions[0], deleteTime: create(TimestampSchema, { seconds: 1n }) })).mockResolvedValueOnce(revisions[1]);
   fireEvent.click(screen.getByRole("button", { name: "Verify" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled());
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(mocks.deleteRevision).toHaveBeenCalledTimes(2);
   mocks.deleteRevision.mockResolvedValue(undefined);
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Delete" })).toBeNull());
   expect(mocks.deleteRevision.mock.calls.map(([name]) => name)).toEqual([revisions[0].name, revisions[1].name, revisions[1].name]);
 });

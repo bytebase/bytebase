@@ -7,7 +7,14 @@ import {
   Table2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   AdvancedSearch,
@@ -115,6 +122,8 @@ export function DatabaseResourceSelector({
   const [nextPageToken, setNextPageToken] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const selectorRef = useRef<HTMLDivElement>(null);
+  const [fullWidthError, setFullWidthError] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
   const [searchParams, setSearchParams] = useState<SearchParams>({
     query: "",
@@ -913,8 +922,49 @@ export function DatabaseResourceSelector({
     );
   };
 
+  // Below 192px per column the alert icon and padding squeeze the retry label.
+  useLayoutEffect(() => {
+    const selector = selectorRef.current;
+    if (!loadError || !selector) return;
+    const update = () => setFullWidthError(selector.clientWidth < 384);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(selector);
+    return () => observer.disconnect();
+  }, [loadError]);
+
+  const loadFailure = loadError && (
+    <div className="px-3 py-2">
+      <Alert
+        variant="error"
+        aria-busy={loadingMore}
+        actions={
+          <AlertActions>
+            {nextPageToken ? (
+              <AlertRetryButton onClick={loadMore} disabled={loadingMore}>
+                {loadingMore ? `${t("common.loading")}...` : t("common.retry")}
+              </AlertRetryButton>
+            ) : (
+              <AlertRetryButton
+                onClick={() => setRefreshToken((token) => token + 1)}
+              >
+                {t("common.refresh")}
+              </AlertRetryButton>
+            )}
+          </AlertActions>
+        }
+      >
+        {t("database-group.load-database-failed")}
+      </Alert>
+    </div>
+  );
+
   return (
-    <div className="border border-control-border rounded-sm overflow-hidden">
+    <div
+      ref={selectorRef}
+      className="border border-control-border rounded-sm overflow-hidden"
+    >
       <div className="bg-control-bg border-b border-control-border px-2 py-1.5">
         <AdvancedSearch
           placeholder={t("common.filter")}
@@ -923,6 +973,7 @@ export function DatabaseResourceSelector({
           scopeOptions={scopeOptions}
         />
       </div>
+      {fullWidthError && loadFailure}
       <div className="flex" style={{ height: "min(24rem, 60vh)" }}>
         <div className="flex-1 flex flex-col border-r border-control-border min-w-0">
           <div className="flex items-center justify-between px-3 py-1.5 bg-control-bg border-b border-control-border text-xs text-control-light">
@@ -1072,36 +1123,7 @@ export function DatabaseResourceSelector({
                 </div>
               );
             })}
-            {loadError && (
-              <div className="px-3 py-2">
-                <Alert
-                  variant="error"
-                  aria-busy={loadingMore}
-                  actions={
-                    <AlertActions>
-                      {nextPageToken ? (
-                        <AlertRetryButton
-                          onClick={loadMore}
-                          disabled={loadingMore}
-                        >
-                          {loadingMore
-                            ? `${t("common.loading")}...`
-                            : t("common.retry")}
-                        </AlertRetryButton>
-                      ) : (
-                        <AlertRetryButton
-                          onClick={() => setRefreshToken((token) => token + 1)}
-                        >
-                          {t("common.refresh")}
-                        </AlertRetryButton>
-                      )}
-                    </AlertActions>
-                  }
-                >
-                  {t("database-group.load-database-failed")}
-                </Alert>
-              </div>
-            )}
+            {!fullWidthError && loadFailure}
             {!loadError && nextPageToken && (
               <Button
                 appearance="secondary"

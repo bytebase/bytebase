@@ -3,6 +3,7 @@ import { ArrowLeftRight } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { STANDARD_RULE_TYPES } from "@/components/sql-review/standardRules";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,7 +12,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { FormError } from "@/components/ui/form";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useWorkspaceResourceName } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
@@ -127,7 +127,11 @@ export function SQLReviewVersionSwitch() {
               ? t("sql-review.version-switch.to-v1.description")
               : t("sql-review.version-switch.to-v2.description")}
           </DialogDescription>
-          {failed && <FormError>{t("common.failed")}</FormError>}
+          {failed && (
+            <Alert variant="error" className="mt-4">
+              {t("common.failed")}
+            </Alert>
+          )}
           <div className="mt-6 flex justify-end gap-x-2">
             <Button
               appearance="outline"

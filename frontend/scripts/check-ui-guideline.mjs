@@ -267,9 +267,34 @@ const scanTextPill = (node, path, counts) => {
 };
 
 const alertTags = new Set(["Alert", "ProjectPageInfo", "WorkspacePageInfo"]);
+const operationSurfaces = new Set([
+  "AlertDialogContent",
+  "ConfirmationPopover",
+  "DialogContent",
+  "SheetContent",
+  "ProjectPageLayout",
+  "WorkspacePageLayout",
+]);
 
 const scanAlertContract = (node, path, counts) => {
-  if (isSharedPrimitive(path) || !alertTags.has(getTagName(node.tagName))) return;
+  if (isSharedPrimitive(path)) return;
+  const name = getTagName(node.tagName);
+  if (name === "FormError") {
+    // Field validation can sit next to its input and be linked by aria-describedby.
+    if (node.attributes.properties.some((p) => ts.isJsxAttribute(p) && p.name.getText() === "id")) return;
+    const element = ts.isJsxOpeningElement(node) ? node.parent : node;
+    for (let parent = element.parent; parent && !ts.isFunctionLike(parent); parent = parent.parent) {
+      if (ts.isJsxAttribute(parent)) break;
+      if (!ts.isJsxElement(parent)) continue;
+      const surface = getTagName(parent.openingElement.tagName);
+      if (operationSurfaces.has(surface)) {
+        addViolation(counts, path, "no-standalone-form-error", surface);
+      }
+      break;
+    }
+    return;
+  }
+  if (!alertTags.has(name)) return;
 
   const attributes = new Map();
   for (const property of node.attributes.properties) {
@@ -291,19 +316,27 @@ const scanAlertContract = (node, path, counts) => {
     }
   }
   const variant = attributes.get("variant");
-  if (variant && ts.isStringLiteralLike(variant) && variant.text === "warning") {
-    for (const token of attributeTokens(node, new Set(["className"]))) {
-      if (/^text-warning(?:[-/]|$)/.test(tailwindUtility(token) ?? "")) {
+  const warning = variant && ts.isStringLiteralLike(variant) && variant.text === "warning";
+  const scanCopy = (element) => {
+    for (const token of attributeTokens(element, new Set(["className"]))) {
+      if (token.includes("[&")) continue;
+      const utility = tailwindUtility(token);
+      if (/^(?:max-h|line-clamp)-(?!none$)/.test(utility)) {
+        addViolation(counts, path, "no-alert-height-limit", token);
+      }
+      if (warning && /^text-(?:warning|error)(?:[-/]|$)/.test(utility)) {
         addViolation(counts, path, "no-warning-alert-color-override", token);
       }
     }
-  }
+  };
+  scanCopy(node);
 
   if (!ts.isJsxOpeningElement(node)) return;
   const visitChild = (child) => {
     if (ts.isJsxElement(child)) {
       const tag = getTagName(child.openingElement.tagName);
       if (alertTags.has(tag)) return;
+      if (tag === "p" || tag === "pre") scanCopy(child.openingElement);
       if (tag === "AlertActions") {
         addViolation(counts, path, "no-alert-action-children", tag);
         return;

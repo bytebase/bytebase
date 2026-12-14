@@ -628,9 +628,10 @@ describe("ToolCallCard", () => {
 
     act(() => root.render(<ToolCallCard toolCall={toolCall} result={result} />));
 
-    expect(container.querySelector('[role="alert"]')).toHaveTextContent(
-      "The database choices could not be verified."
-    );
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert).toHaveTextContent("The database choices could not be verified.");
+    expect(alert).toHaveClass("whitespace-pre-wrap", "text-xs");
+    expect(alert?.className).not.toMatch(/\b(?:max-h-|overflow-y-)/);
     expect(container.textContent).toContain("agent.tool-failed");
     expect(container.textContent).not.toContain("agent.tool-response-submitted");
 

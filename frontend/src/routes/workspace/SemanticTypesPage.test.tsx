@@ -777,9 +777,9 @@ describe("SemanticTypesPage", () => {
     });
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(
-      "agent.semantic-type-draft.save-failed"
-    );
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert).toHaveTextContent("agent.semantic-type-draft.save-failed");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
     expect(
       container.querySelector(
         'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'

@@ -29,6 +29,7 @@ import {
   type SelectionAction,
   SelectionActionBar,
 } from "@/components/SelectionActionBar";
+import { Alert } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -49,7 +50,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FormError } from "@/components/ui/form";
 import {
   WorkspacePageContent,
   WorkspacePageFooter,
@@ -179,7 +179,11 @@ function ConfirmDialog({
           {description}
         </Description>
         {children && <div className="mt-4">{children}</div>}
-        {failed && <FormError>{t("common.failed")}</FormError>}
+        {failed && (
+          <Alert variant="error" className="mt-4">
+            {t("common.failed")}
+          </Alert>
+        )}
         <div className="mt-6 flex justify-end gap-x-2">
           <Button appearance="outline" disabled={pending} onClick={onCancel}>
             {t("common.cancel")}

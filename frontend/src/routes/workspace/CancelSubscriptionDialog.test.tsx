@@ -14,7 +14,10 @@ describe("CancelSubscriptionDialog", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "subscription.purchase.cancel-dialog.confirm" })));
     expect(onConfirm).toHaveBeenCalledWith("unused", "");
     expect(onOpenChange).not.toHaveBeenCalled();
-    expect(screen.getByText("common.failed")).toBeVisible();
+    const alert = screen.getByRole("alert");
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent("common.failed");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
   });
 
   test("submits once and waits for cancellation before closing", async () => {

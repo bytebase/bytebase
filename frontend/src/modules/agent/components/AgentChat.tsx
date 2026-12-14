@@ -902,8 +902,8 @@ function AgentExpressionDraftActions({
       </p>
       {(retrySelector || retryRaw) && (
         <AgentDraftRetryAlert>
-          {retrySelector && selector}
           {retryRaw && raw}
+          {retrySelector && selector}
         </AgentDraftRetryAlert>
       )}
       {blocked && (

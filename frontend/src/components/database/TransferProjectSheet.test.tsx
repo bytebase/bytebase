@@ -82,7 +82,9 @@ describe("TransferProjectSheet", () => {
     const onTransfer = vi.fn().mockRejectedValueOnce(new Error("failed"));
     render(<TransferProjectSheet open databases={[]} initialProjectName="projects/destination" onClose={onClose} onTransfer={onTransfer} />);
     fireEvent.click(screen.getByRole("button", { name: "common.transfer" }));
-    expect(await screen.findByText("common.failed")).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("common.failed");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "common.transfer" })).toBeEnabled();
   });

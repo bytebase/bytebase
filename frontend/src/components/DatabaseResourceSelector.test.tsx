@@ -488,6 +488,36 @@ describe("DatabaseResourceSelector", () => {
     unmount();
   });
 
+  test("moves only the load failure across both columns in narrow selectors", async () => {
+    let resize!: () => void;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    mocks.fetchDatabases.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { container, unmount } = renderIntoContainer(<Harness />);
+    try {
+      const picker = container.firstElementChild!;
+      const columns = picker.lastElementChild!;
+      const width = vi.spyOn(picker, "clientWidth", "get").mockReturnValue(600);
+      await flushPromises();
+      const error = () => within(container).getByRole("alert");
+      expect(columns.firstElementChild).toContainElement(error());
+      width.mockReturnValue(300);
+      act(() => resize());
+      expect(columns.previousElementSibling).toContainElement(error());
+      expect(columns.childElementCount).toBe(2);
+      width.mockReturnValue(600);
+      act(() => resize());
+      expect(columns.firstElementChild).toContainElement(error());
+      expect(mocks.fetchDatabases).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("keeps a first-page permission denial local without an unhandled rejection", async () => {
     mocks.fetchDatabases.mockRejectedValueOnce(
       new ConnectError("permission denied", Code.PermissionDenied)

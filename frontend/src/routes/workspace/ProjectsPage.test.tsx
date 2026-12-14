@@ -197,7 +197,9 @@ describe("ProjectsPage", () => {
     mocks.getProjectByName.mockReturnValue({ ...project, state: State.ACTIVE });
     fireEvent.click(within(dialog).getByRole("button", { name: "common.delete" }));
 
-    expect(await view.findByText("common.failed")).toBeDefined();
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("common.failed");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
     expect(mocks.batchPurgeProjects).not.toHaveBeenCalled();
     view.unmount();
     mocks.canManage.mockReturnValue(false);

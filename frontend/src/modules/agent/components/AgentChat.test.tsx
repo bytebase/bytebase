@@ -2059,7 +2059,7 @@ describe("AgentChat", () => {
     unmount();
   });
 
-  test("groups both CEL retries without repeating either command and clears them after success", async () => {
+  test("groups both CEL retries with the primary action last and clears them after success", async () => {
     const store = useAgentStore.getState();
     const chat = store.createChat({ context: "projects/sample" });
     const apply = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
@@ -2074,8 +2074,9 @@ describe("AgentChat", () => {
     expect(selector().closest('[role="alert"]')).toBeNull();
     await act(async () => selector().click());
     const row = container.querySelector('[data-slot="alert-footer"] [data-slot="alert-actions"]');
-    expect(row).toContainElement(selector());
-    expect(row).toContainElement(raw());
+    expect(row?.firstElementChild).toBe(raw());
+    expect(row?.lastElementChild).toBe(selector());
+    expect(selector()).toHaveAttribute("data-agent-primary-action");
     expect(container.querySelectorAll("button[data-agent-expression-draft]")).toHaveLength(2);
     await act(async () => raw().click());
     expect(container.querySelector('[role="alert"]')).toBeNull();

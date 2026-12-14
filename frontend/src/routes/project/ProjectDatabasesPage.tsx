@@ -42,7 +42,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { FormError } from "@/components/ui/form";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import type { DatabaseFilter } from "@/lib/databaseFilter";
 import { preCreateIssue } from "@/lib/plan/issue";
@@ -959,7 +958,11 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
                 <li key={name}>{name}</li>
               ))}
             </ul>
-            {unassignError && <FormError>{unassignError}</FormError>}
+            {unassignError && (
+              <Alert variant="error" className="mt-3">
+                {unassignError}
+              </Alert>
+            )}
             <div className="mt-6 flex items-center justify-end gap-x-2">
               <Button
                 appearance="secondary"

@@ -1,5 +1,5 @@
 import { act } from "react";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { preCreateIssue } from "@/lib/plan/issue";
@@ -336,7 +336,9 @@ describe("ProjectDatabasesPage", () => {
     await act(async () => { (container.querySelector('[data-testid="batch-select-all"]') as HTMLButtonElement).click(); });
     await act(async () => { (container.querySelector('[data-testid="batch-unassign"]') as HTMLButtonElement).click(); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "database.unassign" })); });
-    expect(screen.getByRole("dialog").textContent).toContain("Ownership could not be verified");
+    const alert = within(screen.getByRole("dialog")).getByRole("alert");
+    expect(alert).toHaveTextContent("Ownership could not be verified");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
     expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
     act(() => root.unmount()); container.remove();
   });

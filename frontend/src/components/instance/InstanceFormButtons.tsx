@@ -596,7 +596,7 @@ export function InstanceFormButtons({
           className="max-w-3xl"
           evidence={
             <p
-              className="mt-2 whitespace-pre-wrap break-all text-sm text-error"
+              className="mt-2 whitespace-pre-wrap wrap-anywhere text-main"
               data-agent-sensitive
             >
               {testConnectionFailure.message}

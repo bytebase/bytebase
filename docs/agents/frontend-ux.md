@@ -398,12 +398,17 @@ solely because that content appears inside a button.
   the entire content column, including expandable details and commands. Do not
   hide or replace the icon, indent the footer manually, or wrap a caption in a
   custom status panel. An action failure belongs outside the action row.
+  Use `FormError` for field validation, not standalone operation failures.
+  When a confirmation supplies its own failure alert, suppress the generic
+  failure so the same outcome is announced only once.
 - Let alerts grow with expanded details. Do not cap the message height or
   pin actions over the text. Keep the alert and its actions reachable
   without resizing the surrounding window.
 - Reserve captions for inline feedback within a field, tool result, or
   permission preview. If the message owns a command (Retry, Refresh, Verify),
-  use a framed alert even in a picker. Ordinary empty states are not alerts.
+  use a framed alert even in a picker. Give the alert enough width for
+  recovery labels without changing the picker's normal column layout.
+  Ordinary empty states are not alerts.
 - Approval-reducing warnings, such as a draft that requires no approval, MUST
   use the full warning alert with a clear title and description, not a caption.
 - An embedded warning does not own the surrounding response's draft, open, or

@@ -23,6 +23,7 @@ import { LabelListEditor } from "@/components/LabelListEditor";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { ResourceIdField } from "@/components/ResourceIdField";
 import { RouterLink } from "@/components/RouterLink";
+import { Alert } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -35,7 +36,6 @@ import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   FormControlRow,
-  FormError,
   FormField,
   FormFieldGroup,
   FormSection,
@@ -655,6 +655,11 @@ export function ProjectSettingsPage() {
   // -----------------------------------------------------------------------
   // Danger zone handlers
   // -----------------------------------------------------------------------
+  const closeDangerConfirm = () => {
+    setDangerAction(null);
+    setDangerError("");
+  };
+
   const handleDangerConfirm = useCallback(
     async (action = dangerAction) => {
       if (!project || !action || executingRef.current) return false;
@@ -696,8 +701,11 @@ export function ProjectSettingsPage() {
         setDangerAction(null);
         return true;
       } catch (error) {
-        setDangerError(error instanceof Error ? error.message : String(error));
-        return false;
+        const message = (
+          error instanceof Error ? error.message : String(error ?? "")
+        ).trim();
+        setDangerError(message || t("common.failed"));
+        return "keep-open" as const;
       } finally {
         executingRef.current = false;
         setExecuting(false);
@@ -1247,6 +1255,7 @@ export function ProjectSettingsPage() {
                 variant="destructive"
                 disabled={!canPurge || executing}
                 onClick={() => {
+                  setDangerError("");
                   setPurgeTargetName(project.name);
                   setDangerAction("delete");
                 }}
@@ -1352,7 +1361,7 @@ export function ProjectSettingsPage() {
       <ConfirmationPopover
         open={dangerAction === "archive"}
         onOpenChange={(open) => {
-          if (!open) setDangerAction(null);
+          if (!open) closeDangerConfirm();
         }}
         anchor={archiveAnchor}
         title={t("common.archive-resource", {
@@ -1364,10 +1373,10 @@ export function ProjectSettingsPage() {
         confirmLabel={t("common.archive")}
         onConfirm={() => handleDangerConfirm()}
       >
-        {dangerError && <FormError>{dangerError}</FormError>}
+        {dangerError && <Alert variant="error">{dangerError}</Alert>}
       </ConfirmationPopover>
       {dangerAction === null && dangerError && (
-        <FormError>{dangerError}</FormError>
+        <Alert variant="error">{dangerError}</Alert>
       )}
       <AlertDialog
         open={
@@ -1376,7 +1385,7 @@ export function ProjectSettingsPage() {
           purgeTargetName === project.name
         }
         onOpenChange={(open) => {
-          if (!open && !executingRef.current) setDangerAction(null);
+          if (!open && !executingRef.current) closeDangerConfirm();
         }}
       >
         <AlertDialogContent aria-busy={executing}>
@@ -1396,11 +1405,15 @@ export function ProjectSettingsPage() {
             </ul>
             <p>{t("project.delete-impact.connected-databases")}</p>
           </AlertDialogDescription>
-          {dangerError && <FormError>{dangerError}</FormError>}
+          {dangerError && (
+            <Alert variant="error" className="mt-3">
+              {dangerError}
+            </Alert>
+          )}
           <div className="mt-6 flex justify-end items-center gap-x-2">
             <Button
               appearance="outline"
-              onClick={() => setDangerAction(null)}
+              onClick={closeDangerConfirm}
               disabled={executing}
             >
               {t("common.cancel")}

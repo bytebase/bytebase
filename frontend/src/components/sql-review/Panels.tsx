@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { FormError } from "@/components/ui/form";
 import {
   Sheet,
   SheetBody,
@@ -636,7 +635,7 @@ export function AttachResourcesPanel({
 
         {saveError && (
           <div className="px-4 pb-3">
-            <FormError>{saveError}</FormError>
+            <Alert variant="error">{saveError}</Alert>
           </div>
         )}
 

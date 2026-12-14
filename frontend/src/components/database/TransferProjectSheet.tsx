@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DatabaseTableView } from "@/components/database";
 import { ProjectSelect } from "@/components/ProjectSelect";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { FormError } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Sheet,
@@ -103,7 +103,11 @@ export function TransferProjectSheet({
             </div>
           )}
         </SheetBody>
-        {error && <FormError className="px-6">{t("common.failed")}</FormError>}
+        {error && (
+          <div className="px-6 pb-4">
+            <Alert variant="error">{t("common.failed")}</Alert>
+          </div>
+        )}
         <SheetFooter>
           <Button
             appearance="secondary"

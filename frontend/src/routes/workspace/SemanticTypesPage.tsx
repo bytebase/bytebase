@@ -659,7 +659,10 @@ export function SemanticTypesPage() {
       </WorkspacePageToolbar>
 
       {draftSaveError && (
-        <FormError>{t("agent.semantic-type-draft.save-failed")}</FormError>
+        <Alert
+          variant="error"
+          description={t("agent.semantic-type-draft.save-failed")}
+        />
       )}
       {saveError && (
         <Alert

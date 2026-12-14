@@ -61,12 +61,6 @@ vi.mock("@/utils", async (importOriginal) => ({
   hasWorkspacePermissionV2: vi.fn(() => mocks.canUpdate),
 }));
 
-vi.mock("@/components/ui/alert", () => ({
-  Alert: ({ description }: { description: React.ReactNode }) => (
-    <div>{description}</div>
-  ),
-}));
-
 vi.mock("@/components/ui/button", () => ({
   Button: ({
     children,
@@ -213,7 +207,9 @@ describe("AttachResourcesPanel", () => {
     const { container, render, unmount } = renderIntoContainer(<AttachResourcesPanel show review={review} onClose={onClose} />);
     render();
     await act(async () => submitButton(container).click());
-    expect(container.textContent).toContain("common.failed");
+    const error = container.querySelector('[role="alert"]');
+    expect(error).toHaveTextContent("common.failed");
+    expect(error).toHaveClass("border-error/40", "bg-error/10");
     expect(onClose).not.toHaveBeenCalled();
     expect(submitButton(container).disabled).toBe(false);
     await act(async () => submitButton(container).click());

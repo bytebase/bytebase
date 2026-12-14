@@ -84,7 +84,9 @@ describe("DeployStageContentView filter scoping", () => {
     render(<PlanDetailProvider value={page}><DeployStageContentView stage={makeStage("projects/p1/rollouts/r1/stages/test", [])} /></PlanDetailProvider>);
     fireEvent.click(screen.getByRole("button", { name: "common.create" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "common.create" })); });
-    expect(screen.getByText("Read failed")).toBeDefined();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Read failed");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
     const retry = screen.getByRole("button", { name: "common.refresh" });
     await act(async () => { fireEvent.click(retry); });
     expect(mocks.createRollout).toHaveBeenCalledOnce();
