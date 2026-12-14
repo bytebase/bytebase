@@ -28,6 +28,7 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
@@ -167,24 +168,59 @@ func TestSharePointExportFolderName(t *testing.T) {
 	require.Regexp(t, regexp.MustCompile("^[0-9a-f]{8}$"), id)
 }
 
-// TestZipExportFilesMatchesStreamedZip compares the download zip with the one the
-// export wrote before files were built first: entries were streamed directly
-// into the zip under <instance>/<database>/.
+// TestZipExportFilesMatchesStreamedZip compares zipStatementSink's direct-to-zip
+// download output against a reference zip built from materialized files under
+// <instance>/<database>/.
 func TestZipExportFilesMatchesStreamedZip(t *testing.T) {
 	t.Parallel()
 	database := &store.DatabaseMessage{InstanceID: "prod-instance", DatabaseName: "hr"}
-	files := []sharepoint.File{
-		{Name: "statement-1.sql", Content: []byte("SELECT * FROM employee")},
-		{Name: "statement-1.result.csv", Content: []byte(strings.Repeat("1,alice\n2,bob\n", 5000))},
+	var stmt1CSV strings.Builder
+	stmt1CSV.WriteString("id,name\n")
+	for i := range 2000 {
+		if i > 0 {
+			stmt1CSV.WriteByte('\n')
+		}
+		stmt1CSV.WriteString("1,\"alice\"\n2,\"bob\"")
+	}
+	oracleFiles := []sharepoint.File{
+		{Name: "statement-1.sql", Content: []byte("SELECT id, name FROM employee")},
+		{Name: "statement-1.result.csv", Content: []byte(stmt1CSV.String())},
 		{Name: "statement-2.sql", Content: []byte("SELECT 1")},
-		{Name: "statement-2.result.csv", Content: []byte("1\n")},
+		{Name: "statement-2.result.csv", Content: []byte("n\n1")},
 	}
 	for _, password := range []string{"", "secret"} {
 		t.Run("password="+password, func(t *testing.T) {
 			t.Parallel()
-			got, err := zipExportFiles(database, files, password)
+			encoders := &exportEncoderFactory{
+				ctx:      context.Background(),
+				database: database,
+				request:  &v1pb.ExportRequest{Format: v1pb.ExportFormat_CSV},
+			}
+			sink := newZipStatementSink(encoders, database, v1pb.ExportFormat_CSV, password)
+
+			c1, err := sink.BeginStatement(0, "SELECT id, name FROM employee", []string{"id", "name"})
 			require.NoError(t, err)
-			want := streamedZip(t, database, files, password)
+			for range 2000 {
+				require.NoError(t, c1.ConsumeRow([]*v1pb.RowValue{
+					{Kind: &v1pb.RowValue_Int64Value{Int64Value: 1}},
+					{Kind: &v1pb.RowValue_StringValue{StringValue: "alice"}},
+				}))
+				require.NoError(t, c1.ConsumeRow([]*v1pb.RowValue{
+					{Kind: &v1pb.RowValue_Int64Value{Int64Value: 2}},
+					{Kind: &v1pb.RowValue_StringValue{StringValue: "bob"}},
+				}))
+			}
+			require.NoError(t, c1.Close())
+
+			c2, err := sink.BeginStatement(1, "SELECT 1", []string{"n"})
+			require.NoError(t, err)
+			require.NoError(t, c2.ConsumeRow([]*v1pb.RowValue{{Kind: &v1pb.RowValue_Int64Value{Int64Value: 1}}}))
+			require.NoError(t, c2.Close())
+
+			got, err := sink.finish()
+			require.NoError(t, err)
+			want, err := zipExportFiles(database, oracleFiles, password)
+			require.NoError(t, err)
 
 			gotEntries, wantEntries := readZip(t, got, password), readZip(t, want, password)
 			require.Equal(t, []string{
@@ -199,6 +235,22 @@ func TestZipExportFilesMatchesStreamedZip(t *testing.T) {
 			}
 		})
 	}
+}
+
+// zipExportFiles is a test oracle packing materialized files under <instance>/<database>/.
+func zipExportFiles(database *store.DatabaseMessage, files []sharepoint.File, password string) ([]byte, error) {
+	var buf bytes.Buffer
+	zipw := zip.NewWriter(&buf)
+	for _, file := range files {
+		name := fmt.Sprintf("%s/%s/%s", database.InstanceID, database.DatabaseName, file.Name)
+		if err := export.WriteZipEntry(zipw, name, file.Content, password); err != nil {
+			return nil, err
+		}
+	}
+	if err := zipw.Close(); err != nil {
+		return nil, errors.Wrap(err, "failed to close zip writer")
+	}
+	return buf.Bytes(), nil
 }
 
 type zipEntry struct {
@@ -217,29 +269,6 @@ func zipEntryNames(entries []zipEntry) []string {
 		names = append(names, e.name)
 	}
 	return names
-}
-
-func streamedZip(t *testing.T, database *store.DatabaseMessage, files []sharepoint.File, password string) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	zipw := zip.NewWriter(&buf)
-	for i, file := range files {
-		name := database.InstanceID + "/" + database.DatabaseName + "/" + file.Name
-		if i%2 == 0 {
-			require.NoError(t, export.WriteZipEntry(zipw, name, file.Content, password))
-			continue
-		}
-		w, err := zipw.CreateHeader(export.CreateZipFileHeader(name, password))
-		require.NoError(t, err)
-		for content := file.Content; len(content) > 0; {
-			n := min(len(content), 4096)
-			_, err := w.Write(content[:n])
-			require.NoError(t, err)
-			content = content[n:]
-		}
-	}
-	require.NoError(t, zipw.Close())
-	return buf.Bytes()
 }
 
 func readZip(t *testing.T, content []byte, password string) []zipEntry {
@@ -322,7 +351,7 @@ func TestSharePointExportUploadsToCapturedTarget(t *testing.T) {
 	user := &store.UserMessage{Email: "alice@example.com"}
 	database := &store.DatabaseMessage{InstanceID: "prod", DatabaseName: "hr"}
 	exportTime := time.Date(2026, 10, 22, 1, 5, 7, 0, time.UTC)
-	resp, err := sendExport(ctx, target, user, database, files, &v1pb.ExportRequest{Format: v1pb.ExportFormat_CSV}, exportTime)
+	resp, err := sendExport(ctx, target, user, database, files, exportTime)
 	require.NoError(t, err)
 	require.Empty(t, resp.Content)
 	require.Equal(t, "https://contoso.sharepoint.com/sites/data/Exports/"+client.uploadedFolder, resp.Uri)
@@ -477,10 +506,14 @@ func TestPrepareExportDestinationResolvesSharePoint(t *testing.T) {
 type streamingSharePointClient struct {
 	location    *sharepoint.Location
 	uploadCalls atomic.Int32
+	resolveFn   func(ctx context.Context, canonicalURL string) (*sharepoint.Location, error)
 	uploadFn    func(ctx context.Context, loc *sharepoint.Location, folderName string, files []sharepoint.File) (*sharepoint.Folder, error)
 }
 
-func (c *streamingSharePointClient) Resolve(_ context.Context, _ string) (*sharepoint.Location, error) {
+func (c *streamingSharePointClient) Resolve(ctx context.Context, canonicalURL string) (*sharepoint.Location, error) {
+	if c.resolveFn != nil {
+		return c.resolveFn(ctx, canonicalURL)
+	}
 	return c.location, nil
 }
 
@@ -818,6 +851,24 @@ func TestExportSpoolLimitReturnsResourceExhaustedAndCleansTempFiles(t *testing.T
 	})
 }
 
+func TestAcquireExportSlotCancellationAndDeadline(t *testing.T) {
+	t.Parallel()
+	s := &SQLService{maxConcurrentExports: 1}
+	release, err := s.acquireExportSlot(context.Background())
+	require.NoError(t, err)
+	defer release()
+
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = s.acquireExportSlot(canceledCtx)
+	require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
+
+	deadlineCtx, cancelDeadline := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelDeadline()
+	_, err = s.acquireExportSlot(deadlineCtx)
+	require.Equal(t, connect.CodeDeadlineExceeded, connect.CodeOf(err))
+}
+
 func TestExportConcurrencySemaphoreAndCancellation(t *testing.T) {
 	t.Parallel()
 	f := newPGExportFixture(t)
@@ -825,9 +876,16 @@ func TestExportConcurrencySemaphoreAndCancellation(t *testing.T) {
 
 	inUpload := make(chan struct{})
 	releaseUpload := make(chan struct{})
-	var calls atomic.Int32
+	secondResolved := make(chan struct{})
+	var resolveCalls, uploadCalls atomic.Int32
+	f.spClient.resolveFn = func(_ context.Context, _ string) (*sharepoint.Location, error) {
+		if resolveCalls.Add(1) == 2 {
+			close(secondResolved)
+		}
+		return f.spClient.location, nil
+	}
 	f.spClient.uploadFn = func(_ context.Context, loc *sharepoint.Location, folderName string, _ []sharepoint.File) (*sharepoint.Folder, error) {
-		if calls.Add(1) == 1 {
+		if uploadCalls.Add(1) == 1 {
 			close(inUpload)
 			<-releaseUpload
 		}
@@ -861,10 +919,16 @@ func TestExportConcurrencySemaphoreAndCancellation(t *testing.T) {
 		secondDone <- err
 	}()
 
-	time.Sleep(50 * time.Millisecond)
+	// Wait until the second Export finishes prepareExportDestination (the last step
+	// before acquireExportSlot) so cancellation hits the semaphore deterministically.
+	select {
+	case <-secondResolved:
+	case err := <-secondDone:
+		require.FailNowf(t, "second export exited before reaching semaphore", "%v", err)
+	}
 	cancelWait()
 	require.Equal(t, connect.CodeCanceled, connect.CodeOf(<-secondDone))
-	require.Equal(t, int32(1), calls.Load(), "canceled waiter must not enter export")
+	require.Equal(t, int32(1), uploadCalls.Load(), "canceled waiter must not enter export")
 
 	close(releaseUpload)
 	require.NoError(t, <-firstDone)
@@ -872,7 +936,68 @@ func TestExportConcurrencySemaphoreAndCancellation(t *testing.T) {
 	// After the first export releases its slot, another export succeeds.
 	_, err := f.service.Export(f.ctx, req())
 	require.NoError(t, err)
-	require.Equal(t, int32(2), calls.Load())
+	require.Equal(t, int32(2), uploadCalls.Load())
+}
+
+func TestExportStreamTimeoutAndCancellationPG(t *testing.T) {
+	t.Parallel()
+
+	t.Run("query timeout returns timeout reached", func(t *testing.T) {
+		t.Parallel()
+		f := newPGExportFixture(t)
+		_, err := f.stores.UpsertSetting(f.ctx, &store.SettingMessage{
+			Name:      storepb.SettingName_WORKSPACE_PROFILE,
+			Workspace: "default",
+			Value: &storepb.WorkspaceProfileSetting{
+				QueryTimeout: durationpb.New(time.Second),
+			},
+		})
+		require.NoError(t, err)
+
+		_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+			Name:        f.exportRes,
+			Statement:   "SELECT pg_sleep(5)",
+			Format:      v1pb.ExportFormat_CSV,
+			Destination: v1pb.ExportDestination_SHAREPOINT,
+		}))
+		require.ErrorContains(t, err, "timeout reached: 1s")
+		require.Zero(t, f.spClient.uploadCalls.Load())
+	})
+
+	t.Run("caller cancellation returns CodeCanceled", func(t *testing.T) {
+		t.Parallel()
+		f := newPGExportFixture(t)
+		reqCtx, cancel := context.WithCancel(f.ctx)
+		defer cancel()
+
+		done := make(chan error, 1)
+		go func() {
+			_, err := f.service.Export(reqCtx, connect.NewRequest(&v1pb.ExportRequest{
+				Name:        f.exportRes,
+				Statement:   "SELECT pg_sleep(5)",
+				Format:      v1pb.ExportFormat_CSV,
+				Destination: v1pb.ExportDestination_SHAREPOINT,
+			}))
+			done <- err
+		}()
+
+		// Wait until PostgreSQL confirms pg_sleep is actively executing before
+		// canceling reqCtx so pg/driver reports SQLSTATE 57014 via OnResultEnd.
+		require.Eventually(t, func() bool {
+			var running int
+			err := f.targetDB.QueryRowContext(f.ctx,
+				`SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND state = 'active' AND query LIKE '%pg_sleep%'`,
+				f.dbName,
+			).Scan(&running)
+			return err == nil && running > 0
+		}, 3*time.Second, 20*time.Millisecond)
+		cancel()
+
+		err := <-done
+		require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
+		require.Equal(t, "canceled: the request was canceled before the query finished", err.Error())
+		require.Zero(t, f.spClient.uploadCalls.Load())
+	})
 }
 
 func TestExportStreamMaskingLazySyncPredicateRefusalAndErrorRedaction(t *testing.T) {

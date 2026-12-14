@@ -130,6 +130,8 @@ func (e Env) streamStatements(
 
 	stream := &exportResultStream{
 		ctx:             ctx,
+		queryCtx:        queryCtx,
+		timeout:         timeout,
 		env:             e,
 		user:            user,
 		instance:        instance,
@@ -152,10 +154,14 @@ func (e Env) streamStatements(
 	duration := time.Since(start)
 	stream.closeConsumer()
 
+	ctxErr := queryCtx.Err()
+	if errors.Is(ctxErr, context.Canceled) {
+		return duration, interruptedQueryError(ctxErr, timeout)
+	}
 	if stream.abortErr != nil {
 		return duration, stream.abortErr
 	}
-	if ctxErr := queryCtx.Err(); ctxErr != nil {
+	if ctxErr != nil {
 		return duration, interruptedQueryError(ctxErr, timeout)
 	}
 	if queryErr != nil {
@@ -167,6 +173,8 @@ func (e Env) streamStatements(
 
 type exportResultStream struct {
 	ctx             context.Context
+	queryCtx        context.Context
+	timeout         time.Duration
 	env             Env
 	user            *store.UserMessage
 	instance        *store.InstanceMessage
@@ -299,6 +307,11 @@ func (s *exportResultStream) OnResultEnd(end odriver.ResultEnd) error {
 		))
 	}
 	if end.Err != nil {
+		if s.queryCtx != nil {
+			if ctxErr := s.queryCtx.Err(); ctxErr != nil {
+				return s.abort(interruptedQueryError(ctxErr, s.timeout))
+			}
+		}
 		errMsg, err := s.formatStatementError(end.Err)
 		if err != nil {
 			return s.abort(err)

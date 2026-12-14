@@ -184,21 +184,35 @@ func (d *Driver) querySession(ctx context.Context, statement string, opts odrive
 // zero-row result error stubs so SessionChecker.Usable can inspect statement
 // failures without buffering row data.
 type usableStreamTracker struct {
-	stream odriver.ResultStream
-	stubs  []*odriver.Result
+	stream           odriver.ResultStream
+	stubs            []*odriver.Result
+	abortedMidResult bool
+	endCallbackErr   error
 }
 
 func (t *usableStreamTracker) OnResultStart(header odriver.ResultHeader) error {
-	return t.stream.OnResultStart(header)
+	err := t.stream.OnResultStart(header)
+	if err != nil {
+		t.abortedMidResult = true
+	}
+	return err
 }
 
 func (t *usableStreamTracker) OnRows(rows [][]odriver.Value) error {
-	return t.stream.OnRows(rows)
+	err := t.stream.OnRows(rows)
+	if err != nil {
+		t.abortedMidResult = true
+	}
+	return err
 }
 
 func (t *usableStreamTracker) OnResultEnd(end odriver.ResultEnd) error {
 	t.stubs = append(t.stubs, &odriver.Result{Err: end.Err})
-	return t.stream.OnResultEnd(end)
+	err := t.stream.OnResultEnd(end)
+	if err != nil {
+		t.endCallbackErr = err
+	}
+	return err
 }
 
 // querySessionStream streams statement on the held session, opening one when
@@ -215,9 +229,16 @@ func (d *Driver) querySessionStream(ctx context.Context, statement string, opts 
 	}
 	tracker := &usableStreamTracker{stream: stream}
 	err := odriver.QueryStream(ctx, d.session, statement, opts, tracker)
-	usable := err == nil
+	// A consumer error returned from OnResultEnd arrives after the statement
+	// completed, so SessionChecker.Usable inspects only the driver's result
+	// stubs rather than mistaking the consumer error for a broken session.
+	driverErr := err
+	if !tracker.abortedMidResult && tracker.endCallbackErr != nil && errors.Is(err, tracker.endCallbackErr) {
+		driverErr = nil
+	}
+	usable := driverErr == nil
 	if checker, ok := d.session.(odriver.SessionChecker); ok && ctx.Err() == nil {
-		usable = checker.Usable(ctx, tracker.stubs, err)
+		usable = checker.Usable(ctx, tracker.stubs, driverErr)
 	}
 	if !usable || ctx.Err() != nil {
 		_ = d.session.Close()

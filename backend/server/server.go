@@ -122,8 +122,10 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	slog.Info(fmt.Sprintf("replicaID=%s", profile.ReplicaID))
 	slog.Info("-----Config END-------")
 
-	if err := export.CleanupOrphanedSpools(filepath.Join(profile.DataDir, "tmp")); err != nil {
-		slog.Warn("failed to clean orphaned export spools", log.BBError(err))
+	if profile.DataDir != "" {
+		if err := export.CleanupOrphanedSpools(filepath.Join(profile.DataDir, "tmp")); err != nil {
+			slog.Warn("failed to clean orphaned export spools", log.BBError(err))
+		}
 	}
 
 	serverStarted := false

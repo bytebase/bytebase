@@ -772,7 +772,7 @@ func (s *SQLService) doExport(
 		if len(spoolSink.files) == 0 {
 			return nil, duration, errors.Errorf("empty export data for database %s", database.DatabaseName)
 		}
-		resp, err := sendExport(ctx, sharePointTarget, user, database, spoolSink.files, request, exportTime)
+		resp, err := sendExport(ctx, sharePointTarget, user, database, spoolSink.files, exportTime)
 		return resp, duration, err
 	}
 

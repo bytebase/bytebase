@@ -473,33 +473,8 @@ func (c *zipRowConsumer) Close() error {
 	return nil
 }
 
-// zipExportFiles packs files for download under <instance>/<database>/.
-func zipExportFiles(database *store.DatabaseMessage, files []sharepoint.File, password string) ([]byte, error) {
-	var buf bytes.Buffer
-	zipw := zip.NewWriter(&buf)
-	for _, file := range files {
-		name := fmt.Sprintf("%s/%s/%s", database.InstanceID, database.DatabaseName, file.Name)
-		if err := export.WriteZipEntry(zipw, name, file.Content, password); err != nil {
-			return nil, err
-		}
-	}
-	if err := zipw.Close(); err != nil {
-		return nil, errors.Wrap(err, "failed to close zip writer")
-	}
-	return buf.Bytes(), nil
-}
-
-// sendExport hands the export's files to their destination: a zip in the
-// response for download, or an upload to the captured SharePoint target.
-func sendExport(ctx context.Context, target *sharePointExportTarget, user *store.UserMessage, database *store.DatabaseMessage, files []sharepoint.File, request *v1pb.ExportRequest, exportTime time.Time) (*v1pb.ExportResponse, error) {
-	if target == nil {
-		content, err := zipExportFiles(database, files, request.GetPassword())
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
-		return &v1pb.ExportResponse{Content: content}, nil
-	}
-
+// sendExport uploads the export's files to the captured SharePoint target.
+func sendExport(ctx context.Context, target *sharePointExportTarget, user *store.UserMessage, database *store.DatabaseMessage, files []sharepoint.File, exportTime time.Time) (*v1pb.ExportResponse, error) {
 	exportID, err := newExportID()
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)

@@ -482,7 +482,7 @@ func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 	instance := &store.InstanceMessage{ResourceID: "inst-1", Metadata: &storepb.Instance{Engine: storepb.Engine_COCKROACHDB}}
 	database := &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}
 
-	t.Run("query policy timeout", func(t *testing.T) {
+	t.Run("query policy timeout returned directly", func(t *testing.T) {
 		t.Parallel()
 		_, err := (Env{}).streamStatements(
 			context.Background(), nil, instance, database, blockingQueryDriver{},
@@ -495,7 +495,7 @@ func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 		require.Equal(t, "timeout reached: 1ms", err.Error())
 	})
 
-	t.Run("caller cancels", func(t *testing.T) {
+	t.Run("caller cancels returned directly", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -506,6 +506,52 @@ func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 			nil, false, &capturingSink{},
 		)
 		require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
+	})
+
+	t.Run("query policy timeout reported via OnResultEnd", func(t *testing.T) {
+		t.Parallel()
+		driver := &streamQueryDriver{
+			streamFn: func(ctx context.Context, stmt string, _ db.QueryContext, stream odriver.ResultStream) error {
+				<-ctx.Done()
+				if err := stream.OnResultStart(odriver.ResultHeader{StatementIndex: 0, Statement: stmt}); err != nil {
+					return err
+				}
+				return stream.OnResultEnd(odriver.ResultEnd{Err: errors.New("ERROR: canceling statement due to user request (SQLSTATE 57014)")})
+			},
+		}
+		_, err := (Env{}).streamStatements(
+			context.Background(), nil, instance, database, driver,
+			[]omnianalysis.QuerySpanStatement{{Text: "SELECT pg_sleep(5)"}}, resolve,
+			"SELECT pg_sleep(5)", db.QueryContext{Timeout: durationpb.New(time.Millisecond)},
+			nil, false, &capturingSink{},
+		)
+		var timedOut *queryTimeoutError
+		require.ErrorAs(t, err, &timedOut)
+		require.Equal(t, "timeout reached: 1ms", err.Error())
+	})
+
+	t.Run("caller cancels reported via OnResultEnd", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		driver := &streamQueryDriver{
+			streamFn: func(ctx context.Context, stmt string, _ db.QueryContext, stream odriver.ResultStream) error {
+				cancel()
+				<-ctx.Done()
+				if err := stream.OnResultStart(odriver.ResultHeader{StatementIndex: 0, Statement: stmt}); err != nil {
+					return err
+				}
+				return stream.OnResultEnd(odriver.ResultEnd{Err: errors.New("ERROR: canceling statement due to user request (SQLSTATE 57014)")})
+			},
+		}
+		_, err := (Env{}).streamStatements(
+			ctx, nil, instance, database, driver,
+			[]omnianalysis.QuerySpanStatement{{Text: "SELECT pg_sleep(5)"}}, resolve,
+			"SELECT pg_sleep(5)", db.QueryContext{Timeout: durationpb.New(time.Hour)},
+			nil, false, &capturingSink{},
+		)
+		require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
+		require.Equal(t, "canceled: the request was canceled before the query finished", err.Error())
 	})
 }
 
