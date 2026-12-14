@@ -11,6 +11,7 @@ import (
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -281,6 +282,48 @@ func TestNotFoundSyncDatabases(t *testing.T) {
 		"a span that found its metadata syncs nothing")
 	require.Empty(t, notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{{Error: "denied"}}, nil),
 		"a statement that failed returns no rows to mask")
+}
+
+func TestStaleColumnSyncDatabases(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+		Id: "r-email", Condition: &expr.Expr{Expression: `resource.column_name == "email"`},
+		Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
+	}}}
+	qm := newTestQueryMasker("prod", policy, nil, []*storepb.ColumnCatalog{{Name: "id"}, {Name: "email"}, {Name: "bio"}})
+	column := func(name string) omnianalysis.ColumnResource {
+		return omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: name}
+	}
+	spanOf := func(names ...string) *omnianalysis.ResolvedSpan {
+		span := &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{}}
+		for _, name := range names {
+			span.SourceColumns[column(name)] = true
+			span.Results = append(span.Results, omnianalysis.QuerySpanResult{Name: name, IsPlainField: true, SourceColumns: omnianalysis.ColumnSet{column(name): true}})
+		}
+		return span
+	}
+	resultOf := func(names ...string) *v1pb.QueryResult {
+		return &v1pb.QueryResult{ColumnNames: names, Rows: []*v1pb.QueryRow{{Values: make([]*v1pb.RowValue, len(names))}}}
+	}
+	stale := func(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult, synced map[string]bool) map[string]bool {
+		databases, err := qm.staleColumnSyncDatabases(ctx, instanceOn(storepb.Engine_POSTGRES), nil, []*omnianalysis.ResolvedSpan{span}, []*v1pb.QueryResult{result}, synced)
+		require.NoError(t, err)
+		return databases
+	}
+
+	require.Equal(t, map[string]bool{"app": true}, stale(spanOf("id", "email"), resultOf("id", "email", "phone"), nil),
+		"a column added after the last sync shifts the masked one")
+	require.Equal(t, map[string]bool{"app": true}, stale(spanOf("id", "email"), resultOf("ID", "EMAIL", "PHONE"), nil))
+	require.Empty(t, stale(spanOf("id", "email"), resultOf("id", "email", "phone"), map[string]bool{"app": true}),
+		"a database synced in an earlier round is not synced again")
+	require.Empty(t, stale(spanOf("id", "email", "my_row_id"), resultOf("id", "email"), nil),
+		"a hidden column the span expands proves nothing stale")
+	require.Empty(t, stale(spanOf("id", "bio"), resultOf("id", "bio", "phone"), nil),
+		"a result that reads no masked column is returned without a sync")
+	failed := resultOf("id", "email", "phone")
+	failed.Error = "canceling statement due to user request"
+	require.Empty(t, stale(spanOf("id", "email"), failed, nil))
 }
 
 func TestScriptSpansResolveTheScriptTogether(t *testing.T) {
