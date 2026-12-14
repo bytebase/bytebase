@@ -268,10 +268,11 @@ function filterSidebarList(items: SidebarItem[]): SidebarItem[] {
 const parentRouteClass = buttonVariants({
   appearance: "secondary",
   size: "md",
-  className: "group w-full shrink-0 justify-start text-main outline-item",
+  className:
+    "group w-full shrink-0 justify-start text-left text-main hover:bg-link-hover",
 });
 const childRouteClass =
-  "group flex w-full items-center pl-9 pr-3 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap";
+  "group flex w-full items-center pl-9 pr-3 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap font-normal text-control";
 
 export function ProjectSidebar() {
   const { t } = useTranslation();
@@ -393,7 +394,11 @@ export function ProjectSidebar() {
                   name: child.path,
                   params: { projectId },
                 }}
-                className={`${childRouteClass} cursor-pointer no-underline text-inherit ${classes.join(" ")}`}
+                className={cn(
+                  childRouteClass,
+                  "cursor-pointer no-underline",
+                  classes
+                )}
                 aria-current={classes.length > 0 ? "page" : undefined}
                 onClick={() => recordItemVisit(child.path!)}
               >
@@ -446,7 +451,7 @@ export function ProjectSidebar() {
           type="button"
           size="md"
           appearance="secondary"
-          className={cn("w-full justify-start text-left text-main", classes)}
+          className={cn(parentRouteClass, classes)}
           title={item.title}
           aria-expanded={isExpanded}
           onClick={() => onGroupClick(item, key)}

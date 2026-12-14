@@ -113,7 +113,7 @@ for (const kind of ["masking-rule", "masking-exemption"] as const) {
         expect(policy.policy.case).toBe("maskingExemptionPolicy");
         if (policy.policy.case === "maskingExemptionPolicy") expect(policy.policy.value.exemptions.some((entry) => entry.condition?.description === editedReason)).toBe(true);
       }
-      if (isRule) await expect(page.getByRole("heading", { name: editedTitle, exact: true })).toBeVisible();
+      if (isRule) await expect(page.getByRole("button", { name: `Edit ${editedTitle}`, exact: true })).toBeVisible();
       else await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/masking-exemption$`));
       const receipt = windowOf(page).locator("[data-agent-action-receipt]");
       const restoreSource = async () => {
@@ -158,7 +158,7 @@ for (const kind of ["masking-rule", "masking-exemption"] as const) {
           const control = receipt.locator(action);
           await expect(control).toBeVisible();
           await expectAgentResponseActionSize(control);
-          await expect.poll(() => control.locator("svg").evaluate((icon) => ({ width: getComputedStyle(icon).width, height: getComputedStyle(icon).height }))).toEqual({ width: "16px", height: "16px" });
+          await expect.poll(() => control.locator("svg").evaluate((icon) => ({ width: getComputedStyle(icon).width, height: getComputedStyle(icon).height }))).toEqual({ width: "14px", height: "14px" });
         }
         await expectAgentActionGroupHierarchy(receipt.locator("[data-agent-action-group]"));
         const open = receipt.locator("[data-agent-action-open-receipt]");

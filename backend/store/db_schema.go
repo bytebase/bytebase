@@ -11,7 +11,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
 
@@ -27,7 +26,7 @@ type FindDBSchemaMessage struct {
 }
 
 // GetDBSchema gets the schema for a database.
-func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*model.DatabaseMetadata, error) {
+func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*DatabaseMetadata, error) {
 	q := qb.Q().Space(`
 		SELECT
 			db_schema.metadata,
@@ -68,7 +67,7 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*mo
 }
 
 // GetDBSchemaSnapshot gets the schema for a database with cache.
-func (s *Store) GetDBSchemaSnapshot(ctx context.Context, workspaceID string, instanceID, databaseName string) (*model.DatabaseMetadata, error) {
+func (s *Store) GetDBSchemaSnapshot(ctx context.Context, workspaceID string, instanceID, databaseName string) (*DatabaseMetadata, error) {
 	cacheKey := getDBSchemaCacheKey(instanceID, databaseName)
 	if v, ok := s.dbSchemaCache.Get(cacheKey); ok {
 		return v, nil
@@ -217,7 +216,7 @@ func (s *Store) UpdateDBSchema(ctx context.Context, instanceID, databaseName str
 	return nil
 }
 
-func (s *Store) convertMetadataAndConfig(ctx context.Context, metadata, schema, config []byte, workspaceID string, instanceID string) (*model.DatabaseMetadata, error) {
+func (s *Store) convertMetadataAndConfig(ctx context.Context, metadata, schema, config []byte, workspaceID string, instanceID string) (*DatabaseMetadata, error) {
 	var databaseSchema metadatapb.DatabaseSchemaMetadata
 	var databaseConfig storepb.DatabaseConfig
 	if err := common.ProtojsonUnmarshaler.Unmarshal(metadata, &databaseSchema); err != nil {
@@ -230,7 +229,7 @@ func (s *Store) convertMetadataAndConfig(ctx context.Context, metadata, schema, 
 	if err != nil {
 		return nil, err
 	}
-	dbMetadata := model.NewDatabaseMetadata(&databaseSchema, schema, &databaseConfig, instance.Metadata.GetEngine(), IsObjectCaseSensitive(instance))
+	dbMetadata := NewDatabaseMetadata(&databaseSchema, schema, &databaseConfig, instance.Metadata.GetEngine(), IsObjectCaseSensitive(instance))
 	dbMetadata.SetDatabaseNameCaseSensitive(IsDatabaseNameCaseSensitive(instance))
 	return dbMetadata, nil
 }

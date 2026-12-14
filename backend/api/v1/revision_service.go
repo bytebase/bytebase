@@ -16,7 +16,6 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // RevisionService implements the revision service.
@@ -147,7 +146,7 @@ func (s *RevisionService) createRevisions(
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("request.Revision is not set"))
 		}
 		// Validate the version format.
-		if _, err := model.NewVersion(revisionReq.Version); err != nil {
+		if _, err := parseVersion(revisionReq.Version); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse version %q", revisionReq.Version))
 		}
 

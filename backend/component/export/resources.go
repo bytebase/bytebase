@@ -10,7 +10,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // GetResources extracts the resource list from the statement for exporting results as SQL.
@@ -94,12 +93,12 @@ func GetResources(
 	return result, nil
 }
 
-func resourceExists(dbMetadata *model.DatabaseMetadata, resource omnianalysis.ColumnResource) bool {
-	schema := dbMetadata.GetSchemaMetadata(resource.Schema)
+func resourceExists(dbMetadata *store.DatabaseMetadata, resource omnianalysis.ColumnResource) bool {
+	schema := dbMetadata.Schema(resource.Schema)
 	if schema == nil {
 		return false
 	}
-	return schema.GetTable(resource.Table) != nil ||
+	return schema.Table(resource.Table) != nil ||
 		schema.View(resource.Table) != nil ||
 		schema.MaterializedView(resource.Table) != nil
 }

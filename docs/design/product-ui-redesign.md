@@ -1,0 +1,703 @@
+# Product UI redesign
+
+**Status:** design agreed as mockups, nothing built · 2026-12-13 · Code references are to `main` at
+`c90703ebcc`.
+
+Give the product a modern look that people recognize from bytebase.com, without changing what it can
+do. This doc splits the project into 14 pieces of work. Each one names its files, its exact values
+and its finish line, so a person or an agent can pick one up without reading the rest.
+
+- [1. Start here](#1-start-here)
+- [2. Work breakdown](#2-work-breakdown)
+- [3. Color (A)](#3-color-a) · [4. Font (B)](#4-font-b) · [5. Size and shape (C)](#5-size-and-shape-c) ·
+  [6. Shared components (D)](#6-shared-components-d)
+- [7. Left sidebar and top bar (E)](#7-left-sidebar-and-top-bar-e)
+- [8. Pages (F1 to F9)](#8-pages-f1-to-f9)
+- [9. Decisions still open](#9-decisions-still-open)
+- [10. Finish line](#10-finish-line)
+
+## 1. Start here
+
+### What drives the design
+
+1. **Quiet by default.** Near-black, blue-gray and white cover almost every page. Other colors
+   appear only when something has a status.
+2. **One color, one job.** Today indigo `#4f46e5` is the main button, links, tabs, switches and
+   badges. In the new design near-black is the main action, and blue means link, selected or focus.
+3. **Nothing appears twice.** A page name, a status or an error shows once.
+4. **Familiar beats clever.** Where GitHub, Linear, Supabase or Tailscale already have a known
+   pattern, use it.
+5. **The website's artwork stays on the website.** Its colored tiles appear on Sign in only. Its
+   product shapes are never product icons.
+
+### Rules for every piece of work
+
+- Read [frontend/AGENTS.md](../../frontend/AGENTS.md) and the
+  [UX contract](../agents/frontend-ux.md) first. This design changes some contract rules. Each
+  section lists them, and **the PR that changes the code changes the contract too**.
+- Change tokens and shared components before pages. The code is already disciplined about this:
+  feature code has almost no raw palette classes. Keep it that way, and never paste a hex value from
+  this doc into a page.
+- Keep behavior, permissions, API calls and keyboard shortcuts. A page PR moves and restyles; it does
+  not add a feature unless its section says so.
+- New text goes in all five locales: `en-US`, `zh-CN`, `ja-JP`, `es-ES`, `vi-VN`.
+- The pictures are targets for layout and hierarchy, with made-up data. **Where a picture and this
+  text disagree, the text wins.**
+- Take one letter per PR. Do not mix a color change with a layout change, because reviewers can't
+  tell which one moved a pixel.
+
+## 2. Work breakdown
+
+| ID | Work | Needs | Main files |
+| --- | --- | --- | --- |
+| **A** | [Color tokens](#3-color-a) | | `tailwind.css`, `tailwind.config.js`, SQL Editor themes, `button.tsx` |
+| **B** | [Font](#4-font-b) | | `tailwind.css`, `tailwind.config.js`, `package.json`, `monaco/core.ts` |
+| **C** | [Size and shape](#5-size-and-shape-c) | A | `tailwind.css`, `styles.stylex.ts`, `button.tsx`, `lib/utils.ts` |
+| **D** | [Shared components](#6-shared-components-d) | A, C | `components/ui/*` |
+| **E** | [Left sidebar and top bar](#7-left-sidebar-and-top-bar-e) | A | `DashboardBodyShell`, both sidebars, `components/header/*` |
+| **F1** | [Issues](#f1-issues) | D, E | `IssueTable.tsx` and its two pages |
+| **F2** | [Plan review](#f2-plan-review) | D, E | `routes/project/plan-detail/` |
+| **F3** | [Deploy](#f3-deploy) | F2 | `plan-detail/components/deploy/` |
+| **F4** | [Releases](#f4-releases) | F1; F3 for the detail page | `ProjectReleaseDashboardPage.tsx`, `plan-detail/components/release/` |
+| **F5** | [Home](#f5-home) | D, E | `LandingPage.tsx`, `ProjectHomePage.tsx` |
+| **F6** | [SQL Editor](#f6-sql-editor) | D | `modules/sql-editor/components/` |
+| **F7** | [Add instance](#f7-add-instance) | D, E | `components/instance/` |
+| **F8** | [Audit logs](#f8-audit-logs) | F1 | `AuditLogTable.tsx` |
+| **F9** | [Sign in](#f9-sign-in) | D | `routes/auth/` |
+
+**Order.** A first, alone: it changes every screen, so everything else should be judged on top of it.
+B can run beside it. Then C, then D. E can start as soon as A lands. After D and E, the pages are
+independent of each other except where the table says so. F1 goes before F4 and F8, because it builds
+the filter row that they reuse.
+
+```text
+A ─┬─ C ── D ─┬─ F1 ─┬─ F4 (list)
+   │          │      └─ F8
+   │          ├─ F2 ── F3 ── F4 (detail)
+   │          ├─ F5, F7
+   └─ E ──────┘
+              D alone ── F6, F9
+B  (any time)
+```
+
+**Conflicts.** A, B and C all edit `tailwind.css`, so land them one after another. No two page PRs
+should need the same file. If yours does, the shared part belongs in D.
+
+**Releases.** Tokens are global, so there is no useful feature flag. Land A to E inside one release
+cycle, so that no release ships half of the new look. Pages can follow at any pace.
+
+## 3. Color (A)
+
+### The palette
+
+| Family | Values | Job in the product |
+| --- | --- | --- |
+| Night (near-black) | `#0b110f` `#2d3535` | Titles, main button, body text |
+| Quiet gray | `#5a6369` | All secondary text: captions, placeholders, icons, sidebar |
+| Slate (blue-gray) | `#f5f6ff` `#e9eef9` `#dbe0ea` `#cfd5e0` | Soft fills, selected rows, borders |
+| **Cobalt and Ocean (blue, the one theme color)** | `#2b66ff` `#1c49be` | Focus, checked, current tab · link text |
+| Green | `#2f660a` | Done, passed |
+| Amber | `#95450f` | Needs a look |
+| Red | `#b8261e` | Failed, high risk, destructive |
+| Violet | `#681b92` | Production, and nothing else |
+
+Night, Slate, Cobalt and Ocean are exact values from the public
+[brand guide](https://www.bytebase.com/brand.md). Green, amber and red are darker than the brand's
+own, because those are too light for text on white. Every pair here passes 4.5:1 (see
+[Contrast](#contrast)).
+
+### Tokens
+
+Keep the token names and replace the values in the `:root` block of
+[`tailwind.css`](../../frontend/src/assets/css/tailwind.css). The file stores `r g b` triples.
+
+```css
+--color-accent: 43 102 255;              /* #2b66ff  was #4f46e5 */
+--color-accent-disabled: 170 194 255;    /* #aac2ff  was #a5b4fc */
+--color-accent-hover: 28 73 190;         /* #1c49be  was #3730a3 */
+--color-accent-text: 255 255 255;        /* unchanged */
+
+--color-main: 11 17 15;                  /* #0b110f  was #18181b */
+--color-main-hover: 45 53 53;            /* #2d3535  was #3f3f46 */
+--color-main-text: 255 255 255;          /* unchanged */
+
+--color-control: 45 53 53;               /* #2d3535  was #52525b */
+--color-control-hover: 11 17 15;         /* #0b110f  was #18181b */
+--color-control-light: 90 99 105;        /* #5a6369  was #71717a */
+--color-control-light-hover: 45 53 53;   /* #2d3535  was #52525b */
+--color-control-placeholder: 90 99 105;  /* #5a6369  was #a1a1aa */
+
+--color-control-bg: 245 246 255;         /* #f5f6ff  was #f3f4f6 */
+--color-control-bg-hover: 233 238 249;   /* #e9eef9  was #e5e7eb */
+--color-link-hover: 233 238 249;         /* #e9eef9  was #e5e7eb, a background */
+--color-block-border: 219 224 234;       /* #dbe0ea  was #e5e7eb */
+--color-control-border: 207 213 224;     /* #cfd5e0  was #d1d5db */
+
+--color-info: 28 73 190;                 /* #1c49be  was #2563eb */
+--color-info-hover: 11 17 15;            /* #0b110f  was #1d4ed8 */
+--color-warning: 149 69 15;              /* #95450f  was #f59e0b */
+--color-warning-hover: 122 56 12;        /* #7a380c  was #b45309 */
+--color-error: 184 38 30;                /* #b8261e  was #dc2626 */
+--color-error-hover: 152 31 24;          /* #981f18  was #b91c1c */
+--color-success: 47 102 10;              /* #2f660a  was #16a34a */
+--color-success-hover: 38 83 8;          /* #265308  was #15803d */
+
+--color-sidebar: 252 252 253;            /* #fcfcfd  new, see section 7 */
+```
+
+Leave `background`, `overlay`, the five `classification-level-*` values, `dark-bg` and
+`matrix-green` alone. The mockups don't show `accent-disabled` or the three status hover values; they
+are derived here to match.
+
+### Two changes that go with the values
+
+1. **The main button becomes near-black.** In [`button.tsx`](../../frontend/src/components/ui/button.tsx),
+   default `solid` becomes `bg-main text-main-text hover:bg-main-hover`, and default `ghost` becomes
+   `text-control hover:bg-control-bg`. Most buttons pass no `appearance`, so this reaches nearly every
+   main button at once. It also works in the SQL Editor's dark themes, where `main` is light and
+   `main-text` is dark.
+2. **Link text uses Ocean, not Cobalt.** Cobalt is only 4.1:1 on a selected row. `text-accent` has
+   about 250 uses, so don't edit them. Point the utility at the darker token in `tailwind.config.js`:
+
+   ```js
+   // theme.extend
+   textColor: {
+     // Cobalt is too light for text on soft fills; fills, borders and rings keep it.
+     accent: "rgb(var(--color-accent-hover) / <alpha-value>)",
+   },
+   ```
+
+   This was compiled against the installed Tailwind 4.3.3: `text-accent` changes, and `bg-accent`,
+   `border-accent` and `ring-accent` don't. It also adds no token, which matters for the SQL Editor
+   themes below. 35 lines already contain `hover:text-accent` or `hover:text-accent-hover`. Where the
+   resting color is `text-accent` too, the hover no longer shows, so change it to `hover:text-main`.
+
+### Places that keep their own copy of a color
+
+Changing `tailwind.css` alone leaves these behind.
+
+| File | What to do |
+| --- | --- |
+| [`theme/presets/light.ts`](../../frontend/src/modules/sql-editor/components/theme/presets/light.ts) | The SQL Editor's default theme repeats the whole token list. Copy the new values, or the editor stays on the old look. |
+| [`theme/derive.ts`](../../frontend/src/modules/sql-editor/components/theme/derive.ts) | `FIXED_TOKEN_VALUES` gives light **and dark** custom themes the same status colors. The new red, amber and green are about 2.5:1 on `#1e1e1e`. Use them for light backgrounds, and the values in `presets/dark.ts` for dark ones. |
+| [`announcement-theme.ts`](../../frontend/src/components/announcement-theme.ts) | Presets repeat `accent`, `warning` and `error`. Saved banners store the old hex, so `matchPresetKey` must still recognize it, or an admin's "Info" banner turns into "Custom". |
+| [`types/v1/environment.ts`](../../frontend/src/types/v1/environment.ts) | `DEFAULT_ENVIRONMENT_COLOR` is `#4f46e5`, and creating an environment **saves** it. See [decision 1](#9-decisions-still-open). Until that is settled, leave it. |
+| [`ProjectSettingsPage.tsx`](../../frontend/src/routes/project/ProjectSettingsPage.tsx) | The default color for a new issue label, in two places. Use `#1c49be`. |
+| [`SVGLine.tsx`](../../frontend/src/modules/schema-diagram/ER/libs/SVGLine.tsx) | Hover color in the schema diagram. Use `#2b66ff`. |
+| [`github-markdown-style.css`](../../frontend/src/assets/css/github-markdown-style.css) | Has its own palette. Check that links and borders don't clash. |
+| `tailwind.css`, scrollbars | `#d1d5db` and `#9ca3af` become `#cfd5e0` and `#5a6369`. |
+| [`teams.go`](../../backend/plugin/webhook/teams/teams.go) | `themeColor` in Microsoft Teams messages. Use `2b66ff`. Small backend PR of its own. |
+
+Custom SQL Editor themes that admins saved are full snapshots. They keep their colors, and that is
+right: an admin chose them. For the same reason, **don't add a token to `SQL_EDITOR_THEME_TOKENS`**.
+A saved theme would not have it.
+
+### After the swap, look at every `bg-accent`
+
+About 15 plain uses remain outside the shared components, and the color is right for most of them:
+checked boxes, progress dots, drag handles. Change the ones that act as a main button, such as
+`MembersPage.tsx` and `SetupPanel.tsx`. Leave `bg-accent/5` and `bg-accent/10`, which are selected
+states and come out close to Slate.
+
+### Contrast
+
+| Text | On white | On `#f5f6ff` | On `#e9eef9` |
+| --- | ---: | ---: | ---: |
+| `#0b110f` | 19.1 | 17.7 | 16.4 |
+| `#2d3535` | 12.6 | 11.7 | 10.8 |
+| `#5a6369` | 6.1 | 5.7 | 5.3 |
+| `#1c49be` | 7.7 | 7.1 | 6.6 |
+| `#2b66ff` (not for text) | 4.7 | 4.4 | 4.1 |
+| `#2f660a` | 6.9 | 6.5 | 6.0 |
+| `#95450f` | 6.7 | 6.2 | 5.8 |
+| `#b8261e` | 6.3 | 5.9 | 5.4 |
+| `#681b92` | 9.7 | 9.0 | 8.4 |
+
+White on `#2b66ff` is 4.7. Status text on its own 10% tint, as in a badge, is at least 5.3. Today's
+placeholder is 2.6 and warning text is 2.2.
+
+**Contract:** in "Color", `accent` becomes "selected state, focus and links", and `main` becomes
+"primary text and primary action".
+
+**Done when:** `git grep -i 4f46e5 -- frontend/src` finds only the cases above that keep it on
+purpose, and the SQL Editor has been checked in the default light theme, the dark theme, Solarized
+Dark and one custom dark theme.
+
+## 4. Font (B)
+
+Today the product uses whatever font the computer has. Use **Zalando Sans** for the interface and
+**Roboto Mono** for code. The brand guide names both as stand-ins for the website's fonts, and both
+are free to ship (OFL).
+
+- Add `@fontsource-variable/zalando-sans` and `@fontsource-variable/roboto-mono`. **Don't link to
+  Google Fonts.** The server sends `font-src 'self'`
+  ([`echo_routes.go`](../../backend/server/echo_routes.go)), and self-hosted customers may have no
+  internet access.
+- Set them in the `@theme` block of `tailwind.css`, and delete `fontFamily` from `tailwind.config.js`.
+  Read the exact family names from the packages' CSS.
+
+  ```css
+  --font-sans: "Zalando Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Roboto Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  ```
+
+- Load only upright weights 400 to 700, with `font-display: swap`. Keep the Vietnamese subset. Chinese
+  and Japanese fall back to the system font, as they do today.
+- Monaco doesn't read CSS. Pass the mono family in
+  [`monaco/core.ts`](../../frontend/src/components/monaco/core.ts), next to `fontSize`, and call
+  `monaco.editor.remeasureFonts()` once the font has loaded. Otherwise the cursor sits beside the
+  letters instead of between them.
+- [`AgentMentionTextarea.tsx`](../../frontend/src/modules/agent/components/AgentMentionTextarea.tsx)
+  measures text. Check that its `@` menu still opens at the cursor.
+
+| Role | Size / line | Weight |
+| --- | --- | --- |
+| Title of a plan or release | 24 / 32 | 600 |
+| Section title, issue title | 16 / 24 | 600, or 500 in a list |
+| Body, row title, page name in the top bar | 14 / 20 | 400, 500, or 600 for the page name |
+| Button, field, sidebar, secondary | 13 / 20 | 400 or 500 |
+| Caption, badge, table header | 12 / 16 | 400 or 500 |
+| Code, SQL, results | 13 / 20 mono | 400 |
+
+The 13px step is new and arrives with C. Monaco stays at 14 / 24.
+
+**Contract:** in "Typography", the 24 / 32 role changes from bold to semibold and applies only to a
+plan's or release's own title. Keep the ban on negative letter spacing. The mockups tighten that
+title slightly, and it isn't worth an exception.
+
+**Done when:** both fonts load with the network blocked to everything but the server, Monaco's cursor
+lines up after a cold load, and long Vietnamese and Spanish labels still fit the sidebar and buttons.
+
+## 5. Size and shape (C)
+
+### Corners
+
+Redefine the two steps the code already uses, in `@theme`. No class names change.
+
+```css
+--radius-xs: 4px;  /* was 2px: buttons, fields, badges, menu items */
+--radius-sm: 6px;  /* was 4px: panels, tables, menus */
+```
+
+`rounded-lg` stays 8px, and dialogs move to it in D. Two small things use `rounded-sm` and would look
+too round at 6px: [`checkbox.tsx`](../../frontend/src/components/ui/checkbox.tsx) and
+[`tooltip.tsx`](../../frontend/src/components/ui/tooltip.tsx), with its copy in
+`AgentTooltip.tsx`. Move them to `rounded-xs`.
+
+### Control height
+
+`md`, the default, goes from 36px to 32px. `xs` 24, `sm` 28 and `lg` 40 don't change.
+
+| `md` | Today | New |
+| --- | --- | --- |
+| Height | 36 | **32** |
+| Inline / block padding | 12 / 8 | 12 / **6** |
+| Text | 14 / 20 | **13 / 20** |
+| Icon / gap | 16 / 8 | 16 / **6** |
+
+- `md` is written in several places: `controlSize` and the style maps below it in
+  [`styles.stylex.ts`](../../frontend/src/components/ui/styles.stylex.ts), and both `default` and `md`
+  in `button.tsx` (`h-8 px-3 text-compact gap-1.5`). Change them together.
+- About 60 places in 34 files use `h-9` directly. Check each one. Most sit beside a control and must
+  become `h-8`; some are unrelated.
+- Keep the 44px minimum touch area on coarse pointers where it exists today.
+
+### 13px text
+
+```css
+--text-compact: 13px;
+--text-compact--line-height: 20px;
+```
+
+**Teach `cn()` about it in the same PR.** `tailwind-merge` takes an unknown `text-*` class for a color.
+Tested with the installed version, `cn("text-compact text-control")` silently drops `text-compact`.
+
+```ts
+// lib/utils.ts
+const twMerge = extendTailwindMerge({ extend: { theme: { text: ["compact"] } } });
+```
+
+### Spacing
+
+No new values. Page padding is 24px at the sides, 8px between controls and 24px between sections.
+List pages are at most 1280px wide, Plan and Deploy 1200px, Add instance 1120px, and the Home column
+768px. Only menus, popovers and dialogs have a shadow.
+
+**Contract:** in "Controls", the `md` row and every mention of 36px, including the Copy and Agent
+tables. In "Typography", add the 13 / 20 role. In "Borders, Corners", allow `rounded-lg` on dialogs,
+with the matching exception in `check-ui-guideline.mjs`.
+
+**Done when:** buttons, fields and selects line up in every toolbar, `cn()` has a test for
+`text-compact`, and no dialog or table clips its content.
+
+## 6. Shared components (D)
+
+![Components](product-ui-redesign/components.webp)
+
+| Component | Change |
+| --- | --- |
+| [`badge.tsx`](../../frontend/src/components/ui/badge.tsx) | Default fill is `control-bg-hover`. Status badges keep `bg-<status>/10` with `text-<status>`; `secondary` uses `text-accent`. The mockups' tints are slightly brighter than 10%, and that isn't worth new tokens. |
+| [`alert.tsx`](../../frontend/src/components/ui/alert.tsx) | `info` and `error` text becomes neutral (`text-main`), as `warning` already is. Color stays on the icon, the border and the pale fill. No shadow. |
+| [`segmented-control.tsx`](../../frontend/src/components/ui/segmented-control.tsx) | Selected is white on a `control-bg-hover` track with a `control-border` ring and `text-main`, not solid accent. |
+| [`tabs.tsx`](../../frontend/src/components/ui/tabs.tsx) | Selected is `text-main`, semibold, with the 2px accent line it has now. |
+| [`table.tsx`](../../frontend/src/components/ui/table.tsx) | Header is `bg-control-bg`, 12px, medium. Rows are separated by a line, not stripes: `striped` defaults to false, then remove the prop if nothing needs it. Row heights don't change. |
+| `dialog.tsx`, `alert-dialog.tsx` | `rounded-lg`. |
+| [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | The off track is `control-light`, so it can be seen. |
+| [`AgentHelpButton.tsx`](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in the top bar | Borderless, with a bot icon and the word "Agent". With a border it looked like one more step above Deploy. |
+| [`EngineIcon.tsx`](../../frontend/src/components/EngineIcon.tsx) | Use the engine's own icon wherever one instance or database is named. Keep the line icon for the category, such as the Databases menu item. |
+
+Buttons, checkboxes, radios, focus rings, fields, selects and menus pick up their new look from A and
+C. Compare them with the picture, and change them only where they differ.
+
+**One filter row for lists.** Issues, Releases and Audit logs share a table header that holds a status
+switch and filter menus, and turns into bulk actions when rows are ticked. Build it in F1 on top of
+[`AdvancedSearch.tsx`](../../frontend/src/components/AdvancedSearch.tsx), whose search scopes already
+map to API filters. Put it in `src/components/`.
+
+**Leftovers.** The `.btn-*` classes in `tailwind.css` have no users in `src`. Confirm and delete them.
+
+**Contract:** "Agent Controls" (the dashboard header entry is no longer outlined) and "Table
+Measurements" (header fill, no stripes).
+
+**Done when:** every component matches the picture in its default, hover, focus, disabled and error
+states, and the SQL Editor's dark themes still read well.
+
+## 7. Left sidebar and top bar (E)
+
+Today a bar across the whole page holds the logo, the workspace and project switchers, and five
+buttons, with a gray sidebar under it. In the new layout the sidebar runs the full height and owns
+navigation. The top bar sits beside it and belongs to the page.
+
+### Sidebar
+
+208px wide, `bg-sidebar` (`#fcfcfd`), one `block-border` line on the right, padding 14px 10px. Add
+`sidebar` to `colors` in `tailwind.config.js`. From top to bottom:
+
+1. The logo, or the workspace's own logo, and a button that hides the sidebar (`panel-left-close`).
+2. One switcher that shows the project with the workspace under it, or the workspace with "All
+   projects" under it. It opens the menus that
+   [`HeaderBreadcrumb.tsx`](../../frontend/src/components/header/HeaderBreadcrumb.tsx) has today. The
+   phone menu already does this with `MobileSidebarSwitchers`, so start there.
+3. The items below.
+4. The account, with today's
+   [`ProfileMenuTrigger`](../../frontend/src/components/header/ProfileMenuTrigger.tsx) menu. Show a
+   person here, not the custom logo, which would then appear twice.
+
+| State | Look |
+| --- | --- |
+| Item | 28px high, 13 / 20 medium, `control-light` text, 16px line icon, 8px gap, `rounded-xs` |
+| Hover | `link-hover` fill |
+| Current page | `link-hover` fill, `text-main`, semibold |
+| Group name | 12 / 16 medium, `control-light`, no icon |
+
+| Project | Lucide icon | | Workspace | Lucide icon |
+| --- | --- | --- | --- | --- |
+| Home | `house` | | Home | `house` |
+| Issues | `circle-dot` | | My Issues | `circle-dot` |
+| SQL Editor ↗ | `square-terminal` | | SQL Editor ↗ | `square-terminal` |
+| **CI/CD** | | | **Resources** | |
+| Plans | `list-checks` | | Projects | `gallery-horizontal-end` |
+| Releases | `package` | | Instances | `layers` |
+| SQL Review | `file-check` | | Databases | `database` |
+| **Database** | | | Environments | `square-stack` |
+| Instances | `layers` | | **Administration** | |
+| Databases | `database` | | IAM & Admin › | `users` |
+| Groups | `boxes` | | CI/CD › | `workflow` |
+| Sync Schema | `git-compare-arrows` | | Data Access › | `shield-check` |
+| **Data Access** | | | Integration › | `link` |
+| Access Grants | `key-round` | | Settings › | `settings` |
+| Masking Exemptions | `eye-off` | | | |
+| **Manage** | | | | |
+| Members | `users` | | | |
+| Service Accounts | `user-cog` | | | |
+| Workload Identities | `fingerprint` | | | |
+| Webhooks | `webhook` | | | |
+| Audit Logs | `scroll-text` | | | |
+| Settings | `settings` | | | |
+
+- In a project, groups are always open. In the workspace, a row with › opens as it does today, and its
+  children have no icon.
+- Every rule that hides an item stays, such as `hide`, `isDefault` and the Cloud-only cases. A group
+  with nothing in it is not shown.
+- **Every link to the SQL Editor opens a new browser tab** and shows the ↗ icon, from any page.
+  `SQLEditorButton` already has `openInNewTab`. Make that the only behavior, except inside the editor.
+- Remember whether the sidebar is hidden, with a key in `src/utils/storage-keys.ts`. On phones the
+  sidebar stays in the sheet it uses now.
+- My Issues gets the normal sidebar. Remove the `issues` variant from `DashboardBodyShell` and
+  `BodyLayout`.
+
+### Top bar
+
+At least 52px high, 24px side padding, one line underneath. On the left is the page name; on the right
+is Agent.
+
+| Page | Left side |
+| --- | --- |
+| List | Its name once, 14px semibold, the same words as its sidebar item. No big title on the page. |
+| Page inside a list | `Instances / Add instance`, with the first part a link |
+| Plan or release | `Plans / #109`. The plan's title is the large heading on the page. |
+| Home, SQL Editor | No visible name. Keep an `h1` with `sr-only`. |
+
+**The project is always visible.** When the sidebar is hidden, and on phones, the project name comes
+first in the top bar: `Orders / Plans / #109`, or `Orders / Issues` on a list. While the sidebar is
+open, its switcher already shows the project, so the top bar doesn't repeat it.
+
+Today's header has two things the mockups don't show: **Want help** (Free plan) and, inside a project,
+**My Issues**. Put both in the account menu.
+
+Announcement banners and the setup guide keep their places.
+
+**Contract:** "Product Character" already bans oversized headings. Add the table above to it.
+
+**Done when:** every destination in today's header and sidebars can still be reached at 1440px and
+390px, the keyboard order is sidebar, top bar, page, and the header, sidebar and shell unit tests and
+the E2E suite pass. This changes how people get around, so check the PR against section 2 of the
+[pre-PR checklist](../pre-pr-checklist.md).
+
+## 8. Pages (F1 to F9)
+
+### F1. Issues
+
+![Issues](product-ui-redesign/issues.webp)
+
+**Files:** [`IssueTable.tsx`](../../frontend/src/components/IssueTable.tsx),
+`ProjectIssueDashboardPage.tsx`, `MyIssuesPage.tsx`.
+
+- Follow GitHub's pull request list. The first line of a row is the title and its labels. The second
+  line is number, author, time, type and risk. On the right is who it waits for and the approval
+  count.
+- Three views above the list: Waiting for my approval, Created by me, All issues. Each one fills the
+  search box, and the search syntax doesn't change.
+- Filters are menus in the list header: Author, Type, Risk, Approval, Label, Created and sort. Check
+  each against the filters in `issue_service.proto`, and leave out any the API can't do.
+- A switch for comfortable or compact rows. Compact hides the second line but keeps the risk icon.
+- My Issues mixes projects, so each row also names its project, first on the second line. In compact
+  rows the project stays, next to the title. Inside a project, leave it out.
+- Ticking a row turns the header into bulk actions.
+- Remove the blue banner (`issue.subtitle`).
+
+**Don't add:** open and closed counts, or check results per row. The list API returns neither.
+
+### F2. Plan review
+
+![Plan review](product-ui-redesign/plan-review.webp)
+
+**Files:** `routes/project/plan-detail/ProjectPlanDetailPage.tsx` and its `components/`. Read
+[plan-comment-card.md](plan-comment-card.md), [plan-one-review.md](plan-one-review.md) and
+[plan-review-findings-group.md](plan-review-findings-group.md) first. Their behavior stays.
+
+- A row of three steps at the top replaces the timeline down the page: **Changes**, **Review**,
+  **Deploy**. Each has a status icon and one line of facts. The current step has the same underline as
+  a tab.
+- Two columns: the change and its activity on the left, and on the right a quiet column of about 264px
+  with Approval, Checks, Labels and Options. On narrow screens the right column goes below.
+- On those narrow screens, one compact line under the title, beside the Review button, keeps what a
+  reviewer needs before acting: the risk badge, `0 of 1 approved` and the checks result. Each part
+  jumps to its full section. Deploy uses the same line.
+- Databases are one line, grouped by environment, so Prod is marked once.
+- The picture shows a plan with one change. A plan with several keeps its change tabs
+  (`PlanDetailChangesBranch.tsx`), and the databases, SQL and Options follow the selected change.
+- The SQL keeps Edit. Everything else moves into the ⋯ menu.
+- Each thread appears in full once, under its line of SQL. Activity shows one line for it, and Show
+  opens it.
+
+**Keep:** the comment card, its place under the line on the soft fill, replies, Ask Agent, Resolve,
+comment links, and the Review button at the top right.
+
+**Not drawn yet:** plans with hundreds of files or databases. Keep today's database tabs for those.
+
+### F3. Deploy
+
+| Ready | Failed |
+| --- | --- |
+| ![Deploy](product-ui-redesign/deploy.webp) | ![Deploy failed](product-ui-redesign/deploy-failed.webp) |
+
+**Files:** `plan-detail/components/deploy/`, `lifecycle/DeployStageActions.tsx`,
+`PlanDetailTaskRolloutActionPanel.tsx`.
+
+- The button names the place: **Deploy to Prod**. A small dialog lists the databases, offers Schedule
+  and asks once. It replaces the side sheet for running tasks, so it must also keep that sheet's
+  validation errors and its Skip prior backup option.
+- **After a failure, the button says exactly what it will run.** Today's stage action also runs tasks
+  that were canceled or never started (`RUNNABLE_TASK_STATUSES`), and that stays. When only failed
+  tasks are left, it says **Rerun 1 failed**. Otherwise it says **Deploy remaining 3 to Prod**. The
+  dialog lists every database it will run, grouped as failed, canceled and not started. The picture's
+  "Rerun failed" has no count and covers only the first case.
+- Stages are tabs with counts.
+- The SQL shows once below the stages **only when every task in the stage uses the same sheet**
+  (`sheetNameOfTaskV1`), as in the picture. A plan can hold several changes, or different SQL for each
+  database. Then keep each task's own SQL in its row, as `useDeployTaskStatement` loads it today.
+  Release tasks keep their own list of files, which can differ by database.
+- Bulk actions appear only after a database is ticked.
+- On failure, the failed database comes first and is open. Its own error is the headline and appears
+  once. Below it is what happened to the data, then Skip and Ask Agent. The log is folded.
+
+**Careful:** only say "Rolled back. Nothing changed on this database." when the task-run log proves it.
+MySQL can't roll back most schema changes, so there the line must say what stayed. Hide Ask Agent when
+AI is off.
+
+**Not drawn yet:** stages with hundreds of databases. Keep paging and `DeployTaskFilter` for those.
+
+### F4. Releases
+
+| List | Detail |
+| --- | --- |
+| ![Releases](product-ui-redesign/releases.webp) | ![Release detail](product-ui-redesign/release-detail.webp) |
+
+**Files:** `ProjectReleaseDashboardPage.tsx`, `plan-detail/components/release/`. Read
+[release-plan-page.md](release-plan-page.md) first: a release opens as a plan page, and that stays.
+
+- Name each release after its change: the pull request title, then the commit title, then the release
+  ID. `Release.VCSSource` already returns both titles.
+- Second line: ID, author, pull request, commit, number of files. Right side: each stage with how many
+  databases are done.
+- On the detail page the first step is the source, with the Git provider's icon, in place of Review.
+  The right column holds source and release facts.
+- A failure names the file, and the line when the log gives a position.
+- Remove the blue banner (`release.list-description`).
+
+### F5. Home
+
+| With Agent | Without AI | New workspace |
+| --- | --- | --- |
+| ![Home](product-ui-redesign/home.webp) | ![Home without AI](product-ui-redesign/home-without-ai.webp) | ![Home, new workspace](product-ui-redesign/home-new-workspace.webp) |
+
+**Files:** [`LandingPage.tsx`](../../frontend/src/routes/workspace/LandingPage.tsx),
+`ProjectHomePage.tsx`, `LandingAgentComposer.tsx`, `modules/workspace-setup-guide/`.
+
+- One column, 768px. The question box comes first, with three visible suggestions. It holds only the
+  text and Send; `@` picks a project or database, so there is no picker in it.
+- **Needs you** comes next: failed deploys, approvals waiting for me, plans ready to deploy. Then
+  **Jump back in** replaces Quick links. On the workspace Home, every row in both lists names its
+  project, which the pictures leave out.
+- Without AI, the same two lists lead the page, and setting up AI is one quiet line for people who can
+  do it.
+- A new workspace shows only Getting started, once, with all three steps visible.
+
+**New work, so plan it on its own:** Home doesn't load issues or deploys today. Ship the layout first
+and Needs you second. If one request can't provide it, start with approvals waiting for me, which the
+issue filter already supports.
+
+**Don't change:** who sees the question box (`isSaaSOrDev`). See [decision 2](#9-decisions-still-open).
+
+### F6. SQL Editor
+
+![SQL Editor](product-ui-redesign/sql-editor.webp)
+
+**Files:** [`EditorAction.tsx`](../../frontend/src/modules/sql-editor/components/EditorAction.tsx),
+`RunQueryButton.tsx`, `QueryContextSettingPopover.tsx`, `AdminModeButton.tsx`, `OpenAIButton.tsx`,
+`SQLEditorHeader.tsx`, `SchemaPane/`, `AsidePanel/`.
+
+- Toolbar, left to right: **Run** with its menu, the connection, then Save, Share, ⋯ and Agent. The
+  connection sits beside Run, because running the right query on the wrong database is the costly
+  mistake.
+- The Run menu holds Explain, the data source and the row limit. Don't put them on the toolbar.
+- The ⋯ menu holds Upload SQL and Admin mode.
+- One strip of icons instead of two. The schema tree lists views, functions and sequences by name.
+- The schema tree marks columns that **may be** masked, and only results say a column **is** masked.
+  Real masking depends on the user, exemptions and access grants, so the tree can't know it. Give the
+  tree a quiet `shield` icon with the tooltip "May be masked, depending on your access". Keep the
+  crossed-out eye and the masking reason for results. The picture uses the eye for both. A column
+  without a mark is not a promise that it's readable, so never say it is.
+  The mark comes from the column's semantic type in `GetDatabaseCatalog`. The editor doesn't load that
+  today, and it needs `bb.databaseCatalogs.get`, so ship the mark in its own PR and show none without
+  the permission.
+- Export is a plain button. Run is the only strong one.
+
+**Keep:** the shaded statement, which is the one Run will run. Also the home tab, engine icons,
+history, saved queries, the monospace grid, themes, and a logo that isn't a link.
+
+**Careful:** packages and external tables also live in the second strip. Give them a place in the tree
+before removing it.
+
+### F7. Add instance
+
+| Form | Connection failed |
+| --- | --- |
+| ![Add instance](product-ui-redesign/add-instance.webp) | ![Connection failed](product-ui-redesign/add-instance-failed.webp) |
+
+**Files:** `components/instance/`, mainly `InstanceFormBody.tsx`, `DataSourceForm.tsx`,
+`InstanceFormButtons.tsx`, `ConnectionRecovery.tsx`, `CreateDataSourceExample.tsx`.
+
+- Labels above fields, two fields to a row, in one framed form.
+- Rare options (SSH tunnel, parameters, labels, databases to sync) fold into one line that shows their
+  current values. TLS stays visible, because it's a security choice.
+- The SQL that creates the database user sits beside the form.
+- The button says **Add instance**.
+- A failed connection shows one message inside the form, in plain words, with the field at fault in
+  red and the fix as a button. No pop-up as well. For an error we don't recognize, show the raw text.
+
+**Keep:** the order of engine, name, connection; all engines; Neon import; pasting a connection URL;
+secret managers; Ask Agent. The contract's "Dense Horizontal Forms" section describes today's layout,
+so update it here.
+
+### F8. Audit logs
+
+![Audit logs](product-ui-redesign/audit-logs.webp)
+
+**Files:** [`AuditLogTable.tsx`](../../frontend/src/components/AuditLogTable.tsx), used by the project
+and workspace pages.
+
+- Five columns: time, actor, action, target, result. Everything else is in the row, which opens in
+  place.
+- The target reads `Plan: Record shipment carrier` with the ID or instance below in small text.
+- **Never fetch a resource to draw a row.** The title comes only from that event's own request or
+  response, so it's the name the resource had at the time. Never borrow it from another row, because
+  the resource may have been renamed in between. Without a recorded title, show `Plan: 101`. The
+  picture shows titles on more rows than this allows.
+- The action comes from the method name: `CreatePlan` becomes "Create plan". No list to maintain.
+- A row of menus replaces the filter box. **Denied** is the only colored result.
+
+**Check first:** the API filters by exact method, resource, actor and severity. It can't filter by
+"failed".
+
+**Not drawn yet:** the workspace page mixes projects, so it also needs a Project column and menu.
+
+### F9. Sign in
+
+| Standard | Workspace with its own logo |
+| --- | --- |
+| ![Sign in](product-ui-redesign/sign-in.webp) | ![Sign in, custom logo](product-ui-redesign/sign-in-custom-logo.webp) |
+
+**Files:** `SigninPage.tsx`, `SignupPage.tsx` and the other pages in `routes/auth/`,
+`SplashLayout.tsx`.
+
+- Standard: the form on the left, all on one left edge, and the website's headline and tiles on the
+  right. On phones the artwork goes away.
+- With a custom logo: their logo over a plain centered form. No Bytebase headline, artwork or "New to
+  Bytebase?". The logo decides, not the plan.
+- Languages move into one menu.
+
+**Keep:** every provider in its current order, show password, forgot password and sign up.
+
+## 9. Decisions still open
+
+Each one blocks only the work in the last column.
+
+| # | Question | Suggested answer | Blocks |
+| --- | --- | --- | --- |
+| 1 | What color is production by default? Environment colors are stored, and today's default is saved as `#4f46e5`, so existing workspaces hold it. | For an environment whose color is empty or still `#4f46e5`: violet `#681b92` when it is marked as protected, neutral otherwise. Never touch a color an admin picked. | Violet badges. Everything else in A can land. |
+| 2 | Should Home show Agent to self-hosted workspaces that set up AI? It's limited to Cloud on purpose today. | Yes, but as a product decision in its own PR. | That case in F5 |
+| 3 | Are issue labels round, so a team's own labels look different from Bytebase's status? The contract bans round text badges. | Yes, with one named component as the exception in `check-ui-guideline.mjs`. | Labels in F1 and F2 |
+| 4 | Does the copyright line go away on a sign-in page with a custom logo? | Yes | One line in F9 |
+| 5 | Does Admin mode belong in the ⋯ menu, or on the toolbar with its name? | ⋯ menu, as drawn | F6 |
+| 6 | Does the SQL Editor keep the green dot for a live connection? | Show it only when the connection drops. | F6 |
+
+**Out of scope:** dark mode for the whole product, one accent color per customer, and any change to
+the website.
+
+## 10. Finish line
+
+For every PR:
+
+1. Run the [frontend gate](../../AGENTS.md#frontend-changes): `pnpm --dir frontend fix`, then
+   `pnpm --dir frontend test`. The gate includes the UI guideline and layering scanners.
+2. Put before and after screenshots at 1440px and 390px in the PR, with the same data in both. Use
+   made-up data, because the repository is public.
+3. Use the changed screen with the keyboard only. Focus is always visible.
+4. Check long text: Vietnamese or Spanish labels, a 60-character database name, an empty list and a
+   failed request.
+5. For A to D, check the SQL Editor in its light and dark themes.
+6. Update the contract sections named above, and this doc's status and table.
+
+The project is done when all 14 pieces have landed and the contract describes the product as it is.

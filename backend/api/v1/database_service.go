@@ -28,7 +28,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // DatabaseService implements the database service.
@@ -684,7 +683,7 @@ func getDatabaseMetadataFilter(filter string) (*metadataFilter, error) {
 
 // getOrSyncDBSchema returns the stored schema of the database, synced first if
 // there is none. Errors call the database name.
-func (s *DatabaseService) getOrSyncDBSchema(ctx context.Context, database *store.DatabaseMessage, name string) (*model.DatabaseMetadata, error) {
+func (s *DatabaseService) getOrSyncDBSchema(ctx context.Context, database *store.DatabaseMessage, name string) (*store.DatabaseMetadata, error) {
 	find := &store.FindDBSchemaMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
 		InstanceID:   database.InstanceID,
@@ -876,7 +875,7 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *connect.Request
 	}
 
 	storeTargetMetadata := convertV1DatabaseMetadata(sourceDBSchema.GetProto(), request.TargetMetadata)
-	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
+	targetDBSchema := store.NewDatabaseMetadata(storeTargetMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
 
 	migrationSQL, err := parser.DiffMigration(engine, sourceDBSchema, targetDBSchema, instance.Metadata.GetVersion())
 	if err != nil {
@@ -968,7 +967,7 @@ func (s *DatabaseService) diffSchemaViaSDL(ctx context.Context, req *v1pb.DiffSc
 
 // getChangelogMetadata returns the schema a changelog recorded, or the
 // database's current one if it recorded none.
-func (s *DatabaseService) getChangelogMetadata(ctx context.Context, name string) (*model.DatabaseMetadata, error) {
+func (s *DatabaseService) getChangelogMetadata(ctx context.Context, name string) (*store.DatabaseMetadata, error) {
 	projectID, instanceID, databaseID, changelogID, err := common.GetDatabaseChangelogResourceName(name)
 	if err != nil {
 		return nil, err
@@ -998,7 +997,7 @@ func (s *DatabaseService) getChangelogMetadata(ctx context.Context, name string)
 	if syncHistory == nil {
 		return nil, errors.Errorf("sync history %s not found", *changelog.SyncHistory)
 	}
-	return model.NewDatabaseMetadata(
+	return store.NewDatabaseMetadata(
 		syncHistory.Metadata,
 		[]byte(syncHistory.Schema),
 		&storepb.DatabaseConfig{},
@@ -1007,7 +1006,7 @@ func (s *DatabaseService) getChangelogMetadata(ctx context.Context, name string)
 	), nil
 }
 
-func (s *DatabaseService) getStoredMetadata(ctx context.Context, instanceID, databaseID string) (*model.DatabaseMetadata, error) {
+func (s *DatabaseService) getStoredMetadata(ctx context.Context, instanceID, databaseID string) (*store.DatabaseMetadata, error) {
 	dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
 		InstanceID:   instanceID,
@@ -1022,7 +1021,7 @@ func (s *DatabaseService) getStoredMetadata(ctx context.Context, instanceID, dat
 	return dbMetadata, nil
 }
 
-func (s *DatabaseService) getSourceDBMetadata(ctx context.Context, request *v1pb.DiffSchemaRequest) (*model.DatabaseMetadata, error) {
+func (s *DatabaseService) getSourceDBMetadata(ctx context.Context, request *v1pb.DiffSchemaRequest) (*store.DatabaseMetadata, error) {
 	if strings.Contains(request.Name, common.ChangelogPrefix) {
 		return s.getChangelogMetadata(ctx, request.Name)
 	}
@@ -1037,7 +1036,7 @@ func (s *DatabaseService) getSourceDBMetadata(ctx context.Context, request *v1pb
 	return s.getStoredMetadata(ctx, instanceID, databaseID)
 }
 
-func (s *DatabaseService) getTargetDBMetadata(ctx context.Context, request *v1pb.DiffSchemaRequest) (*model.DatabaseMetadata, error) {
+func (s *DatabaseService) getTargetDBMetadata(ctx context.Context, request *v1pb.DiffSchemaRequest) (*store.DatabaseMetadata, error) {
 	// If the change history id is set, use the schema of the change history as the target.
 	if changelog := request.GetChangelog(); changelog != "" {
 		return s.getChangelogMetadata(ctx, changelog)
@@ -1059,7 +1058,7 @@ func (s *DatabaseService) getTargetDBMetadata(ctx context.Context, request *v1pb
 		}
 
 		// Create DatabaseSchema from the parsed metadata
-		return model.NewDatabaseMetadata(
+		return store.NewDatabaseMetadata(
 			metadata,
 			[]byte(schemaStr),
 			&storepb.DatabaseConfig{},
@@ -1199,7 +1198,7 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 	}
 
 	schemaName, object := req.Msg.Schema, req.Msg.Object
-	schemaMetadata := dbMetadata.GetSchemaMetadata(schemaName)
+	schemaMetadata := dbMetadata.Schema(schemaName)
 	if schemaMetadata == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema %q not found", schemaName))
 	}
@@ -1212,9 +1211,10 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 			definition, err = definitions.Schema(schemaMetadata.Proto())
 		}
 	case v1pb.GetSchemaStringRequest_TABLE:
-		table := schemaMetadata.GetTable(object)
+		table := schemaMetadata.Table(object)
 		if found, supported = table != nil, definitions.Table != nil; found && supported {
-			definition, err = definitions.Table(schemaName, table.GetProto(), schemaMetadata.GetSequencesByOwnerTable(object))
+			sequences := sequencesOwnedBy(schemaMetadata.Proto(), object, dbMetadata.GetIsObjectCaseSensitive())
+			definition, err = definitions.Table(schemaName, table, sequences)
 		}
 	case v1pb.GetSchemaStringRequest_VIEW:
 		view := schemaMetadata.View(object)
@@ -1258,7 +1258,17 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 	return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: definition}), nil
 }
 
-func (*DatabaseService) getSingleFileSDL(engine storepb.Engine, metadata *model.DatabaseMetadata) (*connect.Response[v1pb.DatabaseSDLSchema], error) {
+func sequencesOwnedBy(schema *metadatapb.SchemaMetadata, table string, caseSensitive bool) []*metadatapb.SequenceMetadata {
+	var sequences []*metadatapb.SequenceMetadata
+	for _, sequence := range schema.GetSequences() {
+		if sequence.OwnerTable == table || (!caseSensitive && strings.EqualFold(sequence.OwnerTable, table)) {
+			sequences = append(sequences, sequence)
+		}
+	}
+	return sequences
+}
+
+func (*DatabaseService) getSingleFileSDL(engine storepb.Engine, metadata *store.DatabaseMetadata) (*connect.Response[v1pb.DatabaseSDLSchema], error) {
 	sdlText, err := parser.MetadataToSDL(engine, metadata)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate SDL schema: %v", err))

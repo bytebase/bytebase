@@ -257,6 +257,12 @@ export type AgentActionReceipt = AgentActionReceiptBase &
   (
     | { kind: "access-grant"; grant: JsonObject }
     | {
+        kind: "approval-rule";
+        workspaceName: string;
+        draftId: string;
+        rule: JsonObject;
+      }
+    | {
         kind: "masking-rule";
         draftId: string;
         policy: string;

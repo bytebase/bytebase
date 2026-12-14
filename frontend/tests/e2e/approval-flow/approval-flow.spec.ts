@@ -193,6 +193,25 @@ async function stubAI(page: Page, proposalTitle: string, clarify = false) {
     const lastUser = request.messages.findLastIndex(
       (message) => message.role === AIChatMessageRole.AI_CHAT_MESSAGE_ROLE_USER,
     );
+    if (request.messages[lastUser]?.content === "What did I save?") {
+      await fulfill(
+        route,
+        AIChatResponseSchema,
+        create(AIChatResponseSchema, {
+          toolCalls: [
+            {
+              id: "saved-approval-summary",
+              name: "done",
+              arguments: JSON.stringify({
+                text: "The native approval-rule save is recorded in this chat.",
+                success: true,
+              }),
+            },
+          ],
+        }),
+      );
+      return;
+    }
     const messages = request.messages.slice(lastUser + 1);
     const callId = (step: string) => `${step}-${lastUser}`;
     const result = (id: string) =>
@@ -922,6 +941,17 @@ for (const viewport of [
       expect(ai.persistent()).toEqual([]);
       expect(await savedSetting(env.api)).toEqual(baseline);
       await capture(page, testInfo, `${viewport.label}-agent-open`);
+      const selectedChat = approval.agent.locator(
+        '[data-agent-chat-row]:has(button[aria-current="true"])',
+      );
+      if ((await selectedChat.count()) === 0)
+        await approval.agent
+          .getByRole("button", { name: "Chats", exact: true })
+          .click();
+      const sourceChat = await selectedChat.getAttribute("data-agent-chat-row");
+      expect(sourceChat).toBeTruthy();
+      if (!(await action.isVisible()))
+        await selectedChat.getByRole("button").first().click();
       await action.click();
       await expect(approval.title).toHaveValue(title);
       await expect(
@@ -936,6 +966,12 @@ for (const viewport of [
         viewport.label,
       );
       await capture(page, testInfo, `${viewport.label}-native-unsaved`);
+      const editedTitle = `${title} edited by member`;
+      const editedDescription = "Member-reviewed native approval rule.";
+      await approval.title.fill(editedTitle);
+      await approval.sheet
+        .getByRole("textbox", { name: "Description", exact: true })
+        .fill(editedDescription);
       await approval.sheet
         .getByRole("button", { name: "Create", exact: true })
         .click();
@@ -951,11 +987,58 @@ for (const viewport of [
       expect(saved.value.value.value.rules.slice(0, -1)).toEqual(
         baseline.value.value.value.rules,
       );
-      expect(saved.value.value.value.rules.at(-1)?.template?.title).toBe(title);
+      expect(saved.value.value.value.rules.at(-1)?.template?.title).toBe(
+        editedTitle,
+      );
+      expect(saved.value.value.value.rules.at(-1)?.template?.description).toBe(
+        editedDescription,
+      );
       expect(
         saved.value.value.value.rules.at(-1)?.template?.flow?.roles,
       ).toEqual(["roles/projectOwner"]);
       expect(ai.requests).toHaveLength(5);
+      const receipt = approval.agent.locator("[data-agent-action-receipt]");
+      const restoreSource = async () => {
+        await approval.openAgent();
+        if (await receipt.isVisible()) return;
+        const row = approval.agent.locator(
+          `[data-agent-chat-row="${sourceChat}"]`,
+        );
+        if (!(await row.isVisible()))
+          await approval.agent
+            .getByRole("button", { name: "Chats", exact: true })
+            .click();
+        await row.getByRole("button").first().click();
+        await expect(receipt).toBeVisible();
+      };
+      await restoreSource();
+      await expect(receipt.getByText(editedTitle, { exact: true })).toBeVisible();
+      await expect(receipt.locator("[data-agent-action-status]")).toHaveText("Saved");
+      await expect(receipt.getByRole("button")).toHaveCount(0);
+      await expect(action).toHaveCount(0);
+      await capture(page, testInfo, `${viewport.label}-approval-saved-receipt`);
+      await page.reload();
+      await restoreSource();
+      await expect(receipt.getByText(editedTitle, { exact: true })).toBeVisible();
+      await expect(receipt.locator("[data-agent-action-status]")).toHaveText("Saved");
+      expect(ai.requests).toHaveLength(5);
+      expect(ai.persistent()).toHaveLength(1);
+      await approval.ask("What did I save?");
+      await expect(
+        approval.agent.getByText(
+          "The native approval-rule save is recorded in this chat.",
+          { exact: true },
+        ),
+      ).toBeVisible();
+      expect(ai.requests).toHaveLength(6);
+      const history = ai.requests
+        .at(-1)!
+        .messages.map((message) => message.content ?? "")
+        .join("\n");
+      expect(history).toContain('"kind":"approval-rule"');
+      expect(history).toContain(editedTitle);
+      expect(history).toContain(editedDescription);
+      expect(ai.persistent()).toHaveLength(1);
     } finally {
       await env.api.upsertSetting(
         settingName,
@@ -1050,7 +1133,7 @@ for (const change of ["edited", "reopened"]) {
   });
 }
 
-test("Apply refuses a stale local revision and saved-rule editor without replacing fields", async ({
+test("Apply refuses a stale revision and records an explicitly saved rule refinement", async ({
   page,
   context,
 }, testInfo) => {
@@ -1117,27 +1200,55 @@ test("Apply refuses a stale local revision and saved-rule editor without replaci
       approval.sheet.getByRole("button", {
         name: /^(Draft|Refine) with Agent$/,
       }),
-    ).toHaveCount(0);
+    ).toBeVisible();
     await approval.ask(
       "Prepare a replacement proposal for this saved rule. Do not save it.",
     );
-    await expect(
-      approval.agent.getByText("Draft refused:", { exact: false }),
-    ).toBeVisible({ timeout: 45_000 });
-    await expect(action).toHaveCount(2);
+    await expect(action).toHaveCount(3);
+    await expect(action.last()).toHaveText("Apply to draft");
     await expect(approval.title).toHaveValue(seedRules[0].template.title);
     expect(ai.persistent()).toEqual([]);
     expect(await savedSetting(env.api)).toEqual(baseline);
+    await action.last().click();
+    await expect(approval.title).toHaveValue("E2E refined unsaved proposal");
+    expect(ai.persistent()).toEqual([]);
+    const editedTitle = "E2E member-reviewed saved rule refinement";
+    await approval.title.fill(editedTitle);
+    await approval.sheet
+      .getByRole("button", { name: "Update", exact: true })
+      .click();
+    await expect(approval.sheet).toHaveCount(0);
+    const saved = await savedSetting(env.api);
+    if (
+      saved.value?.value.case !== "workspaceApproval" ||
+      baseline.value?.value.case !== "workspaceApproval"
+    )
+      throw new Error("Missing approval configuration");
+    expect(saved.value.value.value.rules[0]?.template?.title).toBe(editedTitle);
+    expect(saved.value.value.value.rules.slice(1)).toEqual(
+      baseline.value.value.value.rules.slice(1),
+    );
+    expect(ai.persistent()).toHaveLength(1);
+    const callsAfterSave = ai.requests.length;
+    await approval.openAgent();
+    const receipt = approval.agent.locator("[data-agent-action-receipt]");
+    await expect(receipt.getByText(editedTitle, { exact: true })).toBeVisible();
+    await expect(receipt.locator("[data-agent-action-status]")).toHaveText("Saved");
+    await expect(receipt.getByRole("button")).toHaveCount(0);
+    expect(ai.requests).toHaveLength(callsAfterSave);
+    await capture(page, testInfo, "desktop-approval-refinement-saved-receipt");
     await context.clearCookies();
     await approval.ask(
       "Read current saved approval settings without changing anything.",
     );
     const recovery = page.locator("[data-session-expired-surface]");
     await expect(recovery).toBeVisible({ timeout: 45_000 });
-    await expect(page.locator("#bb-react-layer-agent")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
+    await expect.poll(() =>
+      page.locator("#bb-react-layer-agent").evaluate((layer) =>
+        layer.getAttribute("aria-hidden") === "true" ||
+        layer.hasAttribute("inert") || layer.hasAttribute("data-base-ui-inert"),
+      ),
+    ).toBe(true);
     await expect(approval.agent.getByRole("textbox")).toHaveCount(0);
     await expect
       .poll(() =>

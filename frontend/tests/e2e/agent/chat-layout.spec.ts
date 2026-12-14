@@ -39,6 +39,10 @@ const userContent = JSON.stringify(
 );
 const assistantContent = `Review result: ${"longtoken".repeat(200)}.`;
 const sql = `SELECT '${"value_".repeat(400)}' AS value;`;
+const shortSql = "SELECT eval_label\nFROM eval_records\nWHERE id = 7;";
+const shortJson = JSON.stringify({ id: 7 }, null, 2);
+const shortUserContent = "Show SQL";
+const shortAssistantContent = "Ready.";
 const confirmLabel =
   "Prepare the unsaved database access request for review before submitting";
 const cancelLabel =
@@ -52,6 +56,7 @@ const storageErrors = {
 
 type Scenario =
   | "messages"
+  | "short-code-replies"
   | "storage-full"
   | "storage-unavailable"
   | "error-retry"
@@ -117,6 +122,19 @@ function layoutState(scenario: Scenario, workspace: string, project: string) {
         role: "assistant",
         content: `SQL statement:\n\n\`\`\`sql\n${sql}\n\`\`\``,
       },
+    ].map((message, index) => ({
+      ...message,
+      role: message.role as AgentMessage["role"],
+      id: `${chatId}-${index}`,
+      chatId,
+      createdTs: now + index,
+    }));
+  } else if (scenario === "short-code-replies") {
+    messages = [
+      { role: "user", content: shortUserContent },
+      { role: "assistant", content: shortAssistantContent },
+      { role: "assistant", content: `\`\`\`sql\n${shortSql}\n\`\`\`` },
+      { role: "assistant", content: `\`\`\`json\n${shortJson}\n\`\`\`` },
     ].map((message, index) => ({
       ...message,
       role: message.role as AgentMessage["role"],
@@ -1320,6 +1338,82 @@ for (const width of widths) {
       expect(writes).toBe(0);
     });
   }
+
+  test(`short code replies fill the Agent response lane at ${width}px`, async ({
+    page,
+    provider,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const agent = await openLayoutFixture(page, "short-code-replies");
+    const pane = agent.locator("[data-agent-chat-scroll-area]");
+    const userBubble = agent.locator("[data-agent-user-message]");
+    const answers = agent.locator("[data-agent-answer]");
+    await expect(answers).toHaveCount(3);
+    expect(await userBubble.textContent()).toBe(shortUserContent);
+    expect(await answers.first().textContent()).toBe(shortAssistantContent);
+
+    for (const [answer, code] of [
+      [answers.nth(1), shortSql],
+      [answers.nth(2), shortJson],
+    ] as const) {
+      const pre = answer.locator("pre");
+      await expect(pre).toBeVisible();
+      expect(await pre.textContent()).toBe(`${code}\n`);
+      await expect(pre).toHaveCSS("white-space", "pre");
+      await expect(pre).toHaveCSS("overflow-x", "auto");
+      await expect
+        .poll(() =>
+          answer.evaluate((node) =>
+            Math.abs(
+              node.getBoundingClientRect().width -
+                node.parentElement!.getBoundingClientRect().width
+            )
+          )
+        )
+        .toBeLessThanOrEqual(1);
+      await expectContained(answer, pane);
+    }
+
+    const sqlFrame = answers.nth(1).locator("[data-agent-sql-block]");
+    await expect(sqlFrame).toBeVisible();
+    await expect
+      .poll(() =>
+        sqlFrame.evaluate((node) => {
+          const answer = node.closest("[data-agent-answer]")!;
+          const style = getComputedStyle(answer);
+          const innerWidth =
+            answer.clientWidth -
+            Number.parseFloat(style.paddingLeft) -
+            Number.parseFloat(style.paddingRight);
+          return Math.abs(node.getBoundingClientRect().width - innerWidth);
+        })
+      )
+      .toBeLessThanOrEqual(1);
+
+    for (const bubble of [userBubble, answers.first()]) {
+      await expectContained(bubble, pane);
+      const { bubbleWidth, laneWidth } = await bubble.evaluate((node) => ({
+        bubbleWidth: node.getBoundingClientRect().width,
+        laneWidth: node.parentElement!.getBoundingClientRect().width,
+      }));
+      expect(bubbleWidth).toBeLessThan(laneWidth * 0.75);
+    }
+    expect(
+      await pane.evaluate((node) => node.scrollWidth - node.clientWidth)
+    ).toBeLessThanOrEqual(1);
+    expect(
+      await agent.evaluate((node) => node.scrollWidth - node.clientWidth)
+    ).toBeLessThanOrEqual(1);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
+    ).toBeLessThanOrEqual(1);
+    await captureScenario(page, pane, "short-code-replies", width, testInfo);
+    expect(provider.calls).toBe(0);
+  });
 
   test(`long Agent messages stay inside the conversation at ${width}px`, async ({
     page,

@@ -6,8 +6,13 @@ import {
   MaskingRulePolicy_MaskingRuleSchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import {
+  WorkspaceApprovalSetting_Rule_Source as Source,
+  WorkspaceApprovalSetting_RuleSchema,
+} from "@/types/proto-es/v1/setting_service_pb";
+import {
   actionReceiptKey,
   createAccessGrantActionReceipt,
+  createApprovalRuleActionReceipt,
   createMaskingExemptionActionReceipt,
   createMaskingRuleActionReceipt,
   mergeActionReceipts,
@@ -22,6 +27,105 @@ const rule = create(MaskingRulePolicy_MaskingRuleSchema, {
 });
 
 describe("action receipts", () => {
+  test("captures the actual native approval save without retaining mutable fields or observations", () => {
+    const saved = create(WorkspaceApprovalSetting_RuleSchema, {
+      source: Source.REQUEST_ACCESS,
+      condition: { expression: "true" },
+      template: {
+        title: "Native reviewed title",
+        description: "Native reviewed description",
+        flow: { roles: ["roles/projectOwner"] },
+      },
+    });
+    const receipt = createApprovalRuleActionReceipt(
+      "workspaces/example",
+      saved,
+      "approval-draft",
+      100
+    )!;
+    expect(receipt).toEqual({
+      kind: "approval-rule",
+      workspaceName: "workspaces/example",
+      draftId: "approval-draft",
+      savedAt: 100,
+      rule: {
+        source: "REQUEST_ACCESS",
+        condition: { expression: "true" },
+        template: {
+          title: "Native reviewed title",
+          description: "Native reviewed description",
+          flow: { roles: ["roles/projectOwner"] },
+        },
+      },
+    });
+    saved.template!.title = "Later edit";
+    expect(receipt.rule.template).toMatchObject({
+      title: "Native reviewed title",
+    });
+    const metadata = {
+      actions: [
+        { kind: "draft-approval-rule" as const, draftId: "approval-draft" },
+      ],
+    };
+    expect(
+      normalizeActionReceipts(
+        [{ ...receipt, observation: { status: "CHANGED", observedAt: 200 } }],
+        metadata
+      )
+    ).toEqual([receipt]);
+    expect(
+      normalizeActionReceipts([receipt], {
+        actions: [{ kind: "draft-approval-rule", draftId: "other" }],
+      })
+    ).toBeUndefined();
+    expect(normalizeActionReceipts([receipt], undefined)).toBeUndefined();
+    expect(actionReceiptKey(receipt)).not.toBe(
+      actionReceiptKey({ ...receipt, workspaceName: "workspaces/other" })
+    );
+    expect(
+      mergeActionReceipts([
+        receipt,
+        {
+          ...receipt,
+          rule: { ...receipt.rule, template: { title: "Changed" } },
+        },
+      ])
+    ).toEqual([receipt]);
+  });
+
+  test.each([
+    { workspaceName: "workspaces/-" },
+    { workspaceName: "projects/example" },
+    { draftId: " " },
+    { rule: { condition: { expression: "" }, template: { title: "Title" } } },
+    {
+      rule: {
+        source: 999,
+        condition: { expression: "true" },
+        template: { title: "Title" },
+      },
+    },
+  ])("rejects malformed saved approval receipts %j", (patch) => {
+    expect(
+      normalizeActionReceipts(
+        [
+          {
+            kind: "approval-rule",
+            workspaceName: "workspaces/example",
+            draftId: "draft",
+            savedAt: 100,
+            rule: {
+              condition: { expression: "true" },
+              template: { title: "Title" },
+            },
+            ...patch,
+          },
+        ],
+        { actions: [{ kind: "draft-approval-rule", draftId: "draft" }] }
+      )
+    ).toBeUndefined();
+  });
+
   test("captures actual saved rule and exemption fields as protobuf JSON", () => {
     const receipt = createMaskingRuleActionReceipt(
       policy,

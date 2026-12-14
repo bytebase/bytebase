@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store/model"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // testCatalog holds the databases of an instance that folds object names.
@@ -21,7 +21,7 @@ func testCatalog(engine storepb.Engine, databases ...*metadatapb.DatabaseSchemaM
 	byName := map[string]*omnianalysis.Database{}
 	for _, database := range databases {
 		names = append(names, database.Name)
-		byName[database.Name] = model.NewDatabaseMetadata(database, nil, nil, engine, false).Omni()
+		byName[database.Name] = store.NewDatabaseMetadata(database, nil, nil, engine, false).Omni()
 	}
 	return omnianalysis.Catalog{
 		ListDatabaseNames: func(context.Context) ([]string, error) { return names, nil },
@@ -240,13 +240,13 @@ func TestExtractChangedResources(t *testing.T) {
 	database := testDatabase("app", testTable("t1", "a"))
 	database.SearchPath = `"$user", public`
 	database.Schemas = append(database.Schemas, &metadatapb.SchemaMetadata{Name: "public", Tables: []*metadatapb.TableMetadata{testTable("t1", "a")}})
-	dbMetadata := model.NewDatabaseMetadata(database, nil, nil, storepb.Engine_POSTGRES, true)
+	dbMetadata := store.NewDatabaseMetadata(database, nil, nil, storepb.Engine_POSTGRES, true)
 	const script = "SET search_path TO app;\nUPDATE t1 SET a = 1;\nINSERT INTO public.t1 VALUES (1), (2);"
 	stmts, err := ParseStatements(storepb.Engine_POSTGRES, script)
 	require.NoError(t, err)
 	summary, err := ExtractChangedResources(storepb.Engine_POSTGRES, "db", "", dbMetadata, stmts, script)
 	require.NoError(t, err)
-	require.Equal(t, model.NewChangedResources(dbMetadata,
+	require.Equal(t, NewChangedResources(dbMetadata,
 		omnianalysis.ChangedResource{Database: "db", Schema: "app", Table: "t1"},
 		omnianalysis.ChangedResource{Database: "db", Schema: "public", Table: "t1"},
 	), summary.ChangedResources)

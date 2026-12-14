@@ -27,7 +27,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
@@ -349,7 +348,7 @@ loop:
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database schema not found for %s", database.DatabaseName))
 		}
 		// The review walks the statements through the final metadata, so it gets a copy.
-		finalMetadata := model.NewDatabaseMetadata(proto.CloneOf(dbMetadata.GetProto()), nil, nil, engine, store.IsObjectCaseSensitive(instance))
+		finalMetadata := store.NewDatabaseMetadata(proto.CloneOf(dbMetadata.GetProto()), nil, nil, engine, store.IsObjectCaseSensitive(instance))
 		// Batch fetch all revisions for this database
 		revisions, err := s.store.ListRevisions(ctx, &store.FindRevisionMessage{
 			InstanceID:   database.InstanceID,
@@ -527,16 +526,16 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list revisions"))
 		}
 		if len(revisions) > 0 {
-			rv, err := model.NewVersion(revisions[0].Version)
+			rv, err := parseVersion(revisions[0].Version)
 			if err != nil {
 				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to parse version %q", revisions[0].Version))
 			}
 			for _, file := range files {
-				fv, err := model.NewVersion(file.Version)
+				fv, err := parseVersion(file.Version)
 				if err != nil {
 					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to parse version %q", file.Version))
 				}
-				if fv.LessThanOrEqual(rv) {
+				if slices.Compare(fv, rv) <= 0 {
 					checkResult := &v1pb.CheckReleaseResponse_CheckResult{
 						File:   file.Path,
 						Target: target.name,
@@ -650,7 +649,7 @@ func releaseSyntaxAdvices(engine storepb.Engine, files []*v1pb.Release_File) [][
 // from current. It adds nothing when a file has a syntax error, since that
 // error is already reported, and reports a schema change it cannot compute as
 // an error because rollout computes the same migration and would fail.
-func releaseSDLDropAdvices(engine storepb.Engine, targetSDL string, syntaxAdvices [][]*storepb.Advice, current *model.DatabaseMetadata, engineVersion string) []*storepb.Advice {
+func releaseSDLDropAdvices(engine storepb.Engine, targetSDL string, syntaxAdvices [][]*storepb.Advice, current *store.DatabaseMetadata, engineVersion string) []*storepb.Advice {
 	if slices.ContainsFunc(syntaxAdvices, func(advices []*storepb.Advice) bool { return len(advices) > 0 }) {
 		return nil
 	}
@@ -726,8 +725,8 @@ func getRiskLevelFromStatementTypes(statementTypes []storepb.StatementType) v1pb
 func (s *ReleaseService) runSQLReviewCheckForFile(
 	ctx context.Context,
 	project *store.ProjectMessage,
-	originMetadata *model.DatabaseMetadata,
-	finalMetadata *model.DatabaseMetadata,
+	originMetadata *store.DatabaseMetadata,
+	finalMetadata *store.DatabaseMetadata,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
 	statement string,

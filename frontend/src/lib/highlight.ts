@@ -3,3 +3,5 @@ import sql from "highlight.js/lib/languages/sql";
 import "highlight.js/styles/github.css";
 
 hljs.registerLanguage("sql", sql);
+
+export { hljs };

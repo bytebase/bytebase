@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { ColumnResizeHandle } from "@/components/ui/column-resize-handle";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { useColumnWidths } from "@/hooks/useColumnWidths";
+import { createApprovalRuleActionReceipt } from "@/modules/agent/logic/actionReceipt";
 import {
   type ApprovalRuleDraft,
   assertApprovalRuleDraftContext,
@@ -36,6 +37,7 @@ import {
   type ApprovalRuleDraftOrigin,
   registerApprovalRuleDraftOpener,
 } from "@/modules/agent/logic/approvalRuleDraftTarget";
+import { useAgentStore } from "@/modules/agent/store/agent";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { useWorkspaceApprovalSettingStore } from "@/stores/workspaceApprovalSetting";
@@ -431,13 +433,44 @@ export function RulesSection({
           !agentSave.isCurrent()
         )
           throw new Error("The approval rule editor changed.");
-        await saveApprovalRuleDraft(
+        const origin = { ...agentSave.origin };
+        const ruleIndex = agentSave.draft.ruleIndex;
+        const saved = await saveApprovalRuleDraft(
           ruleData,
           agentSave.draft,
-          agentSave.origin,
+          origin,
           agentSave.isCurrent,
           agentSave.noApprovalRequired
         );
+        try {
+          const app = useAppStore.getState();
+          const value = saved?.value?.value;
+          const savedRule =
+            value?.case === "workspaceApproval"
+              ? value.value.rules[ruleIndex ?? value.value.rules.length - 1]
+              : undefined;
+          if (
+            savedRule &&
+            app.workspaceResourceName() === origin.workspaceName &&
+            app.currentUser?.name === origin.userName &&
+            app.currentUser.email
+          ) {
+            const receipt = createApprovalRuleActionReceipt(
+              origin.workspaceName,
+              savedRule,
+              origin.draftId
+            );
+            if (receipt)
+              useAgentStore
+                .getState()
+                .recordActionReceipt(origin.chatId, origin.messageId, receipt, {
+                  workspaceName: origin.workspaceName,
+                  userEmail: app.currentUser.email,
+                });
+          }
+        } catch {
+          // Local chat persistence cannot turn a saved rule into a failed save.
+        }
       } else if (dialogMode === "create") {
         await store.addRule(ruleData as Omit<LocalApprovalRule, "uid">);
       } else if (editingRule && ruleData.uid) {
