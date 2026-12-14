@@ -93,6 +93,27 @@ func newGraphClient(cfg Config) (Client, error) {
 	}, nil
 }
 
+// NewGraphClientForTest returns a production-configured Graph Client pointed at
+// baseURL with a static bearer token so cross-package tests can exercise real
+// HTTP chunked uploads without Entra credentials.
+func NewGraphClientForTest(baseURL string, httpClient *http.Client) Client {
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: requestTimeout}
+	}
+	return &graphClient{
+		baseURL:              strings.TrimRight(baseURL, "/"),
+		clientID:             "test-client-id",
+		token:                func(context.Context) (string, error) { return "test-token", nil },
+		httpClient:           httpClient,
+		chunkSize:            UploadChunkSize,
+		simpleUploadMaxSize:  simpleUploadMaxSize,
+		maxConcurrentUploads: maxConcurrentUploads,
+		maxAttempts:          maxAttempts,
+		wait:                 sleepContext,
+		reconcileGrace:       reconcileGrace,
+	}
+}
+
 func credentialTokenSource(cred azcore.TokenCredential) tokenSource {
 	return func(ctx context.Context) (string, error) {
 		token, err := cred.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{graphScope}})

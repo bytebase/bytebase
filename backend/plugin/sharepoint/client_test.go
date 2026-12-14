@@ -1447,3 +1447,28 @@ func TestUploadContentSource64BitAndEdgeRanges(t *testing.T) {
 		})
 	}
 }
+
+func TestNewGraphClientForTest(t *testing.T) {
+	dest := newRecreatableDestination(t, "dest")
+	srv := httptest.NewServer(dest.fake)
+	t.Cleanup(srv.Close)
+
+	client := NewGraphClientForTest(srv.URL+"/", srv.Client())
+	gc, ok := client.(*graphClient)
+	require.True(t, ok)
+	require.Equal(t, srv.URL, gc.baseURL)
+	require.Equal(t, UploadChunkSize, gc.chunkSize)
+	require.Equal(t, simpleUploadMaxSize, gc.simpleUploadMaxSize)
+	require.Equal(t, maxConcurrentUploads, gc.maxConcurrentUploads)
+	require.Equal(t, maxAttempts, gc.maxAttempts)
+	require.Equal(t, reconcileGrace, gc.reconcileGrace)
+
+	loc, err := client.Resolve(context.Background(), resolveShareURL)
+	require.NoError(t, err)
+	require.Equal(t, "dest", loc.ItemID)
+
+	folder, err := client.Upload(context.Background(), loc, testFolder, testFiles)
+	require.NoError(t, err)
+	require.Equal(t, testFolder, folder.Name)
+	requireUploaded(t, dest.fake)
+}
