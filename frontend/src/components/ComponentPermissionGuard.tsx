@@ -1,4 +1,4 @@
-import { ShieldAlert, ShieldUser } from "lucide-react";
+import { ShieldUser } from "lucide-react";
 import {
   lazy,
   type ReactNode,
@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { FeatureBadge } from "@/components/FeatureBadge";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { REQUEST_ROLE_REQUIRED_PERMISSIONS } from "@/modules/access-control/requestRoleButton";
 import { useAppStore } from "@/stores/app";
@@ -198,45 +199,37 @@ export function PermissionDeniedFallback({
 
   return (
     <div className={className}>
-      <div
-        role="alert"
-        className="relative w-full rounded-xs border border-error/30 bg-error/5 text-error px-4 py-3 text-sm flex gap-x-3"
-      >
-        <ShieldAlert className="size-5 shrink-0 mt-0.5" />
-        <div className="flex flex-col gap-3">
-          <h5 className="font-medium leading-tight">
-            {project
-              ? t("common.missing-required-permission-for-resource", {
-                  resource: project.name,
-                })
-              : t("common.missing-required-permission", { permissions: "" })}
-          </h5>
-          <div>
+      <Alert
+        variant="error"
+        title={
+          project
+            ? t("common.missing-required-permission-for-resource", {
+                resource: project.name,
+              })
+            : t("common.missing-required-permission", { permissions: "" })
+        }
+        description={
+          <>
             {t("common.required-permission")}
             <ul className="list-disc pl-4">
               {missed.map((p) => (
                 <li key={p}>{p}</li>
               ))}
             </ul>
-          </div>
-          {(path || resources.length > 0) && (
-            <div className="text-error/80">
-              {path && <div>{path}</div>}
-              {resources.map((resource) => (
-                <div key={resource}>{resource}</div>
-              ))}
-            </div>
-          )}
-          {showRequestRole && (
-            <div>
+          </>
+        }
+        actions={
+          showRequestRole ? (
+            <AlertActions>
               <Button
                 appearance="outline"
                 size="sm"
+                className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
                 disabled={!canRequestRole || !hasRequestRoleFeature}
                 onClick={() => setShowRequestRoleSheet(true)}
               >
                 {hasRequestRoleFeature ? (
-                  <ShieldUser className="size-4" />
+                  <ShieldUser className="size-3.5 shrink-0" />
                 ) : (
                   <FeatureBadge
                     feature={PlanFeature.FEATURE_REQUEST_ROLE_WORKFLOW}
@@ -245,10 +238,19 @@ export function PermissionDeniedFallback({
                 )}
                 {t("issue.title.request-role")}
               </Button>
-            </div>
-          )}
-        </div>
-      </div>
+            </AlertActions>
+          ) : undefined
+        }
+      >
+        {(path || resources.length > 0) && (
+          <div className="mt-3 break-words text-error/80">
+            {path && <div>{path}</div>}
+            {resources.map((resource) => (
+              <div key={resource}>{resource}</div>
+            ))}
+          </div>
+        )}
+      </Alert>
       {project && showRequestRoleSheet && (
         <Suspense fallback={null}>
           <RequestRoleSheet

@@ -1477,24 +1477,26 @@ export function GlobalMaskingPage() {
             description={t(
               "settings.sensitive-data.global-rules.default-rules-banner.description"
             )}
-          >
-            {canEdit && (
-              <AlertActions>
-                <Button
-                  type="button"
-                  appearance="outline"
-                  size="sm"
-                  disabled={actionsDisabled}
-                  onClick={() => void addDefaultRules()}
-                >
-                  <Plus />
-                  {t(
-                    "settings.sensitive-data.global-rules.default-rules-banner.action"
-                  )}
-                </Button>
-              </AlertActions>
-            )}
-          </Alert>
+            actions={
+              canEdit ? (
+                <AlertActions>
+                  <Button
+                    type="button"
+                    appearance="outline"
+                    size="sm"
+                    className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                    disabled={actionsDisabled}
+                    onClick={() => void addDefaultRules()}
+                  >
+                    <Plus className="size-3.5 shrink-0" />
+                    {t(
+                      "settings.sensitive-data.global-rules.default-rules-banner.action"
+                    )}
+                  </Button>
+                </AlertActions>
+              ) : undefined
+            }
+          />
         )}
 
         {!activeEditor && pendingQueueSection}

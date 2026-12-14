@@ -270,6 +270,7 @@ export function DataSourceSection({
               <Button
                 appearance="outline"
                 size="sm"
+                className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
                 onClick={handleCreateRODataSource}
               >
                 {t("common.create")}

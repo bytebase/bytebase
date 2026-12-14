@@ -11,7 +11,7 @@ import {
   useInstanceFormContext,
 } from "@/components/instance";
 import type { InfoSection } from "@/components/instance/info-content";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormField, ResponsiveFormLayout } from "@/components/ui/form";
 import { RadioGroup } from "@/components/ui/radio-group";
@@ -302,25 +302,28 @@ function CreateInstanceFormInner({
                         "instance.sample-project-instance-description-self-host"
                       )
                 }
-              >
-                <Button
-                  appearance="outline"
-                  size="sm"
-                  className="mt-3 bg-background"
-                  disabled={
-                    isPreparingSampleProjectInstance ||
-                    neonBusy ||
-                    state.isRequesting
-                  }
-                  onClick={handlePrepareSampleProjectInstance}
-                >
-                  {isPreparingSampleProjectInstance
-                    ? t("instance.preparing-sample-instance")
-                    : isSaaSMode
-                      ? t("instance.use-sample-instance")
-                      : t("instance.use-sample-instance-self-host")}
-                </Button>
-              </Alert>
+                actions={
+                  <AlertActions>
+                    <Button
+                      appearance="outline"
+                      size="sm"
+                      className="h-auto min-h-7 min-w-0 max-w-full justify-start bg-background py-1 text-left whitespace-normal wrap-anywhere"
+                      disabled={
+                        isPreparingSampleProjectInstance ||
+                        neonBusy ||
+                        state.isRequesting
+                      }
+                      onClick={handlePrepareSampleProjectInstance}
+                    >
+                      {isPreparingSampleProjectInstance
+                        ? t("instance.preparing-sample-instance")
+                        : isSaaSMode
+                          ? t("instance.use-sample-instance")
+                          : t("instance.use-sample-instance-self-host")}
+                    </Button>
+                  </AlertActions>
+                }
+              />
             )}
             <div
               hidden={hideNeonEntryHeader}

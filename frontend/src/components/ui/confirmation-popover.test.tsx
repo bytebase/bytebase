@@ -1,4 +1,4 @@
-import { act, useRef, useState } from "react";
+import { act, type ComponentProps, useRef, useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Button } from "./button";
@@ -20,7 +20,7 @@ function Confirmation({
   onConfirm,
   layer,
 }: {
-  onConfirm: () => void | boolean | Promise<void | boolean>;
+  onConfirm: ComponentProps<typeof ConfirmationPopover>["onConfirm"];
   layer?: "overlay" | "agent";
 }) {
   const [open, setOpen] = useState(false);
@@ -89,6 +89,19 @@ describe("ConfirmationPopover", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete rule" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  test("keeps caller-managed recovery open without a generic failure", async () => {
+    const onConfirm = vi.fn(async () => "keep-open" as const);
+    render(<Confirmation onConfirm={onConfirm} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review deletion" }));
+    const confirm = await screen.findByRole("button", { name: "Delete rule" });
+    await act(async () => confirm.click());
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "false");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
   test("allows Escape cancellation before submission", async () => {

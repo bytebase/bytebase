@@ -296,11 +296,14 @@ for (const viewport of [
         await expectSemanticTextColor(copy);
         await expect(agent.getByRole("button", { name: "End run", exact: true })).toHaveCount(0);
         await expect(agent.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
-        await surface.getByRole("button", { name: "Error details", exact: true }).click();
-        await expect(surface.locator("pre")).toHaveText("Synthetic run has no resumable checkpoint");
+        const diagnostic = surface.locator("..");
+        const detailsActions = diagnostic.locator('[data-slot="alert-actions"]');
+        await expectLeftActions(detailsActions, copy, viewport.width, [], diagnostic);
+        await diagnostic.getByRole("button", { name: "Error details", exact: true }).click();
+        await expect(diagnostic.locator("pre")).toHaveText("Synthetic run has no resumable checkpoint");
         await expect(agent.getByText("The recorded context is ready for review.", { exact: true })).toBeVisible();
-        expect(await surface.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
-        await capture(page, surface, `${viewport.label}-${scenario}`, testInfo);
+        expect(await diagnostic.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+        await capture(page, diagnostic, `${viewport.label}-${scenario}`, testInfo);
         expect(provider.calls).toBe(0);
         return;
       }
@@ -378,6 +381,14 @@ for (const viewport of [
           : scenario === "interrupted" || scenario === "stopped"
             ? await surface.locator(':scope > div:not([data-agent-interruption-actions])').all()
             : [];
+      if (["ai-configuration", "storage-error", "request-error"].includes(scenario)) {
+        await expect(surface).toHaveCSS("font-size", "14px");
+        await expect(surface).toHaveCSS("line-height", "20px");
+        await expect(surface).toHaveCSS("padding-top", "12px");
+        await expect(surface).toHaveCSS("padding-left", "16px");
+        await expect(surface.locator(":scope > svg")).toHaveCount(1);
+        await expect(actions).toHaveCSS("margin-top", "12px");
+      }
       await expectLeftActions(actions, copy, viewport.width, preceding, surface);
       if (scenario === "ai-configuration") {
         const footer = surface.locator('[data-slot="alert-footer"]');

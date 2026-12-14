@@ -2319,6 +2319,10 @@ describe("GlobalMaskingPage", () => {
     expect(
       screen.getByText(prefix + "default-rules-banner.title")
     ).toBeVisible();
+    const action = screen.getByRole("button", { name: prefix + "default-rules-banner.action" });
+    expect(action.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(action).toHaveClass("min-h-7", "whitespace-normal");
+    expect(action.querySelector("svg")).toHaveClass("lucide-plus", "size-3.5", "shrink-0");
     fireEvent.click(
       screen.getByRole("button", {
         name: prefix + "default-rules-banner.action",

@@ -259,6 +259,12 @@ test("a failed page keeps rows and selections and retries in place", () => {
     name: "instance.neon.select.retry-page",
   });
   const actions = retry.closest('[data-slot="alert-actions"]');
+  expect(retry).toHaveClass(
+    "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
+  );
+  expect(retry.lastElementChild).toHaveClass(
+    "lucide-refresh-cw", "size-3.5", "shrink-0"
+  );
   expect(actions).toHaveClass("mt-3", "flex-wrap");
   expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
   expect(retry).not.toHaveClass("mt-3");

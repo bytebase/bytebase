@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Info,
   type LucideIcon,
+  RefreshCw,
   X,
 } from "lucide-react";
 import {
@@ -13,6 +14,7 @@ import {
   useContext,
 } from "react";
 import { cn } from "@/lib/utils";
+import { Button, type ButtonProps } from "./button";
 
 const alertVariants = cva(
   "relative flex w-full items-start gap-x-3 rounded-xs border px-4 py-3 text-sm leading-5 shadow-xs",
@@ -102,7 +104,7 @@ function Alert({
       {showIcon && (
         <Icon className={alertIconVariants({ appearance, variant })} />
       )}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 wrap-anywhere">
         {hasStructuredContent ? (
           <>
             {title !== undefined && <h5 className="font-semibold">{title}</h5>}
@@ -153,4 +155,28 @@ function AlertActions({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-export { Alert, AlertActions, alertVariants, useAlertActionClassName };
+function AlertRetryButton({
+  children,
+  ...props
+}: Pick<ButtonProps, "children" | "disabled" | "onClick">) {
+  return (
+    <Button
+      {...props}
+      type="button"
+      appearance="outline"
+      size="sm"
+      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+    >
+      {children}
+      <RefreshCw className="size-3.5 shrink-0" />
+    </Button>
+  );
+}
+
+export {
+  Alert,
+  AlertActions,
+  AlertRetryButton,
+  alertVariants,
+  useAlertActionClassName,
+};

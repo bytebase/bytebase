@@ -121,6 +121,17 @@ afterEach(() => {
 });
 
 describe("Skip dialog", () => {
+  test("frames aggregate execution errors without absorbing native decisions", async () => {
+    renderPanel([]);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Task execution errors");
+    expect(alert.querySelector("li")).toHaveTextContent("No data");
+    expect(alert).toHaveClass("px-4", "py-3", "text-sm", "leading-5");
+    expect(alert.querySelectorAll("svg")).toHaveLength(1);
+    expect(confirmButton()).toBeDisabled();
+    expect(confirmButton().closest('[data-slot="alert-footer"]')).toBeNull();
+  });
+
   test.each([
     ["release", releaseTask],
     ["UIOps", sheetTask],

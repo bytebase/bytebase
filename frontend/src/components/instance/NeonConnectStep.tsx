@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { SecretInput } from "@/components/SecretInput";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   FormError,
@@ -137,15 +137,9 @@ export function NeonConnectStep({
           description={t("instance.neon.connect.error.unavailable-body")}
           actions={
             <AlertActions>
-              <Button
-                type="button"
-                appearance="outline"
-                size="sm"
-                disabled={busy}
-                onClick={onSubmit}
-              >
+              <AlertRetryButton disabled={busy} onClick={onSubmit}>
                 {t("instance.neon.connect.try-again")}
-              </Button>
+              </AlertRetryButton>
             </AlertActions>
           }
         />

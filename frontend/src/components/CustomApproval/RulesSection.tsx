@@ -24,6 +24,7 @@ import {
   PermissionGuard,
   usePermissionCheck,
 } from "@/components/PermissionGuard";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ColumnResizeHandle } from "@/components/ui/column-resize-handle";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
@@ -158,7 +159,11 @@ function SortableRow({
             }}
             title={t("custom-approval.delete-rule-title", { name: rule.title })}
             description={
-              reloadRequired ? t("common.action-outcome-unknown") : undefined
+              reloadRequired ? (
+                <Alert variant="warning" appearance="caption">
+                  {t("common.action-outcome-unknown")}
+                </Alert>
+              ) : undefined
             }
             confirmLabel={t("common.delete")}
             disabled={deleteBlocked || reloadRequired}
@@ -172,8 +177,10 @@ function SortableRow({
                   code !== Code.Unauthenticated &&
                   code !== Code.InvalidArgument &&
                   code !== Code.FailedPrecondition
-                )
+                ) {
                   setReloadRequired(true);
+                  return "keep-open" as const;
+                }
                 throw error;
               }
             }}

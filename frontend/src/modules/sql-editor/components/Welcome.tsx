@@ -1,4 +1,4 @@
-import { Database, FolderOpen, PlugZap, RotateCw } from "lucide-react";
+import { Database, FolderOpen, PlugZap } from "lucide-react";
 import {
   type MouseEvent as ReactMouseEvent,
   useEffect,
@@ -20,7 +20,7 @@ import {
   usePermissionCheck,
 } from "@/components/PermissionGuard";
 import { ProjectPageLayout } from "@/components/ProjectPageLayout";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -562,20 +562,20 @@ export function Welcome({
                     </p>
                   )}
                   {databaseState === "unavailable" && (
-                    <Alert variant="warning">
+                    <Alert
+                      variant="warning"
+                      actions={
+                        <AlertActions>
+                          <AlertRetryButton
+                            disabled={databaseDiscovery.pending}
+                            onClick={() => retryDatabaseDiscovery.current()}
+                          >
+                            {t("common.retry")}
+                          </AlertRetryButton>
+                        </AlertActions>
+                      }
+                    >
                       {t("sql-editor.database-discovery-unavailable")}
-                      <AlertActions>
-                        <Button
-                          type="button"
-                          size="sm"
-                          appearance="outline"
-                          disabled={databaseDiscovery.pending}
-                          onClick={() => retryDatabaseDiscovery.current()}
-                        >
-                          <RotateCw size={16} />
-                          {t("common.retry")}
-                        </Button>
-                      </AlertActions>
                     </Alert>
                   )}
                 </div>

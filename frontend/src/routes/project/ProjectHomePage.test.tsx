@@ -1078,10 +1078,16 @@ describe("ProjectHomePage", () => {
     render(<ProjectHomePage projectId="orders" />);
 
     const databases = screen.getByRole("region", { name: "project.home.databases" });
-    await within(databases).findByText("project.home.databases-load-error");
-    fireEvent.click(within(databases).getByRole("button", { name: "common.refresh" }));
+    const warning = await within(databases).findByRole("alert");
+    expect(warning).toHaveTextContent("project.home.databases-load-error");
+    expect(warning).toHaveClass("bg-warning/10", "text-main");
+    const refresh = within(warning).getByRole("button", { name: "common.refresh" });
+    expect(refresh.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(refresh.lastElementChild).toHaveClass("lucide-refresh-cw", "size-3.5");
+    fireEvent.click(refresh);
 
     await within(databases).findByText("orders");
+    expect(within(databases).queryByRole("alert")).toBeNull();
     expect(mocks.state.fetchDatabases).toHaveBeenCalledTimes(2);
   });
 
@@ -1389,7 +1395,11 @@ describe("ProjectHomePage", () => {
     const issues = screen.getByRole("region", { name: "project.home.active-issues" });
 
     expect(await within(issues).findByText("project.home.active-issues-load-error")).toBeTruthy();
-    expect(within(issues).getByRole("button", { name: "common.retry" })).toBeTruthy();
+    const retry = within(issues).getByRole("button", { name: "common.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry).toHaveClass("min-h-7", "whitespace-normal");
+    expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw", "size-3.5", "shrink-0");
+    expect(retry.lastChild).toBe(retry.querySelector("svg"));
     expect(within(issues).queryByText("project.home.active-issues-unavailable")).toBeNull();
     expect(within(issues).queryByText("project.home.no-active-issues")).toBeNull();
     view.unmount();
@@ -1497,6 +1507,9 @@ describe("ProjectHomePage", () => {
     render(<ProjectHomePage projectId="orders" />);
     expect(mocks.state.fetchDatabases).not.toHaveBeenCalled();
     expect(screen.getByText("project.home.databases-unavailable")).toBeTruthy();
+    const databases = screen.getByRole("region", { name: "project.home.databases" });
+    expect(within(databases).queryByRole("alert")).toBeNull();
+    expect(within(databases).queryByRole("button", { name: "common.refresh" })).toBeNull();
     expect(
       within(screen.getByRole("region", { name: "project.home.databases" })).queryByRole("link", { name: "project.home.view-all" })
     ).toBeNull();

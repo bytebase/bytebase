@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -719,15 +719,12 @@ export function NeonSelectStep({
               description={pageFailureText(status.pageFailure)}
               actions={
                 <AlertActions>
-                  <Button
-                    appearance="outline"
-                    size="sm"
+                  <AlertRetryButton
                     disabled={status.loading || status.retryInSeconds > 0}
                     onClick={onLoadMore}
                   >
-                    <RotateCw className="size-3.5" />
                     {t("instance.neon.select.retry-page")}
-                  </Button>
+                  </AlertRetryButton>
                 </AlertActions>
               }
             />

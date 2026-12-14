@@ -2869,15 +2869,19 @@ describe("AgentInput", () => {
         expect(screen.queryByRole("button", { name: "agent.token-budget.end-run" })).toBeNull();
         const notice = screen.getByRole("alert");
         expect(notice).not.toHaveClass("items-center");
-        const details = within(notice).getByRole("button", { name: "error-page.error-details" });
+        const details = screen.getByRole("button", { name: "error-page.error-details" });
         expect(details).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4", "text-control", "whitespace-normal", "wrap-anywhere");
         expect(details.firstElementChild).toHaveClass("lucide-chevron-right", "group-aria-expanded:rotate-90");
         expect(details.firstElementChild).toHaveAttribute("width", "14");
         expect(details.firstElementChild).toHaveAttribute("height", "14");
         const header = details.parentElement;
-        expect(header).toHaveTextContent("agent.token-budget.continuation-unavailable");
+        expect(header).toHaveAttribute("data-slot", "alert-actions");
+        expect(header).toHaveClass("mt-3", "gap-2");
+        expect(header).not.toHaveTextContent("agent.token-budget.continuation-unavailable");
+        const summary = within(notice).getByText("agent.token-budget.continuation-unavailable");
+        expect(summary.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         await act(async () => details.click());
-        expect(notice).toHaveTextContent("AgentStorageFullError");
+        expect(header?.parentElement).toHaveTextContent("AgentStorageFullError");
       } finally { view.unmount(); useAgentStore.setState({ freeAgentStorage }); }
     });
 
@@ -3079,6 +3083,13 @@ describe("AgentInput", () => {
         if (!configuration) {
           const details = view.container.querySelector<HTMLButtonElement>("[data-agent-error-details]");
           expect(details).not.toBeNull();
+          if (unavailable || continuation) {
+            const notice = screen.getByRole("alert");
+            const actions = details?.closest('[data-slot="alert-actions"]');
+            expect(actions).toHaveClass("mt-3", "gap-2");
+            expect(notice.nextElementSibling).toBe(actions);
+            expect(notice).toHaveTextContent(title);
+          }
           expect(view.container.textContent).not.toContain(rawError);
           act(() => details?.click());
           expect(view.container.textContent).toContain(rawError);

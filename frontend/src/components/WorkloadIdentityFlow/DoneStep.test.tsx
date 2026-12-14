@@ -58,6 +58,8 @@ test.each([
 ])("uses a compact neutral configuration action for provider %s", (providerType) => {
   renderDoneStep(providerType);
   const link = screen.getByRole("link", { name: "Configure now" });
+  expect(link.closest('[role="alert"]')).toHaveClass("py-3");
+  expect(link.closest('[role="alert"]')).not.toHaveClass("py-1.5");
   expect(link).toHaveAttribute("href", "/settings/general#external-url");
   expect(link.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
   expect(link.closest('[data-slot="alert-footer"]')).toBeTruthy();

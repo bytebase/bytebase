@@ -392,8 +392,6 @@ describe("MCPAccessPolicySection", () => {
     second.unmount();
   });
 
-  // Disabled has no list, so red means "no capability" on both surfaces: the
-  // plain sentence in view, the static line in the disclosure slot in edit.
   test("Disabled says its one sentence in view and its static line in edit", async () => {
     storePolicy(MCPSetting_Capability.DISABLED);
     const { container, render, unmount } = renderIntoContainer(
@@ -411,6 +409,13 @@ describe("MCPAccessPolicySection", () => {
     await flush();
     expect(container.textContent).toContain("settings.mcp.ladder.disabled");
     expect(container.textContent).not.toContain("settings.mcp.ladder.heading");
+    const disclosure = container.querySelector('[role="note"]');
+    expect(disclosure?.textContent).toContain("settings.mcp.ladder.disabled");
+    expect(disclosure?.classList.contains("px-4")).toBe(true);
+    expect(disclosure?.classList.contains("py-3")).toBe(true);
+    expect(disclosure).toHaveClass("text-error", "bg-error/10");
+    expect(disclosure).not.toHaveClass("text-info");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
     unmount();
   });
 

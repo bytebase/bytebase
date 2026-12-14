@@ -25,6 +25,19 @@ vi.mock("../context/IssueDetailContext", () => ({ useIssueDetailContext: () => m
 beforeAll(async () => { await i18n.changeLanguage("en-US"); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
+test("frames aggregate execution errors without changing the native decision footer", async () => {
+  mocks.page = { projectId: "p", issue: { type: 1 }, rollout: { name: "projects/p/rollouts/1", stages: [] }, plan: { specs: [] } };
+  render(<IssueDetailTaskRolloutActionPanel action="SKIP" open onOpenChange={mocks.onOpenChange} target={{ type: "tasks", tasks: [] }} />);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Task execution errors");
+  expect(alert.querySelector("li")).toHaveTextContent("No data");
+  expect(alert).toHaveClass("px-4", "py-3", "text-sm", "leading-5");
+  expect(alert.querySelectorAll("svg")).toHaveLength(1);
+  const submit = screen.getByRole("button", { name: "Skip" });
+  expect(submit).toBeDisabled();
+  expect(submit.closest('[data-slot="alert-footer"]')).toBeNull();
+});
+
 test("blocks duplicate submission and all dismissal paths while the issue task request is pending", async () => {
   let resolve!: () => void;
   mocks.batchSkipTasks.mockImplementation(() => new Promise<void>((done) => { resolve = done; }));

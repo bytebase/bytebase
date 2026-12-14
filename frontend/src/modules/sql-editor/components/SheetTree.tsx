@@ -31,7 +31,7 @@ import { useTranslation } from "react-i18next";
 import { savedQueryServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
@@ -753,6 +753,17 @@ export function SheetTree({
     closeDeletedQueryTabs(savedQueries);
     if (savedQueries.some((name) => !completedDeletesRef.current.has(name)))
       throw new Error("Saved query deletion failed");
+  };
+
+  const confirmDeleteSavedQueries = async (names: string[]) => {
+    try {
+      await doDeleteSavedQueries(names);
+    } catch (error) {
+      if (names.some((name) => unknownDeletesRef.current.has(name))) {
+        return "keep-open" as const;
+      }
+      throw error;
+    }
   };
 
   const verifyPendingDeletes = async () => {
@@ -1639,19 +1650,25 @@ export function SheetTree({
   // ---- Delete sheet dialog -------------------------------------------------
   const renderDeletionRecovery = () =>
     needsDeletionVerification ? (
-      <div className="flex flex-col gap-2">
-        <Alert variant="error" appearance="caption">
-          {t("sheet.hint-tips.delete-status-unverified")}
-        </Alert>
-        <Button
-          appearance="outline"
-          size="sm"
-          disabled={dialogPending}
-          onClick={() => void verifyPendingDeletes()}
-        >
-          {t("common.verify")}
-        </Button>
-      </div>
+      <Alert
+        variant="warning"
+        appearance="caption"
+        actions={
+          <AlertActions>
+            <Button
+              appearance="outline"
+              size="sm"
+              className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+              disabled={dialogPending}
+              onClick={() => void verifyPendingDeletes()}
+            >
+              {t("common.verify")}
+            </Button>
+          </AlertActions>
+        }
+      >
+        {t("sheet.hint-tips.delete-status-unverified")}
+      </Alert>
     ) : null;
 
   const renderDeleteSheetDialog = () => {
@@ -1675,7 +1692,7 @@ export function SheetTree({
         })}
         confirmLabel={t("common.delete")}
         disabled={dialogPending || needsDeletionVerification}
-        onConfirm={() => doDeleteSavedQueries([name])}
+        onConfirm={() => confirmDeleteSavedQueries([name])}
       >
         {renderDeletionRecovery()}
       </ConfirmationPopover>
@@ -1704,7 +1721,7 @@ export function SheetTree({
                   : 0,
             })}
           </DialogDescription>
-          {dialogFailed && (
+          {dialogFailed && !needsDeletionVerification && (
             <Alert variant="error" appearance="caption">
               {t("common.failed")}
             </Alert>
@@ -1798,7 +1815,8 @@ export function SheetTree({
           if (deleteDialogState.type !== "multi-delete") return false;
           const { folders, savedQueries } = deleteDialogState;
           const resolve = multiDeleteResolveRef.current;
-          await doDeleteSavedQueries(savedQueries);
+          const result = await confirmDeleteSavedQueries(savedQueries);
+          if (result === "keep-open") return result;
           if (resolve !== multiDeleteResolveRef.current) return false;
           await moveFoldersToRoot(folders);
           if (resolve !== multiDeleteResolveRef.current) return false;
@@ -1837,7 +1855,10 @@ export function SheetTree({
             })}
           </DialogDescription>
           {dialogFailed && (
-            <Alert variant="error" appearance="caption">
+            <Alert
+              variant={mergeOutcomeUnknown ? "warning" : "error"}
+              appearance="caption"
+            >
               {t(
                 mergeOutcomeUnknown
                   ? "common.action-outcome-unknown"

@@ -266,6 +266,49 @@ const scanTextPill = (node, path, counts) => {
   }
 };
 
+const alertTags = new Set(["Alert", "ProjectPageInfo", "WorkspacePageInfo"]);
+
+const scanAlertContract = (node, path, counts) => {
+  if (isSharedPrimitive(path) || !alertTags.has(getTagName(node.tagName))) return;
+
+  const variant = node.attributes.properties.find(
+    (property) => ts.isJsxAttribute(property) && property.name.getText() === "variant"
+  );
+  if (
+    variant?.initializer &&
+    ts.isStringLiteral(variant.initializer) &&
+    variant.initializer.text === "warning"
+  ) {
+    for (const token of attributeTokens(node, new Set(["className"]))) {
+      if (/^text-warning(?:[-/]|$)/.test(tailwindUtility(token) ?? "")) {
+        addViolation(counts, path, "no-warning-alert-color-override", token);
+      }
+    }
+  }
+
+  if (!ts.isJsxOpeningElement(node)) return;
+  const visitChild = (child) => {
+    if (ts.isJsxElement(child)) {
+      const tag = getTagName(child.openingElement.tagName);
+      if (alertTags.has(tag)) return;
+      if (tag === "AlertActions") {
+        addViolation(counts, path, "no-alert-action-children", tag);
+        return;
+      }
+      child.children.forEach(visitChild);
+      return;
+    }
+    if (ts.isJsxSelfClosingElement(child)) {
+      if (getTagName(child.tagName) === "AlertActions") {
+        addViolation(counts, path, "no-alert-action-children", "AlertActions");
+      }
+      return;
+    }
+    ts.forEachChild(child, visitChild);
+  };
+  node.parent.children.forEach(visitChild);
+};
+
 const scanLiteralColor = (node, path, counts) => {
   if (!ts.isPropertyAssignment(node)) return;
   const propertyName = ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)
@@ -338,6 +381,7 @@ export function scanSource(source, path) {
       scanSheetWidth(node, path, counts);
       scanButtonDimensions(node, path, counts);
       scanTextPill(node, path, counts);
+      scanAlertContract(node, path, counts);
     }
     scanLiteralColor(node, path, counts);
     scanInlineRadius(node, path, counts);

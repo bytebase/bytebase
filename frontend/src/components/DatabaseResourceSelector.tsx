@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Columns3,
   Layers,
-  RefreshCw,
   Table2,
   X,
 } from "lucide-react";
@@ -18,7 +17,7 @@ import {
   type ValueOption,
 } from "@/components/AdvancedSearch";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { normalizeInstanceName } from "@/lib/resourceName";
@@ -1074,22 +1073,24 @@ export function DatabaseResourceSelector({
               );
             })}
             {loadError && (
-              <div className="flex flex-col gap-y-2 px-3 py-2">
-                <Alert variant="error" appearance="caption">
+              <div className="px-3 py-2">
+                <Alert
+                  variant="error"
+                  appearance="caption"
+                  actions={
+                    !nextPageToken ? (
+                      <AlertActions>
+                        <AlertRetryButton
+                          onClick={() => setRefreshToken((token) => token + 1)}
+                        >
+                          {t("common.refresh")}
+                        </AlertRetryButton>
+                      </AlertActions>
+                    ) : undefined
+                  }
+                >
                   {t("database-group.load-database-failed")}
                 </Alert>
-                {!nextPageToken && (
-                  <Button
-                    appearance="secondary"
-                    size="sm"
-                    type="button"
-                    className="self-start"
-                    onClick={() => setRefreshToken((token) => token + 1)}
-                  >
-                    <RefreshCw />
-                    {t("common.refresh")}
-                  </Button>
-                )}
               </div>
             )}
             {nextPageToken && (

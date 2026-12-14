@@ -1318,7 +1318,12 @@ describe("AgentChat", () => {
       expect(retry?.lastElementChild).toHaveClass("lucide-refresh-cw", "shrink-0");
       expect(retry?.lastElementChild).toHaveAttribute("width", "14");
       expect(retry).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "bg-transparent", "border", "max-w-full", "whitespace-normal", "wrap-anywhere");
-      const footer = container.querySelector("[data-agent-error-actions]");
+      const footer = container.querySelector<HTMLDivElement>("[data-agent-error-actions]");
+      const alert = retry?.closest('[role="alert"]');
+      expect(alert).toHaveClass("border", "border-error/40", "px-4", "py-3", "text-sm", "leading-5");
+      expect(alert?.querySelectorAll(":scope > svg")).toHaveLength(1);
+      expect(alert?.querySelector('[data-slot="alert-footer"]')).toContainElement(footer);
+      expect(footer).toHaveClass("mt-3", "gap-2");
       expect(footer).toContainElement(retry);
       expect(footer).not.toContainElement(container.querySelector("[data-agent-error-details]"));
       expect(footer).not.toContainElement(container.querySelector("[data-agent-error-summary]"));
@@ -4258,6 +4263,12 @@ describe("AgentChat", () => {
       expect(result).not.toBeNull();
       expect(result?.textContent).toContain("agent.request-stopped-by-user");
       expect(result?.textContent).toContain("agent.request-stopped-retry-hint");
+      const stoppedTitle = Array.from(result!.querySelectorAll("span")).find(
+        (element) => element.textContent === "agent.request-stopped-by-user"
+      );
+      expect(stoppedTitle).toHaveClass("text-main");
+      expect(stoppedTitle).not.toHaveClass("text-warning");
+      expect(result?.querySelector("svg.lucide-triangle-alert")).not.toBeNull();
       expect(toolRow).toBeDefined();
       expect(
         toolRow &&
@@ -5642,6 +5653,10 @@ describe("AgentChat", () => {
     ) as HTMLAnchorElement;
 
     expect(configureLink).toBeTruthy();
+    const configuration = container.querySelector("[data-agent-ai-configuration]");
+    expect(configuration).toHaveClass("px-4", "py-3", "gap-x-3");
+    expect(configuration).not.toHaveClass("p-2", "gap-x-2");
+    expect(container.querySelector("[data-agent-ai-configuration-actions]")).toHaveClass("mt-3");
 
     act(() => {
       configureLink.click();

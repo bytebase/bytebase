@@ -263,6 +263,31 @@ afterEach(() => {
 });
 
 describe("SavedQueryGrantEditor", () => {
+  test("offers a compact refresh after a failed read without writing the policy", async () => {
+    mocks.getSavedQueryPolicy.mockRejectedValueOnce(new Error("offline"));
+    const { container, render, unmount } = renderIntoContainer(
+      <SavedQueryGrantEditor savedQuery={mockSavedQuery} canManage={false} />
+    );
+    try {
+      await render();
+      const alert = within(container).getByRole("alert");
+      expect(alert).toHaveTextContent("sql-editor.saved-query-share.load-failed");
+      expect(alert).toHaveClass("text-xs", "text-error");
+      const refresh = within(alert).getByRole("button", { name: "common.refresh" });
+      expect(refresh.closest('[data-slot="alert-footer"]')).not.toBeNull();
+      expect(refresh.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "flex-wrap");
+      expect(refresh).toHaveClass("border-control-border", "whitespace-normal");
+      expect(refresh.lastChild).toHaveClass("lucide-refresh-cw", "size-3.5");
+      await act(async () => refresh.click());
+      expect(mocks.getSavedQueryPolicy).toHaveBeenCalledTimes(2);
+      expect(within(container).queryByRole("alert")).toBeNull();
+      expect(container.querySelectorAll('[data-testid="grant-row"]')).toHaveLength(3);
+      expect(mocks.setSavedQueryPolicy).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+
   test("renders one row per grantee with resolved names and level labels", async () => {
     const { container, render, unmount } = renderIntoContainer(
       <SavedQueryGrantEditor savedQuery={mockSavedQuery} canManage={true} />

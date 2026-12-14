@@ -23,6 +23,8 @@ test("keeps evidence before the shared action footer", () => {
     </NeonWarning>
   );
   const alert = screen.getByRole("alert");
+  expect(alert).toHaveClass("text-main");
+  expect(alert).not.toHaveClass("text-warning-hover");
   const retry = screen.getByRole("button", { name: "Try again" });
   const footer = retry.closest('[data-slot="alert-footer"]');
   expect(alert).toHaveTextContent("Neon did not respond");

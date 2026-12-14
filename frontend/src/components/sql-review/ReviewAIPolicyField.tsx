@@ -1,8 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { FormControlGroup, FormError, FormField } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/textarea";
 import { useAppStore } from "@/stores/app";
@@ -196,13 +195,17 @@ export function ReviewAIPolicyField({
 
   if (policy.readFailed) {
     return (
-      <Alert variant="error">
-        <div className="flex flex-col items-start gap-y-3">
-          {t("sql-review.ai-review.policy.load-failed")}
-          <Button appearance="outline" size="sm" onClick={policy.reload}>
-            {t("sql-review.standard-rules.retry")}
-          </Button>
-        </div>
+      <Alert
+        variant="error"
+        actions={
+          <AlertActions>
+            <AlertRetryButton onClick={policy.reload}>
+              {t("sql-review.standard-rules.retry")}
+            </AlertRetryButton>
+          </AlertActions>
+        }
+      >
+        {t("sql-review.ai-review.policy.load-failed")}
       </Alert>
     );
   }

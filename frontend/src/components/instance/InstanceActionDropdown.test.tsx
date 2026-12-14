@@ -360,12 +360,38 @@ describe("InstanceActionDropdown", () => {
       await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
       if (force) await act(async () => screen.getByRole("checkbox").click());
       await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
-      expect(screen.getByRole("dialog")).toHaveTextContent("common.action-outcome-unknown");
+      expect(screen.getByRole("alert")).toHaveTextContent("common.action-outcome-unknown");
+      expect(screen.getByRole("alert")).toHaveClass("text-main");
+      expect(screen.getByRole("dialog")).not.toHaveTextContent("common.failed");
       expect(screen.getByRole("button", { name: "common.archive" })).toBeDisabled();
       expect(screen.getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
       expect(mocks.archiveInstance).toHaveBeenCalledOnce();
       expect(mocks.routerReplace).not.toHaveBeenCalled();
       expect(mocks.getInstance).not.toHaveBeenCalled();
+    } finally {
+      act(() => menu.root.unmount());
+    }
+  });
+
+  test("dismissal cannot replay an unverified archive or bypass it through permanent delete", async () => {
+    mocks.archiveInstance.mockRejectedValueOnce(new ConnectError("reply lost", Code.Unavailable));
+    const menu = await renderMenu(State.ACTIVE, create(ProjectSchema, { name: "projects/app" }));
+    try {
+      await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
+      await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
+      await act(async () => screen.getByRole("button", { name: "common.cancel" }).click());
+      await act(async () => screen.getByRole("button", { name: "common.more" }).click());
+      const remove = await screen.findByRole("menuitem", { name: "common.delete" });
+      expect(remove).toHaveAttribute("aria-disabled", "true");
+      await act(async () => remove.click());
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
+      expect(screen.getByRole("alert")).toHaveTextContent("common.action-outcome-unknown");
+      const archive = screen.getByRole("button", { name: "common.archive" });
+      expect(archive).toBeDisabled();
+      await act(async () => archive.click());
+      expect(mocks.archiveInstance).toHaveBeenCalledOnce();
+      expect(mocks.deleteInstance).not.toHaveBeenCalled();
     } finally {
       act(() => menu.root.unmount());
     }

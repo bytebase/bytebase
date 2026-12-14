@@ -1,6 +1,6 @@
 import { LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
 export function ExportGrantLookupStatus({
@@ -16,19 +16,25 @@ export function ExportGrantLookupStatus({
   if (loading)
     return (
       <Button size="sm" appearance="secondary" disabled>
-        <LoaderCircle className="animate-spin" />
+        <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
         {t("sql-editor.export-grant-lookup-loading")}
       </Button>
     );
   if (!failed) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Alert variant="error" appearance="caption" role="alert">
-        {t("sql-editor.export-grant-lookup-failed")}
-      </Alert>
-      <Button size="sm" appearance="secondary" onClick={onRetry}>
-        {t("sql-editor.export-grant-lookup-retry")}
-      </Button>
-    </div>
+    <Alert
+      variant="error"
+      appearance="caption"
+      role="alert"
+      actions={
+        <AlertActions>
+          <AlertRetryButton onClick={onRetry}>
+            {t("sql-editor.export-grant-lookup-retry")}
+          </AlertRetryButton>
+        </AlertActions>
+      }
+    >
+      {t("sql-editor.export-grant-lookup-failed")}
+    </Alert>
   );
 }

@@ -14,13 +14,16 @@ import { Alert } from "./alert";
 import { Button } from "./button";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 
+// Return "keep-open" when the caller supplies recovery UI instead of a generic failure.
+type ConfirmationResult = void | boolean | "keep-open";
+
 type ConfirmationPopoverProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: ReactNode;
   description?: ReactNode;
   confirmLabel: ReactNode;
-  onConfirm: () => void | boolean | Promise<void | boolean>;
+  onConfirm: () => ConfirmationResult | Promise<ConfirmationResult>;
   trigger?: ReactElement;
   anchor?: RefObject<HTMLElement | null> | HTMLElement | null;
   finalFocus?: ComponentProps<typeof PopoverContent>["finalFocus"];
@@ -83,7 +86,7 @@ export function ConfirmationPopover({
     setFailed(false);
     try {
       const result = await onConfirm();
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || result === "keep-open") return;
       if (result === false) setFailed(true);
       else onOpenChange(false);
     } catch {

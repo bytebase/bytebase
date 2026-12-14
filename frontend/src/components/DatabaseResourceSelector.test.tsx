@@ -463,6 +463,18 @@ describe("DatabaseResourceSelector", () => {
     expect(within(container).getByRole("alert")).toHaveTextContent(
       "database-group.load-database-failed"
     );
+    const refresh = within(container).getByRole("button", {
+      name: "common.refresh",
+    });
+    expect(refresh).toHaveClass(
+      "border-control-border", "min-h-7", "whitespace-normal"
+    );
+    expect(refresh.closest('[data-slot="alert-actions"]')).toHaveClass(
+      "gap-2", "mt-3"
+    );
+    expect(refresh.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(refresh.lastElementChild).toHaveClass("lucide-refresh-cw");
+    expect(refresh.lastElementChild).toHaveClass("size-3.5", "shrink-0");
     act(() => within(container).getByRole("button", { name: "common.refresh" }).click());
     await flushPromises();
 

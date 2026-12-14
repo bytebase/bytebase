@@ -22,6 +22,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
 import { IssueSummary } from "@/components/IssueSummary";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "@/components/ui/layer";
 import { SearchInput } from "@/components/ui/search-input";
@@ -1003,8 +1004,25 @@ export function AgentResourcePicker({
                     </p>
                   ) : null}
                   {status === "error" || status === "more-error" ? (
-                    <div className="flex items-center justify-between gap-2 px-2 py-2">
-                      <p className="text-xs text-error" role="alert">
+                    <div className="p-2">
+                      <Alert
+                        variant="error"
+                        appearance="caption"
+                        actions={
+                          <AlertActions>
+                            <AlertRetryButton
+                              onClick={() =>
+                                void loadPage(
+                                  status === "more-error" ? nextPageToken : "",
+                                  status === "more-error"
+                                )
+                              }
+                            >
+                              {t("agent.resource-picker.retry")}
+                            </AlertRetryButton>
+                          </AlertActions>
+                        }
+                      >
                         {isDatabaseView
                           ? t("agent.resource-picker.load-databases-error")
                           : isIssueView
@@ -1012,19 +1030,7 @@ export function AgentResourcePicker({
                             : isPlanView
                               ? t("agent.resource-picker.load-plans-error")
                               : t("agent.resource-picker.load-error")}
-                      </p>
-                      <Button
-                        appearance="secondary"
-                        size="sm"
-                        onClick={() =>
-                          void loadPage(
-                            status === "more-error" ? nextPageToken : "",
-                            status === "more-error"
-                          )
-                        }
-                      >
-                        {t("agent.resource-picker.retry")}
-                      </Button>
+                      </Alert>
                     </div>
                   ) : null}
                   {nextPageToken &&

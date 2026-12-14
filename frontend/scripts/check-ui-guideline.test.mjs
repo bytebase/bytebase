@@ -2,6 +2,81 @@ import { describe, expect, test } from "vitest";
 import { scanCssSource, scanSource } from "./check-ui-guideline.mjs";
 
 describe("check-ui-guideline", () => {
+  test.each(["Alert", "ProjectPageInfo", "WorkspacePageInfo"])(
+    "rejects %s action rows outside the actions prop",
+    (tag) => {
+      expect(
+        scanSource(
+          `export const Recovery = () => <${tag}><p>Retry the request.</p><div><AlertActions><Retry /></AlertActions></div></${tag}>;`,
+          "src/Recovery.tsx"
+        )
+      ).toEqual([
+        {
+          path: "src/Recovery.tsx",
+          rule: "no-alert-action-children",
+          token: "AlertActions",
+          count: 1,
+        },
+      ]);
+    }
+  );
+
+  test("allows content-aligned action props and separate Agent caption rows", () => {
+    expect(
+      scanSource(
+        `export const Recovery = () => <>
+          <Alert actions={<AlertActions><Retry /></AlertActions>}>Request failed.</Alert>
+          <Alert appearance="caption">Continuation is unavailable.</Alert>
+          <AlertActions><PrepareAgain /></AlertActions>
+        </>;`,
+        "src/Recovery.tsx"
+      )
+    ).toEqual([]);
+  });
+
+  test("does not assign a nested alert's footer to its parent", () => {
+    expect(
+      scanSource(
+        'export const Recovery = () => <Alert><Alert actions={<AlertActions><Retry /></AlertActions>}>Request failed.</Alert></Alert>;',
+        "src/Recovery.tsx"
+      )
+    ).toEqual([]);
+  });
+
+  test("does not claim actions passed to an embedded tool", () => {
+    expect(
+      scanSource(
+        'export const Recovery = () => <Alert><Details actions={<AlertActions><Inspect /></AlertActions>} /></Alert>;',
+        "src/Recovery.tsx"
+      )
+    ).toEqual([]);
+  });
+
+  test("rejects warning body color overrides on shared alerts", () => {
+    expect(
+      scanSource(
+        'export const Warning = () => <Alert variant="warning" className="text-warning-hover">Verification required.</Alert>;',
+        "src/Warning.tsx"
+      )
+    ).toEqual([
+      {
+        path: "src/Warning.tsx",
+        rule: "no-warning-alert-color-override",
+        token: "text-warning-hover",
+        count: 1,
+      },
+    ]);
+  });
+
+  test("allows neutral warning copy and a warning-colored standalone icon", () => {
+    expect(
+      scanSource(
+        'export const Warning = () => <Alert variant="warning" className="text-main"><WarningIcon className="text-warning-hover" />Verification required.</Alert>;',
+        "src/Warning.tsx"
+      )
+    ).toEqual([]);
+  });
+
   test("rejects a hand-built text pill", () => {
     expect(
       scanSource(

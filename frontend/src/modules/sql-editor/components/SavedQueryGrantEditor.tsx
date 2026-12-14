@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AccountMultiSelect } from "@/components/AccountMultiSelect";
 import { UserCell } from "@/components/UserCell";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
@@ -344,17 +345,19 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
     // A failed read must not look like "nothing to manage" — say so and
     // offer a retry in place.
     return (
-      <div className="flex items-center gap-x-2 text-sm text-control-light">
-        <span>{t("sql-editor.saved-query-share.load-failed")}</span>
-        <Button
-          type="button"
-          appearance="link"
-          size="sm"
-          onClick={() => void load()}
-        >
-          {t("common.refresh")}
-        </Button>
-      </div>
+      <Alert
+        variant="error"
+        appearance="caption"
+        actions={
+          <AlertActions>
+            <AlertRetryButton onClick={() => void load()}>
+              {t("common.refresh")}
+            </AlertRetryButton>
+          </AlertActions>
+        }
+      >
+        {t("sql-editor.saved-query-share.load-failed")}
+      </Alert>
     );
   }
 

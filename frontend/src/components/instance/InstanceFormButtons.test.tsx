@@ -130,7 +130,8 @@ vi.mock("../ui/dialog", () => ({
   ),
 }));
 
-vi.mock("../ui/button", () => ({
+vi.mock("../ui/button", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../ui/button")>()),
   Button: ({
     children,
     disabled,
@@ -664,6 +665,8 @@ describe("InstanceFormButtons", () => {
     expect(container.querySelector("p.text-error")).toHaveAttribute(
       "data-agent-sensitive"
     );
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert).toContainElement(container.querySelector("p.text-error"));
 
     const askAgentButton = Array.from(
       container.querySelectorAll("button")
@@ -672,7 +675,9 @@ describe("InstanceFormButtons", () => {
     );
     expect(askAgentButton).toBeDefined();
     expect(askAgentButton).toHaveAttribute("data-appearance", "ghost");
-    expect(askAgentButton).toHaveAttribute("data-size", "md");
+    expect(askAgentButton).toHaveAttribute("data-size", "sm");
+    expect(askAgentButton?.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(askAgentButton?.closest('[data-slot="alert-actions"]')).not.toBeNull();
     expect(askAgentButton).not.toHaveClass("border-accent");
     expect(askAgentButton?.querySelector(".lucide-bot")).not.toBeNull();
 
@@ -1004,7 +1009,8 @@ describe("InstanceFormButtons", () => {
     });
 
     expect(
-      container.querySelector("p.text-error")?.parentElement
+      container.querySelector("p.text-error")?.closest('[role="alert"]')
+        ?.parentElement
     ).toHaveClass("mx-auto", "w-full", "max-w-5xl");
 
     await act(async () => {

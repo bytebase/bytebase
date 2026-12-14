@@ -1574,7 +1574,7 @@ export function EnvironmentsPage() {
   return (
     <div className="pt-4 w-full h-full flex flex-col gap-4">
       {reloadRequired && !deleteReview?.open && (
-        <Alert variant="error">{t("common.action-outcome-unknown")}</Alert>
+        <Alert variant="warning">{t("common.action-outcome-unknown")}</Alert>
       )}
       <Tabs
         value={selectedId}

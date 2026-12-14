@@ -34,7 +34,7 @@ import {
   ProjectPageToolbar,
 } from "@/components/ProjectPageLayout";
 import { SQLEditorButton } from "@/components/SQLEditorButton";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -768,14 +768,9 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
           description={t("db.project-instance-syncing-description")}
           actions={
             <AlertActions>
-              <Button
-                size="sm"
-                appearance="outline"
-                className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
-                onClick={refresh}
-              >
+              <AlertRetryButton onClick={refresh}>
                 {t("common.refresh")}
-              </Button>
+              </AlertRetryButton>
             </AlertActions>
           }
         />

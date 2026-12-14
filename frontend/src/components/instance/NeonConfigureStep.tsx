@@ -779,13 +779,13 @@ function NeedsPanel({
           !empty && "border-b",
           complete
             ? "border-block-border text-control"
-            : "border-warning/50 bg-warning/10 text-warning-hover"
+            : "border-warning/50 bg-warning/10 text-main"
         )}
       >
         {complete ? (
           <CircleCheck className="size-4 shrink-0 text-success" />
         ) : (
-          <TriangleAlert className="size-4 shrink-0" />
+          <TriangleAlert className="size-4 shrink-0 text-warning-hover" />
         )}
         {complete
           ? t("instance.neon.configure.empty-needs")

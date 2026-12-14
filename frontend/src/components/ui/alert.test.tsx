@@ -2,7 +2,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test } from "vitest";
 import * as alertModule from "./alert";
-import { Alert } from "./alert";
+import { Alert, AlertActions, AlertRetryButton } from "./alert";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -44,6 +44,9 @@ describe("Alert", () => {
     );
     expect(container.querySelector("h5")?.classList.contains("font-semibold"))
       .toBe(true);
+    expect(container.querySelector("h5")?.parentElement).toHaveClass(
+      "min-w-0", "wrap-anywhere"
+    );
 
     unmount();
   });
@@ -175,6 +178,29 @@ describe("Alert", () => {
       const row = container.querySelector('[data-slot="alert-actions"]');
       expect(row).toHaveClass("justify-start", "flex-wrap", "empty:hidden");
       expect(row?.querySelector("button")).toHaveTextContent("Retry");
+    } finally {
+      unmount();
+    }
+  });
+
+  test.each([true, false])("renders a wrapping, non-submitting retry command, disabled=%s", (disabled) => {
+    let retries = 0;
+    const { container, unmount } = renderIntoContainer(
+      <Alert variant="error" actions={
+        <AlertActions>
+          <AlertRetryButton disabled={disabled} onClick={() => retries++}>
+            Retry
+          </AlertRetryButton>
+        </AlertActions>
+      }>Load failed</Alert>
+    );
+    try {
+      const button = container.querySelector("button")!;
+      expect(button).toHaveAttribute("type", "button");
+      expect(button).toHaveClass("border", "text-control", "h-auto", "min-h-7", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+      expect(button.lastChild).toHaveClass("lucide-refresh-cw", "size-3.5", "shrink-0");
+      act(() => button.click());
+      expect(retries).toBe(disabled ? 0 : 1);
     } finally {
       unmount();
     }

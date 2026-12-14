@@ -91,7 +91,11 @@ test("requires a page reload after an ambiguous approval delete without readback
   mocks.persist.mockRejectedValueOnce(new ConnectError("response lost", Code.Unavailable));
   const { dialog, confirm } = renderConnectedRules();
   fireEvent.click(confirm);
-  await within(dialog).findByText("common.action-outcome-unknown");
+  const warning = await within(dialog).findByRole("alert");
+  expect(warning).toHaveTextContent("common.action-outcome-unknown");
+  expect(warning).toHaveClass("text-main");
+  expect(dialog).toHaveAccessibleDescription("common.action-outcome-unknown");
+  expect(dialog).not.toHaveTextContent("common.failed");
   expect(screen.getByText(rule.title)).toBeVisible();
   expect(confirm).toBeDisabled();
   expect(within(dialog).queryByRole("button", { name: "common.refresh" })).not.toBeInTheDocument();

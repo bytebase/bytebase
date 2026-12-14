@@ -1023,6 +1023,9 @@ describe("Welcome", () => {
     await flushEffects();
     expect(within(container).getByRole("alert").textContent).toContain("sql-editor.database-discovery-unavailable");
     const retry = within(container).getByRole("button", { name: "common.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry).toHaveClass("h-auto", "min-h-7", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+    expect(retry.lastChild).toHaveClass("lucide-refresh-cw", "size-3.5", "shrink-0");
     act(() => { retry.click(); retry.click(); });
     expect(retry).toBeDisabled();
     expect(container.querySelector('[data-testid="create-project-instance"]')).toBeNull();

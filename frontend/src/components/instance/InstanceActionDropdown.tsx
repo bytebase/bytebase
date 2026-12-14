@@ -66,11 +66,11 @@ export function InstanceActionDropdown({
     archiveTargetRef.current = null;
     setShowArchiveConfirm(false);
     setForceArchive(false);
-    setArchiveOutcomeUnknown(false);
   }, []);
 
   useLayoutEffect(() => {
     closeArchiveReview();
+    setArchiveOutcomeUnknown(false);
     setShowDeleteConfirm(false);
     return () => {
       archiveTargetRef.current = null;
@@ -123,8 +123,10 @@ export function InstanceActionDropdown({
           Code.Unauthenticated,
           Code.FailedPrecondition,
         ].includes(error.code);
-      if (!rejected && archiveTargetRef.current === target)
+      if (!rejected && archiveTargetRef.current === target) {
         setArchiveOutcomeUnknown(true);
+        return "keep-open" as const;
+      }
       return false;
     } finally {
       archivingRef.current = false;
@@ -235,8 +237,15 @@ export function InstanceActionDropdown({
           {showDelete && (
             <DropdownMenuItem
               className="text-error"
+              disabled={archiveOutcomeUnknown}
               onClick={() => {
-                if (archivingRef.current || restoringRef.current) return;
+                // Permanent deletion archives active instances first.
+                if (
+                  archiveOutcomeUnknown ||
+                  archivingRef.current ||
+                  restoringRef.current
+                )
+                  return;
                 skipMenuFinalFocusRef.current = true;
                 setMenuOpen(false);
                 setShowDeleteConfirm(true);
@@ -277,7 +286,7 @@ export function InstanceActionDropdown({
           </label>
         )}
         {archiveOutcomeUnknown && (
-          <Alert variant="error" appearance="caption">
+          <Alert variant="warning" appearance="caption">
             {t("common.action-outcome-unknown")}
           </Alert>
         )}

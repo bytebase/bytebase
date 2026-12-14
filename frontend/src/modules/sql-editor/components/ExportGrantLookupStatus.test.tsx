@@ -12,7 +12,12 @@ test("pending lookup cannot be clicked; a failed lookup offers retry", () => {
   expect(screen.getByRole("button").hasAttribute("disabled")).toBe(true);
   rerender(<ExportGrantLookupStatus loading={false} failed onRetry={retry} />);
   expect(screen.getByRole("alert").textContent).toContain("sql-editor.export-grant-lookup-failed");
-  fireEvent.click(screen.getByRole("button", {name: "sql-editor.export-grant-lookup-retry"}));
+  const command = screen.getByRole("button", {name: "sql-editor.export-grant-lookup-retry"});
+  const footer = screen.getByRole("alert").querySelector('[data-slot="alert-footer"]');
+  expect(footer).toContainElement(command);
+  expect(command.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "gap-2");
+  expect(command).toHaveClass("border-control-border", "bg-transparent", "h-auto", "min-h-7", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+  fireEvent.click(command);
   expect(retry).toHaveBeenCalledOnce();
   rerender(<ExportGrantLookupStatus loading={false} failed={false} onRetry={retry} />);
   expect(screen.queryByRole("button")).toBeNull();

@@ -2073,12 +2073,16 @@ export function AgentChat({
                 data-agent-interruption-status
                 className="mt-3 rounded-sm border border-block-border bg-control-bg px-2 py-1.5 text-xs"
               >
-                <div>
+                <Alert
+                  appearance="caption"
+                  variant={interruption.reason === "user" ? "warning" : "error"}
+                  role="presentation"
+                >
                   <span
                     className={cn(
                       "min-w-0 break-words font-medium",
                       interruption.reason === "user"
-                        ? "text-warning"
+                        ? "text-main"
                         : "text-error"
                     )}
                   >
@@ -2086,7 +2090,7 @@ export function AgentChat({
                       ? t("agent.request-stopped-by-user")
                       : t("agent.interrupted")}
                   </span>
-                </div>
+                </Alert>
                 <div className="mt-0.5 text-control-light">
                   {interruption.reason === "user"
                     ? t("agent.request-stopped-retry-hint")
@@ -2145,17 +2149,11 @@ export function AgentChat({
       ) : (
         feedback === "error" &&
         error && (
-          <div
-            className="rounded-sm bg-error/10 px-3 py-2 text-sm text-error"
-            role="alert"
-          >
-            <div className="min-w-0 break-words" data-agent-error-summary>
-              {getAgentErrorSummary(error) ?? t("agent.request-failed")}
-            </div>
-            <AgentErrorDetails
-              error={error}
-              actions={
-                canRetryError ? (
+          <Alert
+            variant="error"
+            actions={
+              canRetryError ? (
+                <AlertActions data-agent-error-actions>
                   <AgentPrimaryAction
                     actionKind="retry"
                     data-agent-retry
@@ -2163,10 +2161,15 @@ export function AgentChat({
                   >
                     {t("agent.retry-last-chat-turn")}
                   </AgentPrimaryAction>
-                ) : undefined
-              }
-            />
-          </div>
+                </AlertActions>
+              ) : undefined
+            }
+          >
+            <div className="min-w-0 break-words" data-agent-error-summary>
+              {getAgentErrorSummary(error) ?? t("agent.request-failed")}
+            </div>
+            <AgentErrorDetails error={error} />
+          </Alert>
         )
       )}
     </div>

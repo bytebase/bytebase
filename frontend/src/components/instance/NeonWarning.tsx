@@ -15,13 +15,8 @@ export function NeonWarning({
   return (
     <Alert
       variant="warning"
-      className="text-warning-hover"
       title={title}
-      description={
-        description === undefined ? undefined : (
-          <span className="text-control">{description}</span>
-        )
-      }
+      description={description}
       actions={actions}
     >
       {children}

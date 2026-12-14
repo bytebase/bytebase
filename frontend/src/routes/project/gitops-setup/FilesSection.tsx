@@ -1,7 +1,8 @@
 import type { TFunction } from "i18next";
-import { Circle, CircleAlert, TriangleAlert } from "lucide-react";
+import { Circle, CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { InlineCode } from "@/components/WorkloadIdentityFlow/StepParts";
@@ -229,16 +230,16 @@ function Steps({
           description={t("gitops.setup.files.workflow-step-description")}
         >
           {urlMissing && (
-            <p className="flex items-start gap-x-2 text-sm text-warning">
-              <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-              <span>
+            <Alert
+              variant="warning"
+              description={
                 <Trans
                   i18nKey="gitops.setup.files.url-missing"
                   values={{ placeholder: EXTERNAL_URL_PLACEHOLDER }}
                   components={{ code: <PlaceholderMark /> }}
                 />
-              </span>
-            </p>
+              }
+            />
           )}
           {files.map((file) => (
             <FileBlock
@@ -390,7 +391,7 @@ function PlaceholderMark({
   readonly children?: React.ReactNode;
 }) {
   return (
-    <mark className="rounded-xs bg-warning/20 px-1 font-mono text-warning">
+    <mark className="rounded-xs bg-warning/20 px-1 font-mono text-main">
       {children}
     </mark>
   );

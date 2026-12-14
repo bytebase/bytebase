@@ -579,19 +579,17 @@ async function expectComposerToolbar(composer: Locator, actions: Locator[]) {
 
 async function expectAIConfigurationSpacing(
   alert: Locator,
-  width: number,
   actions?: Locator
 ) {
-  const mobile = width < 640;
   for (const side of ["top", "bottom"]) {
-    await expect(alert).toHaveCSS(`padding-${side}`, mobile ? "8px" : "12px");
+    await expect(alert).toHaveCSS(`padding-${side}`, "12px");
   }
   for (const side of ["left", "right"]) {
-    await expect(alert).toHaveCSS(`padding-${side}`, mobile ? "8px" : "16px");
+    await expect(alert).toHaveCSS(`padding-${side}`, "16px");
   }
-  await expect(alert).toHaveCSS("column-gap", mobile ? "8px" : "12px");
+  await expect(alert).toHaveCSS("column-gap", "12px");
   if (actions) {
-    await expect(actions).toHaveCSS("margin-top", mobile ? "8px" : "12px");
+    await expect(actions).toHaveCSS("margin-top", "12px");
   }
 }
 
@@ -932,7 +930,7 @@ for (const width of widths) {
     const agent = await openLayoutFixture(page, "ai-configuration");
     const alert = agent.locator("[data-agent-ai-configuration]");
     const actions = alert.locator("[data-agent-ai-configuration-actions]");
-    await expectAIConfigurationSpacing(alert, width, actions);
+    await expectAIConfigurationSpacing(alert, actions);
     await expectBottomActions(actions, alert, [
       alert.getByText("AI Not Configured", { exact: true }),
       alert.getByText("AI is not configured for this workspace.", {
@@ -956,7 +954,7 @@ for (const width of widths) {
     const agent = await openLayoutFixture(page, "ai-contextual-start");
     const alert = agent.locator("[data-agent-ai-configuration]");
     const actions = alert.locator("[data-agent-ai-configuration-actions]");
-    await expectAIConfigurationSpacing(alert, width, actions);
+    await expectAIConfigurationSpacing(alert, actions);
     await expectBottomActions(actions, alert, [
       alert.getByText("AI Not Configured", { exact: true }),
       alert.getByText("AI is not configured for this workspace.", {
@@ -1006,7 +1004,7 @@ for (const width of widths) {
         "Contact your workspace admin to configure AI.",
         { exact: true }
       );
-      await expectAIConfigurationSpacing(alert, width);
+      await expectAIConfigurationSpacing(alert);
       await expectContained(alert, agent);
       await expectContained(contact, alert);
       await expect(actions).toHaveCount(0);

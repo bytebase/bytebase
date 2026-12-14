@@ -915,18 +915,21 @@ describe("ToolCallCard", () => {
   });
 
   test("does not offer view modes when a query only returned an error", () => {
+    const error = "Column daily_order_totals_by_warehouse_id_for_current_reporting_period does not exist.";
     const { container, unmount } = renderCard(
       "SQLService/Query",
       JSON.stringify({
         status: 200,
-        response: { results: [{ error: "query failed" }] },
+        response: { results: [{ error }] },
       })
     );
 
     expect(container.querySelector('[role="radio"]')).toBeNull();
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "query failed"
-    );
+    const alert = container.querySelector('[data-agent-query-result] [role="alert"]');
+    expect(alert?.textContent).toBe(error);
+    expect(alert).toHaveClass("text-error", "text-xs", "leading-4");
+    expect(alert?.querySelector("svg")).toHaveClass("size-3.5");
+    expect(alert?.lastElementChild).toHaveClass("min-w-0", "wrap-anywhere");
     expect(container.querySelector("button .text-error")).toHaveTextContent(
       "agent.tool-failed"
     );

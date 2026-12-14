@@ -360,12 +360,16 @@ solely because that content appears inside a button.
 - Use one severity rule for the same condition across response, editor, and
   dialog surfaces. Ordinary progress is informational; blocked local drafts
   and recovery that needs verification are warnings; confirmed operation
-  failures are errors. Do not choose severity from placement alone.
+  failures are errors. When an outcome is unknown, show the verification
+  warning without also claiming that the operation failed.
 - Use the shared alert and its semantic icon rather than nested alerts or
   custom colored callouts. Keep compact status bands compact; their warning
-  body copy still uses neutral text with a warning-colored icon.
+  body copy still uses neutral text with a warning-colored icon. Inherit the
+  alert's typography and wrapping so long identifiers stay inside the frame.
 - Retry commands in response and recovery rows use the neutral `outline`
-  appearance. This does not change primary decisions in dialogs or forms.
+  appearance. Use `AlertRetryButton` for standard Retry and Refresh commands
+  in alert footers. Agent response commands retain `AgentPrimaryAction`.
+  This does not change primary decisions in dialogs or forms.
 - Known stale or incompatible draft suggestions MUST disable their apply
   action and explain that a new suggestion is needed. Temporary failures MAY
   offer an enabled Retry command with matching recovery guidance; do not label

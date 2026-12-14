@@ -593,29 +593,32 @@ export function InstanceFormButtons({
         <ConnectionRecovery
           category={testConnectionFailure.failureCategory}
           className="max-w-3xl"
+          evidence={
+            <p
+              className="mt-2 whitespace-pre-wrap break-all text-sm text-error"
+              data-agent-sensitive
+            >
+              {testConnectionFailure.message}
+            </p>
+          }
+          actions={
+            onAskAgent ? (
+              <AgentHelpButton
+                size="md"
+                onClick={() =>
+                  askAgentAboutFailure(
+                    "connection test",
+                    testConnectionFailure.failureCategory,
+                    undefined,
+                    testConnectionFailure.message
+                  )
+                }
+              >
+                {t("instance.ask-agent-about-error")}
+              </AgentHelpButton>
+            ) : undefined
+          }
         />
-        <p
-          className="mt-2 whitespace-pre-wrap break-all text-sm text-error"
-          data-agent-sensitive
-        >
-          {testConnectionFailure.message}
-        </p>
-        {onAskAgent && (
-          <AgentHelpButton
-            size="md"
-            className="mt-3"
-            onClick={() =>
-              askAgentAboutFailure(
-                "connection test",
-                testConnectionFailure.failureCategory,
-                undefined,
-                testConnectionFailure.message
-              )
-            }
-          >
-            {t("instance.ask-agent-about-error")}
-          </AgentHelpButton>
-        )}
       </div>
     </div>
   );

@@ -1,6 +1,5 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
-import { RotateCw } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { queryHistoryServiceClientConnect } from "@/api";
@@ -9,7 +8,7 @@ import {
   skipErrorNotificationContextKey,
 } from "@/api/context-key";
 import { HumanizeTs } from "@/components/HumanizeTs";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { getSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
@@ -174,14 +173,18 @@ function RecentQueries({
       </div>
       <Separator />
       {history.status === "error" ? (
-        <Alert variant="warning" className="mt-3">
+        <Alert
+          variant="warning"
+          className="mt-3"
+          actions={
+            <AlertActions>
+              <AlertRetryButton onClick={history.retry}>
+                {t("common.retry")}
+              </AlertRetryButton>
+            </AlertActions>
+          }
+        >
           {t("sql-editor.landing.history-error")}
-          <AlertActions>
-            <Button size="sm" appearance="outline" onClick={history.retry}>
-              <RotateCw size={16} />
-              {t("common.retry")}
-            </Button>
-          </AlertActions>
         </Alert>
       ) : history.status === "loading" ||
         history.status === "unavailable" ||

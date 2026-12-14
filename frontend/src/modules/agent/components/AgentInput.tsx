@@ -14,7 +14,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
 import { router } from "@/app/router";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible } from "@/components/ui/collapsible";
 import { FormError, FormField, FormLabel } from "@/components/ui/form";
@@ -172,7 +172,6 @@ import {
 import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentChatbox, AgentChatboxFooter } from "./AgentChatbox";
 import {
-  AgentErrorDetails,
   AgentErrorDetailsPanel,
   AgentErrorDetailsTrigger,
 } from "./AgentErrorDetails";
@@ -5156,38 +5155,36 @@ export function AgentInput({
           {t("agent.new-chat")}
         </Button>
       )}
-      {feedback === "execution-unavailable" && (
-        <Alert appearance="caption" variant="warning">
-          <div className="min-w-0">
-            {t("agent.token-budget.recovery-unavailable")}
-            <AgentErrorDetails error={currentChat?.lastError} />
-          </div>
-        </Alert>
-      )}
       {projectReferenceError?.chatId === currentChatId && (
         <Alert appearance="caption" variant="error" role="alert">
           {t("agent.project-reference-unavailable")}
         </Alert>
       )}
-      {feedback === "continuation-unavailable" && currentChat && (
-        <Alert appearance="caption" variant="warning" role="alert">
-          <Collapsible className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="min-w-0 break-words">
-                {t("agent.token-budget.continuation-unavailable")}
-              </span>
-              {currentChat.lastError && <AgentErrorDetailsTrigger />}
-              {currentContinuationFailure?.endFailed && (
+      {(feedback === "execution-unavailable" ||
+        (feedback === "continuation-unavailable" && currentChat)) && (
+        <Collapsible key={feedback} className="min-w-0">
+          <Alert appearance="caption" variant="warning" role="alert">
+            <span className="min-w-0 break-words">
+              {feedback === "execution-unavailable"
+                ? t("agent.token-budget.recovery-unavailable")
+                : t("agent.token-budget.continuation-unavailable")}
+            </span>
+            {feedback === "continuation-unavailable" &&
+              currentContinuationFailure?.endFailed && (
                 <FormError role="presentation">
                   {t("agent.token-budget.action-failed")}
                 </FormError>
               )}
-            </div>
-            {currentChat.lastError && (
+          </Alert>
+          {currentChat?.lastError && (
+            <>
+              <AlertActions>
+                <AgentErrorDetailsTrigger />
+              </AlertActions>
               <AgentErrorDetailsPanel error={currentChat.lastError} />
-            )}
-          </Collapsible>
-        </Alert>
+            </>
+          )}
+        </Collapsible>
       )}
       {feedback === "token-budget" && (
         <AgentTokenBudgetStatus

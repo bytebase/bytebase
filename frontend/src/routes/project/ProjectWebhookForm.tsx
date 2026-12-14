@@ -11,7 +11,8 @@ import {
 } from "@/app/router/handles";
 import { ExternalUrlAlert } from "@/components/ExternalUrlAlert";
 import { RouterLink } from "@/components/RouterLink";
-import { Button } from "@/components/ui/button";
+import { Alert, AlertActions } from "@/components/ui/alert";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
@@ -563,23 +564,35 @@ export function ProjectWebhookForm({
               <div className="text-md leading-6 font-medium text-main">
                 {t("project.webhook.direct-messages")}
               </div>
-              <div className="my-2 p-3 border rounded-xs text-sm">
-                {imApp ? (
-                  <span>{t("project.webhook.direct-messages-tip")}</span>
-                ) : (
-                  <span className="text-control-light">
-                    {t("project.webhook.direct-messages-warning")}{" "}
-                    <RouterLink
-                      to={{ name: WORKSPACE_ROUTE_IM }}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="normal-link"
-                    >
-                      {t("common.configure-now")}
-                    </RouterLink>
-                  </span>
-                )}
-              </div>
+              <Alert
+                role="note"
+                variant="info"
+                className="my-2"
+                description={
+                  imApp
+                    ? t("project.webhook.direct-messages-tip")
+                    : t("project.webhook.direct-messages-warning")
+                }
+                actions={
+                  !imApp ? (
+                    <AlertActions>
+                      <RouterLink
+                        to={{ name: WORKSPACE_ROUTE_IM }}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={buttonVariants({
+                          appearance: "outline",
+                          size: "sm",
+                          className:
+                            "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere",
+                        })}
+                      >
+                        {t("common.configure-now")}
+                      </RouterLink>
+                    </AlertActions>
+                  ) : undefined
+                }
+              />
               <span className="text-sm text-control-light">
                 {t("project.webhook.direct-messages-description")}
                 <ul className="list-disc pl-4">

@@ -1517,7 +1517,13 @@ describe("AgentResourcePicker", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Could not load projects")
     );
     expect(screen.queryByText("No projects found")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(screen.getByRole("alert")).toHaveClass("text-xs", "text-error");
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "flex-wrap");
+    expect(retry).toHaveClass("border-control-border", "whitespace-normal");
+    expect(retry.lastChild).toHaveClass("lucide-refresh-cw", "size-3.5");
+    fireEvent.click(retry);
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Orders projects/orders" })).toBeInTheDocument()
     );

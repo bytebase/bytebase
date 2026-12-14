@@ -112,9 +112,11 @@ export function MCPAccessPolicySection() {
   const disclosure = (mode: MCPMode) => {
     if (!isServingMode(mode)) {
       return editing ? (
-        <p className="rounded-sm bg-error/5 px-3 py-2 text-sm text-error">
-          {t("settings.mcp.ladder.disabled")}
-        </p>
+        <Alert
+          role="note"
+          variant="error"
+          description={t("settings.mcp.ladder.disabled")}
+        />
       ) : (
         <p className="textinfolabel">
           {t("settings.mcp.policy.mode.disabled.description")}

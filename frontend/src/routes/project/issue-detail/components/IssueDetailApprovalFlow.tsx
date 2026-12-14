@@ -13,6 +13,7 @@ import { issueServiceClientConnect } from "@/api";
 import { AccountTypeBadge } from "@/components/AccountTypeBadge";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { getAvatarColor, getInitials } from "@/components/UserAvatar";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useCurrentUser } from "@/hooks/useAppState";
@@ -272,9 +273,12 @@ function ApprovalStepItem({
             <div className="flex flex-col gap-1">
               <PotentialApprovers users={potentialApprovers} />
               {showSelfApprovalTip && (
-                <div className="rounded-sm border border-warning bg-warning/10 px-1 py-0.5 text-xs text-warning">
-                  {t("custom-approval.issue-review.self-approval-not-allowed")}
-                </div>
+                <Alert
+                  variant="warning"
+                  description={t(
+                    "custom-approval.issue-review.self-approval-not-allowed"
+                  )}
+                />
               )}
             </div>
           )}

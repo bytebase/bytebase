@@ -1459,7 +1459,6 @@ function TargetsSection({
         </div>
         {!isLoadingTargets && nonEnvDatabaseNames.length > 0 && (
           <Alert
-            className="px-3 py-2"
             variant="warning"
             description={
               <>
