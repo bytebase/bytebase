@@ -1,12 +1,14 @@
 package export
 
 import (
+	"bufio"
 	"encoding/hex"
 	"io"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -20,40 +22,150 @@ func CSV(result *v1pb.QueryResult) ([]byte, error) {
 
 // CSVToWriter streams query results as CSV directly to the writer.
 func CSVToWriter(w io.Writer, result *v1pb.QueryResult) error {
-	if _, err := io.WriteString(w, strings.Join(result.ColumnNames, ",")+"\n"); err != nil {
-		return err
+	return encodeQueryResult(NewCSVEncoder(w), result)
+}
+
+type csvEncoder struct {
+	bw       *bufio.Writer
+	scratch  []byte
+	rowCount int
+}
+
+// NewCSVEncoder returns a streaming RowEncoder that writes CSV rows to w.
+func NewCSVEncoder(w io.Writer) RowEncoder {
+	return &csvEncoder{
+		bw: bufio.NewWriterSize(w, encoderBufSize),
 	}
-	for i, row := range result.Rows {
-		values := make([]string, len(row.Values))
-		for j, value := range row.Values {
-			values[j] = csvText(value)
+}
+
+func (e *csvEncoder) WriteHeader(columns []string) error {
+	for i, col := range columns {
+		if i > 0 {
+			if err := e.bw.WriteByte(','); err != nil {
+				return err
+			}
 		}
-		line := strings.Join(values, ",")
-		if i != len(result.Rows)-1 {
-			line += "\n"
-		}
-		if _, err := io.WriteString(w, line); err != nil {
+		if _, err := e.bw.WriteString(col); err != nil {
 			return err
 		}
 	}
+	return e.bw.WriteByte('\n')
+}
+
+func (e *csvEncoder) WriteRow(values []*v1pb.RowValue) error {
+	if e.rowCount > 0 {
+		if err := e.bw.WriteByte('\n'); err != nil {
+			return err
+		}
+	}
+	for i, value := range values {
+		if i > 0 {
+			if err := e.bw.WriteByte(','); err != nil {
+				return err
+			}
+		}
+		if err := e.writeCell(value); err != nil {
+			return err
+		}
+	}
+	e.rowCount++
 	return nil
 }
 
-func csvText(value *v1pb.RowValue) string {
-	if text, quoted, ok := scalarText(value); ok {
-		if quoted {
-			return `"` + strings.ReplaceAll(text, `"`, `""`) + `"`
-		}
-		return text
-	}
+func (e *csvEncoder) Close() error {
+	return e.bw.Flush()
+}
+
+func (e *csvEncoder) writeCell(value *v1pb.RowValue) error {
 	switch kind := value.GetKind().(type) {
+	case *v1pb.RowValue_StringValue:
+		return writeCSVQuoted(e.bw, kind.StringValue)
+	case *v1pb.RowValue_Int32Value:
+		e.scratch = strconv.AppendInt(e.scratch[:0], int64(kind.Int32Value), 10)
+		_, err := e.bw.Write(e.scratch)
+		return err
+	case *v1pb.RowValue_Int64Value:
+		e.scratch = strconv.AppendInt(e.scratch[:0], kind.Int64Value, 10)
+		_, err := e.bw.Write(e.scratch)
+		return err
+	case *v1pb.RowValue_Uint32Value:
+		e.scratch = strconv.AppendUint(e.scratch[:0], uint64(kind.Uint32Value), 10)
+		_, err := e.bw.Write(e.scratch)
+		return err
+	case *v1pb.RowValue_Uint64Value:
+		e.scratch = strconv.AppendUint(e.scratch[:0], kind.Uint64Value, 10)
+		_, err := e.bw.Write(e.scratch)
+		return err
+	case *v1pb.RowValue_FloatValue:
+		e.scratch = strconv.AppendFloat(e.scratch[:0], float64(kind.FloatValue), 'f', -1, 32)
+		_, err := e.bw.Write(e.scratch)
+		return err
+	case *v1pb.RowValue_DoubleValue:
+		e.scratch = strconv.AppendFloat(e.scratch[:0], kind.DoubleValue, 'f', -1, 64)
+		_, err := e.bw.Write(e.scratch)
+		return err
+	case *v1pb.RowValue_BoolValue:
+		e.scratch = strconv.AppendBool(e.scratch[:0], kind.BoolValue)
+		_, err := e.bw.Write(e.scratch)
+		return err
+	case *v1pb.RowValue_TimestampValue:
+		e.scratch = append(e.scratch[:0], '"')
+		e.scratch = kind.TimestampValue.GoogleTimestamp.AsTime().AppendFormat(e.scratch, timestampFormat)
+		e.scratch = append(e.scratch, '"')
+		_, err := e.bw.Write(e.scratch)
+		return err
+	case *v1pb.RowValue_TimestampTzValue:
+		ts := kind.TimestampTzValue
+		zone := time.FixedZone(ts.GetZone(), int(ts.GetOffset()))
+		e.scratch = append(e.scratch[:0], '"')
+		e.scratch = ts.GoogleTimestamp.AsTime().In(zone).AppendFormat(e.scratch, timestampTzFormat)
+		e.scratch = append(e.scratch, '"')
+		_, err := e.bw.Write(e.scratch)
+		return err
 	case *v1pb.RowValue_BytesValue:
-		return `"0x` + hex.EncodeToString(kind.BytesValue) + `"`
+		if _, err := e.bw.WriteString(`"0x`); err != nil {
+			return err
+		}
+		var hexBuf [512]byte
+		src := kind.BytesValue
+		for len(src) > 0 {
+			chunk := min(len(src), len(hexBuf)/2)
+			n := hex.Encode(hexBuf[:], src[:chunk])
+			if _, err := e.bw.Write(hexBuf[:n]); err != nil {
+				return err
+			}
+			src = src[chunk:]
+		}
+		return e.bw.WriteByte('"')
 	case *v1pb.RowValue_ValueValue:
-		return structText(kind.ValueValue)
+		_, err := e.bw.WriteString(structText(kind.ValueValue))
+		return err
 	default:
-		return ""
+		return nil
 	}
+}
+
+func writeCSVQuoted(bw *bufio.Writer, s string) error {
+	if err := bw.WriteByte('"'); err != nil {
+		return err
+	}
+	for {
+		idx := strings.IndexByte(s, '"')
+		if idx < 0 {
+			if _, err := bw.WriteString(s); err != nil {
+				return err
+			}
+			break
+		}
+		if _, err := bw.WriteString(s[:idx]); err != nil {
+			return err
+		}
+		if _, err := bw.WriteString(`""`); err != nil {
+			return err
+		}
+		s = s[idx+1:]
+	}
+	return bw.WriteByte('"')
 }
 
 func structText(value *structpb.Value) string {
