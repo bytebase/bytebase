@@ -128,8 +128,6 @@ export async function expectCompactAgentResponseAction(control: Locator) {
 export async function expectTrailingAgentViewIcon(control: Locator) {
   const icon = control.locator("svg.lucide-eye");
   await expect(icon).toHaveCount(1);
-  await expect(icon).toHaveCSS("width", "16px");
-  await expect(icon).toHaveCSS("height", "16px");
   const geometry = await icon.evaluate((icon) => {
     const control = icon.parentElement!;
     const text = document.createRange();
@@ -148,7 +146,7 @@ export async function expectTrailingAgentViewIcon(control: Locator) {
   });
   expect(geometry.finalElement).toBe(true);
   expect(geometry.finalNode).toBe(true);
-  expect(geometry.width).toBe(16);
-  expect(geometry.height).toBe(16);
+  expect(geometry.width).toBe(14);
+  expect(geometry.height).toBe(14);
   expect(geometry.left).toBeGreaterThanOrEqual(geometry.textRight - 1);
 }

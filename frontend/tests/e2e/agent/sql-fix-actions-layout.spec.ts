@@ -115,8 +115,8 @@ async function assertResponseActionLayout(
   await expect(alert.locator("[data-slot='alert-actions']")).toHaveCount(1);
   await expectAgentResponseActionAlignment(recovery);
   await expect(actions.getByRole("button")).toHaveText([
-    "Review current SQL",
     "View suggestion",
+    "Review current SQL",
   ]);
   const geometry = await actions.evaluate((node) => {
     const bounds = node.getBoundingClientRect();
@@ -289,7 +289,7 @@ for (const width of [320, 390, 1440]) {
       });
       expect(iconOffset).toBeLessThanOrEqual(1);
       await page.mouse.move(0, 0);
-      await capture(response, `sql-fix-stale-entry-${width}.png`, "Stale SQL-fix response explains the mismatch before Review current SQL and View suggestion");
+      await capture(response, `sql-fix-stale-entry-${width}.png`, "Stale SQL-fix response explains the mismatch before View suggestion and Review current SQL");
 
       const sourceUrl = page.url();
       await view.click();

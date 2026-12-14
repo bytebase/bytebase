@@ -48,41 +48,39 @@ export function MCPConsentUndisclosed({
         <p className="text-control">{t(`${key}.description`)}</p>
       </div>
 
-      {workspaceCard}
+      <div className="flex flex-col gap-4">
+        {workspaceCard}
 
-      {/* The status, not a detail: this line is the whole reason there is no
-          Allow, and it arrives after the policy read settles. Alert carries
-          role="alert" so a screen reader announces it when it appears, which a
-          styled div cannot do. Placed beside the details panel rather than
-          inside it, the way MCPConsentCeiling places its write caution. */}
-      <Alert
-        variant="error"
-        description={t(`${key}.line`)}
-        actions={
-          onRetry ? (
-            <AlertActions>
-              <AlertRetryButton
-                disabled={dismissing || retrying}
-                onClick={onRetry}
-              >
-                {t(`${key}.retry`)}
-              </AlertRetryButton>
-            </AlertActions>
-          ) : undefined
-        }
-      />
+        {/* Announce why Allow is absent once the policy read settles. */}
+        <Alert
+          variant="error"
+          description={t(`${key}.line`)}
+          actions={
+            onRetry ? (
+              <AlertActions>
+                <AlertRetryButton
+                  disabled={dismissing || retrying}
+                  onClick={onRetry}
+                >
+                  {t(`${key}.retry`)}
+                </AlertRetryButton>
+              </AlertActions>
+            ) : undefined
+          }
+        />
 
-      {/* No mode: this panel exists because there is no ceiling to name. */}
-      <MCPConsentPolicyCard
-        label={t("oauth2.consent.mcp.undisclosed.policy-label")}
-        lines={[
-          {
-            key: "nothing-approved",
-            icon: <ScrollText className="size-4 text-control-light" />,
-            text: t("oauth2.consent.mcp.undisclosed.line.nothing-approved"),
-          },
-        ]}
-      />
+        {/* No mode: this panel exists because there is no ceiling to name. */}
+        <MCPConsentPolicyCard
+          label={t("oauth2.consent.mcp.undisclosed.policy-label")}
+          lines={[
+            {
+              key: "nothing-approved",
+              icon: <ScrollText className="size-4 text-control-light" />,
+              text: t("oauth2.consent.mcp.undisclosed.line.nothing-approved"),
+            },
+          ]}
+        />
+      </div>
 
       <Button
         appearance="outline"

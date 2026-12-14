@@ -211,7 +211,7 @@ describe("LifecycleAdvance tier 1", () => {
 });
 
 describe("LifecycleAdvance tier 2", () => {
-  test("asks before advancing", () => {
+  test("asks before advancing with Cancel before the override in the warning footer", () => {
     const onAdvance = vi.fn();
     render(<Harness decision={DECISION} onAdvance={onAdvance} />);
 
@@ -226,10 +226,12 @@ describe("LifecycleAdvance tier 2", () => {
     );
     const warning = screen.getByRole("note");
     expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "text-main");
-    const footer = warning.querySelector('[data-slot="alert-footer"]');
-    expect(Array.from(footer?.querySelectorAll("button") ?? [])).toEqual([
-      screen.getByRole("button", { name: "plan.submit-review-anyway" }),
+    const actions = warning.querySelector(
+      '[data-slot="alert-footer"] [data-slot="alert-actions"]'
+    );
+    expect(Array.from(actions?.querySelectorAll("button") ?? [])).toEqual([
       screen.getByRole("button", { name: "common.cancel" }),
+      screen.getByRole("button", { name: "plan.submit-review-anyway" }),
     ]);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

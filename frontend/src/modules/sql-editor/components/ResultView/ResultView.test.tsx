@@ -734,6 +734,19 @@ describe("ResultView", () => {
     const notice = screen.getByRole("alert");
     expect(notice).toHaveClass("bg-error/10", "border-error/40");
     expect(notice.closest('[role="tablist"], .result-toolbar')).toBeNull();
+    expect(notice.parentElement).toHaveClass("mb-2", "shrink-0");
+    if (count === 2) {
+      const panel = screen.getByRole("tabpanel");
+      const header = screen.getByRole("tablist").parentElement;
+      expect(header?.nextElementSibling).toBe(notice.parentElement);
+      expect(panel.previousElementSibling).toBe(notice.parentElement);
+      expect(notice.parentElement).toHaveClass("mt-2");
+      expect(panel.parentElement).not.toHaveClass("overflow-hidden");
+      expect(panel).toHaveClass("mt-0");
+      expect(panel).not.toHaveClass("overflow-hidden");
+    } else {
+      expect(notice.parentElement).not.toHaveClass("mt-2");
+    }
     expect(screen.queryByTestId("request-export")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "sql-editor.export-grant-lookup-retry" }));
     expect(retry).toHaveBeenCalledOnce();

@@ -395,6 +395,19 @@ export function AgentSqlFixReviewAction({
 
   const entryCommands = draft ? (
     <>
+      {(recovery || openFailed || rejected) && entryAction !== "view" && (
+        <Button
+          appearance="outline"
+          size="sm"
+          className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+          data-agent-action-view-sql-fix
+          disabled={!available || revealing}
+          onClick={viewSuggestion}
+        >
+          {t("agent.sql-fix.view-suggestion")}
+          <Eye size={agentControlIconSize.compactLabel} className="shrink-0" />
+        </Button>
+      )}
       <AgentPrimaryAction
         actionKind={entryAction === "view" ? "view" : "open"}
         aria-describedby={showEntryReason ? entryReasonId : undefined}
@@ -419,19 +432,6 @@ export function AgentSqlFixReviewAction({
             ? t("agent.sql-fix.view-suggestion")
             : t("agent.sql-fix.review")}
       </AgentPrimaryAction>
-      {(recovery || openFailed || rejected) && entryAction !== "view" && (
-        <Button
-          appearance="outline"
-          size="sm"
-          className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
-          data-agent-action-view-sql-fix
-          disabled={!available || revealing}
-          onClick={viewSuggestion}
-        >
-          {t("agent.sql-fix.view-suggestion")}
-          <Eye size={agentControlIconSize.compactLabel} className="shrink-0" />
-        </Button>
-      )}
     </>
   ) : null;
 
@@ -460,7 +460,7 @@ export function AgentSqlFixReviewAction({
               return trigger.current;
             return (
               entryRoot.current?.querySelector<HTMLButtonElement>(
-                "[data-agent-action-view-sql-fix]:not(:disabled), [data-agent-action-review-sql-fix]:not(:disabled), [data-agent-action-recover-sql-fix]:not(:disabled)"
+                "[data-agent-primary-action]:not(:disabled)"
               ) ?? false
             );
           }}

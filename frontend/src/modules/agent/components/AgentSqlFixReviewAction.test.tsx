@@ -112,7 +112,9 @@ afterEach(() => { cleanup(); unregister(); });
 
 const show = () => render(<AgentSqlFixReviewAction action={{ kind: "review-sql-fix", draftId: "fix-1" }} chatId={chatId} />);
 const open = () => {
-  const entry = document.querySelector<HTMLButtonElement>("[data-agent-action-review-sql-fix], [data-agent-action-view-sql-fix]");
+  const entry =
+    document.querySelector<HTMLButtonElement>("[data-agent-action-review-sql-fix]") ??
+    document.querySelector<HTMLButtonElement>("[data-agent-action-view-sql-fix]");
   if (!entry) throw new Error("Missing SQL fix review or preview action");
   fireEvent.click(entry);
 };
@@ -287,14 +289,16 @@ describe("AgentSqlFixReviewAction", () => {
     const message = `agent.sql-fix.stale-reasons.${reason}`;
     expect(screen.getByRole("alert")).toHaveTextContent(message);
     const recovery = reason === "context-mismatch" || reason === "spec-mismatch" ? "open-original" : "review-current";
-    expect(screen.getByRole("button", { name: `agent.sql-fix.${recovery}` })).toBeEnabled();
-    expect(screen.getByRole("button", { name: `agent.sql-fix.${recovery}` })).toHaveAttribute("data-agent-primary-action");
-    expect(screen.getByRole("button", { name: "agent.sql-fix.view-suggestion" })).not.toHaveAttribute("data-agent-primary-action");
-    expect(screen.getByRole("button", { name: `agent.sql-fix.${recovery}` })).toHaveClass("bg-accent/10", "text-accent");
-    expect(screen.getByRole("button", { name: "agent.sql-fix.view-suggestion" })).toHaveClass("border", "border-control-border", "bg-transparent", "text-control", "hover:bg-control-bg");
-    expect(screen.getByRole("button", { name: "agent.sql-fix.view-suggestion" })).not.toHaveClass("bg-control-bg", "hover:underline", "text-accent");
+    const primary = screen.getByRole("button", { name: `agent.sql-fix.${recovery}` });
     const view = screen.getByRole("button", { name: "agent.sql-fix.view-suggestion" });
-    for (const command of [view, screen.getByRole("button", { name: `agent.sql-fix.${recovery}` })]) {
+    expect(within(screen.getByRole("alert")).getAllByRole("button")).toEqual([view, primary]);
+    expect(primary).toBeEnabled();
+    expect(primary).toHaveAttribute("data-agent-primary-action");
+    expect(view).not.toHaveAttribute("data-agent-primary-action");
+    expect(primary).toHaveClass("bg-accent/10", "text-accent");
+    expect(view).toHaveClass("border", "border-control-border", "bg-transparent", "text-control", "hover:bg-control-bg");
+    expect(view).not.toHaveClass("bg-control-bg", "hover:underline", "text-accent");
+    for (const command of [view, primary]) {
       expect(command).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4", "whitespace-normal", "wrap-anywhere");
       expect(command).not.toHaveClass("min-h-9", "px-3", "py-1.5", "gap-2", "text-sm", "leading-5");
     }
@@ -854,6 +858,20 @@ describe("AgentSqlFixReviewAction", () => {
     expect(useAgentStore.getState().minimized).toBe(false);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(applyCount).toBe(0);
+  });
+
+  test("returns focus to the primary recovery command when the review trigger is replaced", async () => {
+    show();
+    const review = screen.getByRole("button", { name: "agent.sql-fix.review" });
+    review.focus();
+    await act(async () => fireEvent.click(review));
+    act(() => {
+      targetStatus = "stale";
+      notifyAgentSqlFixTargetChanged();
+    });
+    expect(review.isConnected).toBe(false);
+    await act(async () => fireEvent.click(dialog().getAllByRole("button", { name: "common.close" }).at(-1)!));
+    await waitFor(() => expect(screen.getByRole("button", { name: "agent.sql-fix.review-current" })).toHaveFocus());
   });
 
   test.each(["stale", "ready"] as const)("returns focus to the entry command after closing a %s preview", async (nextStatus) => {

@@ -142,6 +142,15 @@ export function LifecycleAdvanceButton({
                 actions={
                   <AlertActions>
                     <Button
+                      appearance="outline"
+                      className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+                      onClick={dismiss}
+                      size="sm"
+                      type="button"
+                    >
+                      {t("common.cancel")}
+                    </Button>
+                    <Button
                       className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
                       disabled={busy}
                       onClick={() => {
@@ -155,15 +164,6 @@ export function LifecycleAdvanceButton({
                         <Loader2 className="size-3.5 shrink-0 animate-spin" />
                       )}
                       {decision.verb}
-                    </Button>
-                    <Button
-                      appearance="outline"
-                      className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
-                      onClick={dismiss}
-                      size="sm"
-                      type="button"
-                    >
-                      {t("common.cancel")}
                     </Button>
                   </AlertActions>
                 }

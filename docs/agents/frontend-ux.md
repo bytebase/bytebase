@@ -380,6 +380,12 @@ solely because that content appears inside a button.
 - Actions belonging to an alert or diagnostic result MUST appear below its
   message and evidence, aligned with the leading edge of the copy. Use
   `AlertActions` from `components/ui/alert.tsx` for the wrapping action row.
+  When there is a primary action, put it last, after secondary actions, in
+  both visual and keyboard order.
+- The parent owns spacing around an alert. In SQL results, put the export
+  error on its own full-width row below the query tabs, with 8px above and
+  below. In consent cards, group related sections 16px apart and reserve
+  24px for the header and footer.
 - Framed alerts MUST keep their own actions inside the alert. Pass an
   `AlertActions` row through the shared `Alert`'s `actions` prop for a
   footer aligned with the title and body copy, not the severity icon.

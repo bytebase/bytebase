@@ -261,7 +261,9 @@ export function ResultView({
   const lookupFailed = !grantLoading && failedDatabases.length > 0;
   const requestExportButton = lookupFailed ? null : exportSlot;
   const exportGrantError = lookupFailed ? (
-    <div className="mb-2 shrink-0">{exportSlot}</div>
+    <div className={cn("mb-2 shrink-0", viewMode === "MULTI-RESULT" && "mt-2")}>
+      {exportSlot}
+    </div>
   ) : null;
 
   const filteredResults = useMemo(() => {
@@ -410,10 +412,17 @@ export function ResultView({
           {viewMode === "MULTI-RESULT" && (
             <Tabs
               defaultValue={tabName(0)}
-              className="flex-1 flex flex-col overflow-hidden w-full"
+              className={cn(
+                "flex flex-1 flex-col",
+                !lookupFailed && "overflow-hidden"
+              )}
             >
               <div className="flex items-center justify-between gap-x-2">
-                <TabsList>
+                <TabsList
+                  className={
+                    lookupFailed ? "max-w-full overflow-x-auto" : undefined
+                  }
+                >
                   {filteredResults.map((result, i) => {
                     const share = costShares?.[i];
                     return (
@@ -482,7 +491,12 @@ export function ResultView({
                   value={tabName(i)}
                   className={cn(
                     "flex-1 flex flex-col",
-                    result.error ? "overflow-y-auto" : "overflow-hidden"
+                    // Let the surrounding result pane scroll the alert and table together.
+                    lookupFailed
+                      ? "mt-0"
+                      : result.error
+                        ? "overflow-y-auto"
+                        : "overflow-hidden"
                   )}
                 >
                   {result.error ? (
@@ -505,6 +519,7 @@ export function ResultView({
                       resultIndex={resultSet.results.indexOf(result)}
                       execution={agentExecution}
                       showExport={false}
+                      exportGrantErrorInTabs={lookupFailed}
                       maximumExportCount={queryDataPolicy?.maximumResultRows}
                       onExport={handleExport}
                       compact={compact}

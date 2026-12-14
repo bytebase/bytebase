@@ -687,6 +687,10 @@ describe("OAuth2ConsentPage", () => {
     expect(container.querySelector('form[method="POST"]')).toBeNull();
 
     const alert = within(container).getByRole("alert");
+    const policyGroup = alert.parentElement;
+    expect(policyGroup).toHaveClass("gap-4");
+    expect(alert.previousElementSibling).toHaveTextContent("oauth2.consent.workspace-label");
+    expect(alert.nextElementSibling).toHaveTextContent("oauth2.consent.mcp.undisclosed.policy-label");
     const retry = within(alert).getByRole("button", {
       name: "oauth2.consent.mcp.undisclosed.unknown.retry",
     });
@@ -696,7 +700,8 @@ describe("OAuth2ConsentPage", () => {
     );
     expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw");
     const close = within(container).getByRole("button", { name: "common.close" });
-    expect(alert).not.toContainElement(close);
+    expect(close.parentElement).toHaveClass("gap-6");
+    expect(close.previousElementSibling).toBe(policyGroup);
 
     const pending = Promise.withResolvers<{ mcpSetting: { capability: number } }>();
     mocks.refreshServerInfo.mockReturnValueOnce(pending.promise);
