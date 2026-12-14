@@ -69,13 +69,20 @@ func (e Env) streamStatements(
 	multiStatement bool,
 	sink StatementSink,
 ) (time.Duration, error) {
+	preExecErr := func(err error) error {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return interruptedQueryError(ctx.Err(), 0)
+		}
+		return err
+	}
+
 	spans, err := resolveSpans(ctx, false)
 	if err != nil {
-		return 0, err
+		return 0, preExecErr(err)
 	}
 	if optionalAccessCheck != nil {
 		if err := optionalAccessCheck(ctx, instance, database, user, spans, queryContext.Explain, statements, queryContext.Schema, multiStatement); err != nil {
-			return 0, err
+			return 0, preExecErr(err)
 		}
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
@@ -93,29 +100,29 @@ func (e Env) streamStatements(
 
 	if maskingEnabled {
 		if qm, err = newQueryMasker(ctx, e.Store); err != nil {
-			return 0, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+			return 0, preExecErr(connect.NewError(connect.CodeInternal, errors.New(err.Error())))
 		}
 		if columnMasking {
 			if unresolved := unresolvedColumnDatabases(spans, instance); len(unresolved) > 0 {
 				if err := syncDatabaseMetadata(ctx, e.Store, e.Syncer, instance, unresolved); err != nil {
-					return 0, err
+					return 0, preExecErr(err)
 				}
 				qm.invalidateSchemas(unresolved)
 				if spans, err = resolveSpans(ctx, true); err != nil {
-					return 0, err
+					return 0, preExecErr(err)
 				}
 			}
 		}
 		var refusal string
 		if docPlan, refusal, err = qm.check(ctx, instance, database, user, driver, spans, queryContext.Container, columnMasking, documentMasking); err != nil {
-			return 0, err
+			return 0, preExecErr(err)
 		}
 		if refusal != "" {
 			return 0, errors.Errorf("failed to exec the SQL with error: %v", refusal)
 		}
 	}
 	if err := refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, queryContext, spans); err != nil {
-		return 0, err
+		return 0, preExecErr(err)
 	}
 
 	queryCtx := ctx

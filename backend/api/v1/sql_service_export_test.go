@@ -986,7 +986,7 @@ func TestExportStreamTimeoutAndCancellationPG(t *testing.T) {
 		require.Eventually(t, func() bool {
 			var running int
 			err := f.targetDB.QueryRowContext(f.ctx,
-				`SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND state = 'active' AND query LIKE '%pg_sleep%'`,
+				`SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid() AND state = 'active' AND query LIKE '%pg_sleep%'`,
 				f.dbName,
 			).Scan(&running)
 			return err == nil && running > 0

@@ -687,6 +687,9 @@ func exportConnectError(err error) *connect.Error {
 	if errors.Is(err, export.ErrExportLimitExceeded) {
 		return connect.NewError(connect.CodeResourceExhausted, err)
 	}
+	if errors.Is(err, context.Canceled) {
+		return connect.NewError(connect.CodeCanceled, err)
+	}
 	return connect.NewError(connect.CodeInternal, err)
 }
 
