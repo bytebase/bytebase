@@ -13,6 +13,11 @@ import {
   MaskingRulePolicy_MaskingRuleSchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import {
+  WorkspaceApprovalSetting_Rule_Source as ApprovalRuleSource,
+  type WorkspaceApprovalSetting_Rule,
+  WorkspaceApprovalSetting_RuleSchema,
+} from "@/types/proto-es/v1/setting_service_pb";
+import {
   accessGrantStatusReading,
   getAccessGrantDisplayStatus,
 } from "@/utils/accessGrant";
@@ -56,6 +61,22 @@ export function createAccessGrantActionReceipt(
   return legacy
     ? { kind: "access-grant", savedAt, grant: legacy.grant }
     : undefined;
+}
+
+export function createApprovalRuleActionReceipt(
+  workspaceName: string,
+  rule: WorkspaceApprovalSetting_Rule,
+  draftId: string,
+  savedAt = Date.now()
+): Extract<AgentActionReceipt, { kind: "approval-rule" }> | undefined {
+  const receipt = normalizeReceipt({
+    kind: "approval-rule",
+    workspaceName,
+    draftId,
+    rule: toJson(WorkspaceApprovalSetting_RuleSchema, rule),
+    savedAt,
+  });
+  return receipt?.kind === "approval-rule" ? receipt : undefined;
 }
 
 export function createMaskingRuleActionReceipt(
@@ -180,6 +201,31 @@ function normalizeReceipt(raw: unknown): AgentActionReceipt | undefined {
         grant: toJson(AccessGrantSchema, grant) as JsonObject,
       };
     } else if (
+      raw.kind === "approval-rule" &&
+      typeof raw.workspaceName === "string" &&
+      /^workspaces\/(?!-$)[^/\s]+$/.test(raw.workspaceName) &&
+      typeof raw.draftId === "string" &&
+      raw.draftId.trim()
+    ) {
+      const rule = fromJson(
+        WorkspaceApprovalSetting_RuleSchema,
+        raw.rule as JsonObject
+      );
+      if (
+        ApprovalRuleSource[rule.source] === undefined ||
+        !rule.condition?.expression.trim() ||
+        !rule.template?.title.trim() ||
+        rule.template.flow?.roles.some((role) => !role.trim())
+      )
+        return undefined;
+      return {
+        kind: raw.kind,
+        workspaceName: raw.workspaceName,
+        draftId: raw.draftId,
+        savedAt: raw.savedAt,
+        rule: toJson(WorkspaceApprovalSetting_RuleSchema, rule) as JsonObject,
+      };
+    } else if (
       (raw.kind === "masking-rule" || raw.kind === "masking-exemption") &&
       typeof raw.draftId === "string" &&
       raw.draftId.trim() &&
@@ -240,6 +286,12 @@ function normalizeReceipt(raw: unknown): AgentActionReceipt | undefined {
 }
 
 export function actionReceiptKey(receipt: AgentActionReceipt): string {
+  if (receipt.kind === "approval-rule")
+    return JSON.stringify([
+      receipt.kind,
+      receipt.workspaceName,
+      receipt.draftId,
+    ]);
   return receipt.kind === "access-grant"
     ? JSON.stringify([receipt.kind, receipt.grant.name])
     : JSON.stringify([
@@ -305,9 +357,11 @@ export function normalizeActionReceipts(
       )?.length;
     }
     const kind =
-      receipt.kind === "masking-rule"
-        ? "draft-masking-rule"
-        : "draft-masking-exemption";
+      receipt.kind === "approval-rule"
+        ? "draft-approval-rule"
+        : receipt.kind === "masking-rule"
+          ? "draft-masking-rule"
+          : "draft-masking-exemption";
     return (
       Array.isArray(metadata?.actions) &&
       metadata.actions.some(
@@ -325,6 +379,7 @@ export function normalizeActionReceipts(
 export function getActionReceiptStatus(
   receipt: AgentActionReceipt
 ): AgentActionObservation["status"] {
+  if (receipt.kind === "approval-rule") return "SAVED";
   if (receipt.kind !== "access-grant")
     return receipt.observation?.status ?? "SAVED";
   if (receipt.observation?.status === "UNAVAILABLE") return "UNAVAILABLE";

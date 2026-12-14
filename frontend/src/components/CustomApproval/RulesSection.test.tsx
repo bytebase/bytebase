@@ -5,18 +5,19 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useAppStore } from "@/stores/app";
 import { useWorkspaceApprovalSettingStore } from "@/stores/workspaceApprovalSetting";
 import { ApprovalFlowSchema } from "@/types/proto-es/v1/issue_service_pb";
-import { WorkspaceApprovalSetting_Rule_Source as Source, type UpdateSettingRequest } from "@/types/proto-es/v1/setting_service_pb";
+import { SettingSchema, WorkspaceApprovalSetting_RuleSchema, WorkspaceApprovalSetting_Rule_Source as Source, type UpdateSettingRequest } from "@/types/proto-es/v1/setting_service_pb";
 import { RulesSection } from "./RulesSection";
 
-const mocks = vi.hoisted(() => ({ register: vi.fn(), add: vi.fn(), update: vi.fn(), save: vi.fn(), notify: vi.fn(), persist: vi.fn(), read: vi.fn(), sheet: undefined as Record<string, any> | undefined }));
+const mocks = vi.hoisted(() => ({ register: vi.fn(), add: vi.fn(), update: vi.fn(), save: vi.fn(), recordReceipt: vi.fn(), notify: vi.fn(), persist: vi.fn(), read: vi.fn(), sheet: undefined as Record<string, any> | undefined }));
 vi.mock("@/modules/agent/logic/approvalRuleDraftTarget", () => ({ registerApprovalRuleDraftOpener: mocks.register }));
 vi.mock("@/modules/agent/logic/approvalRuleDraft", () => ({ assertApprovalRuleDraftContext: vi.fn() }));
 vi.mock("@/stores/app", () => {
-  const state = { currentUser: { name: "users/member@example.com" }, workspaceResourceName: () => "workspaces/example", setSettingByName: vi.fn() };
+  const state = { currentUser: { name: "users/member@example.com", email: "member@example.com" }, workspaceResourceName: () => "workspaces/example", setSettingByName: vi.fn() };
   return { useAppStore: Object.assign((select: (state: unknown) => unknown) => select(state), { getState: () => state }) };
 });
 vi.mock("@/api", () => ({ settingServiceClientConnect: { updateSetting: mocks.persist, getSetting: mocks.read } }));
 vi.mock("@/stores", () => ({ pushNotification: mocks.notify }));
+vi.mock("@/modules/agent/store/agent", () => ({ useAgentStore: { getState: () => ({ recordActionReceipt: mocks.recordReceipt }) } }));
 vi.mock("@/components/PermissionGuard", () => ({ PermissionGuard: ({ children }: any) => children, usePermissionCheck: () => [true] }));
 vi.mock("./approvalDraftSave", () => ({ saveApprovalRuleDraft: mocks.save }));
 vi.mock("./RuleEditSheet", () => ({ RuleEditSheet: (props: any) => { mocks.sheet = props; return props.open ? <div>{props.initialAgentDraft?.draft.title ?? "Manual rule"}</div> : null; } }));
@@ -31,6 +32,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.persist.mockReset();
   mocks.read.mockReset();
+  mocks.save.mockReset();
+  mocks.recordReceipt.mockReset();
+  Object.assign(useAppStore.getState().currentUser!, { name: origin.userName, email: "member@example.com" });
   mocks.sheet = undefined;
   useWorkspaceApprovalSettingStore.setState({ ...useWorkspaceApprovalSettingStore.getInitialState(), addRule: mocks.add, updateRule: mocks.update }, true);
 });
@@ -215,6 +219,7 @@ test("manual native create retains the existing store path", async () => {
   await act(async () => mocks.sheet?.onSave(rule));
   expect(mocks.add).toHaveBeenCalledWith(rule);
   expect(mocks.save).not.toHaveBeenCalled();
+  expect(mocks.recordReceipt).not.toHaveBeenCalled();
 });
 
 test("agent native Create uses the guarded save path instead of cached mutators", async () => {
@@ -249,4 +254,117 @@ test("agent native Save rejects another rule identity", async () => {
   await expect(mocks.sheet?.onSave({ ...original, uid: "another-rule" }, agentSave)).rejects.toThrow("editor changed");
   expect(mocks.save).not.toHaveBeenCalled();
   expect(mocks.update).not.toHaveBeenCalled();
+});
+
+const verifiedRule = () => create(WorkspaceApprovalSetting_RuleSchema, {
+  source: Source.REQUEST_ACCESS,
+  condition: { expression: "request.expiration_days <= 2" },
+  template: {
+    title: "Edited and saved title",
+    description: "Edited and saved description",
+    flow: { roles: ["roles/projectOwner"] },
+  },
+});
+
+const verifiedSetting = () => create(SettingSchema, {
+  name: "settings/WORKSPACE_APPROVAL",
+  value: { value: { case: "workspaceApproval", value: { rules: [
+    create(WorkspaceApprovalSetting_RuleSchema, {
+      source: Source.CHANGE_DATABASE,
+      condition: { expression: "true" },
+      template: { title: "Unrelated", flow: { roles: ["roles/workspaceAdmin"] } },
+    }),
+    verifiedRule(),
+  ] } } },
+});
+
+test("records the actual verified appended rule on the originating answer after native Create", async () => {
+  let finish!: (setting: ReturnType<typeof verifiedSetting>) => void;
+  mocks.save.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  render(<RulesSection {...props()} />);
+  fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+  const submittedOrigin = { ...origin };
+  const agentSave = { draft, origin: submittedOrigin, isCurrent: () => true, noApprovalRequired: false };
+  let pending!: Promise<void>;
+  act(() => { pending = mocks.sheet!.onSave({ title: "Prevalidation fields" }, agentSave); });
+  expect(mocks.recordReceipt).not.toHaveBeenCalled();
+  submittedOrigin.chatId = "different-chat";
+  submittedOrigin.messageId = "different-message";
+  await act(async () => { finish(verifiedSetting()); await pending; });
+
+  expect(mocks.recordReceipt).toHaveBeenCalledWith("chat", "message", expect.objectContaining({
+    kind: "approval-rule",
+    draftId: "draft",
+    rule: {
+      source: "REQUEST_ACCESS",
+      condition: { expression: "request.expiration_days <= 2" },
+      template: {
+        title: "Edited and saved title",
+        description: "Edited and saved description",
+        flow: { roles: ["roles/projectOwner"] },
+      },
+    },
+  }), { workspaceName: origin.workspaceName, userEmail: "member@example.com" });
+  expect(mocks.sheet?.open).toBe(false);
+  expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ style: "SUCCESS" }));
+});
+
+test("records the verified edited index rather than the last rule", async () => {
+  const original = { ...rule, uid: "saved-rule" };
+  const saved = verifiedSetting();
+  if (saved.value?.value.case !== "workspaceApproval") throw new Error("fixture");
+  saved.value.value.value.rules.reverse();
+  mocks.save.mockResolvedValueOnce(saved);
+  render(<RulesSection {...props()} rules={[original]} />);
+  fireEvent.click(screen.getByRole("button", { name: "common.edit" }));
+  const agentSave = { draft: { ...draft, ruleIndex: 0 }, origin, isCurrent: () => true, noApprovalRequired: false };
+  await act(async () => mocks.sheet?.onSave(original, agentSave));
+  expect(mocks.recordReceipt.mock.calls[0]?.[2].rule.template.title).toBe("Edited and saved title");
+  expect(mocks.recordReceipt.mock.calls[0]?.[0]).toBe(origin.chatId);
+});
+
+test.each(["failed", "uncertain"])("does not record or close after a %s native save", async (reason) => {
+  mocks.save.mockRejectedValueOnce({ reason });
+  render(<RulesSection {...props()} />);
+  fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+  await expect(mocks.sheet?.onSave({}, { draft, origin, isCurrent: () => true, noApprovalRequired: false })).rejects.toMatchObject({ reason });
+  expect(mocks.recordReceipt).not.toHaveBeenCalled();
+  expect(mocks.sheet?.open).toBe(true);
+  expect(mocks.notify).not.toHaveBeenCalled();
+});
+
+test.each([undefined, create(SettingSchema), create(SettingSchema, {
+  value: { value: { case: "workspaceApproval", value: { rules: [] } } },
+})])("omits malformed save receipts without changing a successful native save", async (saved) => {
+  mocks.save.mockResolvedValueOnce(saved);
+  render(<RulesSection {...props()} />);
+  fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+  await act(async () => mocks.sheet?.onSave({}, { draft, origin, isCurrent: () => true, noApprovalRequired: false }));
+  expect(mocks.recordReceipt).not.toHaveBeenCalled();
+  expect(mocks.sheet?.open).toBe(false);
+  expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ style: "SUCCESS" }));
+});
+
+test.each(["actor", "workspace"])("does not record a native save under a changed %s", async (changed) => {
+  let finish!: (setting: ReturnType<typeof verifiedSetting>) => void;
+  mocks.save.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  render(<RulesSection {...props()} />);
+  fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+  let pending!: Promise<void>;
+  act(() => { pending = mocks.sheet!.onSave({}, { draft, origin, isCurrent: () => true, noApprovalRequired: false }); });
+  if (changed === "actor") useAppStore.getState().currentUser!.name = "users/other@example.com";
+  else vi.spyOn(useAppStore.getState(), "workspaceResourceName").mockReturnValue("workspaces/other");
+  await act(async () => { finish(verifiedSetting()); await pending; });
+  expect(mocks.recordReceipt).not.toHaveBeenCalled();
+});
+
+test("a local receipt failure cannot turn a verified native save into failure", async () => {
+  mocks.save.mockResolvedValueOnce(verifiedSetting());
+  mocks.recordReceipt.mockImplementationOnce(() => { throw new Error("Local storage unavailable"); });
+  render(<RulesSection {...props()} />);
+  fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+  await act(async () => mocks.sheet?.onSave({}, { draft, origin, isCurrent: () => true, noApprovalRequired: false }));
+  expect(mocks.recordReceipt).toHaveBeenCalledOnce();
+  expect(mocks.sheet?.open).toBe(false);
+  expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ style: "SUCCESS" }));
 });

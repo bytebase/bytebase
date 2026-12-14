@@ -1,7 +1,10 @@
+import { create } from "@bufbuild/protobuf";
 import { describe, expect, test } from "vitest";
 import i18n from "@/lib/i18n";
 import { Engine } from "@/types/proto-es/v1/common_pb";
+import { MaskingRulePolicy_MaskingRuleSchema } from "@/types/proto-es/v1/org_policy_service_pb";
 import { createAgentStore } from "../store/agent";
+import { createMaskingRuleActionReceipt } from "./actionReceipt";
 import { normalizeAgentApiAttempts } from "./apiAttempt";
 import {
   buildOutboundHistory,
@@ -22,6 +25,128 @@ const userMessage = (metadata?: AgentMessage["metadata"]): AgentMessage => ({
 });
 
 describe("saved action outcome context", () => {
+  test("carries bounded native approval save data on the next explicit turn, not an unsaved proposal", () => {
+    const saved: AgentMessage = {
+      ...userMessage(),
+      role: "assistant",
+      id: "approval-answer",
+      content: "Unsaved proposal",
+      metadata: {
+        actions: [{ kind: "draft-approval-rule", draftId: "approval-draft" }],
+        actionReceipts: [
+          {
+            kind: "approval-rule",
+            workspaceName: "workspaces/example",
+            draftId: "approval-draft",
+            savedAt: 100,
+            rule: {
+              source: "REQUEST_ACCESS",
+              condition: { expression: "resource.environment_id == 'prod'" },
+              template: {
+                title: "Native title",
+                description: "Native description",
+                flow: { roles: ["roles/projectOwner"] },
+              },
+            },
+          },
+        ],
+      },
+    };
+    const next = {
+      ...userMessage(),
+      id: "next",
+      content: "Was my rule saved?",
+    };
+    const before = structuredClone(saved);
+    const history = buildOutboundHistory(
+      "Context",
+      [userMessage(), saved, next],
+      "workspaces/example"
+    );
+    expect(JSON.stringify(history)).toContain("Native title");
+    expect(JSON.stringify(history)).toContain("Observed native-save outcomes");
+    expect(JSON.stringify(history)).toContain("Native description");
+    expect(JSON.stringify(history)).toContain("resource.environment_id");
+    expect(JSON.stringify(history)).toContain("roles/projectOwner");
+    const summary = JSON.parse(
+      history
+        .find((message) =>
+          message.content?.includes("Observed native-save outcomes")
+        )!
+        .content!.split("\n")
+        .at(-1)!
+    ).receipts[0];
+    expect(summary.noApprovalRequired).toBe(false);
+    expect(saved).toEqual(before);
+    expect(
+      JSON.stringify(
+        buildOutboundHistory(
+          "Context",
+          [userMessage(), saved, next],
+          "workspaces/other"
+        )
+      )
+    ).not.toContain("Native title");
+    expect(
+      JSON.stringify(
+        buildOutboundHistory(
+          "Context",
+          [userMessage(), saved, next],
+          "workspaces/example",
+          undefined,
+          { includeActionReceipts: false }
+        )
+      )
+    ).not.toContain("Native title");
+  });
+  test("bounds saved approval details and keeps no-approval semantics explicit", () => {
+    for (const roles of [
+      [],
+      Array.from({ length: 9 }, (_, index) => `roles/reviewer${index}`),
+    ]) {
+      const saved: AgentMessage = {
+        ...userMessage(),
+        role: "assistant",
+        metadata: {
+          actions: [{ kind: "draft-approval-rule", draftId: "approval" }],
+          actionReceipts: [
+            {
+              kind: "approval-rule",
+              workspaceName: "workspaces/example",
+              draftId: "approval",
+              savedAt: 100,
+              rule: {
+                condition: { expression: "x".repeat(300) },
+                template: {
+                  title: "Saved",
+                  description: "d".repeat(300),
+                  flow: { roles },
+                },
+              },
+            },
+          ],
+        },
+      };
+      const history = buildOutboundHistory(
+        "Context",
+        [userMessage(), saved, { ...userMessage(), id: "next" }],
+        "workspaces/example"
+      );
+      const summary = JSON.parse(
+        history
+          .find((message) =>
+            message.content?.includes("Observed native-save outcomes")
+          )!
+          .content!.split("\n")
+          .at(-1)!
+      ).receipts[0];
+      expect(summary.condition).toHaveLength(256);
+      expect(summary.description).toHaveLength(256);
+      expect(summary.roles).toEqual(roles.slice(0, 8));
+      expect(summary.noApprovalRequired).toBe(roles.length === 0);
+      expect(summary.truncated).toBe(true);
+    }
+  });
   const rule = (
     id = "rule-1"
   ): Extract<AgentActionReceipt, { kind: "masking-rule" }> => ({
@@ -233,6 +358,33 @@ describe("saved action outcome context", () => {
       },
     ]);
     expect(saved).toEqual(original);
+  });
+
+  test("carries saved algorithm masking outcomes when protobuf JSON omits semanticType", () => {
+    const receipt = createMaskingRuleActionReceipt(
+      "workspaces/example/policies/MASKING_RULE",
+      create(MaskingRulePolicy_MaskingRuleSchema, {
+        id: "algorithm-rule",
+        algorithm: {
+          mask: { case: "fullMask", value: { substitution: "******" } },
+        },
+        condition: { expression: "true" },
+      }),
+      "draft-rule",
+      100
+    )!;
+    expect(receipt.rule).not.toHaveProperty("semanticType");
+    const history = sanitizeOutboundHistory([
+      userMessage(),
+      source([receipt]),
+      nextTurn(),
+    ]);
+    expect(outcomeData(history[1].content).receipts[0]).toMatchObject({
+      kind: "masking-rule",
+      ruleId: "algorithm-rule",
+      semanticType: "",
+      status: "SAVED",
+    });
   });
 
   test("uses the latest explicit observation and does not claim effective access", () => {

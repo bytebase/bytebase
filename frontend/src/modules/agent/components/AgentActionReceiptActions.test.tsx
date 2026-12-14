@@ -33,6 +33,20 @@ afterEach(cleanup);
 const show = (value: AgentActionReceipt = receipt) => render(<AgentActionReceiptActions chatId="chat-1" messageId="message-1" receipt={value} />);
 const clickCheck = () => fireEvent.click(screen.getByRole("button", {name: "agent.submitted-access-grant.check-status"}));
 
+test("renders a native approval save as passive title and time without resource or status actions", () => {
+  const approval: AgentActionReceipt = { kind: "approval-rule", workspaceName: "workspaces/demo", draftId: "approval-draft", savedAt: 100, rule: { condition: { expression: "true" }, template: { title: "Saved approval title" } } };
+  const source = { id: "message-1", metadata: { actions: [{ kind: "draft-approval-rule", draftId: "approval-draft" }], actionReceipts: [approval] } };
+  mocks.agent.messagesByChatId = { "chat-1": [source] };
+  const { container } = show(approval);
+  expect(screen.getByText("Saved approval title")).toBeInTheDocument();
+  expect(container.querySelector('[data-agent-action-status="SAVED"]')).toHaveTextContent("agent.action-receipt.saved");
+  expect(container.textContent).toContain("agent.submitted-access-grant.observed-at");
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(mocks.check).not.toHaveBeenCalled();
+  expect(mocks.record).not.toHaveBeenCalled();
+});
+
 test.each([
   ["masking-rule", "SAVED", "text-success", "circle-check"],
   ["masking-rule", "MATCHING", "text-success", "circle-check"],

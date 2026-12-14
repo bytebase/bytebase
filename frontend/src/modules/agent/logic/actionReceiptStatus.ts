@@ -38,7 +38,7 @@ const normalizeExemption = (exemption: MaskingExemptionPolicy_Exemption) => ({
 });
 
 export async function checkActionReceiptStatus(
-  receipt: AgentActionReceipt,
+  receipt: Exclude<AgentActionReceipt, { kind: "approval-rule" }>,
   isCurrent: () => boolean = () => true
 ): Promise<AgentActionObservation> {
   const assertCurrent = () => {

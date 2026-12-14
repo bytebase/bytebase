@@ -1082,6 +1082,66 @@ describe("shared action receipts", () => {
     return { store, chat, message };
   };
 
+  test("records approval saves only on their original assistant draft and workspace, without resuming the chat", () => {
+    const { store, chat } = setup();
+    const message = s(store).addMessage({
+      chatId: chat.id,
+      role: "assistant",
+      metadata: {
+        actions: [{ kind: "draft-approval-rule", draftId: "approval-draft" }],
+      },
+    })!;
+    const receipt = {
+      kind: "approval-rule" as const,
+      workspaceName,
+      draftId: "approval-draft",
+      savedAt: 100,
+      rule: {
+        condition: { expression: "true" },
+        template: {
+          title: "Native save",
+          flow: { roles: ["roles/projectOwner"] },
+        },
+      },
+    };
+    const selected = s(store).createChat({ workspaceName });
+    s(store).archiveChat(chat.id);
+    expect(
+      s(store).recordActionReceipt(chat.id, message.id, receipt, origin)
+    ).not.toBeNull();
+    expect(s(store).currentChatId).toBe(selected.id);
+    expect(s(store).getChat(chat.id)?.archived).toBe(true);
+    expect(
+      s(store)
+        .getMessages(chat.id)
+        .find((item) => item.id === message.id)?.metadata?.actionReceipts
+    ).toEqual([receipt]);
+    expect(
+      s(store).recordActionReceipt(
+        chat.id,
+        message.id,
+        { ...receipt, workspaceName: "workspaces/other" },
+        origin
+      )
+    ).toBeNull();
+    expect(
+      s(store).recordActionReceipt(
+        chat.id,
+        message.id,
+        { ...receipt, draftId: "other" },
+        origin
+      )
+    ).toBeNull();
+    s(store).saveState();
+    const reloaded = createAgentStore();
+    s(reloaded).setWorkspaceName(workspaceName);
+    expect(
+      s(reloaded)
+        .getMessages(chat.id)
+        .find((item) => item.id === message.id)?.metadata?.actionReceipts
+    ).toEqual([receipt]);
+  });
+
   test("records edited native saves in the original archived chat and survives reload", () => {
     const { store, chat, message } = setup();
     const exemptionSource = s(store).addMessage({
