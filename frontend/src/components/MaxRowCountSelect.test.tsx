@@ -1,3 +1,4 @@
+import { fireEvent } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,9 +13,15 @@ const mocks = vi.hoisted(() => ({
     t: (key: string, opts?: { n?: number }) =>
       opts?.n !== undefined ? `${key}:${opts.n}` : key,
   })),
-  Popover: vi.fn(({ children }: { children: React.ReactNode }) => (
-    <div data-testid="popover">{children}</div>
-  )),
+  Popover: vi.fn(
+    ({
+      children,
+    }: {
+      children: React.ReactNode;
+      open?: boolean;
+      onOpenChange?: (open: boolean) => void;
+    }) => <div data-testid="popover">{children}</div>
+  ),
   PopoverTrigger: vi.fn(
     ({
       children,
@@ -47,7 +54,7 @@ vi.mock("@/components/ui/popover", () => ({
   PopoverContent: mocks.PopoverContent,
 }));
 
-vi.mock("@/utils", () => ({
+vi.mock("@/utils/math", () => ({
   minmax: mocks.minmax,
 }));
 
@@ -274,15 +281,141 @@ describe("MaxRowCountSelect", () => {
       "[data-testid='popover-content'] input[type='number']"
     ) as HTMLInputElement;
     expect(input.value).toBe("");
+    expect(input.getAttribute("aria-label")).toBe("sql-editor.result-limit.self");
+    expect(input.className).toContain("w-28");
 
-    act(() => {
-      Object.defineProperty(input, "value", {
-        writable: true,
-        value: "250000",
-      });
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    fireEvent.change(input, { target: { value: "250000" } });
     expect(onChange).toHaveBeenCalledWith(250000);
+    unmount();
+  });
+
+  test("policy maximum above 100000 hides All rows, allows up to maximum, and widens input", () => {
+    const onChange = vi.fn();
+    mocks.minmax.mockImplementation((v: number, min: number, max: number) =>
+      Math.min(Math.max(v, min), max)
+    );
+    const { container, render, unmount } = renderIntoContainer(
+      <MaxRowCountSelect value={1000} onChange={onChange} maximum={500_000} />
+    );
+    render();
+
+    const content = container.querySelector("[data-testid='popover-content']");
+    expect(content?.textContent).not.toContain("export-data.all-rows");
+
+    const input = container.querySelector(
+      "[data-testid='popover-content'] input[type='number']"
+    ) as HTMLInputElement;
+    expect(input.max).toBe("500000");
+    expect(input.className).toContain("w-28");
+
+    fireEvent.change(input, { target: { value: "500000" } });
+    expect(onChange).toHaveBeenLastCalledWith(500_000);
+
+    fireEvent.change(input, { target: { value: "900000" } });
+    expect(onChange).toHaveBeenLastCalledWith(500_000);
+    unmount();
+  });
+
+  test("clearing custom input keeps empty draft until a new number is typed or blurred", () => {
+    const onChange = vi.fn();
+    mocks.minmax.mockImplementation((v: number, min: number, max: number) =>
+      Math.min(Math.max(v, min), max)
+    );
+    const { container, render, unmount } = renderIntoContainer(
+      <MaxRowCountSelect
+        value={1000}
+        onChange={onChange}
+        maximum={100_000}
+        allowUnlimited
+      />
+    );
+    render();
+
+    const input = container.querySelector(
+      "[data-testid='popover-content'] input[type='number']"
+    ) as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(input.value).toBe("");
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.blur(input);
+    expect(input.value).toBe("1000");
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.change(input, { target: { value: "250000" } });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(250_000);
+    unmount();
+  });
+
+  test("clearing, blurring, and opening/closing popover preserve All rows (0)", () => {
+    const onChange = vi.fn();
+    mocks.minmax.mockImplementation((v: number, min: number, max: number) =>
+      Math.min(Math.max(v, min), max)
+    );
+    const { container, render, unmount } = renderIntoContainer(
+      <MaxRowCountSelect
+        value={0}
+        onChange={onChange}
+        maximum={100_000}
+        allowUnlimited
+      />
+    );
+    render();
+
+    const input = container.querySelector(
+      "[data-testid='popover-content'] input[type='number']"
+    ) as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.blur(input);
+    expect(input.value).toBe("");
+    expect(onChange).not.toHaveBeenCalled();
+
+    const popoverProps = mocks.Popover.mock.lastCall?.[0];
+    act(() => {
+      popoverProps?.onOpenChange?.(true);
+      popoverProps?.onOpenChange?.(false);
+    });
+    expect(input.value).toBe("");
+    expect(onChange).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test("clamps 0 and negative custom inputs to 1 and ignores badInput", () => {
+    const onChange = vi.fn();
+    mocks.minmax.mockImplementation((v: number, min: number, max: number) =>
+      Math.min(Math.max(v, min), max)
+    );
+    const { container, render, unmount } = renderIntoContainer(
+      <MaxRowCountSelect
+        value={1000}
+        onChange={onChange}
+        maximum={100_000}
+        allowUnlimited
+      />
+    );
+    render();
+
+    const input = container.querySelector(
+      "[data-testid='popover-content'] input[type='number']"
+    ) as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: "0" } });
+    expect(onChange).toHaveBeenLastCalledWith(1);
+
+    fireEvent.change(input, { target: { value: "-5" } });
+    expect(onChange).toHaveBeenLastCalledWith(1);
+
+    onChange.mockClear();
+    Object.defineProperty(input, "validity", {
+      configurable: true,
+      value: { badInput: true },
+    });
+    fireEvent.change(input, { target: { value: "" } });
+    expect(onChange).not.toHaveBeenCalled();
     unmount();
   });
 });

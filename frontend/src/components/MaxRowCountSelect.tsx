@@ -10,7 +10,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { minmax } from "@/utils";
+import { minmax } from "@/utils/math";
 
 const INT32_MAX = 2_147_483_647;
 
@@ -20,6 +20,7 @@ type MaxRowCountSelectProps = {
   readonly maximum: number;
   readonly allowUnlimited?: boolean;
   readonly quaternary?: boolean;
+  readonly size?: "sm" | "md";
   readonly className?: string;
 };
 
@@ -29,10 +30,12 @@ export function MaxRowCountSelect({
   maximum,
   allowUnlimited = false,
   quaternary = false,
+  size = "sm",
   className,
 }: MaxRowCountSelectProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [draftValue, setDraftValue] = useState<string | null>(null);
 
   const rowCountOptions = useMemo(() => {
     const list = [1, 100, 500, 1000, 5000, 10000, 100000].filter(
@@ -44,31 +47,53 @@ export function MaxRowCountSelect({
     return list;
   }, [maximum]);
 
-  const minLimit = first(rowCountOptions) ?? 1;
+  const minLimit = Math.max(1, first(rowCountOptions) ?? 1);
   const maxLimit = allowUnlimited
     ? INT32_MAX
-    : (last(rowCountOptions) ?? 100000);
+    : Math.max(minLimit, Math.min(last(rowCountOptions) ?? 100000, INT32_MAX));
   const isUnlimited = allowUnlimited && value === 0;
+  const inputValue = draftValue ?? (isUnlimited ? "" : String(value));
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    setDraftValue(null);
+  };
 
   const handlePresetClick = (n: number) => {
+    setDraftValue(null);
     onChange(n);
     setOpen(false);
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const rawValue = Number(e.target.value);
-    const normalized = Number.isFinite(rawValue) ? Math.trunc(rawValue) : 0;
-    const clamped = minmax(normalized, minLimit, maxLimit);
+    if (e.target.validity?.badInput) {
+      return;
+    }
+    const rawText = e.target.value;
+    if (rawText === "") {
+      setDraftValue("");
+      return;
+    }
+    const rawValue = Number(rawText);
+    if (!Number.isFinite(rawValue)) {
+      return;
+    }
+    const clamped = minmax(Math.trunc(rawValue), minLimit, maxLimit);
+    setDraftValue(null);
     onChange(clamped);
   };
 
+  const handleInputBlur = () => {
+    setDraftValue(null);
+  };
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         render={
           <Button
             appearance={quaternary ? "secondary" : "outline"}
-            size="sm"
+            size={size}
             className={cn("justify-start", className)}
           />
         }
@@ -116,14 +141,13 @@ export function MaxRowCountSelect({
             <Input
               size="xs"
               type="number"
-              className={cn(
-                allowUnlimited ? "w-28" : "w-20",
-                "border border-control-border rounded-xs px-2 py-0.5 text-sm"
-              )}
-              value={isUnlimited ? "" : value}
+              aria-label={t("sql-editor.result-limit.self")}
+              className={maxLimit > 100_000 ? "w-28" : "w-20"}
+              value={inputValue}
               min={minLimit}
               max={maxLimit}
               onChange={handleInputChange}
+              onBlur={handleInputBlur}
             />
             <span className="text-sm">{t("common.rows.self")}</span>
           </div>

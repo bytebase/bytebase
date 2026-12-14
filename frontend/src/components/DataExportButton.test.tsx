@@ -20,11 +20,6 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
 
-vi.mock("@/utils", () => ({
-  minmax: (value: number, min: number, max: number) =>
-    Math.min(Math.max(value, min), max),
-}));
-
 // Zipping a multi-database download waits on the test, so it can cancel
 // while the zip is being generated.
 const zipMocks = vi.hoisted(() => ({
@@ -589,6 +584,159 @@ describe("DataExportButton row limits", () => {
 
     confirmExport();
     await waitFor(() => expect(onExport).toHaveBeenCalledTimes(1));
+    expect(onExport.mock.calls[0][0].options.limit).toBe(100000);
+  });
+
+  test("policy cap above 100000 applies to SharePoint while Download stays capped at 100000", async () => {
+    onExport.mockImplementation(({ resolve }) => resolve([]));
+    renderButton(
+      [ExportDestination.SHAREPOINT, ExportDestination.DOWNLOAD],
+      500_000
+    );
+    openDrawer();
+    openRowLimitPopover();
+
+    const input = await screen.findByRole("spinbutton");
+    expect(
+      screen.queryByRole("button", { name: "export-data.all-rows" })
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "500000" } });
+    expect(
+      screen.getByRole("button", { name: /^sql-editor\.result-limit\.self/ })
+    ).toHaveTextContent("common.rows.n-rows:500000");
+
+    const radios = screen.getAllByRole("radio");
+    fireEvent.click(radios[1]);
+
+    expect(
+      screen.getByRole("button", { name: /^sql-editor\.result-limit\.self/ })
+    ).toHaveTextContent("common.rows.n-rows:100000");
+
+    openRowLimitPopover();
+    const downloadInput = await screen.findByRole("spinbutton");
+    fireEvent.change(downloadInput, { target: { value: "500000" } });
+
+    confirmExport();
+    await waitFor(() => expect(onExport).toHaveBeenCalledTimes(1));
+    expect(onExport.mock.calls[0][0].options.destination).toBe(
+      ExportDestination.DOWNLOAD
+    );
+    expect(onExport.mock.calls[0][0].options.limit).toBe(100000);
+  });
+
+  test("clamps All rows when maximumExportCount resolves after drawer opens", async () => {
+    onExport.mockImplementation(({ resolve }) => resolve({ sharepoint: [] }));
+    const { rerender } = renderButton([
+      ExportDestination.SHAREPOINT,
+      ExportDestination.DOWNLOAD,
+    ]);
+    openDrawer();
+    openRowLimitPopover();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "export-data.all-rows" })
+    );
+    expect(
+      screen.getByRole("button", { name: /^sql-editor\.result-limit\.self/ })
+    ).toHaveTextContent("export-data.all-rows");
+
+    rerender(
+      <DataExportButton
+        viewMode="DRAWER"
+        supportFormats={[ExportFormat.CSV]}
+        supportPassword
+        destinations={[ExportDestination.SHAREPOINT, ExportDestination.DOWNLOAD]}
+        maximumExportCount={5000}
+        sharepointUrl={sharepointUrl}
+        onExport={onExport}
+      />
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /^sql-editor\.result-limit\.self/ })
+      ).toHaveTextContent("common.rows.n-rows:5000");
+    });
+
+    confirmExport();
+    await waitFor(() => expect(onExport).toHaveBeenCalledTimes(1));
+    expect(onExport.mock.calls[0][0].options.limit).toBe(5000);
+  });
+
+  test("clamps custom >100000 limit when maximumExportCount resolves lower", async () => {
+    onExport.mockImplementation(({ resolve }) => resolve({ sharepoint: [] }));
+    const { rerender } = renderButton([ExportDestination.SHAREPOINT]);
+    openDrawer();
+    openRowLimitPopover();
+
+    const input = await screen.findByRole("spinbutton");
+    fireEvent.change(input, { target: { value: "250000" } });
+    expect(
+      screen.getByRole("button", { name: /^sql-editor\.result-limit\.self/ })
+    ).toHaveTextContent("common.rows.n-rows:250000");
+
+    rerender(
+      <DataExportButton
+        viewMode="DRAWER"
+        supportFormats={[ExportFormat.CSV]}
+        supportPassword
+        destinations={[ExportDestination.SHAREPOINT]}
+        maximumExportCount={500}
+        sharepointUrl={sharepointUrl}
+        onExport={onExport}
+      />
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /^sql-editor\.result-limit\.self/ })
+      ).toHaveTextContent("common.rows.n-rows:500");
+    });
+
+    confirmExport();
+    await waitFor(() => expect(onExport).toHaveBeenCalledTimes(1));
+    expect(onExport.mock.calls[0][0].options.limit).toBe(500);
+  });
+
+  test("reconciles destination and clamps All rows when SharePoint is removed", async () => {
+    onExport.mockImplementation(({ resolve }) => resolve([]));
+    const { rerender } = renderButton([
+      ExportDestination.SHAREPOINT,
+      ExportDestination.DOWNLOAD,
+    ]);
+    openDrawer();
+    openRowLimitPopover();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "export-data.all-rows" })
+    );
+    expect(
+      screen.getByRole("button", { name: /^sql-editor\.result-limit\.self/ })
+    ).toHaveTextContent("export-data.all-rows");
+
+    rerender(
+      <DataExportButton
+        viewMode="DRAWER"
+        supportFormats={[ExportFormat.CSV]}
+        supportPassword
+        destinations={[ExportDestination.DOWNLOAD]}
+        sharepointUrl={sharepointUrl}
+        onExport={onExport}
+      />
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /^sql-editor\.result-limit\.self/ })
+      ).toHaveTextContent("common.rows.n-rows:100000");
+    });
+
+    confirmExport();
+    await waitFor(() => expect(onExport).toHaveBeenCalledTimes(1));
+    expect(onExport.mock.calls[0][0].options.destination).toBe(
+      ExportDestination.DOWNLOAD
+    );
     expect(onExport.mock.calls[0][0].options.limit).toBe(100000);
   });
 });

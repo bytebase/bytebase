@@ -268,7 +268,10 @@ export function QueryContextSettingPopover({
               onChange={(n) => {
                 getSQLEditorEditorState().setResultRowsLimit(n);
               }}
-              maximum={queryDataPolicy?.maximumResultRows ?? Number.MAX_VALUE}
+              maximum={Math.min(
+                queryDataPolicy?.maximumResultRows ?? 100_000,
+                100_000
+              )}
               quaternary
             />
           </div>

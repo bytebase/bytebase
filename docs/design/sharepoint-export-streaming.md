@@ -272,13 +272,14 @@ Keeping `Content []byte` as an optional fallback field allows small files and ex
 
 ### 5.2 SQL Editor UX: "All rows" for SharePoint ([MaxRowCountSelect.tsx](../../frontend/src/components/MaxRowCountSelect.tsx), [DataExportButton.tsx](../../frontend/src/components/DataExportButton.tsx))
 
-- Add `allowUnlimited?: boolean` to `MaxRowCountSelect` (default `false`, so interactive SQL Editor toolbar `QueryContextSettingPopover` stays capped at `100,000`).
+- Add `allowUnlimited?: boolean` to `MaxRowCountSelect` (default `false`, so interactive SQL Editor toolbar `QueryContextSettingPopover` stays capped at `100,000` even if `QueryDataPolicy.maximum_result_rows > 100,000`).
 - In `DataExportButton`:
   - `const allowUnlimitedRows = !isDownload && maximumExportCount === Number.MAX_VALUE;`
+  - **Destination-specific row ceilings**: `Download` is always capped at `min(maximumExportCount, 100,000)`. `SharePoint` allows `"All rows"` (`0`) and up to `2,147,483,647` (`INT32_MAX`) when no policy cap is set, or enforces `min(maximumExportCount, INT32_MAX)` without offering `"All rows"` when `QueryDataPolicy.maximum_result_rows` is configured.
   - **Safe default**: Initial `limit` stays `Math.min(presetMax, 1000)` (`1,000` rows) so quick exports never dump an entire table unless explicitly chosen.
   - **Preset list when `allowUnlimitedRows` is true**: renders `[1, 100, 500, 1000, 5000, 10000, 100000]` followed by **"All rows"** (`value = 0`, locale key `export-data.all-rows` across all 5 locale files).
   - **Custom row `<Input>` when `allowUnlimitedRows` is true**: accepts `1 .. 2,147,483,647` (`INT32_MAX`) instead of clamping to `100,000`; displays empty when `"All rows"` (`0`) is selected.
-  - **Destination switch**: changing the radio selection from SharePoint to Download when `limit === 0 || limit > presetMax` resets `limit` to `presetMax` (`100,000`).
+  - **Destination switch and async policy updates**: changing the radio selection from SharePoint to Download (or receiving updated policy/destination props while the drawer is open) clamps `limit` back into the active destination's allowed ceiling (`100,000` or policy cap).
   - Follows [frontend-ux.md](../agents/frontend-ux.md) spacing and token rules, verified with `node frontend/scripts/check-ui-guideline.mjs` and `node frontend/scripts/check-layering.mjs`.
 
 ## 6. Staged Implementation & Verification Plan
