@@ -6,27 +6,41 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"database/sql"
 	"encoding/pem"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/alexmullins/zip"
+	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"github.com/xuri/excelize/v2"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/export"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/sharepoint"
+	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -458,4 +472,680 @@ func TestPrepareExportDestinationResolvesSharePoint(t *testing.T) {
 	require.NoError(t, err)
 	require.Same(t, client.location, target.location)
 	require.Equal(t, exportFixtureSharePointURL, client.resolvedURL)
+}
+
+type streamingSharePointClient struct {
+	location    *sharepoint.Location
+	uploadCalls atomic.Int32
+	uploadFn    func(ctx context.Context, loc *sharepoint.Location, folderName string, files []sharepoint.File) (*sharepoint.Folder, error)
+}
+
+func (c *streamingSharePointClient) Resolve(_ context.Context, _ string) (*sharepoint.Location, error) {
+	return c.location, nil
+}
+
+func (c *streamingSharePointClient) ResolveRecent(ctx context.Context, canonicalURL string) (*sharepoint.Location, error) {
+	return c.Resolve(ctx, canonicalURL)
+}
+
+func (c *streamingSharePointClient) Upload(ctx context.Context, loc *sharepoint.Location, folderName string, files []sharepoint.File) (*sharepoint.Folder, error) {
+	c.uploadCalls.Add(1)
+	if c.uploadFn != nil {
+		return c.uploadFn(ctx, loc, folderName, files)
+	}
+	return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
+}
+
+func readSharePointFile(t *testing.T, f sharepoint.File) []byte {
+	t.Helper()
+	if f.Source == nil {
+		return f.Content
+	}
+	data, err := io.ReadAll(io.NewSectionReader(f.Source, 0, f.Source.Size()))
+	require.NoError(t, err)
+	return data
+}
+
+type pgExportFixture struct {
+	ctx       context.Context
+	stores    *store.Store
+	targetDB  *sql.DB
+	dbName    string
+	instance  *store.InstanceMessage
+	database  *store.DatabaseMessage
+	syncer    *schemasync.Syncer
+	service   *SQLService
+	spClient  *streamingSharePointClient
+	dataDir   string
+	exportRes string
+}
+
+func newPGExportFixture(t *testing.T) *pgExportFixture {
+	t.Helper()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "exporter@example.com"})
+
+	metaDB, stores, _ := testcontainer.NewMetadataDB(t)
+	pgContainer := testcontainer.SharedPgContainer(t)
+	dbName, targetDB := testcontainer.NewPgDatabase(t)
+
+	projectSetting := &storepb.Project{
+		ExportSetting: &storepb.Project_ExportSetting{
+			Sharepoint: &storepb.Project_SharePointDestination{Url: exportFixtureSharePointURL},
+		},
+	}
+	projectSettingJSON, err := protojson.Marshal(projectSetting)
+	require.NoError(t, err)
+
+	_, err = metaDB.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO principal (name, email, password_hash) VALUES ('exporter', 'exporter@example.com', 'unused');
+		INSERT INTO setting (name, workspace, value)
+		VALUES ('EXPORT', 'default', '{"sharepoint":{"tenantId":"tenant","clientId":"client","clientSecret":"secret"}}');`)
+	require.NoError(t, err)
+	_, err = metaDB.ExecContext(ctx,
+		`INSERT INTO project (resource_id, workspace, name, setting) VALUES ('export-project', 'default', 'Export Project', $1)`,
+		string(projectSettingJSON),
+	)
+	require.NoError(t, err)
+
+	_, err = stores.CreateRole(ctx, &store.RoleMessage{
+		ResourceID:  "exporter",
+		Workspace:   "default",
+		Name:        "exporter",
+		Permissions: map[permission.Permission]bool{permission.SQLExport: true},
+	})
+	require.NoError(t, err)
+	_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject("export-project"), func(policy *storepb.IamPolicy) error {
+		policy.Bindings = append(policy.Bindings, &storepb.Binding{
+			Role:    "roles/exporter",
+			Members: []string{common.FormatUserEmail("exporter@example.com")},
+		})
+		return nil
+	})
+	require.NoError(t, err)
+
+	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{
+		Name:      storepb.SettingName_WORKSPACE_PROFILE,
+		Workspace: "default",
+		Value:     &storepb.WorkspaceProfileSetting{},
+	})
+	require.NoError(t, err)
+
+	licenseService := newEnterpriseLicenseService(ctx, t, stores)
+	dbFactory := dbfactory.New(stores, licenseService)
+	syncer := schemasync.NewSyncer(stores, dbFactory, licenseService, nil)
+	iamManager, err := iam.NewManager(stores, licenseService, false)
+	require.NoError(t, err)
+
+	instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
+		ResourceID: "pg-export",
+		Workspace:  "default",
+		Metadata: &storepb.Instance{
+			Engine:     storepb.Engine_POSTGRES,
+			Activation: true,
+			DataSources: []*storepb.DataSource{{
+				Id:       "admin",
+				Type:     storepb.DataSourceType_ADMIN,
+				Host:     pgContainer.GetHost(),
+				Port:     pgContainer.GetPort(),
+				Username: "postgres",
+				Password: "root-password",
+			}},
+		},
+	})
+	require.NoError(t, err)
+
+	database, err := stores.UpsertDatabase(ctx, &store.DatabaseMessage{
+		InstanceID:   instance.ResourceID,
+		DatabaseName: dbName,
+		ProjectID:    "export-project",
+		Metadata:     &storepb.DatabaseMetadata{},
+	})
+	require.NoError(t, err)
+	require.NoError(t, syncer.SyncDatabaseSchema(ctx, database))
+
+	dataDir := t.TempDir()
+	spClient := &streamingSharePointClient{
+		location: &sharepoint.Location{DriveID: "drive-1", ItemID: "item-1", WebURL: exportFixtureSharePointURL},
+	}
+	service := NewSQLService(stores, syncer, dbFactory, licenseService, iamManager, nil, &config.Profile{DataDir: dataDir})
+	service.newSharePointClient = func(sharepoint.Config) (sharepoint.Client, error) {
+		return spClient, nil
+	}
+
+	return &pgExportFixture{
+		ctx:       ctx,
+		stores:    stores,
+		targetDB:  targetDB,
+		dbName:    dbName,
+		instance:  instance,
+		database:  database,
+		syncer:    syncer,
+		service:   service,
+		spClient:  spClient,
+		dataDir:   dataDir,
+		exportRes: fmt.Sprintf("instances/%s/databases/%s", instance.ResourceID, dbName),
+	}
+}
+
+func requireNoOrphanSpoolFiles(t *testing.T, dataDir string) {
+	t.Helper()
+	tmpDir := filepath.Join(dataDir, "tmp")
+	entries, err := os.ReadDir(tmpDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	require.NoError(t, err)
+	for _, entry := range entries {
+		require.False(t, strings.HasPrefix(entry.Name(), "export-"), "unexpected leftover spool file %q", entry.Name())
+	}
+}
+
+func TestExportSharePointDecouplesMaxResultSize(t *testing.T) {
+	t.Parallel()
+	f := newPGExportFixture(t)
+
+	_, err := f.stores.UpsertSetting(f.ctx, &store.SettingMessage{
+		Name:      storepb.SettingName_WORKSPACE_PROFILE,
+		Workspace: "default",
+		Value: &storepb.WorkspaceProfileSetting{
+			SqlResultSize: 1024,
+		},
+	})
+	require.NoError(t, err)
+
+	const stmt = "SELECT g, repeat('a', 100) AS payload FROM generate_series(1, 50) g"
+
+	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   stmt,
+		Format:      v1pb.ExportFormat_CSV,
+		Destination: v1pb.ExportDestination_DOWNLOAD,
+	}))
+	require.ErrorContains(t, err, "Output of query exceeds max allowed output size")
+
+	var csvData []byte
+	f.spClient.uploadFn = func(_ context.Context, loc *sharepoint.Location, folderName string, files []sharepoint.File) (*sharepoint.Folder, error) {
+		require.Len(t, files, 2)
+		require.Equal(t, "statement-1.sql", files[0].Name)
+		require.Equal(t, "statement-1.result.csv", files[1].Name)
+		csvData = readSharePointFile(t, files[1])
+		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
+	}
+
+	resp, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   stmt,
+		Format:      v1pb.ExportFormat_CSV,
+		Destination: v1pb.ExportDestination_SHAREPOINT,
+	}))
+	require.NoError(t, err)
+	require.NotEmpty(t, resp.Msg.Uri)
+	lines := strings.Split(strings.TrimSpace(string(csvData)), "\n")
+	require.Len(t, lines, 51, "header plus all 50 rows")
+	requireNoOrphanSpoolFiles(t, f.dataDir)
+}
+
+func TestExportSharePointLimitZeroAndQueryDataPolicy(t *testing.T) {
+	t.Parallel()
+	f := newPGExportFixture(t)
+
+	const stmt = "SELECT g FROM generate_series(1, 30) g"
+	runCount := func(limit int32) int {
+		var csvData []byte
+		f.spClient.uploadFn = func(_ context.Context, loc *sharepoint.Location, folderName string, files []sharepoint.File) (*sharepoint.Folder, error) {
+			csvData = readSharePointFile(t, files[1])
+			return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
+		}
+		_, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+			Name:        f.exportRes,
+			Statement:   stmt,
+			Format:      v1pb.ExportFormat_CSV,
+			Destination: v1pb.ExportDestination_SHAREPOINT,
+			Limit:       limit,
+		}))
+		require.NoError(t, err)
+		lines := strings.Split(strings.TrimSpace(string(csvData)), "\n")
+		return len(lines) - 1
+	}
+
+	// Without a QueryDataPolicy row cap, limit=0 exports all rows.
+	require.Equal(t, 30, runCount(0))
+
+	// With QueryDataPolicy.maximum_result_rows configured, limit=0 is capped by policy.
+	payload, err := protojson.Marshal(&storepb.QueryDataPolicy{MaximumResultRows: 12})
+	require.NoError(t, err)
+	_, err = f.stores.CreatePolicy(f.ctx, &store.PolicyMessage{
+		Workspace:    "default",
+		ResourceType: storepb.Policy_PROJECT,
+		Resource:     common.FormatProject("export-project"),
+		Type:         storepb.Policy_QUERY_DATA,
+		Payload:      string(payload),
+		Enforce:      true,
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, 12, runCount(0))
+	require.Equal(t, 5, runCount(5))
+}
+
+func TestExportClosesDatabaseConnectionBeforeSharePointUpload(t *testing.T) {
+	t.Parallel()
+	f := newPGExportFixture(t)
+	f.targetDB.SetMaxOpenConns(1)
+
+	var checkedInUpload bool
+	f.spClient.uploadFn = func(ctx context.Context, loc *sharepoint.Location, folderName string, files []sharepoint.File) (*sharepoint.Folder, error) {
+		require.Len(t, files, 2)
+		// Wait briefly inside Upload (while Upload is still in flight) for PostgreSQL
+		// to clear the terminated backend from pg_stat_activity; if Export held the
+		// driver open during Upload, count would stay >= 1 until timeout.
+		require.Eventually(t, func() bool {
+			var otherSessions int
+			err := f.targetDB.QueryRowContext(ctx,
+				`SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
+				f.dbName,
+			).Scan(&otherSessions)
+			return err == nil && otherSessions == 0
+		}, 3*time.Second, 20*time.Millisecond, "database session must be closed before SharePoint upload begins")
+		checkedInUpload = true
+		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
+	}
+
+	_, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   "SELECT g FROM generate_series(1, 20) g",
+		Format:      v1pb.ExportFormat_CSV,
+		Destination: v1pb.ExportDestination_SHAREPOINT,
+	}))
+	require.NoError(t, err)
+	require.True(t, checkedInUpload)
+}
+
+func TestExportSpoolLimitReturnsResourceExhaustedAndCleansTempFiles(t *testing.T) {
+	t.Parallel()
+
+	t.Run("logical byte limit exceeded after disk spill", func(t *testing.T) {
+		t.Parallel()
+		f := newPGExportFixture(t)
+		f.service.exportSpoolOptions = func(_ v1pb.ExportFormat, tempDir string, _ int64) export.SpoolOptions {
+			return export.SpoolOptions{
+				TempDir:              tempDir,
+				FrameSize:            1024,
+				MaxMemoryBytes:       256,
+				MaxLogicalBytes:      4096,
+				FreeDiskReserveBytes: -1,
+			}
+		}
+
+		_, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+			Name:        f.exportRes,
+			Statement:   "SELECT g, repeat('x', 200) FROM generate_series(1, 200) g",
+			Format:      v1pb.ExportFormat_CSV,
+			Destination: v1pb.ExportDestination_SHAREPOINT,
+		}))
+		require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+		require.Zero(t, f.spClient.uploadCalls.Load(), "SharePoint upload must not run when spool limit is exceeded")
+		requireNoOrphanSpoolFiles(t, f.dataDir)
+	})
+
+	t.Run("disk budget exhausted", func(t *testing.T) {
+		t.Parallel()
+		f := newPGExportFixture(t)
+		budget := export.NewDiskBudget(512)
+		f.service.exportSpoolOptions = func(_ v1pb.ExportFormat, tempDir string, _ int64) export.SpoolOptions {
+			return export.SpoolOptions{
+				TempDir:              tempDir,
+				DisableCompression:   true,
+				FrameSize:            1024,
+				MaxMemoryBytes:       -1,
+				DiskBudget:           budget,
+				FreeDiskReserveBytes: -1,
+			}
+		}
+
+		_, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+			Name:        f.exportRes,
+			Statement:   "SELECT g, repeat('x', 200) FROM generate_series(1, 200) g",
+			Format:      v1pb.ExportFormat_CSV,
+			Destination: v1pb.ExportDestination_SHAREPOINT,
+		}))
+		require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+		require.Zero(t, f.spClient.uploadCalls.Load())
+		require.Zero(t, budget.Used(), "disk budget reservation must be released")
+		requireNoOrphanSpoolFiles(t, f.dataDir)
+	})
+}
+
+func TestExportConcurrencySemaphoreAndCancellation(t *testing.T) {
+	t.Parallel()
+	f := newPGExportFixture(t)
+	f.service.maxConcurrentExports = 1
+
+	inUpload := make(chan struct{})
+	releaseUpload := make(chan struct{})
+	var calls atomic.Int32
+	f.spClient.uploadFn = func(_ context.Context, loc *sharepoint.Location, folderName string, _ []sharepoint.File) (*sharepoint.Folder, error) {
+		if calls.Add(1) == 1 {
+			close(inUpload)
+			<-releaseUpload
+		}
+		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
+	}
+
+	req := func() *connect.Request[v1pb.ExportRequest] {
+		return connect.NewRequest(&v1pb.ExportRequest{
+			Name:        f.exportRes,
+			Statement:   "SELECT 1",
+			Format:      v1pb.ExportFormat_CSV,
+			Destination: v1pb.ExportDestination_SHAREPOINT,
+		})
+	}
+
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := f.service.Export(f.ctx, req())
+		firstDone <- err
+	}()
+	select {
+	case <-inUpload:
+	case err := <-firstDone:
+		require.FailNowf(t, "first export finished before upload", "%v", err)
+	}
+
+	waitCtx, cancelWait := context.WithCancel(f.ctx)
+	secondDone := make(chan error, 1)
+	go func() {
+		_, err := f.service.Export(waitCtx, req())
+		secondDone <- err
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+	cancelWait()
+	require.Equal(t, connect.CodeCanceled, connect.CodeOf(<-secondDone))
+	require.Equal(t, int32(1), calls.Load(), "canceled waiter must not enter export")
+
+	close(releaseUpload)
+	require.NoError(t, <-firstDone)
+
+	// After the first export releases its slot, another export succeeds.
+	_, err := f.service.Export(f.ctx, req())
+	require.NoError(t, err)
+	require.Equal(t, int32(2), calls.Load())
+}
+
+func TestExportStreamMaskingLazySyncPredicateRefusalAndErrorRedaction(t *testing.T) {
+	t.Parallel()
+	f := newPGExportFixture(t)
+
+	_, err := f.targetDB.ExecContext(f.ctx, `
+		CREATE TABLE public.users (id int, ssn text, note text);
+		INSERT INTO public.users VALUES (1, '111-11-1111', 'alpha'), (2, '222-22-2222', 'beta');
+	`)
+	require.NoError(t, err)
+	require.NoError(t, f.syncer.SyncDatabaseSchema(f.ctx, f.database))
+
+	maskingPolicy, err := protojson.Marshal(&storepb.MaskingRulePolicy{
+		Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+			Id:        "mask-ssn",
+			Condition: &expr.Expr{Expression: `resource.column_name == "ssn"`},
+			Algorithm: &storepb.Algorithm{
+				Mask: &storepb.Algorithm_FullMask_{
+					FullMask: &storepb.Algorithm_FullMask{Substitution: "***MASKED***"},
+				},
+			},
+		}},
+	})
+	require.NoError(t, err)
+	_, err = f.stores.CreatePolicy(f.ctx, &store.PolicyMessage{
+		Workspace:    "default",
+		ResourceType: storepb.Policy_WORKSPACE,
+		Resource:     common.FormatWorkspace("default"),
+		Type:         storepb.Policy_MASKING_RULE,
+		Payload:      string(maskingPolicy),
+		Enforce:      true,
+	})
+	require.NoError(t, err)
+
+	var uploaded map[string][]byte
+	f.spClient.uploadFn = func(_ context.Context, loc *sharepoint.Location, folderName string, files []sharepoint.File) (*sharepoint.Folder, error) {
+		uploaded = make(map[string][]byte, len(files))
+		for _, file := range files {
+			uploaded[file.Name] = readSharePointFile(t, file)
+		}
+		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
+	}
+
+	// 1. Streamed SharePoint CSV export masks ssn.
+	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   "SELECT id, ssn, note FROM public.users ORDER BY id",
+		Format:      v1pb.ExportFormat_CSV,
+		Destination: v1pb.ExportDestination_SHAREPOINT,
+	}))
+	require.NoError(t, err)
+	csvText := string(uploaded["statement-1.result.csv"])
+	require.Contains(t, csvText, "***MASKED***")
+	require.Contains(t, csvText, "alpha")
+	require.NotContains(t, csvText, "111-11-1111")
+	require.NotContains(t, csvText, "222-22-2222")
+
+	// 2. Streamed Download ZIP export masks ssn (and SQL format resolves table once).
+	dlResp, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   "SELECT id, ssn, note FROM public.users ORDER BY id",
+		Format:      v1pb.ExportFormat_SQL,
+		Destination: v1pb.ExportDestination_DOWNLOAD,
+	}))
+	require.NoError(t, err)
+	entries := readZip(t, dlResp.Msg.Content, "")
+	require.Len(t, entries, 2)
+	sqlText := string(entries[1].content)
+	require.Contains(t, sqlText, `INSERT INTO "public"."users" ("id","ssn","note") VALUES (1,'***MASKED***','alpha');`)
+	require.NotContains(t, sqlText, "111-11-1111")
+
+	// 3. Sensitive WHERE predicate is refused before touching SharePoint.
+	uploadsBefore := f.spClient.uploadCalls.Load()
+	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   "SELECT id FROM public.users WHERE ssn = '111-11-1111'",
+		Format:      v1pb.ExportFormat_CSV,
+		Destination: v1pb.ExportDestination_SHAREPOINT,
+	}))
+	require.ErrorContains(t, err, "Using sensitive columns in query conditions is not allowed")
+	require.Equal(t, uploadsBefore, f.spClient.uploadCalls.Load())
+
+	// 4. Execution error touching a masked column is redacted before touching SharePoint.
+	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   "SELECT ssn::int FROM public.users",
+		Format:      v1pb.ExportFormat_CSV,
+		Destination: v1pb.ExportDestination_SHAREPOINT,
+	}))
+	require.ErrorContains(t, err, "Error details are hidden because the query references columns with data masking policies")
+	require.NotContains(t, err.Error(), "111-11-1111")
+	require.Equal(t, uploadsBefore, f.spClient.uploadCalls.Load())
+
+	// 5. Synced view resolves column lineage through the view and masks ssn, and
+	// a sensitive WHERE predicate on the view column is refused without touching SharePoint.
+	_, err = f.targetDB.ExecContext(f.ctx, `CREATE VIEW public.v_users AS SELECT id, ssn FROM public.users`)
+	require.NoError(t, err)
+	require.NoError(t, f.syncer.SyncDatabaseSchema(f.ctx, f.database))
+
+	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   "SELECT id, ssn FROM public.v_users ORDER BY id",
+		Format:      v1pb.ExportFormat_CSV,
+		Destination: v1pb.ExportDestination_SHAREPOINT,
+	}))
+	require.NoError(t, err)
+	viewCSV := string(uploaded["statement-1.result.csv"])
+	require.Contains(t, viewCSV, "***MASKED***")
+	require.NotContains(t, viewCSV, "111-11-1111")
+
+	uploadsBefore = f.spClient.uploadCalls.Load()
+	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   "SELECT id FROM public.v_users WHERE ssn = '111-11-1111'",
+		Format:      v1pb.ExportFormat_CSV,
+		Destination: v1pb.ExportDestination_SHAREPOINT,
+	}))
+	require.ErrorContains(t, err, "Using sensitive columns in query conditions is not allowed")
+	require.Equal(t, uploadsBefore, f.spClient.uploadCalls.Load())
+
+	// 6. Stale metadata with unresolved columns triggers automatic metadata sync
+	// inside StreamExport and masks ssn from the freshly synced schema.
+	stored, err := f.stores.UpsertDBSchema(f.ctx, f.instance.ResourceID, f.dbName, &metadatapb.DatabaseSchemaMetadata{
+		Name: f.dbName,
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Name:   "public",
+			Tables: []*metadatapb.TableMetadata{{Name: "users"}},
+		}},
+	}, nil, time.Now())
+	require.NoError(t, err)
+	require.True(t, stored)
+
+	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   "SELECT id, ssn FROM public.users ORDER BY id",
+		Format:      v1pb.ExportFormat_CSV,
+		Destination: v1pb.ExportDestination_SHAREPOINT,
+	}))
+	require.NoError(t, err)
+	resyncedCSV := string(uploaded["statement-1.result.csv"])
+	require.Contains(t, resyncedCSV, "***MASKED***")
+	require.NotContains(t, resyncedCSV, "111-11-1111")
+}
+
+func TestExportSharePointLarge200kRowsFlatHeap(t *testing.T) {
+	f := newPGExportFixture(t)
+
+	// Force disk spill into <DataDir>/tmp with a 2 MiB RAM ceiling while keeping
+	// the default 20 MiB zstd frame size so the full streaming + spill + ReadAt
+	// upload path is exercised.
+	f.service.exportSpoolOptions = func(format v1pb.ExportFormat, tempDir string, maxLogicalBytes int64) export.SpoolOptions {
+		return export.SpoolOptions{
+			TempDir:              tempDir,
+			DisableCompression:   format == v1pb.ExportFormat_XLSX,
+			FrameSize:            export.DefaultSpoolFrameSize,
+			MaxMemoryBytes:       2 << 20,
+			MaxLogicalBytes:      maxLogicalBytes,
+			FreeDiskReserveBytes: -1,
+		}
+	}
+
+	const wantRows = 200_000
+	stmt := fmt.Sprintf("SELECT g, md5(g::text) AS h, repeat('x', 200) AS pad FROM generate_series(1, %d) g", wantRows)
+
+	runtime.GC() //nolint:revive // settle live heap before measuring export delta
+	var beforeStats runtime.MemStats
+	runtime.ReadMemStats(&beforeStats)
+
+	var (
+		totalUploadedBytes int64
+		newlineCount       int64
+		duringHeapInuse    uint64
+		spilledFileSeen    bool
+	)
+	f.spClient.uploadFn = func(_ context.Context, loc *sharepoint.Location, folderName string, files []sharepoint.File) (*sharepoint.Folder, error) {
+		require.Len(t, files, 2)
+		resultFile := files[1]
+		require.NotNil(t, resultFile.Source)
+
+		if entries, err := os.ReadDir(filepath.Join(f.dataDir, "tmp")); err == nil {
+			for _, entry := range entries {
+				if strings.HasPrefix(entry.Name(), "export-") {
+					spilledFileSeen = true
+				}
+			}
+		}
+
+		// Stream chunks through a single reusable buffer, discarding bytes after counting.
+		chunkBuf := make([]byte, sharepoint.UploadChunkSize)
+		total := resultFile.Source.Size()
+		var off int64
+		for off < total {
+			n := int(min(int64(len(chunkBuf)), total-off))
+			readN, err := resultFile.Source.ReadAt(chunkBuf[:n], off)
+			if err != nil && !errors.Is(err, io.EOF) {
+				return nil, err
+			}
+			require.Equal(t, n, readN)
+			totalUploadedBytes += int64(readN)
+			newlineCount += int64(bytes.Count(chunkBuf[:readN], []byte{'\n'}))
+			off += int64(readN)
+		}
+
+		runtime.GC() //nolint:revive // settle live heap before measuring export delta
+		var duringStats runtime.MemStats
+		runtime.ReadMemStats(&duringStats)
+		duringHeapInuse = duringStats.HeapInuse
+
+		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
+	}
+
+	resp, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   stmt,
+		Format:      v1pb.ExportFormat_CSV,
+		Destination: v1pb.ExportDestination_SHAREPOINT,
+	}))
+	require.NoError(t, err)
+	require.NotEmpty(t, resp.Msg.Uri)
+
+	runtime.GC() //nolint:revive // settle live heap before measuring export delta
+	var afterStats runtime.MemStats
+	runtime.ReadMemStats(&afterStats)
+
+	var duringDelta int64
+	if duringHeapInuse > beforeStats.HeapInuse {
+		duringDelta = int64(duringHeapInuse - beforeStats.HeapInuse)
+	}
+	var afterDelta int64
+	if afterStats.HeapInuse > beforeStats.HeapInuse {
+		afterDelta = int64(afterStats.HeapInuse - beforeStats.HeapInuse)
+	}
+	t.Logf("200k-row CSV SharePoint export: uploaded=%.2f MiB, rows=%d, spilled=%v, heapInuse before=%.2f MiB during=%.2f MiB (delta=%.2f MiB) after=%.2f MiB (delta=%.2f MiB)",
+		float64(totalUploadedBytes)/(1<<20),
+		newlineCount,
+		spilledFileSeen,
+		float64(beforeStats.HeapInuse)/(1<<20),
+		float64(duringHeapInuse)/(1<<20),
+		float64(duringDelta)/(1<<20),
+		float64(afterStats.HeapInuse)/(1<<20),
+		float64(afterDelta)/(1<<20),
+	)
+
+	require.Greater(t, totalUploadedBytes, int64(45<<20), "200k rows of >230 bytes should exceed 45 MiB raw CSV")
+	// CSV encoder writes header + "\n" + row1 + "\n" + ... + rowN (no trailing newline), so newlineCount == wantRows.
+	require.Equal(t, int64(wantRows), newlineCount)
+	require.Less(t, duringDelta, int64(120<<20), "streaming export heap delta during upload must stay bounded")
+	require.Less(t, afterDelta, int64(120<<20), "streaming export heap delta after upload must stay bounded")
+	requireNoOrphanSpoolFiles(t, f.dataDir)
+
+	// Verify XLSX streaming end-to-end through FramedSpool (DisableCompression: true) round-trips cleanly.
+	var xlsxBytes []byte
+	f.spClient.uploadFn = func(_ context.Context, loc *sharepoint.Location, folderName string, files []sharepoint.File) (*sharepoint.Folder, error) {
+		require.Len(t, files, 2)
+		require.Equal(t, "statement-1.result.xlsx", files[1].Name)
+		xlsxBytes = readSharePointFile(t, files[1])
+		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
+	}
+	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   "SELECT g, md5(g::text) AS h FROM generate_series(1, 1000) g",
+		Format:      v1pb.ExportFormat_XLSX,
+		Destination: v1pb.ExportDestination_SHAREPOINT,
+	}))
+	require.NoError(t, err)
+	wb, err := excelize.OpenReader(bytes.NewReader(xlsxBytes))
+	require.NoError(t, err)
+	defer func() { _ = wb.Close() }()
+	rows, err := wb.GetRows("Sheet1")
+	require.NoError(t, err)
+	require.Len(t, rows, 1001)
+	require.Equal(t, []string{"g", "h"}, rows[0])
+	require.Equal(t, "1000", rows[1000][0])
+	requireNoOrphanSpoolFiles(t, f.dataDir)
 }

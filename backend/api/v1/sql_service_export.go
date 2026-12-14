@@ -6,16 +6,19 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/alexmullins/zip"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/export"
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/sharepoint"
@@ -249,29 +252,225 @@ func newExportID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// buildExportFiles formats each result into its statement and result files.
-func buildExportFiles(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, results []*v1pb.QueryResult, request *v1pb.ExportRequest) ([]sharepoint.File, error) {
-	var files []sharepoint.File
-	for i, result := range results {
-		if result.GetError() != "" {
-			return nil, errors.Errorf("failed to exec the SQL with error: %v", result.GetError())
+type exportEncoderFactory struct {
+	ctx          context.Context
+	stores       *store.Store
+	instance     *store.InstanceMessage
+	database     *store.DatabaseMessage
+	request      *v1pb.ExportRequest
+	sqlResources []omnianalysis.ColumnResource
+	sqlLoaded    bool
+}
+
+func (f *exportEncoderFactory) newEncoder(w io.Writer) (export.RowEncoder, error) {
+	switch f.request.Format {
+	case v1pb.ExportFormat_CSV:
+		return export.NewCSVEncoder(w), nil
+	case v1pb.ExportFormat_JSON:
+		return export.NewJSONEncoder(w), nil
+	case v1pb.ExportFormat_SQL:
+		if !f.sqlLoaded {
+			resources, err := export.GetResources(f.ctx, f.stores, f.instance, f.database.DatabaseName, f.request.Statement)
+			if err != nil {
+				return nil, errors.Wrap(err, "failed to extract resource list")
+			}
+			f.sqlResources = resources
+			f.sqlLoaded = true
 		}
-		baseName := fmt.Sprintf("statement-%d", i+1)
-		var buf bytes.Buffer
-		if err := formatExportResult(ctx, &buf, stores, instance, database, result, request); err != nil {
-			return nil, errors.Wrap(err, "failed to write formatted result")
+		return export.NewSQLEncoder(w, f.instance.Metadata.GetEngine(), f.database.DatabaseName, f.sqlResources)
+	case v1pb.ExportFormat_XLSX:
+		return export.NewXLSXEncoder(w), nil
+	default:
+		return nil, errors.Errorf("unsupported export format: %s", f.request.Format.String())
+	}
+}
+
+type spoolStatementSink struct {
+	encoders       *exportEncoderFactory
+	format         v1pb.ExportFormat
+	tempDir        string
+	spoolOptionsFn func(format v1pb.ExportFormat, tempDir string, remainingLogicalBytes int64) export.SpoolOptions
+
+	maxTotalLogicalBytes int64
+	usedLogicalBytes     int64
+	spools               []*export.FramedSpool
+	files                []sharepoint.File
+}
+
+func newSpoolStatementSink(
+	encoders *exportEncoderFactory,
+	format v1pb.ExportFormat,
+	tempDir string,
+	spoolOptionsFn func(format v1pb.ExportFormat, tempDir string, remainingLogicalBytes int64) export.SpoolOptions,
+) *spoolStatementSink {
+	maxTotal := int64(export.MaxSharePointExportBytes)
+	if spoolOptionsFn != nil {
+		if probe := spoolOptionsFn(format, tempDir, maxTotal); probe.MaxLogicalBytes > 0 {
+			maxTotal = probe.MaxLogicalBytes
 		}
-		files = append(files,
-			sharepoint.File{Name: baseName + ".sql", Content: []byte(result.Statement)},
-			sharepoint.File{Name: fmt.Sprintf("%s.result.%s", baseName, strings.ToLower(request.Format.String())), Content: buf.Bytes()},
-		)
-		// Help GC by clearing the result data already formatted.
-		result.Rows = nil
 	}
-	if len(files) == 0 {
-		return nil, errors.Errorf("empty export data for database %s", database.DatabaseName)
+	return &spoolStatementSink{
+		encoders:             encoders,
+		format:               format,
+		tempDir:              tempDir,
+		spoolOptionsFn:       spoolOptionsFn,
+		maxTotalLogicalBytes: maxTotal,
 	}
-	return files, nil
+}
+
+func (s *spoolStatementSink) BeginStatement(index int, statement string, columns []string) (query.RowConsumer, error) {
+	remaining := s.maxTotalLogicalBytes - s.usedLogicalBytes
+	if remaining <= 0 {
+		return nil, errors.Wrapf(export.ErrExportLimitExceeded, "exceeds %d-byte export limit", s.maxTotalLogicalBytes)
+	}
+	var opts export.SpoolOptions
+	if s.spoolOptionsFn != nil {
+		opts = s.spoolOptionsFn(s.format, s.tempDir, remaining)
+		if opts.MaxLogicalBytes <= 0 || opts.MaxLogicalBytes > remaining {
+			opts.MaxLogicalBytes = remaining
+		}
+	} else {
+		opts = export.SpoolOptions{
+			TempDir:            s.tempDir,
+			DisableCompression: s.format == v1pb.ExportFormat_XLSX,
+			MaxLogicalBytes:    remaining,
+		}
+	}
+	spool := export.NewFramedSpool(opts)
+	s.spools = append(s.spools, spool)
+
+	enc, err := s.encoders.newEncoder(spool)
+	if err != nil {
+		return nil, err
+	}
+	if err := enc.WriteHeader(columns); err != nil {
+		return nil, errors.Wrap(err, "failed to write formatted result")
+	}
+	return &spoolRowConsumer{
+		sink:      s,
+		index:     index,
+		statement: statement,
+		spool:     spool,
+		enc:       enc,
+	}, nil
+}
+
+func (s *spoolStatementSink) closeAll() {
+	for _, spool := range s.spools {
+		_ = spool.Close()
+	}
+	s.spools = nil
+}
+
+type spoolRowConsumer struct {
+	sink      *spoolStatementSink
+	index     int
+	statement string
+	spool     *export.FramedSpool
+	enc       export.RowEncoder
+	closed    bool
+}
+
+func (c *spoolRowConsumer) ConsumeRow(values []*v1pb.RowValue) error {
+	if err := c.enc.WriteRow(values); err != nil {
+		return errors.Wrap(err, "failed to write formatted result")
+	}
+	return nil
+}
+
+func (c *spoolRowConsumer) Close() error {
+	if c.closed {
+		return nil
+	}
+	c.closed = true
+	if err := c.enc.Close(); err != nil {
+		return errors.Wrap(err, "failed to write formatted result")
+	}
+	if err := c.spool.Finish(); err != nil {
+		return errors.Wrap(err, "failed to finalize export spool")
+	}
+	c.sink.usedLogicalBytes += c.spool.Size()
+	baseName := fmt.Sprintf("statement-%d", c.index+1)
+	c.sink.files = append(c.sink.files,
+		sharepoint.File{Name: baseName + ".sql", Content: []byte(c.statement)},
+		sharepoint.File{
+			Name:   fmt.Sprintf("%s.result.%s", baseName, strings.ToLower(c.sink.format.String())),
+			Source: c.spool,
+		},
+	)
+	return nil
+}
+
+type zipStatementSink struct {
+	encoders       *exportEncoderFactory
+	database       *store.DatabaseMessage
+	format         v1pb.ExportFormat
+	password       string
+	buf            bytes.Buffer
+	zipw           *zip.Writer
+	statementCount int
+}
+
+func newZipStatementSink(encoders *exportEncoderFactory, database *store.DatabaseMessage, format v1pb.ExportFormat, password string) *zipStatementSink {
+	s := &zipStatementSink{
+		encoders: encoders,
+		database: database,
+		format:   format,
+		password: password,
+	}
+	s.zipw = zip.NewWriter(&s.buf)
+	return s
+}
+
+func (s *zipStatementSink) BeginStatement(index int, statement string, columns []string) (query.RowConsumer, error) {
+	baseName := fmt.Sprintf("%s/%s/statement-%d", s.database.InstanceID, s.database.DatabaseName, index+1)
+	if err := export.WriteZipEntry(s.zipw, baseName+".sql", []byte(statement), s.password); err != nil {
+		return nil, err
+	}
+	resultName := fmt.Sprintf("%s.result.%s", baseName, strings.ToLower(s.format.String()))
+	w, err := s.zipw.CreateHeader(export.CreateZipFileHeader(resultName, s.password))
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to create zip entry for %s", resultName)
+	}
+	enc, err := s.encoders.newEncoder(w)
+	if err != nil {
+		return nil, err
+	}
+	if err := enc.WriteHeader(columns); err != nil {
+		return nil, errors.Wrap(err, "failed to write formatted result")
+	}
+	s.statementCount++
+	return &zipRowConsumer{enc: enc}, nil
+}
+
+func (s *zipStatementSink) finish() ([]byte, error) {
+	if err := s.zipw.Close(); err != nil {
+		return nil, errors.Wrap(err, "failed to close zip writer")
+	}
+	return s.buf.Bytes(), nil
+}
+
+type zipRowConsumer struct {
+	enc    export.RowEncoder
+	closed bool
+}
+
+func (c *zipRowConsumer) ConsumeRow(values []*v1pb.RowValue) error {
+	if err := c.enc.WriteRow(values); err != nil {
+		return errors.Wrap(err, "failed to write formatted result")
+	}
+	return nil
+}
+
+func (c *zipRowConsumer) Close() error {
+	if c.closed {
+		return nil
+	}
+	c.closed = true
+	if err := c.enc.Close(); err != nil {
+		return errors.Wrap(err, "failed to write formatted result")
+	}
+	return nil
 }
 
 // zipExportFiles packs files for download under <instance>/<database>/.

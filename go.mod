@@ -343,3 +343,5 @@ require (
 )
 
 replace github.com/github/gh-ost => github.com/bytebase/gh-ost2 v0.0.0-20261120013736-268c77f2c0ca
+
+replace github.com/bytebase/omni => /home/xz_bytebase_com/.bb-machines/p0ny.getbb.app/thread-storage/thr_a6aabbgfff/omni
