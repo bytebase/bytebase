@@ -556,12 +556,14 @@ const actionReceiptMatchesChat = (
   receipt: AgentActionReceipt,
   chat: Pick<AgentChat, "workspaceName" | "context"> | undefined
 ) =>
-  receipt.kind === "masking-rule" && chat?.workspaceName
-    ? receipt.policy === `${chat.workspaceName}/policies/MASKING_RULE`
-    : receipt.kind === "masking-exemption" &&
-        chat?.context?.startsWith("projects/")
-      ? receipt.policy === `${chat.context}/policies/MASKING_EXEMPTION`
-      : true;
+  receipt.kind === "approval-rule"
+    ? receipt.workspaceName === chat?.workspaceName
+    : receipt.kind === "masking-rule" && chat?.workspaceName
+      ? receipt.policy === `${chat.workspaceName}/policies/MASKING_RULE`
+      : receipt.kind === "masking-exemption" &&
+          chat?.context?.startsWith("projects/")
+        ? receipt.policy === `${chat.context}/policies/MASKING_EXEMPTION`
+        : true;
 
 const normalizeMessage = (
   raw: unknown,

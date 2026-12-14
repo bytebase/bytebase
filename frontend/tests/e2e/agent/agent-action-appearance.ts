@@ -26,8 +26,8 @@ export async function expectAgentResponseActionSize(
   await expect(control).toHaveCSS("padding-right", size === "sm" ? "8px" : "12px");
   await expect(control).toHaveCSS("column-gap", size === "sm" ? "6px" : "8px");
   for (const icon of await control.locator(":scope > svg").all()) {
-    await expect(icon).toHaveCSS("width", "16px");
-    await expect(icon).toHaveCSS("height", "16px");
+    await expect(icon).toHaveCSS("width", size === "sm" ? "14px" : "16px");
+    await expect(icon).toHaveCSS("height", size === "sm" ? "14px" : "16px");
     const offset = await icon.evaluate((node) => {
       const icon = node.getBoundingClientRect();
       const button = node.parentElement!.getBoundingClientRect();

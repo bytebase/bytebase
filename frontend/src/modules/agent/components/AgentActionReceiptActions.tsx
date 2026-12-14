@@ -66,9 +66,12 @@ export function AgentActionReceiptActions({
   const liveReceipt = {
     ...receipt,
     observation:
-      observation && isActionObservationNewer(observation, receipt.observation)
-        ? observation
-        : receipt.observation,
+      receipt.kind === "approval-rule"
+        ? undefined
+        : observation &&
+            isActionObservationNewer(observation, receipt.observation)
+          ? observation
+          : receipt.observation,
   };
   const status = useTimeReading(actionReceiptStatusReading, liveReceipt);
   const isGrant = receipt.kind === "access-grant";
@@ -112,7 +115,12 @@ export function AgentActionReceiptActions({
     );
   };
   const checkStatus = async () => {
-    if (checkingRef.current || !ownsSource()) return;
+    if (
+      receipt.kind === "approval-rule" ||
+      checkingRef.current ||
+      !ownsSource()
+    )
+      return;
     const scopeCurrent = useAgentStore.getState().captureApiScope();
     const isCurrent = () => scopeCurrent() && ownsSource();
     checkingRef.current = true;
@@ -236,12 +244,15 @@ export function AgentActionReceiptActions({
         : tagType === "error"
           ? CircleX
           : Circle;
+  const savedTitle =
+    receipt.kind === "approval-rule"
+      ? receipt.rule.template
+      : receipt.kind === "masking-rule"
+        ? receipt.rule.condition
+        : undefined;
   const title =
-    receipt.kind === "masking-rule" &&
-    typeof receipt.rule.condition === "object" &&
-    receipt.rule.condition &&
-    "title" in receipt.rule.condition
-      ? String(receipt.rule.condition.title ?? "")
+    typeof savedTitle === "object" && savedTitle && "title" in savedTitle
+      ? String(savedTitle.title ?? "")
       : undefined;
   return (
     <div
@@ -283,30 +294,32 @@ export function AgentActionReceiptActions({
           </span>
         </div>
       )}
-      <AgentActionGroup align="start">
-        <AgentPrimaryAction
-          loading={opening}
-          onClick={() => void openResource()}
-          data-agent-action-open-access-grant={isGrant ? "" : undefined}
-          data-agent-action-open-receipt
-        >
-          {isGrant
-            ? t("agent.submitted-access-grant.open")
-            : receipt.kind === "masking-rule"
-              ? t("agent.action-receipt.open-rule")
-              : t("agent.action-receipt.open-exemption")}
-        </AgentPrimaryAction>
-        <AgentPrimaryAction
-          emphasis="secondary"
-          actionKind="retry"
-          loading={checking}
-          onClick={() => void checkStatus()}
-          data-agent-action-check-access-grant={isGrant ? "" : undefined}
-          data-agent-action-check-receipt
-        >
-          {t("agent.submitted-access-grant.check-status")}
-        </AgentPrimaryAction>
-      </AgentActionGroup>
+      {receipt.kind !== "approval-rule" && (
+        <AgentActionGroup align="start">
+          <AgentPrimaryAction
+            loading={opening}
+            onClick={() => void openResource()}
+            data-agent-action-open-access-grant={isGrant ? "" : undefined}
+            data-agent-action-open-receipt
+          >
+            {isGrant
+              ? t("agent.submitted-access-grant.open")
+              : receipt.kind === "masking-rule"
+                ? t("agent.action-receipt.open-rule")
+                : t("agent.action-receipt.open-exemption")}
+          </AgentPrimaryAction>
+          <AgentPrimaryAction
+            emphasis="secondary"
+            actionKind="retry"
+            loading={checking}
+            onClick={() => void checkStatus()}
+            data-agent-action-check-access-grant={isGrant ? "" : undefined}
+            data-agent-action-check-receipt
+          >
+            {t("agent.submitted-access-grant.check-status")}
+          </AgentPrimaryAction>
+        </AgentActionGroup>
+      )}
     </div>
   );
 }
