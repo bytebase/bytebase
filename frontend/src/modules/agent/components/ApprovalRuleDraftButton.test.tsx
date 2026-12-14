@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { WORKSPACE_ROUTE_CUSTOM_APPROVAL } from "@/app/router/handles";
+import { ExprType } from "@/modules/cel/types";
 import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es/v1/setting_service_pb";
 import { DraftHandoffBlockedError } from "../logic/draftHandoffError";
 import { ApprovalRuleDraftButton } from "./ApprovalRuleDraftButton";
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   currentChatId: "chat-1",
   chat: { id: "chat-1", workspaceName: "workspaces/sample" },
   currentPath: "/initial",
+  denied: "",
   handoff: undefined as { draftId: string; outcome: "opened" | "applied" } | undefined,
   getDraft: vi.fn(), getSource: vi.fn(), revalidate: vi.fn(), consume: vi.fn(),
   ready: vi.fn(), open: vi.fn(), apply: vi.fn(), push: vi.fn(),
@@ -28,7 +30,13 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string, valu
 vi.mock("@/components/CustomApproval/utils", () => ({ approvalSourceText: () => "Database change" }));
 vi.mock("@/utils", () => ({ displayRoleTitle: (role: string) => role === "roles/workspaceDBA" ? "DBA" : "Project owner" }));
 vi.mock("@/stores/app", () => {
-  const state = { get currentUser() { return { name: mocks.userName }; }, workspaceResourceName: () => mocks.workspaceName };
+  const state = {
+    get currentUser() { return { name: mocks.userName }; },
+    workspaceResourceName: () => mocks.workspaceName,
+    environmentList: [{ id: "prod", title: "Production" }, { id: "east", title: "Regional" }, { id: "west", title: "Regional" }],
+    hasWorkspacePermission: (permission: string) => permission !== mocks.denied,
+    hasInstanceFeature: () => mocks.denied !== "feature",
+  };
   const useAppStore = <T,>(select: (value: typeof state) => T) => select(state);
   useAppStore.getState = () => state;
   return { useAppStore };
@@ -87,13 +95,24 @@ const context = { workspaceName: "workspaces/sample", userName: "users/member@ex
 const action = { draftId: "draft-1", messageId: "message-1" };
 const draft = { source: Source.CHANGE_DATABASE, title: "Production changes", description: "Review production changes", condition: 'resource.environment_id == "prod"', roles: ["roles/workspaceDBA", "roles/projectOwner"], noApprovalRequired: false, baseline: "internal baseline" };
 const source = { sessionId: "editor-1", revision: "revision-1", mode: "create", source: Source.CHANGE_DATABASE, chatId: "chat-1" };
+const all = { type: ExprType.ConditionGroup, operator: "_&&_", args: [{ type: ExprType.RawString, content: "true" }] };
+const production = { type: ExprType.ConditionGroup, operator: "_&&_", args: [{ type: ExprType.Condition, operator: "_==_", args: ["resource.environment_id", "prod"] }] };
+const editSource = {
+  ...source, mode: "edit", savedRule: { index: 0, baselineHash: "private hash" },
+  title: "Unsaved title", description: "Unsaved description", roles: ["roles/projectOwner"],
+  condition: all, conditionComplete: true, noApprovalRequired: false,
+};
+const editDraft = {
+  ...draft, title: editSource.title, description: editSource.description, roles: ["roles/projectOwner", "roles/workspaceDBA"],
+  conditionExpr: production, ruleIndex: 0,
+};
 const roots: Root[] = [];
 function renderButton() {
   const container = document.createElement("div");
   const root = createRoot(container); roots.push(root);
   const rerender = (draftId: string) => act(() => root.render(<ApprovalRuleDraftButton draftId={draftId} chatId="chat-1" messageId="message-1" />));
   rerender("draft-1");
-  const button = container.querySelector("button");
+  const button = container.querySelector<HTMLButtonElement>("[data-agent-action-draft-approval-rule]");
   if (!button) throw new Error("Missing draft button");
   return { container, button, rerender, unmount: () => { act(() => root.unmount()); roots.splice(roots.indexOf(root), 1); } };
 }
@@ -101,6 +120,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   Object.assign(mocks, context, { currentChatId: context.chatId, chat: { id: context.chatId, workspaceName: context.workspaceName }, currentPath: "/initial", handoff: undefined });
   mocks.failures = {};
+  mocks.denied = "";
   mocks.getDraft.mockReturnValue(draft); mocks.getSource.mockReturnValue(undefined);
   mocks.revalidate.mockResolvedValue(draft); mocks.ready.mockReturnValue(true);
   mocks.recordHandoff.mockImplementation((_chat, _message, draftId, outcome) => { mocks.handoff = { draftId, outcome }; });
@@ -266,22 +286,161 @@ describe("ApprovalRuleDraftButton", () => {
     expect(button.disabled).toBe(true);
     expect(mocks.updateSetting).not.toHaveBeenCalled();
   });
-  test("explains in-place refinement and applies to the existing editor without saving", async () => {
-    const editDraft = { ...draft, ruleIndex: 1 };
-    const editSource = { ...source, mode: "edit", savedRule: { index: 1, baselineHash: "a09a5cb3b8de32d4d3068f4fe8f7d9d7c08d858b4917e4a9d96ae995c9b4c0a9" } };
+  test("compares only changed fields with the unsaved form before applying in place", async () => {
     mocks.getDraft.mockReturnValue(editDraft);
     mocks.getSource.mockReturnValue(editSource);
     mocks.revalidate.mockResolvedValue(editDraft);
     const { container, button } = renderButton();
+    const rows = container.querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("common.environment");
+    expect(rows[0]).toHaveTextContent("common.all");
+    expect(rows[0]).toHaveTextContent("Production");
+    expect(Array.from(rows[1].querySelectorAll("li"), li => li.textContent)).toEqual(["Project owner", "Project owner", "DBA"]);
+    expect(rows[1].querySelector("ins")).toHaveTextContent("DBA");
+    expect(container.textContent).not.toContain(editSource.description);
+    expect(container.textContent).not.toContain(editDraft.baseline);
+    expect(container.textContent).not.toContain(editSource.savedRule.baselineHash);
+    await act(async () => container.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
+    expect(Array.from(container.querySelectorAll("code"), code => code.textContent)).toEqual(["true", editDraft.condition]);
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+    expect(mocks.apply).not.toHaveBeenCalled();
     expect(container.textContent).toContain("agent.approval-rule-draft.edit-note");
     expect(container.textContent).toContain("agent.approval-rule-draft.unsaved-edit");
     expect(container.textContent).not.toContain("agent.approval-rule-draft.append-warning");
     expect(button.textContent).toBe("agent.approval-rule-draft.apply");
     await act(async () => button.click());
     expect(mocks.apply).toHaveBeenCalledWith(editDraft, editSource, context, action);
+    expect(container.querySelector("table")).toBeNull();
     expect(mocks.push).not.toHaveBeenCalled();
     expect(mocks.open).not.toHaveBeenCalled();
     expect(mocks.updateSetting).not.toHaveBeenCalled();
+  });
+  test("shows a rename, cleared description and removed steps without revealing unchanged raw CEL", () => {
+    const raw = 'resource.project_id.startsWith("x")';
+    const condition = { ...all, args: [{ type: ExprType.RawString, content: raw }] };
+    mocks.getSource.mockReturnValue({ ...editSource, condition });
+    mocks.getDraft.mockReturnValue({ ...editDraft, title: "New <b>title</b>", description: "", conditionExpr: structuredClone(condition), condition: raw, roles: [], noApprovalRequired: true });
+    const { container, button } = renderButton();
+    const rows = container.querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent(editSource.title);
+    expect(rows[0]).toHaveTextContent("New <b>title</b>");
+    expect(rows[0].querySelector("b")).toBeNull();
+    expect(rows[1]).toHaveTextContent(editSource.description);
+    expect(rows[1]).toHaveTextContent("common.empty");
+    expect(rows[2].querySelector("del")).toHaveTextContent("Project owner");
+    expect(rows[2]).toHaveTextContent("agent.approval-rule-draft.no-approval-title");
+    expect(container.textContent).not.toContain(raw);
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("agent.approval-rule-draft.no-approval-warning");
+    expect(button.disabled).toBe(false);
+  });
+  test("compares the full condition instead of summarizing one clause as the whole environment", () => {
+    const condition = { ...production, args: [...production.args, { type: ExprType.RawString, content: "risk.level > 1" }] };
+    mocks.getSource.mockReturnValue({ ...editSource, condition });
+    mocks.getDraft.mockReturnValue({ ...editDraft, roles: editSource.roles });
+    const { container } = renderButton();
+    const row = container.querySelector("tbody tr");
+    expect(row).toHaveTextContent("cel.condition.self");
+    expect(row).toHaveTextContent("risk.level > 1");
+    expect(row).toHaveTextContent(editDraft.condition);
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
+  });
+  test("shows reordered roles in order, and distinguishes removing a repeated step", () => {
+    mocks.getSource.mockReturnValue({ ...editSource, condition: production, roles: ["roles/workspaceDBA", "roles/projectOwner", "roles/projectOwner"] });
+    mocks.getDraft.mockReturnValue(editDraft);
+    const { container } = renderButton();
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(Array.from(container.querySelectorAll("li"), li => li.textContent)).toEqual(["DBA", "Project owner", "Project owner", "Project owner", "DBA"]);
+    expect(container.querySelectorAll("del")).toHaveLength(1);
+    expect(container.querySelector("del")).toHaveTextContent("Project owner");
+    expect(container.querySelector("ins")).toBeNull();
+  });
+  test("does not offer to apply an identical refinement", () => {
+    mocks.getSource.mockReturnValue({ ...editSource, condition: structuredClone(production), roles: [...editDraft.roles] });
+    mocks.getDraft.mockReturnValue(editDraft);
+    const { container, button } = renderButton();
+    expect(container.querySelector("table")).toBeNull();
+    expect(container).toHaveTextContent("agent.approval-rule-draft.no-changes");
+    expect(button.disabled).toBe(true);
+  });
+  test("omits the same raw expression converted to a selector when the reviewer order changes", () => {
+    mocks.getSource.mockReturnValue({
+      ...editSource,
+      condition: { ...all, args: [{ type: ExprType.RawString, content: editDraft.condition }] },
+      roles: [...editDraft.roles].reverse(),
+    });
+    mocks.getDraft.mockReturnValue(editDraft);
+    const { container } = renderButton();
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(container.querySelector("tbody th")).toHaveTextContent("agent.approval-rule-draft.steps");
+    expect(Array.from(container.querySelectorAll("li"), li => li.textContent)).toEqual(["DBA", "Project owner", "Project owner", "DBA"]);
+    expect(container.querySelector("del, ins, code")).toBeNull();
+  });
+  test("does not report selector groups flattened by CEL conversion as edits", () => {
+    const condition = { ...production, args: [production, { ...all, operator: "_||_" }] };
+    const conditionExpr = { ...production, args: [...production.args, ...all.args] };
+    mocks.getSource.mockReturnValue({ ...editSource, condition });
+    mocks.getDraft.mockReturnValue({ ...editDraft, conditionExpr, condition: `${draft.condition} && true`, roles: editSource.roles });
+    const { container, button } = renderButton();
+    expect(container).toHaveTextContent("agent.approval-rule-draft.no-changes");
+    expect(button.disabled).toBe(true);
+  });
+  test("treats a changed group operator as a condition change", () => {
+    const condition = { ...production, args: [...production.args, ...all.args] };
+    mocks.getSource.mockReturnValue({ ...editSource, condition });
+    mocks.getDraft.mockReturnValue({ ...editDraft, conditionExpr: { ...condition, operator: "_||_" }, condition: `${draft.condition} || true`, roles: editSource.roles });
+    const { container, button } = renderButton();
+    expect(container.querySelector("tbody tr")).toHaveTextContent("cel.condition.self");
+    expect(button.disabled).toBe(false);
+  });
+  test("does not hide a condition repair when an empty group would be flattened", () => {
+    const condition = { ...production, args: [...production.args, ...all.args] };
+    mocks.getSource.mockReturnValue({ ...editSource, conditionComplete: false, condition: { ...condition, args: [...condition.args, { ...production, args: [] }] } });
+    mocks.getDraft.mockReturnValue({ ...editDraft, conditionExpr: condition, condition: `${draft.condition} && true`, roles: editSource.roles });
+    const { container, button } = renderButton();
+    expect(container.querySelector("tbody tr")).toHaveTextContent("agent.approval-rule-draft.incomplete");
+    expect(button.disabled).toBe(false);
+  });
+  test.each(["insert", "remove"])("marks the correct repeated reviewer on %s", (action) => {
+    const long = ["roles/projectOwner", "roles/workspaceDBA", "roles/projectOwner"];
+    const short = long.slice(1);
+    mocks.getSource.mockReturnValue({ ...editSource, condition: production, roles: action === "insert" ? short : long });
+    mocks.getDraft.mockReturnValue({ ...editDraft, roles: action === "insert" ? long : short });
+    const { container } = renderButton();
+    const steps = container.querySelectorAll("ol")[action === "insert" ? 1 : 0];
+    expect(steps.firstElementChild?.querySelector(action === "insert" ? "ins" : "del")).toHaveTextContent("Project owner");
+    expect(steps.lastElementChild?.querySelector("ins, del")).toBeNull();
+  });
+  test("disambiguates changed environment and role IDs with identical display names", () => {
+    const region = (id: string) => ({ ...production, args: [{ ...production.args[0], args: ["resource.environment_id", id] }] });
+    mocks.getSource.mockReturnValue({ ...editSource, condition: region("east") });
+    mocks.getDraft.mockReturnValue({ ...editDraft, condition: 'resource.environment_id == "west"', conditionExpr: region("west"), roles: ["roles/customOwner"] });
+    const { container } = renderButton();
+    const rows = container.querySelectorAll("tbody tr");
+    expect(rows[0]).toHaveTextContent("Regional (east)");
+    expect(rows[0]).toHaveTextContent("Regional (west)");
+    expect(rows[1].querySelector("del")?.textContent).toBe("Project owner");
+    expect(rows[1].querySelector("ins")?.textContent).toBe("Project owner");
+    expect(Array.from(rows[1].querySelectorAll("li span"), node => node.textContent)).toEqual(["roles/projectOwner", "roles/customOwner"]);
+  });
+  test.each(["bb.settings.get", "bb.settings.set", "feature", "expired", "blocked"])("hides the unsaved comparison when %s is unavailable", async (reason) => {
+    mocks.getSource.mockReturnValue(editSource);
+    mocks.getDraft.mockReturnValue(editDraft);
+    const { container, button, rerender } = renderButton();
+    expect(container.querySelector("table")).not.toBeNull();
+    if (reason === "blocked") {
+      mocks.revalidate.mockRejectedValueOnce(new DraftHandoffBlockedError("Stale"));
+      await act(async () => button.click());
+    } else {
+      if (reason === "expired") mocks.getDraft.mockReturnValue(undefined);
+      else mocks.denied = reason;
+      rerender("draft-1");
+    }
+    expect(container.querySelector("table")).toBeNull();
+    expect(container.textContent).not.toContain(editSource.title);
+    expect(container.querySelector("[data-agent-action-draft-approval-rule]")).toBeDisabled();
+    expect(mocks.apply).not.toHaveBeenCalled();
   });
   test("opens only after a member click and records an unsaved handoff without writing settings", async () => {
     const { button } = renderButton();
