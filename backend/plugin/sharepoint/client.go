@@ -283,21 +283,27 @@ func (c *graphClient) uploadFiles(ctx context.Context, loc *Location, folderName
 		}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			fileNotUploaded, cancelOthers, err := c.uploadFile(uploadCtx, folderPath, file, largeUploadSem)
+			fileNotUploaded, cancelOthers, releaseLarge, err := c.uploadFile(uploadCtx, folderPath, file, largeUploadSem)
+			if releaseLarge != nil {
+				// Release after recording firstErr and canceling uploadCtx so
+				// waiting large uploads see the canceled context and do not
+				// race to start sessions or overwrite firstErr.
+				defer releaseLarge()
+			}
 			if err == nil {
 				return
 			}
 			mu.Lock()
-			defer mu.Unlock()
 			if fileNotUploaded {
 				notUploaded++
-			}
-			if cancelOthers {
-				cancel()
 			}
 			if firstErr == nil {
 				firstErr = err
 			}
+			if cancelOthers {
+				cancel()
+			}
+			mu.Unlock()
 		})
 	}
 	wg.Wait()
@@ -322,59 +328,90 @@ func (e *notUploadedError) Error() string { return e.err.Error() }
 func (e *notUploadedError) Unwrap() error { return e.err }
 
 // uploadFile reports whether the file left nothing uploaded, whether other
-// in-flight uploads should be canceled, and any error.
-func (c *graphClient) uploadFile(ctx context.Context, folderPath string, file File, largeUploadSem chan struct{}) (bool, bool, error) {
-	err := c.putFile(ctx, folderPath, file, largeUploadSem)
+// in-flight uploads should be canceled, any large-upload semaphore release
+// callback that the caller must invoke after canceling, and any error.
+func (c *graphClient) uploadFile(ctx context.Context, folderPath string, file File, largeUploadSem chan struct{}) (bool, bool, func(), error) {
+	releaseLarge, err := c.putFile(ctx, folderPath, file, largeUploadSem)
 	if err == nil {
-		return false, false, nil
+		return false, false, releaseLarge, nil
 	}
 	var localErr *notUploadedError
 	if errors.As(err, &localErr) {
-		return true, true, errors.Wrapf(localErr.err, "failed to upload %q", file.Name)
+		return true, true, releaseLarge, errors.Wrapf(localErr.err, "failed to upload %q", file.Name)
 	}
 	if statusOf(err) == http.StatusConflict {
-		return false, true, c.reconcile(ctx, folderPath, file, false)
+		return false, true, releaseLarge, c.reconcile(ctx, folderPath, file, false)
 	}
 	var unknown *unknownOutcomeError
 	var graphErr *graphError
 	if errors.As(err, &unknown) || (errors.As(err, &graphErr) && graphErr.afterUnknownOutcome) {
-		return false, true, c.reconcile(ctx, folderPath, file, true)
+		return false, true, releaseLarge, c.reconcile(ctx, folderPath, file, true)
 	}
 	rejected := errors.Is(err, ErrNotFoundOrNoAccess) || errors.Is(err, ErrCredential) || errors.Is(err, ErrStorageFull)
-	return rejected, !rejected, errors.Wrapf(err, "failed to upload %q", file.Name)
+	return rejected, !rejected, releaseLarge, errors.Wrapf(err, "failed to upload %q", file.Name)
 }
 
-func (c *graphClient) putFile(ctx context.Context, folderPath string, file File, largeUploadSem chan struct{}) error {
+func (c *graphClient) putFile(ctx context.Context, folderPath string, file File, largeUploadSem chan struct{}) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, &notUploadedError{err: err}
+	}
 	src := file.contentSource()
 	size := src.Size()
 	if size < 0 {
-		return &notUploadedError{err: errors.Errorf("invalid export file size %d", size)}
+		return nil, &notUploadedError{err: errors.Errorf("invalid export file size %d", size)}
 	}
 	target := folderPath + escapeSegment(file.Name) + ":"
 	if size <= int64(c.simpleUploadMaxSize) {
 		buf := make([]byte, size)
 		if err := readFullAt(src, buf, 0); err != nil {
-			return &notUploadedError{err: err}
+			return nil, &notUploadedError{err: err}
 		}
-		return c.graphRaw(ctx, http.MethodPut, target+"/content?@microsoft.graph.conflictBehavior=fail", buf)
+		if err := ctx.Err(); err != nil {
+			return nil, &notUploadedError{err: err}
+		}
+		err := c.graphRaw(ctx, http.MethodPut, target+"/content?@microsoft.graph.conflictBehavior=fail", buf)
+		if err != nil {
+			var unknown *unknownOutcomeError
+			if !errors.As(err, &unknown) && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+				return nil, &notUploadedError{err: err}
+			}
+			return nil, err
+		}
+		return nil, nil
 	}
 	select {
 	case largeUploadSem <- struct{}{}:
-		defer func() { <-largeUploadSem }()
 	case <-ctx.Done():
-		return &notUploadedError{err: ctx.Err()}
+		return nil, &notUploadedError{err: ctx.Err()}
 	}
+	if err := ctx.Err(); err != nil {
+		<-largeUploadSem
+		return nil, &notUploadedError{err: err}
+	}
+	releaseLarge := func() { <-largeUploadSem }
 	body := map[string]any{"item": map[string]any{"@microsoft.graph.conflictBehavior": "fail"}}
 	var session struct {
 		UploadURL string `json:"uploadUrl"`
 	}
 	if err := c.graphJSON(ctx, http.MethodPost, target+"/createUploadSession", body, &session); err != nil {
-		return err
+		if statusOf(err) == http.StatusConflict {
+			return releaseLarge, err
+		}
+		// createUploadSession never creates a file item, so failures here leave
+		// nothing uploaded even after a retried 5xx or canceled request.
+		if errors.Is(err, ErrNotFoundOrNoAccess) || errors.Is(err, ErrCredential) || errors.Is(err, ErrStorageFull) {
+			var graphErr *graphError
+			if errors.As(err, &graphErr) {
+				graphErr.afterUnknownOutcome = false
+			}
+			return releaseLarge, err
+		}
+		return releaseLarge, &notUploadedError{err: err}
 	}
 	if session.UploadURL == "" {
-		return errors.New("Microsoft Graph did not return an upload session")
+		return releaseLarge, &notUploadedError{err: errors.New("Microsoft Graph did not return an upload session")}
 	}
-	return c.uploadChunks(ctx, session.UploadURL, src)
+	return releaseLarge, c.uploadChunks(ctx, session.UploadURL, src, size)
 }
 
 func readFullAt(src ContentSource, dst []byte, offset int64) error {
@@ -400,8 +437,7 @@ func readFullAt(src ContentSource, dst []byte, offset int64) error {
 
 // uploadChunks uploads src to an upload session. The upload URL is
 // pre-authenticated, so it is sent without a token and kept out of errors.
-func (c *graphClient) uploadChunks(ctx context.Context, uploadURL string, src ContentSource) error {
-	total := src.Size()
+func (c *graphClient) uploadChunks(ctx context.Context, uploadURL string, src ContentSource, total int64) error {
 	chunkSize := int64(c.chunkSize)
 	// Bound the loop in case the session keeps asking for the same range.
 	maxRequests := 2*(total/chunkSize+1) + int64(c.maxAttempts)
@@ -413,10 +449,17 @@ func (c *graphClient) uploadChunks(ctx context.Context, uploadURL string, src Co
 		if err := readFullAt(src, chunk, offset); err != nil {
 			return &notUploadedError{err: err}
 		}
+		if err := ctx.Err(); err != nil {
+			return &notUploadedError{err: err}
+		}
 		header := http.Header{}
 		header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", offset, end-1, total))
 		resp, err := c.send(ctx, http.MethodPut, uploadURL, chunk, header, false)
 		if err != nil {
+			var unknown *unknownOutcomeError
+			if !errors.As(err, &unknown) && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+				return &notUploadedError{err: err}
+			}
 			return err
 		}
 		switch resp.status {

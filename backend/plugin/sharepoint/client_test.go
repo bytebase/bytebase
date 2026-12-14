@@ -246,13 +246,13 @@ func (f *fakeGraph) serveUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	contentRange := r.Header.Get("Content-Range")
-	var start, end, total int
+	var start, end, total int64
 	_, err := fmt.Sscanf(contentRange, "bytes %d-%d/%d", &start, &end, &total)
 	require.NoError(f.t, err)
 	data, err := io.ReadAll(r.Body)
 	require.NoError(f.t, err)
-	require.Len(f.t, data, end-start+1)
-	if start != len(session.data) {
+	require.Len(f.t, data, int(end-start+1))
+	if start != int64(len(session.data)) {
 		writeGraphError(w, http.StatusRequestedRangeNotSatisfiable, "invalidRange")
 		return
 	}
@@ -265,7 +265,7 @@ func (f *fakeGraph) serveUpload(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close()
 		return
 	}
-	if len(session.data) < total {
+	if int64(len(session.data)) < total {
 		writeJSON(w, http.StatusAccepted, map[string]any{"nextExpectedRanges": []string{fmt.Sprintf("%d-", len(session.data))}})
 		return
 	}
@@ -731,6 +731,8 @@ type trackingSource struct {
 	maxPerRead int
 	failAt     int64
 	failErr    error
+	onSize     func()
+	beforeRead func(off int64) error
 
 	mu    sync.Mutex
 	calls []readCall
@@ -740,13 +742,23 @@ func newTrackingSource(data []byte) *trackingSource {
 	return &trackingSource{data: data, size: int64(len(data)), failAt: -1}
 }
 
-func (s *trackingSource) Size() int64 { return s.size }
+func (s *trackingSource) Size() int64 {
+	if s.onSize != nil {
+		s.onSize()
+	}
+	return s.size
+}
 
 func (s *trackingSource) ReadAt(p []byte, off int64) (int, error) {
 	s.mu.Lock()
 	s.calls = append(s.calls, readCall{offset: off, length: len(p)})
 	s.mu.Unlock()
 
+	if s.beforeRead != nil {
+		if err := s.beforeRead(off); err != nil {
+			return 0, err
+		}
+	}
 	if s.failErr != nil && off >= s.failAt {
 		return 0, s.failErr
 	}
@@ -1140,4 +1152,298 @@ func TestUploadContentSourceReadErrors(t *testing.T) {
 		require.ErrorIs(t, err, ErrNothingUploaded)
 		require.Zero(t, fake.requestCount)
 	})
+
+	for _, tc := range []struct {
+		name   string
+		failAt int64
+	}{
+		{name: "concurrent large files chunk-0 read error preserves ErrNothingUploaded", failAt: 0},
+		{name: "concurrent large files chunk-1 read error after 202 preserves ErrNothingUploaded", failAt: 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := newFakeGraph(t)
+			var (
+				firstFile   atomic.Pointer[string]
+				sizeChecks  atomic.Int32
+				allInFlight = make(chan struct{})
+				closeOnce   sync.Once
+			)
+			// 3 files each call Size() once in Upload validation and once in putFile.
+			onSize := func() {
+				if sizeChecks.Add(1) >= 6 {
+					closeOnce.Do(func() { close(allInFlight) })
+				}
+			}
+
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, ":/createUploadSession") {
+					rest := strings.TrimPrefix(r.URL.Path, "/drives/d1/items/dest:/"+testFolder+"/")
+					name := strings.TrimSuffix(rest, ":/createUploadSession")
+					firstFile.CompareAndSwap(nil, &name)
+					// Wait outside fake.mu until sibling large files have entered
+					// putFile and parked on largeUploadSem.
+					select {
+					case <-allInFlight:
+					case <-time.After(5 * time.Second):
+						t.Error("sibling large uploads did not enter putFile")
+					}
+					time.Sleep(time.Millisecond)
+				}
+				fake.ServeHTTP(w, r)
+			})
+
+			client, _ := newTestClient(t, handler)
+			client.maxConcurrentUploads = 4
+
+			names := []string{"large-1.csv", "large-2.csv", "large-3.csv"}
+			sources := make(map[string]*trackingSource, len(names))
+			files := make([]File, 0, len(names))
+			for _, name := range names {
+				src := newTrackingSource([]byte("0123456789"))
+				src.onSize = onSize
+				fileName := name
+				src.beforeRead = func(off int64) error {
+					if first := firstFile.Load(); first != nil && *first == fileName && off >= tc.failAt {
+						return diskErr
+					}
+					return nil
+				}
+				sources[name] = src
+				files = append(files, File{Name: name, Source: src})
+			}
+
+			_, err := client.Upload(context.Background(), testLocation, testFolder, files)
+			require.ErrorIs(t, err, diskErr)
+			require.ErrorIs(t, err, ErrNothingUploaded)
+			require.NotErrorIs(t, err, ErrUnconfirmed)
+			require.Equal(t, 1, fake.sessionCount)
+			require.Empty(t, fake.files)
+			if tc.failAt == 4 {
+				require.Equal(t, []string{"bytes 0-3/10"}, fake.contentRanges)
+			}
+			first := firstFile.Load()
+			require.NotNil(t, first)
+			for name, src := range sources {
+				if name != *first {
+					require.Empty(t, src.readCalls(), "waiting large file %s should not read", name)
+				}
+			}
+		})
+	}
+
+	t.Run("concurrent small files pre-canceled before HTTP send preserves ErrNothingUploaded", func(t *testing.T) {
+		fake := newFakeGraph(t)
+		client, _ := newTestClient(t, fake)
+		client.maxConcurrentUploads = 4
+
+		validAtToken := make(chan struct{})
+		client.token = func(ctx context.Context) (string, error) {
+			close(validAtToken)
+			// Hold the sibling at token acquisition until the broken file
+			// cancels uploadCtx, then return a valid token so sendOnce's
+			// pre-Do ctx.Err() guard is exercised directly.
+			select {
+			case <-ctx.Done():
+				return "test-token", nil
+			case <-time.After(5 * time.Second):
+				t.Error("uploadCtx was not canceled after read error")
+				return "test-token", nil
+			}
+		}
+
+		broken := newTrackingSource([]byte("S1;"))
+		broken.beforeRead = func(int64) error {
+			select {
+			case <-validAtToken:
+			case <-time.After(5 * time.Second):
+				t.Error("sibling did not reach token acquisition")
+			}
+			return diskErr
+		}
+
+		_, err := client.Upload(context.Background(), testLocation, testFolder, []File{
+			{Name: "broken.sql", Source: broken},
+			{Name: "valid.sql", Source: newTrackingSource([]byte("S2;"))},
+		})
+		require.ErrorIs(t, err, diskErr)
+		require.ErrorIs(t, err, ErrNothingUploaded)
+		require.NotErrorIs(t, err, ErrUnconfirmed)
+		require.Zero(t, fake.requestCount)
+	})
+}
+
+type patternSource struct {
+	size  int64
+	mu    sync.Mutex
+	calls []readCall
+}
+
+func (s *patternSource) Size() int64 { return s.size }
+
+func patternByte(off int64) byte { return byte(off % 251) }
+
+func (s *patternSource) ReadAt(p []byte, off int64) (int, error) {
+	s.mu.Lock()
+	s.calls = append(s.calls, readCall{offset: off, length: len(p)})
+	s.mu.Unlock()
+	if off < 0 || off >= s.size {
+		return 0, io.EOF
+	}
+	n := len(p)
+	if rem := s.size - off; int64(n) > rem {
+		n = int(rem)
+	}
+	for i := range n {
+		p[i] = patternByte(off + int64(i))
+	}
+	if off+int64(n) == s.size {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func (s *patternSource) readCalls() []readCall {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]readCall, len(s.calls))
+	copy(out, s.calls)
+	return out
+}
+
+func TestUploadContentSource64BitAndEdgeRanges(t *testing.T) {
+	t.Run("64-bit offsets and reconciliation", func(t *testing.T) {
+		const (
+			base  int64 = 5 << 30
+			total int64 = base + 6
+		)
+		src := &patternSource{size: total}
+		var (
+			mu            sync.Mutex
+			uploaded      bool
+			contentRanges []string
+			returned416   bool
+		)
+		client, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, ":/createUploadSession"):
+				if uploaded {
+					writeGraphError(w, http.StatusConflict, "nameAlreadyExists")
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"uploadUrl": "http://" + r.Host + "/upload/1"})
+			case r.Method == http.MethodGet && r.URL.Path == "/upload/1":
+				writeJSON(w, http.StatusOK, map[string]any{"nextExpectedRanges": []string{fmt.Sprintf("%d-", base+2)}})
+			case r.Method == http.MethodPut && r.URL.Path == "/upload/1":
+				cr := r.Header.Get("Content-Range")
+				var start, end, gotTotal int64
+				_, err := fmt.Sscanf(cr, "bytes %d-%d/%d", &start, &end, &gotTotal)
+				require.NoError(t, err)
+				require.Equal(t, total, gotTotal)
+				body, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				require.Len(t, body, int(end-start+1))
+				for i, b := range body {
+					require.Equal(t, patternByte(start+int64(i)), b)
+				}
+				contentRanges = append(contentRanges, cr)
+				switch start {
+				case 0:
+					writeJSON(w, http.StatusAccepted, map[string]any{"nextExpectedRanges": []string{fmt.Sprintf("%d-", base)}})
+				case base:
+					if !returned416 {
+						returned416 = true
+						writeGraphError(w, http.StatusRequestedRangeNotSatisfiable, "invalidRange")
+						return
+					}
+					t.Errorf("unexpected duplicate PUT at offset %d", start)
+					writeGraphError(w, http.StatusBadRequest, "invalidRequest")
+				case base + 2:
+					uploaded = true
+					writeJSON(w, http.StatusCreated, map[string]any{"id": "large-64bit"})
+				default:
+					t.Errorf("unexpected Content-Range %q", cr)
+					writeGraphError(w, http.StatusBadRequest, "invalidRequest")
+				}
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/result.csv"):
+				writeJSON(w, http.StatusOK, map[string]any{
+					"size":      total,
+					"createdBy": map[string]any{"application": map[string]any{"id": testAppID}},
+				})
+			default:
+				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				writeGraphError(w, http.StatusBadRequest, "invalidRequest")
+			}
+		}))
+
+		files := []File{{Name: "result.csv", Source: src}}
+		_, err := client.Upload(context.Background(), testLocation, testFolder, files)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			fmt.Sprintf("bytes 0-3/%d", total),
+			fmt.Sprintf("bytes %d-%d/%d", base, base+3, total),
+			fmt.Sprintf("bytes %d-%d/%d", base+2, base+5, total),
+		}, contentRanges)
+		wantCalls := []readCall{
+			{offset: 0, length: 4},
+			{offset: base, length: 4},
+			{offset: base + 2, length: 4},
+		}
+		require.Equal(t, wantCalls, src.readCalls())
+
+		// Retry triggers 409 Conflict and reconciles the 64-bit size without reading.
+		_, err = client.Upload(context.Background(), testLocation, testFolder, files)
+		require.NoError(t, err)
+		require.Equal(t, wantCalls, src.readCalls())
+	})
+
+	t.Run("backward nextExpectedRanges re-reads earlier offset", func(t *testing.T) {
+		payload := []byte("0123456789")
+		src := newTrackingSource(payload)
+		fake := newFakeGraph(t)
+		rewound := false
+		fake.override = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.Method == http.MethodPut && r.Header.Get("Content-Range") == "bytes 4-7/10" && !rewound {
+				rewound = true
+				session := fake.sessions[strings.TrimPrefix(r.URL.Path, "/upload/")]
+				session.data = session.data[:2]
+				writeJSON(w, http.StatusAccepted, map[string]any{"nextExpectedRanges": []string{"2-"}})
+				return true
+			}
+			return false
+		}
+
+		client, _ := newTestClient(t, fake)
+		_, err := client.Upload(context.Background(), testLocation, testFolder, []File{
+			{Name: "result.csv", Source: src},
+		})
+		require.NoError(t, err)
+		require.Equal(t, payload, fake.files[testFolder+"/result.csv"].content)
+		require.Equal(t, []readCall{
+			{offset: 0, length: 4},
+			{offset: 4, length: 4},
+			{offset: 2, length: 4},
+			{offset: 6, length: 4},
+		}, src.readCalls())
+	})
+
+	for _, invalidRange := range []string{"10-", "12-"} {
+		t.Run("out-of-bounds offset "+invalidRange+" returns ErrUnconfirmed", func(t *testing.T) {
+			fake := newFakeGraph(t)
+			fake.override = func(w http.ResponseWriter, r *http.Request) bool {
+				if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/upload/") {
+					writeJSON(w, http.StatusAccepted, map[string]any{"nextExpectedRanges": []string{invalidRange}})
+					return true
+				}
+				return false
+			}
+			client, _ := newTestClient(t, fake)
+			_, err := client.Upload(context.Background(), testLocation, testFolder, []File{
+				{Name: "result.csv", Source: newTrackingSource([]byte("0123456789"))},
+			})
+			require.ErrorIs(t, err, ErrUnconfirmed)
+			require.NotErrorIs(t, err, ErrNothingUploaded)
+		})
+	}
 }
