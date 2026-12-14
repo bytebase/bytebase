@@ -672,7 +672,10 @@ function SingleResultViewInner({
 
   // Leave room for the table header and floating scroll controls in short splits.
   const hasExportError = exportGrantErrorInTabs || !!exportGrantError;
-  const bodyMinHeight = hasExportError && !compact ? "min-h-32" : "min-h-0";
+  const bodyMinHeight =
+    hasExportError && !compact
+      ? "min-h-32"
+      : "min-h-0 group-has-[[role=alert]]/batch:min-h-32";
 
   return (
     <>

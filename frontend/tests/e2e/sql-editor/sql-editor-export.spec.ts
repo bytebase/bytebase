@@ -481,6 +481,67 @@ test.describe("Multi-statement result export affordance (C10)", () => {
   });
 });
 
+test.describe("Batch export access checks", () => {
+  test("a failed check leaves Retry and the query result reachable at the minimum split", async ({ browser }) => {
+    const page = await browser.newPage({
+      storageState: READER.authFile,
+      viewport: { width: 1440, height: 750 },
+    });
+    const group = await env.api.createDatabaseGroup(
+      env.project,
+      `batch-lookup-${Date.now()}`,
+      "Batch lookup test",
+      'resource.database_name.startsWith("hr_")',
+    );
+    try {
+      await page.goto(`${env.baseURL}/sql-editor/${env.project}`);
+      await page.getByRole("region", { name: "Databases", exact: true })
+        .getByRole("button", { name: env.database, exact: true }).click();
+      await expect(page.getByRole("code").first()).toBeVisible();
+      await page.locator("button").filter({ hasText: env.databaseId }).first().click();
+      const picker = page.getByRole("dialog");
+      await picker.getByRole("tab", { name: "Database Group" }).click();
+      await picker.getByText("Batch lookup test").click();
+      await expect(picker).toBeHidden();
+
+      const lookup = "**/bytebase.v1.AccessGrantService/SearchMyAccessGrants";
+      await page.route(lookup, (route) => route.fulfill({
+        status: 500,
+        json: { code: "internal", message: "Grant lookup unavailable" },
+      }));
+      const editor = new SqlEditorPage(page, env.baseURL);
+      await editor.setEditorContent("SELECT 42 AS batch_value;");
+      await editor.runButton.click();
+      const failure = page.getByRole("alert")
+        .filter({ hasText: /Could not check export access/ }).first();
+      await expect(failure).toBeVisible();
+
+      const split = page.locator('[data-separator][aria-orientation="horizontal"]');
+      await split.press("End");
+      const value = page.getByRole("tabpanel")
+        .getByText("42", { exact: true }).first();
+      await value.scrollIntoViewIfNeeded({ timeout: 5000 });
+      await expect(value).toBeInViewport({ ratio: 1 });
+
+      const batchError = page.getByRole("alert").filter({
+        hasText: "Could not check export access for this batch.",
+      });
+      await page.unroute(lookup);
+      const [response] = await Promise.all([
+        page.waitForResponse(lookup),
+        batchError.getByRole("button", { name: "Retry" }).click(),
+      ]);
+      expect(response.ok()).toBe(true);
+      await expect(batchError).toHaveCount(0);
+      await value.scrollIntoViewIfNeeded({ timeout: 5000 });
+      await expect(value).toBeInViewport({ ratio: 1 });
+    } finally {
+      await page.close();
+      await env.api.deleteDatabaseGroup(group.name);
+    }
+  });
+});
+
 // --- A read user's active export grant re-enables Export for its exact
 //     statement (C7), surfaces an Export badge (C5), and is filterable (C6) --
 

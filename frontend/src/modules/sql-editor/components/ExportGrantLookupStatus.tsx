@@ -7,10 +7,12 @@ export function ExportGrantLookupStatus({
   loading,
   failed,
   onRetry,
+  batch = false,
 }: {
   loading: boolean;
   failed: boolean;
   onRetry: () => void;
+  batch?: boolean;
 }) {
   const { t } = useTranslation();
   if (loading)
@@ -32,7 +34,9 @@ export function ExportGrantLookupStatus({
         </AlertActions>
       }
     >
-      {t("sql-editor.export-grant-lookup-failed")}
+      {batch
+        ? t("sql-editor.batch-export.lookup-failed")
+        : t("sql-editor.export-grant-lookup-failed")}
     </Alert>
   );
 }

@@ -162,7 +162,10 @@ function AlertActions({ className, ...props }: ComponentProps<"div">) {
 function AlertRetryButton({
   children,
   ...props
-}: Pick<ButtonProps, "children" | "disabled" | "onClick">) {
+}: Pick<
+  ButtonProps,
+  "children" | "disabled" | "onClick" | "aria-label" | "aria-busy"
+>) {
   return (
     <Button
       {...props}
@@ -172,7 +175,13 @@ function AlertRetryButton({
       className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
     >
       {children}
-      <RefreshCw className="size-3.5 shrink-0" />
+      <RefreshCw
+        className={cn(
+          "size-3.5 shrink-0",
+          (props["aria-busy"] === true || props["aria-busy"] === "true") &&
+            "motion-safe:animate-spin"
+        )}
+      />
     </Button>
   );
 }

@@ -4808,6 +4808,7 @@
     "and-n-more-databases": "and {{n}} more databases",
     "batch-export": {
       "failed-for-db": "Failed to export data for {{db}}",
+      "lookup-failed": "Could not check export access for this batch.",
       "partial": "Partial batch export",
       "self": "Batch export",
       "tooltip": "Select at most {{max}} databases to batch export latest query results"

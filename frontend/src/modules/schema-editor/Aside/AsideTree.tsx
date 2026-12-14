@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { SearchInput } from "@/components/ui/search-input";
+import { TreeRenderError } from "@/components/ui/tree";
 import { cn } from "@/lib/utils";
 import type {
   FunctionMetadata,
@@ -513,11 +514,7 @@ export function AsideTree() {
           ui/Tree primitive does. */}
       <ErrorBoundary
         resetKey={arboristData}
-        fallback={
-          <div className="px-2 py-1 text-sm text-control-light">
-            {t("common.render-failed")}
-          </div>
-        }
+        fallback={<TreeRenderError />}
         onError={(error) => {
           console.error("[AsideTree] failed to render tree data:", error);
         }}
