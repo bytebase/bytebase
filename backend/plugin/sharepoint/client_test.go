@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -717,4 +718,426 @@ func TestUploadReconcileAfterCancelIsBounded(t *testing.T) {
 	client.reconcileGrace = 50 * time.Millisecond
 	_, err := client.Upload(ctx, testLocation, testFolder, []File{{Name: "a.sql", Content: []byte("a")}})
 	require.ErrorIs(t, err, ErrUnconfirmed)
+}
+
+type readCall struct {
+	offset int64
+	length int
+}
+
+type trackingSource struct {
+	data       []byte
+	size       int64
+	maxPerRead int
+	failAt     int64
+	failErr    error
+
+	mu    sync.Mutex
+	calls []readCall
+}
+
+func newTrackingSource(data []byte) *trackingSource {
+	return &trackingSource{data: data, size: int64(len(data)), failAt: -1}
+}
+
+func (s *trackingSource) Size() int64 { return s.size }
+
+func (s *trackingSource) ReadAt(p []byte, off int64) (int, error) {
+	s.mu.Lock()
+	s.calls = append(s.calls, readCall{offset: off, length: len(p)})
+	s.mu.Unlock()
+
+	if s.failErr != nil && off >= s.failAt {
+		return 0, s.failErr
+	}
+	if off < 0 || off >= int64(len(s.data)) {
+		return 0, io.EOF
+	}
+	avail := s.data[off:]
+	if s.maxPerRead > 0 && len(avail) > s.maxPerRead {
+		avail = avail[:s.maxPerRead]
+	}
+	n := copy(p, avail)
+	if off+int64(n) == int64(len(s.data)) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func (s *trackingSource) readCalls() []readCall {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]readCall, len(s.calls))
+	copy(out, s.calls)
+	return out
+}
+
+type zeroProgressSource struct{}
+
+func (zeroProgressSource) Size() int64                       { return 4 }
+func (zeroProgressSource) ReadAt([]byte, int64) (int, error) { return 0, nil }
+
+func TestReadFullAt(t *testing.T) {
+	t.Run("empty buffer skips ReadAt", func(t *testing.T) {
+		src := newTrackingSource([]byte("abcd"))
+		require.NoError(t, readFullAt(src, []byte{}, 0))
+		require.Empty(t, src.readCalls())
+	})
+
+	t.Run("loops across short reads and accepts exact EOF", func(t *testing.T) {
+		src := newTrackingSource([]byte("abcdef"))
+		src.maxPerRead = 2
+		dst := make([]byte, 5)
+		require.NoError(t, readFullAt(src, dst, 1))
+		require.Equal(t, "bcdef", string(dst))
+		require.Equal(t, []readCall{{1, 5}, {3, 3}, {5, 1}}, src.readCalls())
+	})
+
+	t.Run("early EOF returns ErrUnexpectedEOF", func(t *testing.T) {
+		src := newTrackingSource([]byte("ab"))
+		src.size = 4
+		dst := make([]byte, 4)
+		require.ErrorIs(t, readFullAt(src, dst, 0), io.ErrUnexpectedEOF)
+	})
+
+	t.Run("non-EOF error returned immediately", func(t *testing.T) {
+		diskErr := errors.New("disk I/O error")
+		src := newTrackingSource([]byte("abcd"))
+		src.failAt = 0
+		src.failErr = diskErr
+		dst := make([]byte, 4)
+		require.ErrorIs(t, readFullAt(src, dst, 0), diskErr)
+		require.Len(t, src.readCalls(), 1)
+	})
+
+	t.Run("zero progress returns ErrNoProgress", func(t *testing.T) {
+		dst := make([]byte, 4)
+		require.ErrorIs(t, readFullAt(zeroProgressSource{}, dst, 0), io.ErrNoProgress)
+	})
+}
+
+func TestUploadContentSourceSimpleAndEmpty(t *testing.T) {
+	fake := newFakeGraph(t)
+	client, _ := newTestClient(t, fake)
+	client.simpleUploadMaxSize = simpleUploadMaxSize
+
+	smallSrc := newTrackingSource([]byte("SELECT 1;\n"))
+	emptySrc := newTrackingSource(nil)
+	precedenceSrc := newTrackingSource([]byte("from-source"))
+
+	files := []File{
+		{Name: "statement.sql", Source: smallSrc},
+		{Name: "empty.json", Source: emptySrc},
+		{Name: "precedence.txt", Content: []byte("ignored-content"), Source: precedenceSrc},
+	}
+
+	folder, err := client.Upload(context.Background(), testLocation, testFolder, files)
+	require.NoError(t, err)
+	require.Equal(t, &Folder{Name: testFolder, WebURL: testFolderURL}, folder)
+	require.Zero(t, fake.sessionCount)
+	require.Equal(t, len(files), fake.requestCount)
+	require.Equal(t, "SELECT 1;\n", string(fake.files[testFolder+"/statement.sql"].content))
+	require.Equal(t, "", string(fake.files[testFolder+"/empty.json"].content))
+	require.Equal(t, "from-source", string(fake.files[testFolder+"/precedence.txt"].content))
+	require.Equal(t, []readCall{{offset: 0, length: len("SELECT 1;\n")}}, smallSrc.readCalls())
+	require.Empty(t, emptySrc.readCalls())
+}
+
+func TestUploadContentSourceChunkedRetryReusesBuffer(t *testing.T) {
+	payload := []byte("0123456789")
+	src := newTrackingSource(payload)
+
+	fake := newFakeGraph(t)
+	var retries int
+	fake.override = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodPut || !strings.HasPrefix(r.URL.Path, "/upload/") {
+			return false
+		}
+		switch r.Header.Get("Content-Range") {
+		case "bytes 0-3/10":
+			if retries == 0 {
+				retries++
+				w.Header().Set("Retry-After", "1")
+				writeGraphError(w, http.StatusTooManyRequests, "activityLimitReached")
+				return true
+			}
+		case "bytes 4-7/10":
+			if retries == 1 {
+				retries++
+				writeGraphError(w, http.StatusServiceUnavailable, "serviceNotAvailable")
+				return true
+			}
+		default:
+		}
+		return false
+	}
+
+	client, waits := newTestClient(t, fake)
+	_, err := client.Upload(context.Background(), testLocation, testFolder, []File{
+		{Name: "result.csv", Source: src},
+	})
+	require.NoError(t, err)
+	require.Equal(t, payload, fake.files[testFolder+"/result.csv"].content)
+	require.Equal(t, []string{"bytes 0-3/10", "bytes 4-7/10", "bytes 8-9/10"}, fake.contentRanges)
+	require.Len(t, *waits, 2)
+	// Transient 429 and 503 retries reuse the filled chunk buffer without re-reading.
+	require.Equal(t, []readCall{
+		{offset: 0, length: 4},
+		{offset: 4, length: 4},
+		{offset: 8, length: 2},
+	}, src.readCalls())
+}
+
+func TestUploadContentSourceResumesOn416Offset(t *testing.T) {
+	payload := []byte("abcdefghij")
+	src := newTrackingSource(payload)
+
+	fake := newFakeGraph(t)
+	returned416 := false
+	fake.override = func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasPrefix(r.URL.Path, "/upload/") {
+			return false
+		}
+		if r.Method == http.MethodPut && r.Header.Get("Content-Range") == "bytes 4-7/10" && !returned416 {
+			returned416 = true
+			// Simulate Graph having accepted an unaligned prefix through offset 6
+			// and rejecting bytes 4-7 with 416 so the client queries the session.
+			session := fake.sessions[strings.TrimPrefix(r.URL.Path, "/upload/")]
+			session.data = append(session.data, payload[4:6]...)
+			writeGraphError(w, http.StatusRequestedRangeNotSatisfiable, "invalidRange")
+			return true
+		}
+		return false
+	}
+
+	client, _ := newTestClient(t, fake)
+	_, err := client.Upload(context.Background(), testLocation, testFolder, []File{
+		{Name: "result.csv", Source: src},
+	})
+	require.NoError(t, err)
+	require.Equal(t, payload, fake.files[testFolder+"/result.csv"].content)
+	require.Equal(t, []string{"bytes 0-3/10", "bytes 6-9/10"}, fake.contentRanges)
+	require.Equal(t, []readCall{
+		{offset: 0, length: 4},
+		{offset: 4, length: 4},
+		{offset: 6, length: 4},
+	}, src.readCalls())
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func TestUploadLimitsConcurrentLargeSessions(t *testing.T) {
+	fake := newFakeGraph(t)
+	var (
+		activeLarge       atomic.Int32
+		maxActiveLarge    atomic.Int32
+		firstLargeStarted = make(chan struct{})
+		smallUploaded     = make(chan struct{})
+		startOnce         sync.Once
+		smallOnce         sync.Once
+	)
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, ":/createUploadSession"):
+			cur := activeLarge.Add(1)
+			for {
+				prev := maxActiveLarge.Load()
+				if cur <= prev || maxActiveLarge.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			rec := &statusRecorder{ResponseWriter: w}
+			fake.ServeHTTP(rec, r)
+			if rec.status != http.StatusOK {
+				activeLarge.Add(-1)
+			}
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/upload/"):
+			startOnce.Do(func() { close(firstLargeStarted) })
+			// Hold the first large session open until a small file uploads
+			// concurrently, ensuring waiting large files overlap if unthrottled.
+			select {
+			case <-smallUploaded:
+			case <-time.After(5 * time.Second):
+				t.Error("small file did not upload while large session was active")
+			}
+			rec := &statusRecorder{ResponseWriter: w}
+			fake.ServeHTTP(rec, r)
+			if rec.status == http.StatusCreated || rec.status == http.StatusOK {
+				activeLarge.Add(-1)
+			}
+		case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, ":/content"):
+			select {
+			case <-firstLargeStarted:
+			case <-time.After(5 * time.Second):
+				t.Error("large session did not start")
+			}
+			fake.ServeHTTP(w, r)
+			smallOnce.Do(func() { close(smallUploaded) })
+		default:
+			fake.ServeHTTP(w, r)
+		}
+	})
+
+	client, _ := newTestClient(t, handler)
+	client.maxConcurrentUploads = 4
+
+	files := []File{
+		{Name: "result-1.csv", Source: newTrackingSource([]byte("1111222233"))},
+		{Name: "result-2.csv", Source: newTrackingSource([]byte("aaaabbbbcc"))},
+		{Name: "statement-1.sql", Source: newTrackingSource([]byte("S1;"))},
+		{Name: "statement-2.sql", Source: newTrackingSource([]byte("S2;"))},
+		{Name: "result-3.csv", Source: newTrackingSource([]byte("xxxxYYYYzz"))},
+	}
+
+	_, err := client.Upload(context.Background(), testLocation, testFolder, files)
+	require.NoError(t, err)
+	require.Equal(t, int32(1), maxActiveLarge.Load())
+	require.Equal(t, int32(0), activeLarge.Load())
+	require.Equal(t, 3, fake.sessionCount)
+	for _, file := range files {
+		got, ok := fake.files[testFolder+"/"+file.Name]
+		require.True(t, ok, file.Name)
+		want := make([]byte, file.Source.Size())
+		require.NoError(t, readFullAt(file.Source, want, 0))
+		require.Equal(t, want, got.content, file.Name)
+	}
+
+	// Re-uploading reconciles every Source-backed file by size without new sessions.
+	_, err = client.Upload(context.Background(), testLocation, testFolder, files)
+	require.NoError(t, err)
+	require.Equal(t, 3, fake.sessionCount)
+}
+
+func TestUploadContentSourceReconcileAndStaleLocation(t *testing.T) {
+	t.Run("reconcile compares Source size without reading content", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			existing fakeFile
+			wantErr  string
+		}{
+			{name: "matching size", existing: fakeFile{content: []byte("0123456789"), appID: testAppID}},
+			{name: "mismatched size", existing: fakeFile{content: []byte("01234"), appID: testAppID}, wantErr: "a different file named"},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				fake := newFakeGraph(t)
+				fake.folders[testFolder] = true
+				fake.files[testFolder+"/result.csv"] = tc.existing
+				src := newTrackingSource([]byte("abcdefghij"))
+				client, _ := newTestClient(t, fake)
+				_, err := client.Upload(context.Background(), testLocation, testFolder, []File{
+					{Name: "result.csv", Source: src},
+				})
+				require.Zero(t, fake.sessionCount)
+				require.Empty(t, src.readCalls())
+				if tc.wantErr == "" {
+					require.NoError(t, err)
+					return
+				}
+				require.ErrorContains(t, err, tc.wantErr)
+				require.NotErrorIs(t, err, ErrUnconfirmed)
+				require.NotErrorIs(t, err, ErrNothingUploaded)
+			})
+		}
+	})
+
+	t.Run("stale cached location re-resolves and re-reads Source", func(t *testing.T) {
+		ctx := context.Background()
+		dest := newRecreatableDestination(t, "deleted")
+		client, _ := newTestClient(t, dest.fake)
+
+		_, err := client.ResolveRecent(ctx, resolveShareURL)
+		require.NoError(t, err)
+		dest.current = "dest"
+		loc, err := client.ResolveRecent(ctx, resolveShareURL)
+		require.NoError(t, err)
+		require.Equal(t, "deleted", loc.ItemID)
+
+		smallSrc := newTrackingSource([]byte("S1;"))
+		largeSrc := newTrackingSource([]byte("0123456789"))
+		files := []File{
+			{Name: "statement.sql", Source: smallSrc},
+			{Name: "result.csv", Source: largeSrc},
+		}
+		folder, err := client.Upload(ctx, loc, testFolder, files)
+		require.NoError(t, err)
+		require.Equal(t, testFolderURL, folder.WebURL)
+		require.Equal(t, 2, dest.resolve)
+		require.Equal(t, "S1;", string(dest.fake.files[testFolder+"/statement.sql"].content))
+		require.Equal(t, "0123456789", string(dest.fake.files[testFolder+"/result.csv"].content))
+	})
+}
+
+func TestUploadContentSourceReadErrors(t *testing.T) {
+	diskErr := errors.New("input/output error")
+
+	t.Run("unexpected EOF before any file completes wraps ErrNothingUploaded", func(t *testing.T) {
+		fake := newFakeGraph(t)
+		client, _ := newTestClient(t, fake)
+		truncated := newTrackingSource([]byte("ab"))
+		truncated.size = 10
+
+		_, err := client.Upload(context.Background(), testLocation, testFolder, []File{
+			{Name: "result.csv", Source: truncated},
+		})
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		require.ErrorIs(t, err, ErrNothingUploaded)
+		require.Empty(t, fake.files)
+	})
+
+	t.Run("disk read error on small file before any upload wraps ErrNothingUploaded", func(t *testing.T) {
+		fake := newFakeGraph(t)
+		client, _ := newTestClient(t, fake)
+		broken := newTrackingSource([]byte("S1;"))
+		broken.failAt = 0
+		broken.failErr = diskErr
+
+		_, err := client.Upload(context.Background(), testLocation, testFolder, []File{
+			{Name: "statement.sql", Source: broken},
+		})
+		require.ErrorIs(t, err, diskErr)
+		require.ErrorIs(t, err, ErrNothingUploaded)
+		require.Zero(t, fake.requestCount)
+	})
+
+	t.Run("read error after one file completes does not wrap ErrNothingUploaded", func(t *testing.T) {
+		fake := newFakeGraph(t)
+		client, _ := newTestClient(t, fake)
+		broken := newTrackingSource([]byte("0123456789"))
+		broken.failAt = 4
+		broken.failErr = diskErr
+
+		_, err := client.Upload(context.Background(), testLocation, testFolder, []File{
+			{Name: "statement.sql", Source: newTrackingSource([]byte("S1;"))},
+			{Name: "result.csv", Source: broken},
+		})
+		require.ErrorIs(t, err, diskErr)
+		require.NotErrorIs(t, err, ErrNothingUploaded)
+		require.NotErrorIs(t, err, ErrUnconfirmed)
+		require.Equal(t, "S1;", string(fake.files[testFolder+"/statement.sql"].content))
+	})
+
+	t.Run("negative source size fails before uploading", func(t *testing.T) {
+		fake := newFakeGraph(t)
+		client, _ := newTestClient(t, fake)
+		neg := newTrackingSource(nil)
+		neg.size = -1
+
+		_, err := client.Upload(context.Background(), testLocation, testFolder, []File{
+			{Name: "statement.sql", Source: newTrackingSource([]byte("S1;"))},
+			{Name: "bad.csv", Source: neg},
+		})
+		require.ErrorContains(t, err, "invalid export file size")
+		require.ErrorIs(t, err, ErrNothingUploaded)
+		require.Zero(t, fake.requestCount)
+	})
 }
