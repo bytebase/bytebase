@@ -1,7 +1,7 @@
 import { ScrollText } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { MCPConsentPolicyCard } from "./MCPConsentPolicyCard";
 
@@ -55,7 +55,22 @@ export function MCPConsentUndisclosed({
           role="alert" so a screen reader announces it when it appears, which a
           styled div cannot do. Placed beside the details panel rather than
           inside it, the way MCPConsentCeiling places its write caution. */}
-      <Alert variant="error" description={t(`${key}.line`)} />
+      <Alert
+        variant="error"
+        description={t(`${key}.line`)}
+        actions={
+          onRetry ? (
+            <AlertActions>
+              <AlertRetryButton
+                disabled={dismissing || retrying}
+                onClick={onRetry}
+              >
+                {t(`${key}.retry`)}
+              </AlertRetryButton>
+            </AlertActions>
+          ) : undefined
+        }
+      />
 
       {/* No mode: this panel exists because there is no ceiling to name. */}
       <MCPConsentPolicyCard
@@ -69,27 +84,14 @@ export function MCPConsentUndisclosed({
         ]}
       />
 
-      <div className="flex gap-x-2">
-        <Button
-          appearance="outline"
-          size="lg"
-          className="flex-1"
-          disabled={dismissing || retrying}
-          onClick={onDismiss}
-        >
-          {t("common.close")}
-        </Button>
-        {onRetry && (
-          <Button
-            size="lg"
-            className="flex-1"
-            disabled={dismissing || retrying}
-            onClick={onRetry}
-          >
-            {t(`${key}.retry`)}
-          </Button>
-        )}
-      </div>
+      <Button
+        appearance="outline"
+        size="lg"
+        disabled={dismissing || retrying}
+        onClick={onDismiss}
+      >
+        {t("common.close")}
+      </Button>
     </div>
   );
 }

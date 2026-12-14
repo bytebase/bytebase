@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { within } from "@testing-library/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -119,8 +120,8 @@ vi.mock("../ui/dialog", () => ({
       {children}
     </div>
   ),
-  DialogDescription: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
+  DialogDescription: (props: React.ComponentProps<"p">) => (
+    <p data-testid="dialog-description" {...props} />
   ),
   DialogFooter: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
@@ -882,20 +883,29 @@ describe("InstanceFormButtons", () => {
       await flushPromises();
     });
 
-    const askAgentButton = Array.from(
-      container.querySelectorAll("button")
-    ).find((button) =>
-      button.textContent?.includes("instance.ask-agent-about-error")
-    );
-    expect(askAgentButton).toBeDefined();
+    const dialog = within(container).getByTestId("dialog-content");
+    const alert = within(dialog).getByRole("alert");
+    const evidence = within(alert).getByTestId("dialog-description");
+    expect(evidence).toHaveTextContent("instance.unable-to-connect");
+    expect(evidence).toHaveAttribute("data-agent-sensitive");
+    const actions = alert.querySelector('[data-slot="alert-footer"] [data-slot="alert-actions"]');
+    expect(actions).toContainElement(within(alert).getByRole("link"));
+    const askAgentButton = within(alert).getByRole("button", {
+      name: "instance.ask-agent-about-error",
+    });
+    expect(actions).toContainElement(askAgentButton);
     expect(askAgentButton).toHaveAttribute("data-appearance", "ghost");
-    expect(askAgentButton).toHaveAttribute("data-size", "md");
-    expect(askAgentButton?.querySelector(".lucide-bot")).not.toBeNull();
+    expect(askAgentButton).toHaveAttribute("data-size", "sm");
+    expect(askAgentButton.querySelector(".lucide-bot")).not.toBeNull();
+    for (const name of ["common.cancel", "common.continue-anyway"]) {
+      expect(alert).not.toContainElement(within(dialog).getByRole("button", { name }));
+    }
 
     await act(async () => {
-      askAgentButton?.click();
+      askAgentButton.click();
     });
 
+    expect(within(container).queryByTestId("dialog-content")).toBeNull();
     expect(onAskAgent).toHaveBeenCalledOnce();
     expect(onAskAgent.mock.calls[0][0]).toContain("auth_failed");
     expect(mocks.createInstance).not.toHaveBeenCalled();

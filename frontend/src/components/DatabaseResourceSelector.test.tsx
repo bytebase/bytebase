@@ -554,6 +554,8 @@ describe("DatabaseResourceSelector", () => {
     expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw");
     expect(container.textContent).toContain("db1");
     act(() => retry.click());
+    expect(alert).toHaveAttribute("aria-busy", "true");
+    expect(retry).toHaveAccessibleName("common.loading...");
     expect(retry).toBeDisabled();
     expect(mocks.fetchDatabases).toHaveBeenCalledTimes(3);
     expect(mocks.fetchDatabases.mock.calls[2]).toEqual(mocks.fetchDatabases.mock.calls[1]);

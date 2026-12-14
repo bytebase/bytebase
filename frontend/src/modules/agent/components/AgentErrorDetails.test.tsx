@@ -29,3 +29,13 @@ test("renders nothing without diagnostics", () => {
   const { container } = render(<AgentErrorDetails />);
   expect(container).toBeEmptyDOMElement();
 });
+
+test("wraps long diagnostics without a separate scroll area", () => {
+  const error = `Request ${"abcdef0123456789".repeat(20)}\n${"Connection failed\n".repeat(20)}`;
+  const { container } = render(<AgentErrorDetails error={error} />);
+  fireEvent.click(screen.getByRole("button", { name: "error-page.error-details" }));
+  const details = container.querySelector("pre")!;
+  expect(details.textContent).toBe(error);
+  expect(details).toHaveClass("whitespace-pre-wrap", "wrap-anywhere");
+  expect(details.className).not.toMatch(/max-h-|overflow-/);
+});

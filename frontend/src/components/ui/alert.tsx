@@ -87,7 +87,6 @@ type AlertProps = Omit<ComponentProps<"div">, "title"> &
     title?: ReactNode;
     description?: ReactNode;
     actions?: ReactNode;
-    scrollable?: boolean;
     showIcon?: boolean;
     onDismiss?: () => void;
   };
@@ -100,23 +99,11 @@ function Alert({
   title,
   description,
   actions,
-  scrollable = false,
   onDismiss,
   children,
   ...props
 }: AlertProps) {
   const Icon = iconMap[variant ?? "info"];
-  const content = (
-    <>
-      {title !== undefined && <h5 className="font-semibold">{title}</h5>}
-      {description !== undefined && (
-        <div className={title !== undefined ? "mt-1" : undefined}>
-          {description}
-        </div>
-      )}
-      {children}
-    </>
-  );
 
   return (
     <div
@@ -127,19 +114,16 @@ function Alert({
       {showIcon && (
         <Icon className={alertIconVariants({ appearance, variant })} />
       )}
-      <div
-        className={cn(
-          "min-w-0 flex-1 wrap-anywhere",
-          scrollable && "flex flex-col self-stretch"
+      <div className="min-w-0 flex-1 wrap-anywhere">
+        {title !== undefined && <h5 className="font-semibold">{title}</h5>}
+        {description !== undefined && (
+          <div className={title !== undefined ? "mt-1" : undefined}>
+            {description}
+          </div>
         )}
-      >
-        {scrollable ? (
-          <div className="min-h-0 overflow-y-auto">{content}</div>
-        ) : (
-          content
-        )}
+        {children}
         {actions ? (
-          <div className="w-full min-w-0 shrink-0" data-slot="alert-footer">
+          <div className="w-full min-w-0" data-slot="alert-footer">
             {actions}
           </div>
         ) : null}

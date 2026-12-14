@@ -261,30 +261,6 @@ describe("Alert", () => {
     }
   });
 
-  test("keeps the icon and actions outside the scrollable diagnostics", () => {
-    const { container, unmount } = renderIntoContainer(
-      <Alert
-        scrollable
-        title="Run paused"
-        description="Token limit reached"
-        actions={<AlertActions><button type="button">End run</button></AlertActions>}
-      >
-        Details
-      </Alert>
-    );
-    try {
-      const body = container.querySelector(".overflow-y-auto")!;
-      expect(body).toHaveTextContent("Run paused");
-      expect(body).toHaveTextContent("Token limit reached");
-      expect(body).toHaveTextContent("Details");
-      expect(body.querySelector("svg")).toBeNull();
-      expect(body.nextElementSibling).toHaveTextContent("End run");
-      expect(body.nextElementSibling).toHaveClass("shrink-0");
-    } finally {
-      unmount();
-    }
-  });
-
   test("keeps the existing alert row unchanged when no actions are supplied", () => {
     const { container, unmount } = renderIntoContainer(createElement(Alert, {}, "Message"));
     try {

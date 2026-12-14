@@ -8108,6 +8108,34 @@ describe("AgentWindow", () => {
     unmount();
   });
 
+  test("uses the available phone height without overwriting the desktop size", () => {
+    const size = { width: 720, height: 400 };
+    useAgentStore.setState({ size });
+    const { render, unmount } = renderIntoContainer(<AgentWindow />);
+    try {
+      render();
+      const frame = document.body.querySelector<HTMLElement>("[data-agent-window]")!;
+      const handle = frame.querySelector('[data-agent-window-resize-zone="nw"]')!;
+      fireEvent.pointerDown(handle, { button: 0, clientX: 864, clientY: 584 });
+      vi.stubGlobal("innerWidth", 320);
+      vi.stubGlobal("innerHeight", 568);
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      fireEvent.pointerMove(document, { clientX: 20, clientY: 20 });
+      fireEvent.pointerUp(document);
+      expect(frame).toHaveStyle({ width: "288px", height: "536px" });
+      expect(frame.querySelector("[data-agent-window-resize-zone]")).toBeNull();
+      expect(useAgentStore.getState().size).toEqual(size);
+
+      vi.stubGlobal("innerWidth", 1600);
+      vi.stubGlobal("innerHeight", 1000);
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(frame).toHaveStyle({ width: "720px", height: "400px" });
+      expect(frame.querySelector("[data-agent-window-resize-zone]")).not.toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
   test("anchors the window at the bottom right without a drag affordance", () => {
     const { render, unmount } = renderIntoContainer(<AgentWindow />);
 

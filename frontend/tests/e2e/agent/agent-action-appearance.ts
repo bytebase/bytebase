@@ -45,7 +45,7 @@ export async function expectAgentResponseActionAlignment(control: Locator) {
       "[data-agent-action-group], [data-slot='alert-actions']"
     );
     if (!response || !row) return undefined;
-    const owner = row.closest("[role='alert']") ?? response;
+    const owner = row.closest("[data-slot='alert-footer']")?.parentElement ?? response;
     const bounds = owner.getBoundingClientRect();
     const style = getComputedStyle(owner);
     const actions = row.getBoundingClientRect();

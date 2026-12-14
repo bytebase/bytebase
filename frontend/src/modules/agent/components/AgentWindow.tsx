@@ -945,6 +945,9 @@ export function AgentWindow() {
     () => Math.max(1, viewportSize.height - WINDOW_MARGIN * 2),
     [viewportSize.height]
   );
+  // When the viewport already dictates the width, use its full available
+  // height too, without saving the phone layout as the desktop preference.
+  const fitViewport = maxWidth() <= MIN_WIDTH;
 
   const clampWidth = useCallback(
     (width: number) => {
@@ -957,10 +960,11 @@ export function AgentWindow() {
   const clampHeight = useCallback(
     (height: number) => {
       const max = maxHeight();
+      if (fitViewport) return max;
       const min = Math.min(MIN_HEIGHT, max);
       return Math.min(max, Math.max(min, Math.round(height)));
     },
-    [maxHeight]
+    [fitViewport, maxHeight]
   );
 
   const getDisplaySize = useCallback(
@@ -1166,7 +1170,8 @@ export function AgentWindow() {
     hasRunningHistoryChat || !showArchivedOnly || archivedChats.length === 0;
   const isDeleteAllDisabled =
     hasRunningHistoryChat || !showArchivedOnly || archivedChats.length === 0;
-  const canResizeWindow = supportsFinePointer && presentation === "floating";
+  const canResizeWindow =
+    supportsFinePointer && presentation === "floating" && !fitViewport;
 
   useEffect(() => {
     if (!visible || missingProjectContexts.length === 0) return;
@@ -2091,8 +2096,8 @@ export function AgentWindow() {
   // --- Resize handlers ---
 
   useLayoutEffect(() => {
-    if (presentation !== "floating") resizeCleanupRef.current?.();
-  }, [presentation]);
+    if (!canResizeWindow) resizeCleanupRef.current?.();
+  }, [canResizeWindow]);
 
   const startResize = useCallback(
     (
@@ -2199,7 +2204,7 @@ export function AgentWindow() {
 
   useLayoutEffect(() => {
     const el = windowRef.current;
-    if (!el || presentation !== "floating") {
+    if (!el || presentation !== "floating" || fitViewport) {
       resizeObserverRef.current?.disconnect();
       return;
     }
@@ -2235,6 +2240,7 @@ export function AgentWindow() {
     visible,
     minimized,
     presentation,
+    fitViewport,
     viewportSize.width,
     viewportSize.height,
   ]);

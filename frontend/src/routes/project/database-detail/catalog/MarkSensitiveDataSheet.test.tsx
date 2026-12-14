@@ -394,7 +394,7 @@ test("defaults to bb.default in upgraded workspaces without semantic_type rules 
   });
   expect(link).toHaveAttribute("href", "/global-masking");
   expect(link.closest('[data-slot="alert-footer"]')).not.toBeNull();
-  expect(link).toHaveClass("text-xs", "min-h-7", "whitespace-normal", "text-accent");
+  expect(link).toHaveClass("text-xs", "min-h-7", "whitespace-normal", "border", "border-control-border", "bg-background", "text-control");
 
   // Switching to bb.sensitive also keeps the warning visible, and bb.default stays selectable.
   fireEvent.click(semanticSelect);

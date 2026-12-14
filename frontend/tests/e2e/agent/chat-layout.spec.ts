@@ -723,15 +723,27 @@ for (const [width, height] of [[320, 568], [390, 667], [844, 390]]) {
     await expect(status.locator("pre")).toContainText("The connection was closed");
 
     const composer = agent.locator("[data-agent-composer]");
-    await expect(composer).toBeInViewport({ ratio: 1 });
-    await captureScenario(page, composer, "token-expanded", width, testInfo);
     const actions = status.locator("[data-agent-token-budget-actions]");
-    await expect(actions).toBeInViewport({ ratio: 1 });
     const partial = status.getByText("Some token usage was not reported.");
-    await partial.scrollIntoViewIfNeeded();
+    await expect(composer).toBeInViewport({ ratio: 1 });
+    await expect(status.getByRole("status")).toBeInViewport({ ratio: 1 });
+    if (height < width) {
+      await captureScenario(page, composer, "token-expanded", width, testInfo);
+      await actions.scrollIntoViewIfNeeded();
+    } else {
+      await expect(status).toBeInViewport({ ratio: 1 });
+    }
+    await expect(status.locator("pre")).toBeInViewport({ ratio: 1 });
     await expect(partial).toBeInViewport({ ratio: 1 });
     await expect(actions).toBeInViewport({ ratio: 1 });
-    await captureScenario(page, status, "token-scrolled", width, testInfo);
+    await expect(composer).toBeInViewport({ ratio: 1 });
+    await captureScenario(
+      page,
+      composer,
+      height < width ? "token-scrolled" : "token-expanded",
+      width,
+      testInfo
+    );
     await composer.locator("textarea").fill("A long draft.\n".repeat(30));
     await expect(composer).toBeInViewport({ ratio: 1 });
     await expect(actions).toBeInViewport({ ratio: 1 });

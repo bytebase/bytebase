@@ -352,11 +352,11 @@ export function ResultView({
     }
   };
 
-  const errorViewSuffix = (statement?: string): ReactNode => {
+  const recoveryAction = (statement?: string): ReactNode => {
     if (permissionDeniedError) {
       return (
         <RequestQueryButton
-          text={false}
+          size="sm"
           statement={statement}
           permissionDeniedDetail={permissionDeniedError}
         />
@@ -385,7 +385,7 @@ export function ResultView({
               <ErrorView
                 executeParams={executeParams}
                 result={resultSet.results[0]}
-                suffix={errorViewSuffix(executeParams.statement)}
+                recoveryAction={recoveryAction(executeParams.statement)}
                 onDiagnose={diagnoseResult(resultSet.results[0], 0)}
               />
             ) : (
@@ -480,13 +480,16 @@ export function ResultView({
                 <TabsPanel
                   key={i}
                   value={tabName(i)}
-                  className="flex-1 flex flex-col overflow-hidden"
+                  className={cn(
+                    "flex-1 flex flex-col",
+                    result.error ? "overflow-y-auto" : "overflow-hidden"
+                  )}
                 >
                   {result.error ? (
                     <ErrorView
                       executeParams={executeParams}
                       result={result}
-                      suffix={errorViewSuffix(result.statement)}
+                      recoveryAction={recoveryAction(result.statement)}
                       onDiagnose={diagnoseResult(
                         result,
                         resultSet.results.indexOf(result)
@@ -520,7 +523,7 @@ export function ResultView({
               error={resultSet.error}
               executeParams={executeParams}
               resultSet={resultSet}
-              suffix={errorViewSuffix(resultSet.results[0]?.statement)}
+              recoveryAction={recoveryAction(resultSet.results[0]?.statement)}
             />
           )}
         </>
@@ -598,8 +601,14 @@ function SyncDatabaseButton({ database }: { database: Database }) {
   };
 
   return (
-    <Button size="sm" appearance="link" disabled={syncing} onClick={handleSync}>
-      {syncing && <LoaderCircle className="size-3 animate-spin" />}
+    <Button
+      size="sm"
+      appearance="outline"
+      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+      disabled={syncing}
+      onClick={handleSync}
+    >
+      {syncing && <LoaderCircle className="size-3.5 shrink-0 animate-spin" />}
       {t("database.sync-database")}
     </Button>
   );

@@ -3,8 +3,12 @@ import { useTranslation } from "react-i18next";
 import { WORKSPACE_ROUTE_GLOBAL_MASKING } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
 import { SemanticTypeSelect } from "@/components/SemanticTypeSelect";
-import { Alert, AlertActions } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormLabel } from "@/components/ui/form";
 import {
   Select,
@@ -343,12 +347,7 @@ export function MarkSensitiveDataSheet({
                       <AlertActions>
                         <RouterLink
                           to={{ name: WORKSPACE_ROUTE_GLOBAL_MASKING }}
-                          className={buttonVariants({
-                            appearance: "link",
-                            size: "sm",
-                            className:
-                              "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere",
-                          })}
+                          className={alertActionLinkClassName()}
                           onClick={() => onOpenChange(false)}
                         >
                           {t(

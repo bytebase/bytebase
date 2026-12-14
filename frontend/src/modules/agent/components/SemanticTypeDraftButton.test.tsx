@@ -247,10 +247,11 @@ describe("SemanticTypeDraftButton", () => {
     expect(mocks.open).not.toHaveBeenCalled();
     expect(mocks.consume).not.toHaveBeenCalled();
     expect(mocks.minimize).not.toHaveBeenCalled();
-    expect(button.disabled).toBe(false);
+    const retry = container.querySelector("button")!;
+    expect(retry).toBeEnabled();
     expect(container.textContent).not.toContain("Internal sensitive details");
-    expect(container.querySelector('[role="alert"]')).not.toBeNull();
-    await act(async () => button.click());
+    expect(retry.closest('[data-slot="alert-actions"]')).not.toBeNull();
+    await act(async () => retry.click());
     expect(mocks.consume).toHaveBeenCalledOnce();
     expect(mocks.minimize).toHaveBeenCalledOnce();
   });
@@ -264,8 +265,9 @@ describe("SemanticTypeDraftButton", () => {
     expect(mocks.minimize).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain("Private implementation details");
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
-    expect(button.disabled).toBe(false);
-    await act(async () => button.click());
+    const retry = container.querySelector("button")!;
+    expect(retry).toBeEnabled();
+    await act(async () => retry.click());
     expect(mocks.open).toHaveBeenCalledTimes(2);
     expect(mocks.consume).toHaveBeenCalledOnce();
     expect(mocks.minimize).toHaveBeenCalledOnce();
@@ -342,8 +344,9 @@ describe("SemanticTypeDraftButton", () => {
     const warning = container.querySelector('[role="alert"]')!;
     expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
     expect(warning).not.toHaveClass("text-error", "border-0", "bg-transparent");
-    expect(warning.querySelector("button")).toBeNull();
-    expect(button.closest("[data-agent-action-group]")?.previousElementSibling).toBe(warning);
+    const retry = warning.querySelector('[data-slot="alert-actions"] button');
+    expect(retry).toHaveTextContent("Retry");
+    expect(retry).toBeEnabled();
   });
 
   test.each(["user", "workspace", "chat", "chat-owner"])("rejects a changed %s while validation is pending", async changed => {

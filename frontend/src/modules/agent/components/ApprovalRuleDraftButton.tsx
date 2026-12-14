@@ -84,7 +84,6 @@ export function ApprovalRuleDraftButton({
     const initialPath = router.currentRoute.value.fullPath;
     inFlight.current = true;
     setLoading(true);
-    setFailure(undefined);
     try {
       if (!context || !getApprovalRuleDraft(draftId, context))
         throw new DraftHandoffBlockedError(
@@ -129,6 +128,7 @@ export function ApprovalRuleDraftButton({
           expected ? "applied" : "opened"
         );
       consumeApprovalRuleDraft(draftId, context);
+      setFailure(undefined);
       minimizeAgentAfterPageHandoff(handoffContext);
     } catch (error) {
       setFailure(

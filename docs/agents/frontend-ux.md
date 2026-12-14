@@ -383,15 +383,19 @@ solely because that content appears inside a button.
 - Framed alerts MUST keep their own actions inside the alert. Pass an
   `AlertActions` row through the shared `Alert`'s `actions` prop for a
   footer aligned with the title and body copy, not the severity icon.
+  This includes recovery commands supplied by a parent and draft actions
+  that become Retry. Keep unrelated form decisions and unaffected draft
+  modes outside the alert.
 - Standalone notices and operation failures MUST use a framed alert, including
   in dialogs, popovers, and Agent responses. This covers stopped or interrupted
   runs, recovery blockers, and token-limit warnings. Keep the shared icon beside
   the entire content column, including expandable details and commands. Do not
   hide or replace the icon, indent the footer manually, or wrap a caption in a
   custom status panel. An action failure belongs outside the action row.
-- In short Agent windows, let long diagnostics scroll without pushing recovery
-  actions or the composer out of view. Use `Alert`'s `scrollable` option for
-  height-constrained messages with a pinned footer.
+- Let alerts grow with expanded details. Do not cap the message height or
+  pin actions over the text. In Agent, use the available phone height first.
+  If the notice still cannot fit, scroll it as a whole with its actions and
+  keep the composer reachable.
 - Reserve captions for inline feedback within a field, tool result, or
   permission preview. If the message owns a command (Retry, Refresh, Verify),
   use a framed alert even in a picker. Ordinary empty states are not alerts.

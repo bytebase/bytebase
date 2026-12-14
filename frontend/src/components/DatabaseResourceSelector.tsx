@@ -923,11 +923,9 @@ export function DatabaseResourceSelector({
           scopeOptions={scopeOptions}
         />
       </div>
-      <div
-        className="flex flex-col @md/selector:flex-row"
-        style={{ height: "min(24rem, 60vh)" }}
-      >
-        <div className="flex min-h-0 min-w-0 flex-2 flex-col border-b border-control-border @md/selector:flex-1 @md/selector:border-r @md/selector:border-b-0">
+      {/* Let stacked lists grow with their rows, reserving space for the filter and form controls. */}
+      <div className="grid min-h-[clamp(14rem,55dvh,24rem)] max-h-[min(40rem,calc(100dvh-16rem))] grid-rows-[minmax(0,2fr)_minmax(0,1fr)] @md/selector:flex @md/selector:h-[min(24rem,60vh)] @md/selector:min-h-0 @md/selector:max-h-none">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col border-b border-control-border @md/selector:border-r @md/selector:border-b-0">
           <div className="flex items-center justify-between px-3 py-1.5 bg-control-bg border-b border-control-border text-xs text-control-light">
             <Button
               appearance="secondary"
@@ -1079,6 +1077,7 @@ export function DatabaseResourceSelector({
               <div className="px-3 py-2">
                 <Alert
                   variant="error"
+                  aria-busy={loadingMore}
                   actions={
                     <AlertActions>
                       {nextPageToken ? (
@@ -1086,7 +1085,9 @@ export function DatabaseResourceSelector({
                           onClick={loadMore}
                           disabled={loadingMore}
                         >
-                          {t("common.retry")}
+                          {loadingMore
+                            ? `${t("common.loading")}...`
+                            : t("common.retry")}
                         </AlertRetryButton>
                       ) : (
                         <AlertRetryButton

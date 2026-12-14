@@ -254,8 +254,7 @@ function TokenBudgetStatus({
   return (
     <Alert
       variant={(paused && !showRetry) || showThreshold ? "warning" : "info"}
-      className="min-h-28 min-w-0"
-      scrollable
+      className="min-w-0 shrink-0"
       role="region"
       aria-label={t("agent.token-budget.title")}
       data-agent-token-budget
