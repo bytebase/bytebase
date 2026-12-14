@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { EXTERNAL_URL_PLACEHOLDER } from "../gitopsWorkflowYaml";
 import { FilesSection } from "./FilesSection";
 
 const mocks = vi.hoisted(() => ({
@@ -41,7 +42,7 @@ function renderFiles(urlMissing = false) {
         folder: "migrations",
         repositoryName: "",
         repositoryUrl: "",
-        files: [{ path, content }],
+        files: [{ path, content: urlMissing ? `url: ${EXTERNAL_URL_PLACEHOLDER}` : content }],
         urlMissing,
         exportCandidates: [],
         schemaDatabase: undefined,
@@ -79,6 +80,7 @@ test("retains missing-URL disabling without disabling path Copy", async () => {
   expect(alert).not.toHaveClass("text-warning");
   expect(alert.querySelectorAll("svg")).toHaveLength(1);
   expect(alert.querySelector("mark")).toHaveClass("text-main", "bg-warning/20");
+  expect(screen.getByText(EXTERNAL_URL_PLACEHOLDER, { selector: "pre mark" })).toHaveClass("text-warning");
   const copy = screen.getByRole("button", { name: "gitops.setup.files.copy-off" });
   const copyPath = screen.getByRole("button", { name: "gitops.setup.files.copy-path" });
   expect(copy).toBeDisabled();

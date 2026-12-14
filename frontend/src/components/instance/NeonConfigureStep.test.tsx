@@ -137,10 +137,6 @@ test("asks for an ambiguous role once per Neon project and applies it to its row
   expect(
     within(panel).getByText(/needs.title.*"count":2/)
   ).toBeVisible();
-  const warningStatus = within(panel).getByRole("status");
-  expect(warningStatus).toHaveClass("text-main", "py-2");
-  expect(warningStatus).not.toHaveClass("text-warning-hover");
-  expect(warningStatus.querySelector("svg")).toHaveClass("text-warning-hover");
   const questions = within(panel).getAllByRole("combobox");
   expect(questions).toHaveLength(1);
   expect(

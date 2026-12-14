@@ -236,7 +236,7 @@ function Steps({
                 <Trans
                   i18nKey="gitops.setup.files.url-missing"
                   values={{ placeholder: EXTERNAL_URL_PLACEHOLDER }}
-                  components={{ code: <PlaceholderMark /> }}
+                  components={{ code: <PlaceholderMark inAlert /> }}
                 />
               }
             />
@@ -387,11 +387,18 @@ function GuideStep({
 
 function PlaceholderMark({
   children,
+  inAlert = false,
 }: {
   readonly children?: React.ReactNode;
+  readonly inAlert?: boolean;
 }) {
   return (
-    <mark className="rounded-xs bg-warning/20 px-1 font-mono text-main">
+    <mark
+      className={cn(
+        "rounded-xs bg-warning/20 px-1 font-mono",
+        inAlert ? "text-main" : "text-warning"
+      )}
+    >
       {children}
     </mark>
   );

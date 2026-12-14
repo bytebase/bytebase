@@ -19,7 +19,6 @@ import { Button } from "@/components/ui/button";
 import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { projectNamePrefix } from "@/lib/resourceName";
-import { cn } from "@/lib/utils";
 import type { AccessGrantDraft } from "@/modules/sql-editor/model/accessGrantDraft";
 import { canShareSqlExecutionSnapshots } from "@/modules/sql-editor/model/executionEvidencePolicy";
 import { useAppStore } from "@/stores/app";
@@ -5115,8 +5114,11 @@ export function AgentInput({
     </div>
   );
 
-  const notices = (
-    <div className="flex min-h-0 flex-col gap-3 overflow-y-auto empty:hidden">
+  return (
+    <div
+      ref={composerRef}
+      className="flex max-h-full min-h-0 flex-col gap-3 border-t p-3 has-[>[role=alert]]:overflow-y-auto has-[>[data-agent-token-budget]]:overflow-y-auto"
+    >
       <AgentFollowUpQueueList
         queue={followUpQueue}
         disabled={remoteBusy}
@@ -5236,18 +5238,7 @@ export function AgentInput({
           onEndRun={endCurrentRun}
         />
       )}
-    </div>
-  );
-
-  return (
-    <div
-      ref={composerRef}
-      className="flex max-h-full min-h-0 flex-col gap-3 border-t p-3"
-    >
-      {notices}
-      <div
-        className={cn("flex min-w-0 flex-col", currentPendingAsk && "min-h-0")}
-      >
+      <div className="flex min-h-0 min-w-0 flex-col">
         {/* Pending ask banner */}
         {currentPendingAsk && (
           <div

@@ -16,7 +16,7 @@ export function ExportGrantLookupStatus({
   if (loading)
     return (
       <Button size="sm" appearance="secondary" disabled>
-        <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
+        <LoaderCircle className="animate-spin" />
         {t("sql-editor.export-grant-lookup-loading")}
       </Button>
     );

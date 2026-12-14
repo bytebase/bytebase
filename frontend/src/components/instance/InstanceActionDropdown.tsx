@@ -66,11 +66,11 @@ export function InstanceActionDropdown({
     archiveTargetRef.current = null;
     setShowArchiveConfirm(false);
     setForceArchive(false);
+    setArchiveOutcomeUnknown(false);
   }, []);
 
   useLayoutEffect(() => {
     closeArchiveReview();
-    setArchiveOutcomeUnknown(false);
     setShowDeleteConfirm(false);
     return () => {
       archiveTargetRef.current = null;
@@ -237,15 +237,8 @@ export function InstanceActionDropdown({
           {showDelete && (
             <DropdownMenuItem
               className="text-error"
-              disabled={archiveOutcomeUnknown}
               onClick={() => {
-                // Permanent deletion archives active instances first.
-                if (
-                  archiveOutcomeUnknown ||
-                  archivingRef.current ||
-                  restoringRef.current
-                )
-                  return;
+                if (archivingRef.current || restoringRef.current) return;
                 skipMenuFinalFocusRef.current = true;
                 setMenuOpen(false);
                 setShowDeleteConfirm(true);

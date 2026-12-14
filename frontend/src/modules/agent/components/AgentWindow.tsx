@@ -945,9 +945,6 @@ export function AgentWindow() {
     () => Math.max(1, viewportSize.height - WINDOW_MARGIN * 2),
     [viewportSize.height]
   );
-  // When the viewport already dictates the width, use its full available
-  // height too, without saving the phone layout as the desktop preference.
-  const fitViewport = maxWidth() <= MIN_WIDTH;
 
   const clampWidth = useCallback(
     (width: number) => {
@@ -960,11 +957,10 @@ export function AgentWindow() {
   const clampHeight = useCallback(
     (height: number) => {
       const max = maxHeight();
-      if (fitViewport) return max;
       const min = Math.min(MIN_HEIGHT, max);
       return Math.min(max, Math.max(min, Math.round(height)));
     },
-    [fitViewport, maxHeight]
+    [maxHeight]
   );
 
   const getDisplaySize = useCallback(
@@ -1170,8 +1166,7 @@ export function AgentWindow() {
     hasRunningHistoryChat || !showArchivedOnly || archivedChats.length === 0;
   const isDeleteAllDisabled =
     hasRunningHistoryChat || !showArchivedOnly || archivedChats.length === 0;
-  const canResizeWindow =
-    supportsFinePointer && presentation === "floating" && !fitViewport;
+  const canResizeWindow = supportsFinePointer && presentation === "floating";
 
   useEffect(() => {
     if (!visible || missingProjectContexts.length === 0) return;
@@ -2096,8 +2091,8 @@ export function AgentWindow() {
   // --- Resize handlers ---
 
   useLayoutEffect(() => {
-    if (!canResizeWindow) resizeCleanupRef.current?.();
-  }, [canResizeWindow]);
+    if (presentation !== "floating") resizeCleanupRef.current?.();
+  }, [presentation]);
 
   const startResize = useCallback(
     (
@@ -2204,7 +2199,7 @@ export function AgentWindow() {
 
   useLayoutEffect(() => {
     const el = windowRef.current;
-    if (!el || presentation !== "floating" || fitViewport) {
+    if (!el || presentation !== "floating") {
       resizeObserverRef.current?.disconnect();
       return;
     }
@@ -2240,7 +2235,6 @@ export function AgentWindow() {
     visible,
     minimized,
     presentation,
-    fitViewport,
     viewportSize.width,
     viewportSize.height,
   ]);
@@ -2623,7 +2617,7 @@ export function AgentWindow() {
           >
             <AgentChat
               onOpenAccessGrantDraft={openAccessGrantDraft}
-              className="min-h-14 flex-1"
+              className="min-h-0 flex-1"
               context={conversationContext}
               contextLabel={
                 conversationContext

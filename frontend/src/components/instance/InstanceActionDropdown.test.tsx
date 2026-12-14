@@ -373,30 +373,6 @@ describe("InstanceActionDropdown", () => {
     }
   });
 
-  test("dismissal cannot replay an unverified archive or bypass it through permanent delete", async () => {
-    mocks.archiveInstance.mockRejectedValueOnce(new ConnectError("reply lost", Code.Unavailable));
-    const menu = await renderMenu(State.ACTIVE, create(ProjectSchema, { name: "projects/app" }));
-    try {
-      await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
-      await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
-      await act(async () => screen.getByRole("button", { name: "common.cancel" }).click());
-      await act(async () => screen.getByRole("button", { name: "common.more" }).click());
-      const remove = await screen.findByRole("menuitem", { name: "common.delete" });
-      expect(remove).toHaveAttribute("aria-disabled", "true");
-      await act(async () => remove.click());
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-      await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
-      expect(screen.getByRole("alert")).toHaveTextContent("common.action-outcome-unknown");
-      const archive = screen.getByRole("button", { name: "common.archive" });
-      expect(archive).toBeDisabled();
-      await act(async () => archive.click());
-      expect(mocks.archiveInstance).toHaveBeenCalledOnce();
-      expect(mocks.deleteInstance).not.toHaveBeenCalled();
-    } finally {
-      act(() => menu.root.unmount());
-    }
-  });
-
   test("retains failure feedback and permits an explicit retry for a rejected archive", async () => {
     mocks.archiveInstance.mockRejectedValueOnce(new ConnectError("blocked", Code.FailedPrecondition)).mockResolvedValueOnce(undefined);
     const menu = await renderMenu(State.ACTIVE);

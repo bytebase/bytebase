@@ -712,7 +712,7 @@ async function captureScenario(
 }
 
 for (const [width, height] of [[320, 568], [390, 667], [844, 390]]) {
-  test(`Agent keeps the composer reachable below expanded token details at ${width}x${height}`, async ({
+  test(`Agent keeps expanded token details and actions reachable at ${width}x${height}`, async ({
     page,
     provider,
   }, testInfo) => {
@@ -725,29 +725,23 @@ for (const [width, height] of [[320, 568], [390, 667], [844, 390]]) {
     const composer = agent.locator("[data-agent-composer]");
     const actions = status.locator("[data-agent-token-budget-actions]");
     const partial = status.getByText("Some token usage was not reported.");
-    await expect(composer).toBeInViewport({ ratio: 1 });
+    await expect(status).toBeInViewport({ ratio: 1 });
     await expect(status.getByRole("status")).toBeInViewport({ ratio: 1 });
-    if (height < width) {
-      await captureScenario(page, composer, "token-expanded", width, testInfo);
-      await actions.scrollIntoViewIfNeeded();
-    } else {
-      await expect(status).toBeInViewport({ ratio: 1 });
-    }
     await expect(status.locator("pre")).toBeInViewport({ ratio: 1 });
     await expect(partial).toBeInViewport({ ratio: 1 });
     await expect(actions).toBeInViewport({ ratio: 1 });
+    await captureScenario(page, status, "token-expanded", width, testInfo);
+    await status.hover();
+    await page.mouse.wheel(0, height);
     await expect(composer).toBeInViewport({ ratio: 1 });
-    await captureScenario(
-      page,
-      composer,
-      height < width ? "token-scrolled" : "token-expanded",
-      width,
-      testInfo
-    );
+    const send = agent.locator("[data-agent-send]");
+    await expect(send).toBeInViewport({ ratio: 1 });
     await composer.locator("textarea").fill("A long draft.\n".repeat(30));
-    await expect(composer).toBeInViewport({ ratio: 1 });
+    await send.scrollIntoViewIfNeeded();
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await status.scrollIntoViewIfNeeded();
+    await expect(status).toBeInViewport({ ratio: 1 });
     await expect(actions).toBeInViewport({ ratio: 1 });
-    await expect(agent.locator("[data-agent-send]")).toBeInViewport({ ratio: 1 });
     expect(provider.calls).toBe(0);
   });
 }

@@ -399,9 +399,8 @@ solely because that content appears inside a button.
   hide or replace the icon, indent the footer manually, or wrap a caption in a
   custom status panel. An action failure belongs outside the action row.
 - Let alerts grow with expanded details. Do not cap the message height or
-  pin actions over the text. In Agent, use the available phone height first.
-  If the notice still cannot fit, scroll it as a whole with its actions and
-  keep the composer reachable.
+  pin actions over the text. Keep the alert and its actions reachable
+  without resizing the surrounding window.
 - Reserve captions for inline feedback within a field, tool result, or
   permission preview. If the message owns a command (Retry, Refresh, Verify),
   use a framed alert even in a picker. Ordinary empty states are not alerts.

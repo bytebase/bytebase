@@ -914,7 +914,7 @@ export function DatabaseResourceSelector({
   };
 
   return (
-    <div className="@container/selector border border-control-border rounded-sm overflow-hidden">
+    <div className="border border-control-border rounded-sm overflow-hidden">
       <div className="bg-control-bg border-b border-control-border px-2 py-1.5">
         <AdvancedSearch
           placeholder={t("common.filter")}
@@ -923,9 +923,8 @@ export function DatabaseResourceSelector({
           scopeOptions={scopeOptions}
         />
       </div>
-      {/* Let stacked lists grow with their rows, reserving space for the filter and form controls. */}
-      <div className="grid min-h-[clamp(14rem,55dvh,24rem)] max-h-[min(40rem,calc(100dvh-16rem))] grid-rows-[minmax(0,2fr)_minmax(0,1fr)] @md/selector:flex @md/selector:h-[min(24rem,60vh)] @md/selector:min-h-0 @md/selector:max-h-none">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col border-b border-control-border @md/selector:border-r @md/selector:border-b-0">
+      <div className="flex" style={{ height: "min(24rem, 60vh)" }}>
+        <div className="flex-1 flex flex-col border-r border-control-border min-w-0">
           <div className="flex items-center justify-between px-3 py-1.5 bg-control-bg border-b border-control-border text-xs text-control-light">
             <Button
               appearance="secondary"
@@ -1119,7 +1118,7 @@ export function DatabaseResourceSelector({
             )}
           </div>
         </div>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex-1 flex flex-col min-w-0">
           <div className="flex items-center px-3 py-1.5 bg-control-bg border-b border-control-border text-xs text-control-light">
             <span>
               {value.length} {t("common.items", { count: value.length })}{" "}
