@@ -438,6 +438,10 @@ is Agent.
 | Plan or release | `Plans / #109`. The plan's title is the large heading on the page. |
 | Home, SQL Editor | No visible name. Keep an `h1` with `sr-only`. |
 
+**The project is always visible.** When the sidebar is hidden, and on phones, the project name comes
+first in the top bar: `Orders / Plans / #109`, or `Orders / Issues` on a list. While the sidebar is
+open, its switcher already shows the project, so the top bar doesn't repeat it.
+
 Today's header has two things the mockups don't show: **Want help** (Free plan) and, inside a project,
 **My Issues**. Put both in the account menu.
 
@@ -467,6 +471,8 @@ the E2E suite pass. This changes how people get around, so check the PR against 
 - Filters are menus in the list header: Author, Type, Risk, Approval, Label, Created and sort. Check
   each against the filters in `issue_service.proto`, and leave out any the API can't do.
 - A switch for comfortable or compact rows. Compact hides the second line but keeps the risk icon.
+- My Issues mixes projects, so each row also names its project, first on the second line. In compact
+  rows the project stays, next to the title. Inside a project, leave it out.
 - Ticking a row turns the header into bulk actions.
 - Remove the blue banner (`issue.subtitle`).
 
@@ -485,6 +491,9 @@ the E2E suite pass. This changes how people get around, so check the PR against 
   a tab.
 - Two columns: the change and its activity on the left, and on the right a quiet column of about 264px
   with Approval, Checks, Labels and Options. On narrow screens the right column goes below.
+- On those narrow screens, one compact line under the title, beside the Review button, keeps what a
+  reviewer needs before acting: the risk badge, `0 of 1 approved` and the checks result. Each part
+  jumps to its full section. Deploy uses the same line.
 - Databases are one line, grouped by environment, so Prod is marked once.
 - The picture shows a plan with one change. A plan with several keeps its change tabs
   (`PlanDetailChangesBranch.tsx`), and the databases, SQL and Options follow the selected change.
@@ -509,6 +518,11 @@ comment links, and the Review button at the top right.
 - The button names the place: **Deploy to Prod**. A small dialog lists the databases, offers Schedule
   and asks once. It replaces the side sheet for running tasks, so it must also keep that sheet's
   validation errors and its Skip prior backup option.
+- **After a failure, the button says exactly what it will run.** Today's stage action also runs tasks
+  that were canceled or never started (`RUNNABLE_TASK_STATUSES`), and that stays. When only failed
+  tasks are left, it says **Rerun 1 failed**. Otherwise it says **Deploy remaining 3 to Prod**. The
+  dialog lists every database it will run, grouped as failed, canceled and not started. The picture's
+  "Rerun failed" has no count and covers only the first case.
 - Stages are tabs with counts.
 - The SQL shows once below the stages **only when every task in the stage uses the same sheet**
   (`sheetNameOfTaskV1`), as in the picture. A plan can hold several changes, or different SQL for each
@@ -554,7 +568,8 @@ AI is off.
 - One column, 768px. The question box comes first, with three visible suggestions. It holds only the
   text and Send; `@` picks a project or database, so there is no picker in it.
 - **Needs you** comes next: failed deploys, approvals waiting for me, plans ready to deploy. Then
-  **Jump back in** replaces Quick links.
+  **Jump back in** replaces Quick links. On the workspace Home, every row in both lists names its
+  project, which the pictures leave out.
 - Without AI, the same two lists lead the page, and setting up AI is one quiet line for people who can
   do it.
 - A new workspace shows only Getting started, once, with all three steps visible.
@@ -579,7 +594,14 @@ issue filter already supports.
 - The Run menu holds Explain, the data source and the row limit. Don't put them on the toolbar.
 - The ⋯ menu holds Upload SQL and Admin mode.
 - One strip of icons instead of two. The schema tree lists views, functions and sequences by name.
-- Masked columns are marked in the schema tree.
+- The schema tree marks columns that **may be** masked, and only results say a column **is** masked.
+  Real masking depends on the user, exemptions and access grants, so the tree can't know it. Give the
+  tree a quiet `shield` icon with the tooltip "May be masked, depending on your access". Keep the
+  crossed-out eye and the masking reason for results. The picture uses the eye for both. A column
+  without a mark is not a promise that it's readable, so never say it is.
+  The mark comes from the column's semantic type in `GetDatabaseCatalog`. The editor doesn't load that
+  today, and it needs `bb.databaseCatalogs.get`, so ship the mark in its own PR and show none without
+  the permission.
 - Export is a plain button. Run is the only strong one.
 
 **Keep:** the shaded statement, which is the one Run will run. Also the home tab, engine icons,
@@ -619,8 +641,10 @@ and workspace pages.
 - Five columns: time, actor, action, target, result. Everything else is in the row, which opens in
   place.
 - The target reads `Plan: Record shipment carrier` with the ID or instance below in small text.
-- **Never fetch a resource to draw a row.** The title comes from the log's own request and response,
-  or from another loaded row about the same resource. Without one, show `Plan: 101`.
+- **Never fetch a resource to draw a row.** The title comes only from that event's own request or
+  response, so it's the name the resource had at the time. Never borrow it from another row, because
+  the resource may have been renamed in between. Without a recorded title, show `Plan: 101`. The
+  picture shows titles on more rows than this allows.
 - The action comes from the method name: `CreatePlan` becomes "Create plan". No list to maintain.
 - A row of menus replaces the filter box. **Denied** is the only colored result.
 
