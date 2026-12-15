@@ -240,6 +240,8 @@ export const PlanTypeSchema = /*@__PURE__*/
   enumDesc(file_v1_subscription_service, 1);
 
 /**
+ * Identifies a subscription plan. Enum values do not define a feature hierarchy.
+ *
  * @generated from enum bytebase.v1.PlanType
  */
 export const PlanType = /*@__PURE__*/

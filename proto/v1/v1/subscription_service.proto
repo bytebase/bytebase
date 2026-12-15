@@ -251,8 +251,7 @@ message ListPurchasePlansResponse {
   repeated PurchasePlan plans = 1;
 }
 
-// Existing types
-
+// Identifies a subscription plan. Enum values do not define a feature hierarchy.
 enum PlanType {
   // Unspecified plan type.
   PLAN_TYPE_UNSPECIFIED = 0;
@@ -267,15 +266,24 @@ enum PlanType {
   ENTERPRISE = 3;
 }
 
+// A workspace's subscription. Use entitlements for feature checks and limits
+// rather than inferring them from the plan or the license claims below.
 message Subscription {
+  // Effective plan after license validation. An expired license resolves to FREE.
   PlanType plan = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 
+  // Seat limit from the license. Zero or negative values use the plan default.
   int32 seats = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 
+  // Instance registration limit from the license. Only positive values override
+  // the plan default.
   int32 instances = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 
+  // Licensed activation limit, not the number of instances currently activated.
+  // Zero means no activation slots; a negative value means unlimited.
   int32 active_instances = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 
+  // License expiration, retained even when the workspace falls back to FREE.
   google.protobuf.Timestamp expires_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   bool trialing = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -288,24 +296,48 @@ message Subscription {
   // Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
   string etag = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // Effective workspace policy, independent of the raw license claims above.
+  // Plan defaults with license overrides applied. Older servers may omit this
+  // field. A present but empty policy grants no features.
   SubscriptionEntitlements entitlements = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// Limits are effective counts; -1 means unlimited.
+// Product access for this workspace. It does not grant the caller IAM permissions.
+// Each maximum is a capacity, not current usage; -1 means unlimited.
 message SubscriptionEntitlements {
+  // Features included in the subscription, before any per-instance checks.
   repeated PlanFeature features = 1;
+
+  // Catalog-wide list of features subject to instance activation. Membership
+  // here does not grant access: the feature must also appear in features.
   repeated PlanFeature instance_features = 2;
+
+  // Maximum number of seat-occupying users in the workspace.
   int32 maximum_seat_count = 3;
+
+  // Maximum number of instances the workspace can register.
   int32 maximum_instance_count = 4;
+
+  // Maximum number of activated instances. This can be lower than the
+  // registration limit when licenses are assigned to individual instances.
   int32 maximum_active_instance_count = 5;
+
+  // How far back audit logs are visible: 0 for no access, -1 for all history.
   int32 audit_log_retention_days = 6;
+
+  // Plan suggestions for catalog features, including those already granted.
+  // Entries follow catalog order. A missing entry means there is no suggested plan.
   repeated FeatureRequirement requirements = 7;
+
+  // When true, an included instance feature also requires an activated target.
+  // False means the plan skips this check or every registrable instance is covered.
   bool requires_instance_activation = 8;
 }
 
+// A display hint, not an access check. Plans need not inherit each other's features.
 message FeatureRequirement {
   PlanFeature feature = 1;
+
+  // First plan in catalog order that includes this feature.
   PlanType minimum_plan = 2;
 }
 
@@ -397,36 +429,67 @@ enum PlanFeature {
   FEATURE_AI_SQL_REVIEW = 73;
 }
 
-// PlanConfig represents the configuration for all plans loaded from plan.yaml
+// Shared catalog loaded from plan.yaml. These are configuration inputs, not
+// the resolved entitlements returned for an individual workspace.
 message PlanConfig {
+  // Declaration order determines the minimum plan displayed for each feature.
   repeated PlanLimitConfig plans = 1;
+
+  // Features that can require activation of the target instance.
   repeated PlanFeature instance_features = 2;
+
+  // Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups.
   map<string, FeatureGroup> feature_groups = 3;
 }
 
+// A set of features that a plan can include by name.
 message FeatureGroup {
   repeated PlanFeature features = 1;
 }
 
-// PlanLimitConfig represents a single plan's configuration
+// Defaults for one plan before license overrides.
 message PlanLimitConfig {
   PlanType type = 1;
+
+  // Default registration limit: a positive instance count or -1 for unlimited.
   int32 maximum_instance_count = 2;
+
+  // Default seat limit: a positive seat count or -1 for unlimited.
   int32 maximum_seat_count = 3;
-  // Plan-specific features in addition to the shared groups.
+
+  // Additional grants specific to this plan, such as a support entitlement.
   repeated PlanFeature features = 4;
+
+  // Named groups to include. Each feature must occur only once across all
+  // referenced groups and the plan-specific features.
   repeated string groups = 5;
+
+  // Audit log visibility in days. Use 0 without audit access, -1 for unlimited
+  // access, or a positive window when the plan includes audit logs.
   int32 audit_log_retention_days = 6;
+
+  // Whether instance features require assignment when activation capacity
+  // is lower than registration capacity.
   bool requires_instance_activation = 7;
-  // Presence puts this plan in the purchase catalog.
+
+  // Omit to exclude the plan from the purchase catalog. An empty offer lists
+  // the plan without enabling self-service purchase.
   PlanOffer offer = 8;
 }
 
+// Purchase terms, independent of the features and limits a workspace receives.
 message PlanOffer {
+  // Whether the plan can be purchased directly through checkout.
   bool self_service_purchase = 1;
+
+  // Seats deducted from the purchased quantity when calculating the price.
+  // This does not increase the workspace's seat limit.
   int32 free_seat_count = 2;
-  // USD cents.
+
+  // Monthly price per billable seat in USD cents, even for annual billing.
   int32 price_per_seat_per_month = 3;
+
+  // Billing intervals offered at checkout. Self-service plans require at least one.
   repeated BillingInterval intervals = 4;
 }
 

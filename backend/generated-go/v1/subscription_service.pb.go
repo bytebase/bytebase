@@ -72,6 +72,7 @@ func (BillingInterval) EnumDescriptor() ([]byte, []int) {
 	return file_v1_subscription_service_proto_rawDescGZIP(), []int{0}
 }
 
+// Identifies a subscription plan. Enum values do not define a feature hierarchy.
 type PlanType int32
 
 const (
@@ -1453,20 +1454,30 @@ func (x *ListPurchasePlansResponse) GetPlans() []*PurchasePlan {
 	return nil
 }
 
+// A workspace's subscription. Use entitlements for feature checks and limits
+// rather than inferring them from the plan or the license claims below.
 type Subscription struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Plan            PlanType               `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
-	Seats           int32                  `protobuf:"varint,2,opt,name=seats,proto3" json:"seats,omitempty"`
-	Instances       int32                  `protobuf:"varint,3,opt,name=instances,proto3" json:"instances,omitempty"`
-	ActiveInstances int32                  `protobuf:"varint,4,opt,name=active_instances,json=activeInstances,proto3" json:"active_instances,omitempty"`
-	ExpiresTime     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expires_time,json=expiresTime,proto3" json:"expires_time,omitempty"`
-	Trialing        bool                   `protobuf:"varint,6,opt,name=trialing,proto3" json:"trialing,omitempty"`
-	OrgName         string                 `protobuf:"bytes,7,opt,name=org_name,json=orgName,proto3" json:"org_name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Effective plan after license validation. An expired license resolves to FREE.
+	Plan PlanType `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
+	// Seat limit from the license. Zero or negative values use the plan default.
+	Seats int32 `protobuf:"varint,2,opt,name=seats,proto3" json:"seats,omitempty"`
+	// Instance registration limit from the license. Only positive values override
+	// the plan default.
+	Instances int32 `protobuf:"varint,3,opt,name=instances,proto3" json:"instances,omitempty"`
+	// Licensed activation limit, not the number of instances currently activated.
+	// Zero means no activation slots; a negative value means unlimited.
+	ActiveInstances int32 `protobuf:"varint,4,opt,name=active_instances,json=activeInstances,proto3" json:"active_instances,omitempty"`
+	// License expiration, retained even when the workspace falls back to FREE.
+	ExpiresTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expires_time,json=expiresTime,proto3" json:"expires_time,omitempty"`
+	Trialing    bool                   `protobuf:"varint,6,opt,name=trialing,proto3" json:"trialing,omitempty"`
+	OrgName     string                 `protobuf:"bytes,7,opt,name=org_name,json=orgName,proto3" json:"org_name,omitempty"`
 	// Whether high availability (multiple replicas) is enabled.
 	Ha bool `protobuf:"varint,8,opt,name=ha,proto3" json:"ha,omitempty"`
 	// Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
 	Etag string `protobuf:"bytes,9,opt,name=etag,proto3" json:"etag,omitempty"`
-	// Effective workspace policy, independent of the raw license claims above.
+	// Plan defaults with license overrides applied. Older servers may omit this
+	// field. A present but empty policy grants no features.
 	Entitlements  *SubscriptionEntitlements `protobuf:"bytes,10,opt,name=entitlements,proto3" json:"entitlements,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1572,17 +1583,30 @@ func (x *Subscription) GetEntitlements() *SubscriptionEntitlements {
 	return nil
 }
 
-// Limits are effective counts; -1 means unlimited.
+// Product access for this workspace. It does not grant the caller IAM permissions.
+// Each maximum is a capacity, not current usage; -1 means unlimited.
 type SubscriptionEntitlements struct {
-	state                      protoimpl.MessageState `protogen:"open.v1"`
-	Features                   []PlanFeature          `protobuf:"varint,1,rep,packed,name=features,proto3,enum=bytebase.v1.PlanFeature" json:"features,omitempty"`
-	InstanceFeatures           []PlanFeature          `protobuf:"varint,2,rep,packed,name=instance_features,json=instanceFeatures,proto3,enum=bytebase.v1.PlanFeature" json:"instance_features,omitempty"`
-	MaximumSeatCount           int32                  `protobuf:"varint,3,opt,name=maximum_seat_count,json=maximumSeatCount,proto3" json:"maximum_seat_count,omitempty"`
-	MaximumInstanceCount       int32                  `protobuf:"varint,4,opt,name=maximum_instance_count,json=maximumInstanceCount,proto3" json:"maximum_instance_count,omitempty"`
-	MaximumActiveInstanceCount int32                  `protobuf:"varint,5,opt,name=maximum_active_instance_count,json=maximumActiveInstanceCount,proto3" json:"maximum_active_instance_count,omitempty"`
-	AuditLogRetentionDays      int32                  `protobuf:"varint,6,opt,name=audit_log_retention_days,json=auditLogRetentionDays,proto3" json:"audit_log_retention_days,omitempty"`
-	Requirements               []*FeatureRequirement  `protobuf:"bytes,7,rep,name=requirements,proto3" json:"requirements,omitempty"`
-	RequiresInstanceActivation bool                   `protobuf:"varint,8,opt,name=requires_instance_activation,json=requiresInstanceActivation,proto3" json:"requires_instance_activation,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Features included in the subscription, before any per-instance checks.
+	Features []PlanFeature `protobuf:"varint,1,rep,packed,name=features,proto3,enum=bytebase.v1.PlanFeature" json:"features,omitempty"`
+	// Catalog-wide list of features subject to instance activation. Membership
+	// here does not grant access: the feature must also appear in features.
+	InstanceFeatures []PlanFeature `protobuf:"varint,2,rep,packed,name=instance_features,json=instanceFeatures,proto3,enum=bytebase.v1.PlanFeature" json:"instance_features,omitempty"`
+	// Maximum number of seat-occupying users in the workspace.
+	MaximumSeatCount int32 `protobuf:"varint,3,opt,name=maximum_seat_count,json=maximumSeatCount,proto3" json:"maximum_seat_count,omitempty"`
+	// Maximum number of instances the workspace can register.
+	MaximumInstanceCount int32 `protobuf:"varint,4,opt,name=maximum_instance_count,json=maximumInstanceCount,proto3" json:"maximum_instance_count,omitempty"`
+	// Maximum number of activated instances. This can be lower than the
+	// registration limit when licenses are assigned to individual instances.
+	MaximumActiveInstanceCount int32 `protobuf:"varint,5,opt,name=maximum_active_instance_count,json=maximumActiveInstanceCount,proto3" json:"maximum_active_instance_count,omitempty"`
+	// How far back audit logs are visible: 0 for no access, -1 for all history.
+	AuditLogRetentionDays int32 `protobuf:"varint,6,opt,name=audit_log_retention_days,json=auditLogRetentionDays,proto3" json:"audit_log_retention_days,omitempty"`
+	// Plan suggestions for catalog features, including those already granted.
+	// Entries follow catalog order. A missing entry means there is no suggested plan.
+	Requirements []*FeatureRequirement `protobuf:"bytes,7,rep,name=requirements,proto3" json:"requirements,omitempty"`
+	// When true, an included instance feature also requires an activated target.
+	// False means the plan skips this check or every registrable instance is covered.
+	RequiresInstanceActivation bool `protobuf:"varint,8,opt,name=requires_instance_activation,json=requiresInstanceActivation,proto3" json:"requires_instance_activation,omitempty"`
 	unknownFields              protoimpl.UnknownFields
 	sizeCache                  protoimpl.SizeCache
 }
@@ -1673,10 +1697,12 @@ func (x *SubscriptionEntitlements) GetRequiresInstanceActivation() bool {
 	return false
 }
 
+// A display hint, not an access check. Plans need not inherit each other's features.
 type FeatureRequirement struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Feature       PlanFeature            `protobuf:"varint,1,opt,name=feature,proto3,enum=bytebase.v1.PlanFeature" json:"feature,omitempty"`
-	MinimumPlan   PlanType               `protobuf:"varint,2,opt,name=minimum_plan,json=minimumPlan,proto3,enum=bytebase.v1.PlanType" json:"minimum_plan,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Feature PlanFeature            `protobuf:"varint,1,opt,name=feature,proto3,enum=bytebase.v1.PlanFeature" json:"feature,omitempty"`
+	// First plan in catalog order that includes this feature.
+	MinimumPlan   PlanType `protobuf:"varint,2,opt,name=minimum_plan,json=minimumPlan,proto3,enum=bytebase.v1.PlanType" json:"minimum_plan,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1725,14 +1751,18 @@ func (x *FeatureRequirement) GetMinimumPlan() PlanType {
 	return PlanType_PLAN_TYPE_UNSPECIFIED
 }
 
-// PlanConfig represents the configuration for all plans loaded from plan.yaml
+// Shared catalog loaded from plan.yaml. These are configuration inputs, not
+// the resolved entitlements returned for an individual workspace.
 type PlanConfig struct {
-	state            protoimpl.MessageState   `protogen:"open.v1"`
-	Plans            []*PlanLimitConfig       `protobuf:"bytes,1,rep,name=plans,proto3" json:"plans,omitempty"`
-	InstanceFeatures []PlanFeature            `protobuf:"varint,2,rep,packed,name=instance_features,json=instanceFeatures,proto3,enum=bytebase.v1.PlanFeature" json:"instance_features,omitempty"`
-	FeatureGroups    map[string]*FeatureGroup `protobuf:"bytes,3,rep,name=feature_groups,json=featureGroups,proto3" json:"feature_groups,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Declaration order determines the minimum plan displayed for each feature.
+	Plans []*PlanLimitConfig `protobuf:"bytes,1,rep,name=plans,proto3" json:"plans,omitempty"`
+	// Features that can require activation of the target instance.
+	InstanceFeatures []PlanFeature `protobuf:"varint,2,rep,packed,name=instance_features,json=instanceFeatures,proto3,enum=bytebase.v1.PlanFeature" json:"instance_features,omitempty"`
+	// Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups.
+	FeatureGroups map[string]*FeatureGroup `protobuf:"bytes,3,rep,name=feature_groups,json=featureGroups,proto3" json:"feature_groups,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PlanConfig) Reset() {
@@ -1786,6 +1816,7 @@ func (x *PlanConfig) GetFeatureGroups() map[string]*FeatureGroup {
 	return nil
 }
 
+// A set of features that a plan can include by name.
 type FeatureGroup struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Features      []PlanFeature          `protobuf:"varint,1,rep,packed,name=features,proto3,enum=bytebase.v1.PlanFeature" json:"features,omitempty"`
@@ -1830,18 +1861,27 @@ func (x *FeatureGroup) GetFeatures() []PlanFeature {
 	return nil
 }
 
-// PlanLimitConfig represents a single plan's configuration
+// Defaults for one plan before license overrides.
 type PlanLimitConfig struct {
-	state                protoimpl.MessageState `protogen:"open.v1"`
-	Type                 PlanType               `protobuf:"varint,1,opt,name=type,proto3,enum=bytebase.v1.PlanType" json:"type,omitempty"`
-	MaximumInstanceCount int32                  `protobuf:"varint,2,opt,name=maximum_instance_count,json=maximumInstanceCount,proto3" json:"maximum_instance_count,omitempty"`
-	MaximumSeatCount     int32                  `protobuf:"varint,3,opt,name=maximum_seat_count,json=maximumSeatCount,proto3" json:"maximum_seat_count,omitempty"`
-	// Plan-specific features in addition to the shared groups.
-	Features                   []PlanFeature `protobuf:"varint,4,rep,packed,name=features,proto3,enum=bytebase.v1.PlanFeature" json:"features,omitempty"`
-	Groups                     []string      `protobuf:"bytes,5,rep,name=groups,proto3" json:"groups,omitempty"`
-	AuditLogRetentionDays      int32         `protobuf:"varint,6,opt,name=audit_log_retention_days,json=auditLogRetentionDays,proto3" json:"audit_log_retention_days,omitempty"`
-	RequiresInstanceActivation bool          `protobuf:"varint,7,opt,name=requires_instance_activation,json=requiresInstanceActivation,proto3" json:"requires_instance_activation,omitempty"`
-	// Presence puts this plan in the purchase catalog.
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Type  PlanType               `protobuf:"varint,1,opt,name=type,proto3,enum=bytebase.v1.PlanType" json:"type,omitempty"`
+	// Default registration limit: a positive instance count or -1 for unlimited.
+	MaximumInstanceCount int32 `protobuf:"varint,2,opt,name=maximum_instance_count,json=maximumInstanceCount,proto3" json:"maximum_instance_count,omitempty"`
+	// Default seat limit: a positive seat count or -1 for unlimited.
+	MaximumSeatCount int32 `protobuf:"varint,3,opt,name=maximum_seat_count,json=maximumSeatCount,proto3" json:"maximum_seat_count,omitempty"`
+	// Additional grants specific to this plan, such as a support entitlement.
+	Features []PlanFeature `protobuf:"varint,4,rep,packed,name=features,proto3,enum=bytebase.v1.PlanFeature" json:"features,omitempty"`
+	// Named groups to include. Each feature must occur only once across all
+	// referenced groups and the plan-specific features.
+	Groups []string `protobuf:"bytes,5,rep,name=groups,proto3" json:"groups,omitempty"`
+	// Audit log visibility in days. Use 0 without audit access, -1 for unlimited
+	// access, or a positive window when the plan includes audit logs.
+	AuditLogRetentionDays int32 `protobuf:"varint,6,opt,name=audit_log_retention_days,json=auditLogRetentionDays,proto3" json:"audit_log_retention_days,omitempty"`
+	// Whether instance features require assignment when activation capacity
+	// is lower than registration capacity.
+	RequiresInstanceActivation bool `protobuf:"varint,7,opt,name=requires_instance_activation,json=requiresInstanceActivation,proto3" json:"requires_instance_activation,omitempty"`
+	// Omit to exclude the plan from the purchase catalog. An empty offer lists
+	// the plan without enabling self-service purchase.
 	Offer         *PlanOffer `protobuf:"bytes,8,opt,name=offer,proto3" json:"offer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1933,15 +1973,20 @@ func (x *PlanLimitConfig) GetOffer() *PlanOffer {
 	return nil
 }
 
+// Purchase terms, independent of the features and limits a workspace receives.
 type PlanOffer struct {
-	state               protoimpl.MessageState `protogen:"open.v1"`
-	SelfServicePurchase bool                   `protobuf:"varint,1,opt,name=self_service_purchase,json=selfServicePurchase,proto3" json:"self_service_purchase,omitempty"`
-	FreeSeatCount       int32                  `protobuf:"varint,2,opt,name=free_seat_count,json=freeSeatCount,proto3" json:"free_seat_count,omitempty"`
-	// USD cents.
-	PricePerSeatPerMonth int32             `protobuf:"varint,3,opt,name=price_per_seat_per_month,json=pricePerSeatPerMonth,proto3" json:"price_per_seat_per_month,omitempty"`
-	Intervals            []BillingInterval `protobuf:"varint,4,rep,packed,name=intervals,proto3,enum=bytebase.v1.BillingInterval" json:"intervals,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether the plan can be purchased directly through checkout.
+	SelfServicePurchase bool `protobuf:"varint,1,opt,name=self_service_purchase,json=selfServicePurchase,proto3" json:"self_service_purchase,omitempty"`
+	// Seats deducted from the purchased quantity when calculating the price.
+	// This does not increase the workspace's seat limit.
+	FreeSeatCount int32 `protobuf:"varint,2,opt,name=free_seat_count,json=freeSeatCount,proto3" json:"free_seat_count,omitempty"`
+	// Monthly price per billable seat in USD cents, even for annual billing.
+	PricePerSeatPerMonth int32 `protobuf:"varint,3,opt,name=price_per_seat_per_month,json=pricePerSeatPerMonth,proto3" json:"price_per_seat_per_month,omitempty"`
+	// Billing intervals offered at checkout. Self-service plans require at least one.
+	Intervals     []BillingInterval `protobuf:"varint,4,rep,packed,name=intervals,proto3,enum=bytebase.v1.BillingInterval" json:"intervals,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PlanOffer) Reset() {

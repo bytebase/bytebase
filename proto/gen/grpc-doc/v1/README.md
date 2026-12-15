@@ -13482,7 +13482,7 @@ SheetService manages SQL scripts and saved queries.
 <a name="bytebase-v1-FeatureGroup"></a>
 
 ### FeatureGroup
-
+A set of features that a plan can include by name.
 
 
 | Field | Type | Label | Description |
@@ -13497,13 +13497,13 @@ SheetService manages SQL scripts and saved queries.
 <a name="bytebase-v1-FeatureRequirement"></a>
 
 ### FeatureRequirement
-
+A display hint, not an access check. Plans need not inherit each other&#39;s features.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | feature | [PlanFeature](#bytebase-v1-PlanFeature) |  |  |
-| minimum_plan | [PlanType](#bytebase-v1-PlanType) |  |  |
+| minimum_plan | [PlanType](#bytebase-v1-PlanType) |  | First plan in catalog order that includes this feature. |
 
 
 
@@ -13579,14 +13579,15 @@ SheetService manages SQL scripts and saved queries.
 <a name="bytebase-v1-PlanConfig"></a>
 
 ### PlanConfig
-PlanConfig represents the configuration for all plans loaded from plan.yaml
+Shared catalog loaded from plan.yaml. These are configuration inputs, not
+the resolved entitlements returned for an individual workspace.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| plans | [PlanLimitConfig](#bytebase-v1-PlanLimitConfig) | repeated |  |
-| instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated |  |
-| feature_groups | [PlanConfig.FeatureGroupsEntry](#bytebase-v1-PlanConfig-FeatureGroupsEntry) | repeated |  |
+| plans | [PlanLimitConfig](#bytebase-v1-PlanLimitConfig) | repeated | Declaration order determines the minimum plan displayed for each feature. |
+| instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Features that can require activation of the target instance. |
+| feature_groups | [PlanConfig.FeatureGroupsEntry](#bytebase-v1-PlanConfig-FeatureGroupsEntry) | repeated | Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups. |
 
 
 
@@ -13612,19 +13613,19 @@ PlanConfig represents the configuration for all plans loaded from plan.yaml
 <a name="bytebase-v1-PlanLimitConfig"></a>
 
 ### PlanLimitConfig
-PlanLimitConfig represents a single plan&#39;s configuration
+Defaults for one plan before license overrides.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | type | [PlanType](#bytebase-v1-PlanType) |  |  |
-| maximum_instance_count | [int32](#int32) |  |  |
-| maximum_seat_count | [int32](#int32) |  |  |
-| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Plan-specific features in addition to the shared groups. |
-| groups | [string](#string) | repeated |  |
-| audit_log_retention_days | [int32](#int32) |  |  |
-| requires_instance_activation | [bool](#bool) |  |  |
-| offer | [PlanOffer](#bytebase-v1-PlanOffer) |  | Presence puts this plan in the purchase catalog. |
+| maximum_instance_count | [int32](#int32) |  | Default registration limit: a positive instance count or -1 for unlimited. |
+| maximum_seat_count | [int32](#int32) |  | Default seat limit: a positive seat count or -1 for unlimited. |
+| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Additional grants specific to this plan, such as a support entitlement. |
+| groups | [string](#string) | repeated | Named groups to include. Each feature must occur only once across all referenced groups and the plan-specific features. |
+| audit_log_retention_days | [int32](#int32) |  | Audit log visibility in days. Use 0 without audit access, -1 for unlimited access, or a positive window when the plan includes audit logs. |
+| requires_instance_activation | [bool](#bool) |  | Whether instance features require assignment when activation capacity is lower than registration capacity. |
+| offer | [PlanOffer](#bytebase-v1-PlanOffer) |  | Omit to exclude the plan from the purchase catalog. An empty offer lists the plan without enabling self-service purchase. |
 
 
 
@@ -13634,15 +13635,15 @@ PlanLimitConfig represents a single plan&#39;s configuration
 <a name="bytebase-v1-PlanOffer"></a>
 
 ### PlanOffer
-
+Purchase terms, independent of the features and limits a workspace receives.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| self_service_purchase | [bool](#bool) |  |  |
-| free_seat_count | [int32](#int32) |  |  |
-| price_per_seat_per_month | [int32](#int32) |  | USD cents. |
-| intervals | [BillingInterval](#bytebase-v1-BillingInterval) | repeated |  |
+| self_service_purchase | [bool](#bool) |  | Whether the plan can be purchased directly through checkout. |
+| free_seat_count | [int32](#int32) |  | Seats deducted from the purchased quantity when calculating the price. This does not increase the workspace&#39;s seat limit. |
+| price_per_seat_per_month | [int32](#int32) |  | Monthly price per billable seat in USD cents, even for annual billing. |
+| intervals | [BillingInterval](#bytebase-v1-BillingInterval) | repeated | Billing intervals offered at checkout. Self-service plans require at least one. |
 
 
 
@@ -13747,21 +13748,22 @@ PlanLimitConfig represents a single plan&#39;s configuration
 <a name="bytebase-v1-Subscription"></a>
 
 ### Subscription
-
+A workspace&#39;s subscription. Use entitlements for feature checks and limits
+rather than inferring them from the plan or the license claims below.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| plan | [PlanType](#bytebase-v1-PlanType) |  |  |
-| seats | [int32](#int32) |  |  |
-| instances | [int32](#int32) |  |  |
-| active_instances | [int32](#int32) |  |  |
-| expires_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| plan | [PlanType](#bytebase-v1-PlanType) |  | Effective plan after license validation. An expired license resolves to FREE. |
+| seats | [int32](#int32) |  | Seat limit from the license. Zero or negative values use the plan default. |
+| instances | [int32](#int32) |  | Instance registration limit from the license. Only positive values override the plan default. |
+| active_instances | [int32](#int32) |  | Licensed activation limit, not the number of instances currently activated. Zero means no activation slots; a negative value means unlimited. |
+| expires_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | License expiration, retained even when the workspace falls back to FREE. |
 | trialing | [bool](#bool) |  |  |
 | org_name | [string](#string) |  |  |
 | ha | [bool](#bool) |  | Whether high availability (multiple replicas) is enabled. |
 | etag | [string](#string) |  | Etag for optimistic concurrency on purchase updates. Only set in SaaS mode. |
-| entitlements | [SubscriptionEntitlements](#bytebase-v1-SubscriptionEntitlements) |  | Effective workspace policy, independent of the raw license claims above. |
+| entitlements | [SubscriptionEntitlements](#bytebase-v1-SubscriptionEntitlements) |  | Plan defaults with license overrides applied. Older servers may omit this field. A present but empty policy grants no features. |
 
 
 
@@ -13771,19 +13773,20 @@ PlanLimitConfig represents a single plan&#39;s configuration
 <a name="bytebase-v1-SubscriptionEntitlements"></a>
 
 ### SubscriptionEntitlements
-Limits are effective counts; -1 means unlimited.
+Product access for this workspace. It does not grant the caller IAM permissions.
+Each maximum is a capacity, not current usage; -1 means unlimited.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated |  |
-| instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated |  |
-| maximum_seat_count | [int32](#int32) |  |  |
-| maximum_instance_count | [int32](#int32) |  |  |
-| maximum_active_instance_count | [int32](#int32) |  |  |
-| audit_log_retention_days | [int32](#int32) |  |  |
-| requirements | [FeatureRequirement](#bytebase-v1-FeatureRequirement) | repeated |  |
-| requires_instance_activation | [bool](#bool) |  |  |
+| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Features included in the subscription, before any per-instance checks. |
+| instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Catalog-wide list of features subject to instance activation. Membership here does not grant access: the feature must also appear in features. |
+| maximum_seat_count | [int32](#int32) |  | Maximum number of seat-occupying users in the workspace. |
+| maximum_instance_count | [int32](#int32) |  | Maximum number of instances the workspace can register. |
+| maximum_active_instance_count | [int32](#int32) |  | Maximum number of activated instances. This can be lower than the registration limit when licenses are assigned to individual instances. |
+| audit_log_retention_days | [int32](#int32) |  | How far back audit logs are visible: 0 for no access, -1 for all history. |
+| requirements | [FeatureRequirement](#bytebase-v1-FeatureRequirement) | repeated | Plan suggestions for catalog features, including those already granted. Entries follow catalog order. A missing entry means there is no suggested plan. |
+| requires_instance_activation | [bool](#bool) |  | When true, an included instance feature also requires an activated target. False means the plan skips this check or every registrable instance is covered. |
 
 
 
@@ -13955,7 +13958,7 @@ PlanFeature represents the available features in Bytebase
 <a name="bytebase-v1-PlanType"></a>
 
 ### PlanType
-
+Identifies a subscription plan. Enum values do not define a feature hierarchy.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |

@@ -38954,7 +38954,7 @@ Required. </p></td>
         
       
         <h3 id="bytebase.v1.FeatureGroup">FeatureGroup</h3>
-        <p></p>
+        <p>A set of features that a plan can include by name.</p>
 
 
           <table class="field-table">
@@ -38978,7 +38978,7 @@ Required. </p></td>
 
 
         <h3 id="bytebase.v1.FeatureRequirement">FeatureRequirement</h3>
-        <p></p>
+        <p>A display hint, not an access check. Plans need not inherit each other's features.</p>
 
 
           <table class="field-table">
@@ -38998,7 +38998,7 @@ Required. </p></td>
                   <td>minimum_plan</td>
                   <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>First plan in catalog order that includes this feature. </p></td>
                 </tr>
 
             </tbody>
@@ -39121,7 +39121,7 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
         
       
         <h3 id="bytebase.v1.PlanConfig">PlanConfig</h3>
-        <p>PlanConfig represents the configuration for all plans loaded from plan.yaml</p>
+        <p>Shared catalog loaded from plan.yaml. These are configuration inputs, not</p><p>the resolved entitlements returned for an individual workspace.</p>
 
         
           <table class="field-table">
@@ -39134,21 +39134,21 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                   <td>plans</td>
                   <td><a href="#bytebase.v1.PlanLimitConfig">PlanLimitConfig</a></td>
                   <td>repeated</td>
-                  <td><p> </p></td>
+                  <td><p>Declaration order determines the minimum plan displayed for each feature. </p></td>
                 </tr>
               
                 <tr>
                   <td>instance_features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
                   <td>repeated</td>
-                  <td><p> </p></td>
+                  <td><p>Features that can require activation of the target instance. </p></td>
                 </tr>
               
                 <tr>
                   <td>feature_groups</td>
                   <td><a href="#bytebase.v1.PlanConfig.FeatureGroupsEntry">PlanConfig.FeatureGroupsEntry</a></td>
                   <td>repeated</td>
-                  <td><p> </p></td>
+                  <td><p>Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups. </p></td>
                 </tr>
 
             </tbody>
@@ -39190,7 +39190,7 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
         
       
         <h3 id="bytebase.v1.PlanLimitConfig">PlanLimitConfig</h3>
-        <p>PlanLimitConfig represents a single plan's configuration</p>
+        <p>Defaults for one plan before license overrides.</p>
 
         
           <table class="field-table">
@@ -39210,49 +39210,53 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                   <td>maximum_instance_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Default registration limit: a positive instance count or -1 for unlimited. </p></td>
                 </tr>
               
                 <tr>
                   <td>maximum_seat_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Default seat limit: a positive seat count or -1 for unlimited. </p></td>
                 </tr>
               
                 <tr>
                   <td>features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
                   <td>repeated</td>
-                  <td><p>Plan-specific features in addition to the shared groups. </p></td>
+                  <td><p>Additional grants specific to this plan, such as a support entitlement. </p></td>
                 </tr>
 
                 <tr>
                   <td>groups</td>
                   <td><a href="#string">string</a></td>
                   <td>repeated</td>
-                  <td><p> </p></td>
+                  <td><p>Named groups to include. Each feature must occur only once across all
+referenced groups and the plan-specific features. </p></td>
                 </tr>
 
                 <tr>
                   <td>audit_log_retention_days</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Audit log visibility in days. Use 0 without audit access, -1 for unlimited
+access, or a positive window when the plan includes audit logs. </p></td>
                 </tr>
 
                 <tr>
                   <td>requires_instance_activation</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Whether instance features require assignment when activation capacity
+is lower than registration capacity. </p></td>
                 </tr>
 
                 <tr>
                   <td>offer</td>
                   <td><a href="#bytebase.v1.PlanOffer">PlanOffer</a></td>
                   <td></td>
-                  <td><p>Presence puts this plan in the purchase catalog. </p></td>
+                  <td><p>Omit to exclude the plan from the purchase catalog. An empty offer lists
+the plan without enabling self-service purchase. </p></td>
                 </tr>
 
             </tbody>
@@ -39263,7 +39267,7 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
 
 
         <h3 id="bytebase.v1.PlanOffer">PlanOffer</h3>
-        <p></p>
+        <p>Purchase terms, independent of the features and limits a workspace receives.</p>
 
 
           <table class="field-table">
@@ -39276,28 +39280,29 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                   <td>self_service_purchase</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Whether the plan can be purchased directly through checkout. </p></td>
                 </tr>
 
                 <tr>
                   <td>free_seat_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Seats deducted from the purchased quantity when calculating the price.
+This does not increase the workspace&#39;s seat limit. </p></td>
                 </tr>
 
                 <tr>
                   <td>price_per_seat_per_month</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>USD cents. </p></td>
+                  <td><p>Monthly price per billable seat in USD cents, even for annual billing. </p></td>
                 </tr>
 
                 <tr>
                   <td>intervals</td>
                   <td><a href="#bytebase.v1.BillingInterval">BillingInterval</a></td>
                   <td>repeated</td>
-                  <td><p> </p></td>
+                  <td><p>Billing intervals offered at checkout. Self-service plans require at least one. </p></td>
                 </tr>
               
             </tbody>
@@ -39506,7 +39511,7 @@ If empty, the update was applied directly using the existing payment method. </p
         
       
         <h3 id="bytebase.v1.Subscription">Subscription</h3>
-        <p></p>
+        <p>A workspace's subscription. Use entitlements for feature checks and limits</p><p>rather than inferring them from the plan or the license claims below.</p>
 
         
           <table class="field-table">
@@ -39519,35 +39524,37 @@ If empty, the update was applied directly using the existing payment method. </p
                   <td>plan</td>
                   <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Effective plan after license validation. An expired license resolves to FREE. </p></td>
                 </tr>
               
                 <tr>
                   <td>seats</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Seat limit from the license. Zero or negative values use the plan default. </p></td>
                 </tr>
               
                 <tr>
                   <td>instances</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Instance registration limit from the license. Only positive values override
+the plan default. </p></td>
                 </tr>
               
                 <tr>
                   <td>active_instances</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Licensed activation limit, not the number of instances currently activated.
+Zero means no activation slots; a negative value means unlimited. </p></td>
                 </tr>
               
                 <tr>
                   <td>expires_time</td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>License expiration, retained even when the workspace falls back to FREE. </p></td>
                 </tr>
               
                 <tr>
@@ -39582,7 +39589,8 @@ If empty, the update was applied directly using the existing payment method. </p
                   <td>entitlements</td>
                   <td><a href="#bytebase.v1.SubscriptionEntitlements">SubscriptionEntitlements</a></td>
                   <td></td>
-                  <td><p>Effective workspace policy, independent of the raw license claims above. </p></td>
+                  <td><p>Plan defaults with license overrides applied. Older servers may omit this
+field. A present but empty policy grants no features. </p></td>
                 </tr>
 
             </tbody>
@@ -39593,7 +39601,7 @@ If empty, the update was applied directly using the existing payment method. </p
 
 
         <h3 id="bytebase.v1.SubscriptionEntitlements">SubscriptionEntitlements</h3>
-        <p>Limits are effective counts; -1 means unlimited.</p>
+        <p>Product access for this workspace. It does not grant the caller IAM permissions.</p><p>Each maximum is a capacity, not current usage; -1 means unlimited.</p>
 
 
           <table class="field-table">
@@ -39606,56 +39614,60 @@ If empty, the update was applied directly using the existing payment method. </p
                   <td>features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
                   <td>repeated</td>
-                  <td><p> </p></td>
+                  <td><p>Features included in the subscription, before any per-instance checks. </p></td>
                 </tr>
 
                 <tr>
                   <td>instance_features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
                   <td>repeated</td>
-                  <td><p> </p></td>
+                  <td><p>Catalog-wide list of features subject to instance activation. Membership
+here does not grant access: the feature must also appear in features. </p></td>
                 </tr>
 
                 <tr>
                   <td>maximum_seat_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Maximum number of seat-occupying users in the workspace. </p></td>
                 </tr>
 
                 <tr>
                   <td>maximum_instance_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Maximum number of instances the workspace can register. </p></td>
                 </tr>
 
                 <tr>
                   <td>maximum_active_instance_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Maximum number of activated instances. This can be lower than the
+registration limit when licenses are assigned to individual instances. </p></td>
                 </tr>
 
                 <tr>
                   <td>audit_log_retention_days</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>How far back audit logs are visible: 0 for no access, -1 for all history. </p></td>
                 </tr>
 
                 <tr>
                   <td>requirements</td>
                   <td><a href="#bytebase.v1.FeatureRequirement">FeatureRequirement</a></td>
                   <td>repeated</td>
-                  <td><p> </p></td>
+                  <td><p>Plan suggestions for catalog features, including those already granted.
+Entries follow catalog order. A missing entry means there is no suggested plan. </p></td>
                 </tr>
 
                 <tr>
                   <td>requires_instance_activation</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>When true, an included instance feature also requires an activated target.
+False means the plan skips this check or every registrable instance is covered. </p></td>
                 </tr>
 
             </tbody>
@@ -40273,7 +40285,7 @@ the response that produced it was redacted. </p></td>
         </table>
       
         <h3 id="bytebase.v1.PlanType">PlanType</h3>
-        <p></p>
+        <p>Identifies a subscription plan. Enum values do not define a feature hierarchy.</p>
         <table class="enum-table">
           <thead>
             <tr><td>Name</td><td>Number</td><td>Description</td></tr>
