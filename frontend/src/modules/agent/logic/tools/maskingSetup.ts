@@ -4,7 +4,7 @@ import { projectServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import i18n from "@/lib/i18n";
 import { useAppStore } from "@/stores/app";
-import type { AppStoreState } from "@/stores/app/types";
+import type { AppStoreState, ErrorReport } from "@/stores/app/types";
 import { projectWideBindings } from "@/stores/app/utils";
 import type { Permission } from "@/types/iam/permission";
 import {
@@ -100,8 +100,10 @@ export async function getMaskingSetup({
   projectName,
   databaseName,
   database,
+  report,
 }: {
   workspaceName: string;
+  report?: ErrorReport;
   projectName?: string;
   databaseName?: string;
   // Freshly read evidence, not an entry from the UI's database cache.
@@ -171,7 +173,9 @@ export async function getMaskingSetup({
   let verifiedSubscription: Subscription | undefined;
   if (sameContext()) {
     try {
-      verifiedSubscription = await useAppStore.getState().refreshSubscription();
+      verifiedSubscription = await useAppStore
+        .getState()
+        .refreshSubscription(report);
     } catch {
       verifiedSubscription = undefined;
     }

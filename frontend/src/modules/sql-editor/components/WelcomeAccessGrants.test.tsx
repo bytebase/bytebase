@@ -172,7 +172,7 @@ describe("WelcomeAccessGrants", () => {
       parent: project.name,
       pageSize: 3,
       filter: { status: ["ACTIVE", "PENDING"] },
-    });
+    }, { byCaller: true });
     expect(within(region()).getAllByRole("row")).toHaveLength(4);
     expect(screen.queryByText("SELECT 'four'")).toBeNull();
     const viewAll = screen.getByRole("button", {
@@ -343,7 +343,7 @@ describe("WelcomeAccessGrants", () => {
       parent: project.name,
       pageSize: 1,
       filter: { name: item.name, status: ["ACTIVE"] },
-    });
+    }, { byCaller: true });
     expect(mocks.emit).not.toHaveBeenCalled();
     expect(mocks.query).not.toHaveBeenCalled();
   });

@@ -261,7 +261,7 @@ describe("WorkloadIdentitySheet", () => {
         member: "workloadIdentity:deploy-ci@workload.bytebase.com",
         roles: ["roles/gitopsServiceAgent"],
       },
-    ]);
+    ], { byCaller: true });
     expect(text()).toContain("workload-identity.done.title");
     expect(text()).toContain(".github/workflows/bytebase-wif-test.yml");
     const header = container.querySelector('[data-slot="code-block-header"]');
@@ -411,7 +411,7 @@ describe("WorkloadIdentitySheet", () => {
         member: "workloadIdentity:deploy-ci@workload.bytebase.com",
         roles: ["roles/projectDeveloper"],
       },
-    ]);
+    ], { byCaller: true });
   });
 
   test("restores the default role on Reset", async () => {

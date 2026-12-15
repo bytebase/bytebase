@@ -1592,7 +1592,8 @@ describe("useAppStore", () => {
     await store.getState().deleteRole(roleA);
     expect(store.getState().roleList).toEqual([roleB]);
     expect(mocks.deleteRole).toHaveBeenCalledWith(
-      expect.objectContaining({ name: roleA.name })
+      expect.objectContaining({ name: roleA.name }),
+      undefined
     );
   });
 
@@ -1943,7 +1944,8 @@ describe("useAppStore", () => {
       })
     );
     expect(mocks.removeWebhook).toHaveBeenCalledWith(
-      expect.objectContaining({ webhook: webhookA })
+      expect.objectContaining({ webhook: webhookA }),
+      undefined
     );
     expect(mocks.testWebhook).toHaveBeenCalledWith(
       expect.objectContaining({ project: projectA.name, webhook: webhookA })
@@ -2597,9 +2599,12 @@ describe("useAppStore", () => {
 
     await store.getState().loadAuthenticationInfo();
 
-    expect(mocks.getAuthenticationInfo).toHaveBeenCalledWith({
-      workspace: "",
-    });
+    expect(mocks.getAuthenticationInfo).toHaveBeenCalledWith(
+      {
+        workspace: "",
+      },
+      undefined
+    );
     expect(mocks.getActuatorInfo).not.toHaveBeenCalled();
     expect(store.getState().authenticationInfo).toBe(info);
     expect(store.getState().isSaaSMode()).toBe(false);
@@ -3073,6 +3078,77 @@ describe("useAppStore", () => {
     expect(mocks.getDatabaseGroup).toHaveBeenCalledTimes(1);
   });
 
+  test("coalesces in-flight reads only within the same error reporting mode", async () => {
+    const state = createAppStore().getState();
+    const name = "projects/p1/sheets/s1";
+    const report = { byCaller: true };
+    for (const rpc of [
+      mocks.getSheet,
+      mocks.getActuatorInfo,
+      mocks.getSubscription,
+    ]) {
+      rpc.mockRejectedValue(new Error("unavailable"));
+    }
+    await Promise.all([
+      state.fetchSheet(name, true, report),
+      state.fetchSheet(name, true),
+      state.fetchSheet(name, true, report),
+      state.loadServerInfo(),
+      state.loadServerInfo(report),
+      state.loadServerInfo(),
+      state.refreshSubscription(report),
+      state.loadSubscription(),
+    ]);
+    for (const rpc of [
+      mocks.getSheet,
+      mocks.getActuatorInfo,
+      mocks.getSubscription,
+    ]) {
+      expect(
+        rpc.mock.calls
+          .map(
+            ([, options]) =>
+              options?.contextValues.get(skipErrorNotificationContextKey) ??
+              false
+          )
+          .sort()
+      ).toEqual([false, true]);
+    }
+  });
+
+  test("keeps recovery reads authenticated without sending a second error toast", async () => {
+    const state = createAppStore().getState();
+    const report = { byCaller: true };
+    const database = createProto(DatabaseSchema$, {
+      name: "instances/i1/databases/db1",
+      project: projectA.name,
+    });
+    mocks.batchGetDatabases.mockResolvedValue({ databases: [database] });
+    mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
+    mocks.listIssueComments.mockResolvedValue({
+      issueComments: [],
+      nextPageToken: "",
+    });
+    await state.batchGetOrFetchDatabases([database.name], false, report);
+    await state.fetchIssueCommentThreads({
+      parent: "projects/p1/issues/1",
+      report,
+    });
+    for (const rpc of [
+      mocks.batchGetDatabases,
+      mocks.batchGetProjects,
+      mocks.listIssueComments,
+    ]) {
+      expect(rpc).toHaveBeenCalled();
+      for (const [, options] of rpc.mock.calls) {
+        expect(options.contextValues.get(skipErrorNotificationContextKey)).toBe(
+          true
+        );
+        expect(options.contextValues.get(silentContextKey)).toBe(false);
+      }
+    }
+  });
+
   test("deduplicates sheet fetches and caches the result", async () => {
     const name = "projects/p1/sheets/s1";
     const sheet = createProto(SheetSchema, {
@@ -3498,7 +3574,8 @@ describe("useAppStore", () => {
     expect(mocks.updateDatabaseCatalog).toHaveBeenCalledWith(
       expect.objectContaining({
         catalog: expect.objectContaining({ name: `${database}/catalog` }),
-      })
+      }),
+      undefined
     );
   });
 

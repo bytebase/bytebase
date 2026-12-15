@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/sheet";
 import { useAppStore } from "@/stores/app";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
+import { getErrorDetail } from "@/utils/connect";
 
 export function TransferProjectSheet({
   open,
@@ -38,7 +39,7 @@ export function TransferProjectSheet({
     initialProjectName ?? ""
   );
   const [transferring, setTransferring] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string>();
   const [reviewedDatabases, setReviewedDatabases] = useState<Database[]>([]);
   const transferringRef = useRef(false);
   const wasOpenRef = useRef(false);
@@ -48,7 +49,7 @@ export function TransferProjectSheet({
       setMode("project");
       setSelectedProject(initialProjectName ?? "");
       setReviewedDatabases(databases.map((database) => ({ ...database })));
-      setError(false);
+      setError(undefined);
     }
     wasOpenRef.current = open;
   }, [databases, initialProjectName, open]);
@@ -105,7 +106,7 @@ export function TransferProjectSheet({
         </SheetBody>
         {error && (
           <div className="px-6 pb-4">
-            <Alert variant="error">{t("common.failed")}</Alert>
+            <Alert variant="error">{error}</Alert>
           </div>
         )}
         <SheetFooter>
@@ -122,14 +123,14 @@ export function TransferProjectSheet({
               if (transferringRef.current) return;
               transferringRef.current = true;
               setTransferring(true);
-              setError(false);
+              setError(undefined);
               try {
                 const target =
                   mode === "unassign" ? defaultProjectName : selectedProject;
                 await onTransfer(target, reviewedDatabases);
                 onClose();
-              } catch {
-                setError(true);
+              } catch (cause) {
+                setError(getErrorDetail(cause) || t("common.failed"));
               } finally {
                 transferringRef.current = false;
                 setTransferring(false);

@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 
 // Stripe cancellation_details.feedback enum values.
 // See https://stripe.com/docs/api/subscriptions/cancel
@@ -131,7 +132,9 @@ export function CancelSubscriptionDialog({
           {failed && <Alert variant="error">{t("common.failed")}</Alert>}
         </div>
 
-        <div className="mt-6 flex justify-end gap-x-2">
+        <div
+          className={cn("flex justify-end gap-x-2", failed ? "mt-4" : "mt-6")}
+        >
           <Button
             appearance="outline"
             disabled={submitting}

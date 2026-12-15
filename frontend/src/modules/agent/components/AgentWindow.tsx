@@ -18,7 +18,6 @@ import {
   Minus,
   Pencil,
   Plus,
-  RefreshCw,
   Settings,
   Trash2,
   Undo2,
@@ -47,6 +46,7 @@ import {
 } from "react-resizable-panels";
 import { issueServiceClientConnect, planServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -2822,15 +2822,28 @@ export function AgentWindow() {
           if (!open) useAgentStore.getState().toggle();
         }}
       >
-        <AgentDialogContent className="flex max-w-md flex-col gap-4 p-6">
-          <div className="flex flex-col gap-2">
-            <AgentDialogTitle>
-              {t("agent.storage.load-unavailable")}
-            </AgentDialogTitle>
-            <AgentDialogDescription>
+        <AgentDialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md flex-col gap-4 p-6">
+          <AgentDialogTitle>
+            {t("agent.storage.load-unavailable")}
+          </AgentDialogTitle>
+          <Alert
+            variant="error"
+            actions={
+              <AlertActions>
+                <AlertRetryButton
+                  onClick={() =>
+                    setInitializationAttempt((attempt) => attempt + 1)
+                  }
+                >
+                  {t("agent.storage.retry-loading")}
+                </AlertRetryButton>
+              </AlertActions>
+            }
+          >
+            <AgentDialogDescription className="text-inherit">
               {t("agent.storage.load-unavailable-description")}
             </AgentDialogDescription>
-          </div>
+          </Alert>
           <div className="flex flex-wrap justify-end gap-2">
             <AgentDialogClose
               render={
@@ -2843,14 +2856,6 @@ export function AgentWindow() {
                 </Button>
               }
             />
-            <Button
-              size="md"
-              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
-              onClick={() => setInitializationAttempt((attempt) => attempt + 1)}
-            >
-              <RefreshCw className="size-4 shrink-0" aria-hidden="true" />
-              {t("agent.storage.retry-loading")}
-            </Button>
           </div>
         </AgentDialogContent>
       </AgentDialog>

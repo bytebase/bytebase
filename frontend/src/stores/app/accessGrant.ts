@@ -163,17 +163,19 @@ export const createAccessGrantSlice: AppSliceCreator<AccessGrantSlice> = (
     };
   },
 
-  activateAccessGrant: async (name) => {
+  activateAccessGrant: async (name, report) => {
     const grant = await accessGrantServiceClientConnect.activateAccessGrant(
-      createProto(ActivateAccessGrantRequestSchema, { name })
+      createProto(ActivateAccessGrantRequestSchema, { name }),
+      callOptions(report)
     );
     upsertAccessGrants(set, [grant]);
     return grant;
   },
 
-  revokeAccessGrant: async (name) => {
+  revokeAccessGrant: async (name, report) => {
     const grant = await accessGrantServiceClientConnect.revokeAccessGrant(
-      createProto(RevokeAccessGrantRequestSchema, { name })
+      createProto(RevokeAccessGrantRequestSchema, { name }),
+      callOptions(report)
     );
     upsertAccessGrants(set, [grant]);
     return grant;

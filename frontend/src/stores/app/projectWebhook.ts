@@ -8,6 +8,7 @@ import {
 } from "@/types/proto-es/v1/project_service_pb";
 import { extractProjectWebhookID } from "@/utils/v1/projectWebhook";
 import type { AppSliceCreator, ProjectWebhookSlice } from "./types";
+import { callOptions } from "./utils";
 
 export const createProjectWebhookSlice: AppSliceCreator<ProjectWebhookSlice> = (
   set
@@ -44,9 +45,10 @@ export const createProjectWebhookSlice: AppSliceCreator<ProjectWebhookSlice> = (
     return response;
   },
 
-  deleteProjectWebhook: async (webhook) => {
+  deleteProjectWebhook: async (webhook, report) => {
     const response = await projectServiceClientConnect.removeWebhook(
-      createProto(RemoveWebhookRequestSchema, { webhook })
+      createProto(RemoveWebhookRequestSchema, { webhook }),
+      callOptions(report)
     );
     set((state) => ({
       projectsByName: { ...state.projectsByName, [response.name]: response },

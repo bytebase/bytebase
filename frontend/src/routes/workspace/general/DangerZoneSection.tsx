@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { useOptionalCurrentUser, useWorkspace } from "@/hooks/useAppState";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
+import { callOptions } from "@/stores/app/utils";
 import { PresetRoleType } from "@/types/iam/role";
 import { userBindingPrefix } from "@/types/v1/user";
 import { hasWorkspacePermissionV2 } from "@/utils";
@@ -89,23 +90,21 @@ export function DangerZoneSection() {
     try {
       // The backend removes the user from the workspace IAM, switches to
       // the next available workspace, and sets new auth cookies.
-      await workspaceServiceClientConnect.leaveWorkspace({
-        name: workspace.name,
-      });
+      await workspaceServiceClientConnect.leaveWorkspace(
+        {
+          name: workspace.name,
+        },
+        callOptions({ byCaller: true })
+      );
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
         title: t("settings.general.workspace.danger-zone.exited"),
       });
       window.location.href = "/";
-    } catch {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("settings.general.workspace.danger-zone.exit-failed"),
-      });
+    } catch (error) {
       setExiting(false);
-      return false;
+      throw error;
     }
   }, [workspace?.name, t]);
 
@@ -128,6 +127,9 @@ export function DangerZoneSection() {
                 </p>
               </div>
               <ConfirmationPopover
+                failureTitle={t(
+                  "settings.general.workspace.danger-zone.exit-failed"
+                )}
                 open={exitOpen}
                 onOpenChange={setExitOpen}
                 title={t(

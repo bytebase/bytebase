@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { isEqual } from "lodash-es";
 import { v4 as uuidv4 } from "uuid";
 import { useAppStore } from "@/stores/app";
+import type { ErrorReport } from "@/stores/app/types";
 import {
   type Algorithm,
   Algorithm_InnerOuterMask_MaskType,
@@ -310,7 +311,8 @@ export async function validateSemanticTypeDraft(
 
 export async function validateSemanticTypeDraftForSave(
   draft: SemanticTypeDraft,
-  context: MaskingRuleDraftContext
+  context: MaskingRuleDraftContext,
+  report?: ErrorReport
 ): Promise<{
   draft: SemanticTypeDraft;
   types: SemanticTypeSetting_SemanticType[];
@@ -328,7 +330,7 @@ export async function validateSemanticTypeDraftForSave(
   let subscriptionVerified = false;
   try {
     subscriptionVerified = Boolean(
-      await useAppStore.getState().refreshSubscription()
+      await useAppStore.getState().refreshSubscription(report)
     );
   } catch {
     subscriptionVerified = false;
@@ -338,7 +340,10 @@ export async function validateSemanticTypeDraftForSave(
     throw new Error(
       "The masking feature is unverified because its subscription could not be refreshed."
     );
-  const setup = await getMaskingSetup({ workspaceName: context.workspaceName });
+  const setup = await getMaskingSetup({
+    workspaceName: context.workspaceName,
+    report,
+  });
   assertContext(context);
   if (setup.features.masking !== "available")
     throw new Error("The masking feature is unavailable or unverified.");

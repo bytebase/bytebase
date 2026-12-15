@@ -413,12 +413,13 @@ export function GrantAccessDialog({
       >
         <DialogContent className="p-6">
           <DialogTitle>{t("settings.sensitive-data.grant-access")}</DialogTitle>
-          <div className="mt-4 flex flex-col gap-y-8">
+          <div className="mt-4 empty:hidden">
             <FeatureAttention
               feature={PlanFeature.FEATURE_DATA_MASKING}
               instance={instance}
             />
-
+          </div>
+          <div className="mt-4 flex flex-col gap-y-8">
             <div className="w-full">
               <div className="flex items-center gap-x-1 mb-2">
                 <span className="text-main">{t("common.resources")}</span>

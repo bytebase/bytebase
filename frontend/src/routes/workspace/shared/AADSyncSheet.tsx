@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/sheet";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
+import { callOptions } from "@/stores/app/utils";
 import { RotateDirectorySyncTokenRequestSchema } from "@/types/proto-es/v1/workspace_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
 
@@ -87,7 +88,8 @@ export function AADSyncSheet({
       const resp = await workspaceServiceClientConnect.rotateDirectorySyncToken(
         create(RotateDirectorySyncTokenRequestSchema, {
           name: workspaceResourceName,
-        })
+        }),
+        callOptions({ byCaller: true })
       );
       setMintedToken(resp.token);
       setRotatedSinceMount(true);
@@ -112,17 +114,13 @@ export function AADSyncSheet({
           <SheetTitle>{t("settings.members.entra-sync.self")}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody>
+        <SheetBody className="gap-y-6 has-[>[role=alert]]:gap-y-4">
+          <p className="text-sm text-control-light">
+            {t("settings.members.entra-sync.description")}{" "}
+            <LearnMoreLink href="https://docs.bytebase.com/administration/scim/overview?source=console" />
+          </p>
+          <ExternalUrlAlert variant="warning" actionAppearance="outline" />
           <FormFieldGroup>
-            {/* Description */}
-            <p className="text-sm text-control-light">
-              {t("settings.members.entra-sync.description")}{" "}
-              <LearnMoreLink href="https://docs.bytebase.com/administration/scim/overview?source=console" />
-            </p>
-
-            {/* Missing external URL warning */}
-            <ExternalUrlAlert variant="warning" actionAppearance="outline" />
-
             {/* SCIM Endpoint URL */}
             <FormField
               title={t("settings.members.entra-sync.endpoint")}

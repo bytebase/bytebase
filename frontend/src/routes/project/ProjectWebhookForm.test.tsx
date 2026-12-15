@@ -167,7 +167,7 @@ describe("ProjectWebhookForm", () => {
     const container = renderForm(false);
     act(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "common.delete")?.click());
     await act(async () => { await mocks.confirmation?.onConfirm(); });
-    expect(store.deleteProjectWebhook).toHaveBeenCalledWith(expect.objectContaining({ name: "projects/p/webhooks/w", title: "release channel" }));
+    expect(store.deleteProjectWebhook).toHaveBeenCalledWith(expect.objectContaining({ name: "projects/p/webhooks/w", title: "release channel" }), { byCaller: true });
   });
 
   test("rechecks permission before confirmed webhook deletion", async () => {

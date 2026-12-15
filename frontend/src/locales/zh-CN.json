@@ -331,6 +331,7 @@
       "open": "打开规则草稿",
       "opened": "已打开规则草稿",
       "queue": {
+        "check-failed": "无法验证脱敏规则草稿，请重试。",
         "editing": "编辑中",
         "needs-recheck": "脱敏规则或语义类型已更改。请重新检查草稿后再继续。",
         "pending": "待处理",

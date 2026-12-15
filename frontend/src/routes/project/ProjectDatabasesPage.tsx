@@ -484,16 +484,9 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
 
   const handleTransferProject = useCallback(
     async (projectName: string, databases = transferTargets) => {
-      try {
-        await transferDatabasesToProject(databases, projectName);
-      } catch (error) {
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
-          title: t("common.failed"),
-        });
-        throw error;
-      }
+      await transferDatabasesToProject(databases, projectName, undefined, {
+        byCaller: true,
+      });
       refresh();
       pushNotification({
         module: "bytebase",

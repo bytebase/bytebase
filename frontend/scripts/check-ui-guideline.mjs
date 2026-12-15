@@ -284,6 +284,28 @@ const operationSurfaces = new Set([
 const scanAlertContract = (node, path, counts) => {
   if (isSharedPrimitive(path)) return;
   const name = getTagName(node.tagName);
+  if (name === "AlertActions") {
+    for (const token of attributeTokens(node, new Set(["className"]))) {
+      if (/^(?:flex-row-reverse|flex-nowrap|justify-(?:end|center|between)|(?:mt|ml|pl)-.+)$/.test(tailwindUtility(token))) {
+        addViolation(counts, path, "no-alert-action-layout-override", token);
+      }
+    }
+  }
+  if (name === "AlertActions" || name === "AlertRetryButton") {
+    // A sibling action row is outside the frame even if it follows an alert.
+    const element = ts.isJsxOpeningElement(node) ? node.parent : node;
+    const parent = element.parent;
+    if (ts.isJsxElement(parent) || ts.isJsxFragment(parent)) {
+      const previous = parent.children.slice(0, parent.children.indexOf(element))
+        .findLast((child) => !ts.isJsxText(child) || child.text.trim());
+      const sibling = previous && (ts.isJsxElement(previous) ? previous.openingElement : previous);
+      if (sibling && (ts.isJsxOpeningElement(sibling) || ts.isJsxSelfClosingElement(sibling)) &&
+          alertTags.has(getTagName(sibling.tagName)) &&
+          !attributeTokens(sibling, new Set(["appearance"])).includes("caption")) {
+        addViolation(counts, path, "no-detached-alert-actions", name);
+      }
+    }
+  }
   if (name === "FormError") {
     // Field validation can sit next to its input and be linked by aria-describedby.
     if (node.attributes.properties.some((p) => ts.isJsxAttribute(p) && p.name.getText() === "id")) return;
@@ -367,7 +389,7 @@ const scanAlertContract = (node, path, counts) => {
       addViolation(counts, path, "no-alert-action-children", tag);
       return;
     }
-    if (["p", "pre", "span", "div", "strong", "b", "em", "code"].includes(tag)) scanCopy(element);
+    if (["p", "pre", "span", "div", "strong", "b", "em", "code", "ul", "ol", "li"].includes(tag)) scanCopy(element);
     if (ts.isJsxElement(child)) child.children.forEach(visit);
   };
   const actions = attributes.get("actions");

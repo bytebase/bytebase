@@ -154,11 +154,14 @@ function AccessGrantsOverview({
     if (!email) return;
     let active = true;
     setPreview({ status: "loading", items: [] });
-    void search({
-      parent: project.name,
-      pageSize: 3,
-      filter: { status: ["ACTIVE", "PENDING"] },
-    }).then(
+    void search(
+      {
+        parent: project.name,
+        pageSize: 3,
+        filter: { status: ["ACTIVE", "PENDING"] },
+      },
+      { byCaller: true }
+    ).then(
       (response) => {
         if (!active || !isCurrent()) return;
         const items = response.accessGrants
@@ -202,11 +205,14 @@ function AccessGrantsOverview({
     setOpeningNames(new Set(opening.current));
     setOpenError(false);
     try {
-      const response = await search({
-        parent: project.name,
-        pageSize: 1,
-        filter: { name: snapshot.name, status: ["ACTIVE"] },
-      });
+      const response = await search(
+        {
+          parent: project.name,
+          pageSize: 1,
+          filter: { name: snapshot.name, status: ["ACTIVE"] },
+        },
+        { byCaller: true }
+      );
       const fresh = response.accessGrants.find(
         (grant) => grant.name === snapshot.name
       );

@@ -241,6 +241,9 @@ describe("MatchedDatabaseView", () => {
       (button) => button.textContent === "common.load-more"
     );
     const request = section === "matched" ? mocks.batchGetOrFetchDatabases : mocks.fetchDatabases;
+    if (section === "matched") {
+      expect(request).toHaveBeenCalledWith(expect.any(Array), false, { byCaller: true });
+    }
     request.mockRejectedValueOnce(new Error("Loading more failed."));
     act(() => loadMoreButtons()[section === "matched" ? 0 : 1].click());
     await flush();

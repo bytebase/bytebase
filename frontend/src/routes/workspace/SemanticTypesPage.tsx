@@ -130,8 +130,10 @@ export function SemanticTypesPage() {
   );
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [draftSaveError, setDraftSaveError] = useState(false);
-  const [saveError, setSaveError] = useState<{ detail?: string }>();
+  const [saveError, setSaveError] = useState<{
+    detail?: string;
+    draft?: boolean;
+  }>();
   const savingRef = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -227,7 +229,7 @@ export function SemanticTypesPage() {
           }
           assertAvailable();
           assertSource();
-          setDraftSaveError(false);
+          setSaveError(undefined);
           setItems((current) => [
             ...current,
             {
@@ -328,6 +330,7 @@ export function SemanticTypesPage() {
       const next = [...items];
       next.splice(index, 1);
       if (current.mode === "CREATE") {
+        setSaveError(undefined);
         setItems(next);
         return true;
       }
@@ -352,7 +355,6 @@ export function SemanticTypesPage() {
       if (savingRef.current || !current.draftContext) return;
       savingRef.current = true;
       setSaving(true);
-      setDraftSaveError(false);
       setSaveError(undefined);
       const expectedRevision = revision.current.value;
       const assertCurrent = () => {
@@ -378,7 +380,9 @@ export function SemanticTypesPage() {
             : {}),
         };
         const { draft: validated, types: existing } =
-          await validateSemanticTypeDraftForSave(draft, current.draftContext);
+          await validateSemanticTypeDraftForSave(draft, current.draftContext, {
+            byCaller: true,
+          });
         assertCurrent();
         const types = [
           ...existing.filter(({ id }) => !isBuiltinSemanticTypeId(id)),
@@ -387,7 +391,7 @@ export function SemanticTypesPage() {
             icon: current.item.icon,
           }),
         ];
-        await upsertSetting(types, t("common.created"));
+        await upsertSetting(types, t("common.created"), { byCaller: true });
         if (current.draftOrigin) {
           const origin = current.draftOrigin;
           try {
@@ -420,7 +424,12 @@ export function SemanticTypesPage() {
           });
         }
       } catch {
-        if (mounted.current) setDraftSaveError(true);
+        if (
+          mounted.current &&
+          hasCurrentOwner() &&
+          page.current.items[index] === current
+        )
+          setSaveError({ draft: true });
       } finally {
         savingRef.current = false;
         if (mounted.current) setSaving(false);
@@ -632,9 +641,9 @@ export function SemanticTypesPage() {
   );
   useUnsavedChangesGuard(hasUnsavedChanges);
 
-  const failureTitle = t(
-    "settings.sensitive-data.semantic-types.error.save-failed"
-  );
+  const failureTitle = saveError?.draft
+    ? t("agent.semantic-type-draft.save-failed")
+    : t("settings.sensitive-data.semantic-types.error.save-failed");
   const saveErrorAlert = saveError && (
     <Alert
       variant="error"
@@ -660,12 +669,6 @@ export function SemanticTypesPage() {
         </div>
       </WorkspacePageToolbar>
 
-      {draftSaveError && (
-        <Alert
-          variant="error"
-          description={t("agent.semantic-type-draft.save-failed")}
-        />
-      )}
       {!algorithmDrawer && saveErrorAlert}
 
       <div className="overflow-x-auto rounded-sm border border-block-border">

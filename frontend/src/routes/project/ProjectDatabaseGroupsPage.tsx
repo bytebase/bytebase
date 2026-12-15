@@ -95,7 +95,9 @@ export function ProjectDatabaseGroupsPage({
 
   const handleDelete = useCallback(async () => {
     if (!deleteTarget) return;
-    await useAppStore.getState().deleteDatabaseGroup(deleteTarget.name);
+    await useAppStore
+      .getState()
+      .deleteDatabaseGroup(deleteTarget.name, { byCaller: true });
     setDbGroupList((prev) => prev.filter((g) => g.name !== deleteTarget.name));
     setDeleteTarget(null);
   }, [deleteTarget]);
@@ -132,6 +134,7 @@ export function ProjectDatabaseGroupsPage({
       </ProjectPageContent>
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         anchor={deleteAnchor}
         open={deleteTarget !== null}
         onOpenChange={(open) => {

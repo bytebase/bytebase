@@ -1,7 +1,11 @@
 import { create as createProto } from "@bufbuild/protobuf";
 import { Code, createContextValues } from "@connectrpc/connect";
 import { projectServiceClientConnect } from "@/api";
-import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
+import {
+  ignoredCodesContextKey,
+  silentContextKey,
+  skipErrorNotificationContextKey,
+} from "@/api/context-key";
 import { isValidProjectName } from "@/lib/resourceName";
 import { UNKNOWN_ID } from "@/types/const";
 import { State } from "@/types/proto-es/v1/common_pb";
@@ -185,7 +189,7 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       return request;
     },
 
-    batchFetchProjects: async (names, silent = false) => {
+    batchFetchProjects: async (names, silent = false, report) => {
       const validNames = [...new Set(names)].filter(
         (name) => isValidProjectName(name) && name !== defaultProjectName(get)
       );
@@ -205,7 +209,8 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
                 Code.NotFound,
                 Code.PermissionDenied,
               ])
-              .set(silentContextKey, silent),
+              .set(silentContextKey, silent)
+              .set(skipErrorNotificationContextKey, report?.byCaller ?? false),
           }
         );
         set((state) => ({

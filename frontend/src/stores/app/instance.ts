@@ -192,12 +192,9 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
           instanceId: extractInstanceResourceName(instance.name),
           validateOnly: validateOnlyValue,
         }),
-        {
-          contextValues: createContextValues().set(
-            silentContextKey,
-            validateOnlyValue
-          ),
-        }
+        validateOnlyValue
+          ? { contextValues: createContextValues().set(silentContextKey, true) }
+          : callOptions(options)
       );
       if (!validateOnlyValue) {
         upsertInstances([response]);
@@ -336,12 +333,13 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       return response;
     },
 
-    deleteDataSource: async (instance, dataSource) => {
+    deleteDataSource: async (instance, dataSource, report) => {
       const response = await instanceServiceClientConnect.removeDataSource(
         createProto(RemoveDataSourceRequestSchema, {
           name: instance.name,
           dataSource,
-        })
+        }),
+        callOptions(report)
       );
       return upsertInstances([response])[0];
     },

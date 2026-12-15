@@ -122,7 +122,7 @@ function ServiceAccountTable({
     if (!deactivating) return false;
     setIsDeactivating(true);
     try {
-      await deleteServiceAccount(deactivating.name);
+      await deleteServiceAccount(deactivating.name, { byCaller: true });
       onUpdated(
         create(ServiceAccountSchema, { ...deactivating, state: State.DELETED })
       );
@@ -132,8 +132,6 @@ function ServiceAccountTable({
         style: "SUCCESS",
         title: t("common.updated"),
       });
-    } catch {
-      return false;
     } finally {
       setIsDeactivating(false);
     }
@@ -198,7 +196,8 @@ function ServiceAccountTable({
     try {
       const updated = await updateServiceAccount(
         { name: sa.name },
-        create(FieldMaskSchema, { paths: ["service_key"] })
+        create(FieldMaskSchema, { paths: ["service_key"] }),
+        { byCaller: true }
       );
       const copied =
         !!updated.serviceKey &&

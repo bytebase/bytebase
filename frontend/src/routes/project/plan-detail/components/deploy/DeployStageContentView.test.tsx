@@ -1,6 +1,9 @@
+import { Code, ConnectError, createClient, createRouterTransport } from "@connectrpc/connect";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { errorNotificationInterceptor } from "@/api/middlewares/errorNotificationMiddleware";
 import {
+  RolloutService,
   type Stage,
   type Task,
   Task_Status,
@@ -47,9 +50,10 @@ vi.mock("./DeployTaskFilter", () => ({
 vi.mock("./DeployStageRollbackSection", () => ({
   DeployStageRollbackSection: () => null,
 }));
-const mocks = vi.hoisted(() => ({ createRollout: vi.fn(), refreshState: vi.fn(async () => {}) }));
+const mocks = vi.hoisted(() => ({ createRollout: vi.fn(), refreshState: vi.fn(async () => {}), notify: vi.fn() }));
 vi.mock("@/api", () => ({ rolloutServiceClientConnect: { createRollout: mocks.createRollout } }));
-vi.mock("@/stores", () => ({ pushNotification: () => undefined }));
+vi.mock("@/stores", () => ({ pushNotification: mocks.notify }));
+vi.mock("@/lib/i18n", () => ({ default: { t: (key: string) => key } }));
 
 const makeStage = (
   name: string,
@@ -73,11 +77,36 @@ const visibleTaskNames = () =>
   screen.queryAllByTestId("visible-task").map((node) => node.textContent);
 
 beforeEach(() => {
+  mocks.notify.mockClear();
   mocks.createRollout.mockReset();
   mocks.refreshState.mockReset().mockResolvedValue(undefined);
 });
 
 describe("DeployStageContentView filter scoping", () => {
+  test("the dialog owns a failed creation without silencing other callers", async () => {
+    const createRollout = vi.fn()
+      .mockRejectedValueOnce(new ConnectError("Unavailable", Code.Unavailable))
+      .mockRejectedValueOnce(new ConnectError("Unavailable", Code.Unavailable))
+      .mockResolvedValue({});
+    const client = createClient(RolloutService, createRouterTransport(
+      (router) => router.service(RolloutService, { createRollout }),
+      { transport: { interceptors: [errorNotificationInterceptor] } }
+    ));
+    await expect(client.createRollout({})).rejects.toThrow("Unavailable");
+    expect(mocks.notify).toHaveBeenCalledOnce();
+    mocks.notify.mockClear();
+    mocks.createRollout.mockImplementation(client.createRollout);
+    render(<PlanDetailProvider value={page}><DeployStageContentView stage={makeStage("projects/p1/rollouts/r1/stages/test", [])} /></PlanDetailProvider>);
+    const submit = () => fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+    submit();
+    submit();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unavailable");
+    expect(mocks.notify).not.toHaveBeenCalled();
+    submit();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ style: "SUCCESS" }));
+  });
+
   test("after acknowledged creation a failed refresh can only retry the read", async () => {
     mocks.createRollout.mockReset().mockResolvedValue({});
     mocks.refreshState.mockReset().mockRejectedValueOnce(new Error("Read failed")).mockResolvedValue(undefined);

@@ -242,7 +242,8 @@ describe("InstanceActionDropdown", () => {
     await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
     expect(mocks.archiveInstance).toHaveBeenCalledWith(
       expect.objectContaining({ name: "projects/app/instances/prod" }),
-      false
+      false,
+      { byCaller: true }
     );
 
     confirmSpy.mockRestore();
@@ -257,7 +258,7 @@ describe("InstanceActionDropdown", () => {
     expect(mocks.archiveInstance).not.toHaveBeenCalled();
     await act(async () => screen.getByRole("checkbox").click());
     await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
-    expect(mocks.archiveInstance).toHaveBeenCalledWith(expect.objectContaining({ name: "instances/prod" }), true);
+    expect(mocks.archiveInstance).toHaveBeenCalledWith(expect.objectContaining({ name: "instances/prod" }), true, { byCaller: true });
     act(() => menu.root.unmount());
   });
 
@@ -279,7 +280,8 @@ describe("InstanceActionDropdown", () => {
       await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
       expect(mocks.archiveInstance).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ name: "instances/prod" }),
-        true
+        true,
+        { byCaller: true }
       );
     } finally {
       act(() => menu.root.unmount());
@@ -337,7 +339,8 @@ describe("InstanceActionDropdown", () => {
         });
         expect(mocks.archiveInstance).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({ name: "instances/prod" }),
-          force
+          force,
+          { byCaller: true }
         );
         expect(screen.queryByRole("menu")).not.toBeInTheDocument();
         expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -380,6 +383,7 @@ describe("InstanceActionDropdown", () => {
       await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
       await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
       expect(screen.getByRole("dialog")).toHaveTextContent("common.failed");
+      expect(screen.getByRole("alert")).toHaveTextContent("blocked");
       expect(screen.getByRole("button", { name: "common.archive" })).toBeEnabled();
       expect(screen.getByRole("button", { name: "common.more" })).toBeEnabled();
       await act(async () => screen.getByRole("button", { name: "common.archive" }).click());

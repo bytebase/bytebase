@@ -1092,7 +1092,7 @@ function CreateSheet({
           <SheetTitle>{t("common.environment")}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody>
+        <SheetBody className="gap-y-6 has-[>[role=alert]]:gap-y-4">
           <div className="flex flex-col gap-y-6">
             {/* Name */}
             <FormField
@@ -1151,31 +1151,29 @@ function CreateSheet({
                   {t("policy.environment-tier.mark-env-as-production")}
                 </span>
               </label>
-              {isProtected && !hasEnvironmentTiers && (
-                <FeatureAttention
-                  feature={PlanFeature.FEATURE_ENVIRONMENT_TIERS}
-                />
-              )}
-            </FormField>
-
-            {/* Rollout Policy */}
-            <FormField
-              title={<>{t("policy.rollout.name")}</>}
-              description={
-                <>
-                  {t("policy.rollout.info", {
-                    permission: "bb.taskRuns.create",
-                  })}{" "}
-                  <LearnMoreLink href="https://docs.bytebase.com/change-database/environment-policy/rollout-policy/?source=console" />
-                </>
-              }
-            >
-              <RolloutPolicyConfig
-                policy={rolloutPolicy}
-                onChange={setRolloutPolicy}
-              />
             </FormField>
           </div>
+          {isProtected && !hasEnvironmentTiers && (
+            <FeatureAttention feature={PlanFeature.FEATURE_ENVIRONMENT_TIERS} />
+          )}
+
+          {/* Rollout Policy */}
+          <FormField
+            title={<>{t("policy.rollout.name")}</>}
+            description={
+              <>
+                {t("policy.rollout.info", {
+                  permission: "bb.taskRuns.create",
+                })}{" "}
+                <LearnMoreLink href="https://docs.bytebase.com/change-database/environment-policy/rollout-policy/?source=console" />
+              </>
+            }
+          >
+            <RolloutPolicyConfig
+              policy={rolloutPolicy}
+              onChange={setRolloutPolicy}
+            />
+          </FormField>
         </SheetBody>
 
         <SheetFooter>

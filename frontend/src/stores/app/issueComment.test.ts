@@ -88,7 +88,8 @@ test("timeline loading caches the requested page and preserves other issues", as
       filter: "",
       pageSize: 50,
       pageToken: "page",
-    })
+    }),
+    undefined
   );
   expect(response).toEqual({ issueComments: timeline, nextPageToken: "next" });
   expect(store.getIssueComments(parent)).toEqual(timeline);
@@ -144,7 +145,8 @@ test.each([
         filter,
         pageSize: 10,
         pageToken: "page",
-      })
+      }),
+      undefined
     );
     expect(store.getIssueComments(parent)).toEqual(cached);
   }

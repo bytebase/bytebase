@@ -10,14 +10,17 @@ describe("CancelSubscriptionDialog", () => {
     const onOpenChange = vi.fn();
     render(<CancelSubscriptionDialog open onOpenChange={onOpenChange} onConfirm={onConfirm} />);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    const confirm = screen.getByRole("button", { name: "subscription.purchase.cancel-dialog.confirm" });
+    expect(confirm.parentElement).toHaveClass("mt-6");
     fireEvent.click(screen.getByRole("radio", { name: "subscription.purchase.cancel-dialog.reason.unused" }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "subscription.purchase.cancel-dialog.confirm" })));
+    await act(async () => fireEvent.click(confirm));
     expect(onConfirm).toHaveBeenCalledWith("unused", "");
     expect(onOpenChange).not.toHaveBeenCalled();
     const alert = screen.getByRole("alert");
     expect(alert).toBeVisible();
     expect(alert).toHaveTextContent("common.failed");
     expect(alert).toHaveClass("border-error/40", "bg-error/10");
+    expect(confirm.parentElement).toHaveClass("mt-4");
   });
 
   test("submits once and waits for cancellation before closing", async () => {

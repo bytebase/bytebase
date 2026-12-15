@@ -5,6 +5,8 @@ import { create } from "zustand";
 import { reviewConfigServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { useAppStore } from "@/stores/app";
+import type { ErrorReport } from "@/stores/app/types";
+import { callOptions } from "@/stores/app/utils";
 import type { SchemaPolicyRule, SQLReviewPolicy } from "@/types";
 import {
   PolicyType,
@@ -27,30 +29,37 @@ const getTagPolicyName = (resourcePath: string): string =>
 
 const upsertReviewConfigTag = async (
   resources: string[],
-  configName: string
+  configName: string,
+  report?: ErrorReport
 ) => {
   await Promise.all(
     resources.map((resourcePath) =>
-      useAppStore.getState().upsertPolicy({
-        parentPath: resourcePath,
-        policy: {
-          type: PolicyType.TAG,
+      useAppStore.getState().upsertPolicy(
+        {
+          parentPath: resourcePath,
           policy: {
-            case: "tagPolicy",
-            value: createProto(TagPolicySchema, {
-              tags: { [reviewConfigTagName]: configName },
-            }),
+            type: PolicyType.TAG,
+            policy: {
+              case: "tagPolicy",
+              value: createProto(TagPolicySchema, {
+                tags: { [reviewConfigTagName]: configName },
+              }),
+            },
           },
         },
-      })
+        report
+      )
     )
   );
 };
 
-const removeReviewConfigTag = async (resources: string[]) => {
+const removeReviewConfigTag = async (
+  resources: string[],
+  report?: ErrorReport
+) => {
   await Promise.all(
     resources.map((resource) =>
-      useAppStore.getState().deletePolicy(getTagPolicyName(resource))
+      useAppStore.getState().deletePolicy(getTagPolicyName(resource), report)
     )
   );
 };
@@ -69,19 +78,25 @@ export type SQLReviewState = {
   reviewPolicyList: SQLReviewPolicy[];
   setReviewPolicy: (reviewPolicy: SQLReviewPolicy) => void;
   removeResourceForReview: (map: Map<string, string[]>) => void;
-  upsertReviewConfigTag: (params: {
-    oldResources: string[];
-    newResources: string[];
-    review: string;
-  }) => Promise<void>;
-  removeReviewPolicy: (id: string) => Promise<void>;
-  upsertReviewPolicy: (params: {
-    id: string;
-    title?: string;
-    enforce?: boolean;
-    ruleList?: SchemaPolicyRule[];
-    resources?: string[];
-  }) => Promise<SQLReviewPolicy>;
+  upsertReviewConfigTag: (
+    params: {
+      oldResources: string[];
+      newResources: string[];
+      review: string;
+    },
+    report?: ErrorReport
+  ) => Promise<void>;
+  removeReviewPolicy: (id: string, report?: ErrorReport) => Promise<void>;
+  upsertReviewPolicy: (
+    params: {
+      id: string;
+      title?: string;
+      enforce?: boolean;
+      ruleList?: SchemaPolicyRule[];
+      resources?: string[];
+    },
+    report?: ErrorReport
+  ) => Promise<SQLReviewPolicy>;
   getReviewPolicyByName: (name: string) => SQLReviewPolicy | undefined;
   getReviewPolicyByResouce: (
     resourcePath: string
@@ -139,9 +154,12 @@ export const useSQLReviewStore = create<SQLReviewState>()((set, get) => ({
     }));
   },
 
-  upsertReviewConfigTag: async ({ oldResources, newResources, review }) => {
-    await removeReviewConfigTag(uniq(oldResources));
-    await upsertReviewConfigTag(uniq(newResources), review);
+  upsertReviewConfigTag: async (
+    { oldResources, newResources, review },
+    report
+  ) => {
+    await removeReviewConfigTag(uniq(oldResources), report);
+    await upsertReviewConfigTag(uniq(newResources), review, report);
     set((state) => ({
       reviewPolicyList: state.reviewPolicyList.map((r) =>
         r.id === review ? { ...r, resources: newResources } : r
@@ -149,13 +167,14 @@ export const useSQLReviewStore = create<SQLReviewState>()((set, get) => ({
     }));
   },
 
-  removeReviewPolicy: async (id) => {
+  removeReviewPolicy: async (id, report) => {
     const index = get().reviewPolicyList.findIndex((g) => g.id === id);
     if (index < 0) {
       return;
     }
     await reviewConfigServiceClientConnect.deleteReviewConfig(
-      createProto(DeleteReviewConfigRequestSchema, { name: id })
+      createProto(DeleteReviewConfigRequestSchema, { name: id }),
+      callOptions(report)
     );
     set((state) => {
       const reviewPolicyList = [...state.reviewPolicyList];
@@ -164,7 +183,10 @@ export const useSQLReviewStore = create<SQLReviewState>()((set, get) => ({
     });
   },
 
-  upsertReviewPolicy: async ({ id, title, enforce, ruleList, resources }) => {
+  upsertReviewPolicy: async (
+    { id, title, enforce, ruleList, resources },
+    report
+  ) => {
     const patch = createProto(ReviewConfigSchema, { name: id });
     const updateMask: string[] = [];
     if (enforce !== undefined) {
@@ -185,15 +207,19 @@ export const useSQLReviewStore = create<SQLReviewState>()((set, get) => ({
         reviewConfig: patch,
         updateMask: { paths: updateMask },
         allowMissing: true,
-      })
+      }),
+      callOptions(report)
     );
 
     if (resources) {
-      await get().upsertReviewConfigTag({
-        oldResources: [],
-        newResources: resources,
-        review: updated.name,
-      });
+      await get().upsertReviewConfigTag(
+        {
+          oldResources: [],
+          newResources: resources,
+          review: updated.name,
+        },
+        report
+      );
       updated.resources = resources;
     }
 

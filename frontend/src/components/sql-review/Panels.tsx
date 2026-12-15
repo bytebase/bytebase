@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/sheet";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { getRuleKey } from "@/lib/sql-review/utils";
+import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import {
@@ -472,6 +473,8 @@ export function AttachResourcesPanel({
   }, [resourcesBindingWithOtherPolicy]);
 
   const [showOverrideConfirm, setShowOverrideConfirm] = useState(false);
+  const showOverrideWarning =
+    showOverrideConfirm && conflictingResources.length > 0;
 
   const onConfirm = () => {
     if (savingRef.current) return;
@@ -497,11 +500,14 @@ export function AttachResourcesPanel({
     setSaveError(undefined);
     const conflictMap = new Map(resourcesBindingWithOtherPolicy);
     try {
-      await sqlReviewStore.upsertReviewConfigTag({
-        oldResources: review.resources,
-        newResources: [...resources],
-        review: review.id,
-      });
+      await sqlReviewStore.upsertReviewConfigTag(
+        {
+          oldResources: review.resources,
+          newResources: [...resources],
+          review: review.id,
+        },
+        { byCaller: true }
+      );
       if (conflictMap.size > 0)
         sqlReviewStore.removeResourceForReview(conflictMap);
       if (!mountedRef.current) return;
@@ -609,33 +615,35 @@ export function AttachResourcesPanel({
           </div>
         </SheetBody>
 
-        {showOverrideConfirm && conflictingResources.length > 0 && (
-          <div className="px-4 py-3 border-t">
-            <Alert
-              variant="warning"
-              description={
-                <>
-                  <p className="mb-2">
-                    {t("sql-review.attach-resource.override-warning", {
-                      button: t(
-                        "sql-review.attach-resource.overwrite-bindings"
-                      ),
-                    })}
-                  </p>
-                  <ul className="list-disc list-inside text-sm">
-                    {conflictingResources.map((r) => (
-                      <li key={r}>{r}</li>
-                    ))}
-                  </ul>
-                </>
-              }
-            />
-          </div>
-        )}
-
-        {saveError && (
-          <div className="px-4 pb-3">
-            <Alert variant="error">{saveError}</Alert>
+        {(showOverrideWarning || saveError) && (
+          <div
+            className={cn(
+              "flex flex-col gap-4 px-4 pb-3",
+              showOverrideWarning && "border-t pt-3"
+            )}
+          >
+            {showOverrideWarning && (
+              <Alert
+                variant="warning"
+                description={
+                  <>
+                    <p className="mb-2">
+                      {t("sql-review.attach-resource.override-warning", {
+                        button: t(
+                          "sql-review.attach-resource.overwrite-bindings"
+                        ),
+                      })}
+                    </p>
+                    <ul className="list-disc list-inside text-sm">
+                      {conflictingResources.map((r) => (
+                        <li key={r}>{r}</li>
+                      ))}
+                    </ul>
+                  </>
+                }
+              />
+            )}
+            {saveError && <Alert variant="error">{saveError}</Alert>}
           </div>
         )}
 

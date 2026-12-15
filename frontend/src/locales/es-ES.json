@@ -331,6 +331,7 @@
       "open": "Abrir borrador de regla",
       "opened": "Borrador de regla abierto",
       "queue": {
+        "check-failed": "No se pudieron verificar los borradores de reglas de enmascaramiento. Inténtalo de nuevo.",
         "editing": "En edición",
         "needs-recheck": "Las reglas de enmascaramiento o los tipos semánticos han cambiado. Revalida los borradores antes de continuar.",
         "pending": "Pendiente",

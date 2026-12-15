@@ -89,6 +89,7 @@ describe("SharePointSheet", () => {
 
   test("links to the setup guide", () => {
     renderSheet();
+    expect(screen.getByRole("alert").parentElement).toHaveClass("gap-y-4");
     expect(
       screen.getByRole("link", { name: "common.learn-more" })
     ).toHaveAttribute(
@@ -116,6 +117,7 @@ describe("SharePointSheet", () => {
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     const params = mocks.upsertSetting.mock.calls[0][0];
+    expect(mocks.upsertSetting).toHaveBeenCalledWith(params, undefined);
     expect(params.name).toBe(Setting_SettingName.EXPORT);
     expect(params.updateMask.paths).toEqual([
       "value.export.sharepoint.client_id",
@@ -179,6 +181,8 @@ describe("SharePointSheet", () => {
 
     await act(async () => rejectWrite(new Error("remove failed")));
     expect(within(confirm).getByRole("alert")).toHaveTextContent("common.failed");
+    expect(mocks.upsertSetting).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
+    expect(confirm).not.toHaveTextContent("remove failed");
     expect(close).toBeEnabled();
     expect(remove).toBeEnabled();
     fireEvent.click(remove);

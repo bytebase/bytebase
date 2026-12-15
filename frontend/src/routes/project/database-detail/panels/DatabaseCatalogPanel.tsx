@@ -298,16 +298,19 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
         })
     );
 
-    await useAppStore.getState().upsertPolicy({
-      parentPath: database.project,
-      policy: {
-        ...policy,
+    await useAppStore.getState().upsertPolicy(
+      {
+        parentPath: database.project,
         policy: {
-          case: "maskingExemptionPolicy",
-          value: create(MaskingExemptionPolicySchema, { exemptions }),
+          ...policy,
+          policy: {
+            case: "maskingExemptionPolicy",
+            value: create(MaskingExemptionPolicySchema, { exemptions }),
+          },
         },
       },
-    });
+      { byCaller: true }
+    );
   };
 
   const handleDelete = async (
@@ -326,7 +329,9 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
         item.classificationId = "";
       }
       try {
-        await useAppStore.getState().updateDatabaseCatalog(catalog);
+        await useAppStore
+          .getState()
+          .updateDatabaseCatalog(catalog, { byCaller: true });
       } catch (error) {
         if (hasSemanticType(item.target)) {
           item.target.semanticType = previousSemanticType;
@@ -590,6 +595,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
       />
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         anchor={deleteAnchor}
         open={deleteOpen}
         onOpenChange={(open) => {

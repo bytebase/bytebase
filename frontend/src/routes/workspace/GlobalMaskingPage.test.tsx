@@ -803,7 +803,7 @@ describe("GlobalMaskingPage", () => {
       freshSemanticSetting.mockRejectedValue(new ConnectError("Read failed", code));
       fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
 
-      await screen.findByText(prefix + "error.save-failed");
+      await screen.findByText("agent.masking-rule-draft.queue.check-failed");
       expect(state.upsertPolicy).not.toHaveBeenCalled();
       expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue(agentDraft.title);
       expect(screen.getByText("Test masking")).toBeInTheDocument();
@@ -852,8 +852,11 @@ describe("GlobalMaskingPage", () => {
 
       expect(screen.getByText("Test masking")).toBeInTheDocument();
       expect(screen.getByText("Production masking")).toBeInTheDocument();
-      expect(recheck).toBeInTheDocument();
-      expect(screen.getByText(prefix + "error.save-failed")).toBeInTheDocument();
+      const checkFailure = screen.getByText("agent.masking-rule-draft.queue.check-failed");
+      expect(checkFailure.closest('[role="alert"]')).toContainElement(recheck);
+      expect(screen.queryByText("agent.masking-rule-draft.queue.needs-recheck")).toBeNull();
+      expect(screen.queryByText(prefix + "error.save-failed")).toBeNull();
+      expect(state.refreshSubscription).toHaveBeenLastCalledWith({ byCaller: true });
       expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue(
         agentDraft.title
       );
@@ -873,6 +876,7 @@ describe("GlobalMaskingPage", () => {
         },
       });
       await act(async () => fireEvent.click(recheck));
+      expect(screen.queryByText("agent.masking-rule-draft.queue.check-failed")).toBeNull();
       await act(async () =>
         fireEvent.click(
           screen
@@ -1232,7 +1236,7 @@ describe("GlobalMaskingPage", () => {
     else if (changed === "permission") state.hasPermission = false;
     else state.hasInstanceFeature.mockReturnValue(false);
     fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
-    await screen.findByText(prefix + "error.save-failed");
+    await screen.findByText("agent.masking-rule-draft.queue.check-failed");
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue(agentDraft.title);
   });

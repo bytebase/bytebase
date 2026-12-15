@@ -202,7 +202,10 @@ export function SQLReviewDetailPage({
   ]);
 
   const onArchive = useCallback(async () => {
-    await store.upsertReviewPolicy({ id: reviewPolicy.id, enforce: false });
+    await store.upsertReviewPolicy(
+      { id: reviewPolicy.id, enforce: false },
+      { byCaller: true }
+    );
     setShowDisableModal(false);
     pushUpdatedNotify();
   }, [store, reviewPolicy.id, pushUpdatedNotify]);
@@ -213,7 +216,7 @@ export function SQLReviewDetailPage({
   }, [store, reviewPolicy.id, pushUpdatedNotify]);
 
   const onRemove = useCallback(async () => {
-    await store.removeReviewPolicy(reviewPolicy.id);
+    await store.removeReviewPolicy(reviewPolicy.id, { byCaller: true });
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",
@@ -406,6 +409,7 @@ export function SQLReviewDetailPage({
       )}
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open={showDisableModal}
         onOpenChange={setShowDisableModal}
         anchor={actionAnchor}
@@ -418,6 +422,7 @@ export function SQLReviewDetailPage({
         onConfirm={onArchive}
       />
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open={showDeleteConfirm}
         onOpenChange={setShowDeleteConfirm}
         anchor={actionAnchor}

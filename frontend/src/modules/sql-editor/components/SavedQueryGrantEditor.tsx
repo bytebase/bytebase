@@ -117,7 +117,9 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
     const generation = ++loadGeneration.current;
     setLoading(true);
     try {
-      const fetched = await getSavedQueryPolicy(savedQuery.name);
+      const fetched = await getSavedQueryPolicy(savedQuery.name, {
+        byCaller: true,
+      });
       if (generation !== loadGeneration.current) return;
       setPolicy(fetched);
       // Prefetch grantee display names; rows fall back to emails if this fails.
@@ -196,7 +198,10 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
   );
 
   // Whether the write succeeded — Add keeps its staged chips on failure.
-  const writeGrants = async (next: Grant[]): Promise<boolean> => {
+  const writeGrants = async (
+    next: Grant[],
+    removing = false
+  ): Promise<boolean> => {
     if (!policy || savingRef.current) return false;
     // The write belongs to the editor state it started from; once a switch to
     // another saved query bumps the generation, its completion must neither
@@ -226,7 +231,8 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
     try {
       const updated = await setSavedQueryPolicy(
         savedQuery.name,
-        createProto(SavedQueryPolicySchema, { bindings, etag: policy.etag })
+        createProto(SavedQueryPolicySchema, { bindings, etag: policy.etag }),
+        { byCaller: true }
       );
       if (generation !== loadGeneration.current) return false;
       setPolicy(updated);
@@ -245,9 +251,11 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
         // generation bump makes the guarded finally skip it.
         setSaving(false);
         savingRef.current = false;
+        if (removing) setRemoval(null);
         await load();
         return false;
       }
+      if (removing) throw error;
       notify({
         module: "bytebase",
         style: "CRITICAL",
@@ -328,7 +336,12 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
   const removeMember = async (member: string) => {
     if (!canManage || removal?.generation !== loadGeneration.current)
       return false;
-    if (await writeGrants(grants.filter((grant) => grant.member !== member))) {
+    if (
+      await writeGrants(
+        grants.filter((grant) => grant.member !== member),
+        true
+      )
+    ) {
       // The row holding the focused remove button just unmounted.
       sectionRef.current?.focus();
       return true;
@@ -496,6 +509,7 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
           )
         ))}
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         key={savedQuery.name}
         open={removal !== null}
         anchor={removal?.anchor}

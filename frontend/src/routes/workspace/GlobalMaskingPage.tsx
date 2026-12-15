@@ -433,7 +433,10 @@ export function GlobalMaskingPage() {
   const [loaded, setLoaded] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [draftDirty, setDraftDirty] = useState(false);
-  const [mutationError, setMutationError] = useState<{ detail?: string }>();
+  const [mutationError, setMutationError] = useState<{
+    detail?: string;
+    draftCheck?: boolean;
+  }>();
   const [draftPreparing, setDraftPreparing] = useState(false);
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
 
@@ -602,7 +605,7 @@ export function GlobalMaskingPage() {
 
   const checkQueue = async (recheck = false) => {
     let owner = assertQueueOwner();
-    if (!(await useAppStore.getState().refreshSubscription()))
+    if (!(await useAppStore.getState().refreshSubscription({ byCaller: true })))
       throw new Error("The masking feature could not be verified.");
     const baseline = await readQueueBaseline();
     assertQueueOwner();
@@ -623,7 +626,7 @@ export function GlobalMaskingPage() {
           userName: owner.userName,
           chatId: owner.chatId,
         },
-        { purpose: "review" }
+        { purpose: "review", report: { byCaller: true } }
       );
       assertQueueOwner();
     }
@@ -748,15 +751,23 @@ export function GlobalMaskingPage() {
       draftOperation.current = true;
       setDraftPreparing(true);
       try {
-        if (!(await useAppStore.getState().refreshSubscription()))
+        if (
+          !(await useAppStore
+            .getState()
+            .refreshSubscription({ byCaller: true }))
+        )
           throw new Error("The masking feature could not be verified.");
         const parsed: QueuedDraft[] = [];
         for (const [index, draft] of drafts.entries()) {
-          await validateMaskingRuleDraft(draft, {
-            workspaceName,
-            userName: userName!,
-            chatId,
-          });
+          await validateMaskingRuleDraft(
+            draft,
+            {
+              workspaceName,
+              userName: userName!,
+              chatId,
+            },
+            { report: { byCaller: true } }
+          );
           parsed.push({
             id: `${uuidv4()}-${index}`,
             draft: structuredClone(draft),
@@ -1124,7 +1135,8 @@ export function GlobalMaskingPage() {
             workspaceName: owner.workspaceName,
             userName: owner.userName,
             chatId: owner.chatId,
-          }
+          },
+          { report: { byCaller: true } }
         );
         assertQueueOwner();
         if (!isEqual(await readQueueBaseline(), owner.baseline)) {
@@ -1138,7 +1150,9 @@ export function GlobalMaskingPage() {
             condition: { ...rule.condition, expression: validated.condition },
           };
       } catch {
-        setMutationError({});
+        setMutationError(
+          queue.current?.needsRecheck ? undefined : { draftCheck: true }
+        );
         return false;
       } finally {
         draftOperation.current = false;
@@ -1293,7 +1307,9 @@ export function GlobalMaskingPage() {
       setDraftDirty(true);
       setMutationError(undefined);
     } catch {
-      setMutationError({});
+      setMutationError(
+        queue.current?.needsRecheck ? undefined : { draftCheck: true }
+      );
     } finally {
       draftOperation.current = false;
       setDraftPreparing(false);
@@ -1309,16 +1325,18 @@ export function GlobalMaskingPage() {
     : -1;
   const activeDragRule = activeDragIndex >= 0 ? rules[activeDragIndex] : null;
 
-  const failureTitle = t(
-    "settings.sensitive-data.global-rules.error.save-failed"
-  );
-  const saveErrorAlert = mutationError && (
-    <Alert
-      variant="error"
-      title={mutationError.detail ? failureTitle : undefined}
-      description={mutationError.detail || failureTitle}
-    />
-  );
+  const checkFailure = t("agent.masking-rule-draft.queue.check-failed");
+  const failureTitle = mutationError?.draftCheck
+    ? checkFailure
+    : t("settings.sensitive-data.global-rules.error.save-failed");
+  const saveErrorAlert = mutationError &&
+    !(mutationError.draftCheck && queueNeedsRecheck) && (
+      <Alert
+        variant="error"
+        title={mutationError.detail ? failureTitle : undefined}
+        description={mutationError.detail || failureTitle}
+      />
+    );
 
   const pendingQueueSection = hasPendingQueue ? (
     <section
@@ -1334,8 +1352,12 @@ export function GlobalMaskingPage() {
       </h2>
       {queueNeedsRecheck && (
         <Alert
-          variant="warning"
-          description={t("agent.masking-rule-draft.queue.needs-recheck")}
+          variant={mutationError?.draftCheck ? "error" : "warning"}
+          description={
+            mutationError?.draftCheck
+              ? checkFailure
+              : t("agent.masking-rule-draft.queue.needs-recheck")
+          }
           actions={
             <AlertActions>
               <Button
@@ -1352,7 +1374,7 @@ export function GlobalMaskingPage() {
                     await checkQueue(true);
                     setMutationError(undefined);
                   } catch {
-                    setMutationError({});
+                    setMutationError({ draftCheck: true });
                   } finally {
                     draftOperation.current = false;
                     setDraftPreparing(false);

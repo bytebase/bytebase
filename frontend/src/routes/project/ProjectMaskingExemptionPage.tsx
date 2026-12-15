@@ -548,6 +548,7 @@ export function ProjectMaskingExemptionPage({
       />
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         key={projectName}
         anchor={revokeConfirm?.anchor}
         open={
@@ -747,11 +748,6 @@ function useExemptionData(projectName: string) {
           projectName,
           message: error instanceof Error ? error.message : String(error),
         });
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
-          title: `${error}`,
-        });
       }
     } finally {
       if (isCurrent()) {
@@ -851,18 +847,21 @@ function useExemptionData(projectName: string) {
             policyType: PolicyType.MASKING_EXEMPTION,
           });
         if (!pol || !isCurrent()) return false;
-        await useAppStore.getState().upsertPolicy({
-          parentPath: source.projectName,
-          policy: {
-            ...pol,
+        await useAppStore.getState().upsertPolicy(
+          {
+            parentPath: source.projectName,
             policy: {
-              case: "maskingExemptionPolicy",
-              value: create(MaskingExemptionPolicySchema, {
-                exemptions: rebuildExemptions(currentList),
-              }),
+              ...pol,
+              policy: {
+                case: "maskingExemptionPolicy",
+                value: create(MaskingExemptionPolicySchema, {
+                  exemptions: rebuildExemptions(currentList),
+                }),
+              },
             },
           },
-        });
+          { byCaller: true }
+        );
         if (!isCurrent()) return true;
         const next = {
           projectName: source.projectName,
@@ -876,13 +875,6 @@ function useExemptionData(projectName: string) {
           title: t("common.updated"),
         });
         return true;
-      } catch (error) {
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
-          title: `${error}`,
-        });
-        throw error;
       } finally {
         processingRef.current = false;
       }

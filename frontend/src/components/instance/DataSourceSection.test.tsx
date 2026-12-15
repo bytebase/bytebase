@@ -217,6 +217,7 @@ test("saved data-source removal requires contextual confirmation and retains fai
     await act(async () => screen.getByRole("button", { name: "common.delete" }).click());
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("common.failed");
+    expect(mocks.deleteDataSource).toHaveBeenCalledWith(expect.anything(), expect.anything(), { byCaller: true });
     expect(mocks.context?.setDataSourceEditState).not.toHaveBeenCalled();
     mocks.deleteDataSource.mockResolvedValueOnce(undefined);
     await act(async () => screen.getByRole("button", { name: "common.delete" }).click());

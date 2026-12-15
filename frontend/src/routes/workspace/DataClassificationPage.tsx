@@ -18,6 +18,7 @@ import classificationExample from "@/lib/sensitive-data/classification-example.j
 import { AgentPageHelpButton } from "@/modules/agent/components/AgentPageHelpButton";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
+import type { ErrorReport } from "@/stores/app/types";
 import type {
   DataClassificationSetting_DataClassificationConfig_DataClassification as DataClassification,
   DataClassificationSetting_DataClassificationConfig,
@@ -194,18 +195,24 @@ export function DataClassificationPage() {
   };
 
   const upsertSetting = useCallback(
-    async (configs: DataClassificationSetting_DataClassificationConfig[]) => {
-      await useAppStore.getState().upsertSetting({
-        name: Setting_SettingName.DATA_CLASSIFICATION,
-        value: create(SettingValueSchema, {
-          value: {
-            case: "dataClassification",
-            value: create(DataClassificationSettingSchema, {
-              configs,
-            }),
-          },
-        }),
-      });
+    async (
+      configs: DataClassificationSetting_DataClassificationConfig[],
+      report?: ErrorReport
+    ) => {
+      await useAppStore.getState().upsertSetting(
+        {
+          name: Setting_SettingName.DATA_CLASSIFICATION,
+          value: create(SettingValueSchema, {
+            value: {
+              case: "dataClassification",
+              value: create(DataClassificationSettingSchema, {
+                configs,
+              }),
+            },
+          }),
+        },
+        report
+      );
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
@@ -284,7 +291,7 @@ export function DataClassificationPage() {
   };
 
   const onClear = async () => {
-    await upsertSetting([]);
+    await upsertSetting([], { byCaller: true });
     setShowClearConfirm(false);
   };
 
@@ -338,6 +345,7 @@ export function DataClassificationPage() {
                 <>
                   {!emptyConfig && (
                     <ConfirmationPopover
+                      failureTitle={t("common.failed")}
                       open={showClearConfirm}
                       onOpenChange={setShowClearConfirm}
                       title={t(

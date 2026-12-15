@@ -783,7 +783,8 @@ describe("PlanDetailHeader draft ownership", () => {
       expect.objectContaining({
         plan: expect.objectContaining({ state: nextState }),
         updateMask: { paths: ["state"] },
-      })
+      }),
+        expect.objectContaining({ contextValues: expect.anything() })
     );
     expect(mocks.batchUpdateIssuesStatus).not.toHaveBeenCalled();
     await waitFor(() =>

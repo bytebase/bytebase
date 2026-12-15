@@ -798,6 +798,8 @@ describe("SemanticTypesPage", () => {
         'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
       )
     ).not.toBeNull();
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="common.cancel"]')!.click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   test("preserves other unsaved rows when the Agent type is saved", async () => {
@@ -969,7 +971,8 @@ describe("SemanticTypesPage", () => {
           }),
         }),
       }),
-      originFixture()
+      originFixture(),
+      { byCaller: true }
     );
   });
 

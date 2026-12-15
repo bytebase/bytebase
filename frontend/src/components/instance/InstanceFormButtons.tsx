@@ -303,7 +303,7 @@ export function InstanceFormButtons({
     try {
       createdInstance = await useAppStore
         .getState()
-        .createInstance(payload, false, parent ? { parent } : undefined);
+        .createInstance(payload, false, { parent, byCaller: true });
     } catch (error) {
       setCreateFailure({
         message: extractGrpcErrorMessage(error),
@@ -671,7 +671,7 @@ export function InstanceFormButtons({
         <DialogTitle>{t("instance.failed-to-connect-instance")}</DialogTitle>
         <ConnectionRecovery
           category={connectionFailureDialogState.failureCategory}
-          className="my-2"
+          className="mt-4"
           evidence={
             <DialogDescription
               className="mt-2 whitespace-pre-wrap wrap-anywhere text-main"

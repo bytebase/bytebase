@@ -22,6 +22,7 @@ import {
 } from "@/modules/cel";
 import { canRenderAsSelector } from "@/modules/cel/logic/selector";
 import { useAppStore } from "@/stores/app";
+import type { ErrorReport } from "@/stores/app/types";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
   type Database,
@@ -301,7 +302,7 @@ export async function parseMaskingRuleDraftCondition(
 async function validateMaskingRuleDraftWithTarget(
   proposal: MaskingRuleDraft,
   context: MaskingRuleDraftContext,
-  validation?: { purpose: "review" },
+  validation?: { purpose?: "review"; report?: ErrorReport },
   checkTarget?: MaskingRuleTargetChecker
 ): Promise<{
   draft: MaskingRuleDraft;
@@ -310,6 +311,7 @@ async function validateMaskingRuleDraftWithTarget(
   assertContext(context);
   const scope = proposal.scope;
   const setup = await getMaskingSetup({
+    report: validation?.report,
     workspaceName: context.workspaceName,
     ...(scope.kind !== "workspace" ? { projectName: scope.project } : {}),
   });
@@ -473,7 +475,7 @@ async function validateMaskingRuleDraftWithTarget(
 export async function validateMaskingRuleDraft(
   proposal: MaskingRuleDraft,
   context: MaskingRuleDraftContext,
-  validation?: { purpose: "review" }
+  validation?: { purpose?: "review"; report?: ErrorReport }
 ): Promise<MaskingRuleDraft> {
   return (
     await validateMaskingRuleDraftWithTarget(proposal, context, validation)

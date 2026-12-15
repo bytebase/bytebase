@@ -219,9 +219,10 @@ export const createPolicySlice: AppSliceCreator<PolicySlice> = (set, get) => {
       return response;
     },
 
-    deletePolicy: async (name) => {
+    deletePolicy: async (name, report) => {
       await orgPolicyServiceClientConnect.deletePolicy(
-        createProto(DeletePolicyRequestSchema, { name })
+        createProto(DeletePolicyRequestSchema, { name }),
+        callOptions(report)
       );
       const key = replacePolicyTypeNameToLowerCase(name);
       set((state) => {

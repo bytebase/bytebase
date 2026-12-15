@@ -460,6 +460,7 @@ describe("InstanceFormButtons", () => {
       false,
       {
         parent: "projects/demo",
+        byCaller: true,
       }
     );
     expect(mocks.fetchDatabases).not.toHaveBeenCalled();
@@ -574,7 +575,7 @@ describe("InstanceFormButtons", () => {
         syncDatabases: create(SyncDatabasesSchema, { databases: [] }),
       }),
       false,
-      undefined
+      { parent: undefined, byCaller: true }
     );
 
     await act(async () => {
@@ -885,6 +886,7 @@ describe("InstanceFormButtons", () => {
 
     const dialog = within(container).getByTestId("dialog-content");
     const alert = within(dialog).getByRole("alert");
+    expect(alert).toHaveClass("mt-4");
     const evidence = within(alert).getByTestId("dialog-description");
     expect(evidence).toHaveTextContent("instance.unable-to-connect");
     expect(evidence).toHaveAttribute("data-agent-sensitive");

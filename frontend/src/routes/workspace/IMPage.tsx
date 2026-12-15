@@ -377,16 +377,19 @@ export function IMPage() {
     const wasConfigured = stored.settings.some((s) => s.type === wt);
     if (wasConfigured) {
       // Masking a provider the payload omits removes it.
-      await useAppStore.getState().upsertSetting({
-        name: Setting_SettingName.APP_IM,
-        value: create(SettingValueSchema, {
-          value: {
-            case: "appIm",
-            value: create(AppIMSettingSchema, { settings: [] }),
-          },
-        }),
-        updateMask: create(FieldMaskSchema, { paths: [UPDATE_MASKS[wt]] }),
-      });
+      await useAppStore.getState().upsertSetting(
+        {
+          name: Setting_SettingName.APP_IM,
+          value: create(SettingValueSchema, {
+            value: {
+              case: "appIm",
+              value: create(AppIMSettingSchema, { settings: [] }),
+            },
+          }),
+          updateMask: create(FieldMaskSchema, { paths: [UPDATE_MASKS[wt]] }),
+        },
+        { byCaller: true }
+      );
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",

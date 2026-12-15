@@ -1,7 +1,10 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, createContextValues } from "@connectrpc/connect";
 import { settingServiceClientConnect } from "@/api";
-import { ignoredCodesContextKey } from "@/api/context-key";
+import {
+  ignoredCodesContextKey,
+  skipErrorNotificationContextKey,
+} from "@/api/context-key";
 import { approvalRuleBaselineHash } from "@/modules/agent/logic/approvalPageContext";
 import { createApprovalDraftCELConverters } from "@/modules/agent/logic/approvalRuleCEL";
 import {
@@ -56,9 +59,9 @@ export async function saveApprovalRuleDraft(
   };
   // Auth retries must not issue requests outside the native ownership guard.
   const requestOptions = {
-    contextValues: createContextValues().set(ignoredCodesContextKey, [
-      Code.Unauthenticated,
-    ]),
+    contextValues: createContextValues()
+      .set(ignoredCodesContextKey, [Code.Unauthenticated])
+      .set(skipErrorNotificationContextKey, true),
   };
   const read = () =>
     settingServiceClientConnect.getSetting(

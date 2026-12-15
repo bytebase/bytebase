@@ -318,7 +318,7 @@ describe("sheet context", () => {
     expect(keys).toContain("__savedQuery_load_more__:/my");
   });
 
-  test("loads caller saved query folders before the root saved query page", async () => {
+  test.each([undefined, { byCaller: true } as const])("loads caller saved query folders and the root page with reporting %j", async (report) => {
     mocks
       .getAppState()
       .searchSavedQueryFolders.mockResolvedValueOnce(["alpha", "alpha/beta"]);
@@ -347,17 +347,18 @@ describe("sheet context", () => {
       root.render(<Probe />);
     });
     await act(async () => {
-      await viewContext!.fetchSheetList();
+      await viewContext!.fetchSheetList(report);
     });
 
     expect(mocks.getAppState().searchSavedQueryFolders).toHaveBeenCalledWith(
       "projects/proj1",
-      'creator == "users/creator@example.com"'
+      'creator == "users/creator@example.com"',
+      report
     );
     expect(mocks.getAppState().fetchSavedQueryList).toHaveBeenCalledWith(
       "projects/proj1",
       'creator == "users/creator@example.com" && folder == ""',
-      expect.objectContaining({ pageToken: "" })
+      expect.objectContaining({ pageToken: "", report })
     );
     expect(container.textContent).toContain("alpha");
     expect(container.textContent).not.toContain("shared");
@@ -403,7 +404,8 @@ describe("sheet context", () => {
     // shared with them.
     expect(mocks.getAppState().searchSavedQueryFolders).toHaveBeenCalledWith(
       "projects/proj1",
-      "shared == true"
+      "shared == true",
+      undefined
     );
     expect(container.textContent).toContain("theirs");
   });
@@ -1164,7 +1166,8 @@ describe("sheet context", () => {
     expect(mocks.getAppState().moveMySavedQueries).toHaveBeenCalledTimes(1);
     expect(mocks.getAppState().moveMySavedQueries).toHaveBeenCalledWith(
       "projects/proj1",
-      { sourceFolder: "old", targetFolder: "new" }
+      { sourceFolder: "old", targetFolder: "new" },
+        undefined
     );
   });
 });

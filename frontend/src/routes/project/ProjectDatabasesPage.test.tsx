@@ -1261,7 +1261,7 @@ describe("ProjectDatabasesPage", () => {
       await Promise.resolve();
     });
 
-    expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith([expect.objectContaining({ name: "instances/prod/databases/app" })], "projects/target");
+    expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith([expect.objectContaining({ name: "instances/prod/databases/app" })], "projects/target", undefined, { byCaller: true });
     if (fails) {
       expect(mocks.transferFailure).toHaveBeenCalledWith(expect.objectContaining({ message: "Transfer failed" }));
       expect(mocks.routerPush).not.toHaveBeenCalled();

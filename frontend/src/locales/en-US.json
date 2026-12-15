@@ -331,6 +331,7 @@
       "open": "Open rule draft",
       "opened": "Opened rule draft",
       "queue": {
+        "check-failed": "Couldn't verify the masking rule drafts. Try again.",
         "editing": "Editing",
         "needs-recheck": "Masking rules or semantic types changed. Recheck drafts before continuing.",
         "pending": "Pending",

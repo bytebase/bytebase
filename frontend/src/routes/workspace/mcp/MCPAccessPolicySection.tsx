@@ -43,7 +43,7 @@ export function MCPAccessPolicySection() {
   const refreshServerInfo = useAppStore((state) => state.refreshServerInfo);
 
   useEffect(() => {
-    void loadServerInfo().then(() => setReadSettled(true));
+    void loadServerInfo({ byCaller: true }).then(() => setReadSettled(true));
   }, [loadServerInfo]);
 
   const storedCapability = serverInfo?.mcpSetting?.capability;

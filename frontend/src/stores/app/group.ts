@@ -15,7 +15,7 @@ import {
 } from "@/types/proto-es/v1/group_service_pb";
 import { celString } from "@/utils/v1/celLiteral";
 import type { AppSliceCreator, GroupFilter, GroupSlice } from "./types";
-import { isMissingOrForbidden, toError } from "./utils";
+import { callOptions, isMissingOrForbidden, toError } from "./utils";
 
 const groupNamePrefix = "groups/";
 
@@ -206,9 +206,10 @@ export const createGroupSlice: AppSliceCreator<GroupSlice> = (set, get) => ({
     return response;
   },
 
-  deleteGroup: async (name) => {
+  deleteGroup: async (name, report) => {
     await groupServiceClientConnect.deleteGroup(
-      createProto(DeleteGroupRequestSchema, { name })
+      createProto(DeleteGroupRequestSchema, { name }),
+      callOptions(report)
     );
     set((state) => {
       const { [name]: _, ...groupsByName } = state.groupsByName;

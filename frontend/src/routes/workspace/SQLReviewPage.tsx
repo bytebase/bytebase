@@ -292,6 +292,7 @@ function PolicyTable({
       </div>
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open={pendingDelete !== undefined}
         onOpenChange={(open) => {
           if (!open) setPendingDelete(undefined);
@@ -357,7 +358,7 @@ export function SQLReviewPage() {
 
   const handleDelete = useCallback(
     async (policy: SQLReviewPolicy) => {
-      await sqlReviewStore.removeReviewPolicy(policy.id);
+      await sqlReviewStore.removeReviewPolicy(policy.id, { byCaller: true });
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",

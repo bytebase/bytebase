@@ -290,7 +290,12 @@ export function InstanceDetailView({
       ) {
         throw new Error(t("database.transfer-source-changed"));
       }
-      await transferDatabasesToProject(reviewedDatabases, projectName);
+      await transferDatabasesToProject(
+        reviewedDatabases,
+        projectName,
+        undefined,
+        { byCaller: true }
+      );
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",

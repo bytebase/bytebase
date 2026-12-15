@@ -108,7 +108,9 @@ export function DataSourceSection({
   const handleDeleteDataSource = useCallback(
     async (ds: EditDataSource) => {
       if (instance && !ds.pendingCreate) {
-        await useAppStore.getState().deleteDataSource(instance, ds);
+        await useAppStore
+          .getState()
+          .deleteDataSource(instance, ds, { byCaller: true });
       }
       setDataSourceEditState((prev) => {
         const dataSources = prev.dataSources.filter((d) => d.id !== ds.id);
@@ -241,6 +243,7 @@ export function DataSourceSection({
       )}
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open={deleteTarget !== null}
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);

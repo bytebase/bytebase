@@ -1215,6 +1215,8 @@ describe("DatabaseCatalogPanel", () => {
     click(getButton(container, "common.retry") as HTMLElement);
     await flush();
     expect(mocks.updateDatabaseCatalog).toHaveBeenCalledOnce();
+    expect(mocks.updateDatabaseCatalog).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
+    expect(mocks.upsertPolicy).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
     expect(mocks.upsertPolicy).toHaveBeenCalledTimes(2);
     unmount();
   });

@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { cloneDeep } from "lodash-es";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
+import type { ErrorReport } from "@/stores/app/types";
 import type { ColumnCatalog } from "@/types/proto-es/v1/database_catalog_service_pb";
 import {
   ColumnCatalogSchema,
@@ -17,6 +18,7 @@ export const updateColumnCatalog = async ({
   column,
   columnCatalog,
   notification,
+  report,
 }: {
   database: string;
   schema: string;
@@ -24,9 +26,13 @@ export const updateColumnCatalog = async ({
   column: string | string[];
   columnCatalog: Partial<ColumnCatalog>;
   notification: string;
+  report?: ErrorReport;
 }) => {
   const dbCatalogStore = useAppStore.getState();
-  const catalog = await dbCatalogStore.getOrFetchDatabaseCatalog({ database });
+  const catalog = await dbCatalogStore.getOrFetchDatabaseCatalog({
+    database,
+    report,
+  });
 
   const pendingUpdateCatalog = cloneDeep(catalog);
   let targetSchema = pendingUpdateCatalog.schemas.find(
@@ -74,7 +80,7 @@ export const updateColumnCatalog = async ({
       };
     }
   }
-  await dbCatalogStore.updateDatabaseCatalog(pendingUpdateCatalog);
+  await dbCatalogStore.updateDatabaseCatalog(pendingUpdateCatalog, report);
 
   pushNotification({
     module: "bytebase",

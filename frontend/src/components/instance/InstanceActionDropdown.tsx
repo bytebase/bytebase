@@ -113,7 +113,9 @@ export function InstanceActionDropdown({
     archivingRef.current = true;
     setArchiving(true);
     try {
-      await useAppStore.getState().archiveInstance(instance, force);
+      await useAppStore
+        .getState()
+        .archiveInstance(instance, force, { byCaller: true });
     } catch (error) {
       const rejected =
         error instanceof ConnectError &&
@@ -127,7 +129,7 @@ export function InstanceActionDropdown({
         setArchiveOutcomeUnknown(true);
         return "keep-open" as const;
       }
-      return false;
+      throw error;
     } finally {
       archivingRef.current = false;
       setArchiving(false);
@@ -250,6 +252,7 @@ export function InstanceActionDropdown({
         </DropdownMenuContent>
       </DropdownMenu>
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open={showArchiveConfirm}
         onOpenChange={(open) => {
           if (!open && !archivingRef.current) closeArchiveReview();

@@ -90,6 +90,7 @@ function DeleteConfirmDialog({
 
   return (
     <ConfirmationPopover
+      failureTitle={t("identity-provider.identity-provider-delete-failed")}
       open
       onOpenChange={(nextOpen) => !nextOpen && onCancel()}
       anchor={anchor}
@@ -1092,14 +1093,15 @@ export function IDPDetailPage() {
 
   const canRemoveProvider = async (targetName: string) => {
     if (currentIdpNameRef.current !== targetName) return false;
-    const info = await useAppStore.getState().fetchAuthenticationInfo();
+    const info = await useAppStore
+      .getState()
+      .fetchAuthenticationInfo(undefined, { byCaller: true });
     if (
       currentIdpNameRef.current !== targetName ||
       !hasWorkspacePermissionV2("bb.identityProviders.delete")
     )
       return false;
-    if (!info?.restriction)
-      throw new Error("Authentication information is unavailable.");
+    if (!info?.restriction) throw new Error(t("auth.sign-in.load-failed"));
     if (wouldRemoveLastSignInPath(info, targetName, isSaaSMode)) {
       setShowDeleteConfirm(false);
       setShowSignInBlocker(true);
@@ -1141,47 +1143,35 @@ export function IDPDetailPage() {
 
   const handleDelete = async () => {
     if (!hasWorkspacePermissionV2("bb.identityProviders.delete")) {
-      pushNotification({
-        module: "bytebase",
-        style: "WARN",
-        title: t("identity-provider.identity-provider-permission-denied"),
-      });
-      return false;
+      throw new Error(
+        t("identity-provider.identity-provider-permission-denied")
+      );
     }
 
     const target = deleteTargetRef.current;
     if (!target || currentIdpNameRef.current !== target.name) return false;
 
-    try {
-      if (
-        !(await canRemoveProvider(target.name)) ||
-        deleteTargetRef.current !== target
-      )
-        return false;
-      await deleteIdentityProvider(target.name);
-      if (
-        currentIdpNameRef.current !== target.name ||
-        deleteTargetRef.current !== target
-      )
-        return;
-
-      pushNotification({
-        module: "bytebase",
-        style: "SUCCESS",
-        title: t("identity-provider.identity-provider-deleted"),
-      });
-
-      router.replace({
-        name: WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
-      });
-    } catch {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("identity-provider.identity-provider-delete-failed"),
-      });
+    if (
+      !(await canRemoveProvider(target.name)) ||
+      deleteTargetRef.current !== target
+    )
       return false;
-    }
+    await deleteIdentityProvider(target.name, { byCaller: true });
+    if (
+      currentIdpNameRef.current !== target.name ||
+      deleteTargetRef.current !== target
+    )
+      return;
+
+    pushNotification({
+      module: "bytebase",
+      style: "SUCCESS",
+      title: t("identity-provider.identity-provider-deleted"),
+    });
+
+    router.replace({
+      name: WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
+    });
 
     setShowDeleteConfirm(false);
   };

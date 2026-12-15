@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { skipErrorNotificationContextKey } from "@/api/context-key";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -60,6 +61,7 @@ vi.mock("@/components/LearnMoreLink", () => ({
   LearnMoreLink: () => createElement("span"),
 }));
 vi.mock("react-i18next", () => ({
+  initReactI18next: { type: "3rdParty", init: () => undefined },
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
@@ -211,6 +213,7 @@ describe("AADSyncSheet SCIM token", () => {
       buttonByText(entra("generate-token"))?.click();
     });
     expect(mocks.rotate).toHaveBeenCalledTimes(1);
+    expect(mocks.rotate.mock.calls[0][1].contextValues.get(skipErrorNotificationContextKey)).toBe(true);
     expect(buttonByText(entra("generate-token"))?.disabled).toBe(true);
 
     await act(async () => {

@@ -217,7 +217,8 @@ function WorkloadIdentityTable({
     setIsDeactivating(true);
     try {
       await deleteWorkloadIdentity(
-        ensureWorkloadIdentityFullName(deactivating.email)
+        ensureWorkloadIdentityFullName(deactivating.email),
+        { byCaller: true }
       );
       onUpdated(
         create(WorkloadIdentitySchema, {
@@ -231,8 +232,6 @@ function WorkloadIdentityTable({
         style: "SUCCESS",
         title: t("common.updated"),
       });
-    } catch {
-      return false;
     } finally {
       setIsDeactivating(false);
     }

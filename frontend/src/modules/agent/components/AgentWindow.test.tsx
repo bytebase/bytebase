@@ -604,7 +604,15 @@ test("offers non-destructive recovery when saved conversations cannot initialize
     const recovery = screen.getByRole("dialog", {
       name: "agent.storage.load-unavailable",
     });
-    for (const button of within(recovery).getAllByRole("button")) expectRegularAgentCommand(button);
+    expect(recovery).toHaveAccessibleDescription("agent.storage.load-unavailable-description");
+    const alert = within(recovery).getByRole("alert");
+    expect(alert).toHaveTextContent("agent.storage.load-unavailable-description");
+    const retry = within(alert).getByRole("button", { name: "agent.storage.retry-loading" });
+    expect(retry.closest('[data-slot="alert-actions"]')).not.toBeNull();
+    expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw", "size-3.5");
+    const close = within(recovery).getByRole("button", { name: "common.close" });
+    expectRegularAgentCommand(close);
+    expect(alert).not.toContainElement(close);
     expect(document.querySelector("[data-agent-window]")).toBeNull();
     expect(screen.queryByTestId("agent-chat")).not.toBeInTheDocument();
     expect(localStorage.getItem(key)).toBe(saved);

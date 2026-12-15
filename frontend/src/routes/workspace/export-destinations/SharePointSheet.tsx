@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/sheet";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
+import type { ErrorReport } from "@/stores/app/types";
 import {
   ExportSettingSchema,
   Setting_SettingName,
@@ -60,18 +61,22 @@ export function buildSharePointUpdate(
 
 async function saveSharePointSetting(
   setting: SharePointSetting,
-  paths: string[]
+  paths: string[],
+  report?: ErrorReport
 ) {
-  await useAppStore.getState().upsertSetting({
-    name: Setting_SettingName.EXPORT,
-    value: create(SettingValueSchema, {
-      value: {
-        case: "export",
-        value: create(ExportSettingSchema, { sharepoint: setting }),
-      },
-    }),
-    updateMask: create(FieldMaskSchema, { paths }),
-  });
+  await useAppStore.getState().upsertSetting(
+    {
+      name: Setting_SettingName.EXPORT,
+      value: create(SettingValueSchema, {
+        value: {
+          case: "export",
+          value: create(ExportSettingSchema, { sharepoint: setting }),
+        },
+      }),
+      updateMask: create(FieldMaskSchema, { paths }),
+    },
+    report
+  );
 }
 
 interface Props {
@@ -211,10 +216,11 @@ function SharePointForm({
   const remove = () =>
     run(
       () =>
-        saveSharePointSetting(create(SharePointSettingSchema, {}), [
-          `${MASK_PREFIX}.tenant_id`,
-          `${MASK_PREFIX}.client_id`,
-        ]),
+        saveSharePointSetting(
+          create(SharePointSettingSchema, {}),
+          [`${MASK_PREFIX}.tenant_id`, `${MASK_PREFIX}.client_id`],
+          { byCaller: true }
+        ),
       t("common.removed")
     );
 
@@ -224,7 +230,7 @@ function SharePointForm({
         <SheetTitle>{t("export-data.destination.sharepoint")}</SheetTitle>
         <SheetDescription>{t("settings.sharepoint.caption")}</SheetDescription>
       </SheetHeader>
-      <SheetBody className="gap-y-6">
+      <SheetBody className="gap-y-4">
         <Alert
           variant="info"
           title={t("settings.sharepoint.setup.title")}

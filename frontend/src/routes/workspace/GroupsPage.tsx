@@ -221,7 +221,7 @@ function GroupTable({
 
   const handleDelete = useCallback(
     async (group: Group) => {
-      await deleteGroup(group.name);
+      await deleteGroup(group.name, { byCaller: true });
       onGroupDeleted(group);
       pushNotification({
         module: "bytebase",
@@ -390,6 +390,7 @@ function GroupRow({
           <div className="flex justify-end gap-x-1">
             {canDelete && (
               <ConfirmationPopover
+                failureTitle={t("common.failed")}
                 open={deleteOpen}
                 onOpenChange={setDeleteOpen}
                 title={t("settings.members.groups.delete-title", {
@@ -914,7 +915,7 @@ function GroupForm({
   const handleDelete = async () => {
     if (!group || !canDelete || !onRequestStart()) return false;
     try {
-      await deleteGroup(group.name);
+      await deleteGroup(group.name, { byCaller: true });
       onRemoved(group);
       pushNotification({
         module: "bytebase",
@@ -922,8 +923,6 @@ function GroupForm({
         title: t("common.deleted"),
       });
       onCloseWithoutConfirm();
-    } catch {
-      return false;
     } finally {
       onRequestFinish();
     }
@@ -945,15 +944,14 @@ function GroupForm({
         <SheetTitle>{t("common.group")}</SheetTitle>
       </SheetHeader>
 
-      <SheetBody>
+      <SheetBody className="gap-y-4">
+        {isExternalGroup && (
+          <Alert
+            variant="info"
+            description={t("settings.members.groups.external-readonly")}
+          />
+        )}
         <FormFieldGroup>
-          {isExternalGroup && (
-            <Alert
-              variant="info"
-              description={t("settings.members.groups.external-readonly")}
-            />
-          )}
-
           {/* Email */}
           <FormField
             title={
@@ -1112,6 +1110,7 @@ function GroupForm({
         <div>
           {canDelete && (
             <ConfirmationPopover
+              failureTitle={t("common.failed")}
               open={showDeleteConfirm}
               onOpenChange={setShowDeleteConfirm}
               title={t("settings.members.groups.delete-title", {

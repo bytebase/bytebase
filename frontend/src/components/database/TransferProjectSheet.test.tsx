@@ -79,11 +79,11 @@ describe("TransferProjectSheet", () => {
 
   test("keeps failed transfer review available without reporting success", async () => {
     const onClose = vi.fn();
-    const onTransfer = vi.fn().mockRejectedValueOnce(new Error("failed"));
+    const onTransfer = vi.fn().mockRejectedValueOnce(new Error("Transfer unavailable"));
     render(<TransferProjectSheet open databases={[]} initialProjectName="projects/destination" onClose={onClose} onTransfer={onTransfer} />);
     fireEvent.click(screen.getByRole("button", { name: "common.transfer" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("common.failed");
+    expect(alert).toHaveTextContent("Transfer unavailable");
     expect(alert).toHaveClass("border-error/40", "bg-error/10");
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "common.transfer" })).toBeEnabled();

@@ -3,6 +3,7 @@ import { Plus, RefreshCw } from "lucide-react";
 import { memo, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rolloutServiceClientConnect } from "@/api";
+import { callerErrorOptions } from "@/api/context-key";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -142,7 +143,8 @@ export const DeployStageContentView = memo(function DeployStageContentView({
                               create(CreateRolloutRequestSchema, {
                                 parent: page.plan.name,
                                 target: stage.environment,
-                              })
+                              }),
+                              callerErrorOptions()
                             );
                             creationAcknowledgedRef.current = true;
                             setCreationAcknowledged(true);
@@ -160,12 +162,6 @@ export const DeployStageContentView = memo(function DeployStageContentView({
                               ? error.message
                               : String(error)
                           );
-                          pushNotification({
-                            module: "bytebase",
-                            style: "CRITICAL",
-                            title: t("common.error"),
-                            description: String(error),
-                          });
                         } finally {
                           creatingRef.current = false;
                           setCreating(false);

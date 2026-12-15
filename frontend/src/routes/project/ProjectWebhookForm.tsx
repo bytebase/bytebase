@@ -344,7 +344,9 @@ export function ProjectWebhookForm({
     )
       return false;
     const name = target.webhook.title;
-    const updatedProject = await deleteProjectWebhook(target.webhook);
+    const updatedProject = await deleteProjectWebhook(target.webhook, {
+      byCaller: true,
+    });
     useAppStore
       .getState()
       .updateProjectCache({ ...currentProject, ...updatedProject });
@@ -665,6 +667,7 @@ export function ProjectWebhookForm({
       />
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         key={`${project.name}:${webhook.name}`}
         open={
           deleteTarget !== null &&

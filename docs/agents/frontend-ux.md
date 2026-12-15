@@ -405,8 +405,11 @@ solely because that content appears inside a button.
   Use `FormError` for field validation, not standalone operation failures.
   Report a failed operation once, in the surface where it can be retried.
   When the caller displays the error, use `{ byCaller: true }` on supporting
-  store methods to suppress the automatic notification. A
-  `ConfirmationPopover` can display a safe error detail under `failureTitle`;
+  store methods to suppress the automatic notification. Pass that option
+  through prerequisite reads and recovery requests that surface in the same
+  alert. Do not use `silent` just to hide a toast: it also changes session
+  and permission handling. A `ConfirmationPopover` can display a safe error
+  detail under `failureTitle`;
   if the caller renders its own alert instead, return `"keep-open"` to
   suppress the generic failure.
 - Let alerts grow with expanded details. Do not cap the message height or

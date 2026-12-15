@@ -82,6 +82,8 @@ import {
 import { cn } from "@/lib/utils";
 import { getProjectNameAndDatabaseGroupName, pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
+import type { ErrorReport } from "@/stores/app/types";
+import { callOptions } from "@/stores/app/utils";
 import {
   isValidDatabaseGroupName,
   isValidDatabaseName,
@@ -281,7 +283,7 @@ export function PlanDetailChangesBranch({
   ]);
 
   const commitSpecs = useCallback(
-    async (nextSpecs: Plan_Spec[]) => {
+    async (nextSpecs: Plan_Spec[], report?: ErrorReport) => {
       const planPatch = clone(PlanSchema, page.plan);
       planPatch.specs = nextSpecs;
 
@@ -295,7 +297,8 @@ export function PlanDetailChangesBranch({
         create(UpdatePlanRequestSchema, {
           plan: planPatch,
           updateMask: { paths: ["specs"] },
-        })
+        }),
+        callOptions(report)
       );
       if (pageKeyRef.current !== actionPageKey) return undefined;
       patchState({ plan: response });
@@ -389,7 +392,7 @@ export function PlanDetailChangesBranch({
     const fallbackSpec = nextSpecs[0];
     const actionPageKey = page.pageKey;
     try {
-      const updated = await commitSpecs(nextSpecs);
+      const updated = await commitSpecs(nextSpecs, { byCaller: true });
       if (!updated || pageKeyRef.current !== actionPageKey) return false;
       if (fallbackSpec) {
         selectSpec(fallbackSpec.id);
@@ -403,12 +406,6 @@ export function PlanDetailChangesBranch({
       return true;
     } catch (error) {
       if (pageKeyRef.current !== actionPageKey) return false;
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("common.error"),
-        description: String(error),
-      });
       throw error;
     }
   };
@@ -773,6 +770,7 @@ export function PlanDetailChangesBranch({
       />
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         anchor={
           specPendingDelete
             ? deleteAnchors.current.get(specPendingDelete.id)

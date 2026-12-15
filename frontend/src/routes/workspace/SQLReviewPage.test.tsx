@@ -188,7 +188,8 @@ describe("SQLReviewPage", () => {
       });
 
       expect(mocks.removeReviewPolicy).toHaveBeenCalledExactlyOnceWith(
-        "reviewConfigs/prod"
+        "reviewConfigs/prod",
+        { byCaller: true }
       );
       expect(mocks.pushNotification).toHaveBeenCalledOnce();
       await waitFor(() =>
@@ -244,7 +245,7 @@ describe("SQLReviewPage", () => {
 
       expect(dialog).toHaveAccessibleName("sql-review.delete-policy-title: Prod policy");
       expect(await within(dialog).findByRole("alert")).toHaveTextContent("common.failed");
-      expect(mocks.removeReviewPolicy).toHaveBeenCalledExactlyOnceWith("reviewConfigs/prod");
+      expect(mocks.removeReviewPolicy).toHaveBeenCalledExactlyOnceWith("reviewConfigs/prod", { byCaller: true });
       await act(async () => {
         fireEvent.click(within(dialog).getByRole("button", { name: "common.delete" }));
       });
@@ -258,7 +259,7 @@ describe("SQLReviewPage", () => {
       await act(async () => {
         fireEvent.click(within(next).getByRole("button", { name: "common.delete" }));
       });
-      expect(mocks.removeReviewPolicy).toHaveBeenLastCalledWith("reviewConfigs/other");
+      expect(mocks.removeReviewPolicy).toHaveBeenLastCalledWith("reviewConfigs/other", { byCaller: true });
     });
   });
 

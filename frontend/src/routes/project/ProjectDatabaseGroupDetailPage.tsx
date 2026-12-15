@@ -128,7 +128,7 @@ export function ProjectDatabaseGroupDetailPage({
       !hasProjectPermissionV2(currentProject, "bb.databaseGroups.delete")
     )
       return false;
-    await app.deleteDatabaseGroup(target.name);
+    await app.deleteDatabaseGroup(target.name, { byCaller: true });
     if (
       currentResource.current !== target.name ||
       deleteTargetRef.current !== target
@@ -211,6 +211,7 @@ export function ProjectDatabaseGroupDetailPage({
       />
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         key={resourceName}
         anchor={deleteAnchor}
         open={deleteTarget !== null && deleteTarget.name === resourceName}

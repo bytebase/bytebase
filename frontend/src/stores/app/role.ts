@@ -8,6 +8,7 @@ import {
   UpdateRoleRequestSchema,
 } from "@/types/proto-es/v1/role_service_pb";
 import type { AppSliceCreator, RoleSlice } from "./types";
+import { callOptions } from "./utils";
 
 export const createRoleSlice: AppSliceCreator<RoleSlice> = (set, get) => ({
   roleList: [],
@@ -45,9 +46,10 @@ export const createRoleSlice: AppSliceCreator<RoleSlice> = (set, get) => ({
     return response;
   },
 
-  deleteRole: async (role) => {
+  deleteRole: async (role, report) => {
     await roleServiceClientConnect.deleteRole(
-      createProto(DeleteRoleRequestSchema, { name: role.name })
+      createProto(DeleteRoleRequestSchema, { name: role.name }),
+      callOptions(report)
     );
     set((state) => ({
       roleList: state.roleList.filter((r) => r.name !== role.name),

@@ -146,7 +146,9 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
     setDeleteError("");
     try {
       const results = await Promise.allSettled(
-        targets.map((revision) => deleteRevision(revision.name))
+        targets.map((revision) =>
+          deleteRevision(revision.name, { byCaller: true })
+        )
       );
       if (
         generation !== generationRef.current ||

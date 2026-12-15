@@ -204,30 +204,36 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     appFeatures: defaultAppProfile().features,
     purchasePlans: [],
 
-    loadServerInfo: async () => {
+    loadServerInfo: async (report) => {
       const existing = get().serverInfo;
       if (existing) return existing;
-      const pending = get().serverInfoRequest;
+      const key = report?.byCaller
+        ? "callerServerInfoRequest"
+        : "serverInfoRequest";
+      const pending = get()[key];
       if (pending) return pending;
       const request = actuatorServiceClientConnect
-        .getActuatorInfo({})
+        .getActuatorInfo({}, callOptions(report))
         .then((info) => {
           set({
             serverInfo: info,
-            serverInfoRequest: undefined,
+            [key]: undefined,
           });
           return info;
         })
         .catch(() => {
-          set({ serverInfoRequest: undefined });
+          set({ [key]: undefined });
           return undefined;
         });
-      set({ serverInfoRequest: request });
+      set({ [key]: request });
       return request;
     },
 
-    refreshServerInfo: async () => {
-      const info = await actuatorServiceClientConnect.getActuatorInfo({});
+    refreshServerInfo: async (report) => {
+      const info = await actuatorServiceClientConnect.getActuatorInfo(
+        {},
+        callOptions(report)
+      );
       set({ serverInfo: info });
       return info;
     },
@@ -291,13 +297,15 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     switchWorkspace: async (
       workspaceName: string,
       redirect = true,
-      recordVisit = true
+      recordVisit = true,
+      report
     ) => {
       await authServiceClientConnect.switchWorkspace(
         createProto(SwitchWorkspaceRequestSchema, {
           workspace: workspaceName,
           web: true,
-        })
+        }),
+        callOptions(report)
       );
       if (recordVisit) {
         get().recordRecentVisit(
@@ -517,18 +525,23 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       return request;
     },
 
-    refreshSubscription: async () => {
+    refreshSubscription: async (report) => {
       const request = subscriptionServiceClientConnect
-        .getSubscription(createProto(GetSubscriptionRequestSchema, {}))
+        .getSubscription(
+          createProto(GetSubscriptionRequestSchema, {}),
+          callOptions(report)
+        )
         .then((subscription) => {
-          set({ subscription, subscriptionRequest: undefined });
+          set({ subscription });
           return subscription;
         })
-        .catch(() => {
-          set({ subscriptionRequest: undefined });
-          return undefined;
+        .catch(() => undefined)
+        .finally(() => {
+          if (get().subscriptionRequest === request)
+            set({ subscriptionRequest: undefined });
         });
-      set({ subscriptionRequest: request });
+      // A background load must not inherit an editor's inline error policy.
+      if (!report?.byCaller) set({ subscriptionRequest: request });
       return request;
     },
 
@@ -893,9 +906,10 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       return response.paymentUrl;
     },
 
-    cancelPurchase: async (feedback, comment) => {
+    cancelPurchase: async (feedback, comment, report) => {
       await subscriptionServiceClientConnect.cancelPurchase(
-        createProto(CancelPurchaseRequestSchema, { feedback, comment })
+        createProto(CancelPurchaseRequestSchema, { feedback, comment }),
+        callOptions(report)
       );
       await get().refreshSubscription();
     },

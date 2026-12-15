@@ -20,6 +20,7 @@ import type {
   AppSliceCreator,
   ServiceAccountSlice,
 } from "./types";
+import { callOptions } from "./utils";
 
 const serviceAccountNamePrefix = "serviceAccounts/";
 
@@ -173,7 +174,7 @@ export const createServiceAccountSlice: AppSliceCreator<ServiceAccountSlice> = (
     return sa;
   },
 
-  updateServiceAccount: async (serviceAccount, updateMask) => {
+  updateServiceAccount: async (serviceAccount, updateMask, report) => {
     const sa = await serviceAccountServiceClientConnect.updateServiceAccount(
       createProto(UpdateServiceAccountRequestSchema, {
         serviceAccount: createProto(
@@ -181,7 +182,8 @@ export const createServiceAccountSlice: AppSliceCreator<ServiceAccountSlice> = (
           serviceAccount as ServiceAccount
         ),
         updateMask,
-      })
+      }),
+      callOptions(report)
     );
     set((state) => ({
       serviceAccountsByName: { ...state.serviceAccountsByName, [sa.name]: sa },
@@ -189,10 +191,11 @@ export const createServiceAccountSlice: AppSliceCreator<ServiceAccountSlice> = (
     return sa;
   },
 
-  deleteServiceAccount: async (name) => {
+  deleteServiceAccount: async (name, report) => {
     const validName = ensureServiceAccountFullName(name);
     await serviceAccountServiceClientConnect.deleteServiceAccount(
-      createProto(DeleteServiceAccountRequestSchema, { name: validName })
+      createProto(DeleteServiceAccountRequestSchema, { name: validName }),
+      callOptions(report)
     );
     set((state) => {
       const cached = state.serviceAccountsByName[validName];

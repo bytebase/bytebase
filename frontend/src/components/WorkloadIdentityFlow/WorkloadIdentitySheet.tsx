@@ -580,7 +580,9 @@ function WorkloadIdentityFlow({
 
   const grantRole = async (member: string) => {
     if (!projectEntity) {
-      await patchWorkspaceIamPolicy([{ member, roles: [role] }]);
+      await patchWorkspaceIamPolicy([{ member, roles: [role] }], {
+        byCaller: true,
+      });
       return;
     }
     const policy = structuredClone(getProjectIamPolicy(projectEntity.name));
@@ -590,7 +592,9 @@ function WorkloadIdentityFlow({
     } else {
       policy.bindings.push(create(BindingSchema, { role, members: [member] }));
     }
-    await updateProjectIamPolicy(projectEntity.name, policy);
+    await updateProjectIamPolicy(projectEntity.name, policy, {
+      byCaller: true,
+    });
   };
 
   const handleUpdate = async (

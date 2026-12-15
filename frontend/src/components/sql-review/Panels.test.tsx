@@ -234,6 +234,9 @@ describe("AttachResourcesPanel", () => {
     expect(mocks.removeResourceForReview).not.toHaveBeenCalled();
     expect(container.textContent).toContain("sql-review.no-permission");
     expect(container.textContent).toContain(resource);
+    const [warning, error] = container.querySelectorAll('[role="alert"]');
+    expect(warning.nextElementSibling).toBe(error);
+    expect(warning.parentElement).toHaveClass("flex-col", "gap-4");
     expect(onClose).not.toHaveBeenCalled();
     unmount();
   });
