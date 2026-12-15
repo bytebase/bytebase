@@ -1,22 +1,15 @@
-import {
-  Ban,
-  CircleCheck,
-  Ellipsis,
-  ExternalLink,
-  Loader2,
-} from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { Ban, CircleCheck, Ellipsis, ExternalLink } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RouterLink } from "@/components/RouterLink";
-import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Popover, PopoverContent } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useTimeReading } from "@/hooks/useTimeReading";
 import {
@@ -48,12 +41,8 @@ export function AccessGrantActions({
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<GrantAction | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const skipMenuFinalFocusRef = useRef(false);
-  const submittingRef = useRef(false);
-  const titleId = useId();
-  const descriptionId = useId();
   const expired = useTimeReading(accessGrantExpirationReading, expireTimeMs);
   const action: GrantAction | null = expired
     ? null
@@ -71,25 +60,16 @@ export function AccessGrantActions({
   useEffect(() => {
     setMenuOpen(false);
     setConfirmAction(null);
-    setError(null);
   }, [action]);
 
   const handleConfirm = async () => {
-    if (!action || confirmAction !== action || submittingRef.current) return;
-    if (expireTimeMs !== undefined && isAccessGrantExpired(expireTimeMs)) {
-      setConfirmAction(null);
+    if (!action || confirmAction !== action) return;
+    if (expireTimeMs !== undefined && isAccessGrantExpired(expireTimeMs))
       return;
-    }
-    submittingRef.current = true;
     setIsSubmitting(true);
-    setError(null);
     try {
       await (action === "activate" ? onActivate() : onRevoke());
-      setConfirmAction(null);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -156,7 +136,6 @@ export function AccessGrantActions({
                   event.stopPropagation();
                   skipMenuFinalFocusRef.current = true;
                   setMenuOpen(false);
-                  setError(null);
                   setConfirmAction(action);
                 }}
               >
@@ -165,59 +144,21 @@ export function AccessGrantActions({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Popover
+          <ConfirmationPopover
             open={confirmAction === action}
-            onOpenChange={(open) => {
-              if (!open && !submittingRef.current) setConfirmAction(null);
-            }}
-          >
-            <PopoverContent
-              anchor={triggerRef}
-              finalFocus={triggerRef}
-              align="end"
-              className="w-72 max-w-[var(--available-width)]"
-              aria-labelledby={titleId}
-              aria-describedby={descriptionId}
-              aria-busy={isSubmitting}
-              onClick={(event) => event.stopPropagation()}
-            >
-              <div className="flex flex-col gap-3">
-                <p id={titleId} className="font-medium">
-                  {label}
-                </p>
-                <p id={descriptionId} className="text-control-light">
-                  {action === "revoke"
-                    ? t("sql-editor.revoke-confirm")
-                    : t("sql-editor.activate-confirm")}
-                </p>
-                {error !== null && <Alert variant="error">{error}</Alert>}
-                <div className="flex flex-wrap justify-end gap-2">
-                  <Button
-                    appearance="outline"
-                    size="sm"
-                    disabled={isSubmitting}
-                    onClick={() => setConfirmAction(null)}
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={action === "revoke" ? "destructive" : "default"}
-                    disabled={isSubmitting}
-                    onClick={() => void handleConfirm()}
-                  >
-                    {isSubmitting && (
-                      <Loader2
-                        className="size-4 animate-spin"
-                        aria-hidden="true"
-                      />
-                    )}
-                    {label}
-                  </Button>
-                </div>
-              </div>
-            </PopoverContent>
-          </Popover>
+            onOpenChange={(open) => setConfirmAction(open ? action : null)}
+            anchor={triggerRef}
+            title={label}
+            description={
+              action === "revoke"
+                ? t("sql-editor.revoke-confirm")
+                : t("sql-editor.activate-confirm")
+            }
+            confirmLabel={label}
+            variant={action === "revoke" ? "destructive" : "default"}
+            failureTitle={t("common.failed")}
+            onConfirm={handleConfirm}
+          />
         </>
       ) : (
         <span className="w-8 shrink-0" aria-hidden="true" />

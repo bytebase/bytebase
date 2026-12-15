@@ -368,6 +368,7 @@ export function SemanticTypesPage() {
       setSaving(true);
       setSaveError(undefined);
       const expectedRevision = revision.current.value;
+      let writeStarted = false;
       const assertCurrent = () => {
         if (
           !mounted.current ||
@@ -400,6 +401,7 @@ export function SemanticTypesPage() {
             icon: current.item.icon,
           }),
         ];
+        writeStarted = true;
         await upsertSetting(types, t("common.created"));
         if (current.draftOrigin) {
           const origin = current.draftOrigin;
@@ -433,12 +435,31 @@ export function SemanticTypesPage() {
           });
         }
       } catch {
+        const app = useAppStore.getState();
         if (
-          mounted.current &&
-          hasCurrentOwner() &&
-          page.current.items[index] === current
+          !mounted.current ||
+          page.current.items[index] !== current ||
+          app.workspaceResourceName() !== current.draftContext.workspaceName ||
+          app.currentUser?.name !== current.draftContext.userName
         )
-          setSaveError({ draft: true });
+          return;
+
+        // A local access check can block the write before the RPC notifier runs.
+        let detail: string | undefined;
+        if (!writeStarted && !hasCurrentOwner()) {
+          detail = !hasWorkspacePermissionV2("bb.policies.update")
+            ? t("common.missing-required-permission", {
+                permissions: "bb.policies.update",
+              })
+            : t("agent.masking.unmask-method.exemption-feature-unavailable");
+          pushNotification({
+            module: "bytebase",
+            style: "CRITICAL",
+            title: t("agent.semantic-type-draft.save-failed"),
+            description: detail,
+          });
+        }
+        setSaveError({ draft: true, detail });
       } finally {
         savingRef.current = false;
         if (mounted.current) setSaving(false);

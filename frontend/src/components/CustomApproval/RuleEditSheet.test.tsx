@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { authInterceptor } from "@/api/middlewares/authInterceptorMiddleware";
 import { getApprovalRuleEditorContext } from "@/modules/agent/logic/approvalPageContext";
@@ -625,6 +626,37 @@ test("a rejected manual update shows the server detail inline and keeps the edit
   expect(props.onOpenChange).not.toHaveBeenCalled();
   fireEvent.change(title, { target: { value: "Fixed rule" } });
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a rejected manual save does not report an error in a reopened rule editor", async () => {
+  const rule = savedFixture();
+  const props = baseProps();
+  let rejectSave!: (error: Error) => void;
+  props.onSave.mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject; }));
+  function Editor() {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>Reopen</button>
+        <RuleEditSheet {...props} open={open} onOpenChange={setOpen} mode="edit" rule={rule} />
+      </>
+    );
+  }
+  render(<Editor />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  fireEvent.click(update);
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+  const title = await screen.findByRole("textbox", { name: /Title/ });
+  fireEvent.change(title, { target: { value: "New edit" } });
+  await act(async () => {
+    rejectSave(new ConnectError("First save failed", Code.FailedPrecondition));
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(title).toHaveValue("New edit");
+  expect(screen.getByRole("button", { name: "Update" })).toBeEnabled();
 });
 
 test.each(["changed", "uncertain"] as const)("a %s save outcome preserves native review fields", async (reason) => {

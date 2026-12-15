@@ -925,6 +925,7 @@ describe("SemanticTypesPage", () => {
     expect(container.textContent).toContain(
       "agent.semantic-type-draft.save-failed"
     );
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
   });
 
   test("editing the Agent draft algorithm does not save its type", async () => {
@@ -976,7 +977,25 @@ describe("SemanticTypesPage", () => {
     );
   });
 
-  test.each(["user", "workspace", "permission", "feature"])(
+  test("leaves notification to the RPC when access changes after the draft write starts", async () => {
+    const { container } = await renderPage();
+    await act(async () => {
+      await mocks.target?.open(draftFixture(), "chat-test", originFixture());
+    });
+    mocks.upsertSetting.mockImplementationOnce(async () => {
+      mocks.hasPermission = false;
+      throw new Error("Request failed");
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')?.click();
+    });
+    expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("agent.semantic-type-draft.save-failed");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(mocks.recordHandoff).not.toHaveBeenCalled();
+  });
+
+  test.each(["user", "workspace", "permission", "feature", "subscription refresh"])(
     "blocks saving after %s eligibility changes",
     async (change) => {
       const { container } = await renderPage();
@@ -987,6 +1006,12 @@ describe("SemanticTypesPage", () => {
       if (change === "workspace") mocks.workspaceName = "workspaces/another";
       if (change === "permission") mocks.hasPermission = false;
       if (change === "feature") mocks.hasFeature = false;
+      if (change === "subscription refresh") {
+        mocks.validateDraftForSave.mockImplementationOnce(async () => {
+          mocks.hasFeature = false;
+          throw new Error("Masking is unavailable");
+        });
+      }
       await act(async () => {
         container
           .querySelector<HTMLButtonElement>(
@@ -997,6 +1022,25 @@ describe("SemanticTypesPage", () => {
       });
       expect(mocks.upsertSetting).not.toHaveBeenCalled();
       expect(mocks.recordHandoff).not.toHaveBeenCalled();
+      const alert = container.querySelector('[role="alert"]');
+      if (change === "user" || change === "workspace") {
+        expect(alert).toBeNull();
+        expect(mocks.pushNotification).not.toHaveBeenCalled();
+      } else {
+        const detail = change === "permission"
+          ? "common.missing-required-permission"
+          : "agent.masking.unmask-method.exemption-feature-unavailable";
+        expect(alert).toHaveTextContent("agent.semantic-type-draft.save-failed");
+        expect(alert).toHaveTextContent(detail);
+        expect(mocks.pushNotification).toHaveBeenCalledTimes(1);
+        expect(mocks.pushNotification).toHaveBeenCalledWith(
+          expect.objectContaining({
+            style: "CRITICAL",
+            title: "agent.semantic-type-draft.save-failed",
+            description: detail,
+          })
+        );
+      }
     }
   );
 

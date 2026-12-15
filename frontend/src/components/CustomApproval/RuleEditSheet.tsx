@@ -629,6 +629,12 @@ export function RuleEditSheet({
           : undefined
       );
     } catch (error) {
+      if (
+        !mounted.current ||
+        !currentProps.current.open ||
+        editorScope.current?.sessionId !== expected?.sessionId
+      )
+        return;
       const reason =
         error instanceof ApprovalDraftSaveError ? error.reason : undefined;
       const detail =
