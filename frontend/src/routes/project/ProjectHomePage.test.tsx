@@ -1078,10 +1078,10 @@ describe("ProjectHomePage", () => {
     render(<ProjectHomePage projectId="orders" />);
 
     const databases = screen.getByRole("region", { name: "project.home.databases" });
-    const warning = await within(databases).findByRole("alert");
-    expect(warning).toHaveTextContent("project.home.databases-load-error");
-    expect(warning).toHaveClass("bg-warning/10", "text-main");
-    const refresh = within(warning).getByRole("button", { name: "common.refresh" });
+    const error = await within(databases).findByRole("alert");
+    expect(error).toHaveTextContent("project.home.databases-load-error");
+    expect(error).toHaveClass("bg-error/10", "text-error");
+    const refresh = within(error).getByRole("button", { name: "common.refresh" });
     expect(refresh.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(refresh.lastElementChild).toHaveClass("lucide-refresh-cw", "size-3.5");
     fireEvent.click(refresh);
@@ -1394,8 +1394,10 @@ describe("ProjectHomePage", () => {
     const view = render(<ProjectHomePage projectId="orders" />);
     const issues = screen.getByRole("region", { name: "project.home.active-issues" });
 
-    expect(await within(issues).findByText("project.home.active-issues-load-error")).toBeTruthy();
-    const retry = within(issues).getByRole("button", { name: "common.retry" });
+    const error = await within(issues).findByRole("alert");
+    expect(error).toHaveTextContent("project.home.active-issues-load-error");
+    expect(error).toHaveClass("bg-error/10", "text-error");
+    const retry = within(error).getByRole("button", { name: "common.retry" });
     expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(retry).toHaveClass("min-h-7", "whitespace-normal");
     expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw", "size-3.5", "shrink-0");
@@ -1408,6 +1410,7 @@ describe("ProjectHomePage", () => {
     render(<ProjectHomePage projectId="orders" />);
     const denied = screen.getByRole("region", { name: "project.home.active-issues" });
     expect(await within(denied).findByText("project.home.active-issues-unavailable")).toBeTruthy();
+    expect(within(denied).queryByRole("alert")).toBeNull();
     expect(within(denied).queryByRole("button", { name: "common.retry" })).toBeNull();
   });
 
@@ -1429,8 +1432,10 @@ describe("ProjectHomePage", () => {
     render(<ProjectHomePage projectId="orders" />);
     const issues = screen.getByRole("region", { name: "project.home.active-issues" });
     expect(await within(issues).findByText("Available review")).toBeTruthy();
-    expect(within(issues).getByText("project.home.active-issues-partial")).toBeTruthy();
-    const retry = within(issues).getByRole("button", { name: "common.retry" });
+    const warning = within(issues).getByRole("alert");
+    expect(warning).toHaveTextContent("project.home.active-issues-partial");
+    expect(warning).toHaveClass("bg-warning/10", "text-main");
+    const retry = within(warning).getByRole("button", { name: "common.retry" });
     fireEvent.click(retry);
     fireEvent.click(retry);
     expect(within(issues).getByText("Available review")).toBeTruthy();

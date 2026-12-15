@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { projectNamePrefix } from "@/lib/resourceName";
+import { cn } from "@/lib/utils";
 import type { AccessGrantDraft } from "@/modules/sql-editor/model/accessGrantDraft";
 import { canShareSqlExecutionSnapshots } from "@/modules/sql-editor/model/executionEvidencePolicy";
 import { useAppStore } from "@/stores/app";
@@ -5238,7 +5239,13 @@ export function AgentInput({
           onEndRun={endCurrentRun}
         />
       )}
-      <div className="flex min-h-0 min-w-0 flex-col">
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-col",
+          // Scroll the warning and request together instead of collapsing the preview above Allow.
+          currentPendingAsk && feedback === "token-budget" && "shrink-0"
+        )}
+      >
         {/* Pending ask banner */}
         {currentPendingAsk && (
           <div

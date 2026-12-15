@@ -14,6 +14,7 @@ import type {
   AccessGrantSlice,
   AppSliceCreator,
 } from "./types";
+import { callOptions } from "./utils";
 
 export const buildAccessGrantFilter = (
   filter: AccessGrantFilter | undefined
@@ -127,7 +128,7 @@ export const createAccessGrantSlice: AppSliceCreator<AccessGrantSlice> = (
     return request;
   },
 
-  searchMyAccessGrants: async (params) => {
+  searchMyAccessGrants: async (params, report) => {
     const response = await accessGrantServiceClientConnect.searchMyAccessGrants(
       createProto(SearchMyAccessGrantsRequestSchema, {
         parent: params.parent,
@@ -135,7 +136,8 @@ export const createAccessGrantSlice: AppSliceCreator<AccessGrantSlice> = (
         pageSize: params.pageSize ?? 0,
         pageToken: params.pageToken ?? "",
         orderBy: params.orderBy ?? "",
-      })
+      }),
+      callOptions(report)
     );
     upsertAccessGrants(set, response.accessGrants);
     return {

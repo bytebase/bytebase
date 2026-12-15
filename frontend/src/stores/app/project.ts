@@ -387,9 +387,10 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       upsertProjects([response]);
     },
 
-    deleteProject: async (project) => {
+    deleteProject: async (project, report) => {
       await projectServiceClientConnect.deleteProject(
-        createProto(DeleteProjectRequestSchema, { name: project, purge: true })
+        createProto(DeleteProjectRequestSchema, { name: project, purge: true }),
+        callOptions(report)
       );
       set((state) => {
         const { [project]: _removed, ...projectsByName } = state.projectsByName;

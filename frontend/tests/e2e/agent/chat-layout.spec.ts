@@ -711,6 +711,58 @@ async function captureScenario(
   });
 }
 
+test("a token warning keeps the permission preview and decisions reachable in landscape", async ({
+  page,
+  budget,
+  provider,
+}) => {
+  const { database } = loadTestEnv();
+  let writes = 0;
+  await page.route("**/bytebase.v1.DatabaseService/UpdateDatabase", (route) => {
+    writes++;
+    return route.abort();
+  });
+  provider.respond({
+    toolCalls: [
+      {
+        id: "budget-permission-preview",
+        name: "call_api",
+        arguments: JSON.stringify({
+          operationId: "bytebase.v1.DatabaseService.UpdateDatabase",
+          body: {
+            database: { name: database, labels: { "layout-review": "not-sent" } },
+            updateMask: "labels",
+          },
+        }),
+      },
+    ],
+    usage: { totalTokens: 800, inputTokens: 700, outputTokens: 100 },
+    stopReason: "TURN_COMPLETED",
+  });
+  await budget.send("Prepare a database label update for my review.");
+  const preview = budget.window.locator("[data-agent-pending-preview]");
+  const body = preview.locator("pre");
+  await expect(body).toContainText('"layout-review": "not-sent"');
+  await expect(budget.region).toContainText("Approaching this run's token limit.");
+
+  await page.setViewportSize({ width: 640, height: 350 });
+  await expect
+    .poll(async () => (await budget.window.boundingBox())!.height)
+    .toBeLessThanOrEqual(350);
+  const title = preview.getByText("Request permission", { exact: true });
+  for (const target of [budget.region, title, body]) {
+    await target.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await expect(target).toBeInViewport({ ratio: 1 });
+  }
+  for (const name of ["Deny", "Allow once"]) {
+    const button = budget.window.getByRole("button", { name, exact: true });
+    await button.click({ trial: true });
+    await expect(button).toBeInViewport({ ratio: 1 });
+  }
+  expect(writes).toBe(0);
+  expect(provider.calls).toBe(1);
+});
+
 for (const [width, height] of [[320, 568], [390, 667], [844, 390]]) {
   test(`Agent keeps expanded token details and actions reachable at ${width}x${height}`, async ({
     page,

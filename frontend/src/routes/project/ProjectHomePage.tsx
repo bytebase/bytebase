@@ -727,7 +727,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
           {(activeIssueStatus === "error" ||
             activeIssueStatus === "partial") && (
             <Alert
-              variant="warning"
+              variant={activeIssueStatus === "partial" ? "warning" : "error"}
               className="mb-3"
               description={
                 activeIssueStatus === "partial"
@@ -867,7 +867,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
             </div>
           ) : availability === "unknown" && canPreviewDatabases ? (
             <Alert
-              variant="warning"
+              variant="error"
               description={t("project.home.databases-load-error")}
               actions={
                 <AlertActions>

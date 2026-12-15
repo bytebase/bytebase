@@ -34,7 +34,10 @@ test("users without bb.sql.export find a matching export grant", async () => {
   const {result} = renderHook(() => useExportGrantBypass(args));
   await waitFor(() => expect(result.current.grantName).toBe(grant.name));
   expect(result.current.matchedDatabases).toEqual([target.database]);
-  expect(searchMyAccessGrants).toHaveBeenCalledWith(expect.objectContaining({filter: expect.objectContaining({export: true, status: ["ACTIVE"]})}));
+  expect(searchMyAccessGrants).toHaveBeenCalledWith(
+    expect.objectContaining({filter: expect.objectContaining({export: true, status: ["ACTIVE"]})}),
+    { byCaller: true }
+  );
 });
 
 test("large batches keep render keys compact and reuse hashes across renders", async () => {
@@ -87,7 +90,10 @@ test("long SQL is hashed and execution context remains exact", async () => {
   const statement = "SELECT '" + "x".repeat(110_000) + "'";
   const {result} = renderHook(() => useExportGrantBypass({...args, targets: [{...target, statement, schema: "s", container: "c"}]}));
   await waitFor(() => expect(result.current.loading).toBe(false));
-  expect(searchMyAccessGrants).toHaveBeenCalledWith({parent: "projects/p", pageSize: 1, filter: {queryHash: hashAccessGrantQuery(statement), schema: "s", container: "c", target: target.database, export: true, status: ["ACTIVE"]}});
+  expect(searchMyAccessGrants).toHaveBeenCalledWith(
+    {parent: "projects/p", pageSize: 1, filter: {queryHash: hashAccessGrantQuery(statement), schema: "s", container: "c", target: target.database, export: true, status: ["ACTIVE"]}},
+    { byCaller: true }
+  );
   expect(JSON.stringify(searchMyAccessGrants.mock.calls)).not.toContain(statement);
 });
 

@@ -690,7 +690,9 @@ export function ProjectSettingsPage() {
             title: `${project.title || project.name} ${t("common.restored")}`,
           });
         } else if (action === "delete") {
-          await useAppStore.getState().deleteProject(project.name);
+          await useAppStore.getState().deleteProject(project.name, {
+            byCaller: true,
+          });
           pushNotification({
             module: "bytebase",
             style: "SUCCESS",

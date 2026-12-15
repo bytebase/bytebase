@@ -448,7 +448,7 @@ export type ProjectSlice = {
   ) => Promise<Project>;
   archiveProject: (project: Project) => Promise<void>;
   restoreProject: (project: Project) => Promise<void>;
-  deleteProject: (project: string) => Promise<void>;
+  deleteProject: (project: string, report?: ErrorReport) => Promise<void>;
   batchDeleteProjects: (projectNames: string[]) => Promise<void>;
   batchPurgeProjects: (projectNames: string[]) => Promise<void>;
   // Immutably upsert a single project into the by-name cache.
@@ -834,7 +834,8 @@ export type AccessGrantSlice = {
   accessGrantRequests: Record<string, Promise<AccessGrant | undefined>>;
   fetchAccessGrant: (name: string) => Promise<AccessGrant | undefined>;
   searchMyAccessGrants: (
-    params: ListAccessGrantsParams
+    params: ListAccessGrantsParams,
+    report?: ErrorReport
   ) => Promise<{ accessGrants: AccessGrant[]; nextPageToken: string }>;
   listAccessGrants: (
     params: ListAccessGrantsParams

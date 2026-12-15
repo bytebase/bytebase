@@ -71,6 +71,36 @@ async function expectAnchored(page: Page, popup: Locator, trigger: Locator) {
   }).toBe(true);
 }
 
+test("failed project purge keeps the warning and actions reachable in landscape", async ({ page }) => {
+  const env = loadTestEnv();
+  const title = "Landscape purge confirmation";
+  const project = await env.api.createProject(`purge-layout-${randomUUID().slice(0, 8)}`, title);
+  // Permanent deletion is only available after the project is archived.
+  await env.api.deleteProject(project.name);
+  const message = "Could not delete this project. There are still databases assigned to this project. Please move them to another project and try again.";
+  await page.route("**/bytebase.v1.ProjectService/DeleteProject", (route) =>
+    route.fulfill({ status: 400, json: { code: "failed_precondition", message } })
+  );
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.goto(`${env.baseURL}/${project.name}/settings`);
+  await page.getByRole("button", { name: enUS.common.delete, exact: true }).click();
+  const dialog = page.getByRole("alertdialog", { name: enUS.project.settings["confirm-delete-project-title"].replace("{{name}}", title) });
+  const confirm = dialog.getByRole("button", { name: enUS.common.delete, exact: true });
+  await confirm.click();
+  const failure = dialog.getByRole("alert");
+  await expect(failure).toContainText(message);
+  await expectInViewport(page, dialog);
+  await expect(page.getByText(message)).toHaveCount(1);
+  const cancel = dialog.getByRole("button", { name: enUS.common.cancel, exact: true });
+  for (const target of [dialog.getByRole("heading"), failure, confirm, cancel]) {
+    await target.scrollIntoViewIfNeeded();
+    await expect(target).toBeInViewport({ ratio: 1 });
+  }
+  await confirm.click({ trial: true, timeout: 5000 });
+  await cancel.click({ timeout: 5000 });
+  await expect(dialog).toHaveCount(0);
+});
+
 for (const width of [1280, 390]) {
   test(`exemption read failure offers recovery at ${width}px`, async ({ page }, testInfo) => {
     const env = loadTestEnv();

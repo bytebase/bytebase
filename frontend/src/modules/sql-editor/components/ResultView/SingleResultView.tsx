@@ -896,9 +896,10 @@ function SingleResultViewInner({
             <div
               className={cn(
                 "w-full flex flex-col relative",
+                // Keep the virtual row spacer out of the tabs' minimum content height.
                 compact
                   ? "h-80 overflow-hidden"
-                  : ["flex-1 overflow-y-auto", bodyMinHeight]
+                  : ["flex-1 overflow-y-auto contain-size", bodyMinHeight]
               )}
             >
               {vertical ? (
