@@ -211,7 +211,9 @@ test("does not open the Agent when the startup message was refused", async () =>
   const error = screen.getByRole("alert");
   expect(error).toHaveTextContent("The reviewer lookup could not be started. Try again.");
   const footer = screen.getByRole("button", { name: "Who can review?" }).closest('[data-slot="alert-footer"]');
-  expect(footer).toContainElement(error);
+  expect(footer).not.toContainElement(error);
+  expect(error.closest('[role="note"]')).toBeNull();
+  expect(error).toHaveClass("bg-error/10", "border-error/40", "text-sm");
 });
 
 test("initializes a cold Agent before starting the read-only lookup", async () => {

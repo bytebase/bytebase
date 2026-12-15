@@ -510,12 +510,13 @@ describe("ApprovalRuleDraftButton", () => {
     if (reason === "permission") mocks.revalidate.mockRejectedValueOnce(new Error("Sensitive details"));
     else mocks.apply.mockRejectedValueOnce(new Error("Sensitive details"));
     const { button, container } = renderButton(); await act(async () => button.click());
-    expect(button.disabled).toBe(false); expect(container.textContent).not.toContain("Sensitive details");
+    expect(container.textContent).not.toContain("Sensitive details");
     const warning = container.querySelector('[role="alert"]')!;
     expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
     expect(warning).not.toHaveClass("text-error", "border-0", "bg-transparent");
-    expect(warning.querySelector("button")).toBeNull();
-    expect(button.closest("[data-agent-action-group]")?.previousElementSibling).toBe(warning);
+    const retry = warning.querySelector('[data-slot="alert-actions"] button');
+    expect(retry).toHaveTextContent("common.retry");
+    expect(retry).toBeEnabled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled(); expect(mocks.consume).not.toHaveBeenCalled(); expect(mocks.minimize).not.toHaveBeenCalled();
   });
   test("labels a temporary handoff failure as Retry and preserves the unsaved draft", async () => {

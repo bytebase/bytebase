@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HumanizeTs } from "@/components/HumanizeTs";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getTimeForPbTimestampProtoEs } from "@/types";
@@ -74,11 +75,7 @@ function LoadingBlock() {
 
 function NotFoundBlock() {
   const { t } = useTranslation();
-  return (
-    <div className="rounded-sm border border-error/30 bg-error/5 px-4 py-3 text-sm text-error">
-      {t("release.not-found")}
-    </div>
-  );
+  return <Alert variant="error">{t("release.not-found")}</Alert>;
 }
 
 function ReleaseBlock({ release }: Readonly<{ release: Release }>) {

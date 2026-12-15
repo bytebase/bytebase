@@ -1,4 +1,5 @@
 import { Code, ConnectError } from "@connectrpc/connect";
+import { within } from "@testing-library/react";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -314,6 +315,36 @@ describe("BatchQuerySelect", () => {
 
   const testId = (id: string) =>
     container.querySelector(`[data-testid="${id}"]`);
+
+  it("keeps a failed batch access check below the database tabs without hiding partial export", () => {
+    mocks.databasesWithExport = [cellA.name];
+    const retry = vi.fn();
+    mocks.useExportGrantBypass.mockReturnValue({
+      loading: false,
+      failedDatabases: [cellB.name],
+      matchedDatabases: [],
+      unmatchedDatabases: [],
+      retry,
+    });
+    render();
+
+    const panel = within(container);
+    const error = panel.getByRole("alert");
+    expect(error).toHaveTextContent("sql-editor.batch-export.lookup-failed");
+    expect(testId("exportable")).toHaveTextContent(cellA.name);
+    expect(testId("exportable")).not.toHaveTextContent(cellB.name);
+    const tab = panel.getByRole("button", { name: /cell-b/ });
+    expect(
+      tab.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    const button = within(error).getByRole("button", {
+      name: "sql-editor.export-grant-lookup-retry",
+    });
+    expect(button.closest('[data-slot="alert-actions"]')).not.toBeNull();
+    act(() => button.click());
+    expect(retry).toHaveBeenCalledOnce();
+    expect(mocks.exportData).not.toHaveBeenCalled();
+  });
 
   it("offers export of every database with bb.sql.export, without a grant lookup", () => {
     mocks.databasesWithExport = [cellA.name, cellB.name];

@@ -345,6 +345,7 @@
       "open": "Abrir borrador de regla",
       "opened": "Borrador de regla abierto",
       "queue": {
+        "check-failed": "No se pudieron verificar los borradores de reglas de enmascaramiento. Inténtalo de nuevo.",
         "editing": "En edición",
         "needs-recheck": "Las reglas de enmascaramiento o los tipos semánticos han cambiado. Revalida los borradores antes de continuar.",
         "pending": "Pendiente",
@@ -1187,6 +1188,7 @@
       }
     },
     "delete-rule-title": "¿Eliminar la regla de aprobación \"{{name}}\"?",
+    "editor-owner-changed": "Tu cuenta o espacio de trabajo ha cambiado. Vuelve a abrir el editor y revisa las reglas de aprobación actuales antes de guardar.",
     "issue-review": {
       "and-n-other-users": "{{names}} y {{count}} otros usuarios",
       "approved-by": "Aprobado por",
@@ -1493,7 +1495,7 @@
     "project-instance-synced-title": "Base de datos conectada",
     "project-instance-syncing-description": "Esto puede tardar de unos segundos a unos minutos. Puedes actualizar esta página más tarde.",
     "project-instance-syncing-empty": "Las bases de datos aún se están sincronizando. Actualiza esta página en un momento para verlas aquí.",
-    "project-instance-syncing-title": "Las bases de datos de <instance></instance> se están sincronizando.",
+    "project-instance-syncing-title": "Las bases de datos de <instance /> se están sincronizando.",
     "schema": {
       "default": "Esquema predeterminado"
     },
@@ -4822,6 +4824,7 @@
     "and-n-more-databases": "y {{n}} bases de datos más",
     "batch-export": {
       "failed-for-db": "No se pudieron exportar los datos de {{db}}",
+      "lookup-failed": "No se pudo comprobar el acceso de exportación para este lote.",
       "partial": "Exportación parcial por lotes",
       "self": "Exportación por lotes",
       "tooltip": "Seleccione como máximo {{max}} bases de datos para exportar por lotes los resultados de las últimas consultas"

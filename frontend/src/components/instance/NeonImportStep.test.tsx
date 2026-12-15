@@ -154,7 +154,9 @@ test("shows batch progress and one shared state for the active batch", () => {
   expect(
     screen.getByText(/storefront \/ preview-20 · storefront \/ preview-21/)
   ).toBeVisible();
-  expect(screen.getByText("instance.neon.import.banner.running")).toBeVisible();
+  const notice = screen.getByRole("note");
+  expect(notice).toHaveClass("bg-info/10");
+  expect(notice).toHaveTextContent("instance.neon.import.banner.running");
 });
 
 test("orders the groups unknown, not created, awaiting, not sent, created", () => {
@@ -312,6 +314,7 @@ test("entries rejected by the instance limit share one explanation and need no c
   expect(
     screen.getByText("instance.neon.import.banner.finished-title")
   ).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveClass("bg-error/10");
 });
 
 test("another reason shows its structured wording and opens the row sheet", () => {
@@ -335,6 +338,7 @@ test("a rejected batch says why, and that nothing in it was created", () => {
     20: { state: "unsent" },
   });
   render(<Harness initial={run} />);
+  expect(screen.getByRole("alert")).toHaveClass("bg-error/10");
   expect(
     screen.getByText("instance.neon.import.banner.rejected-title")
   ).toBeVisible();
@@ -357,6 +361,7 @@ test("a rejected batch is still named once nothing is left to send", () => {
     0: { state: "failed", rejection: "unauthenticated", reason: "", message: "" },
   });
   render(<Harness initial={run} />);
+  expect(screen.getByRole("alert")).toHaveClass("bg-error/10");
   expect(
     screen.getByText("instance.neon.import.banner.rejected-title")
   ).toBeVisible();
@@ -371,6 +376,7 @@ test("a rejected batch is still named once nothing is left to send", () => {
 test("a pause with nothing left to send does not promise to wait for a continue", () => {
   const lost = { state: "unknown", unknownCause: "lost" } as const;
   const { unmount } = render(<Harness initial={fixture({ 0: lost })} />);
+  expect(screen.getByRole("alert")).toHaveClass("bg-warning/10");
   expect(screen.getByText(/banner.paused-note-all-sent/)).toBeVisible();
   unmount();
   render(<Harness initial={fixture({ 0: lost, 20: { state: "unsent" } })} />);
@@ -417,6 +423,7 @@ test("states what happened after a stop", () => {
     20: { state: "unsent" },
   });
   render(<Harness initial={run} stopped />);
+  expect(screen.getByRole("alert")).toHaveClass("bg-warning/10");
   expect(screen.getByText("instance.neon.import.title.stopped")).toBeVisible();
   expect(
     screen.getByText(/banner.stopped-created.*stopped-unknown.*stopped-unsent/)

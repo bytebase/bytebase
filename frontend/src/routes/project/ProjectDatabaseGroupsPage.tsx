@@ -132,6 +132,7 @@ export function ProjectDatabaseGroupsPage({
       </ProjectPageContent>
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         anchor={deleteAnchor}
         open={deleteTarget !== null}
         onOpenChange={(open) => {

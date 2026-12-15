@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { projectServiceClientConnect } from "@/api";
 import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
 import { ProjectTable } from "@/components/ProjectTable";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
@@ -421,19 +421,22 @@ function ProjectPickerContent({
         </div>
       </div>
       {recent.status === "error" ? (
-        <Alert variant="error" className="mb-2 shrink-0">
+        <Alert
+          variant="error"
+          className="mb-2 shrink-0"
+          actions={
+            <AlertActions>
+              <AlertRetryButton
+                onClick={() => {
+                  if (isCurrent()) setRecentAttempt((attempt) => attempt + 1);
+                }}
+              >
+                {t("common.retry")}
+              </AlertRetryButton>
+            </AlertActions>
+          }
+        >
           {t("project.picker.recent-error")}
-          <AlertActions>
-            <Button
-              size="sm"
-              appearance="outline"
-              onClick={() => {
-                if (isCurrent()) setRecentAttempt((attempt) => attempt + 1);
-              }}
-            >
-              {t("common.retry")}
-            </Button>
-          </AlertActions>
         </Alert>
       ) : null}
       <TabsPanel
@@ -474,13 +477,18 @@ function ProjectPickerContent({
         )}
       >
         {failed ? (
-          <Alert variant="error" className="mb-2 shrink-0">
+          <Alert
+            variant="error"
+            className="mb-2 shrink-0"
+            actions={
+              <AlertActions>
+                <AlertRetryButton onClick={retryAll}>
+                  {t("common.retry")}
+                </AlertRetryButton>
+              </AlertActions>
+            }
+          >
             {t("project.picker.load-error")}
-            <AlertActions>
-              <Button size="sm" appearance="outline" onClick={retryAll}>
-                {t("common.retry")}
-              </Button>
-            </AlertActions>
           </Alert>
         ) : null}
         <div

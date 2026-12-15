@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { cloneDeep, isEqual } from "lodash-es";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -554,6 +555,22 @@ export function RuleEditSheet({
     );
   };
 
+  const ownerChangedWarning = {
+    message: t("custom-approval.editor-owner-changed"),
+    variant: "warning",
+  } as const;
+  const visibleSaveError =
+    !open || !saveError
+      ? undefined
+      : isOwnerCurrent()
+        ? saveError
+        : ownerChangedWarning;
+  const saveErrorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (saveError && visibleSaveError?.message)
+      saveErrorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [saveError, visibleSaveError?.message]);
+
   const handleSave = async () => {
     if (!hasFeature) {
       onShowFeatureModal();
@@ -564,6 +581,7 @@ export function RuleEditSheet({
       return;
     }
     const expected = getSnapshot();
+    if (!expected) return setSaveError(ownerChangedWarning);
     const agentDraft = appliedDraft.current;
     const isCurrent = () =>
       isOwnerCurrent() &&
@@ -628,15 +646,32 @@ export function RuleEditSheet({
           : undefined
       );
     } catch (error) {
+      if (
+        !mounted.current ||
+        !currentProps.current.open ||
+        editorScope.current?.sessionId !== expected.sessionId
+      )
+        return;
+      if (!isOwnerCurrent()) return setSaveError(ownerChangedWarning);
+      // Only validation feedback belongs to the submitted revision.
+      if (
+        error instanceof ConnectError &&
+        (error.code === Code.InvalidArgument ||
+          error.code === Code.FailedPrecondition) &&
+        getSnapshot()?.revision !== expected.revision
+      )
+        return;
       const reason =
         error instanceof ApprovalDraftSaveError ? error.reason : undefined;
+      const detail =
+        !agentDraft && error instanceof ConnectError && error.rawMessage.trim();
       setSaveError({
         message:
           reason === "changed"
             ? t("custom-approval.agent-draft.changed")
             : reason === "uncertain"
               ? t("custom-approval.agent-draft.uncertain")
-              : t("custom-approval.agent-draft.save-failed"),
+              : detail || t("custom-approval.agent-draft.save-failed"),
         variant: reason === "uncertain" ? "warning" : "error",
       });
     } finally {
@@ -680,11 +715,12 @@ export function RuleEditSheet({
           <SheetTitle>{t("custom-approval.rule.self")}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody>
-          {saveError && (
+        <SheetBody className="gap-4">
+          {visibleSaveError && (
             <Alert
-              variant={saveError.variant}
-              description={saveError.message}
+              ref={saveErrorRef}
+              variant={visibleSaveError.variant}
+              description={visibleSaveError.message}
             />
           )}
           {/* Fallback hint */}

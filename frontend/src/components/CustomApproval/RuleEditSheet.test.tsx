@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { authInterceptor } from "@/api/middlewares/authInterceptorMiddleware";
 import { getApprovalRuleEditorContext } from "@/modules/agent/logic/approvalPageContext";
@@ -608,6 +609,141 @@ test("native no-approval edits are explicit in the guarded save payload", async 
   expect(props.onSave.mock.calls[0][1].noApprovalRequired).toBe(true);
 });
 
+test("a rejected manual update shows the server detail inline and keeps the edited rule", async () => {
+  const rule = savedFixture();
+  const props = baseProps();
+  props.onSave.mockRejectedValueOnce(new ConnectError("Reviewer role is unavailable", Code.FailedPrecondition));
+  render(<RuleEditSheet {...props} mode="edit" rule={rule} />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  const title = screen.getByRole("textbox", { name: /Title/ });
+  fireEvent.change(title, { target: { value: "Edited approval rule" } });
+  fireEvent.click(update);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Reviewer role is unavailable");
+  expect(alert).toHaveClass("bg-error/10");
+  expect(title).toHaveValue("Edited approval rule");
+  expect(props.onOpenChange).not.toHaveBeenCalled();
+  fireEvent.change(title, { target: { value: "Fixed rule" } });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test.each([
+  [new ConnectError("Invalid condition", Code.InvalidArgument), "invalid"],
+  [new ConnectError("Invalid reviewer", Code.FailedPrecondition), "invalid"],
+  [new ConnectError("Access denied", Code.PermissionDenied), "denied"],
+  [new ApprovalDraftSaveError("uncertain"), "uncertain"],
+] as const)("editing a condition during Update handles a late %s response", async (error, outcome) => {
+  const props = { ...baseProps(), mode: "edit" as const, rule: savedFixture() };
+  const pending = Promise.withResolvers<void>();
+  props.onSave.mockReturnValueOnce(pending.promise);
+  render(<RuleEditSheet {...props} />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  fireEvent.click(update);
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole("button", { name: "Change condition" }));
+  await act(async () => {
+    pending.reject(error);
+  });
+  expect(props.onOpenChange).not.toHaveBeenCalled();
+  if (outcome === "uncertain") {
+    expect(screen.getByRole("alert")).toHaveClass("bg-warning/10");
+  } else if (outcome === "denied") {
+    expect(screen.getByRole("alert")).toHaveTextContent("Access denied");
+  } else {
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(update);
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledTimes(2));
+    expect(props.onSave.mock.calls[1][0].condition).toBe("false");
+  }
+});
+
+test.each(["userName", "workspaceName"] as const)("changing %s and returning before Update requires reopening without converting the rule", async (key) => {
+  const props = { ...baseProps(), mode: "edit" as const, rule: savedFixture() };
+  const view = render(<RuleEditSheet {...props} />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  identity[key] = key === "userName" ? "users/other@example.com" : "workspaces/other";
+  view.rerender(<RuleEditSheet {...props} />);
+  Object.assign(identity, scope);
+  view.rerender(<RuleEditSheet {...props} />);
+  fireEvent.click(update);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Reopen the editor");
+  expect(cel.build).not.toHaveBeenCalled();
+  expect(cel.legacyDeparse).not.toHaveBeenCalled();
+  expect(props.onSave).not.toHaveBeenCalled();
+});
+
+test.each(["userName", "workspaceName"] as const)("changing %s during Update hides the previous owner's server error", async (key) => {
+  const props = { ...baseProps(), mode: "edit" as const, rule: savedFixture() };
+  let rejectSave!: (error: Error) => void;
+  props.onSave.mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject; }));
+  const view = render(<RuleEditSheet {...props} />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  fireEvent.click(update);
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+  identity[key] = key === "userName" ? "users/other@example.com" : "workspaces/other";
+  view.rerender(<RuleEditSheet {...props} />);
+  await act(async () => {
+    rejectSave(new ConnectError("Old approval rule detail", Code.FailedPrecondition));
+  });
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("Reopen the editor");
+  expect(alert).not.toHaveTextContent("Old approval rule detail");
+  expect(alert).toHaveClass("bg-warning/10");
+});
+
+test("an owner change replaces a visible save error and scrolls the warning into view", async () => {
+  const props = { ...baseProps(), mode: "edit" as const, rule: savedFixture() };
+  props.onSave.mockRejectedValueOnce(new ConnectError("Old approval rule detail", Code.FailedPrecondition));
+  const view = render(<RuleEditSheet {...props} />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  fireEvent.click(update);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Old approval rule detail");
+  const reveal = vi.fn();
+  alert.scrollIntoView = reveal;
+  identity.workspaceName = "workspaces/other";
+  view.rerender(<RuleEditSheet {...props} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("Reopen the editor");
+  expect(screen.queryByText("Old approval rule detail")).toBeNull();
+  expect(reveal).toHaveBeenCalledWith({ block: "nearest" });
+});
+
+test("a rejected manual save does not report an error in a reopened rule editor", async () => {
+  const rule = savedFixture();
+  const props = baseProps();
+  let rejectSave!: (error: Error) => void;
+  props.onSave.mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject; }));
+  function Editor() {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>Reopen</button>
+        <RuleEditSheet {...props} open={open} onOpenChange={setOpen} mode="edit" rule={rule} />
+      </>
+    );
+  }
+  render(<Editor />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  fireEvent.click(update);
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+  const title = await screen.findByRole("textbox", { name: /Title/ });
+  fireEvent.change(title, { target: { value: "New edit" } });
+  await act(async () => {
+    rejectSave(new ConnectError("First save failed", Code.FailedPrecondition));
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(title).toHaveValue("New edit");
+  expect(screen.getByRole("button", { name: "Update" })).toBeEnabled();
+});
+
 test.each(["changed", "uncertain"] as const)("a %s save outcome preserves native review fields", async (reason) => {
   const props = baseProps();
   props.onSave.mockRejectedValue(new ApprovalDraftSaveError(reason));
@@ -616,8 +752,9 @@ test.each(["changed", "uncertain"] as const)("a %s save outcome preserves native
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
   const alert = screen.getByRole("alert");
+  expect(alert.parentElement).toHaveClass("gap-4");
   expect(alert).toHaveClass(reason === "uncertain" ? "bg-warning/10" : "bg-error/10");
-  expect(alert).toHaveClass(reason === "uncertain" ? "text-main" : "text-error");
+  expect(alert).toHaveClass("text-main");
   expect(alert.querySelector(reason === "uncertain" ? ".lucide-triangle-alert" : ".lucide-circle-alert")).not.toBeNull();
   expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("Keep this local review");
   expect(props.onOpenChange).not.toHaveBeenCalled();
@@ -633,7 +770,7 @@ test("a confirmed save failure does not inherit an earlier unverified outcome's 
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-warning/10"));
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
-  await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "text-error"));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "text-main"));
   expect(screen.getByRole("alert")).not.toHaveClass("bg-warning/10");
   expect(props.onSave).toHaveBeenCalledTimes(2);
 });
@@ -648,7 +785,7 @@ test.each(["Refine with Agent", "Who can review?"])("a failed %s launch does not
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-warning/10"));
   fireEvent.click(screen.getByRole("button", { name: action }));
-  expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "text-error");
+  expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "text-main");
   expect(screen.getByRole("alert")).not.toHaveClass("bg-warning/10");
   expect(props.onSave).toHaveBeenCalledOnce();
 });
@@ -1075,7 +1212,7 @@ test("disables reviewer preview after the editor owner changes", () => {
 });
 import { create, fromJson } from "@bufbuild/protobuf";
 import { ApprovalFlowSchema } from "@/types/proto-es/v1/issue_service_pb";
-import { createClient } from "@connectrpc/connect";
+import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 
 test.each([

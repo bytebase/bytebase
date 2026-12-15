@@ -803,7 +803,7 @@ describe("GlobalMaskingPage", () => {
       freshSemanticSetting.mockRejectedValue(new ConnectError("Read failed", code));
       fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
 
-      await screen.findByText(prefix + "error.save-failed");
+      await screen.findByText("agent.masking-rule-draft.queue.check-failed");
       expect(state.upsertPolicy).not.toHaveBeenCalled();
       expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue(agentDraft.title);
       expect(screen.getByText("Test masking")).toBeInTheDocument();
@@ -852,8 +852,10 @@ describe("GlobalMaskingPage", () => {
 
       expect(screen.getByText("Test masking")).toBeInTheDocument();
       expect(screen.getByText("Production masking")).toBeInTheDocument();
-      expect(recheck).toBeInTheDocument();
-      expect(screen.getByText(prefix + "error.save-failed")).toBeInTheDocument();
+      const checkFailure = screen.getByText("agent.masking-rule-draft.queue.check-failed");
+      expect(checkFailure.closest('[role="alert"]')).toContainElement(recheck);
+      expect(screen.queryByText("agent.masking-rule-draft.queue.needs-recheck")).toBeNull();
+      expect(screen.queryByText(prefix + "error.save-failed")).toBeNull();
       expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue(
         agentDraft.title
       );
@@ -873,6 +875,7 @@ describe("GlobalMaskingPage", () => {
         },
       });
       await act(async () => fireEvent.click(recheck));
+      expect(screen.queryByText("agent.masking-rule-draft.queue.check-failed")).toBeNull();
       await act(async () =>
         fireEvent.click(
           screen
@@ -1232,7 +1235,7 @@ describe("GlobalMaskingPage", () => {
     else if (changed === "permission") state.hasPermission = false;
     else state.hasInstanceFeature.mockReturnValue(false);
     fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
-    await screen.findByText(prefix + "error.save-failed");
+    await screen.findByText("agent.masking-rule-draft.queue.check-failed");
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue(agentDraft.title);
   });
@@ -2126,7 +2129,10 @@ describe("GlobalMaskingPage", () => {
     const name = await editFirstRule();
     fireEvent.change(name, { target: { value: "Retry title" } });
     fireEvent.click(screen.getByRole("button", { name: prefix + "save-rule" }));
-    await screen.findByRole("alert");
+    const alert = await screen.findByRole("alert");
+    expect(alert.parentElement).toHaveClass("gap-4");
+    expect(alert).toContainElement(screen.getByText(prefix + "error.save-failed"));
+    expect(alert).toHaveTextContent("write failed");
     expect(name).toHaveValue("Retry title");
     expect(screen.getByRole("textbox", { name: prefix + "name" })).toBe(name);
     fireEvent.click(screen.getByRole("button", { name: prefix + "save-rule" }));
@@ -2232,7 +2238,10 @@ describe("GlobalMaskingPage", () => {
     fireEvent.click(
       within(popup).getByRole("button", { name: "common.delete" })
     );
-    await within(popup).findByRole("alert");
+    const error = await within(popup).findByRole("alert");
+    expect(error).toHaveTextContent("common.failed");
+    expect(screen.queryByText(prefix + "error.save-failed")).toBeNull();
+    expect(error).toHaveTextContent("delete failed");
     expect(screen.getAllByTestId("masking-rule-row")).toHaveLength(2);
     fireEvent.click(
       within(popup).getByRole("button", { name: "common.delete" })
@@ -2314,11 +2323,29 @@ describe("GlobalMaskingPage", () => {
     expect(capturedFactorLists[0]).toContain("resource.schema_name");
   });
 
+  it("reports a failed default rules save once on the page and allows retry", async () => {
+    await renderPage();
+    state.upsertPolicy.mockRejectedValueOnce(new Error("Policy update failed"));
+    const action = screen.getByRole("button", {
+      name: prefix + "default-rules-banner.action",
+    });
+    fireEvent.click(action);
+    const error = await screen.findByText(prefix + "error.save-failed");
+    expect(error.closest('[role="alert"]')).toHaveTextContent("Policy update failed");
+    fireEvent.click(action);
+    await waitFor(() => expect(error).not.toBeInTheDocument());
+    expect(state.upsertPolicy).toHaveBeenCalledTimes(2);
+  });
+
   it("shows the default rules banner when no semantic_type rule exists and appends the 4 defaults while preserving legacy rules", async () => {
     await renderPage();
     expect(
       screen.getByText(prefix + "default-rules-banner.title")
     ).toBeVisible();
+    const action = screen.getByRole("button", { name: prefix + "default-rules-banner.action" });
+    expect(action.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(action).toHaveClass("min-h-7", "whitespace-normal");
+    expect(action.querySelector("svg")).toHaveClass("lucide-plus", "size-3.5", "shrink-0");
     fireEvent.click(
       screen.getByRole("button", {
         name: prefix + "default-rules-banner.action",

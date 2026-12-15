@@ -86,7 +86,6 @@ export function MaskingExemptionDraftButton({
     const handoffContext = captureAgentPageHandoffContext(chatId);
     inFlight.current = true;
     setLoading(true);
-    setFailure(undefined);
     try {
       if (!context || !getMaskingExemptionDraft(draftId, context))
         throw new DraftHandoffBlockedError(
@@ -137,6 +136,7 @@ export function MaskingExemptionDraftButton({
           expected ? "applied" : "opened"
         );
       consumeMaskingExemptionDraft(draftId, context);
+      setFailure(undefined);
       minimizeAgentAfterPageHandoff(handoffContext);
     } catch (error) {
       setFailure(

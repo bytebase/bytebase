@@ -120,9 +120,10 @@ export function RequestQueryButton({
     return null;
   }
   const { requiredPermission, requiredFeature } = request;
+  const compactAction = size === "sm" && !text;
 
   return (
-    <div>
+    <div className={compactAction ? "flex min-w-0 max-w-full" : undefined}>
       <PermissionGuard permissions={[requiredPermission]} project={project}>
         {({ disabled }) => (
           <Button
@@ -131,12 +132,16 @@ export function RequestQueryButton({
             disabled={disabled || !hasRequestFeature}
             onClick={handleClick}
             className={cn(
-              "gap-x-1",
+              compactAction
+                ? "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                : "gap-x-1",
               text && "text-accent hover:bg-transparent hover:text-accent-hover"
             )}
           >
             {hasRequestFeature ? (
-              <ShieldUser className="size-4" />
+              <ShieldUser
+                className={compactAction ? "size-3.5 shrink-0" : "size-4"}
+              />
             ) : (
               <FeatureBadge clickable={false} feature={requiredFeature} />
             )}

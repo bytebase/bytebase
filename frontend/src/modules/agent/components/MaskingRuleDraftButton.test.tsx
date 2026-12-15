@@ -261,7 +261,7 @@ describe("MaskingRuleDraftButton", () => {
     mocks.openMany.mockRejectedValue(new Error("Editor changed"));
     const { button, container } = renderButton();
     await act(async () => button.click());
-    expect(button.disabled).toBe(false);
+    expect(container.querySelector("button")).toBeEnabled();
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
     expect(mocks.consume).not.toHaveBeenCalled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
@@ -447,28 +447,28 @@ describe("MaskingRuleDraftButton", () => {
 
     await act(async () => button.click());
 
-    expect(button.disabled).toBe(false);
-    expect(button).toHaveTextContent("common.retry");
-    expect(button).not.toHaveClass("bg-accent/10");
+    const retry = container.querySelector("button")!;
+    expect(retry).toBeEnabled();
+    expect(retry).toHaveTextContent("common.retry");
+    expect(retry).not.toHaveClass("bg-accent/10");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "agent.draft-handoff.retry-hint"
     );
     const warning = container.querySelector('[role="alert"]')!;
     expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
     expect(warning).not.toHaveClass("text-error", "border-0", "bg-transparent");
-    expect(warning.querySelector("button")).toBeNull();
-    expect(button.closest("[data-agent-action-group]")?.previousElementSibling).toBe(warning);
+    expect(warning.querySelector('[data-slot="alert-actions"]')).toContainElement(retry);
     expect(container.textContent).not.toContain("Internal sensitive context");
     expect(mocks.consume).not.toHaveBeenCalled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
     expect(mocks.minimize).not.toHaveBeenCalled();
 
-    await act(async () => button.click());
+    await act(async () => retry.click());
 
     expect(mocks.open).toHaveBeenCalledTimes(2);
     expect(mocks.consume).toHaveBeenCalledOnce();
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(button.disabled).toBe(true);
+    expect(container.querySelector("button")).toBeDisabled();
     expect(mocks.minimize).toHaveBeenCalledOnce();
   });
 
@@ -528,7 +528,7 @@ describe("MaskingRuleDraftButton", () => {
 
     expect(mocks.open).not.toHaveBeenCalled();
     expect(mocks.consume).not.toHaveBeenCalled();
-    expect(button.disabled).toBe(false);
+    expect(container.querySelector("button")).toBeEnabled();
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
     expect(mocks.minimize).not.toHaveBeenCalled();
   });
@@ -538,13 +538,13 @@ describe("MaskingRuleDraftButton", () => {
       mocks.currentPath = "/another-page";
       return true;
     });
-    const { button } = renderButton();
+    const { button, container } = renderButton();
 
     await act(async () => button.click());
 
     expect(mocks.open).not.toHaveBeenCalled();
     expect(mocks.consume).not.toHaveBeenCalled();
-    expect(button.disabled).toBe(false);
+    expect(container.querySelector("button")).toBeEnabled();
     expect(mocks.minimize).not.toHaveBeenCalled();
   });
 
@@ -558,7 +558,7 @@ describe("MaskingRuleDraftButton", () => {
 
     expect(mocks.open).not.toHaveBeenCalled();
     expect(mocks.consume).not.toHaveBeenCalled();
-    expect(button.disabled).toBe(false);
+    expect(container.querySelector("button")).toBeEnabled();
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
     expect(mocks.minimize).not.toHaveBeenCalled();
   });
@@ -581,7 +581,7 @@ describe("MaskingRuleDraftButton", () => {
     await act(async () => button.click());
     expect(mocks.minimize).not.toHaveBeenCalled();
     expect(mocks.consume).not.toHaveBeenCalled();
-    expect(button.disabled).toBe(false);
+    expect(container.querySelector("button")).toBeEnabled();
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
   });
 

@@ -90,6 +90,7 @@ function DeleteConfirmDialog({
 
   return (
     <ConfirmationPopover
+      failureTitle={t("identity-provider.identity-provider-delete-failed")}
       open
       onOpenChange={(nextOpen) => !nextOpen && onCancel()}
       anchor={anchor}
@@ -1098,8 +1099,7 @@ export function IDPDetailPage() {
       !hasWorkspacePermissionV2("bb.identityProviders.delete")
     )
       return false;
-    if (!info?.restriction)
-      throw new Error("Authentication information is unavailable.");
+    if (!info?.restriction) throw new Error(t("auth.sign-in.load-failed"));
     if (wouldRemoveLastSignInPath(info, targetName, isSaaSMode)) {
       setShowDeleteConfirm(false);
       setShowSignInBlocker(true);
@@ -1146,7 +1146,9 @@ export function IDPDetailPage() {
         style: "WARN",
         title: t("identity-provider.identity-provider-permission-denied"),
       });
-      return false;
+      throw new Error(
+        t("identity-provider.identity-provider-permission-denied")
+      );
     }
 
     const target = deleteTargetRef.current;
@@ -1174,13 +1176,13 @@ export function IDPDetailPage() {
       router.replace({
         name: WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
       });
-    } catch {
+    } catch (error) {
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
         title: t("identity-provider.identity-provider-delete-failed"),
       });
-      return false;
+      throw error;
     }
 
     setShowDeleteConfirm(false);

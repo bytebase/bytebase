@@ -116,16 +116,15 @@ function EditUserForm({
         <SheetTitle>{t("settings.members.admin.edit-user")}</SheetTitle>
       </SheetHeader>
 
-      <SheetBody>
+      <SheetBody className="gap-y-4">
+        {user?.profile?.source && (
+          <Alert
+            title={t("settings.members.admin.external-source", {
+              source: user.profile.source,
+            })}
+          />
+        )}
         <div className="flex flex-col gap-y-6">
-          {user?.profile?.source && (
-            <Alert
-              title={t("settings.members.admin.external-source", {
-                source: user.profile.source,
-              })}
-            />
-          )}
-
           <FormField>
             <FormTitle id="edit-user-name-title">{t("common.name")}</FormTitle>
             <Input
@@ -153,9 +152,8 @@ function EditUserForm({
               onChange={(e) => setPhone(e.target.value)}
             />
           </FormField>
-
-          <Alert title={t("settings.members.admin.email-immutable-tip")} />
         </div>
+        <Alert title={t("settings.members.admin.email-immutable-tip")} />
       </SheetBody>
 
       <SheetFooter>

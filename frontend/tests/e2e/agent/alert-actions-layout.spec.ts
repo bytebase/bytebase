@@ -209,28 +209,39 @@ async function openSeededChat(page: Page, scenario: Scenario) {
   return agent;
 }
 
+async function expectFramedNotice(surface: Locator, copy: Locator) {
+  await expect(surface).toHaveCSS("font-size", "14px");
+  await expect(surface).toHaveCSS("line-height", "20px");
+  await expect(surface).toHaveCSS("padding-top", "12px");
+  await expect(surface).toHaveCSS("padding-left", "16px");
+  await expect(surface).toHaveCSS("border-left-width", "1px");
+  await expect(surface).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const icon = surface.locator(":scope > svg");
+  await expect(icon).toHaveCount(1);
+  await expect(icon).toHaveAttribute("aria-hidden", "true");
+  await expect(icon).toHaveCSS("width", "20px");
+  await expect(icon).toHaveCSS("height", "20px");
+  const iconBounds = (await icon.boundingBox())!;
+  const copyBounds = (await copy.boundingBox())!;
+  expect(Math.abs(copyBounds.x - iconBounds.x - iconBounds.width - 12)).toBeLessThanOrEqual(1);
+  expect(await surface.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+}
+
 async function expectLeftActions(
   actions: Locator,
   copy: Locator,
   width: number,
-  preceding: Locator[] = [],
-  surface?: Locator
+  preceding: Locator[] = []
 ) {
   await actions.scrollIntoViewIfNeeded();
   await expect(actions).toHaveAttribute("data-slot", "alert-actions");
+  await expect(actions.locator("..")).toHaveAttribute("data-slot", "alert-footer");
+  await expect(actions).toHaveCSS("margin-top", "12px");
   await expect(actions).toHaveCSS("flex-wrap", "wrap");
   const controls = actions.getByRole("button").or(actions.getByRole("link"));
   expect(await controls.count()).toBeGreaterThan(0);
   const first = (await controls.first().boundingBox())!;
-  const copyBounds = (await copy.boundingBox())!;
-  const inFooter = await actions.evaluate((node) => !!node.closest('[data-slot="alert-footer"]'));
-  const contentLeft = surface && !inFooter
-    ? await surface.evaluate((node) => {
-        const bounds = node.getBoundingClientRect();
-        const style = getComputedStyle(node);
-        return bounds.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft);
-      })
-    : copyBounds.x;
+  const contentLeft = (await copy.boundingBox())!.x;
   expect(Math.abs(first.x - contentLeft)).toBeLessThanOrEqual(1);
   const actionBounds = (await actions.boundingBox())!;
   expect(Math.abs(actionBounds.x - contentLeft)).toBeLessThanOrEqual(1);
@@ -287,17 +298,19 @@ for (const viewport of [
         const surface = agent.getByRole("alert").filter({ hasText: "This run cannot be resumed safely." });
         const copy = surface.getByText("This run cannot be resumed safely. Your messages and draft are preserved. Start a new chat to continue.", { exact: true });
         await expect(copy).toBeVisible();
-        const icon = surface.locator(":scope > svg");
-        await expect(icon).toHaveCount(1);
-        await expect(icon).toHaveAttribute("aria-hidden", "true");
-        await expect(icon).toHaveCSS("width", "14px");
-        await expect(icon).toHaveCSS("height", "14px");
-        await expectSemanticTextColor(icon, "text-warning-hover");
+        await expectFramedNotice(surface, copy);
+        await expectSemanticTextColor(surface.locator(":scope > svg"), "text-warning-hover");
         await expectSemanticTextColor(copy);
         await expect(agent.getByRole("button", { name: "End run", exact: true })).toHaveCount(0);
         await expect(agent.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
-        await surface.getByRole("button", { name: "Error details", exact: true }).click();
-        await expect(surface.locator("pre")).toHaveText("Synthetic run has no resumable checkpoint");
+        const details = surface.getByRole("button", { name: "Error details", exact: true });
+        await details.click();
+        const panel = surface.locator("pre");
+        await expect(panel).toHaveText("Synthetic run has no resumable checkpoint");
+        const copyLeft = (await copy.boundingBox())!.x;
+        for (const row of [details, panel]) {
+          expect(Math.abs((await row.boundingBox())!.x - copyLeft)).toBeLessThanOrEqual(1);
+        }
         await expect(agent.getByText("The recorded context is ready for review.", { exact: true })).toBeVisible();
         expect(await surface.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
         await capture(page, surface, `${viewport.label}-${scenario}`, testInfo);
@@ -374,11 +387,17 @@ for (const viewport of [
       const preceding = scenario === "ai-configuration"
         ? [surface.getByText("AI is not configured for this workspace.", { exact: true })]
         : scenario === "token-budget" || scenario === "token-budget-retry"
-          ? await surface.locator('[data-agent-token-budget-content] > :not([data-agent-token-budget-actions])').all()
+          ? await surface.locator('[data-agent-token-budget-content] > *').all()
           : scenario === "interrupted" || scenario === "stopped"
-            ? await surface.locator(':scope > div:not([data-agent-interruption-actions])').all()
+            ? [surface.locator("h5 + div")]
             : [];
-      await expectLeftActions(actions, copy, viewport.width, preceding, surface);
+      await expectFramedNotice(surface, copy);
+      if (scenario === "interrupted" || scenario === "stopped") {
+        const title = (await copy.boundingBox())!;
+        const description = (await preceding[0].boundingBox())!;
+        expect(Math.abs(description.x - title.x)).toBeLessThanOrEqual(1);
+      }
+      await expectLeftActions(actions, copy, viewport.width, preceding);
       if (scenario === "ai-configuration") {
         const footer = surface.locator('[data-slot="alert-footer"]');
         const bounds = await footer.evaluate((node) => {
@@ -423,7 +442,7 @@ for (const viewport of [
         await expectLeftActions(actions, copy, viewport.width, [
           surface.locator("[data-agent-error-details]"),
           surface.locator("pre"),
-        ], surface);
+        ]);
       }
       await capture(page, surface, `${viewport.label}-${scenario}`, testInfo);
       expect(provider.calls).toBe(0);

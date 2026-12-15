@@ -237,12 +237,12 @@ describe("MatchedDatabaseView", () => {
     });
     await flush();
 
-    const loadMore = () => Array.from(container.querySelectorAll("button")).filter(
+    const loadMoreButtons = () => Array.from(container.querySelectorAll("button")).filter(
       (button) => button.textContent === "common.load-more"
-    )[section === "matched" ? 0 : 1];
+    );
     const request = section === "matched" ? mocks.batchGetOrFetchDatabases : mocks.fetchDatabases;
     request.mockRejectedValueOnce(new Error("Loading more failed."));
-    act(() => loadMore().click());
+    act(() => loadMoreButtons()[section === "matched" ? 0 : 1].click());
     await flush();
 
     expect(container).toHaveTextContent("database-group.load-database-failed");
@@ -253,15 +253,24 @@ describe("MatchedDatabaseView", () => {
     expect(alert?.querySelector(".lucide-circle-alert")).not.toBeNull();
     expect(container.textContent).toContain("app_two");
     expect(container.textContent).toContain("app_staging");
-    expect(loadMore()).toBeEnabled();
+    const retry = alert?.querySelector<HTMLButtonElement>('[data-slot="alert-actions"] button');
+    if (!retry) throw new Error("Missing retry in the database load error");
+    expect(retry).toHaveTextContent("common.retry");
+    expect(retry).toBeEnabled();
+    expect(loadMoreButtons()).toHaveLength(1);
 
-    if (section === "unmatched") {
-      const next = { ...unmatchedDatabase, name: "projects/p/instances/staging/databases/app_extra" };
-      mocks.databasesByName[next.name] = next;
-      mocks.fetchDatabases.mockResolvedValueOnce({ databases: [next], nextPageToken: "" });
-    }
-    act(() => loadMore().click());
+    const pending = Promise.withResolvers<unknown>();
+    request.mockReturnValueOnce(pending.promise);
+    act(() => retry.click());
+    expect(retry).toBeDisabled();
+    expect(retry).toHaveAttribute("aria-busy", "true");
+    expect(request.mock.calls.at(-1)).toEqual(request.mock.calls.at(-2));
+
+    const next = { ...unmatchedDatabase, name: "projects/p/instances/staging/databases/app_extra" };
+    mocks.databasesByName[next.name] = next;
+    pending.resolve(section === "matched" ? undefined : { databases: [next], nextPageToken: "" });
     await flush();
     expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container).toHaveTextContent(section === "matched" ? "app_three" : "app_extra");
   });
 });

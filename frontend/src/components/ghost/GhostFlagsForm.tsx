@@ -107,7 +107,7 @@ function GhostFlagRow({
               href="https://github.com/github/gh-ost/pull/1536"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-x-1 text-warning underline"
+              className="inline-flex items-center gap-x-1 text-main underline"
             >
               {riskCaption.link}
               <ExternalLink className="size-3" />

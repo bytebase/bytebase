@@ -6,7 +6,6 @@ import { router } from "@/app/router";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useServerState, useSubscriptionState } from "@/hooks/useAppState";
-import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
 import { planTitleKey } from "@/types/plan";
@@ -19,8 +18,7 @@ import { autoSubscriptionRoute, hasWorkspacePermissionV2 } from "@/utils";
 import { InstanceAssignmentSheet } from "./InstanceAssignmentSheet";
 import { SubscriptionLoadError } from "./SubscriptionLoadError";
 
-// `compact` is one row for a section that already names and describes the
-// feature: what the plan requires, and a short action.
+// Compact notices omit the feature description when the section already names it.
 export function FeatureAttention({
   feature,
   description: descriptionProp,
@@ -138,17 +136,12 @@ export function FeatureAttention({
     <Button
       appearance={compact ? "outline" : "solid"}
       size="sm"
-      className={cn(
-        "shrink-0",
-        compact
-          ? "whitespace-nowrap"
-          : "h-auto max-w-full whitespace-normal py-1.5"
-      )}
+      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
       disabled={startingTrial}
       onClick={() => void onAction()}
     >
       {startingTrial && (
-        <LoaderCircle className="size-4 shrink-0 animate-spin" />
+        <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
       )}
       {actionText}
     </Button>
@@ -157,18 +150,15 @@ export function FeatureAttention({
   return (
     <>
       {compact ? (
-        // An upsell is not a warning: the info tone, with the body in the
-        // normal text color so the sentence reads first.
         <Alert
           variant="info"
-          className="rounded-sm shadow-none"
           actions={
             actionButton ? (
               <AlertActions>{actionButton}</AlertActions>
             ) : undefined
           }
         >
-          <p className="min-w-0 text-control">{requirementText}</p>
+          <p className="min-w-0">{requirementText}</p>
         </Alert>
       ) : (
         <Alert
@@ -179,11 +169,12 @@ export function FeatureAttention({
               {descriptionText}
             </span>
           }
-        >
-          {actionButton && (
-            <div className="mt-3 flex justify-start">{actionButton}</div>
-          )}
-        </Alert>
+          actions={
+            actionButton ? (
+              <AlertActions>{actionButton}</AlertActions>
+            ) : undefined
+          }
+        />
       )}
       {!hasUnifiedInstanceLicense && (
         <InstanceAssignmentSheet

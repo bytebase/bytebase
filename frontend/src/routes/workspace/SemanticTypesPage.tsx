@@ -66,6 +66,7 @@ import {
   isBuiltinSemanticTypeId,
 } from "@/types/semanticTypes";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 
 type SemanticItemMode = "NORMAL" | "CREATE" | "EDIT";
 
@@ -128,8 +129,10 @@ export function SemanticTypesPage() {
   );
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [draftSaveError, setDraftSaveError] = useState(false);
-  const [saveError, setSaveError] = useState(false);
+  const [saveError, setSaveError] = useState<{
+    detail?: string;
+    draft?: boolean;
+  }>();
   const savingRef = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -225,7 +228,7 @@ export function SemanticTypesPage() {
           }
           assertAvailable();
           assertSource();
-          setDraftSaveError(false);
+          setSaveError(undefined);
           setItems((current) => [
             ...current,
             {
@@ -278,9 +281,9 @@ export function SemanticTypesPage() {
   );
 
   const notifySaveFailure = useCallback(
-    (err: unknown) => {
+    (err: unknown, target: "page" | "popover" = "page") => {
       if (!mounted.current) return;
-      setSaveError(true);
+      if (target === "page") setSaveError({ detail: getErrorDetail(err) });
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
@@ -293,7 +296,7 @@ export function SemanticTypesPage() {
 
   const onAdd = useCallback(() => {
     if (savingRef.current) return;
-    setSaveError(false);
+    setSaveError(undefined);
     setItems((prev) => [
       ...prev,
       {
@@ -308,7 +311,7 @@ export function SemanticTypesPage() {
 
   const onStartEdit = useCallback((index: number) => {
     if (savingRef.current) return;
-    setSaveError(false);
+    setSaveError(undefined);
     setItems((prev) => {
       const next = [...prev];
       next[index] = {
@@ -328,20 +331,21 @@ export function SemanticTypesPage() {
       const next = [...items];
       next.splice(index, 1);
       if (current.mode === "CREATE") {
+        setSaveError(undefined);
         setItems(next);
         return true;
       }
       savingRef.current = true;
       setSaving(true);
-      setSaveError(false);
+      setSaveError(undefined);
       try {
         const types = getPersistedSemanticTypes(next, configuredSemanticTypes);
         await upsertSetting(types, t("common.deleted"));
         if (mounted.current && hasCurrentOwner()) setItems(next);
         return true;
       } catch (err) {
-        notifySaveFailure(err);
-        return false;
+        notifySaveFailure(err, "popover");
+        throw err;
       } finally {
         savingRef.current = false;
         if (mounted.current) setSaving(false);
@@ -362,9 +366,9 @@ export function SemanticTypesPage() {
       if (savingRef.current || !current.draftContext) return;
       savingRef.current = true;
       setSaving(true);
-      setDraftSaveError(false);
-      setSaveError(false);
+      setSaveError(undefined);
       const expectedRevision = revision.current.value;
+      let writeStarted = false;
       const assertCurrent = () => {
         if (
           !mounted.current ||
@@ -397,6 +401,7 @@ export function SemanticTypesPage() {
             icon: current.item.icon,
           }),
         ];
+        writeStarted = true;
         await upsertSetting(types, t("common.created"));
         if (current.draftOrigin) {
           const origin = current.draftOrigin;
@@ -430,7 +435,31 @@ export function SemanticTypesPage() {
           });
         }
       } catch {
-        if (mounted.current) setDraftSaveError(true);
+        const app = useAppStore.getState();
+        if (
+          !mounted.current ||
+          page.current.items[index] !== current ||
+          app.workspaceResourceName() !== current.draftContext.workspaceName ||
+          app.currentUser?.name !== current.draftContext.userName
+        )
+          return;
+
+        // A local access check can block the write before the RPC notifier runs.
+        let detail: string | undefined;
+        if (!writeStarted && !hasCurrentOwner()) {
+          detail = !hasWorkspacePermissionV2("bb.policies.update")
+            ? t("common.missing-required-permission", {
+                permissions: "bb.policies.update",
+              })
+            : t("agent.masking.unmask-method.exemption-feature-unavailable");
+          pushNotification({
+            module: "bytebase",
+            style: "CRITICAL",
+            title: t("agent.semantic-type-draft.save-failed"),
+            description: detail,
+          });
+        }
+        setSaveError({ draft: true, detail });
       } finally {
         savingRef.current = false;
         if (mounted.current) setSaving(false);
@@ -450,7 +479,7 @@ export function SemanticTypesPage() {
       }
       savingRef.current = true;
       setSaving(true);
-      setSaveError(false);
+      setSaveError(undefined);
       try {
         const msg = t(
           current.mode === "CREATE" ? "common.created" : "common.updated"
@@ -485,7 +514,7 @@ export function SemanticTypesPage() {
   const onCancel = useCallback(
     (index: number) => {
       if (savingRef.current) return;
-      setSaveError(false);
+      setSaveError(undefined);
       setItems((prev) => {
         const next = [...prev];
         const item = next[index];
@@ -556,7 +585,7 @@ export function SemanticTypesPage() {
         );
         savingRef.current = true;
         setSaving(true);
-        setSaveError(false);
+        setSaveError(undefined);
         try {
           await upsertSetting(types, msg);
           if (mounted.current) {
@@ -596,7 +625,7 @@ export function SemanticTypesPage() {
         const types = getPersistedSemanticTypes(next, configuredSemanticTypes);
         savingRef.current = true;
         setSaving(true);
-        setSaveError(false);
+        setSaveError(undefined);
         try {
           await upsertSetting(types, t("common.updated"));
           if (mounted.current) setItems(next);
@@ -618,6 +647,7 @@ export function SemanticTypesPage() {
   const onOpenAlgorithmDrawer = useCallback(
     (index: number, algorithm?: Algorithm) => {
       if (savingRef.current) return;
+      setSaveError(undefined);
       setAlgorithmDrawer({ index, algorithm });
     },
     []
@@ -641,6 +671,17 @@ export function SemanticTypesPage() {
   );
   useUnsavedChangesGuard(hasUnsavedChanges);
 
+  const failureTitle = saveError?.draft
+    ? t("agent.semantic-type-draft.save-failed")
+    : t("settings.sensitive-data.semantic-types.error.save-failed");
+  const saveErrorAlert = saveError && (
+    <Alert
+      variant="error"
+      title={saveError.detail ? failureTitle : undefined}
+      description={saveError.detail || failureTitle}
+    />
+  );
+
   return (
     <WorkspacePageLayout>
       <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
@@ -658,17 +699,7 @@ export function SemanticTypesPage() {
         </div>
       </WorkspacePageToolbar>
 
-      {draftSaveError && (
-        <FormError>{t("agent.semantic-type-draft.save-failed")}</FormError>
-      )}
-      {saveError && (
-        <Alert
-          variant="error"
-          description={t(
-            "settings.sensitive-data.semantic-types.error.save-failed"
-          )}
-        />
-      )}
+      {!algorithmDrawer && saveErrorAlert}
 
       <div className="overflow-x-auto rounded-sm border border-block-border">
         <Table className="min-w-5xl">
@@ -732,9 +763,12 @@ export function SemanticTypesPage() {
         open={algorithmDrawer !== null}
         algorithm={algorithmDrawer?.algorithm}
         submitting={saving}
+        topContent={algorithmDrawer && saveErrorAlert}
         onApply={(algorithm) => void onAlgorithmApply(algorithm)}
         onDismiss={() => {
-          if (!savingRef.current) setAlgorithmDrawer(null);
+          if (savingRef.current) return;
+          setSaveError(undefined);
+          setAlgorithmDrawer(null);
         }}
       />
     </WorkspacePageLayout>
@@ -1141,6 +1175,7 @@ function DeleteConfirmButton({
       onOpenChange={onShowChange}
       title={message}
       confirmLabel={t("common.delete")}
+      failureTitle={t("common.failed")}
       disabled={disabled}
       onConfirm={onConfirm}
       trigger={

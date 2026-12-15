@@ -248,22 +248,12 @@ vi.mock("@/components/ui/dialog", () => ({
     mocks.dialogOnOpenChange = onOpenChange;
     return open ? children : null;
   },
-  DialogContent: ({ children }: { children: React.ReactNode }) => <div data-testid="dialog-content">{children}</div>,
+  DialogContent: (props: React.ComponentProps<"div">) => (
+    <div data-testid="dialog-content" {...props} />
+  ),
   DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
   DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
   DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock("@/components/ui/confirmation-popover", () => ({
-  ConfirmationPopover: ({ open, title, description, onConfirm, onOpenChange, disabled, children }: {
-    open: boolean; title: React.ReactNode; description?: React.ReactNode;
-    onConfirm: () => Promise<unknown>; onOpenChange: (open: boolean) => void;
-    disabled?: boolean; children?: React.ReactNode;
-  }) => open ? <div data-testid="confirmation-popover"><h2>{title}</h2><p>{description}</p>
-    {children}
-    <button data-testid="button" onClick={() => onOpenChange(false)}>Cancel</button>
-    <button data-testid="button" disabled={disabled} onClick={async () => { try { if (await onConfirm() !== false) onOpenChange(false); } catch {} }}>Delete</button>
-  </div> : null,
 }));
 
 // Mock Button
@@ -357,7 +347,7 @@ vi.mock("@/components/ui/popover", () => ({
     onOpenChange?: (open: boolean) => void;
   }) => (
     <div data-testid="popover" data-open={String(open ?? false)}>
-      {children}
+      {open ? children : null}
     </div>
   ),
   PopoverTrigger: () => <div data-testid="popover-trigger" />,
@@ -1058,26 +1048,14 @@ describe("SheetTree", () => {
     });
 
     // The contextual confirmation stays open until the write succeeds.
-    const dialogs = document.body.querySelectorAll(
-      '[data-testid="confirmation-popover"]'
-    );
-    expect(dialogs.length).toBeGreaterThan(0);
-
-    // Click the "confirm delete" button
-    const buttons = document.body.querySelectorAll(
-      "[data-testid='confirmation-popover'] [data-testid='button']"
-    );
-    const deleteButton = Array.from(buttons).slice(-1)[0] as
-      | HTMLElement
-      | undefined;
-    expect(deleteButton).not.toBeUndefined();
-
-    await act(async () => {
-      deleteButton?.click();
-      await new Promise((r) => setTimeout(r, 10));
-    });
+    const dialog = container.querySelector('[data-testid="popover-content"]')!;
+    const deleteButton = Array.from(dialog.querySelectorAll("button")).find(
+      (button) => button.textContent === "common.delete"
+    )!;
+    await act(async () => deleteButton.click());
 
     expect(deleteSavedQueryByName).toHaveBeenCalledWith("savedQueries/ws2");
+    expect(dialog).not.toBeInTheDocument();
 
     unmount();
   });
@@ -1200,6 +1178,16 @@ describe("SheetTree", () => {
     unmount();
   });
 
+  const expectFolderAlert = (container: HTMLElement, message: string) => {
+    const dialog = container.querySelector('[data-testid="dialog-content"]')!;
+    const alerts = dialog.querySelectorAll('[role="alert"]');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent(message);
+    expect(alerts[0].parentElement).toBe(dialog);
+    expect(dialog).toHaveClass("flex", "flex-col", "gap-4");
+    return alerts[0];
+  };
+
   test("keeps a failed folder choice open and retries only queries that did not delete", async () => {
     const defaults = setupDefaultMocks();
     const folder = makeFolderNode("/my/reports", [makeSavedQueryNode("/my/reports/first", "savedQueries/first"), makeSavedQueryNode("/my/reports/second", "savedQueries/second")]);
@@ -1218,7 +1206,7 @@ describe("SheetTree", () => {
       expect(button).toHaveAttribute("data-size", "sm");
     }
     await act(async () => confirm().click());
-    expect(container.textContent).toContain("common.failed");
+    expectFolderAlert(container, "common.failed");
     expect(defaults.folderContext.removeFolder).not.toHaveBeenCalled();
     expect(defaults.sheetContext.batchUpdateSavedQueryFolderPaths).not.toHaveBeenCalled();
     await act(async () => confirm().click());
@@ -1277,9 +1265,7 @@ describe("SheetTree", () => {
       expect(moved).not.toHaveBeenCalled();
       expect(folderContext.moveFolder).not.toHaveBeenCalled();
       await act(async () => rejectWrite(new ConnectError("write rejected", Code.FailedPrecondition)));
-      expect(container.querySelector('[role="alert"]')).toHaveTextContent(
-        "common.failed"
-      );
+      expectFolderAlert(container, "common.failed");
       expect(choice("common.merge")).toBeEnabled();
       expect(moved).not.toHaveBeenCalled();
       expect(sheetContext.batchUpdateSavedQueryFolderPaths).toHaveBeenCalledTimes(1);
@@ -1305,7 +1291,9 @@ describe("SheetTree", () => {
     try {
       await act(async () => { pendingMove = drop(); });
       await act(async () => choice("common.merge")!.click());
-      expect(container.querySelector('[role="alert"]')).toHaveTextContent("common.action-outcome-unknown");
+      const alert = expectFolderAlert(container, "common.action-outcome-unknown");
+      expect(alert).toHaveClass("text-main");
+      expect(alert.querySelector("svg")).toHaveClass("lucide-triangle-alert");
       expect(choice("common.merge")).toBeDisabled();
       expect(choice("common.cancel")).toBeEnabled();
       await act(async () => choice("common.merge")!.click());
@@ -1345,7 +1333,7 @@ describe("SheetTree", () => {
     let settled = false;
     act(() => { void handle.current!.handleMultiDelete([makeSavedQueryNode("/my/query")]).then(() => { settled = true; }); });
     expect(settled).toBe(false);
-    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="confirmation-popover"] button')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="popover-content"] button')!.click());
     expect(settled).toBe(true);
     settled = false;
     act(() => { void handle.current!.handleMultiDelete([makeSavedQueryNode("/my/query")]).then(() => { settled = true; }); });
@@ -1374,11 +1362,81 @@ describe("SheetTree", () => {
     expect(mocks.appStore.deleteSavedQueryByName).toHaveBeenCalledExactlyOnceWith(name);
     expect(mocks.getSavedQuery.mock.calls[0][0].name).toBe(name);
     expect(mocks.listSavedQueries.mock.calls.map(([request]) => ({ parent: request.parent, pageToken: request.pageToken }))).toEqual([{ parent: "projects/proj1", pageToken: "" }, { parent: "projects/proj1", pageToken: "next" }]);
+    expect(defaults.viewContext.fetchSheetList).toHaveBeenCalledExactlyOnceWith();
     expect(defaults.sheetContext.batchUpdateSavedQueryFolderPaths).toHaveBeenCalledWith("my", [{ sourceFolder: ["reports"], targetFolder: [] }]);
     expect(defaults.folderContext.removeFolder).toHaveBeenCalledWith("/my/reports");
     expect(closeTab).toHaveBeenCalledWith("lost-tab");
     unmount();
   });
+
+  test.each([
+    ["single", "present"],
+    ["bulk", "present"],
+    ["single", "refresh failed"],
+    ["bulk", "refresh failed"],
+  ])(
+    "%s delete shows only verification and never replays on Verify (%s)",
+    async (mode, outcome) => {
+      const defaults = setupDefaultMocks();
+      const name = "projects/proj1/savedQueries/uncertain";
+      const node = makeSavedQueryNode("/my/uncertain", name);
+      const names = mode === "bulk" ? [name, "projects/proj1/savedQueries/other"] : [name];
+      const nodes = [node, ...names.slice(1).map((key) => makeSavedQueryNode("/my/other", key))];
+      defaults.viewContext._sheetTree.value = makeFolderNode("/my", nodes);
+      mocks.appStore.deleteSavedQueryByName.mockRejectedValue(new Error("Response lost"));
+      mocks.getSavedQuery.mockRejectedValue(new ConnectError("Not found or no access", Code.NotFound));
+      mocks.listSavedQueries.mockRejectedValue(new ConnectError("No List permission", Code.PermissionDenied));
+      mocks.useDropdown.mockReturnValue({
+        currentNode: node,
+        options: [{ type: "item", key: "delete", label: "Delete" }],
+        savedQueryEntity: { name },
+        showSharePanel: false,
+        handleContextMenu: vi.fn(),
+        handleSharePanelShow: vi.fn(),
+        handleClickOutside: vi.fn(),
+      });
+      const handle = { current: null } as { current: import("./SheetTree").SheetTreeHandle | null };
+      const { container, render, unmount } = renderIntoContainer(<SheetTree ref={handle} view="my" />);
+      try {
+        render();
+        if (mode === "bulk") {
+          act(() => { void handle.current!.handleMultiDelete(nodes); });
+        } else {
+          await act(async () => container.querySelector<HTMLElement>('[data-testid="dropdown-menu-item"]')!.click());
+        }
+        const dialog = container.querySelector('[data-testid="popover-content"]')!;
+        const button = (label: string) =>
+          Array.from(dialog.querySelectorAll("button")).find((item) => item.textContent === label)!;
+        await act(async () => button("common.delete").click());
+        expect(dialog.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(dialog.querySelector('[role="alert"]')).toHaveTextContent("sheet.hint-tips.delete-status-unverified");
+        expect(button("common.delete")).toBeDisabled();
+        if (outcome === "present") {
+          mocks.getSavedQuery.mockImplementation(async ({ name }) => ({ name }));
+        } else {
+          mocks.listSavedQueries.mockResolvedValue({ savedQueries: [], nextPageToken: "" });
+          defaults.viewContext.fetchSheetList.mockRejectedValueOnce(new Error("Refresh failed"));
+        }
+        await act(async () => button("common.verify").click());
+        expect(dialog).toBeInTheDocument();
+        expect(button("common.delete")).toBeEnabled();
+        if (outcome === "present") {
+          expect(dialog.querySelector('[role="alert"]')).toBeNull();
+        } else {
+          expect(dialog.querySelectorAll('[role="alert"]')).toHaveLength(1);
+          expect(dialog.querySelector('[role="alert"]')).toHaveTextContent("common.failed");
+          expect(defaults.viewContext.fetchSheetList).toHaveBeenCalledExactlyOnceWith();
+          await act(async () => button("common.delete").click());
+          expect(defaults.viewContext.fetchSheetList).toHaveBeenCalledTimes(2);
+        }
+        expect(mocks.appStore.deleteSavedQueryByName.mock.calls).toEqual(
+          names.map((key) => [key])
+        );
+      } finally {
+        unmount();
+      }
+    }
+  );
 
   test("masked NotFound and an unavailable governance read block both delete replay and folder movement until verification", async () => {
     const defaults = setupDefaultMocks();
@@ -1403,7 +1461,14 @@ describe("SheetTree", () => {
     expect(closeTab).not.toHaveBeenCalled();
     mocks.getSavedQuery.mockResolvedValue({ name });
     const verify = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="dialog-content"] button')).find((button) => button.textContent === "common.verify")!;
+    const alert = expectFolderAlert(container, "sheet.hint-tips.delete-status-unverified");
+    expect(alert).toHaveClass("text-main");
+    expect(alert.querySelector("svg")).toHaveClass("lucide-triangle-alert");
+    expect(verify.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(verify.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "gap-2");
+    expect(verify).toHaveClass("h-auto", "min-h-7", "gap-1.5", "whitespace-normal", "wrap-anywhere");
     await act(async () => verify.click());
+    expect(container.querySelector('[data-testid="dialog-content"] [role="alert"]')).toBeNull();
     expect(mocks.appStore.deleteSavedQueryByName).toHaveBeenCalledTimes(1);
     expect(action()).toBeEnabled();
     mocks.appStore.deleteSavedQueryByName.mockResolvedValue(undefined);

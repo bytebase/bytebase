@@ -1,5 +1,11 @@
 import { isEqual } from "lodash-es";
-import { type SyntheticEvent, useCallback, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type SyntheticEvent,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   createDefaultFullMaskAlgorithm,
@@ -33,6 +39,7 @@ export interface MaskingAlgorithmDrawerProps {
   title?: string;
   submitLabel?: string;
   submitting?: boolean;
+  topContent?: ReactNode;
   onApply: (algorithm: Algorithm) => void;
   onDismiss: () => void;
 }
@@ -45,6 +52,7 @@ export function MaskingAlgorithmDrawer({
   title,
   submitLabel,
   submitting = false,
+  topContent,
   onApply,
   onDismiss,
 }: MaskingAlgorithmDrawerProps) {
@@ -85,6 +93,7 @@ export function MaskingAlgorithmDrawer({
           title={stableProps.title}
           submitLabel={stableProps.submitLabel}
           submitting={submitting}
+          topContent={topContent}
           onApply={onApply}
           onDismiss={onDismiss}
         />
@@ -100,6 +109,7 @@ interface MaskingAlgorithmFormProps {
   title?: string;
   submitLabel?: string;
   submitting: boolean;
+  topContent?: ReactNode;
   onApply: (algorithm: Algorithm) => void;
   onDismiss: () => void;
 }
@@ -111,6 +121,7 @@ function MaskingAlgorithmForm({
   title,
   submitLabel,
   submitting,
+  topContent,
   onApply,
   onDismiss,
 }: MaskingAlgorithmFormProps) {
@@ -155,7 +166,8 @@ function MaskingAlgorithmForm({
         </SheetTitle>
       </SheetHeader>
 
-      <SheetBody>
+      <SheetBody className={topContent ? "gap-4" : undefined}>
+        {topContent}
         <MaskingAlgorithmFields
           initialAlgorithm={algorithm}
           allowMd5={allowMd5}

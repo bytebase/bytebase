@@ -11,6 +11,7 @@ import {
 import { buildPlanRolloutRouteFromPlanName } from "@/app/router/routeHelpers";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
 import { RouterLink } from "@/components/RouterLink";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import {
@@ -622,7 +623,7 @@ function IssueDetailDatabaseChangeTargets({
         </div>
 
         {!isLoadingTargets && nonEnvDatabaseNames.length > 0 && (
-          <div className="rounded-sm border border-warning/20 bg-warning/10 px-3 py-2 text-sm text-warning">
+          <Alert variant="warning">
             <div>{nonEnvWarning}</div>
             <div className="mt-1 flex flex-col gap-1 text-sm">
               {nonEnvDatabaseNames.map((name) => (
@@ -632,7 +633,7 @@ function IssueDetailDatabaseChangeTargets({
                 </div>
               ))}
             </div>
-          </div>
+          </Alert>
         )}
 
         {isLoadingTargets ? (

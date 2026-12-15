@@ -360,12 +360,17 @@ solely because that content appears inside a button.
 - Use one severity rule for the same condition across response, editor, and
   dialog surfaces. Ordinary progress is informational; blocked local drafts
   and recovery that needs verification are warnings; confirmed operation
-  failures are errors. Do not choose severity from placement alone.
+  failures are errors. When an outcome is unknown, show the verification
+  warning without also claiming that the operation failed.
 - Use the shared alert and its semantic icon rather than nested alerts or
-  custom colored callouts. Keep compact status bands compact; their warning
-  body copy still uses neutral text with a warning-colored icon.
+  custom colored callouts. All alert titles and messages, including captions,
+  MUST inherit neutral `text-main`. Use the icon, border, and background to
+  convey severity. Inherit the alert's typography and wrapping so long
+  identifiers stay inside the frame.
 - Retry commands in response and recovery rows use the neutral `outline`
-  appearance. This does not change primary decisions in dialogs or forms.
+  appearance. Use `AlertRetryButton` for standard Retry and Refresh commands
+  in alert footers. Agent response commands retain `AgentPrimaryAction`.
+  This does not change primary decisions in dialogs or forms.
 - Known stale or incompatible draft suggestions MUST disable their apply
   action and explain that a new suggestion is needed. Temporary failures MAY
   offer an enabled Retry command with matching recovery guidance; do not label
@@ -376,12 +381,41 @@ solely because that content appears inside a button.
 - Actions belonging to an alert or diagnostic result MUST appear below its
   message and evidence, aligned with the leading edge of the copy. Use
   `AlertActions` from `components/ui/alert.tsx` for the wrapping action row.
+  When there is a primary action, put it last, after secondary actions, in
+  both visual and keyboard order.
+- The parent owns spacing around an alert. In SQL results, put the export
+  error on its own full-width row below the query tabs, with 8px above and
+  below. When both batch and individual export checks fail, show one alert
+  with one Retry command for both checks. In dialogs, leave 16px between
+  the description, alert, and footer. In edit sheets, separate alerts from
+  the next alert or form group by 16px. In consent cards, group related
+  sections 16px apart and reserve 24px for the header and footer.
 - Framed alerts MUST keep their own actions inside the alert. Pass an
   `AlertActions` row through the shared `Alert`'s `actions` prop for a
   footer aligned with the title and body copy, not the severity icon.
-- Lightweight caption alerts in Agent responses MAY use a separate command row
-  below the caption, aligned with the containing response content. Do not move
-  a framed alert's actions outside its boundary to remove icon indentation.
+  This includes recovery commands supplied by a parent and draft actions
+  that become Retry. Keep unrelated form decisions and unaffected draft
+  modes outside the alert.
+- Standalone notices and operation failures MUST use a framed alert, including
+  in dialogs, popovers, and Agent responses. This covers stopped or interrupted
+  runs, recovery blockers, and token-limit warnings. Keep the shared icon beside
+  the entire content column, including expandable details and commands. Do not
+  hide or replace the icon, indent the footer manually, or wrap a caption in a
+  custom status panel. An action failure belongs outside the action row.
+  Use `FormError` for field validation, not standalone operation failures.
+  A `ConfirmationPopover` can display a safe error detail under
+  `failureTitle`. If the caller renders its own alert instead, return
+  `"keep-open"` to avoid a second inline failure.
+  Preserve existing error notifications when changing inline alerts. Dismissing
+  a notification must not also dismiss a failed confirmation.
+- Let alerts grow with expanded details. Do not cap the message height or
+  pin actions over the text. Keep the alert and its actions reachable
+  without resizing the surrounding window.
+- Reserve captions for inline feedback within a field, tool result, or
+  permission preview. If the message owns a command (Retry, Refresh, Verify),
+  use a framed alert even in a picker. Give the alert enough width for
+  recovery labels without changing the picker's normal column layout.
+  Ordinary empty states are not alerts.
 - Approval-reducing warnings, such as a draft that requires no approval, MUST
   use the full warning alert with a clear title and description, not a caption.
 - An embedded warning does not own the surrounding response's draft, open, or
@@ -403,10 +437,10 @@ solely because that content appears inside a button.
 - Contextual help and configuration actions in that row use a neutral surface
   and subtle control border so their padded bounds read as aligned without
   competing with the alert's severity color. Opt in through
-  `useAlertActionClassName`; other commands keep their existing appearances.
-- Warning body text MUST use neutral text colors rather than the warning
-  background/accent color. Let the shared `Alert` own its warning text and icon
-  treatment; custom warning previews use `text-main` for body copy.
+  `useAlertActionClassName` inside `AlertActions` or
+  `alertActionLinkClassName()` for links. Other commands keep their existing
+  appearances.
+- Custom warning previews also use `text-main` for body copy.
 - This layout applies to contextual help and recovery controls, not dialog,
   popover, approval, or form decision footers. Preserve those workflows' action
   ordering and alignment. Table, comment, and section-header actions keep their
@@ -890,7 +924,9 @@ node frontend/scripts/check-ui-guideline.mjs
 The scanner enforces raw and literal colors, manual dark variants, `space-*`,
 arbitrary and off-scale gaps, unsupported radii, native feature controls, raw
 feature tables, fixed shared `Button` height/size overrides, arbitrary
-typography, and ad hoc sheet widths. Every reported violation fails the check;
+typography, and ad hoc sheet widths. It checks inline JSX for nested alerts,
+buttons in alert copy, and action rows missing `AlertActions`. Check forwarded
+content separately. Every reported violation fails the check;
 there is no legacy-debt baseline or baseline-update workflow.
 
 For diagnostic output without a failing exit status, use:

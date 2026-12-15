@@ -24,7 +24,7 @@ vi.mock("@/components/ui/sheet", () => ({
   SheetContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SheetHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SheetTitle: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  SheetBody: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SheetBody: ({ children }: { children: ReactNode }) => <div data-testid="transfer-body">{children}</div>,
   SheetFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("@/stores/app", () => ({
@@ -79,10 +79,13 @@ describe("TransferProjectSheet", () => {
 
   test("keeps failed transfer review available without reporting success", async () => {
     const onClose = vi.fn();
-    const onTransfer = vi.fn().mockRejectedValueOnce(new Error("failed"));
+    const onTransfer = vi.fn().mockRejectedValueOnce(new Error("Transfer unavailable"));
     render(<TransferProjectSheet open databases={[]} initialProjectName="projects/destination" onClose={onClose} onTransfer={onTransfer} />);
     fireEvent.click(screen.getByRole("button", { name: "common.transfer" }));
-    expect(await screen.findByText("common.failed")).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Transfer unavailable");
+    expect(screen.getByTestId("transfer-body")).toContainElement(alert);
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "common.transfer" })).toBeEnabled();
   });

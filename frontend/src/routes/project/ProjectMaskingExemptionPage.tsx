@@ -17,7 +17,7 @@ import { FeatureBadge } from "@/components/FeatureBadge";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { RouterLink } from "@/components/RouterLink";
 import { UserHoverCard } from "@/components/UserHoverCard";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FeatureModal } from "@/components/ui/feature-modal";
@@ -485,13 +485,9 @@ export function ProjectMaskingExemptionPage({
             description={exemptionData.error.message || undefined}
             actions={
               <AlertActions>
-                <Button
-                  appearance="outline"
-                  size="sm"
-                  onClick={() => void exemptionData.retry()}
-                >
+                <AlertRetryButton onClick={() => void exemptionData.retry()}>
                   {t("common.retry")}
-                </Button>
+                </AlertRetryButton>
               </AlertActions>
             }
           />
@@ -552,6 +548,7 @@ export function ProjectMaskingExemptionPage({
       />
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         key={projectName}
         anchor={revokeConfirm?.anchor}
         open={

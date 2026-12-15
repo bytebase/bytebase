@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { databaseServiceClientConnect } from "@/api";
 import { ReadonlyMonaco } from "@/components/monaco/ReadonlyMonaco";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type {
   Database,
@@ -161,9 +162,9 @@ export function PreviewPane({ db, database, schema, table }: Props) {
             </div>
           )}
           {error ? (
-            <pre className="m-2 overflow-auto rounded-xs bg-error/5 p-3 text-xs whitespace-pre-wrap text-error">
-              {error}
-            </pre>
+            <Alert variant="error" className="m-2 w-auto">
+              <pre className="whitespace-pre-wrap">{error}</pre>
+            </Alert>
           ) : (
             <ReadonlyMonaco
               content={ddl}

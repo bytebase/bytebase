@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { positionWithOffset } from "@/components/monaco/utils";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import { activeSQLEditorRef } from "@/modules/sql-editor/components/StandardPanel/state";
 import { sqlEditorEvents } from "@/modules/sql-editor/model/events";
@@ -20,7 +19,7 @@ interface ErrorViewProps {
   executeParams?: SQLEditorQueryParams;
   result?: QueryResult;
   resultSet?: SQLResultSetV1;
-  suffix?: ReactNode;
+  recoveryAction?: ReactNode;
   onDiagnose?: () => void;
 }
 
@@ -29,7 +28,7 @@ export function ErrorView({
   executeParams,
   result,
   resultSet,
-  suffix,
+  recoveryAction,
   onDiagnose,
 }: ErrorViewProps) {
   const { t } = useTranslation();
@@ -105,43 +104,36 @@ export function ErrorView({
   };
 
   return (
-    <div
-      className={cn(
-        "w-full text-md font-normal flex flex-col gap-2 text-sm",
-        "text-control-light"
-      )}
+    <Alert
+      variant="error"
+      className="shrink-0"
+      actions={
+        canShowInEditor || onDiagnose || recoveryAction ? (
+          <AlertActions>
+            {canShowInEditor && (
+              <Button
+                size="sm"
+                appearance="secondary"
+                className="h-auto min-h-7 max-w-full py-1 whitespace-normal wrap-anywhere"
+                onClick={showInEditor}
+              >
+                {positionLabel}
+              </Button>
+            )}
+            {onDiagnose && (
+              <AgentHelpButton onClick={onDiagnose}>
+                {t("sql-editor.agent.diagnose-error")}
+              </AgentHelpButton>
+            )}
+            {recoveryAction}
+          </AlertActions>
+        ) : undefined
+      }
     >
-      <Alert
-        variant="error"
-        className="w-full"
-        actions={
-          canShowInEditor || onDiagnose ? (
-            <AlertActions>
-              {canShowInEditor && (
-                <Button
-                  size="sm"
-                  appearance="secondary"
-                  className="h-auto min-h-7 max-w-full py-1 whitespace-normal wrap-anywhere"
-                  onClick={showInEditor}
-                >
-                  {positionLabel}
-                </Button>
-              )}
-              {onDiagnose && (
-                <AgentHelpButton onClick={onDiagnose}>
-                  {t("sql-editor.agent.diagnose-error")}
-                </AgentHelpButton>
-              )}
-            </AlertActions>
-          ) : undefined
-        }
-      >
-        <span className="wrap-anywhere">{error ?? failed?.error}</span>
-        {detailedError?.case === "postgresError" && (
-          <PostgresError error={detailedError.value} />
-        )}
-      </Alert>
-      {suffix && <div>{suffix}</div>}
-    </div>
+      <span className="wrap-anywhere">{error ?? failed?.error}</span>
+      {detailedError?.case === "postgresError" && (
+        <PostgresError error={detailedError.value} />
+      )}
+    </Alert>
   );
 }

@@ -12,6 +12,7 @@ import { loadTestEnv } from "../framework/env";
 import {
   expectAgentActionAppearance,
   expectAgentActionGroupHierarchy,
+  expectAgentResponseActionAlignment,
   expectAgentResponseActionSize,
 } from "./agent-action-appearance";
 
@@ -237,7 +238,13 @@ for (const width of [390, 1440]) {
       return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "Synthetic CEL parsing service unavailable" }) });
     });
     await selector.click();
-    await expect(draft.getByRole("alert")).toHaveText("Couldn't open or apply this draft. Check the current page and permissions, then try again.");
+    const warning = draft.getByRole("alert");
+    await expect(warning).toContainText("Couldn't open or apply this draft. Check the current page and permissions, then try again.");
+    const actions = warning.locator('[data-slot="alert-footer"] [data-slot="alert-actions"]');
+    await expect(actions.getByRole("button").and(selector)).toHaveCount(1);
+    await expect(warning.getByRole("button")).toHaveCount(1);
+    await expectAgentResponseActionAlignment(selector);
+    await expect(selector).toBeFocused();
     await expect(selector).toBeEnabled();
     await expect(selector).toHaveText("Retry selector");
     await expectAgentResponseActionSize(selector);

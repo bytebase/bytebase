@@ -392,6 +392,10 @@ describe("InstanceDetailView", () => {
       (button) => button.textContent === "db.instance-databases-synced-action"
     );
     expect(button?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
+    expect(button).toHaveClass(
+      "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
+    );
+    expect(button).toHaveClass("bg-accent");
   });
 
   it("places the syncing refresh action below the explanation", async () => {
@@ -401,6 +405,13 @@ describe("InstanceDetailView", () => {
       (button) => button.textContent === "common.refresh"
     );
     expect(button?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
+    expect(button).toHaveClass(
+      "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
+    );
+    expect(button).toHaveClass("border-control-border");
+    expect(button?.lastElementChild).toHaveClass(
+      "lucide-refresh-cw", "size-3.5", "shrink-0"
+    );
   });
 
   it("places create database below the exhausted-sync explanation", async () => {
@@ -415,6 +426,10 @@ describe("InstanceDetailView", () => {
         (button) => button.textContent === "db.instance-no-databases-action"
       );
       expect(button?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
+      expect(button).toHaveClass(
+        "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
+      );
+      expect(button).toHaveClass("border-control-border");
     } finally {
       vi.useRealTimers();
     }

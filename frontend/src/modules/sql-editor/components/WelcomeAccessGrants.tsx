@@ -1,8 +1,7 @@
-import { RotateCw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RouterLink } from "@/components/RouterLink";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useTimeReading } from "@/hooks/useTimeReading";
@@ -299,20 +298,22 @@ function AccessGrantsOverview({
       </div>
       <Separator />
       {preview.status === "error" ? (
-        <Alert variant="warning" className="mt-3">
+        <Alert
+          variant="error"
+          className="mt-3"
+          actions={
+            <AlertActions>
+              <AlertRetryButton
+                onClick={() => {
+                  if (isCurrent()) setAttempt((value) => value + 1);
+                }}
+              >
+                {t("common.retry")}
+              </AlertRetryButton>
+            </AlertActions>
+          }
+        >
           {t("sql-editor.landing.access-grants-error")}
-          <AlertActions>
-            <Button
-              size="sm"
-              appearance="outline"
-              onClick={() => {
-                if (isCurrent()) setAttempt((value) => value + 1);
-              }}
-            >
-              <RotateCw />
-              {t("common.retry")}
-            </Button>
-          </AlertActions>
         </Alert>
       ) : preview.status !== "ready" || !preview.items.length ? (
         preview.status === "loading" ? (
@@ -320,13 +321,13 @@ function AccessGrantsOverview({
             {t("common.loading")}
           </p>
         ) : (
-          <Alert appearance="caption" className="py-4" showIcon={false}>
+          <p className="py-4 text-sm text-control-light">
             {t(
               preview.status === "unavailable"
                 ? "sql-editor.landing.unavailable"
                 : "sql-editor.no-access-grants"
             )}
-          </Alert>
+          </p>
         )
       ) : (
         <AccessGrantsTable
@@ -346,7 +347,7 @@ function AccessGrantsOverview({
         />
       )}
       {openError && (
-        <Alert variant="warning" appearance="caption" className="mt-3">
+        <Alert variant="error" className="mt-3">
           {t("sql-editor.landing.open-query-error")}
         </Alert>
       )}

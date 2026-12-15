@@ -11,8 +11,11 @@ import {
   useReviewAIPolicyDraft,
 } from "@/components/sql-review/ReviewAIPolicyField";
 import { SwitchRow } from "@/components/sql-review/SwitchRow";
-import { Alert, AlertActions } from "@/components/ui/alert";
-import { buttonVariants } from "@/components/ui/button";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
 import { FormFieldGroup, FormSection } from "@/components/ui/form";
 import {
   usePlanFeature,
@@ -170,12 +173,7 @@ export function SQLReviewAIReviewSection({
                       [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
                     },
                   }}
-                  className={buttonVariants({
-                    appearance: "outline",
-                    size: "sm",
-                    className:
-                      "h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover",
-                  })}
+                  className={alertActionLinkClassName()}
                 >
                   {t("sql-review.ai-review.turn-on-ai")}
                 </RouterLink>

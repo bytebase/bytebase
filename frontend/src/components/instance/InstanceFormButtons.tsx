@@ -40,6 +40,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
 } from "../ui/dialog";
 import { StickyActionFooter } from "../ui/sticky-action-footer";
@@ -593,29 +594,32 @@ export function InstanceFormButtons({
         <ConnectionRecovery
           category={testConnectionFailure.failureCategory}
           className="max-w-3xl"
+          evidence={
+            <p
+              className="mt-2 whitespace-pre-wrap wrap-anywhere text-main"
+              data-agent-sensitive
+            >
+              {testConnectionFailure.message}
+            </p>
+          }
+          actions={
+            onAskAgent ? (
+              <AgentHelpButton
+                size="md"
+                onClick={() =>
+                  askAgentAboutFailure(
+                    "connection test",
+                    testConnectionFailure.failureCategory,
+                    undefined,
+                    testConnectionFailure.message
+                  )
+                }
+              >
+                {t("instance.ask-agent-about-error")}
+              </AgentHelpButton>
+            ) : undefined
+          }
         />
-        <p
-          className="mt-2 whitespace-pre-wrap break-all text-sm text-error"
-          data-agent-sensitive
-        >
-          {testConnectionFailure.message}
-        </p>
-        {onAskAgent && (
-          <AgentHelpButton
-            size="md"
-            className="mt-3"
-            onClick={() =>
-              askAgentAboutFailure(
-                "connection test",
-                testConnectionFailure.failureCategory,
-                undefined,
-                testConnectionFailure.message
-              )
-            }
-          >
-            {t("instance.ask-agent-about-error")}
-          </AgentHelpButton>
-        )}
       </div>
     </div>
   );
@@ -663,34 +667,40 @@ export function InstanceFormButtons({
         }
       }}
     >
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-2xl max-h-[calc(100dvh-2rem)]">
         <DialogTitle>{t("instance.failed-to-connect-instance")}</DialogTitle>
         <ConnectionRecovery
           category={connectionFailureDialogState.failureCategory}
-          className="my-2"
-        />
-        <DialogDescription className="whitespace-pre-wrap break-all">
-          {t("instance.unable-to-connect", {
-            0: connectionFailureDialogState.message,
-          })}
-        </DialogDescription>
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
-          {onAskAgent && (
-            <AgentHelpButton
-              size="md"
-              onClick={() => {
-                closeConnectionFailureDialog(false);
-                askAgentAboutFailure(
-                  "connection test",
-                  connectionFailureDialogState.failureCategory,
-                  undefined,
-                  connectionFailureDialogState.message
-                );
-              }}
+          className="mt-4"
+          evidence={
+            <DialogDescription
+              className="mt-2 whitespace-pre-wrap wrap-anywhere text-main"
+              data-agent-sensitive
             >
-              {t("instance.ask-agent-about-error")}
-            </AgentHelpButton>
-          )}
+              {t("instance.unable-to-connect", {
+                0: connectionFailureDialogState.message,
+              })}
+            </DialogDescription>
+          }
+          actions={
+            onAskAgent ? (
+              <AgentHelpButton
+                onClick={() => {
+                  closeConnectionFailureDialog(false);
+                  askAgentAboutFailure(
+                    "connection test",
+                    connectionFailureDialogState.failureCategory,
+                    undefined,
+                    connectionFailureDialogState.message
+                  );
+                }}
+              >
+                {t("instance.ask-agent-about-error")}
+              </AgentHelpButton>
+            ) : undefined
+          }
+        />
+        <DialogFooter>
           <Button
             appearance="outline"
             onClick={() => closeConnectionFailureDialog(false)}
@@ -700,7 +710,7 @@ export function InstanceFormButtons({
           <Button onClick={() => closeConnectionFailureDialog(true)}>
             {t("common.continue-anyway")}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

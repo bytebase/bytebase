@@ -3,6 +3,7 @@ import { Plus, RefreshCw } from "lucide-react";
 import { memo, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rolloutServiceClientConnect } from "@/api";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,7 +12,6 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { FormError } from "@/components/ui/form";
 import { pushNotification } from "@/stores";
 import type { Stage } from "@/types/proto-es/v1/rollout_service_pb";
 import {
@@ -114,7 +114,11 @@ export const DeployStageContentView = memo(function DeployStageContentView({
                       ? t("rollout.stage.created-refresh-needed")
                       : t("rollout.stage.confirm-create")}
                   </DialogDescription>
-                  {createError && <FormError>{createError}</FormError>}
+                  {createError && (
+                    <Alert variant="error" className="mt-4">
+                      {createError}
+                    </Alert>
+                  )}
                   <DialogFooter>
                     <Button
                       disabled={creating}

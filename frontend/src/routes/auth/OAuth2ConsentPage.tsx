@@ -5,6 +5,7 @@ import { router } from "@/app/router";
 import { AUTH_SIGNIN_MODULE } from "@/app/router/handles";
 import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { isServingMode, readConsentCeiling } from "@/components/mcp/mcpPolicy";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -272,12 +273,23 @@ export function OAuth2ConsentPage() {
     }
     if (error) {
       return (
-        <div className="text-center py-4">
-          <p className="text-error mb-4">{error}</p>
-          <Button appearance="outline" onClick={goBack}>
-            {t("common.go-back")}
-          </Button>
-        </div>
+        <Alert
+          variant="error"
+          description={error}
+          actions={
+            <AlertActions>
+              <Button
+                type="button"
+                size="sm"
+                appearance="outline"
+                className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+                onClick={goBack}
+              >
+                {t("common.go-back")}
+              </Button>
+            </AlertActions>
+          }
+        />
       );
     }
     // Allow renders only below this line, and only where the page holds a

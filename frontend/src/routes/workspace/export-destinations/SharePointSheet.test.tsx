@@ -89,6 +89,7 @@ describe("SharePointSheet", () => {
 
   test("links to the setup guide", () => {
     renderSheet();
+    expect(screen.getByRole("alert").parentElement).toHaveClass("gap-y-4");
     expect(
       screen.getByRole("link", { name: "common.learn-more" })
     ).toHaveAttribute(
@@ -179,6 +180,7 @@ describe("SharePointSheet", () => {
 
     await act(async () => rejectWrite(new Error("remove failed")));
     expect(within(confirm).getByRole("alert")).toHaveTextContent("common.failed");
+    expect(confirm).not.toHaveTextContent("remove failed");
     expect(close).toBeEnabled();
     expect(remove).toBeEnabled();
     fireEvent.click(remove);

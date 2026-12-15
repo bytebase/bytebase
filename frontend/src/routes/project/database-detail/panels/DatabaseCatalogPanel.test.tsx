@@ -1,8 +1,4 @@
-import type {
-  ButtonHTMLAttributes,
-  InputHTMLAttributes,
-  ReactNode,
-} from "react";
+import type { InputHTMLAttributes, ReactNode } from "react";
 import {
   act,
   Children,
@@ -281,9 +277,6 @@ const mocks = vi.hoisted(() => {
         ) : null
     ),
     FeatureBadge: vi.fn(() => <div data-testid="feature-badge" />),
-    Button: (props: ButtonHTMLAttributes<HTMLButtonElement>) => (
-      <button {...props} />
-    ),
     Input: (props: InputHTMLAttributes<HTMLInputElement>) => (
       <input {...props} />
     ),
@@ -501,10 +494,6 @@ vi.mock("@/components/ui/confirmation-popover", () => ({
     const [error, setError] = useState("");
     return open ? <div role="dialog" data-anchor-tag={anchor?.tagName}><h2>{title}</h2><p>{description}</p>{error}<button onClick={() => onOpenChange(false)}>Cancel removal</button><button onClick={async () => { try { await onConfirm(); } catch (failure) { setError(String(failure)); } }}>{confirmLabel}</button></div> : null;
   },
-}));
-
-vi.mock("@/components/ui/button", () => ({
-  Button: mocks.Button,
 }));
 
 vi.mock("@/components/ui/dialog", () => ({
@@ -1213,7 +1202,14 @@ describe("DatabaseCatalogPanel", () => {
     await flush();
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(container.textContent).toContain("settings.sensitive-data.catalog-cleanup-pending");
-    click(getButton(container, "common.retry") as HTMLElement);
+    const retry = getButton(container, "common.retry") as HTMLElement;
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.closest('[data-slot="alert-actions"]')?.classList.contains("flex-wrap")).toBe(true);
+    expect(retry.classList.contains("min-h-7")).toBe(true);
+    expect(retry.classList.contains("whitespace-normal")).toBe(true);
+    expect(retry.classList.contains("text-xs")).toBe(true);
+    expect(retry.classList.contains("border-control-border")).toBe(true);
+    click(retry);
     await flush();
     expect(container.querySelector('[role="dialog"]')?.getAttribute("data-anchor-tag")).toBe("INPUT");
     click(getButton(container, "common.retry") as HTMLElement);

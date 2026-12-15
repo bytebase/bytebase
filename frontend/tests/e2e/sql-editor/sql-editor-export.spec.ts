@@ -461,13 +461,31 @@ test.describe("Read user without bb.sql.export, JIT disabled (C8)", () => {
   });
 });
 
-// --- Multi-statement result → one affordance above the tabs (C10) ---------
+test.describe("Multi-statement and batch export access checks (C10)", () => {
+  let page: Page;
+  let editor: SqlEditorPage;
+  const lookup = "**/bytebase.v1.AccessGrantService/SearchMyAccessGrants";
+  const query = "SELECT 'row-' || generate_series(1, 1000) AS sample_value;";
 
-test.describe("Multi-statement result export affordance (C10)", () => {
+  test.beforeEach(async ({ browser }) => {
+    await env.api.updateProjectSettings(env.project, { allowJustInTimeAccess: true });
+    page = await browser.newPage({
+      storageState: READER.authFile,
+      viewport: { width: 1440, height: 750 },
+    });
+    editor = new SqlEditorPage(page, env.baseURL);
+    await page.goto(`${env.baseURL}/sql-editor/${env.project}`);
+    await page.getByRole("region", { name: "Databases", exact: true })
+      .getByRole("button", { name: env.database, exact: true }).click();
+    await expect(page.getByRole("code").first()).toBeVisible();
+  });
+
+  test.afterEach(async () => {
+    await page?.close();
+  });
+
   test("two SELECTs render Query #1 / #2 tabs with a single Request-export control above them", async () => {
-    const { page, sqlEditor } = reader;
-    await openEditorAs(reader, { jit: true });
-    await sqlEditor.runPreparedQuery("SELECT 1 AS a; SELECT 2 AS b;");
+    await editor.runPreparedQuery("SELECT 1 AS a; SELECT 2 AS b;");
 
     await expect(
       page.getByRole("tab", { name: /Query\s*#1/ }).first(),
@@ -475,9 +493,84 @@ test.describe("Multi-statement result export affordance (C10)", () => {
     await expect(
       page.getByRole("tab", { name: /Query\s*#2/ }).first(),
     ).toBeVisible();
-    await expect(
-      sqlEditor.requestExportButton,
-    ).toHaveCount(1);
+    await expect(editor.requestExportButton).toHaveCount(1);
+  });
+
+  async function failGrantLookup() {
+    await page.route(lookup, (route) => route.fulfill({
+      status: 500,
+      json: { code: "internal", message: "Grant lookup unavailable" },
+    }));
+  }
+
+  async function checkVirtualScroll() {
+    const grid = page.locator("[data-query-result-table-grid]:visible").first();
+    const first = grid.getByText("row-1", { exact: true });
+    const last = grid.getByText("row-1000", { exact: true });
+    await grid.evaluate((node) => {
+      node.scrollTop = 0;
+      node.scrollIntoView({ block: "center" });
+    }, undefined, { timeout: 10000 });
+    await expect(first).toBeInViewport({ ratio: 1 });
+    await expect(last).toHaveCount(0);
+    await grid.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(first).toHaveCount(0);
+    await expect(grid.getByText("sample_value", { exact: true })).toBeInViewport({ ratio: 1 });
+  }
+
+  test("a multi-statement lookup failure keeps large results virtualized", async () => {
+    await failGrantLookup();
+    await editor.setEditorContent(`${query} SELECT 2;`);
+    await editor.runButton.click();
+    await expect(page.getByRole("tab", { name: /Query\s*#2/ })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Could not check export access." })).toBeVisible();
+    await checkVirtualScroll();
+  });
+
+  test("a failed check leaves Retry and the virtualized batch result reachable at the minimum split", async () => {
+    const group = await env.api.createDatabaseGroup(
+      env.project,
+      `batch-lookup-${Date.now()}`,
+      "Batch lookup test",
+      'resource.database_name.startsWith("hr_")',
+    );
+    try {
+      await page.locator("button").filter({ hasText: env.databaseId }).first().click();
+      const picker = page.getByRole("dialog");
+      await picker.getByRole("tab", { name: "Database Group" }).click();
+      await picker.getByText("Batch lookup test").click();
+      await expect(picker).toBeHidden();
+
+      await failGrantLookup();
+      await editor.setEditorContent(query);
+      await editor.runButton.click();
+      const batchError = page.getByRole("alert").filter({
+        hasText: "Could not check export access for this batch.",
+      });
+      await expect(batchError).toBeVisible();
+
+      const split = page.locator('[data-separator][aria-orientation="horizontal"]');
+      await split.press("End");
+      await checkVirtualScroll();
+      const lookupErrors = page.getByRole("alert").filter({
+        hasText: "Could not check export access",
+      });
+      await expect(page.getByRole("button", { name: /Checking export access/ })).toHaveCount(0);
+      await expect(lookupErrors).toHaveCount(1);
+
+      await page.unroute(lookup);
+      const [response] = await Promise.all([
+        page.waitForResponse(lookup),
+        batchError.getByRole("button", { name: "Retry" }).click(),
+      ]);
+      expect(response.ok()).toBe(true);
+      await expect(editor.requestExportButton).toHaveCount(2);
+      await expect(lookupErrors).toHaveCount(0);
+      await checkVirtualScroll();
+    } finally {
+      await env.api.deleteDatabaseGroup(group.name);
+    }
   });
 });
 

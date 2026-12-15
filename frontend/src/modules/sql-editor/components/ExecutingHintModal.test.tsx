@@ -142,6 +142,7 @@ describe("ExecutingHintModal", () => {
     const hint = container.querySelector("[data-testid='execute-hint']");
     expect(hint).not.toBeNull();
     expect(hint?.getAttribute("data-database")).toBe("databases/db1");
+    expect(hint?.parentElement).toHaveClass("mt-4");
 
     unmount();
   });

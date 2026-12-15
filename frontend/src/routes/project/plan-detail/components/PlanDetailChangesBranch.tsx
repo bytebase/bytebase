@@ -773,6 +773,7 @@ export function PlanDetailChangesBranch({
       />
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         anchor={
           specPendingDelete
             ? deleteAnchors.current.get(specPendingDelete.id)
@@ -1459,7 +1460,6 @@ function TargetsSection({
         </div>
         {!isLoadingTargets && nonEnvDatabaseNames.length > 0 && (
           <Alert
-            className="px-3 py-2"
             variant="warning"
             description={
               <>

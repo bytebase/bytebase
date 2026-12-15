@@ -18,7 +18,7 @@ import {
   sameStandardRules,
   storedReviewRules,
 } from "@/components/sql-review/standardRules";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormFieldGroup, FormSection } from "@/components/ui/form";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
@@ -262,16 +262,14 @@ export function ProjectSQLReviewPage({ projectId }: { projectId: string }) {
             <Alert
               variant="error"
               description={t("sql-review.standard-rules.load-failed")}
-            >
-              <Button
-                className="mt-3"
-                appearance="outline"
-                size="sm"
-                onClick={standardRules.reload}
-              >
-                {t("sql-review.standard-rules.retry")}
-              </Button>
-            </Alert>
+              actions={
+                <AlertActions>
+                  <AlertRetryButton onClick={standardRules.reload}>
+                    {t("sql-review.standard-rules.retry")}
+                  </AlertRetryButton>
+                </AlertActions>
+              }
+            />
           )}
           {standardRules.loaded && (
             <>

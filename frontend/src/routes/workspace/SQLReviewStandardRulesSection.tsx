@@ -6,8 +6,7 @@ import {
   effectiveWorkspaceRules,
   sameStandardRules,
 } from "@/components/sql-review/standardRules";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { FormSection } from "@/components/ui/form";
 import { useWorkspaceResourceName } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
@@ -148,16 +147,14 @@ export function SQLReviewStandardRulesSection({
         <Alert
           variant="error"
           description={t("sql-review.standard-rules.load-failed")}
-        >
-          <Button
-            className="mt-3"
-            appearance="outline"
-            size="sm"
-            onClick={standardRules.reload}
-          >
-            {t("sql-review.standard-rules.retry")}
-          </Button>
-        </Alert>
+          actions={
+            <AlertActions>
+              <AlertRetryButton onClick={standardRules.reload}>
+                {t("sql-review.standard-rules.retry")}
+              </AlertRetryButton>
+            </AlertActions>
+          }
+        />
       )}
       {standardRules.rules && (
         <StandardRuleSwitches

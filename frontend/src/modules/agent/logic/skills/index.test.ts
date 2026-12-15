@@ -588,7 +588,7 @@ describe("getSkill", () => {
       "fallback when global evaluation supplies no semantic type ID"
     );
     expect(guidance).toContain(
-      "confirm that no global rule assigns a semantic type to the target columns"
+      "confirm that no global rule supplies an algorithm or semantic type to the target columns"
     );
     expect(guidance).toContain(
       "If global rule evidence is unavailable, explain that the effect remains unverified"

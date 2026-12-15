@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { pushNotification } from "@/stores";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
   type Instance,
@@ -96,8 +97,15 @@ describe("InstanceDeleteDialog", () => {
   test("does not repeat an acknowledged archive during the same failed-purge session with stale active props", async () => {
     mocks.deleteInstance.mockRejectedValueOnce(new Error("Purge unavailable"));
     const view = renderDialog(instance());
+    expect(screen.getByRole("button", { name: "common.cancel" }).parentElement).toHaveClass("mt-6");
     await submit();
-    expect(screen.getByRole("alert")).toHaveTextContent("common.failed");
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Purge unavailable");
+    expect(alert).toHaveClass("mt-4");
+    expect(alert.nextElementSibling).toHaveClass("mt-4");
+    expect(pushNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ style: "CRITICAL", description: "Purge unavailable" })
+    );
     view.update(instance());
     await act(async () =>
       screen.getByRole("button", { name: "common.delete" }).click()
@@ -142,7 +150,10 @@ describe("InstanceDeleteDialog", () => {
     renderDialog(instance());
     await submit();
     expect(mocks.deleteInstance).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent("common.failed");
+    expect(screen.getByRole("alert")).toHaveTextContent("Archive unavailable");
+    expect(pushNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ style: "CRITICAL", description: "Archive unavailable" })
+    );
     await submit();
 
     expect(mocks.archiveInstance).toHaveBeenCalledTimes(2);

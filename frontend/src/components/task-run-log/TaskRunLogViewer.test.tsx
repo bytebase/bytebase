@@ -928,7 +928,7 @@ describe("TaskRunLogViewer row folds", () => {
       "Logs are grouped by replica"
     );
     const notice = within(view.container).getByText(/Logs are grouped by replica/).parentElement!;
-    expect(notice).toHaveClass("text-main");
+    expect(notice).toHaveClass("text-main", "border-warning/40", "bg-warning/10", "text-sm");
     expect(notice).not.toHaveClass("text-warning");
     expect(notice.querySelector("svg")).toHaveClass("text-warning-hover");
     expect(view.block()?.textContent).toContain("ADD COLUMN c int;");
@@ -1216,14 +1216,25 @@ describe("TaskRunLogViewer release spine", () => {
     revisionPage.unmount();
   });
 
-  test("an error that names no file ends the spine with an open Run failed section holding it", () => {
+  test("a run-level error and its optional diagnostic share one alert after the files", () => {
     useRelease([marker(1, "008"), run(2, "")]);
     const error = "failed to create revision for version 008: duplicate key";
     const view = renderViewer({ taskRunStatus: TaskRun_Status.FAILED, runError: error });
     const section = within(view.container).getByTestId("spine-run-failed");
-    expect(section.textContent).toContain("Run failed");
-    expect(section.textContent).toContain(error);
+    const alert = within(section).getByRole("alert");
+    expect(alert).toHaveTextContent("Run failed");
+    expect(alert).toHaveTextContent(error);
+    expect(alert.querySelector('[data-slot="alert-actions"]')).toBeNull();
     view.unmount();
+
+    const withHelp = renderViewer({ ...diagnosticProps, runError: error });
+    const failure = within(withHelp.container).getByRole("alert");
+    expect(failure).toHaveTextContent(error);
+    expect(failure.querySelector('[data-slot="alert-actions"]')).toContainElement(
+      within(failure).getByRole("button", { name: "Ask Agent" })
+    );
+    expect(diagnosticHelp(withHelp.container)).toHaveLength(1);
+    withHelp.unmount();
   });
 
   test("a failed file with no command response says no statement was identified and carries the run's error", () => {

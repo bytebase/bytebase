@@ -273,12 +273,12 @@ describe("MaskingExemptionDraftButton", () => {
     if (stage === "resolution") mocks.resolve.mockReturnValue({ fullPath: "/projects/sample/masking-exemption" });
     if (stage === "navigation") mocks.push.mockImplementation(async () => { mocks.path = "/projects/other/masking-exemption/create"; });
     if (stage === "ready") mocks.ready.mockImplementation(() => { mocks.path = "/other"; return true; });
-    const { button } = renderButton();
+    const { button, container } = renderButton();
     await act(async () => button.click());
     expect(mocks.open).not.toHaveBeenCalled();
     expect(mocks.consume).not.toHaveBeenCalled();
     expect(mocks.minimize).not.toHaveBeenCalled();
-    expect(button.disabled).toBe(false);
+    expect(container.querySelector("button")).toBeEnabled();
   });
 
   test("waits for the exact target and times out without consuming", async () => {
@@ -290,7 +290,7 @@ describe("MaskingExemptionDraftButton", () => {
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
     expect(mocks.consume).not.toHaveBeenCalled();
     expect(mocks.minimize).not.toHaveBeenCalled();
-    expect(button.disabled).toBe(false);
+    expect(container.querySelector("button")).toBeEnabled();
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
   });
 
@@ -299,20 +299,20 @@ describe("MaskingExemptionDraftButton", () => {
     mocks[action].mockRejectedValueOnce(new Error("Internal sensitive details"));
     const { button, container } = renderButton();
     await act(async () => button.click());
-    expect(button.disabled).toBe(false);
+    const retry = container.querySelector("button")!;
+    expect(retry).toBeEnabled();
     expect(mocks.minimize).not.toHaveBeenCalled();
     expect(mocks.consume).not.toHaveBeenCalled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain("Internal sensitive details");
-    expect(button.textContent).toBe("Retry");
+    expect(retry.textContent).toBe("Retry");
     expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/try again/i);
     expect(container.querySelector('[role="alert"]')?.textContent).not.toMatch(/prepare it again/i);
     const warning = container.querySelector('[role="alert"]')!;
     expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
     expect(warning).not.toHaveClass("text-error", "border-0", "bg-transparent");
-    expect(warning.querySelector("button")).toBeNull();
-    expect(button.closest("[data-agent-action-group]")?.previousElementSibling).toBe(warning);
-    await act(async () => button.click());
+    expect(warning.querySelector('[data-slot="alert-actions"]')).toContainElement(retry);
+    await act(async () => retry.click());
     expect(mocks.consume).toHaveBeenCalledOnce();
     expect(mocks.minimize).toHaveBeenCalledOnce();
   });
