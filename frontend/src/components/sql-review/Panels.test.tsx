@@ -82,14 +82,14 @@ vi.mock("@/components/ui/sheet", () => ({
     mocks.sheetOpenChange = onOpenChange;
     return open ? <div>{children}</div> : null;
   },
-  SheetBody: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
+  SheetBody: ({ children, className }: React.ComponentProps<"div">) => (
+    <div data-sheet-body className={className}>{children}</div>
   ),
   SheetContent: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
   SheetFooter: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
+    <div data-sheet-footer>{children}</div>
   ),
   SheetHeader: ({ children, closeDisabled }: { children: React.ReactNode; closeDisabled?: boolean }) => (
     <div data-header-close-disabled={!!closeDisabled}>{children}</div>
@@ -236,9 +236,44 @@ describe("AttachResourcesPanel", () => {
     expect(container.textContent).toContain(resource);
     const [warning, error] = container.querySelectorAll('[role="alert"]');
     expect(warning.nextElementSibling).toBe(error);
-    expect(warning.parentElement).toHaveClass("flex-col", "gap-4");
+    expect(warning.parentElement).toHaveClass("gap-4");
     expect(onClose).not.toHaveBeenCalled();
     unmount();
+  });
+
+  test("reveals the conflict list and any overwrite failure in the body without moving the footer", async () => {
+    const resources = Array.from({ length: 26 }, (_, i) => `environments/test-${i}`);
+    mocks.getReviewPolicyByResouce.mockReturnValue({ id: "reviewConfigs/other", name: "Other review" });
+    mocks.upsertReviewConfigTag.mockRejectedValueOnce(new Error("Unavailable"));
+    const { container, render, unmount } = renderIntoContainer(
+      <AttachResourcesPanel show review={{ ...review, resources }} onClose={vi.fn()} />
+    );
+    const original = HTMLElement.prototype.scrollIntoView;
+    const scroll = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      render();
+      act(() => submitButton(container).click());
+      const body = container.querySelector("[data-sheet-body]")!;
+      const footer = container.querySelector("[data-sheet-footer]")!;
+      const warning = body.querySelector('[role="alert"]');
+      expect(warning).toHaveTextContent(resources.at(-1)!);
+      expect(scroll.mock.contexts.at(-1)).toBe(warning);
+      const overwrite = [...footer.querySelectorAll("button")].find(
+        (button) => button.textContent === "sql-review.attach-resource.overwrite-bindings"
+      )!;
+      await act(async () => overwrite.click());
+      const alerts = body.querySelectorAll('[role="alert"]');
+      expect(alerts).toHaveLength(2);
+      expect(alerts[0]).toBe(warning);
+      expect(alerts[1]).toHaveTextContent("common.failed");
+      expect(scroll.mock.contexts.at(-1)).toBe(alerts[1]);
+      expect(footer.querySelectorAll("button")).toHaveLength(2);
+      expect(overwrite.disabled).toBe(false);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+      unmount();
+    }
   });
 
   test("rechecks permission before saving resource bindings", async () => {

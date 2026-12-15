@@ -1188,6 +1188,7 @@
       }
     },
     "delete-rule-title": "Delete approval rule \"{{name}}\"?",
+    "editor-owner-changed": "Your account or workspace changed. Reopen the editor and review the current approval rules before saving.",
     "issue-review": {
       "and-n-other-users": "{{names}} and {{count}} other users",
       "approved-by": "Approved by",

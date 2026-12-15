@@ -1188,6 +1188,7 @@
       }
     },
     "delete-rule-title": "删除审批规则“{{name}}”？",
+    "editor-owner-changed": "账号或工作空间已变更。请重新打开编辑器，检查当前审批规则后再保存。",
     "issue-review": {
       "and-n-other-users": "{{names}} 和另外 {{count}} 位用户",
       "approved-by": "已批准",

@@ -628,6 +628,60 @@ test("a rejected manual update shows the server detail inline and keeps the edit
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test.each(["userName", "workspaceName"] as const)("changing %s and returning before Update requires reopening without converting the rule", async (key) => {
+  const props = { ...baseProps(), mode: "edit" as const, rule: savedFixture() };
+  const view = render(<RuleEditSheet {...props} />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  identity[key] = key === "userName" ? "users/other@example.com" : "workspaces/other";
+  view.rerender(<RuleEditSheet {...props} />);
+  Object.assign(identity, scope);
+  view.rerender(<RuleEditSheet {...props} />);
+  fireEvent.click(update);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Reopen the editor");
+  expect(cel.build).not.toHaveBeenCalled();
+  expect(cel.legacyDeparse).not.toHaveBeenCalled();
+  expect(props.onSave).not.toHaveBeenCalled();
+});
+
+test.each(["userName", "workspaceName"] as const)("changing %s during Update hides the previous owner's server error", async (key) => {
+  const props = { ...baseProps(), mode: "edit" as const, rule: savedFixture() };
+  let rejectSave!: (error: Error) => void;
+  props.onSave.mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject; }));
+  const view = render(<RuleEditSheet {...props} />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  fireEvent.click(update);
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+  identity[key] = key === "userName" ? "users/other@example.com" : "workspaces/other";
+  view.rerender(<RuleEditSheet {...props} />);
+  await act(async () => {
+    rejectSave(new ConnectError("Old approval rule detail", Code.FailedPrecondition));
+  });
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("Reopen the editor");
+  expect(alert).not.toHaveTextContent("Old approval rule detail");
+  expect(alert).toHaveClass("bg-warning/10");
+});
+
+test("an owner change replaces a visible save error and scrolls the warning into view", async () => {
+  const props = { ...baseProps(), mode: "edit" as const, rule: savedFixture() };
+  props.onSave.mockRejectedValueOnce(new ConnectError("Old approval rule detail", Code.FailedPrecondition));
+  const view = render(<RuleEditSheet {...props} />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  fireEvent.click(update);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Old approval rule detail");
+  const reveal = vi.fn();
+  alert.scrollIntoView = reveal;
+  identity.workspaceName = "workspaces/other";
+  view.rerender(<RuleEditSheet {...props} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("Reopen the editor");
+  expect(screen.queryByText("Old approval rule detail")).toBeNull();
+  expect(reveal).toHaveBeenCalledWith({ block: "nearest" });
+});
+
 test("a rejected manual save does not report an error in a reopened rule editor", async () => {
   const rule = savedFixture();
   const props = baseProps();

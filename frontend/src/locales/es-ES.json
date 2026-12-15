@@ -1188,6 +1188,7 @@
       }
     },
     "delete-rule-title": "¿Eliminar la regla de aprobación \"{{name}}\"?",
+    "editor-owner-changed": "Tu cuenta o espacio de trabajo ha cambiado. Vuelve a abrir el editor y revisa las reglas de aprobación actuales antes de guardar.",
     "issue-review": {
       "and-n-other-users": "{{names}} y {{count}} otros usuarios",
       "approved-by": "Aprobado por",

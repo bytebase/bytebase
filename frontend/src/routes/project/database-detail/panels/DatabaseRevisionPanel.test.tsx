@@ -42,7 +42,12 @@ test.each(deleteSurfaces)("$surface shows one failure alert and retries only fai
   fireEvent.click(screen.getByRole("button", { name: "Delete (2)" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   await screen.findByText("Delete failed");
-  expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "border-error/40");
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveClass("bg-error/10", "border-error/40");
+  if (type === Revision_Type.VERSIONED) {
+    expect(alert.previousElementSibling).toHaveClass("mb-4");
+    expect(alert.nextElementSibling).toHaveClass("mt-4");
+  }
   expect(screen.queryByRole("button", { name: "Verify" })).toBeNull();
   expect(screen.getByRole("button", { name: "Select revisions 1", hidden: true })).toBeDefined();
   mocks.deleteRevision.mockResolvedValue(undefined);

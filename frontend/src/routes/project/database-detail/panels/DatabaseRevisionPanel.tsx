@@ -318,7 +318,7 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
           <AlertDialogTitle>
             {t("database.revision.delete-confirm-dialog")}
           </AlertDialogTitle>
-          <AlertDialogDescription className={deleteAlert ? "mb-3" : undefined}>
+          <AlertDialogDescription className={deleteAlert ? "mb-4" : undefined}>
             {t("database.revision.versioned-delete-description", {
               count: deleteTargets.length,
             })}

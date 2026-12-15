@@ -1188,6 +1188,7 @@
       }
     },
     "delete-rule-title": "Xóa quy tắc phê duyệt \"{{name}}\"?",
+    "editor-owner-changed": "Tài khoản hoặc không gian làm việc của bạn đã thay đổi. Hãy mở lại trình chỉnh sửa và kiểm tra các quy tắc phê duyệt hiện tại trước khi lưu.",
     "issue-review": {
       "and-n-other-users": "{{names}} và {{count}} người dùng khác",
       "approved-by": "Được chấp thuận bởi",

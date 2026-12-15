@@ -555,6 +555,22 @@ export function RuleEditSheet({
     );
   };
 
+  const ownerChangedWarning = {
+    message: t("custom-approval.editor-owner-changed"),
+    variant: "warning",
+  } as const;
+  const visibleSaveError =
+    !open || !saveError
+      ? undefined
+      : isOwnerCurrent()
+        ? saveError
+        : ownerChangedWarning;
+  const saveErrorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (saveError && visibleSaveError?.message)
+      saveErrorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [saveError, visibleSaveError?.message]);
+
   const handleSave = async () => {
     if (!hasFeature) {
       onShowFeatureModal();
@@ -565,6 +581,7 @@ export function RuleEditSheet({
       return;
     }
     const expected = getSnapshot();
+    if (!expected) return setSaveError(ownerChangedWarning);
     const agentDraft = appliedDraft.current;
     const isCurrent = () =>
       isOwnerCurrent() &&
@@ -632,9 +649,10 @@ export function RuleEditSheet({
       if (
         !mounted.current ||
         !currentProps.current.open ||
-        editorScope.current?.sessionId !== expected?.sessionId
+        editorScope.current?.sessionId !== expected.sessionId
       )
         return;
+      if (!isOwnerCurrent()) return setSaveError(ownerChangedWarning);
       const reason =
         error instanceof ApprovalDraftSaveError ? error.reason : undefined;
       const detail =
@@ -690,10 +708,11 @@ export function RuleEditSheet({
         </SheetHeader>
 
         <SheetBody className="gap-4">
-          {saveError && (
+          {visibleSaveError && (
             <Alert
-              variant={saveError.variant}
-              description={saveError.message}
+              ref={saveErrorRef}
+              variant={visibleSaveError.variant}
+              description={visibleSaveError.message}
             />
           )}
           {/* Fallback hint */}

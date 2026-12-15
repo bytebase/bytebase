@@ -14,7 +14,6 @@ import {
 } from "@/components/ui/sheet";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { getRuleKey } from "@/lib/sql-review/utils";
-import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import {
@@ -366,6 +365,10 @@ interface AttachResourcesPanelProps {
   onClose: () => void;
 }
 
+function revealBindingAlert(alert: HTMLDivElement | null) {
+  alert?.scrollIntoView?.({ block: "start" });
+}
+
 export function AttachResourcesPanel({
   show,
   review,
@@ -532,8 +535,8 @@ export function AttachResourcesPanel({
           <SheetTitle>{t("sql-review.attach-resource.self")}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody className="p-4">
-          <div className="flex flex-col gap-y-6">
+        <SheetBody className="gap-4 p-4">
+          <div className="flex shrink-0 flex-col gap-y-6">
             <p className="textinfolabel">
               {t("sql-review.attach-resource.label")}
             </p>
@@ -610,39 +613,39 @@ export function AttachResourcesPanel({
               </div>
             </div>
           </div>
+          {showOverrideWarning && (
+            <Alert
+              ref={revealBindingAlert}
+              className="shrink-0 scroll-mt-4"
+              variant="warning"
+              description={
+                <>
+                  <p className="mb-2">
+                    {t("sql-review.attach-resource.override-warning", {
+                      button: t(
+                        "sql-review.attach-resource.overwrite-bindings"
+                      ),
+                    })}
+                  </p>
+                  <ul className="list-disc list-inside text-sm">
+                    {conflictingResources.map((r) => (
+                      <li key={r}>{r}</li>
+                    ))}
+                  </ul>
+                </>
+              }
+            />
+          )}
+          {saveError && (
+            <Alert
+              ref={revealBindingAlert}
+              className="shrink-0 scroll-mt-4"
+              variant="error"
+            >
+              {saveError}
+            </Alert>
+          )}
         </SheetBody>
-
-        {(showOverrideWarning || saveError) && (
-          <div
-            className={cn(
-              "flex flex-col gap-4 px-4 pb-3",
-              showOverrideWarning && "border-t pt-3"
-            )}
-          >
-            {showOverrideWarning && (
-              <Alert
-                variant="warning"
-                description={
-                  <>
-                    <p className="mb-2">
-                      {t("sql-review.attach-resource.override-warning", {
-                        button: t(
-                          "sql-review.attach-resource.overwrite-bindings"
-                        ),
-                      })}
-                    </p>
-                    <ul className="list-disc list-inside text-sm">
-                      {conflictingResources.map((r) => (
-                        <li key={r}>{r}</li>
-                      ))}
-                    </ul>
-                  </>
-                }
-              />
-            )}
-            {saveError && <Alert variant="error">{saveError}</Alert>}
-          </div>
-        )}
 
         <SheetFooter className="px-4 py-3">
           <Button appearance="outline" disabled={saving} onClick={requestClose}>

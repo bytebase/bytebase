@@ -1188,6 +1188,7 @@
       }
     },
     "delete-rule-title": "承認ルール「{{name}}」を削除しますか？",
+    "editor-owner-changed": "アカウントまたはワークスペースが変更されました。エディターを開き直し、現在の承認ルールを確認してから保存してください。",
     "issue-review": {
       "and-n-other-users": "{{names}} と他の {{count}} 人のユーザー",
       "approved-by": "承認者",
