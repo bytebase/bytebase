@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { captureFeatureGateMetric } from "@/app/analytics/feature-gate";
 import { router } from "@/app/router";
 import { INSTANCE_ROUTE_DASHBOARD } from "@/app/router/handles";
+import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -60,6 +61,12 @@ export function FeatureModal({
   const [trialRejected, setTrialRejected] = useState(false);
 
   const resolvedFeature = feature ?? PlanFeature.FEATURE_UNSPECIFIED;
+  const subscriptionUnavailable = useAppStore((state) =>
+    state.subscriptionUnavailable()
+  );
+  const hasFeature = useAppStore((state) =>
+    state.hasInstanceFeature(resolvedFeature, instance)
+  );
   const instanceMissingLicense = useAppStore((state) =>
     state.instanceMissingLicense(resolvedFeature, instance)
   );
@@ -67,7 +74,13 @@ export function FeatureModal({
     state.getMinimumRequiredPlan(resolvedFeature)
   );
 
-  const canShow = !!feature && (instanceMissingLicense || !!requiredPlan);
+  // Only an explicit trial activation resumes the caller's action.
+  useEffect(() => {
+    if (open && feature && hasFeature && !startingTrial) onOpenChange(false);
+  }, [feature, hasFeature, onOpenChange, open, startingTrial]);
+
+  const canShow =
+    !!feature && !hasFeature && (instanceMissingLicense || !!requiredPlan);
   useEffect(() => {
     const isOpen = open && canShow;
     if (isOpen && !wasOpenRef.current) {
@@ -81,6 +94,24 @@ export function FeatureModal({
     wasOpenRef.current = isOpen;
   }, [canShow, instance, open, resolvedFeature]);
 
+  if (feature && subscriptionUnavailable) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-lg">
+          <div className="flex items-center justify-between gap-2">
+            <DialogTitle>{t("settings.sidebar.subscription")}</DialogTitle>
+            <DialogClose
+              aria-label={t("common.close")}
+              render={<Button appearance="secondary" size="sm" />}
+            >
+              <X className="size-4" />
+            </DialogClose>
+          </div>
+          <SubscriptionLoadError className="mt-4" />
+        </DialogContent>
+      </Dialog>
+    );
+  }
   if (!canShow) return null;
 
   const featureKey = PlanFeature[feature].split(".").join("-");

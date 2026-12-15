@@ -104,6 +104,7 @@ export function InstanceDetailView({
   const instanceId = extractInstanceResourceName(instanceName);
   const isProjectOwned = !!project;
   const cachedInstance = useAppStore((s) => s.instancesByName[instanceName]);
+  const activationRevision = useAppStore((s) => s.activationRevision);
   const instance = useMemo(
     () => cachedInstance ?? unknownInstance(),
     [cachedInstance, instanceName]
@@ -314,12 +315,9 @@ export function InstanceDetailView({
     },
     [instanceName, refresh, t]
   );
-  // Trigger a fetch on mount so the instance is hydrated into the
-  // `useAppStore` cache. Without this, hard-refreshing the page shows
-  // "Unknown instance" because the cache hasn't been populated yet.
   useEffect(() => {
     void useAppStore.getState().getOrFetchInstanceByName(instanceName);
-  }, [instanceName]);
+  }, [instanceName, activationRevision]);
 
   // Canonicalize legacy query state and invalid/missing hashes. The location
   // remains the tab source of truth, so Back/Forward updates the selected tab.

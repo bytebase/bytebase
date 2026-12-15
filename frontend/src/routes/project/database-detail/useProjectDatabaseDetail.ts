@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { router } from "@/app/router";
 import { useAppStore } from "@/stores/app";
-import { unknownDatabase } from "@/types/v1/database";
+import { UNKNOWN_DATABASE_NAME, unknownDatabase } from "@/types/v1/database";
 import { isDefaultProject } from "@/types/v1/project";
 import {
   autoDatabaseRoute,
@@ -32,16 +32,18 @@ export function useProjectDatabaseDetail({
     () => databasesByName[fullDatabaseName] ?? unknownDatabase(),
     [databasesByName, fullDatabaseName]
   );
-  const [loading, setLoading] = useState(true);
+  const activationRevision = useAppStore((s) => s.activationRevision);
+  const [loadedName, setLoadedName] = useState<string>();
+  const loading = loadedName !== fullDatabaseName;
 
   useEffect(() => {
     let cancelled = false;
 
-    setLoading(true);
     void useAppStore
       .getState()
       .getOrFetchDatabaseByName(fullDatabaseName)
       .then(async (db) => {
+        if (cancelled || db.name === UNKNOWN_DATABASE_NAME) return;
         try {
           await getOrFetchDatabaseMetadata({
             database: db.name,
@@ -52,20 +54,25 @@ export function useProjectDatabaseDetail({
         }
 
         const canonicalProjectId = extractProjectResourceName(db.project);
-        if (canonicalProjectId !== projectId) {
+        if (!cancelled && canonicalProjectId !== projectId) {
           void router.replace(autoDatabaseRoute(db));
         }
       })
       .finally(() => {
         if (!cancelled) {
-          setLoading(false);
+          setLoadedName(fullDatabaseName);
         }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [fullDatabaseName, getOrFetchDatabaseMetadata, projectId]);
+  }, [
+    fullDatabaseName,
+    getOrFetchDatabaseMetadata,
+    projectId,
+    activationRevision,
+  ]);
 
   const allowAlterSchema = useMemo(() => {
     return database

@@ -210,6 +210,15 @@ export function InstanceFormProvider({
       state: instance?.state,
     };
     if (previous.name === next.name && previous.state === next.state) {
+      // Activation is saved independently; a license refresh must not turn it
+      // into a pending edit or reset the rest of the form.
+      if (instance) {
+        setBasicInfo((info) =>
+          info.activation === instance.activation
+            ? info
+            : { ...info, activation: instance.activation }
+        );
+      }
       return;
     }
 

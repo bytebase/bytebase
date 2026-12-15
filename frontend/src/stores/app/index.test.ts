@@ -2975,7 +2975,7 @@ describe("useAppStore", () => {
     expect(store.getState().activatedInstanceCount()).toBe(0);
   });
 
-  test("invalidates effective activation only when the license mode changes", async () => {
+  test("preserves cached resources but refreshes masked assignments after a license change", async () => {
     const store = createAppStore();
     const team = createProto(SubscriptionSchema, {
       plan: PlanType.TEAM,
@@ -3009,14 +3009,47 @@ describe("useAppStore", () => {
       createProto(ActuatorInfoSchema, {})
     );
     await store.getState().uploadLicense("split");
-    expect(store.getState().instancesByName).toEqual({});
-    expect(store.getState().databasesByName).toEqual({});
+    expect(store.getState().instancesByName[name]).toMatchObject({
+      name,
+      activation: false,
+    });
+    expect(store.getState().databasesByName[dbName]).toMatchObject({
+      name: dbName,
+      instanceResource: { name, activation: false },
+    });
     expect(store.getState().activationRevision).toBe(1);
-    store.setState(cached);
+
+    mocks.getInstance.mockResolvedValueOnce(
+      createProto(InstanceSchema, { name, activation: false })
+    );
+    mocks.getDatabase.mockResolvedValueOnce(
+      createProto(DatabaseSchema$, {
+        name: dbName,
+        project: projectA.name,
+        instanceResource: { name, activation: false },
+      })
+    );
+    mocks.batchGetProjects.mockResolvedValueOnce({ projects: [projectA] });
+    await store.getState().fetchInstance(name);
+    await store.getState().getOrFetchDatabaseByName(dbName);
+    expect(store.getState().instancesByName[name].activation).toBe(false);
+    expect(
+      store.getState().databasesByName[dbName].instanceResource?.activation
+    ).toBe(false);
+    await store.getState().fetchInstance(name);
+    await store.getState().getOrFetchDatabaseByName(dbName);
+    expect(mocks.getInstance).toHaveBeenCalledOnce();
+    expect(mocks.getDatabase).toHaveBeenCalledOnce();
+
     store.getState().setSubscription(team);
+    expect(store.getState().instancesByName[name].activation).toBe(true);
+    expect(
+      store.getState().databasesByName[dbName].instanceResource?.activation
+    ).toBe(true);
+    expect(store.getState().activationRevision).toBe(2);
+    await store.getState().switchWorkspace("workspaces/next", false, false);
     expect(store.getState().instancesByName).toEqual({});
     expect(store.getState().databasesByName).toEqual({});
-    expect(store.getState().activationRevision).toBe(2);
   });
 
   test("keeps the uploaded license if the count refresh fails", async () => {
@@ -3934,5 +3967,68 @@ describe("useAppStore", () => {
       const group = await store.getState().getOrFetchDBGroupByName(name);
       expect(group.name).toBe(name);
     });
+  });
+
+  test("keeps a mounted database visible across activation mode changes", async () => {
+    const { act, createElement } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { useAppDatabase } = await import("@/hooks/useAppDatabase");
+    const { useAppStore } = await import("@/stores/app");
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const previous = useAppStore.getState();
+    const name = "instances/i1/databases/db1";
+    const split = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+      instances: 10,
+      activeInstances: 2,
+    });
+    mocks.getDatabase.mockResolvedValueOnce(
+      createProto(DatabaseSchema$, {
+        name,
+        project: projectA.name,
+        instanceResource: { name: "instances/i1", activation: false },
+      })
+    );
+    mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
+
+    function DatabaseView() {
+      const database = useAppDatabase(name);
+      const canMask = useAppStore((s) =>
+        s.hasInstanceFeature(
+          PlanFeature.FEATURE_DATA_MASKING,
+          database.instanceResource
+        )
+      );
+      return `${database.name}:${canMask}`;
+    }
+
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      useAppStore.getState().setSubscription(split);
+      await act(async () => root.render(createElement(DatabaseView)));
+      expect(container.textContent).toBe(`${name}:false`);
+
+      await act(async () => {
+        useAppStore
+          .getState()
+          .setSubscription({ ...split, activeInstances: 10 });
+      });
+      expect(container.textContent).toBe(`${name}:true`);
+      expect(mocks.getDatabase).toHaveBeenCalledOnce();
+      mocks.getDatabase.mockResolvedValueOnce(
+        createProto(DatabaseSchema$, {
+          name,
+          project: projectA.name,
+          instanceResource: { name: "instances/i1", activation: true },
+        })
+      );
+      await act(async () => useAppStore.getState().setSubscription(split));
+      expect(container.textContent).toBe(`${name}:true`);
+      expect(mocks.getDatabase).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => root.unmount());
+      useAppStore.setState(previous, true);
+    }
   });
 });

@@ -72,7 +72,7 @@ import { colorToHex, hexToColor } from "@/utils";
 import { formatAbsoluteDateTime } from "@/utils/datetime";
 import { emptyDatabaseCache } from "./database";
 import { emptyInstanceCache } from "./instance";
-import type { AppSliceCreator, WorkspaceSlice } from "./types";
+import type { AppSliceCreator, AppStoreState, WorkspaceSlice } from "./types";
 import { callOptions } from "./utils";
 
 let workspaceSwitchListenerRegistered = false;
@@ -90,6 +90,7 @@ const trialingDays = 14;
 function resetActivationCache(revision: number) {
   return {
     activationRevision: revision + 1,
+    staleActivation: undefined,
     ...emptyInstanceCache(),
     ...emptyDatabaseCache(),
   };
@@ -103,19 +104,42 @@ function hasUnifiedLicense(policy?: SubscriptionEntitlements) {
   );
 }
 
-function activationMode(subscription: Subscription) {
-  const policy = subscriptionEntitlements(subscription);
-  if (policy?.requiresInstanceActivation) return "split";
-  return hasUnifiedLicense(policy) ? "unified" : "unassigned";
+function refreshActivation(state: AppStoreState, subscription: Subscription) {
+  if (!state.subscription) return;
+  const unified = hasUnifiedLicense(subscriptionEntitlements(subscription));
+  if (unified === state.hasUnifiedInstanceLicense()) return;
+
+  // Keep mounted resources and drafts. A unified license masks the stored
+  // assignments, so on leaving it deny activation until each resource reloads.
+  const instancesByName = { ...state.instancesByName };
+  const databasesByName = { ...state.databasesByName };
+  for (const [name, instance] of Object.entries(instancesByName)) {
+    instancesByName[name] = { ...instance, activation: unified };
+  }
+  for (const [name, database] of Object.entries(databasesByName)) {
+    if (!database.instanceResource) continue;
+    databasesByName[name] = {
+      ...database,
+      instanceResource: { ...database.instanceResource, activation: unified },
+    };
+  }
+  return {
+    ...resetActivationCache(state.activationRevision),
+    instancesByName,
+    databasesByName,
+    // A fresh response replaces the object and is no longer stale.
+    staleActivation: unified
+      ? undefined
+      : new WeakSet([
+          ...Object.values(instancesByName),
+          ...Object.values(databasesByName),
+        ]),
+  };
 }
 
-function subscriptionState(state: WorkspaceSlice, subscription: Subscription) {
-  // Both instances and database.instanceResource carry effective activation.
-  const changed =
-    state.subscription &&
-    activationMode(state.subscription) !== activationMode(subscription);
+function subscriptionState(state: AppStoreState, subscription: Subscription) {
   return {
-    ...(changed && resetActivationCache(state.activationRevision)),
+    ...refreshActivation(state, subscription),
     subscription,
     subscriptionRequest: undefined,
     subscriptionReadFailed: false,

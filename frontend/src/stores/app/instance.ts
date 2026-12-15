@@ -124,7 +124,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         return undefined;
       }
       const existing = get().instancesByName[name];
-      if (existing) return existing;
+      if (existing && !get().staleActivation?.has(existing)) return existing;
       const pending = get().instanceRequests[name];
       if (pending) return pending;
 
@@ -172,7 +172,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
 
     getOrFetchInstanceByName: async (name, silent = false) => {
       const cached = get().instancesByName[name];
-      if (cached) return cached;
+      if (cached && !get().staleActivation?.has(cached)) return cached;
       if (!isValidInstanceName(name)) {
         return unknownInstance;
       }

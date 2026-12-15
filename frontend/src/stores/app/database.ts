@@ -113,7 +113,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
   ): Promise<Database | undefined> => {
     if (!isValidDatabaseName(name)) return undefined;
     const existing = get().databasesByName[name];
-    if (existing) return existing;
+    if (existing && !get().staleActivation?.has(existing)) return existing;
     const pending = get().databaseRequests[name];
     if (pending) return pending;
 
@@ -247,7 +247,11 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
       const validNames = uniq(names).filter(isValidDatabaseName);
       const pending = validNames.filter((name) => {
         const cached = get().databasesByName[name];
-        return !(cached && isValidDatabaseName(cached.name));
+        return (
+          !cached ||
+          !isValidDatabaseName(cached.name) ||
+          get().staleActivation?.has(cached)
+        );
       });
       await get().batchFetchDatabases(pending, silent);
       return validNames.map((name) => get().getDatabaseByName(name));

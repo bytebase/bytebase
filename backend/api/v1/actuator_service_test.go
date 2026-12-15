@@ -2,14 +2,92 @@ package v1
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"testing"
 
+	"connectrpc.com/connect"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
 )
+
+func TestGetActuatorInfoAfterLicenseUploadOnAnotherReplica(t *testing.T) {
+	const workspace = "test-workspace"
+	const email = "admin@example.com"
+	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, workspace)
+	ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: email})
+	_, writer, dsn := testcontainer.NewMetadataDB(t)
+	reader, err := store.New(ctx, dsn, false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reader.Close()) })
+	_, err = writer.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, email)
+	require.NoError(t, err)
+	_, err = writer.CreateInstance(ctx, &store.InstanceMessage{
+		Workspace: workspace, ResourceID: "test-instance",
+		Metadata: &storepb.Instance{
+			Engine:      storepb.Engine_POSTGRES,
+			DataSources: []*storepb.DataSource{{Type: storepb.DataSourceType_ADMIN}},
+		},
+	})
+	require.NoError(t, err)
+
+	profile := &config.Profile{HA: true, Mode: common.ReleaseModeProd}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	licenseConfig, err := enterprise.NewConfig(profile.Mode)
+	require.NoError(t, err)
+	newReplica := func(stores *store.Store) *enterprise.LicenseService {
+		t.Helper()
+		licenses, err := enterprise.NewLicenseService(profile.Mode, stores, false, "")
+		require.NoError(t, err)
+		setLicenseServicePublicKey(t, licenses, &key.PublicKey)
+		return licenses
+	}
+	uploader := NewSubscriptionService(profile, writer, newReplica(writer))
+	actuator := NewActuatorService(reader, profile, newReplica(reader), nil)
+	upload := func(active int) {
+		t.Helper()
+		claims := &enterprise.Claims{
+			WorkspaceID: workspace, Plan: v1pb.PlanType_ENTERPRISE.String(), HA: true,
+			Instances: 2, ActiveInstances: active,
+			RegisteredClaims: jwt.RegisteredClaims{Issuer: licenseConfig.Issuer, Audience: jwt.ClaimStrings{licenseConfig.Audience}},
+		}
+		token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+		token.Header["kid"] = licenseConfig.Version
+		license, err := token.SignedString(key)
+		require.NoError(t, err)
+		response, err := uploader.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{License: license}))
+		require.NoError(t, err)
+		require.Equal(t, int32(active), response.Msg.GetEntitlements().GetMaximumActiveInstanceCount())
+	}
+	count := func() int32 {
+		t.Helper()
+		response, err := actuator.GetActuatorInfo(ctx, connect.NewRequest(&v1pb.GetActuatorInfoRequest{}))
+		require.NoError(t, err)
+		require.Equal(t, int32(1), response.Msg.TotalInstanceCount)
+		return response.Msg.ActivatedInstanceCount
+	}
+
+	upload(2)
+	require.Equal(t, int32(1), count())
+	upload(1)
+	require.True(t, actuator.licenseService.IsUnifiedInstanceLicense(ctx, workspace))
+	require.Equal(t, int32(0), count())
+	require.False(t, actuator.licenseService.IsUnifiedInstanceLicense(ctx, workspace))
+	upload(2)
+	require.Equal(t, int32(1), count())
+	require.NoError(t, writer.UpdateLicense(ctx, workspace, "invalid"))
+	require.Equal(t, int32(0), count())
+}
 
 // mcpSettingRead is one answer from the MCP settings reader.
 type mcpSettingRead struct {

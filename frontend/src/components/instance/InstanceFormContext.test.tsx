@@ -274,6 +274,43 @@ describe("InstanceFormProvider", () => {
     vi.useRealTimers();
   });
 
+  test("keeps unsaved edits when license activation changes", async () => {
+    const { render, container, unmount } = renderIntoContainer();
+    const Edit = () => {
+      const { basicInfo, setBasicInfo } = useInstanceFormContext();
+      return (
+        <button
+          type="button"
+          onClick={() => setBasicInfo({ ...basicInfo, title: "Draft" })}
+        >
+          {basicInfo.title}:{String(basicInfo.activation)}
+        </button>
+      );
+    };
+    const form = (activation: boolean) => (
+      <InstanceFormProvider
+        instance={create(InstanceSchema, {
+          name: "instances/prod",
+          title: "Original",
+          engine: Engine.POSTGRES,
+          activation,
+        })}
+      >
+        <Edit />
+      </InstanceFormProvider>
+    );
+    try {
+      await render(form(false));
+      act(() => container.querySelector("button")!.click());
+      await render(form(true));
+      expect(container.textContent).toContain("Draft:true");
+      await render(form(false));
+      expect(container.textContent).toContain("Draft:false");
+    } finally {
+      unmount();
+    }
+  });
+
   test.each([0, 1])(
     "keeps the database list mounted when toggling database %i",
     async (index) => {

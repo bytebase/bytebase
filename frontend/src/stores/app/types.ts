@@ -243,6 +243,7 @@ export type WorkspaceSlice = {
   subscriptionRequest?: Promise<Subscription | undefined>;
   subscriptionReadFailed?: boolean;
   activationRevision: number;
+  staleActivation?: WeakSet<Instance | Database>;
   // Subscription purchase metadata (SaaS).
   purchasePlans: PurchasePlan[];
   paymentInfo?: PaymentInfo;

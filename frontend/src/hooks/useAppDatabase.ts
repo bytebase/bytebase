@@ -19,11 +19,12 @@ export const useAppDatabase = (name: string): Database => {
   // database resolves. Selecting the raw entry keeps the snapshot stable for
   // `useSyncExternalStore`.
   const cached = useAppStore((s) => s.databasesByName[name]);
+  const activationRevision = useAppStore((s) => s.activationRevision);
   useEffect(() => {
     if (isValidDatabaseName(name)) {
       void getOrFetchDatabaseByName(name);
     }
-  }, [getOrFetchDatabaseByName, name]);
+  }, [getOrFetchDatabaseByName, name, activationRevision]);
   return useMemo(
     () => getDatabaseByName(name),
     [getDatabaseByName, name, cached]
