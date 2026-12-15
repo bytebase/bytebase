@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/bytebase/bytebase/backend/component/export"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -121,8 +122,13 @@ func runStreamWithMasker(
 	t.Helper()
 	instance := instanceOn(storepb.Engine_POSTGRES)
 	database := &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app", ProjectID: "proj-1"}
+	ctx := context.Background()
+	queryCtx, cancelQuery := context.WithCancel(ctx)
+	defer cancelQuery()
 	stream := &exportResultStream{
-		ctx:             context.Background(),
+		ctx:             ctx,
+		queryCtx:        queryCtx,
+		cancelQuery:     cancelQuery,
 		instance:        instance,
 		database:        database,
 		driver:          driver,
@@ -135,12 +141,9 @@ func runStreamWithMasker(
 		documentMasking: docPlan != nil,
 		sink:            sink,
 	}
-	err := driver.QueryStream(context.Background(), "SELECT id, ssn, note FROM users", qc, stream)
+	err := driver.QueryStream(queryCtx, "SELECT id, ssn, note FROM users", qc, stream)
 	stream.closeConsumer()
-	if stream.abortErr != nil {
-		return stream.abortErr
-	}
-	return err
+	return stream.resolveError(err)
 }
 
 func TestStreamExportColumnMaskingAndUTF8Sanitization(t *testing.T) {
@@ -727,5 +730,159 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 		require.EqualError(t, err, `failed to exec the SQL with error: relation "missing" does not exist`)
 		require.False(t, syncCalled)
 		require.Empty(t, sink.statements)
+	})
+}
+
+func TestStreamExportCancelsQueryContextOnCallbackAbort(t *testing.T) {
+	t.Parallel()
+	resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
+		return nil, nil
+	}
+	instance := &store.InstanceMessage{ResourceID: "inst-1", Metadata: &storepb.Instance{Engine: storepb.Engine_COCKROACHDB}}
+	database := &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}
+
+	cases := []struct {
+		name      string
+		timeout   *durationpb.Duration
+		returnCtx bool
+	}{
+		{name: "without query timeout"},
+		{name: "with query timeout", timeout: durationpb.New(time.Hour)},
+		{name: "driver returns canceled queryCtx error after abort", timeout: durationpb.New(time.Hour), returnCtx: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var ctxErrDuringCleanup error
+			driver := &streamQueryDriver{
+				streamFn: func(qCtx context.Context, stmt string, _ db.QueryContext, stream odriver.ResultStream) error {
+					require.NoError(t, qCtx.Err())
+					require.NoError(t, stream.OnResultStart(odriver.ResultHeader{
+						StatementIndex: 0,
+						Statement:      stmt,
+						Columns:        []odriver.Column{{Name: "id"}},
+					}))
+					rowErr := stream.OnRows([][]odriver.Value{{{Kind: odriver.Int64, Int64: 1}}})
+					require.ErrorIs(t, rowErr, export.ErrExportLimitExceeded)
+					// Inspect qCtx before returning so driver cleanup (e.g., rows.Close)
+					// observes immediate cancellation instead of draining unread rows.
+					ctxErrDuringCleanup = qCtx.Err()
+					if tc.returnCtx {
+						return qCtx.Err()
+					}
+					return rowErr
+				},
+			}
+			sink := &capturingSink{rowErr: export.ErrExportLimitExceeded}
+			_, err := (Env{}).streamStatements(
+				context.Background(), nil, instance, database, driver,
+				[]omnianalysis.QuerySpanStatement{{Text: "SELECT id FROM big_table"}}, resolve,
+				"SELECT id FROM big_table", db.QueryContext{Timeout: tc.timeout},
+				nil, false, sink,
+			)
+			require.ErrorIs(t, ctxErrDuringCleanup, context.Canceled)
+			require.ErrorIs(t, err, export.ErrExportLimitExceeded)
+			require.NotEqual(t, connect.CodeCanceled, connect.CodeOf(err))
+			require.Len(t, sink.statements, 1)
+			require.True(t, sink.statements[0].closed)
+		})
+	}
+}
+
+func TestStreamExportDiscardsPartialRowsOnMidStreamResultEndError(t *testing.T) {
+	t.Parallel()
+
+	const partialRows = 512
+	makeRows := func() [][]odriver.Value {
+		rows := make([][]odriver.Value, partialRows)
+		for i := range partialRows {
+			rows[i] = []odriver.Value{
+				{Kind: odriver.Int64, Int64: int64(i + 1)},
+				{Kind: odriver.String, String: "111-11-1111"},
+			}
+		}
+		return rows
+	}
+
+	t.Run("redacts mid-stream DB error after partial rows and cancels queryCtx", func(t *testing.T) {
+		t.Parallel()
+		qm := maskedUsersMasker()
+		colID := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "id"}
+		colSSN := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "ssn"}
+		spans := []*omnianalysis.ResolvedSpan{{
+			Type:          omnianalysis.Select,
+			SourceColumns: omnianalysis.ColumnSet{colID: true, colSSN: true},
+			Results: []omnianalysis.QuerySpanResult{
+				{Name: "id", SourceColumns: omnianalysis.ColumnSet{colID: true}, IsPlainField: true},
+				{Name: "ssn", SourceColumns: omnianalysis.ColumnSet{colSSN: true}, IsPlainField: true},
+			},
+		}}
+
+		var ctxErrDuringCleanup error
+		driver := &streamQueryDriver{
+			streamFn: func(qCtx context.Context, stmt string, _ db.QueryContext, stream odriver.ResultStream) error {
+				require.NoError(t, stream.OnResultStart(odriver.ResultHeader{
+					StatementIndex: 0,
+					Statement:      stmt,
+					Columns:        []odriver.Column{{Name: "id"}, {Name: "ssn"}},
+				}))
+				require.NoError(t, stream.OnRows(makeRows()))
+				endErr := stream.OnResultEnd(odriver.ResultEnd{
+					Err: errors.New(`invalid input syntax at row 600: "111-11-1111"`),
+				})
+				ctxErrDuringCleanup = qCtx.Err()
+				return endErr
+			},
+		}
+
+		sink := &capturingSink{}
+		err := runStreamWithMasker(t, qm, nil, spans, driver, db.QueryContext{MaskingEnabled: true}, sink)
+		require.ErrorIs(t, ctxErrDuringCleanup, context.Canceled)
+		require.EqualError(t, err, "failed to exec the SQL with error: "+maskedQueryErrorMessage)
+		require.NotEqual(t, connect.CodeCanceled, connect.CodeOf(err))
+		require.Len(t, sink.statements, 1)
+		require.Len(t, sink.statements[0].rows, partialRows)
+		require.True(t, sink.statements[0].closed)
+	})
+
+	t.Run("streamStatements returns abort error rather than canceled after partial rows", func(t *testing.T) {
+		t.Parallel()
+		resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
+			return nil, nil
+		}
+		instance := &store.InstanceMessage{ResourceID: "inst-1", Metadata: &storepb.Instance{Engine: storepb.Engine_COCKROACHDB}}
+		database := &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}
+
+		var ctxErrDuringCleanup error
+		driver := &streamQueryDriver{
+			streamFn: func(qCtx context.Context, stmt string, _ db.QueryContext, stream odriver.ResultStream) error {
+				require.NoError(t, stream.OnResultStart(odriver.ResultHeader{
+					StatementIndex: 0,
+					Statement:      stmt,
+					Columns:        []odriver.Column{{Name: "id"}, {Name: "ssn"}},
+				}))
+				require.NoError(t, stream.OnRows(makeRows()))
+				_ = stream.OnResultEnd(odriver.ResultEnd{
+					Err: errors.New("server closed the connection unexpectedly at row 600"),
+				})
+				ctxErrDuringCleanup = qCtx.Err()
+				return qCtx.Err()
+			},
+		}
+
+		sink := &capturingSink{}
+		_, err := (Env{}).streamStatements(
+			context.Background(), nil, instance, database, driver,
+			[]omnianalysis.QuerySpanStatement{{Text: "SELECT id, ssn FROM users"}}, resolve,
+			"SELECT id, ssn FROM users", db.QueryContext{Timeout: durationpb.New(time.Hour)},
+			nil, false, sink,
+		)
+		require.ErrorIs(t, ctxErrDuringCleanup, context.Canceled)
+		require.EqualError(t, err, "failed to exec the SQL with error: server closed the connection unexpectedly at row 600")
+		require.NotEqual(t, connect.CodeCanceled, connect.CodeOf(err))
+		require.Len(t, sink.statements, 1)
+		require.Len(t, sink.statements[0].rows, partialRows)
+		require.True(t, sink.statements[0].closed)
 	})
 }

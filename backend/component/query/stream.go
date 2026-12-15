@@ -125,19 +125,22 @@ func (e Env) streamStatements(
 		return 0, preExecErr(err)
 	}
 
-	queryCtx := ctx
+	var queryCtx context.Context
+	var cancelQuery context.CancelFunc
 	var timeout time.Duration
 	if queryContext.Timeout != nil {
 		timeout = queryContext.Timeout.AsDuration()
 		slog.Debug("create query context with timeout", slog.Duration("timeout", timeout))
-		newCtx, cancelCtx := context.WithTimeout(ctx, timeout)
-		defer cancelCtx()
-		queryCtx = newCtx
+		queryCtx, cancelQuery = context.WithTimeout(ctx, timeout)
+	} else {
+		queryCtx, cancelQuery = context.WithCancel(ctx)
 	}
+	defer cancelQuery()
 
 	stream := &exportResultStream{
 		ctx:             ctx,
 		queryCtx:        queryCtx,
+		cancelQuery:     cancelQuery,
 		timeout:         timeout,
 		env:             e,
 		user:            user,
@@ -161,18 +164,8 @@ func (e Env) streamStatements(
 	duration := time.Since(start)
 	stream.closeConsumer()
 
-	ctxErr := queryCtx.Err()
-	if errors.Is(ctxErr, context.Canceled) {
-		return duration, interruptedQueryError(ctxErr, timeout)
-	}
-	if stream.abortErr != nil {
-		return duration, stream.abortErr
-	}
-	if ctxErr != nil {
-		return duration, interruptedQueryError(ctxErr, timeout)
-	}
-	if queryErr != nil {
-		return duration, queryErr
+	if err := stream.resolveError(queryErr); err != nil {
+		return duration, err
 	}
 	slog.Debug("streaming export success", slog.String("instance", instance.ResourceID), slog.String("statement", originalStatement), slog.Duration("duration", duration))
 	return duration, nil
@@ -181,6 +174,7 @@ func (e Env) streamStatements(
 type exportResultStream struct {
 	ctx             context.Context
 	queryCtx        context.Context
+	cancelQuery     context.CancelFunc
 	timeout         time.Duration
 	env             Env
 	user            *store.UserMessage
@@ -218,8 +212,36 @@ func (s *exportResultStream) abort(err error) error {
 	if s.abortErr == nil {
 		s.abortErr = err
 	}
+	if s.cancelQuery != nil {
+		s.cancelQuery()
+	}
 	s.closeConsumer()
 	return err
+}
+
+// resolveError orders parent cancellation and deadlines ahead of callback aborts,
+// and keeps callback aborts ahead of queryCtx.Err() because abort cancels queryCtx.
+func (s *exportResultStream) resolveError(queryErr error) error {
+	if errors.Is(s.ctx.Err(), context.Canceled) {
+		return interruptedQueryError(s.ctx.Err(), s.timeout)
+	}
+	if (s.queryCtx != nil && errors.Is(s.queryCtx.Err(), context.DeadlineExceeded)) ||
+		errors.Is(s.ctx.Err(), context.DeadlineExceeded) {
+		return interruptedQueryError(context.DeadlineExceeded, s.timeout)
+	}
+	if s.abortErr != nil {
+		return s.abortErr
+	}
+	if queryErr != nil {
+		if errors.Is(queryErr, context.DeadlineExceeded) {
+			return interruptedQueryError(context.DeadlineExceeded, s.timeout)
+		}
+		if errors.Is(queryErr, context.Canceled) {
+			return interruptedQueryError(context.Canceled, s.timeout)
+		}
+		return queryErr
+	}
+	return nil
 }
 
 func (s *exportResultStream) closeConsumer() {
@@ -356,8 +378,7 @@ func (s *exportResultStream) OnResultEnd(end odriver.ResultEnd) error {
 	s.consumer = nil
 	if consumer != nil {
 		if err := consumer.Close(); err != nil {
-			s.abortErr = err
-			return err
+			return s.abort(err)
 		}
 	}
 	return nil
