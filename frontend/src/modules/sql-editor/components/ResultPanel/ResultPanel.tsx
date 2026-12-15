@@ -22,7 +22,10 @@ import type { SQLEditorDatabaseQueryContext } from "@/types";
 import { getDataSourceTypeI18n } from "@/types";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { formatAbsoluteDateTime, getInstanceResource } from "@/utils";
-import { ExportGrantLookupGroup } from "../ExportGrantLookupStatus";
+import {
+  ExportGrantLookupGroup,
+  ExportGrantResultActiveContext,
+} from "../ExportGrantLookupStatus";
 import { BatchQuerySelect } from "./BatchQuerySelect";
 import { DatabaseQueryContext } from "./DatabaseQueryContext";
 import { MaximizeToggle } from "./MaximizeToggle";
@@ -275,10 +278,14 @@ function ResultPanelContent() {
                     })}
                   </Alert>
                 )}
-              <DatabaseQueryContext
-                database={selectedDatabase}
-                context={context}
-              />
+              <ExportGrantResultActiveContext.Provider
+                value={context.id === selectedTab}
+              >
+                <DatabaseQueryContext
+                  database={selectedDatabase}
+                  context={context}
+                />
+              </ExportGrantResultActiveContext.Provider>
             </TabsPanel>
           ))}
         </Tabs>

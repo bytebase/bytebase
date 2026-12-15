@@ -3,6 +3,7 @@ import { expect, test, vi } from "vitest";
 import {
   ExportGrantLookupGroup,
   ExportGrantLookupStatus,
+  ExportGrantResultActiveContext,
 } from "./ExportGrantLookupStatus";
 
 vi.mock("react-i18next", () => ({
@@ -63,3 +64,37 @@ test("one batch alert retries both failures and only the remaining failed check 
   expect(batch).toHaveBeenCalledTimes(2);
   expect(result).toHaveBeenCalledTimes(2);
 });
+
+test.each(["before", "after"])(
+  "batch Retry keeps the selected result when the outgoing tab fails %s the new tab",
+  (timing) => {
+    const batch = vi.fn();
+    const outgoing = vi.fn();
+    const selected = vi.fn();
+    const statuses = (phase: "initial" | "switch" | "late" | "settled") => (
+      <ExportGrantLookupGroup>
+        <ExportGrantLookupStatus batch loading={false} failed onRetry={batch} />
+        {phase !== "settled" && (
+          <ExportGrantResultActiveContext.Provider value={phase === "initial"}>
+            <ExportGrantLookupStatus
+              loading={timing === "after" && phase !== "late"}
+              failed={timing === "before" || phase === "late"}
+              onRetry={outgoing}
+            />
+          </ExportGrantResultActiveContext.Provider>
+        )}
+        {phase !== "initial" && (
+          <ExportGrantLookupStatus loading={false} failed onRetry={selected} />
+        )}
+      </ExportGrantLookupGroup>
+    );
+    const { rerender } = render(statuses("initial"));
+    rerender(statuses("switch"));
+    rerender(statuses("late"));
+    rerender(statuses("settled"));
+    fireEvent.click(screen.getByRole("button"));
+    expect(batch).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledOnce();
+    expect(outgoing).not.toHaveBeenCalled();
+  }
+);

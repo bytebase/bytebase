@@ -12,6 +12,9 @@ import { useTranslation } from "react-i18next";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
+// Tabs can keep the outgoing panel mounted after the next result takes over.
+export const ExportGrantResultActiveContext = createContext(true);
+
 // The batch checks the latest execution on each database. The selected
 // result can be an older execution, so share recovery, not authorization.
 const LookupGroup = createContext<{
@@ -42,20 +45,23 @@ export function ExportGrantLookupStatus({
   batch?: boolean;
 }) {
   const { t } = useTranslation();
+  const active = useContext(ExportGrantResultActiveContext);
   const { batchFailed, setBatchFailed, resultRetry } =
     useContext(LookupGroup) ?? {};
   useLayoutEffect(() => {
-    if (loading || !failed || !setBatchFailed || !resultRetry) return;
+    if (!active || loading || !failed || !setBatchFailed || !resultRetry)
+      return;
     if (batch) {
       setBatchFailed(true);
       return () => setBatchFailed(false);
     }
     resultRetry.current = onRetry;
     return () => {
-      resultRetry.current = null;
+      if (resultRetry.current === onRetry) resultRetry.current = null;
     };
-  }, [batch, failed, loading, onRetry, resultRetry, setBatchFailed]);
+  }, [active, batch, failed, loading, onRetry, resultRetry, setBatchFailed]);
 
+  if (!active) return null;
   if (loading)
     return (
       <Button size="sm" appearance="secondary" disabled>

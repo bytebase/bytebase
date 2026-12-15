@@ -628,6 +628,37 @@ test("a rejected manual update shows the server detail inline and keeps the edit
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test.each([
+  [new ConnectError("Invalid condition", Code.InvalidArgument), "invalid"],
+  [new ConnectError("Invalid reviewer", Code.FailedPrecondition), "invalid"],
+  [new ConnectError("Access denied", Code.PermissionDenied), "denied"],
+  [new ApprovalDraftSaveError("uncertain"), "uncertain"],
+] as const)("editing a condition during Update handles a late %s response", async (error, outcome) => {
+  const props = { ...baseProps(), mode: "edit" as const, rule: savedFixture() };
+  const pending = Promise.withResolvers<void>();
+  props.onSave.mockReturnValueOnce(pending.promise);
+  render(<RuleEditSheet {...props} />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  fireEvent.click(update);
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole("button", { name: "Change condition" }));
+  await act(async () => {
+    pending.reject(error);
+  });
+  expect(props.onOpenChange).not.toHaveBeenCalled();
+  if (outcome === "uncertain") {
+    expect(screen.getByRole("alert")).toHaveClass("bg-warning/10");
+  } else if (outcome === "denied") {
+    expect(screen.getByRole("alert")).toHaveTextContent("Access denied");
+  } else {
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(update);
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledTimes(2));
+    expect(props.onSave.mock.calls[1][0].condition).toBe("false");
+  }
+});
+
 test.each(["userName", "workspaceName"] as const)("changing %s and returning before Update requires reopening without converting the rule", async (key) => {
   const props = { ...baseProps(), mode: "edit" as const, rule: savedFixture() };
   const view = render(<RuleEditSheet {...props} />);

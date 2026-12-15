@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { cloneDeep, isEqual } from "lodash-es";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -653,6 +653,14 @@ export function RuleEditSheet({
       )
         return;
       if (!isOwnerCurrent()) return setSaveError(ownerChangedWarning);
+      // Only validation feedback belongs to the submitted revision.
+      if (
+        error instanceof ConnectError &&
+        (error.code === Code.InvalidArgument ||
+          error.code === Code.FailedPrecondition) &&
+        getSnapshot()?.revision !== expected.revision
+      )
+        return;
       const reason =
         error instanceof ApprovalDraftSaveError ? error.reason : undefined;
       const detail =
