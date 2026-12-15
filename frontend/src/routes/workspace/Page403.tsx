@@ -1,4 +1,4 @@
-import { ChevronLeft, ShieldAlert } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
@@ -35,10 +35,9 @@ export function Page403() {
     <div className="mx-6 my-2">
       <Alert
         variant="error"
-        showIcon={false}
-        className="rounded-sm p-4"
+        title={t("common.missing-required-permission", { permissions: "" })}
         actions={
-          <AlertActions className="pl-8">
+          <AlertActions>
             <RouterLink
               to={{ name: WORKSPACE_ROUTE_LANDING }}
               className={buttonVariants({
@@ -54,35 +53,29 @@ export function Page403() {
           </AlertActions>
         }
       >
-        <div className="flex items-start gap-3">
-          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-error" />
-          <div className="flex min-w-0 flex-1 flex-col gap-2 wrap-anywhere">
-            <div className="font-medium">
-              {t("common.missing-required-permission", { permissions: "" })}
+        <div className="mt-1 flex flex-col gap-2 empty:hidden">
+          {fromPath && <div>Path: {fromPath}</div>}
+          {requestAPI && <div>API: {requestAPI}</div>}
+          {resources.length > 0 && (
+            <div>
+              {t("common.resources")}
+              <ul className="list-disc pl-4">
+                {resources.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
             </div>
-            {fromPath && <div>Path: {fromPath}</div>}
-            {requestAPI && <div>API: {requestAPI}</div>}
-            {resources.length > 0 && (
-              <div>
-                {t("common.resources")}
-                <ul className="list-disc pl-4">
-                  {resources.map((r) => (
-                    <li key={r}>{r}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {permissions.length > 0 && (
-              <div>
-                {t("common.required-permission")}
-                <ul className="list-disc pl-4">
-                  {permissions.map((p) => (
-                    <li key={p}>{p}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
+          )}
+          {permissions.length > 0 && (
+            <div>
+              {t("common.required-permission")}
+              <ul className="list-disc pl-4">
+                {permissions.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       </Alert>
     </div>

@@ -359,7 +359,21 @@ describe("SemanticTypesPage", () => {
         .find((button) => button.textContent === "common.delete")?.click();
     });
     expect(container.textContent).toContain("custom-email");
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("common.failed");
+    const error = document.querySelector('[role="dialog"] [role="alert"]');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(error).toHaveTextContent("common.failed");
+    expect(error).not.toHaveTextContent("settings.sensitive-data.semantic-types.error.save-failed");
+    expect(error).toHaveTextContent("Unavailable");
+    expect(mocks.pushNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ style: "CRITICAL", description: "Unavailable" })
+    );
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="dialog"] button:last-child')?.click();
+    });
+    expect(mocks.upsertSetting).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain("custom-email");
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
   test("deletes only the confirmed persisted type while preserving another type's local edits", async () => {
@@ -777,14 +791,16 @@ describe("SemanticTypesPage", () => {
     });
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(
-      "agent.semantic-type-draft.save-failed"
-    );
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert).toHaveTextContent("agent.semantic-type-draft.save-failed");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
     expect(
       container.querySelector(
         'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
       )
     ).not.toBeNull();
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="common.cancel"]')!.click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   test("preserves other unsaved rows when the Agent type is saved", async () => {
@@ -909,6 +925,7 @@ describe("SemanticTypesPage", () => {
     expect(container.textContent).toContain(
       "agent.semantic-type-draft.save-failed"
     );
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
   });
 
   test("editing the Agent draft algorithm does not save its type", async () => {
@@ -960,7 +977,25 @@ describe("SemanticTypesPage", () => {
     );
   });
 
-  test.each(["user", "workspace", "permission", "feature"])(
+  test("leaves notification to the RPC when access changes after the draft write starts", async () => {
+    const { container } = await renderPage();
+    await act(async () => {
+      await mocks.target?.open(draftFixture(), "chat-test", originFixture());
+    });
+    mocks.upsertSetting.mockImplementationOnce(async () => {
+      mocks.hasPermission = false;
+      throw new Error("Request failed");
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')?.click();
+    });
+    expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("agent.semantic-type-draft.save-failed");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(mocks.recordHandoff).not.toHaveBeenCalled();
+  });
+
+  test.each(["user", "workspace", "permission", "feature", "subscription refresh"])(
     "blocks saving after %s eligibility changes",
     async (change) => {
       const { container } = await renderPage();
@@ -971,6 +1006,12 @@ describe("SemanticTypesPage", () => {
       if (change === "workspace") mocks.workspaceName = "workspaces/another";
       if (change === "permission") mocks.hasPermission = false;
       if (change === "feature") mocks.hasFeature = false;
+      if (change === "subscription refresh") {
+        mocks.validateDraftForSave.mockImplementationOnce(async () => {
+          mocks.hasFeature = false;
+          throw new Error("Masking is unavailable");
+        });
+      }
       await act(async () => {
         container
           .querySelector<HTMLButtonElement>(
@@ -981,6 +1022,25 @@ describe("SemanticTypesPage", () => {
       });
       expect(mocks.upsertSetting).not.toHaveBeenCalled();
       expect(mocks.recordHandoff).not.toHaveBeenCalled();
+      const alert = container.querySelector('[role="alert"]');
+      if (change === "user" || change === "workspace") {
+        expect(alert).toBeNull();
+        expect(mocks.pushNotification).not.toHaveBeenCalled();
+      } else {
+        const detail = change === "permission"
+          ? "common.missing-required-permission"
+          : "agent.masking.unmask-method.exemption-feature-unavailable";
+        expect(alert).toHaveTextContent("agent.semantic-type-draft.save-failed");
+        expect(alert).toHaveTextContent(detail);
+        expect(mocks.pushNotification).toHaveBeenCalledTimes(1);
+        expect(mocks.pushNotification).toHaveBeenCalledWith(
+          expect.objectContaining({
+            style: "CRITICAL",
+            title: "agent.semantic-type-draft.save-failed",
+            description: detail,
+          })
+        );
+      }
     }
   );
 
@@ -1404,6 +1464,36 @@ describe("SemanticTypesPage", () => {
     expect(created?.algorithm).toBeUndefined();
   });
 
+  test("shows an algorithm update failure only in the open drawer and preserves the value for retry", async () => {
+    mocks.getSettingByName.mockReturnValue({
+      value: { value: { case: "semanticType", value: { types: [draftFixture()] } } },
+    });
+    mocks.upsertSetting.mockRejectedValueOnce(new Error("Algorithm update failed"));
+    const { container } = await renderPage();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(
+        'button[aria-label="settings.sensitive-data.semantic-types.edit-fallback-algorithm"]'
+      )?.click();
+    });
+    const drawer = document.querySelector('[role="dialog"]');
+    const mask = drawer?.querySelector<HTMLInputElement>(
+      'input[placeholder="settings.sensitive-data.algorithms.full-mask.substitution"]'
+    ) ?? null;
+    act(() => changeInput(mask, "updated"));
+    const save = drawer?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    await act(async () => save?.click());
+    expect(drawer?.querySelector('[role="alert"]')).toHaveTextContent("Algorithm update failed");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(mocks.pushNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ style: "CRITICAL", description: "Algorithm update failed" })
+    );
+    expect(mask?.value).toBe("updated");
+    await act(async () => save?.click());
+    expect(mocks.upsertSetting).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   test("preserves draft, surfaces error, and prevents double-submit when upsertSetting fails or is in-flight", async () => {
     let resolvePending: (() => void) | undefined;
     mocks.getSettingByName.mockReturnValue({
@@ -1448,6 +1538,7 @@ describe("SemanticTypesPage", () => {
     expect(container.textContent).toContain(
       "settings.sensitive-data.semantic-types.error.save-failed"
     );
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("Server unavailable");
     expect(mocks.pushNotification).toHaveBeenCalledWith(
       expect.objectContaining({
         style: "CRITICAL",
@@ -1477,6 +1568,10 @@ describe("SemanticTypesPage", () => {
         'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
       )?.value
     ).toBe("Tax ID");
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("Write failed");
+    expect(mocks.pushNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ style: "CRITICAL", description: "Write failed" })
+    );
 
     // While a save is in-flight, duplicate clicks do not trigger a second upsertSetting call.
     mocks.upsertSetting.mockClear();
@@ -1500,6 +1595,7 @@ describe("SemanticTypesPage", () => {
       await Promise.resolve();
     });
     expect(container.textContent).toContain("Tax ID");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   test("shows a validation error in IconPicker when an uploaded file exceeds 2 MiB", async () => {

@@ -62,6 +62,7 @@ export function CustomApprovalPage() {
       .catch(() => setReady(true));
   }, []);
 
+  const showReviewerHelp = ready && canReadReviewers && agentAvailable;
   return (
     <WorkspacePageLayout className="gap-y-4 text-sm">
       <div ref={featureAttentionRef} className="empty:hidden">
@@ -71,8 +72,8 @@ export function CustomApprovalPage() {
       {hasFeature && (
         <WorkspacePageInfo
           actions={
-            ready && canReadReviewers && agentAvailable ? (
-              <AlertActions className="flex-col items-start">
+            showReviewerHelp ? (
+              <AlertActions>
                 <AgentHelpButton
                   appearance="outline"
                   size="md"
@@ -80,11 +81,6 @@ export function CustomApprovalPage() {
                 >
                   {t("custom-approval.reviewers.ask-agent")}
                 </AgentHelpButton>
-                {helpError && (
-                  <Alert appearance="caption" variant="error">
-                    {t("custom-approval.reviewers.help-unavailable")}
-                  </Alert>
-                )}
               </AlertActions>
             ) : undefined
           }
@@ -101,6 +97,11 @@ export function CustomApprovalPage() {
             <li>{t("custom-approval.rule.approval-rule-matching.priority")}</li>
           </ul>
         </WorkspacePageInfo>
+      )}
+      {hasFeature && showReviewerHelp && helpError && (
+        <Alert variant="error">
+          {t("custom-approval.reviewers.help-unavailable")}
+        </Alert>
       )}
 
       {!ready ? (

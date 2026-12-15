@@ -414,6 +414,40 @@ describe("SingleResultView document view", () => {
     expect(screen.getByTestId("result-table")).toBeInTheDocument();
   });
 
+  test("keeps export recovery outside the non-wrapping result toolbar", () => {
+    const { container } = render(
+      <SingleResultView
+        disallowCopyingData={false}
+        params={{ ...params, engine: Engine.POSTGRES }}
+        database={databaseForEngine(Engine.POSTGRES)}
+        result={documentResult()}
+        showExport={false}
+        exportGrantError={<div role="alert">Export lookup failed</div>}
+      />
+    );
+    const toolbar = container.querySelector(".result-toolbar");
+    expect(toolbar).not.toBeNull();
+    expect(toolbar?.previousElementSibling).toBe(screen.getByRole("alert"));
+    expect(screen.getByTestId("result-table").parentElement).toHaveClass("min-h-32");
+  });
+
+  test("preserves the JSON viewport when tabs own the export alert", () => {
+    render(
+      <SingleResultView
+        disallowCopyingData={false}
+        params={{ ...params, engine: Engine.MONGODB }}
+        database={databaseForEngine(Engine.MONGODB)}
+        result={documentResult()}
+        showExport={false}
+        exportGrantErrorInTabs
+      />
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "sql-editor.json-view" })
+    ).toHaveClass("min-h-32");
+  });
+
   test.each([Engine.COSMOSDB, Engine.MONGODB])(
     "defaults %s results to native JSON and switches to the table",
     (engine) => {

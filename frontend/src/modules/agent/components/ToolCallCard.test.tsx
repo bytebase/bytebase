@@ -628,9 +628,10 @@ describe("ToolCallCard", () => {
 
     act(() => root.render(<ToolCallCard toolCall={toolCall} result={result} />));
 
-    expect(container.querySelector('[role="alert"]')).toHaveTextContent(
-      "The database choices could not be verified."
-    );
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert).toHaveTextContent("The database choices could not be verified.");
+    expect(alert).toHaveClass("whitespace-pre-wrap", "text-xs");
+    expect(alert?.className).not.toMatch(/\b(?:max-h-|overflow-y-)/);
     expect(container.textContent).toContain("agent.tool-failed");
     expect(container.textContent).not.toContain("agent.tool-response-submitted");
 
@@ -915,18 +916,22 @@ describe("ToolCallCard", () => {
   });
 
   test("does not offer view modes when a query only returned an error", () => {
+    const error = "Column daily_order_totals_by_warehouse_id_for_current_reporting_period does not exist.";
     const { container, unmount } = renderCard(
       "SQLService/Query",
       JSON.stringify({
         status: 200,
-        response: { results: [{ error: "query failed" }] },
+        response: { results: [{ error }] },
       })
     );
 
     expect(container.querySelector('[role="radio"]')).toBeNull();
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "query failed"
-    );
+    const alert = container.querySelector('[data-agent-query-result] [role="alert"]');
+    expect(alert?.textContent).toBe(error);
+    expect(alert).toHaveClass("text-main", "text-xs", "leading-4");
+    expect(alert?.querySelector(":scope > svg")).toHaveClass("text-error");
+    expect(alert?.querySelector("svg")).toHaveClass("size-3.5");
+    expect(alert?.lastElementChild).toHaveClass("min-w-0", "wrap-anywhere");
     expect(container.querySelector("button .text-error")).toHaveTextContent(
       "agent.tool-failed"
     );

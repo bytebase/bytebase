@@ -1,5 +1,4 @@
 import {
-  AlertTriangle,
   ChevronsDownUp,
   ChevronsUpDown,
   FileCode,
@@ -8,6 +7,7 @@ import {
 } from "lucide-react";
 import { memo, type ReactNode, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useSeededState } from "@/hooks/useSeededState";
@@ -422,10 +422,9 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
 
   const content = hasMultipleReplicas ? (
     <>
-      <div className="flex items-center gap-x-2 border-warning/40 border-b bg-warning/10 px-3 py-2 text-main">
-        <AlertTriangle className="size-4 shrink-0 text-warning-hover" />
-        <span>{t("task-run.log-viewer.multiple-replicas-notice")}</span>
-      </div>
+      <Alert variant="warning" role="note" className="m-2 w-auto font-sans">
+        {t("task-run.log-viewer.multiple-replicas-notice")}
+      </Alert>
       {replicaGroups.map((replicaGroup, replicaIdx) => (
         <div
           key={replicaGroup.replicaId}

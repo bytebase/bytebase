@@ -173,6 +173,7 @@ function MemberActionConfirmation({
   const [open, setOpen] = useState(false);
   return (
     <ConfirmationPopover
+      failureTitle={t("common.failed")}
       open={open}
       onOpenChange={(nextOpen) => {
         onOpenChange?.(nextOpen);
@@ -1528,8 +1529,6 @@ function EditMemberRoleDrawer({
       if (!remaining) {
         onClose();
       }
-    } catch {
-      return false;
     } finally {
       setIsRequesting(false);
     }
@@ -1755,8 +1754,6 @@ function EditMemberRoleDrawer({
         title: t("settings.members.revoked"),
       });
       onClose();
-    } catch {
-      return false;
     } finally {
       setIsRequesting(false);
     }
@@ -1997,14 +1994,14 @@ function EditMemberRoleDrawer({
           <SheetTitle>{t("common.members", { count: 1 })}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody className="px-6 py-6">
+        <SheetBody className="gap-y-4 px-6 py-6">
+          {!isEditMode && !projectName && hasEmailSetting && (
+            <Alert
+              variant="info"
+              description={t("settings.members.invite-email-hint")}
+            />
+          )}
           <div className="flex flex-col gap-y-6">
-            {!isEditMode && !projectName && hasEmailSetting && (
-              <Alert
-                variant="info"
-                description={t("settings.members.invite-email-hint")}
-              />
-            )}
             {/* Member input */}
             <FormField
               title={<>{t("settings.members.select-account", { count: 1 })}</>}
@@ -2034,7 +2031,7 @@ function EditMemberRoleDrawer({
                 />
               </div>
             ) : (
-              <>
+              <div className="flex flex-col gap-y-6 has-[>[role=alert]]:gap-y-4">
                 <FormField
                   title={<>{t("settings.members.select-role", { count: 2 })}</>}
                 >
@@ -2043,22 +2040,22 @@ function EditMemberRoleDrawer({
                     onChange={setSelectedRoles}
                     scope={projectName ? "project" : undefined}
                   />
-                  {unscopedDirectExecutionKind && (
-                    <DirectExecutionCallout
-                      kind={unscopedDirectExecutionKind}
-                      lead="binding"
-                      scope={{ type: "all" }}
-                      environmentList={environmentList}
-                      hasEnvTierFeature={hasEnvTierFeature}
-                    />
-                  )}
                 </FormField>
+                {unscopedDirectExecutionKind && (
+                  <DirectExecutionCallout
+                    kind={unscopedDirectExecutionKind}
+                    lead="binding"
+                    scope={{ type: "all" }}
+                    environmentList={environmentList}
+                    hasEnvTierFeature={hasEnvTierFeature}
+                  />
+                )}
                 {!projectName && (
                   <RolePermissionPreview
                     permissions={selectedRolePermissions}
                   />
                 )}
-              </>
+              </div>
             )}
           </div>
         </SheetBody>
@@ -2281,48 +2278,43 @@ export function MembersPage({ projectId }: { projectId?: string }) {
         style: "WARN",
         title: t("settings.members.cannot-revoke-self"),
       });
-      return false;
+      throw new Error(t("settings.members.cannot-revoke-self"));
     }
-    try {
-      const app = useAppStore.getState();
-      if (review.projectName) {
-        const currentProject = app.getProjectByName(review.projectName);
-        const currentPolicy = app.projectPoliciesByName[review.projectName];
-        if (
-          currentProject.name !== review.projectName ||
-          isDefaultProject(currentProject.name) ||
-          currentProject.state === State.DELETED ||
-          !hasProjectPermissionV2(currentProject, "bb.projects.setIamPolicy") ||
-          !currentPolicy
-        )
-          return false;
-        const policy = structuredClone(currentPolicy);
-        for (const binding of policy.bindings) {
-          binding.members = binding.members.filter(
-            (member) => !review.members.includes(member)
-          );
-        }
-        policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
-        await app.updateProjectIamPolicy(review.projectName, policy);
-      } else {
-        if (!hasWorkspacePermissionV2("bb.workspaces.setIamPolicy"))
-          return false;
-        await app.patchWorkspaceIamPolicy(
-          review.members.map((m) => ({ member: m, roles: [] }))
+    const app = useAppStore.getState();
+    if (review.projectName) {
+      const currentProject = app.getProjectByName(review.projectName);
+      const currentPolicy = app.projectPoliciesByName[review.projectName];
+      if (
+        currentProject.name !== review.projectName ||
+        isDefaultProject(currentProject.name) ||
+        currentProject.state === State.DELETED ||
+        !hasProjectPermissionV2(currentProject, "bb.projects.setIamPolicy") ||
+        !currentPolicy
+      )
+        return false;
+      const policy = structuredClone(currentPolicy);
+      for (const binding of policy.bindings) {
+        binding.members = binding.members.filter(
+          (member) => !review.members.includes(member)
         );
       }
-      if (!isRevocationReviewCurrent(review)) return;
-      pushNotification({
-        module: "bytebase",
-        style: "INFO",
-        title: t("settings.members.revoked"),
-      });
-      setSelectedMembers((current) =>
-        current.filter((member) => !review.members.includes(member))
+      policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
+      await app.updateProjectIamPolicy(review.projectName, policy);
+    } else {
+      if (!hasWorkspacePermissionV2("bb.workspaces.setIamPolicy")) return false;
+      await app.patchWorkspaceIamPolicy(
+        review.members.map((m) => ({ member: m, roles: [] }))
       );
-    } catch {
-      return false;
     }
+    if (!isRevocationReviewCurrent(review)) return;
+    pushNotification({
+      module: "bytebase",
+      style: "INFO",
+      title: t("settings.members.revoked"),
+    });
+    setSelectedMembers((current) =>
+      current.filter((member) => !review.members.includes(member))
+    );
   };
 
   const handleMemberUpdateBinding = (binding: MemberBinding) => {
@@ -2331,25 +2323,21 @@ export function MembersPage({ projectId }: { projectId?: string }) {
   };
 
   const handleMemberRevokeBinding = async (binding: MemberBinding) => {
-    try {
-      if (projectName && projectIamPolicy) {
-        const policy = structuredClone(projectIamPolicy);
-        for (const b of policy.bindings) {
-          b.members = b.members.filter((member) => member !== binding.binding);
-        }
-        policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
-        await updateProjectIamPolicy(projectName, policy);
-      } else {
-        await patchWorkspaceIamPolicy([{ member: binding.binding, roles: [] }]);
+    if (projectName && projectIamPolicy) {
+      const policy = structuredClone(projectIamPolicy);
+      for (const b of policy.bindings) {
+        b.members = b.members.filter((member) => member !== binding.binding);
       }
-      pushNotification({
-        module: "bytebase",
-        style: "INFO",
-        title: t("settings.members.revoked"),
-      });
-    } catch {
-      return false;
+      policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
+      await updateProjectIamPolicy(projectName, policy);
+    } else {
+      await patchWorkspaceIamPolicy([{ member: binding.binding, roles: [] }]);
     }
+    pushNotification({
+      module: "bytebase",
+      style: "INFO",
+      title: t("settings.members.revoked"),
+    });
   };
 
   const scope = projectName ? "project" : "workspace";

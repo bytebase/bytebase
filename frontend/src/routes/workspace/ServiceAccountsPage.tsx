@@ -132,8 +132,6 @@ function ServiceAccountTable({
         style: "SUCCESS",
         title: t("common.updated"),
       });
-    } catch {
-      return false;
     } finally {
       setIsDeactivating(false);
     }

@@ -220,6 +220,7 @@ describe("AgentPreferences", () => {
     act(() => useAgentStore.setState({ preferencesStorageError: true }));
 
     expect(screen.getByRole("alert")).toHaveTextContent("agent.preferences.storage-failed");
+    expect(screen.getByRole("alert")).toHaveClass("border-error/40", "bg-error/10");
     expect(screen.queryByText("agent.preferences.saved-locally")).toBeNull();
   });
 });

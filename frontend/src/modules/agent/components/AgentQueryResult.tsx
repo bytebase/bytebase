@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { PlainCellValue } from "@/components/PlainCellValue";
 import { QueryResultVerticalBody } from "@/components/QueryResultVerticalBody";
 import { QueryResultVerticalRow } from "@/components/QueryResultVerticalRow";
+import { Alert } from "@/components/ui/alert";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { getPlainValue } from "@/modules/sql-editor/components/ResultView/cell-value";
 import { QueryResultTableGrid } from "@/modules/sql-editor/components/ResultView/QueryResultTableGrid";
@@ -250,9 +251,9 @@ export function AgentQueryResult({
             )}
           </div>
           {resultSet.error ? (
-            <div className="text-error" role="alert">
+            <Alert variant="error" appearance="caption">
               {resultSet.error}
-            </div>
+            </Alert>
           ) : resultSet.columns.length > 0 && layout === "TABLE" ? (
             <AgentQueryResultTable resultSet={resultSet} />
           ) : resultSet.columns.length > 0 ? (

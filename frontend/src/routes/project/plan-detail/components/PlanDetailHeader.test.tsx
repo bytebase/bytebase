@@ -982,7 +982,9 @@ describe("PlanDetailHeader submitted issue behavior", () => {
     render(<PlanDetailHeader />);
     fireEvent.click(screen.getByRole("button", { name: "issue.batch-transition.close" }));
     fireEvent.click(screen.getByRole("button", { name: "issue.batch-transition.close" }));
-    await screen.findByText("Refresh failed");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Refresh failed");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
     fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(mocks.batchUpdateIssuesStatus).toHaveBeenCalledOnce();

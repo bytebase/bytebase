@@ -736,7 +736,6 @@ function WorkloadIdentityFlow({
         {isEditMode && (
           <Alert
             variant="info"
-            className="py-1.5"
             description={t("workload-identity.edit-banner", {
               email: workloadIdentity?.email,
             })}

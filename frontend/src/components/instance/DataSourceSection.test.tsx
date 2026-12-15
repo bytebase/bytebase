@@ -144,6 +144,10 @@ describe("DataSourceSection incomplete markers", () => {
     );
     expect(button).toBeTruthy();
     expect(button?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
+    expect(button).toHaveClass(
+      "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
+    );
+    expect(button).toHaveClass("border-control-border");
     expect(alert?.textContent).toContain("data-source.no-read-only-data-source");
     unmount();
   });

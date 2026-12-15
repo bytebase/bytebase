@@ -7,7 +7,6 @@ import {
   CircleX,
   ExternalLink,
   Hand,
-  Info,
   ListChecks,
   LoaderCircle,
 } from "lucide-react";
@@ -168,15 +167,17 @@ export function NeonImportStep({
     switch (phase) {
       case "running":
         return (
-          <p className="flex items-start gap-1.5 text-xs leading-4 text-control-light">
-            <Info className="mt-px size-3.5 shrink-0" />
-            <span>{t("instance.neon.import.banner.running")}</span>
-          </p>
+          <Alert
+            variant="info"
+            role="note"
+            description={t("instance.neon.import.banner.running")}
+          />
         );
       case "paused":
         if (unknown.length === 0) {
           return (
-            <NeonWarning
+            <Alert
+              variant={rejection ? "error" : "warning"}
               title={
                 rejection
                   ? t("instance.neon.import.banner.rejected-title")
@@ -236,7 +237,8 @@ export function NeonImportStep({
         );
       case "finished":
         return rejection ? (
-          <NeonWarning
+          <Alert
+            variant="error"
             title={t("instance.neon.import.banner.rejected-title")}
             description={[
               rejectionText(t, rejection),
@@ -245,7 +247,7 @@ export function NeonImportStep({
           />
         ) : (
           <Alert
-            variant="info"
+            variant="error"
             title={t("instance.neon.import.banner.finished-title")}
             description={t("instance.neon.import.banner.finished-body", {
               count: failed.length,

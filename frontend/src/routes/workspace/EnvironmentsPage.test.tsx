@@ -123,7 +123,8 @@ test("holds a failed environment deletion open for explicit retry and locks it w
   fireEvent.click(confirm);
   expect(deleteEnvironment).toHaveBeenCalledExactlyOnceWith("environments/development");
   await act(async () => rejectWrite(new ConnectError("cannot delete", Code.FailedPrecondition)));
-  expect(within(dialog).getByRole("alert")).toHaveTextContent("common.failed");
+  expect(within(dialog).getByRole("alert")).toHaveTextContent("cannot delete");
+  expect(within(dialog).getByRole("alert")).toHaveClass("mt-4");
   expect(confirm).toBeEnabled();
   expect(create).toBeEnabled();
   expect(reorder).toBeEnabled();
@@ -187,7 +188,11 @@ test("keeps a page-local reload requirement after closing an ambiguous delete", 
   await acknowledgeConsequences(dialog);
   fireEvent.click(confirm);
   await screen.findAllByText("common.action-outcome-unknown");
+  expect(within(dialog).getByRole("alert")).toHaveClass("border-warning/40", "bg-warning/10", "text-sm", "mt-4");
+  expect(dialog).toHaveAccessibleDescription("common.action-outcome-unknown");
   fireEvent.click(within(dialog).getByRole("button", { name: "common.cancel" }));
+  const warning = screen.getByText("common.action-outcome-unknown").closest('[role="alert"]');
+  expect(warning).toHaveClass("bg-warning/10", "text-main");
   expect(screen.getByRole("button", { name: "common.create" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "common.reorder" })).toBeDisabled();
   expect(screen.queryByRole("button", { name: "common.refresh" })).not.toBeInTheDocument();

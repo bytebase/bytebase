@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { EXTERNAL_URL_PLACEHOLDER } from "../gitopsWorkflowYaml";
 import { FilesSection } from "./FilesSection";
 
 const mocks = vi.hoisted(() => ({
@@ -10,7 +12,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => undefined },
   useTranslation: () => ({ t: (key: string) => key }),
-  Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey,
+  Trans: ({ i18nKey, components }: { i18nKey: string; components?: { code?: ReactNode } }) => (
+    <>{i18nKey}{components?.code}</>
+  ),
 }));
 vi.mock("@/lib/clipboard", () => ({
   writeTextToClipboard: mocks.writeTextToClipboard,
@@ -38,7 +42,7 @@ function renderFiles(urlMissing = false) {
         folder: "migrations",
         repositoryName: "",
         repositoryUrl: "",
-        files: [{ path, content }],
+        files: [{ path, content: urlMissing ? `url: ${EXTERNAL_URL_PLACEHOLDER}` : content }],
         urlMissing,
         exportCandidates: [],
         schemaDatabase: undefined,
@@ -70,6 +74,13 @@ test("keeps file-content Copy primary and path Copy secondary", async () => {
 
 test("retains missing-URL disabling without disabling path Copy", async () => {
   renderFiles(true);
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("gitops.setup.files.url-missing");
+  expect(alert).toHaveClass("text-main", "text-sm", "leading-5", "px-4", "py-3");
+  expect(alert).not.toHaveClass("text-warning");
+  expect(alert.querySelectorAll("svg")).toHaveLength(1);
+  expect(alert.querySelector("mark")).toHaveClass("text-main", "bg-warning/20");
+  expect(screen.getByText(EXTERNAL_URL_PLACEHOLDER, { selector: "pre mark" })).toHaveClass("text-warning");
   const copy = screen.getByRole("button", { name: "gitops.setup.files.copy-off" });
   const copyPath = screen.getByRole("button", { name: "gitops.setup.files.copy-path" });
   expect(copy).toBeDisabled();

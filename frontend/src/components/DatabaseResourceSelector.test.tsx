@@ -463,6 +463,19 @@ describe("DatabaseResourceSelector", () => {
     expect(within(container).getByRole("alert")).toHaveTextContent(
       "database-group.load-database-failed"
     );
+    const refresh = within(container).getByRole("button", {
+      name: "common.refresh",
+    });
+    expect(refresh).toHaveClass(
+      "border-control-border", "min-h-7", "whitespace-normal"
+    );
+    expect(refresh.closest('[data-slot="alert-actions"]')).toHaveClass(
+      "gap-2", "mt-3"
+    );
+    expect(refresh.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(refresh.closest('[role="alert"]')).toHaveClass("bg-error/10", "border-error/40", "text-sm");
+    expect(refresh.lastElementChild).toHaveClass("lucide-refresh-cw");
+    expect(refresh.lastElementChild).toHaveClass("size-3.5", "shrink-0");
     act(() => within(container).getByRole("button", { name: "common.refresh" }).click());
     await flushPromises();
 
@@ -473,6 +486,36 @@ describe("DatabaseResourceSelector", () => {
     expect(within(container).queryByRole("alert")).toBeNull();
     expect(container.textContent).toContain("hr");
     unmount();
+  });
+
+  test("moves only the load failure across both columns in narrow selectors", async () => {
+    let resize!: () => void;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    mocks.fetchDatabases.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { container, unmount } = renderIntoContainer(<Harness />);
+    try {
+      const picker = container.firstElementChild!;
+      const columns = picker.lastElementChild!;
+      const width = vi.spyOn(picker, "clientWidth", "get").mockReturnValue(600);
+      await flushPromises();
+      const error = () => within(container).getByRole("alert");
+      expect(columns.firstElementChild).toContainElement(error());
+      width.mockReturnValue(300);
+      act(() => resize());
+      expect(columns.previousElementSibling).toContainElement(error());
+      expect(columns.childElementCount).toBe(2);
+      width.mockReturnValue(600);
+      act(() => resize());
+      expect(columns.firstElementChild).toContainElement(error());
+      expect(mocks.fetchDatabases).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+      vi.unstubAllGlobals();
+    }
   });
 
   test("keeps a first-page permission denial local without an unhandled rejection", async () => {
@@ -515,26 +558,38 @@ describe("DatabaseResourceSelector", () => {
   });
 
   test("shows a next-page error while preserving rows and allowing retry", async () => {
+    let finishRetry!: () => void;
     mocks.fetchDatabases
       .mockResolvedValueOnce({
         databases: [{ name: "instances/prod/databases/db1" }],
         nextPageToken: "page-2",
       })
       .mockRejectedValueOnce(new ConnectError("unavailable", Code.Unavailable))
-      .mockResolvedValueOnce({
-        databases: [{ name: "instances/prod/databases/db2" }],
-        nextPageToken: "",
-      });
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finishRetry = () => resolve({
+          databases: [{ name: "instances/prod/databases/db2" }],
+          nextPageToken: "",
+        });
+      }));
     const { container, unmount } = renderIntoContainer(<Harness />);
     await flushPromises();
     act(() => within(container).getByRole("button", { name: "common.load-more" }).click());
     await flushPromises();
 
-    expect(within(container).getByRole("alert")).toHaveTextContent(
-      "database-group.load-database-failed"
-    );
+    const alert = within(container).getByRole("alert");
+    expect(alert).toHaveTextContent("database-group.load-database-failed");
+    expect(within(container).queryByRole("button", { name: "common.load-more" })).toBeNull();
+    const retry = within(alert).getByRole("button", { name: "common.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw");
     expect(container.textContent).toContain("db1");
-    act(() => within(container).getByRole("button", { name: "common.load-more" }).click());
+    act(() => retry.click());
+    expect(alert).toHaveAttribute("aria-busy", "true");
+    expect(retry).toHaveAccessibleName("common.loading...");
+    expect(retry).toBeDisabled();
+    expect(mocks.fetchDatabases).toHaveBeenCalledTimes(3);
+    expect(mocks.fetchDatabases.mock.calls[2]).toEqual(mocks.fetchDatabases.mock.calls[1]);
+    finishRetry();
     await flushPromises();
 
     expect(mocks.fetchDatabases).toHaveBeenLastCalledWith(

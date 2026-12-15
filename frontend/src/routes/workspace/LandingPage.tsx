@@ -3,7 +3,6 @@ import { createContextValues } from "@connectrpc/connect";
 import {
   ArrowDown,
   ArrowUp,
-  Bot,
   CircleDot,
   Database,
   GalleryHorizontalEnd,
@@ -59,8 +58,12 @@ import {
   WORKSPACE_ROUTE_WORKLOAD_IDENTITIES,
 } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
-import { Alert } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { QuickLinkButton, QuickLinkLink } from "@/components/ui/quick-link";
 import {
@@ -653,34 +656,26 @@ export function LandingPage(_: Record<string, never> = {}) {
             <Alert
               role="region"
               aria-label={t("landing.ai-setup.title")}
-              showIcon={false}
-              className="border-block-border bg-background text-main shadow-none"
+              variant="info"
+              actions={
+                <AlertActions>
+                  <RouterLink
+                    to={{
+                      name: SETTING_ROUTE_WORKSPACE_GENERAL,
+                      hash: "#ai-assistant",
+                      query: {
+                        [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
+                      },
+                    }}
+                    className={alertActionLinkClassName()}
+                  >
+                    {t("landing.ai-setup.action")}
+                  </RouterLink>
+                </AlertActions>
+              }
             >
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-xs bg-accent/10 text-accent">
-                  <Bot className="size-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-sm font-semibold">
-                    {t("landing.ai-setup.title")}
-                  </h2>
-                  <p className="text-sm text-control-light">
-                    {t("landing.ai-setup.description")}
-                  </p>
-                </div>
-                <RouterLink
-                  to={{
-                    name: SETTING_ROUTE_WORKSPACE_GENERAL,
-                    hash: "#ai-assistant",
-                    query: {
-                      [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
-                    },
-                  }}
-                  className={buttonVariants({ size: "sm" })}
-                >
-                  {t("landing.ai-setup.action")}
-                </RouterLink>
-              </div>
+              <h2 className="font-semibold">{t("landing.ai-setup.title")}</h2>
+              <p className="mt-1">{t("landing.ai-setup.description")}</p>
             </Alert>
           )}
 

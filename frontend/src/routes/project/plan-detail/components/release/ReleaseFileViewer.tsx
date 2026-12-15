@@ -260,14 +260,16 @@ function ReleaseFileViewerContent({
             }}
           />
         </div>
+      ) : settled ? (
+        <Alert variant="error" data-testid="release-file-statement-state">
+          {t("release.viewer.statement-unavailable")}
+        </Alert>
       ) : (
         <div
           className="text-sm text-control-light"
           data-testid="release-file-statement-state"
         >
-          {settled
-            ? t("release.viewer.statement-unavailable")
-            : t("common.loading")}
+          {t("common.loading")}
         </div>
       )}
     </>

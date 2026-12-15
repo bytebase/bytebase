@@ -23,16 +23,12 @@ export function AgentAIConfigurationRecovery() {
   return (
     <Alert
       variant="warning"
-      className="gap-x-2 p-2 sm:gap-x-3 sm:px-4 sm:py-3"
       title={t("agent.ai-not-configured.title")}
       description={t("agent.ai-not-configured.description")}
       data-agent-ai-configuration
       actions={
         allowConfigure ? (
-          <AlertActions
-            className="mt-2 sm:mt-3"
-            data-agent-ai-configuration-actions
-          >
+          <AlertActions data-agent-ai-configuration-actions>
             <AgentPrimaryActionLink
               to={{
                 name: SETTING_ROUTE_WORKSPACE_GENERAL,

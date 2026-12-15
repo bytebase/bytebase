@@ -10,9 +10,13 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { getErrorDetail } from "@/utils/connect";
 import { Alert } from "./alert";
 import { Button } from "./button";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
+
+// Return "keep-open" when the caller supplies recovery UI instead of a generic failure.
+type ConfirmationResult = void | boolean | "keep-open";
 
 type ConfirmationPopoverProps = {
   open: boolean;
@@ -20,7 +24,9 @@ type ConfirmationPopoverProps = {
   title: ReactNode;
   description?: ReactNode;
   confirmLabel: ReactNode;
-  onConfirm: () => void | boolean | Promise<void | boolean>;
+  // Opt in only when the rejected operation's error message is safe to display.
+  failureTitle?: string;
+  onConfirm: () => ConfirmationResult | Promise<ConfirmationResult>;
   trigger?: ReactElement;
   anchor?: RefObject<HTMLElement | null> | HTMLElement | null;
   finalFocus?: ComponentProps<typeof PopoverContent>["finalFocus"];
@@ -36,6 +42,7 @@ export function ConfirmationPopover({
   title,
   description,
   confirmLabel,
+  failureTitle,
   onConfirm,
   trigger,
   anchor,
@@ -54,7 +61,9 @@ export function ConfirmationPopover({
   const submittingRef = useRef(false);
   const mountedRef = useRef(true);
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<
+    "keep-open" | { title?: string; message: string }
+  >();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -67,7 +76,7 @@ export function ConfirmationPopover({
     if (open) {
       lastAnchorRef.current =
         anchor && "current" in anchor ? anchor.current : (anchor ?? null);
-      if (!submittingRef.current) setFailed(false);
+      if (!submittingRef.current) setFailure(undefined);
     }
   }, [anchor, open]);
 
@@ -80,14 +89,21 @@ export function ConfirmationPopover({
     if (!open || disabled || submittingRef.current) return;
     submittingRef.current = true;
     setPending(true);
-    setFailed(false);
+    setFailure(undefined);
     try {
       const result = await onConfirm();
       if (!mountedRef.current) return;
-      if (result === false) setFailed(true);
+      if (result === "keep-open") setFailure(result);
+      else if (result === false) setFailure({ message: t("common.failed") });
       else onOpenChange(false);
-    } catch {
-      if (mountedRef.current) setFailed(true);
+    } catch (error) {
+      if (!mountedRef.current) return;
+      const detail = failureTitle && getErrorDetail(error);
+      setFailure(
+        detail
+          ? { title: failureTitle, message: detail }
+          : { message: failureTitle || t("common.failed") }
+      );
     } finally {
       submittingRef.current = false;
       if (mountedRef.current) setPending(false);
@@ -100,7 +116,30 @@ export function ConfirmationPopover({
   };
 
   return (
-    <Popover open={open} onOpenChange={changeOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        // Dismissing an error notification must not also cancel the retry.
+        if (
+          !nextOpen &&
+          failure &&
+          (details.reason === "outside-press" || details.reason === "focus-out")
+        ) {
+          const target =
+            details.event instanceof FocusEvent
+              ? details.event.relatedTarget
+              : details.event.target;
+          if (
+            target instanceof Element &&
+            target.closest('[data-slot="toast-close"]')
+          ) {
+            details.cancel();
+            return;
+          }
+        }
+        changeOpen(nextOpen);
+      }}
+    >
       {trigger && <PopoverTrigger ref={triggerRef} render={trigger} />}
       <PopoverContent
         anchor={anchor}
@@ -126,10 +165,12 @@ export function ConfirmationPopover({
             </div>
           )}
           {children}
-          {failed && (
-            <Alert variant="error" appearance="caption">
-              {t("common.failed")}
-            </Alert>
+          {failure && failure !== "keep-open" && (
+            <Alert
+              variant="error"
+              title={failure.title}
+              description={failure.message}
+            />
           )}
           <div className="flex flex-wrap justify-end gap-2">
             <Button

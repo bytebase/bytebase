@@ -89,7 +89,6 @@ export function SemanticTypeDraftButton({
     const handoffContext = captureAgentPageHandoffContext(chatId);
     inFlight.current = true;
     setLoading(true);
-    setFailure(undefined);
     try {
       if (!context || !getSemanticTypeDraft(draftId, context))
         throw new DraftHandoffBlockedError(
@@ -122,6 +121,7 @@ export function SemanticTypeDraftButton({
         .getState()
         .recordSemanticTypeDraftHandoff(chatId, messageId, draftId, "opened");
       consumeSemanticTypeDraft(draftId, context);
+      setFailure(undefined);
       minimizeAgentAfterPageHandoff(handoffContext);
     } catch (error) {
       setFailure(

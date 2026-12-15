@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { FormError } from "@/components/ui/form";
 import {
   Sheet,
   SheetBody,
@@ -366,6 +365,10 @@ interface AttachResourcesPanelProps {
   onClose: () => void;
 }
 
+function revealBindingAlert(alert: HTMLDivElement | null) {
+  alert?.scrollIntoView?.({ block: "start" });
+}
+
 export function AttachResourcesPanel({
   show,
   review,
@@ -473,6 +476,8 @@ export function AttachResourcesPanel({
   }, [resourcesBindingWithOtherPolicy]);
 
   const [showOverrideConfirm, setShowOverrideConfirm] = useState(false);
+  const showOverrideWarning =
+    showOverrideConfirm && conflictingResources.length > 0;
 
   const onConfirm = () => {
     if (savingRef.current) return;
@@ -530,8 +535,8 @@ export function AttachResourcesPanel({
           <SheetTitle>{t("sql-review.attach-resource.self")}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody className="p-4">
-          <div className="flex flex-col gap-y-6">
+        <SheetBody className="gap-4 p-4">
+          <div className="flex shrink-0 flex-col gap-y-6">
             <p className="textinfolabel">
               {t("sql-review.attach-resource.label")}
             </p>
@@ -608,11 +613,10 @@ export function AttachResourcesPanel({
               </div>
             </div>
           </div>
-        </SheetBody>
-
-        {showOverrideConfirm && conflictingResources.length > 0 && (
-          <div className="px-4 py-3 border-t">
+          {showOverrideWarning && (
             <Alert
+              ref={revealBindingAlert}
+              className="shrink-0 scroll-mt-4"
               variant="warning"
               description={
                 <>
@@ -631,14 +635,17 @@ export function AttachResourcesPanel({
                 </>
               }
             />
-          </div>
-        )}
-
-        {saveError && (
-          <div className="px-4 pb-3">
-            <FormError>{saveError}</FormError>
-          </div>
-        )}
+          )}
+          {saveError && (
+            <Alert
+              ref={revealBindingAlert}
+              className="shrink-0 scroll-mt-4"
+              variant="error"
+            >
+              {saveError}
+            </Alert>
+          )}
+        </SheetBody>
 
         <SheetFooter className="px-4 py-3">
           <Button appearance="outline" disabled={saving} onClick={requestClose}>

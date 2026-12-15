@@ -476,6 +476,9 @@ describe("CreateInstanceView", () => {
     const button = [...container.querySelectorAll("button")].find((element) =>
       element.textContent?.includes("Use sample instance")
     ) as HTMLButtonElement;
+    expect(button.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(button.closest('[data-slot="alert-actions"]')).not.toBeNull();
+    expect(button).toHaveClass("min-h-7", "whitespace-normal");
     await act(async () => {
       button.click();
     });

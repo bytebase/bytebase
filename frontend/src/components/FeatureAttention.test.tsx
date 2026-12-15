@@ -175,6 +175,8 @@ describe("FeatureAttention", () => {
         button.textContent?.includes("subscription.request-n-days-trial")
     );
     expect(actionButton).toBeTruthy();
+    expect(actionButton?.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(actionButton?.closest('[data-slot="alert-actions"]')).not.toBeNull();
 
     act(() => {
       actionButton?.dispatchEvent(
@@ -223,7 +225,8 @@ describe("FeatureAttention", () => {
     const copy = container.querySelector(".whitespace-pre-line");
     const button = container.querySelector("button");
     const actions = button?.parentElement;
-    expect(actions).toBe(copy?.parentElement?.nextElementSibling);
+    expect(actions?.parentElement).toBe(copy?.parentElement?.nextElementSibling);
+    expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
     expect(actions?.classList.contains("mt-3")).toBe(true);
     expect(actions?.classList.contains("flex")).toBe(true);
     expect(actions?.classList.contains("justify-start")).toBe(true);
@@ -313,6 +316,10 @@ describe("FeatureAttention", () => {
     );
     expect(actionButton).toBeTruthy();
     const copy = alert?.querySelector("p");
+    expect(actionButton).toHaveClass(
+      "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
+    );
+    expect(actionButton).not.toHaveClass("whitespace-nowrap");
     const row = actionButton?.closest('[data-slot="alert-actions"]');
     expect(row).toBeTruthy();
     expect(row?.classList.contains("mt-3")).toBe(true);

@@ -34,7 +34,7 @@ import {
   useInstanceFormContext,
 } from "@/components/instance";
 import { SampleExpirationAlert } from "@/components/SampleExpirationAlert";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ResponsiveFormLayout } from "@/components/ui/form";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
@@ -667,9 +667,9 @@ export function InstanceDetailView({
                 description={t("db.project-instance-syncing-description")}
                 actions={
                   <AlertActions>
-                    <Button size="sm" appearance="outline" onClick={refresh}>
+                    <AlertRetryButton onClick={refresh}>
                       {t("common.refresh")}
-                    </Button>
+                    </AlertRetryButton>
                   </AlertActions>
                 }
               />
@@ -681,7 +681,11 @@ export function InstanceDetailView({
                 description={t("db.instance-databases-synced-description")}
                 actions={
                   <AlertActions>
-                    <Button size="sm" onClick={handleTransferSyncedDatabases}>
+                    <Button
+                      size="sm"
+                      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                      onClick={handleTransferSyncedDatabases}
+                    >
                       {t("db.instance-databases-synced-action")}
                     </Button>
                   </AlertActions>
@@ -699,6 +703,7 @@ export function InstanceDetailView({
                       <Button
                         size="sm"
                         appearance="outline"
+                        className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
                         onClick={() => setShowCreateDrawer(true)}
                       >
                         {t("db.instance-no-databases-action")}

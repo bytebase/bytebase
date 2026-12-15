@@ -9,11 +9,13 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { State } from "@/types/proto-es/v1/common_pb";
 import type { Instance } from "@/types/proto-es/v1/instance_service_pb";
 import { extractInstanceResourceName } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 
 interface InstanceDeleteDialogProps {
   open: boolean;
@@ -33,7 +35,7 @@ export function InstanceDeleteDialog({
   const { t } = useTranslation();
   const [confirmText, setConfirmText] = useState("");
   const [deleting, setDeleting] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const deletingRef = useRef(false);
   const archivedNameRef = useRef<string | null>(null);
   const instanceId = useMemo(
@@ -55,7 +57,7 @@ export function InstanceDeleteDialog({
   useEffect(() => {
     if (open && !deletingRef.current) {
       setConfirmText("");
-      setFailed(false);
+      setDeleteError("");
       archivedNameRef.current = null;
     }
   }, [open, instance.name]);
@@ -69,7 +71,7 @@ export function InstanceDeleteDialog({
     if (!canConfirm || deletingRef.current) return;
     deletingRef.current = true;
     setDeleting(true);
-    setFailed(false);
+    setDeleteError("");
     try {
       const store = useAppStore.getState();
       if (!isArchived && archivedNameRef.current !== instance.name) {
@@ -85,7 +87,7 @@ export function InstanceDeleteDialog({
       onOpenChange(false);
       onDeleted?.();
     } catch (error: unknown) {
-      setFailed(true);
+      setDeleteError(getErrorDetail(error) || t("common.failed"));
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
@@ -121,12 +123,17 @@ export function InstanceDeleteDialog({
             autoComplete="off"
           />
         </div>
-        {failed && (
-          <Alert variant="error" appearance="caption" className="mt-3">
-            {t("common.failed")}
+        {deleteError && (
+          <Alert variant="error" className="mt-4">
+            {deleteError}
           </Alert>
         )}
-        <div className="mt-6 flex justify-end gap-x-2">
+        <div
+          className={cn(
+            "flex justify-end gap-x-2",
+            deleteError ? "mt-4" : "mt-6"
+          )}
+        >
           <Button
             appearance="outline"
             disabled={deleting}

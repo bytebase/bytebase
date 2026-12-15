@@ -304,6 +304,7 @@ export function DeactivateAccountDialog({
   const { t } = useTranslation();
   return (
     <ConfirmationPopover
+      failureTitle={t("common.failed")}
       open={!!account}
       onOpenChange={(open) => {
         if (!open && !pending) onCancel();

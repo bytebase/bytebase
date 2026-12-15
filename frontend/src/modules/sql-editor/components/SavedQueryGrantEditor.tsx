@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AccountMultiSelect } from "@/components/AccountMultiSelect";
 import { UserCell } from "@/components/UserCell";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
@@ -195,7 +196,10 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
   );
 
   // Whether the write succeeded — Add keeps its staged chips on failure.
-  const writeGrants = async (next: Grant[]): Promise<boolean> => {
+  const writeGrants = async (
+    next: Grant[],
+    removing = false
+  ): Promise<boolean> => {
     if (!policy || savingRef.current) return false;
     // The write belongs to the editor state it started from; once a switch to
     // another saved query bumps the generation, its completion must neither
@@ -244,6 +248,7 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
         // generation bump makes the guarded finally skip it.
         setSaving(false);
         savingRef.current = false;
+        if (removing) setRemoval(null);
         await load();
         return false;
       }
@@ -253,6 +258,7 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
         title:
           error instanceof ConnectError ? error.message : t("common.error"),
       });
+      if (removing) throw error;
       return false;
     } finally {
       if (generation === loadGeneration.current) {
@@ -327,7 +333,12 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
   const removeMember = async (member: string) => {
     if (!canManage || removal?.generation !== loadGeneration.current)
       return false;
-    if (await writeGrants(grants.filter((grant) => grant.member !== member))) {
+    if (
+      await writeGrants(
+        grants.filter((grant) => grant.member !== member),
+        true
+      )
+    ) {
       // The row holding the focused remove button just unmounted.
       sectionRef.current?.focus();
       return true;
@@ -344,17 +355,18 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
     // A failed read must not look like "nothing to manage" — say so and
     // offer a retry in place.
     return (
-      <div className="flex items-center gap-x-2 text-sm text-control-light">
-        <span>{t("sql-editor.saved-query-share.load-failed")}</span>
-        <Button
-          type="button"
-          appearance="link"
-          size="sm"
-          onClick={() => void load()}
-        >
-          {t("common.refresh")}
-        </Button>
-      </div>
+      <Alert
+        variant="error"
+        actions={
+          <AlertActions>
+            <AlertRetryButton onClick={() => void load()}>
+              {t("common.refresh")}
+            </AlertRetryButton>
+          </AlertActions>
+        }
+      >
+        {t("sql-editor.saved-query-share.load-failed")}
+      </Alert>
     );
   }
 
@@ -494,6 +506,7 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
           )
         ))}
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         key={savedQuery.name}
         open={removal !== null}
         anchor={removal?.anchor}

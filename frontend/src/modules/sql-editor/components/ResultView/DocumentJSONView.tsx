@@ -19,6 +19,7 @@ import {
 import { normalizeSearchQuery } from "./detail-panel-search";
 
 interface DocumentJSONViewProps {
+  className?: string;
   result: QueryResult;
   disallowCopyingData: boolean;
   compact: boolean;
@@ -50,6 +51,7 @@ const findDocumentIndex = (
 };
 
 export function DocumentJSONView({
+  className,
   result,
   disallowCopyingData,
   compact,
@@ -233,7 +235,8 @@ export function DocumentJSONView({
       aria-label={t("sql-editor.json-view")}
       className={cn(
         "relative w-full min-h-0 overflow-hidden border border-control-border",
-        compact ? "h-80" : "flex-1"
+        compact ? "h-80" : "flex-1",
+        className
       )}
       onMouseLeave={() => updateCopyAction(cursorLineNumberRef.current)}
       onCopyCapture={(event) => {

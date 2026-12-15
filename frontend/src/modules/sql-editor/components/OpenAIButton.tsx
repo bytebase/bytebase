@@ -3,7 +3,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
-import { buttonVariants } from "@/components/ui/button";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
 import { IconButton } from "@/components/ui/icon-button";
 import {
   Popover,
@@ -90,15 +94,16 @@ function AINotConfiguredButton({
       />
       <PopoverContent
         align="end"
-        className="max-w-[20rem]"
+        className="max-w-[min(20rem,var(--available-width))] border-0 p-0"
         aria-label={t("agent.self")}
       >
-        <div className="flex flex-col">
-          <div className="border-b pb-1 font-semibold">{t("agent.self")}</div>
-          <div className="pt-2 flex flex-col text-control-light">
-            <p>
-              {t("plugin.ai.not-configured.self")}{" "}
-              {allowConfigure ? (
+        <Alert
+          variant="warning"
+          title={t("agent.self")}
+          description={t("plugin.ai.not-configured.self")}
+          actions={
+            allowConfigure ? (
+              <AlertActions>
                 <RouterLink
                   to={{
                     name: SETTING_ROUTE_WORKSPACE_GENERAL,
@@ -107,23 +112,21 @@ function AINotConfiguredButton({
                       [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
                     },
                   }}
-                  className={buttonVariants({
-                    appearance: "link",
-                    size: "sm",
-                    className: "h-auto p-0 text-accent",
-                  })}
-                  onClick={() => {
-                    setOpen(false);
-                  }}
+                  className={alertActionLinkClassName()}
+                  onClick={() => setOpen(false)}
                 >
                   {t("plugin.ai.not-configured.go-to-configure")}
                 </RouterLink>
-              ) : (
-                t("plugin.ai.not-configured.contact-admin-to-configure")
-              )}
+              </AlertActions>
+            ) : undefined
+          }
+        >
+          {!allowConfigure && (
+            <p className="mt-1">
+              {t("plugin.ai.not-configured.contact-admin-to-configure")}
             </p>
-          </div>
-        </div>
+          )}
+        </Alert>
       </PopoverContent>
     </Popover>
   );

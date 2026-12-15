@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { within } from "@testing-library/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -119,8 +120,8 @@ vi.mock("../ui/dialog", () => ({
       {children}
     </div>
   ),
-  DialogDescription: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
+  DialogDescription: (props: React.ComponentProps<"p">) => (
+    <p data-testid="dialog-description" {...props} />
   ),
   DialogFooter: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
@@ -130,7 +131,8 @@ vi.mock("../ui/dialog", () => ({
   ),
 }));
 
-vi.mock("../ui/button", () => ({
+vi.mock("../ui/button", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../ui/button")>()),
   Button: ({
     children,
     disabled,
@@ -661,9 +663,11 @@ describe("InstanceFormButtons", () => {
       await flushPromises();
     });
 
-    expect(container.querySelector("p.text-error")).toHaveAttribute(
-      "data-agent-sensitive"
-    );
+    const alert = within(container).getByRole("alert");
+    const evidence = alert.querySelector("p[data-agent-sensitive]");
+    expect(evidence).toHaveTextContent("private-host.example.com:5432: i/o timeout");
+    expect(evidence).toHaveClass("whitespace-pre-wrap", "wrap-anywhere", "text-main");
+    expect(evidence).not.toHaveClass("text-error");
 
     const askAgentButton = Array.from(
       container.querySelectorAll("button")
@@ -672,7 +676,9 @@ describe("InstanceFormButtons", () => {
     );
     expect(askAgentButton).toBeDefined();
     expect(askAgentButton).toHaveAttribute("data-appearance", "ghost");
-    expect(askAgentButton).toHaveAttribute("data-size", "md");
+    expect(askAgentButton).toHaveAttribute("data-size", "sm");
+    expect(askAgentButton?.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(askAgentButton?.closest('[data-slot="alert-actions"]')).not.toBeNull();
     expect(askAgentButton).not.toHaveClass("border-accent");
     expect(askAgentButton?.querySelector(".lucide-bot")).not.toBeNull();
 
@@ -877,20 +883,31 @@ describe("InstanceFormButtons", () => {
       await flushPromises();
     });
 
-    const askAgentButton = Array.from(
-      container.querySelectorAll("button")
-    ).find((button) =>
-      button.textContent?.includes("instance.ask-agent-about-error")
-    );
-    expect(askAgentButton).toBeDefined();
+    const dialog = within(container).getByTestId("dialog-content");
+    const alert = within(dialog).getByRole("alert");
+    expect(alert).toHaveClass("mt-4");
+    const evidence = within(alert).getByTestId("dialog-description");
+    expect(evidence).toHaveTextContent("instance.unable-to-connect");
+    expect(evidence).toHaveAttribute("data-agent-sensitive");
+    expect(evidence).toHaveClass("whitespace-pre-wrap", "wrap-anywhere", "text-main");
+    const actions = alert.querySelector('[data-slot="alert-footer"] [data-slot="alert-actions"]');
+    expect(actions).toContainElement(within(alert).getByRole("link"));
+    const askAgentButton = within(alert).getByRole("button", {
+      name: "instance.ask-agent-about-error",
+    });
+    expect(actions).toContainElement(askAgentButton);
     expect(askAgentButton).toHaveAttribute("data-appearance", "ghost");
-    expect(askAgentButton).toHaveAttribute("data-size", "md");
-    expect(askAgentButton?.querySelector(".lucide-bot")).not.toBeNull();
+    expect(askAgentButton).toHaveAttribute("data-size", "sm");
+    expect(askAgentButton.querySelector(".lucide-bot")).not.toBeNull();
+    for (const name of ["common.cancel", "common.continue-anyway"]) {
+      expect(alert).not.toContainElement(within(dialog).getByRole("button", { name }));
+    }
 
     await act(async () => {
-      askAgentButton?.click();
+      askAgentButton.click();
     });
 
+    expect(within(container).queryByTestId("dialog-content")).toBeNull();
     expect(onAskAgent).toHaveBeenCalledOnce();
     expect(onAskAgent.mock.calls[0][0]).toContain("auth_failed");
     expect(mocks.createInstance).not.toHaveBeenCalled();
@@ -1003,9 +1020,9 @@ describe("InstanceFormButtons", () => {
       await flushPromises();
     });
 
-    expect(
-      container.querySelector("p.text-error")?.parentElement
-    ).toHaveClass("mx-auto", "w-full", "max-w-5xl");
+    expect(within(container).getByRole("alert").parentElement).toHaveClass(
+      "mx-auto", "w-full", "max-w-5xl"
+    );
 
     await act(async () => {
       root.unmount();

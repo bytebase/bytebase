@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DatabaseTableView } from "@/components/database";
 import { ProjectSelect } from "@/components/ProjectSelect";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { FormError } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Sheet,
@@ -13,8 +13,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
+import { getErrorDetail } from "@/utils/connect";
 
 export function TransferProjectSheet({
   open,
@@ -38,7 +40,8 @@ export function TransferProjectSheet({
     initialProjectName ?? ""
   );
   const [transferring, setTransferring] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string>();
+  const errorRef = useRef<HTMLDivElement>(null);
   const [reviewedDatabases, setReviewedDatabases] = useState<Database[]>([]);
   const transferringRef = useRef(false);
   const wasOpenRef = useRef(false);
@@ -48,10 +51,14 @@ export function TransferProjectSheet({
       setMode("project");
       setSelectedProject(initialProjectName ?? "");
       setReviewedDatabases(databases.map((database) => ({ ...database })));
-      setError(false);
+      setError(undefined);
     }
     wasOpenRef.current = open;
   }, [databases, initialProjectName, open]);
+
+  useLayoutEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
 
   return (
     <Sheet
@@ -64,18 +71,15 @@ export function TransferProjectSheet({
         <SheetHeader closeDisabled={transferring}>
           <SheetTitle>{t("database.transfer-project")}</SheetTitle>
         </SheetHeader>
-        <SheetBody className="gap-y-4 overflow-hidden">
+        <SheetBody className="gap-y-4">
           <p className="shrink-0 text-sm text-control-light">
             {t("common.n-selected", { n: reviewedDatabases.length })}
           </p>
 
-          {/* Table is naturally sized — short lists stay short. When the
-              row count would push the SheetBody past its bounds, this
-              wrapper is the only flex child without `shrink-0`, so it
-              shrinks to absorb the overflow and `overflow-y-auto` engages.
-              `min-h-0` lifts the implicit `min-height: auto` floor so the
-              shrink can go below the natural content height. */}
-          <div className="min-h-0 overflow-y-auto">
+          {/* A failure must not collapse the reviewed list to zero height. */}
+          <div
+            className={cn("overflow-y-auto", error ? "min-h-20" : "min-h-0")}
+          >
             <DatabaseTableView databases={reviewedDatabases} />
           </div>
 
@@ -102,8 +106,16 @@ export function TransferProjectSheet({
               />
             </div>
           )}
+          {error && (
+            <Alert
+              ref={errorRef}
+              variant="error"
+              className="shrink-0 scroll-mb-4"
+            >
+              {error}
+            </Alert>
+          )}
         </SheetBody>
-        {error && <FormError className="px-6">{t("common.failed")}</FormError>}
         <SheetFooter>
           <Button
             appearance="secondary"
@@ -118,14 +130,14 @@ export function TransferProjectSheet({
               if (transferringRef.current) return;
               transferringRef.current = true;
               setTransferring(true);
-              setError(false);
+              setError(undefined);
               try {
                 const target =
                   mode === "unassign" ? defaultProjectName : selectedProject;
                 await onTransfer(target, reviewedDatabases);
                 onClose();
-              } catch {
-                setError(true);
+              } catch (cause) {
+                setError(getErrorDetail(cause) || t("common.failed"));
               } finally {
                 transferringRef.current = false;
                 setTransferring(false);

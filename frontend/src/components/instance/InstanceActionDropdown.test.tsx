@@ -360,7 +360,9 @@ describe("InstanceActionDropdown", () => {
       await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
       if (force) await act(async () => screen.getByRole("checkbox").click());
       await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
-      expect(screen.getByRole("dialog")).toHaveTextContent("common.action-outcome-unknown");
+      expect(screen.getByRole("alert")).toHaveTextContent("common.action-outcome-unknown");
+      expect(screen.getByRole("alert")).toHaveClass("text-main");
+      expect(screen.getByRole("dialog")).not.toHaveTextContent("common.failed");
       expect(screen.getByRole("button", { name: "common.archive" })).toBeDisabled();
       expect(screen.getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
       expect(mocks.archiveInstance).toHaveBeenCalledOnce();
@@ -378,6 +380,7 @@ describe("InstanceActionDropdown", () => {
       await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
       await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
       expect(screen.getByRole("dialog")).toHaveTextContent("common.failed");
+      expect(screen.getByRole("alert")).toHaveTextContent("blocked");
       expect(screen.getByRole("button", { name: "common.archive" })).toBeEnabled();
       expect(screen.getByRole("button", { name: "common.more" })).toBeEnabled();
       await act(async () => screen.getByRole("button", { name: "common.archive" }).click());

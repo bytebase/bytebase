@@ -29,6 +29,7 @@ import {
   type SelectionAction,
   SelectionActionBar,
 } from "@/components/SelectionActionBar";
+import { Alert } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -49,7 +50,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FormError } from "@/components/ui/form";
 import {
   WorkspacePageContent,
   WorkspacePageFooter,
@@ -89,6 +89,7 @@ import {
   hasProjectPermissionV2,
   hasWorkspacePermissionV2,
 } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 
 const parseProjectSearch = createAdvancedSearchParser(["state", "label"]);
 
@@ -123,6 +124,7 @@ function ConfirmDialog({
   title,
   description,
   okText,
+  failureTitle,
   onOk,
   onCancel,
   children,
@@ -132,6 +134,7 @@ function ConfirmDialog({
   title: string;
   description: ReactNode;
   okText: string;
+  failureTitle: string;
   onOk: () => Promise<void | boolean>;
   onCancel: () => void;
   children?: React.ReactNode;
@@ -139,9 +142,9 @@ function ConfirmDialog({
   const { t } = useTranslation();
   const pendingRef = useRef(false);
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<{ title?: string; message: string }>();
   useEffect(() => {
-    if (open) setFailed(false);
+    if (open) setFailure(undefined);
   }, [open]);
 
   if (!open) return null;
@@ -155,11 +158,16 @@ function ConfirmDialog({
     if (pendingRef.current) return;
     pendingRef.current = true;
     setPending(true);
-    setFailed(false);
+    setFailure(undefined);
     try {
-      if ((await onOk()) === false) setFailed(true);
-    } catch {
-      setFailed(true);
+      if ((await onOk()) === false) setFailure({ message: t("common.failed") });
+    } catch (error) {
+      const detail = getErrorDetail(error);
+      setFailure(
+        detail
+          ? { title: failureTitle, message: detail }
+          : { message: failureTitle }
+      );
     } finally {
       pendingRef.current = false;
       setPending(false);
@@ -179,8 +187,17 @@ function ConfirmDialog({
           {description}
         </Description>
         {children && <div className="mt-4">{children}</div>}
-        {failed && <FormError>{t("common.failed")}</FormError>}
-        <div className="mt-6 flex justify-end gap-x-2">
+        {failure && (
+          <Alert
+            variant="error"
+            className="mt-4"
+            title={failure.title}
+            description={failure.message}
+          />
+        )}
+        <div
+          className={cn("flex justify-end gap-x-2", failure ? "mt-4" : "mt-6")}
+        >
           <Button appearance="outline" disabled={pending} onClick={onCancel}>
             {t("common.cancel")}
           </Button>
@@ -306,6 +323,7 @@ function ProjectActionDropdown({
           name: project.title,
         })}
         confirmLabel={t("common.archive")}
+        failureTitle={t("common.failed")}
         onConfirm={handleArchive}
       />
     </>
@@ -565,7 +583,7 @@ export function ProjectsPage() {
         title: t("project.batch.archive.error"),
         description: err.message,
       });
-      return false;
+      throw error;
     }
   }, [selectedProjectList, t, handleBatchOperation]);
 
@@ -656,7 +674,7 @@ export function ProjectsPage() {
         title: t("project.batch.delete.error"),
         description: err.message,
       });
-      return false;
+      throw error;
     }
   }, [deleteTargets, t, handleBatchOperation]);
 
@@ -823,6 +841,7 @@ export function ProjectsPage() {
         })}
         description={t("project.batch.archive.description")}
         okText={t("common.archive")}
+        failureTitle={t("project.batch.archive.error")}
         onOk={handleBatchArchive}
         onCancel={() => setShowArchiveConfirm(false)}
       >
@@ -849,6 +868,7 @@ export function ProjectsPage() {
           </div>
         }
         okText={t("common.delete")}
+        failureTitle={t("project.batch.delete.error")}
         onOk={handleBatchDelete}
         onCancel={() => setDeleteTargets(undefined)}
       >

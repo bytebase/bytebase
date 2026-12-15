@@ -345,6 +345,7 @@
       "open": "打开规则草稿",
       "opened": "已打开规则草稿",
       "queue": {
+        "check-failed": "无法验证脱敏规则草稿，请重试。",
         "editing": "编辑中",
         "needs-recheck": "脱敏规则或语义类型已更改。请重新检查草稿后再继续。",
         "pending": "待处理",
@@ -1187,6 +1188,7 @@
       }
     },
     "delete-rule-title": "删除审批规则“{{name}}”？",
+    "editor-owner-changed": "账号或工作空间已变更。请重新打开编辑器，检查当前审批规则后再保存。",
     "issue-review": {
       "and-n-other-users": "{{names}} 和另外 {{count}} 位用户",
       "approved-by": "已批准",
@@ -1493,7 +1495,7 @@
     "project-instance-synced-title": "数据库已连接",
     "project-instance-syncing-description": "这可能需要几秒到几分钟。你可以稍后刷新此页面。",
     "project-instance-syncing-empty": "数据库仍在同步中。稍后刷新此页面即可在这里看到它们。",
-    "project-instance-syncing-title": "<instance></instance> 的数据库正在同步。",
+    "project-instance-syncing-title": "<instance /> 的数据库正在同步。",
     "schema": {
       "default": "默认 Schema"
     },
@@ -4822,6 +4824,7 @@
     "and-n-more-databases": "及其他 {{n}} 个数据库",
     "batch-export": {
       "failed-for-db": "无法导出 {{db}} 的数据",
+      "lookup-failed": "无法检查本次批量导出的权限。",
       "partial": "部分批量导出",
       "self": "批量导出",
       "tooltip": "最多选择 {{max}} 个数据库，批量导出最后一次执行的查询结果"

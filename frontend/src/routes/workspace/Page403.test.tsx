@@ -79,7 +79,9 @@ describe("Page403", () => {
     expect(link).toBeTruthy();
     const actions = link?.closest('[data-slot="alert-actions"]');
     const footer = actions?.parentElement;
-    expect(actions).toHaveClass("mt-3", "gap-2", "pl-8", "flex-wrap");
+    expect(actions).toHaveClass("mt-3", "gap-2", "flex-wrap");
+    expect(actions).not.toHaveClass("pl-8");
+    expect(container.querySelector('[role="alert"] > svg')).toHaveClass("size-5", "lucide-circle-alert");
     expect(footer).toHaveAttribute("data-slot", "alert-footer");
     expect(footer?.parentElement?.lastElementChild).toBe(footer);
     expect(link).toHaveClass(

@@ -209,18 +209,21 @@ export function QueryPlanResultView({
 
   if (failure !== undefined) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-4">
         <Alert
+          className="shrink-0"
           variant="error"
           title={t("sql-editor.query-plan-load-failed")}
           description={failure || undefined}
         />
         {rawPlan ? (
-          <TextPlan
-            source={rawPlan}
-            disallowCopyingData={disallowCopyingData}
-            translate={translatePlan}
-          />
+          <div className="min-h-32 flex-1">
+            <TextPlan
+              source={rawPlan}
+              disallowCopyingData={disallowCopyingData}
+              translate={translatePlan}
+            />
+          </div>
         ) : null}
       </div>
     );

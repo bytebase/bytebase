@@ -211,6 +211,7 @@ export function ProjectDatabaseGroupDetailPage({
       />
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         key={resourceName}
         anchor={deleteAnchor}
         open={deleteTarget !== null && deleteTarget.name === resourceName}

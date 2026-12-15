@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Database,
   PlugZap,
-  RotateCw,
   SquareTerminal,
   UsersRound,
   Workflow,
@@ -26,8 +25,8 @@ import { HumanizeTs } from "@/components/HumanizeTs";
 import { IssueStatusIcon } from "@/components/IssueStatusIcon";
 import { ProjectPageLayout } from "@/components/ProjectPageLayout";
 import { RouterLink } from "@/components/RouterLink";
-import { Alert, AlertActions } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
 import { usePlanFeature } from "@/hooks/useAppState";
 import { projectSetupTarget } from "@/lib/projectSetupTarget";
 import { LandingAgentComposer } from "@/modules/agent/components/LandingAgentComposer";
@@ -727,28 +726,30 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
           </div>
           {(activeIssueStatus === "error" ||
             activeIssueStatus === "partial") && (
-            <Alert variant="warning" className="mb-3">
-              {activeIssueStatus === "partial"
-                ? t("project.home.active-issues-partial")
-                : t("project.home.active-issues-load-error")}
-              {activeIssueState.canRetry && (
-                <AlertActions>
-                  <Button
-                    type="button"
-                    size="sm"
-                    appearance="outline"
-                    disabled={activeIssueState.pending}
-                    onClick={() => retryActiveIssues.current()}
-                  >
-                    <RotateCw />
-                    {t("common.retry")}
-                  </Button>
-                  {activeIssueState.pending && (
-                    <span role="status">{t("common.loading")}</span>
-                  )}
-                </AlertActions>
-              )}
-            </Alert>
+            <Alert
+              variant={activeIssueStatus === "partial" ? "warning" : "error"}
+              className="mb-3"
+              description={
+                activeIssueStatus === "partial"
+                  ? t("project.home.active-issues-partial")
+                  : t("project.home.active-issues-load-error")
+              }
+              actions={
+                activeIssueState.canRetry ? (
+                  <AlertActions>
+                    <AlertRetryButton
+                      disabled={activeIssueState.pending}
+                      onClick={() => retryActiveIssues.current()}
+                    >
+                      {t("common.retry")}
+                    </AlertRetryButton>
+                    {activeIssueState.pending && (
+                      <span role="status">{t("common.loading")}</span>
+                    )}
+                  </AlertActions>
+                ) : undefined
+              }
+            />
           )}
           {activeIssues.length ? (
             <div className="border-t border-block-border">
@@ -864,6 +865,22 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
                 </RouterLink>
               ))}
             </div>
+          ) : availability === "unknown" && canPreviewDatabases ? (
+            <Alert
+              variant="error"
+              description={t("project.home.databases-load-error")}
+              actions={
+                <AlertActions>
+                  <AlertRetryButton
+                    onClick={() =>
+                      setDiscoveryRefreshToken((value) => value + 1)
+                    }
+                  >
+                    {t("common.refresh")}
+                  </AlertRetryButton>
+                </AlertActions>
+              }
+            />
           ) : (
             <div className="border-t border-block-border py-4 text-sm text-control-light">
               <p>
@@ -871,23 +888,10 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
                   ? t("common.loading")
                   : availability === "empty"
                     ? t("project.home.no-databases")
-                    : canPreviewDatabases
-                      ? t("project.home.databases-load-error")
-                      : t("project.home.databases-unavailable")}
+                    : t("project.home.databases-unavailable")}
               </p>
               {availability === "empty" && databaseSetupDescription && (
                 <p className="mt-1">{databaseSetupDescription}</p>
-              )}
-              {availability === "unknown" && canPreviewDatabases && (
-                <Button
-                  type="button"
-                  size="sm"
-                  appearance="outline"
-                  className="mt-2"
-                  onClick={() => setDiscoveryRefreshToken((value) => value + 1)}
-                >
-                  {t("common.refresh")}
-                </Button>
               )}
             </div>
           )}

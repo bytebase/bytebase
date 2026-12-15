@@ -685,6 +685,23 @@ function TestHarness({ rerenderToken }: { rerenderToken: number }) {
   );
 }
 
+it("uses the shared warning frame for targets without an environment", async () => {
+  mocks.databaseStore.getDatabaseByName.mockImplementation((name: string) => ({ name, effectiveEnvironment: "" }));
+  const page = buildPageState();
+  if (page.plan.specs[0].config.case === "changeDatabaseConfig") {
+    page.plan.specs[0].config.value.targets = [DB_WIDGETS];
+  }
+  act(() => root.render(<PlanDetailProvider value={page}><PlanDetailChangesBranch selectedSpecId="spec-1" onSelectedSpecIdChange={vi.fn()} /></PlanDetailProvider>));
+  await flush();
+  const warning = container.querySelector('[role="alert"]');
+  expect(warning?.textContent).toContain("plan.targets.non-env-warning.one");
+  expect(warning?.classList.contains("px-4")).toBe(true);
+  expect(warning?.classList.contains("py-3")).toBe(true);
+  expect(warning?.classList.contains("px-3")).toBe(false);
+  expect(warning?.classList.contains("py-2")).toBe(false);
+  expect(warning?.classList.contains("text-main")).toBe(true);
+});
+
 function StatefulSpecHarness({
   targets = [[], []],
 }: {

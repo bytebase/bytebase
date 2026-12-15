@@ -303,7 +303,7 @@ describe("DatabasesPage", () => {
     const transfer = await openTransfer();
     fireEvent.click(transfer);
 
-    expect(await screen.findByText("common.failed")).toBeVisible();
+    expect(await screen.findByText("transfer failed")).toBeVisible();
     expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "true");
     expect(screen.getByTestId("database-table")).toHaveAttribute("data-refresh-token", "0");
     expect(mocks.batchOperationDatabases).toEqual([first]);

@@ -196,6 +196,11 @@ describe("ProjectPicker", () => {
     render(view());
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("project.picker.recent-error");
+    const retry = within(alert).getByRole("button", { name: "common.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.lastElementChild).toHaveClass(
+      "lucide-refresh-cw", "size-3.5", "shrink-0"
+    );
     expect(screen.getByRole("button", { name: "Billing" })).toBeVisible();
     fireEvent.click(within(alert).getByRole("button", { name: "common.retry" }));
     expect(await screen.findByRole("button", { name: "Orders" })).toBeVisible();
@@ -220,6 +225,8 @@ describe("ProjectPicker", () => {
     fireEvent.click(screen.getByRole("button", { name: "common.load-more" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("project.picker.load-error");
+    const retry = within(alert).getByRole("button", { name: "common.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(screen.getByRole("button", { name: "Orders" })).toBeVisible();
     fireEvent.click(within(alert).getByRole("button", { name: "common.retry" }));
     expect(await screen.findByRole("button", { name: "Billing" })).toBeVisible();

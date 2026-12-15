@@ -90,6 +90,7 @@ describe("ProjectMaskingExemptionPage revocation scope", () => {
     mocks.read.mockRejectedValueOnce(new Error("Policy read unavailable"));
     render(<ProjectMaskingExemptionPage projectId="a" />);
     const retry = await screen.findByRole("button", { name: "common.retry" });
+    expect(retry).toHaveClass("min-h-7", "whitespace-normal", "text-xs");
     let finish!: (value: PolicyFixture) => void;
     mocks.read.mockImplementation(() => new Promise<PolicyFixture>((resolve) => { finish = resolve; }));
     act(() => { retry.click(); retry.click(); });

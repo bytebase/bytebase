@@ -244,7 +244,7 @@ export function ResultView({
   // opens the access-grant drawer (pre-filled with this database, statement,
   // and unmask + export checked). The button self-hides when the project
   // doesn't allow just-in-time access.
-  const requestExportButton =
+  const exportSlot =
     grantLoading || failedDatabases.length > 0 ? (
       <ExportGrantLookupStatus
         loading={grantLoading}
@@ -257,6 +257,19 @@ export function ResultView({
         targets={[database.name]}
       />
     ) : null;
+
+  const lookupFailed = !grantLoading && failedDatabases.length > 0;
+  const requestExportButton = lookupFailed ? null : exportSlot;
+  const exportGrantError = lookupFailed ? (
+    <div
+      className={cn(
+        "mb-2 shrink-0 empty:hidden",
+        viewMode === "MULTI-RESULT" && "mt-2"
+      )}
+    >
+      {exportSlot}
+    </div>
+  ) : null;
 
   const filteredResults = useMemo(() => {
     if (!resultSet) return [];
@@ -346,11 +359,11 @@ export function ResultView({
     }
   };
 
-  const errorViewSuffix = (statement?: string): ReactNode => {
+  const recoveryAction = (statement?: string): ReactNode => {
     if (permissionDeniedError) {
       return (
         <RequestQueryButton
-          text={false}
+          size="sm"
           statement={statement}
           permissionDeniedDetail={permissionDeniedError}
         />
@@ -379,7 +392,7 @@ export function ResultView({
               <ErrorView
                 executeParams={executeParams}
                 result={resultSet.results[0]}
-                suffix={errorViewSuffix(executeParams.statement)}
+                recoveryAction={recoveryAction(executeParams.statement)}
                 onDiagnose={diagnoseResult(resultSet.results[0], 0)}
               />
             ) : (
@@ -395,6 +408,7 @@ export function ResultView({
                 maximumExportCount={queryDataPolicy?.maximumResultRows}
                 onExport={handleExport}
                 requestExportSlot={requestExportButton}
+                exportGrantError={exportGrantError}
                 compact={compact}
                 presentation={presentation}
               />
@@ -403,10 +417,17 @@ export function ResultView({
           {viewMode === "MULTI-RESULT" && (
             <Tabs
               defaultValue={tabName(0)}
-              className="flex-1 flex flex-col overflow-hidden w-full"
+              className={cn(
+                "flex flex-1 flex-col",
+                !lookupFailed && "overflow-hidden"
+              )}
             >
               <div className="flex items-center justify-between gap-x-2">
-                <TabsList>
+                <TabsList
+                  className={
+                    lookupFailed ? "max-w-full overflow-x-auto" : undefined
+                  }
+                >
                   {filteredResults.map((result, i) => {
                     const share = costShares?.[i];
                     return (
@@ -468,17 +489,26 @@ export function ResultView({
                   {requestExportButton}
                 </div>
               </div>
+              {exportGrantError}
               {filteredResults.map((result, i) => (
                 <TabsPanel
                   key={i}
                   value={tabName(i)}
-                  className="flex-1 flex flex-col overflow-hidden"
+                  className={cn(
+                    "flex-1 flex flex-col",
+                    // Let the surrounding result pane scroll the alert and table together.
+                    lookupFailed
+                      ? "mt-0"
+                      : result.error
+                        ? "overflow-y-auto"
+                        : "overflow-hidden"
+                  )}
                 >
                   {result.error ? (
                     <ErrorView
                       executeParams={executeParams}
                       result={result}
-                      suffix={errorViewSuffix(result.statement)}
+                      recoveryAction={recoveryAction(result.statement)}
                       onDiagnose={diagnoseResult(
                         result,
                         resultSet.results.indexOf(result)
@@ -494,6 +524,7 @@ export function ResultView({
                       resultIndex={resultSet.results.indexOf(result)}
                       execution={agentExecution}
                       showExport={false}
+                      exportGrantErrorInTabs={lookupFailed}
                       maximumExportCount={queryDataPolicy?.maximumResultRows}
                       onExport={handleExport}
                       compact={compact}
@@ -512,7 +543,7 @@ export function ResultView({
               error={resultSet.error}
               executeParams={executeParams}
               resultSet={resultSet}
-              suffix={errorViewSuffix(resultSet.results[0]?.statement)}
+              recoveryAction={recoveryAction(resultSet.results[0]?.statement)}
             />
           )}
         </>
@@ -590,8 +621,14 @@ function SyncDatabaseButton({ database }: { database: Database }) {
   };
 
   return (
-    <Button size="sm" appearance="link" disabled={syncing} onClick={handleSync}>
-      {syncing && <LoaderCircle className="size-3 animate-spin" />}
+    <Button
+      size="sm"
+      appearance="outline"
+      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+      disabled={syncing}
+      onClick={handleSync}
+    >
+      {syncing && <LoaderCircle className="size-3.5 shrink-0 animate-spin" />}
       {t("database.sync-database")}
     </Button>
   );

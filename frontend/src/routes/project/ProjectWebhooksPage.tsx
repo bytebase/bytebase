@@ -132,6 +132,7 @@ export function ProjectWebhooksPage({ projectId }: { projectId: string }) {
       </ProjectPageContent>
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         anchor={deleteAnchor}
         open={deleteTarget !== null}
         onOpenChange={(open) => {

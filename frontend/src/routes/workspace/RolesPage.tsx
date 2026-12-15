@@ -303,6 +303,7 @@ function DeleteConfirmModal({
   if (canDelete) {
     return (
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open
         onOpenChange={(open) => !open && onCancel()}
         anchor={anchor}
@@ -350,7 +351,7 @@ function DeleteConfirmModal({
           </p>
         )}
 
-        <div className="mt-6 flex justify-end gap-x-2">
+        <div className="mt-4 flex justify-end gap-x-2">
           <Button appearance="outline" onClick={onCancel}>
             {t("common.cancel")}
           </Button>
@@ -795,9 +796,10 @@ export function RolesPage() {
           message.split("used by resources: ")[1]?.split(",") ?? [];
         if (resources.length > 0) {
           setDeleteResources(resources);
+          return false;
         }
       }
-      return false;
+      throw error;
     }
   };
 

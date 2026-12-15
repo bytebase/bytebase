@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Info,
   type LucideIcon,
+  RefreshCw,
   X,
 } from "lucide-react";
 import {
@@ -13,15 +14,16 @@ import {
   useContext,
 } from "react";
 import { cn } from "@/lib/utils";
+import { Button, type ButtonProps, buttonVariants } from "./button";
 
 const alertVariants = cva(
-  "relative flex w-full items-start gap-x-3 rounded-xs border px-4 py-3 text-sm leading-5 shadow-xs",
+  "relative flex w-full items-start gap-x-3 rounded-xs border px-4 py-3 text-sm leading-5 text-main shadow-xs",
   {
     variants: {
       variant: {
-        info: "border-info/40 bg-info/10 text-info",
-        warning: "border-warning/40 bg-warning/10 text-main",
-        error: "border-error/40 bg-error/10 text-error",
+        info: "border-info/40 bg-info/10",
+        warning: "border-warning/40 bg-warning/10",
+        error: "border-error/40 bg-error/10",
       },
       appearance: {
         default: "",
@@ -69,6 +71,17 @@ function useAlertActionClassName() {
   return useContext(AlertActionsContext) ? alertActionVariants() : undefined;
 }
 
+function alertActionLinkClassName() {
+  return buttonVariants({
+    appearance: "outline",
+    size: "sm",
+    className: [
+      alertActionVariants(),
+      "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere",
+    ],
+  });
+}
+
 type AlertProps = Omit<ComponentProps<"div">, "title"> &
   VariantProps<typeof alertVariants> & {
     title?: ReactNode;
@@ -91,7 +104,6 @@ function Alert({
   ...props
 }: AlertProps) {
   const Icon = iconMap[variant ?? "info"];
-  const hasStructuredContent = title !== undefined || description !== undefined;
 
   return (
     <div
@@ -102,20 +114,14 @@ function Alert({
       {showIcon && (
         <Icon className={alertIconVariants({ appearance, variant })} />
       )}
-      <div className="min-w-0 flex-1">
-        {hasStructuredContent ? (
-          <>
-            {title !== undefined && <h5 className="font-semibold">{title}</h5>}
-            {description !== undefined && (
-              <div className={title !== undefined ? "mt-1" : undefined}>
-                {description}
-              </div>
-            )}
-            {children}
-          </>
-        ) : (
-          children
+      <div className="min-w-0 flex-1 wrap-anywhere">
+        {title !== undefined && <h5 className="font-semibold">{title}</h5>}
+        {description !== undefined && (
+          <div className={title !== undefined ? "mt-1" : undefined}>
+            {description}
+          </div>
         )}
+        {children}
         {actions ? (
           <div className="w-full min-w-0" data-slot="alert-footer">
             {actions}
@@ -153,4 +159,38 @@ function AlertActions({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-export { Alert, AlertActions, alertVariants, useAlertActionClassName };
+function AlertRetryButton({
+  children,
+  ...props
+}: Pick<
+  ButtonProps,
+  "children" | "disabled" | "onClick" | "aria-label" | "aria-busy"
+>) {
+  return (
+    <Button
+      {...props}
+      type="button"
+      appearance="outline"
+      size="sm"
+      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+    >
+      {children}
+      <RefreshCw
+        className={cn(
+          "size-3.5 shrink-0",
+          (props["aria-busy"] === true || props["aria-busy"] === "true") &&
+            "motion-safe:animate-spin"
+        )}
+      />
+    </Button>
+  );
+}
+
+export {
+  Alert,
+  AlertActions,
+  AlertRetryButton,
+  alertActionLinkClassName,
+  alertVariants,
+  useAlertActionClassName,
+};

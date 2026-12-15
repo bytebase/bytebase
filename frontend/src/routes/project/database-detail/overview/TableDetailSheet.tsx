@@ -663,6 +663,7 @@ function EditableClassificationCell({
         />
       )}
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open={removeAnchor !== null}
         onOpenChange={(open) => {
           if (!open) setRemoveAnchor(null);
@@ -768,10 +769,12 @@ function EditableSemanticTypeCell({
       <Dialog open={showFeatureDialog} onOpenChange={setShowFeatureDialog}>
         <DialogContent className="p-6">
           <DialogTitle>{t("common.warning")}</DialogTitle>
-          <FeatureAttention
-            feature={PlanFeature.FEATURE_DATA_MASKING}
-            instance={getInstanceResource(database)}
-          />
+          <div className="mt-4 empty:hidden">
+            <FeatureAttention
+              feature={PlanFeature.FEATURE_DATA_MASKING}
+              instance={getInstanceResource(database)}
+            />
+          </div>
           <div className="mt-4 flex justify-end gap-x-2">
             <Button
               appearance="outline"
@@ -783,6 +786,7 @@ function EditableSemanticTypeCell({
         </DialogContent>
       </Dialog>
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open={removeAnchor !== null}
         onOpenChange={(open) => {
           if (!open) setRemoveAnchor(null);

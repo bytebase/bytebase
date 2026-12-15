@@ -42,8 +42,8 @@ vi.mock("@/components/ui/sheet", () => ({
     createElement("div", {}, children),
   SheetTitle: ({ children }: { children: ReactNode }) =>
     createElement("h2", {}, children),
-  SheetBody: ({ children }: { children: ReactNode }) =>
-    createElement("div", {}, children),
+  SheetBody: ({ children, className }: { children: ReactNode; className?: string }) =>
+    createElement("div", { className }, children),
   SheetFooter: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
 }));
@@ -852,6 +852,7 @@ describe("CreateDatabaseSheet — enforceIssueTitle (BYT-9310)", () => {
 
     const alert = container.querySelector("[role='alert']");
     expect(alert?.textContent).toContain("create-db.labels-misconfigured");
+    expect(alert?.parentElement).toHaveClass("gap-y-6", "has-[>[role=alert]]:gap-y-4");
     expect(getCreateButton().disabled).toBe(true);
     expect(mocks.createPlan).not.toHaveBeenCalled();
   });

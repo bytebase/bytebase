@@ -583,6 +583,7 @@ describe("MembersPage bulk revocation confirmation", () => {
       for (const index of [0, 1]) fireEvent.click(memberCheckbox(index));
     });
     await act(async () => rejectFirst(new Error("Unavailable")));
+    expect(popup).toHaveTextContent("Unavailable");
     await act(async () => confirm(popup));
     expect(mockPatchWorkspaceIamPolicy).toHaveBeenNthCalledWith(1, [{ member: a, roles: [] }]);
     expect(mockPatchWorkspaceIamPolicy).toHaveBeenNthCalledWith(2, [{ member: a, roles: [] }]);
@@ -673,6 +674,7 @@ describe("MembersPage bulk revocation confirmation", () => {
     const popup = await openReview();
     await act(async () => confirm(popup));
     expect(mockUpdateProjectIamPolicy).not.toHaveBeenCalled();
+    expect(popup).toHaveTextContent("settings.members.cannot-revoke-self");
     expect(mockPushNotification).toHaveBeenCalledWith(expect.objectContaining({
       title: "settings.members.cannot-revoke-self",
     }));

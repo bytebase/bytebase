@@ -7,6 +7,7 @@ import { rolloutServiceClientConnect } from "@/api";
 import { listAllTaskRuns } from "@/api/taskRun";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
 import { TaskStatusIcon } from "@/components/TaskStatusIcon";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -323,16 +324,17 @@ export function IssueDetailTaskRolloutActionPanel({
         <SheetBody className="relative">
           <div className="flex h-full flex-col gap-y-4 px-1">
             {validationErrors.length > 0 && (
-              <div className="rounded-xs border border-error/30 bg-error/5 px-4 py-3">
-                <div className="mb-1 font-medium text-error">
-                  {t("rollout.task-execution-errors")}
-                </div>
-                <ul className="flex list-inside list-disc flex-col gap-y-1 text-sm text-error">
-                  {validationErrors.map((error) => (
-                    <li key={error}>{error}</li>
-                  ))}
-                </ul>
-              </div>
+              <Alert
+                variant="error"
+                title={t("rollout.task-execution-errors")}
+                description={
+                  <ul className="flex list-inside list-disc flex-col gap-y-1">
+                    {validationErrors.map((error) => (
+                      <li key={error}>{error}</li>
+                    ))}
+                  </ul>
+                }
+              />
             )}
 
             {showStageInfo && target.stage?.environment && (

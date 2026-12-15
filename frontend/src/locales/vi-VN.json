@@ -345,6 +345,7 @@
       "open": "Mở bản nháp quy tắc",
       "opened": "Đã mở bản nháp quy tắc",
       "queue": {
+        "check-failed": "Không thể xác minh các bản nháp quy tắc che dữ liệu. Hãy thử lại.",
         "editing": "Đang chỉnh sửa",
         "needs-recheck": "Quy tắc che dữ liệu hoặc loại ngữ nghĩa đã thay đổi. Hãy kiểm tra lại bản nháp trước khi tiếp tục.",
         "pending": "Đang chờ",
@@ -1187,6 +1188,7 @@
       }
     },
     "delete-rule-title": "Xóa quy tắc phê duyệt \"{{name}}\"?",
+    "editor-owner-changed": "Tài khoản hoặc không gian làm việc của bạn đã thay đổi. Hãy mở lại trình chỉnh sửa và kiểm tra các quy tắc phê duyệt hiện tại trước khi lưu.",
     "issue-review": {
       "and-n-other-users": "{{names}} và {{count}} người dùng khác",
       "approved-by": "Được chấp thuận bởi",
@@ -1493,7 +1495,7 @@
     "project-instance-synced-title": "Đã kết nối cơ sở dữ liệu",
     "project-instance-syncing-description": "Quá trình này có thể mất vài giây đến vài phút. Bạn có thể làm mới trang này sau.",
     "project-instance-syncing-empty": "Cơ sở dữ liệu vẫn đang được đồng bộ hóa. Hãy làm mới trang này sau ít phút để thấy chúng ở đây.",
-    "project-instance-syncing-title": "Cơ sở dữ liệu từ <instance></instance> đang được đồng bộ hóa.",
+    "project-instance-syncing-title": "Cơ sở dữ liệu từ <instance /> đang được đồng bộ hóa.",
     "schema": {
       "default": "Schema mặc định"
     },
@@ -4822,6 +4824,7 @@
     "and-n-more-databases": "và {{n}} cơ sở dữ liệu khác",
     "batch-export": {
       "failed-for-db": "Không xuất được dữ liệu cho {{db}}",
+      "lookup-failed": "Không thể kiểm tra quyền xuất cho lô này.",
       "partial": "Xuất hàng loạt một phần",
       "self": "Xuất hàng loạt",
       "tooltip": "Chọn tối đa {{max}} cơ sở dữ liệu để xuất hàng loạt kết quả truy vấn mới nhất"

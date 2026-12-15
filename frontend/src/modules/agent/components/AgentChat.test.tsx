@@ -743,8 +743,12 @@ describe("AgentChat", () => {
     try{
       expect(view.container.textContent).toContain("Past question");
       expect(view.container.textContent).not.toContain("Other private chat");
-      expect(view.container.textContent).toContain("agent.interrupted");
-      expect(view.container.textContent).toContain("Source failure");
+      const notice = within(view.container).getByRole("note");
+      expect(notice).toHaveClass("border-error/40", "bg-error/10", "text-sm");
+      expect(notice.querySelector(":scope > svg")).toHaveClass("size-5");
+      expect(within(notice).getByRole("heading")).toHaveTextContent("agent.interrupted");
+      expect(within(notice).getByText("Source failure").closest(".wrap-anywhere")).not.toBeNull();
+      expect(within(notice).queryByRole("button")).toBeNull();
       expect(view.container.querySelector("[data-agent-user-message]")).not.toBeNull();
       expect(view.container.querySelector("[data-agent-answer] pre")).not.toBeNull();
       expect(view.container.querySelector('[aria-label="agent.resend-message"]')).toBeNull();
@@ -1320,7 +1324,12 @@ describe("AgentChat", () => {
       expect(retry?.lastElementChild).toHaveClass("lucide-refresh-cw", "shrink-0");
       expect(retry?.lastElementChild).toHaveAttribute("width", "14");
       expect(retry).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "bg-transparent", "border", "max-w-full", "whitespace-normal", "wrap-anywhere");
-      const footer = container.querySelector("[data-agent-error-actions]");
+      const footer = container.querySelector<HTMLDivElement>("[data-agent-error-actions]");
+      const alert = retry?.closest('[role="alert"]');
+      expect(alert).toHaveClass("border", "border-error/40", "px-4", "py-3", "text-sm", "leading-5");
+      expect(alert?.querySelectorAll(":scope > svg")).toHaveLength(1);
+      expect(alert?.querySelector('[data-slot="alert-footer"]')).toContainElement(footer);
+      expect(footer).toHaveClass("mt-3", "gap-2");
       expect(footer).toContainElement(retry);
       expect(footer).not.toContainElement(container.querySelector("[data-agent-error-details]"));
       expect(footer).not.toContainElement(container.querySelector("[data-agent-error-summary]"));
@@ -2011,8 +2020,11 @@ describe("AgentChat", () => {
     await act(async () => selector().click());
     expect(selector()).toBeEnabled();
     expect(selector()).toHaveTextContent("cel.agent-help.retry-selector");
+    expect(selector().closest('[data-slot="alert-actions"]')).not.toBeNull();
     expect(raw()).toBeEnabled();
     expect(raw()).toHaveTextContent("cel.agent-help.apply-raw");
+    expect(raw().closest('[role="alert"]')).toBeNull();
+    expect(container.querySelectorAll("button[data-agent-expression-draft]")).toHaveLength(2);
     expect(container.querySelector('[role="alert"]')).toHaveTextContent("agent.draft-handoff.retry-hint");
     await act(async () => selector().click());
     expect(apply).toHaveBeenCalledTimes(2);
@@ -2042,7 +2054,38 @@ describe("AgentChat", () => {
     expect(selector()).toHaveTextContent("cel.agent-help.apply-selector");
     expect(raw()).toBeEnabled();
     expect(raw()).toHaveTextContent("cel.agent-help.retry-raw");
-    expect(container.querySelector('[role="alert"]')).toHaveTextContent("agent.draft-handoff.retry-hint");
+    expect(raw().closest('[role="alert"]')).toHaveTextContent("agent.draft-handoff.retry-hint");
+    expect(selector().closest('[role="alert"]')).toBeNull();
+    expect(container).toHaveTextContent("cel.agent-help.invalid");
+    act(() => unregister());
+    unmount();
+  });
+
+  test("groups both CEL retries with the primary action last and clears them after success", async () => {
+    const store = useAgentStore.getState();
+    const chat = store.createChat({ context: "projects/sample" });
+    const apply = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const unregister = registerAgentExpressionTarget(chat.id, apply);
+    store.addMessage({ chatId: chat.id, role: "assistant", content: "```cel\ntrue\n```" });
+    const { container, render, unmount } = renderIntoContainer(<AgentChat />);
+    render();
+    const selector = () => container.querySelector<HTMLButtonElement>('[data-agent-expression-draft="selector"]')!;
+    const raw = () => container.querySelector<HTMLButtonElement>('[data-agent-expression-draft="raw"]')!;
+    await act(async () => raw().click());
+    expect(raw().closest('[data-slot="alert-actions"]')).not.toBeNull();
+    expect(selector().closest('[role="alert"]')).toBeNull();
+    await act(async () => selector().click());
+    const row = container.querySelector('[data-slot="alert-footer"] [data-slot="alert-actions"]');
+    expect(row?.firstElementChild).toBe(raw());
+    expect(row?.lastElementChild).toBe(selector());
+    expect(selector()).toHaveAttribute("data-agent-primary-action");
+    expect(container.querySelectorAll("button[data-agent-expression-draft]")).toHaveLength(2);
+    await act(async () => raw().click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(raw()).toHaveTextContent("cel.agent-help.applied-raw");
+    expect(selector()).toHaveTextContent("cel.agent-help.apply-selector");
+    expect(selector()).toBeDisabled();
+    expect(apply).toHaveBeenCalledTimes(3);
     act(() => unregister());
     unmount();
   });
@@ -4260,6 +4303,11 @@ describe("AgentChat", () => {
       expect(result).not.toBeNull();
       expect(result?.textContent).toContain("agent.request-stopped-by-user");
       expect(result?.textContent).toContain("agent.request-stopped-retry-hint");
+      expect(result).toHaveAttribute("role", "status");
+      expect(result).toHaveClass("border-warning/40", "bg-warning/10", "text-main", "text-sm");
+      expect(result?.querySelector(":scope > svg")).toHaveClass("lucide-triangle-alert", "size-5");
+      expect(result?.querySelector("h5")).toHaveTextContent("agent.request-stopped-by-user");
+      expect(result?.querySelector('[data-slot="alert-footer"]')).toBeNull();
       expect(toolRow).toBeDefined();
       expect(
         toolRow &&
@@ -4340,6 +4388,7 @@ describe("AgentChat", () => {
         try {
           const result = container.querySelector(status === "error" ? '[role="alert"]' : "[data-agent-interruption-status]");
           expect(result?.textContent).toContain(status === "error" ? "Request stopped" : "agent.request-stopped-by-user");
+          expect(result?.querySelector('[data-slot="alert-footer"] [data-slot="alert-actions"]')).toHaveTextContent("agent.retry-last-chat-turn");
           expect(container.querySelector("[data-agent-interruption-status]") === null).toBe(status === "error");
           const retry = Array.from(result?.querySelectorAll("button") ?? []).find(
             (button) => button.textContent === "agent.retry-last-chat-turn"
@@ -4431,6 +4480,10 @@ describe("AgentChat", () => {
       expect(result).not.toBeNull();
       expect(result?.textContent).toContain("agent.interrupted");
       expect(result?.textContent).toContain("agent.interrupted-retry-hint");
+      expect(result).toHaveAttribute("role", "status");
+      expect(result).toHaveClass("border-error/40", "bg-error/10", "text-main", "text-sm");
+      expect(result?.querySelector(":scope > svg")).toHaveClass("lucide-circle-alert", "size-5");
+      expect(result?.querySelector('[data-slot="alert-footer"]')).toHaveTextContent("agent.retry-last-chat-turn");
       const retry = [...(result?.querySelectorAll("button") ?? [])].find(
         (button) => button.textContent === "agent.retry-last-chat-turn"
       );
@@ -5644,6 +5697,10 @@ describe("AgentChat", () => {
     ) as HTMLAnchorElement;
 
     expect(configureLink).toBeTruthy();
+    const configuration = container.querySelector("[data-agent-ai-configuration]");
+    expect(configuration).toHaveClass("px-4", "py-3", "gap-x-3");
+    expect(configuration).not.toHaveClass("p-2", "gap-x-2");
+    expect(container.querySelector("[data-agent-ai-configuration-actions]")).toHaveClass("mt-3");
 
     act(() => {
       configureLink.click();

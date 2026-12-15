@@ -329,6 +329,10 @@ describe("OpenAIButton", () => {
         expect(button).toHaveAttribute("aria-expanded", "true");
       });
       const configureLink = document.querySelector<HTMLAnchorElement>("[role='dialog'] a")!;
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("plugin.ai.not-configured.self");
+      expect(alert.querySelector('[data-slot="alert-actions"]')).toContainElement(configureLink);
+      expect(configureLink).toHaveClass("border-control-border", "min-h-7");
       expect(configureLink.tabIndex).toBe(0);
       await waitFor(() => expect(configureLink).toHaveFocus());
       fireEvent.click(configureLink, { detail: 0 });
@@ -354,6 +358,9 @@ describe("OpenAIButton", () => {
       });
       expect(screen.getByRole("dialog", { name: "agent.self" })).toBeVisible();
       expect(document.querySelector("[role='dialog'] a")).toBeNull();
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("plugin.ai.not-configured.contact-admin-to-configure");
+      expect(alert.querySelector('[data-slot="alert-actions"]')).toBeNull();
       expect(mocks.toggle).not.toHaveBeenCalled();
     } finally {
       view.unmount();

@@ -16,6 +16,7 @@ import { ProjectWebhookForm } from "./ProjectWebhookForm";
 const mocks = vi.hoisted(() => ({
   getOrFetchSettingByName: vi.fn(),
   permission: true,
+  supportDirectMessage: false,
   confirmation: undefined as { open: boolean; onConfirm: () => Promise<unknown> } | undefined,
 }));
 
@@ -58,7 +59,7 @@ vi.mock("@/types", () => ({
     {
       type: WebhookType.SLACK,
       name: "Slack",
-      supportDirectMessage: false,
+      supportDirectMessage: mocks.supportDirectMessage,
     },
   ],
   projectWebhookV1ActivityItemList: () => [
@@ -95,7 +96,7 @@ const rendered: Array<{
   root: ReturnType<typeof createRoot>;
 }> = [];
 
-beforeEach(() => { mocks.permission = true; });
+beforeEach(() => { mocks.permission = true; mocks.supportDirectMessage = false; });
 
 afterEach(() => {
   for (const { container, root } of rendered.splice(0)) {
@@ -131,6 +132,22 @@ const renderForm = (createMode: boolean) => {
 };
 
 describe("ProjectWebhookForm", () => {
+  test("keeps direct-message configuration help in a shared non-failure alert footer", async () => {
+    mocks.supportDirectMessage = true;
+    const container = renderForm(true);
+    const alert = container.querySelector('[role="note"]');
+    expect(alert?.textContent).toContain("project.webhook.direct-messages-warning");
+    expect(alert?.classList.contains("px-4")).toBe(true);
+    expect(alert?.classList.contains("py-3")).toBe(true);
+    const link = alert?.querySelector('a[target="_blank"]');
+    expect(link?.textContent).toBe("common.configure-now");
+    expect(link?.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(link?.classList.contains("min-h-7")).toBe(true);
+    expect(link?.classList.contains("whitespace-normal")).toBe(true);
+    expect(link?.classList.contains("border-control-border")).toBe(true);
+    expect(link?.classList.contains("bg-background")).toBe(true);
+  });
+
   test("invalidates deletion when the same form navigates to another webhook", async () => {
     const container = renderForm(false);
     act(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "common.delete")?.click());

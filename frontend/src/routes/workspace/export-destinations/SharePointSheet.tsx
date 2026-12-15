@@ -224,7 +224,7 @@ function SharePointForm({
         <SheetTitle>{t("export-data.destination.sharepoint")}</SheetTitle>
         <SheetDescription>{t("settings.sharepoint.caption")}</SheetDescription>
       </SheetHeader>
-      <SheetBody className="gap-y-6">
+      <SheetBody className="gap-y-4">
         <Alert
           variant="info"
           title={t("settings.sharepoint.setup.title")}

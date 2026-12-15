@@ -11,6 +11,11 @@ import {
 } from "@/app/router/handles";
 import { ExternalUrlAlert } from "@/components/ExternalUrlAlert";
 import { RouterLink } from "@/components/RouterLink";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
@@ -563,23 +568,30 @@ export function ProjectWebhookForm({
               <div className="text-md leading-6 font-medium text-main">
                 {t("project.webhook.direct-messages")}
               </div>
-              <div className="my-2 p-3 border rounded-xs text-sm">
-                {imApp ? (
-                  <span>{t("project.webhook.direct-messages-tip")}</span>
-                ) : (
-                  <span className="text-control-light">
-                    {t("project.webhook.direct-messages-warning")}{" "}
-                    <RouterLink
-                      to={{ name: WORKSPACE_ROUTE_IM }}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="normal-link"
-                    >
-                      {t("common.configure-now")}
-                    </RouterLink>
-                  </span>
-                )}
-              </div>
+              <Alert
+                role="note"
+                variant="info"
+                className="my-2"
+                description={
+                  imApp
+                    ? t("project.webhook.direct-messages-tip")
+                    : t("project.webhook.direct-messages-warning")
+                }
+                actions={
+                  !imApp ? (
+                    <AlertActions>
+                      <RouterLink
+                        to={{ name: WORKSPACE_ROUTE_IM }}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={alertActionLinkClassName()}
+                      >
+                        {t("common.configure-now")}
+                      </RouterLink>
+                    </AlertActions>
+                  ) : undefined
+                }
+              />
               <span className="text-sm text-control-light">
                 {t("project.webhook.direct-messages-description")}
                 <ul className="list-disc pl-4">
@@ -653,6 +665,7 @@ export function ProjectWebhookForm({
       />
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         key={`${project.name}:${webhook.name}`}
         open={
           deleteTarget !== null &&

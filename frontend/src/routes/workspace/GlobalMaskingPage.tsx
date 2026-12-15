@@ -106,6 +106,7 @@ import {
   CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
 } from "@/utils/cel-attributes";
+import { getErrorDetail } from "@/utils/connect";
 import {
   type MaskingRuleEditorHandle,
   MaskingRuleEditSheet,
@@ -284,6 +285,7 @@ function SortableMaskingRuleRow({
             title={t("settings.sensitive-data.global-rules.delete-rule-tip")}
             description={title}
             confirmLabel={t("common.delete")}
+            failureTitle={t("common.failed")}
             disabled={actionsDisabled}
             onConfirm={() => onDelete(index)}
             trigger={
@@ -431,7 +433,10 @@ export function GlobalMaskingPage() {
   const [loaded, setLoaded] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [draftDirty, setDraftDirty] = useState(false);
-  const [mutationError, setMutationError] = useState(false);
+  const [mutationError, setMutationError] = useState<{
+    detail?: string;
+    draftCheck?: boolean;
+  }>();
   const [draftPreparing, setDraftPreparing] = useState(false);
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
 
@@ -721,7 +726,7 @@ export function GlobalMaskingPage() {
       try {
         const expr = await parseMaskingRuleDraftCondition(draft.condition);
         assertDraftAvailable(active, false, chatId);
-        setMutationError(false);
+        setMutationError(undefined);
         setDraftDirty(true);
         const id = uuidv4();
         updateEditor({
@@ -776,7 +781,7 @@ export function GlobalMaskingPage() {
           for (const entry of parsed)
             draftOrigins.current.set(entry.id, origin);
         }
-        setMutationError(false);
+        setMutationError(undefined);
         setDraftDirty(true);
         const first = parsed[0];
         updateRules(baseline.rules);
@@ -828,7 +833,7 @@ export function GlobalMaskingPage() {
           );
         }
         setDraftDirty(true);
-        setMutationError(false);
+        setMutationError(undefined);
       } finally {
         draftOperation.current = false;
         setDraftPreparing(false);
@@ -1000,7 +1005,8 @@ export function GlobalMaskingPage() {
 
   const persist = async (
     nextRules: MaskingRulePolicy_MaskingRule[],
-    notification: string
+    notification: string,
+    failureTarget: "inline" | "popover" = "inline"
   ) => {
     if (
       pageState.current.processing ||
@@ -1010,7 +1016,7 @@ export function GlobalMaskingPage() {
       return false;
     pageState.current.processing = true;
     setProcessing(true);
-    setMutationError(false);
+    setMutationError(undefined);
     try {
       await upsertPolicy(nextRules);
       updateRules(nextRules);
@@ -1021,8 +1027,9 @@ export function GlobalMaskingPage() {
         title: notification,
       });
       return true;
-    } catch {
-      setMutationError(true);
+    } catch (error) {
+      if (failureTarget === "popover") throw error;
+      setMutationError({ detail: getErrorDetail(error) });
       return false;
     } finally {
       setProcessing(false);
@@ -1041,7 +1048,7 @@ export function GlobalMaskingPage() {
       hasPendingQueue
     )
       return;
-    setMutationError(false);
+    setMutationError(undefined);
     setDraftDirty(false);
     updateEditor({
       mode: "CREATE",
@@ -1062,7 +1069,7 @@ export function GlobalMaskingPage() {
       hasPendingQueue
     )
       return;
-    setMutationError(false);
+    setMutationError(undefined);
     setDraftDirty(false);
     updateEditor({
       mode: "EDIT",
@@ -1087,7 +1094,7 @@ export function GlobalMaskingPage() {
     else if (cancelledId) draftOrigins.current.delete(cancelledId);
     updateEditor(null);
     setDraftDirty(false);
-    setMutationError(false);
+    setMutationError(undefined);
   };
 
   const onConfirm = async (rule: MaskingRulePolicy_MaskingRule) => {
@@ -1131,7 +1138,9 @@ export function GlobalMaskingPage() {
             condition: { ...rule.condition, expression: validated.condition },
           };
       } catch {
-        setMutationError(true);
+        setMutationError(
+          queue.current?.needsRecheck ? undefined : { draftCheck: true }
+        );
         return false;
       } finally {
         draftOperation.current = false;
@@ -1194,7 +1203,8 @@ export function GlobalMaskingPage() {
   const onRuleDelete = (index: number) =>
     persist(
       pageState.current.rules.filter((_, i) => i !== index),
-      t("common.deleted")
+      t("common.deleted"),
+      "popover"
     );
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -1283,9 +1293,11 @@ export function GlobalMaskingPage() {
         },
       });
       setDraftDirty(true);
-      setMutationError(false);
+      setMutationError(undefined);
     } catch {
-      setMutationError(true);
+      setMutationError(
+        queue.current?.needsRecheck ? undefined : { draftCheck: true }
+      );
     } finally {
       draftOperation.current = false;
       setDraftPreparing(false);
@@ -1301,6 +1313,19 @@ export function GlobalMaskingPage() {
     : -1;
   const activeDragRule = activeDragIndex >= 0 ? rules[activeDragIndex] : null;
 
+  const checkFailure = t("agent.masking-rule-draft.queue.check-failed");
+  const failureTitle = mutationError?.draftCheck
+    ? checkFailure
+    : t("settings.sensitive-data.global-rules.error.save-failed");
+  const saveErrorAlert = mutationError &&
+    !(mutationError.draftCheck && queueNeedsRecheck) && (
+      <Alert
+        variant="error"
+        title={mutationError.detail ? failureTitle : undefined}
+        description={mutationError.detail || failureTitle}
+      />
+    );
+
   const pendingQueueSection = hasPendingQueue ? (
     <section
       aria-label={t("agent.masking-rule-draft.queue.title", {
@@ -1315,8 +1340,12 @@ export function GlobalMaskingPage() {
       </h2>
       {queueNeedsRecheck && (
         <Alert
-          variant="warning"
-          description={t("agent.masking-rule-draft.queue.needs-recheck")}
+          variant={mutationError?.draftCheck ? "error" : "warning"}
+          description={
+            mutationError?.draftCheck
+              ? checkFailure
+              : t("agent.masking-rule-draft.queue.needs-recheck")
+          }
           actions={
             <AlertActions>
               <Button
@@ -1331,9 +1360,9 @@ export function GlobalMaskingPage() {
                   setDraftPreparing(true);
                   try {
                     await checkQueue(true);
-                    setMutationError(false);
+                    setMutationError(undefined);
                   } catch {
-                    setMutationError(true);
+                    setMutationError({ draftCheck: true });
                   } finally {
                     draftOperation.current = false;
                     setDraftPreparing(false);
@@ -1459,14 +1488,7 @@ export function GlobalMaskingPage() {
           </div>
         </WorkspacePageToolbar>
 
-        {mutationError && !activeEditor && (
-          <Alert
-            variant="error"
-            description={t(
-              "settings.sensitive-data.global-rules.error.save-failed"
-            )}
-          />
-        )}
+        {!activeEditor && saveErrorAlert}
 
         {loaded && !hasSemanticTypeRule && (
           <Alert
@@ -1477,24 +1499,26 @@ export function GlobalMaskingPage() {
             description={t(
               "settings.sensitive-data.global-rules.default-rules-banner.description"
             )}
-          >
-            {canEdit && (
-              <AlertActions>
-                <Button
-                  type="button"
-                  appearance="outline"
-                  size="sm"
-                  disabled={actionsDisabled}
-                  onClick={() => void addDefaultRules()}
-                >
-                  <Plus />
-                  {t(
-                    "settings.sensitive-data.global-rules.default-rules-banner.action"
-                  )}
-                </Button>
-              </AlertActions>
-            )}
-          </Alert>
+            actions={
+              canEdit ? (
+                <AlertActions>
+                  <Button
+                    type="button"
+                    appearance="outline"
+                    size="sm"
+                    className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                    disabled={actionsDisabled}
+                    onClick={() => void addDefaultRules()}
+                  >
+                    <Plus className="size-3.5 shrink-0" />
+                    {t(
+                      "settings.sensitive-data.global-rules.default-rules-banner.action"
+                    )}
+                  </Button>
+                </AlertActions>
+              ) : undefined
+            }
+          />
         )}
 
         {!activeEditor && pendingQueueSection}
@@ -1599,8 +1623,12 @@ export function GlobalMaskingPage() {
         optionConfigMap={factorOptionsMap}
         maskingRule={editorState?.rule}
         initialDraft={editorState?.initialDraft}
-        saveError={mutationError && activeEditor}
-        topContent={pendingQueueSection}
+        topContent={
+          <>
+            {pendingQueueSection}
+            {activeEditor && saveErrorAlert}
+          </>
+        }
         editorRef={editorRef}
         onCancel={onCancel}
         onConfirm={onConfirm}

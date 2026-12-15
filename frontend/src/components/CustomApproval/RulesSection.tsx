@@ -24,6 +24,7 @@ import {
   PermissionGuard,
   usePermissionCheck,
 } from "@/components/PermissionGuard";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ColumnResizeHandle } from "@/components/ui/column-resize-handle";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
@@ -44,7 +45,10 @@ import { useWorkspaceApprovalSettingStore } from "@/stores/workspaceApprovalSett
 import type { LocalApprovalRule } from "@/types";
 import type { WorkspaceApprovalSetting_Rule_Source } from "@/types/proto-es/v1/setting_service_pb";
 import { WorkspaceApprovalSetting_Rule_Source as RuleSource } from "@/types/proto-es/v1/setting_service_pb";
-import { saveApprovalRuleDraft } from "./approvalDraftSave";
+import {
+  ApprovalDraftSaveError,
+  saveApprovalRuleDraft,
+} from "./approvalDraftSave";
 import { type AgentApprovalRuleSave, RuleEditSheet } from "./RuleEditSheet";
 import { approvalSourceText, formatApprovalFlow } from "./utils";
 
@@ -54,6 +58,16 @@ interface RulesSectionProps {
   allowAdmin: boolean;
   hasFeature: boolean;
   onShowFeatureModal: () => void;
+}
+
+function isWriteOutcomeUnknown(error: unknown) {
+  const code = ConnectError.from(error).code;
+  return (
+    code !== Code.PermissionDenied &&
+    code !== Code.Unauthenticated &&
+    code !== Code.InvalidArgument &&
+    code !== Code.FailedPrecondition
+  );
 }
 
 function SortableRow({
@@ -158,22 +172,23 @@ function SortableRow({
             }}
             title={t("custom-approval.delete-rule-title", { name: rule.title })}
             description={
-              reloadRequired ? t("common.action-outcome-unknown") : undefined
+              reloadRequired ? (
+                <Alert variant="warning">
+                  {t("common.action-outcome-unknown")}
+                </Alert>
+              ) : undefined
             }
             confirmLabel={t("common.delete")}
+            failureTitle={t("common.failed")}
             disabled={deleteBlocked || reloadRequired}
             onConfirm={async () => {
               try {
                 return await onDelete(rule);
               } catch (error) {
-                const code = ConnectError.from(error).code;
-                if (
-                  code !== Code.PermissionDenied &&
-                  code !== Code.Unauthenticated &&
-                  code !== Code.InvalidArgument &&
-                  code !== Code.FailedPrecondition
-                )
+                if (isWriteOutcomeUnknown(error)) {
                   setReloadRequired(true);
+                  return "keep-open" as const;
+                }
                 throw error;
               }
             }}
@@ -483,8 +498,10 @@ export function RulesSection({
         title: t("common.updated"),
       });
     } catch (error) {
-      if (agentSave) throw error;
-      // Error handled by store
+      if (!agentSave && isWriteOutcomeUnknown(error)) {
+        throw new ApprovalDraftSaveError("uncertain");
+      }
+      throw error;
     }
   };
 

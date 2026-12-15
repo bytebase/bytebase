@@ -135,6 +135,8 @@ export interface SingleResultViewProps {
   // Rendered in the toolbar after the export button — e.g. a "Request export"
   // affordance when the user lacks bb.sql.export.
   requestExportSlot?: ReactNode;
+  exportGrantError?: ReactNode;
+  exportGrantErrorInTabs?: boolean;
   // Compact layout (fixed-height, non-growing body) used by the terminal /
   // admin result panel. Defaults to the flex-grow saved query layout.
   compact?: boolean;
@@ -319,6 +321,8 @@ function SingleResultViewInner({
   maximumExportCount,
   onExport,
   requestExportSlot,
+  exportGrantError,
+  exportGrantErrorInTabs,
   engine,
   columns,
   rows,
@@ -666,6 +670,13 @@ function SingleResultViewInner({
     return <EmptyView />;
   }
 
+  // Leave room for the table header and floating scroll controls in short splits.
+  const hasExportError = exportGrantErrorInTabs || !!exportGrantError;
+  const bodyMinHeight =
+    hasExportError && !compact
+      ? "min-h-32"
+      : "min-h-0 group-has-[[role=alert]]/batch:min-h-32";
+
   return (
     <>
       {/* Pre-toolbar messages */}
@@ -684,7 +695,7 @@ function SingleResultViewInner({
           <div
             className={cn(
               "flex flex-col",
-              compact ? "h-80 overflow-hidden" : "flex-1 min-h-0"
+              compact ? "h-80 overflow-hidden" : ["flex-1", bodyMinHeight]
             )}
           >
             <QueryPlanResultView
@@ -714,8 +725,14 @@ function SingleResultViewInner({
             </div>
           )}
 
+          {exportGrantError}
           {/* Toolbar */}
-          <div className="result-toolbar relative w-full shrink-0 flex flex-row gap-x-4 justify-between items-center mb-2 hide-scrollbar">
+          <div
+            className={cn(
+              "result-toolbar relative w-full shrink-0 flex flex-row gap-x-4 justify-between items-center mb-2 hide-scrollbar",
+              hasExportError && "overflow-x-auto"
+            )}
+          >
             <div className="flex flex-row justify-start items-center gap-x-2 mr-2 flex-1">
               {isJSONView ? (
                 <TextSearchControl
@@ -848,6 +865,7 @@ function SingleResultViewInner({
           {isJSONView ? (
             <DocumentJSONView
               result={result}
+              className={bodyMinHeight}
               disallowCopyingData={disallowCopyingData}
               compact={compact}
               searchQuery={documentSearchQuery}
@@ -858,7 +876,7 @@ function SingleResultViewInner({
             <div
               className={cn(
                 "w-full flex flex-col",
-                compact ? "h-80 overflow-hidden" : "flex-1 min-h-0"
+                compact ? "h-80 overflow-hidden" : ["flex-1", bodyMinHeight]
               )}
             >
               <QueryPlanResultView
@@ -878,9 +896,10 @@ function SingleResultViewInner({
             <div
               className={cn(
                 "w-full flex flex-col relative",
+                // Keep the virtual row spacer out of the tabs' minimum content height.
                 compact
                   ? "h-80 overflow-hidden"
-                  : "flex-1 min-h-0 overflow-y-auto"
+                  : ["flex-1 overflow-y-auto contain-size", bodyMinHeight]
               )}
             >
               {vertical ? (

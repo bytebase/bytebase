@@ -345,6 +345,7 @@
       "open": "Open rule draft",
       "opened": "Opened rule draft",
       "queue": {
+        "check-failed": "Couldn't verify the masking rule drafts. Try again.",
         "editing": "Editing",
         "needs-recheck": "Masking rules or semantic types changed. Recheck drafts before continuing.",
         "pending": "Pending",
@@ -1187,6 +1188,7 @@
       }
     },
     "delete-rule-title": "Delete approval rule \"{{name}}\"?",
+    "editor-owner-changed": "Your account or workspace changed. Reopen the editor and review the current approval rules before saving.",
     "issue-review": {
       "and-n-other-users": "{{names}} and {{count}} other users",
       "approved-by": "Approved by",
@@ -1493,7 +1495,7 @@
     "project-instance-synced-title": "Database connected",
     "project-instance-syncing-description": "This may take a few seconds to a few minutes. You can refresh this page later.",
     "project-instance-syncing-empty": "Databases are still syncing. Refresh this page in a moment to see them here.",
-    "project-instance-syncing-title": "Databases from <instance></instance> are syncing.",
+    "project-instance-syncing-title": "Databases from <instance /> are syncing.",
     "schema": {
       "default": "Default schema"
     },
@@ -4822,6 +4824,7 @@
     "and-n-more-databases": "and {{n}} more databases",
     "batch-export": {
       "failed-for-db": "Failed to export data for {{db}}",
+      "lookup-failed": "Could not check export access for this batch.",
       "partial": "Partial batch export",
       "self": "Batch export",
       "tooltip": "Select at most {{max}} databases to batch export latest query results"

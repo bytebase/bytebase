@@ -180,6 +180,7 @@ describe("TwoFactorSetupPage", () => {
       expect(footer).toHaveAttribute("data-slot", "alert-footer");
       expect(footer?.parentElement?.lastElementChild).toBe(footer);
       expect(actions?.closest('[role="none"]')).toContainElement(regenerate);
+    expect(actions?.closest('[role="none"]')?.querySelector(":scope > svg")).toHaveClass("size-5", "text-error");
       expect(actions?.textContent).not.toContain("expired-notice");
       expect(regenerate).toHaveClass(
         "min-h-7",

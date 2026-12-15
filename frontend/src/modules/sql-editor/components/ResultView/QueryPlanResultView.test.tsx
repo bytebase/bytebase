@@ -240,7 +240,9 @@ describe("QueryPlanResultView", () => {
         "sql-editor.query-plan-load-failed"
       )
     );
-    expect(screen.getByText("formatted:text plan")).toBeInTheDocument();
+    const fallback = screen.getByText("formatted:text plan");
+    expect(fallback.parentElement?.parentElement).toHaveClass("min-h-32");
+    expect(screen.getByRole("alert").parentElement).toContainElement(fallback);
     expect(screen.getByTestId("plan-copy-button")).toHaveAccessibleName(
       COPY_PLAN
     );
@@ -284,21 +286,19 @@ describe("QueryPlanResultView", () => {
     expect(signal?.aborted).toBe(true);
   });
 
-  test("shows the engine's reason when the load fails", async () => {
+  test("keeps a long engine error scrollable in a short result split", async () => {
+    const reason = "permission denied to access resources: " + "table_".repeat(100);
     render(
       <QueryPlanResultView
         rawPlan=""
-        loadPlan={vi
-          .fn()
-          .mockRejectedValue(new Error("permission denied to access resources"))}
+        loadPlan={vi.fn().mockRejectedValue(new Error(reason))}
       />
     );
 
-    await waitFor(() =>
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "permission denied to access resources"
-      )
-    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(reason);
+    expect(alert).toHaveClass("shrink-0");
+    expect(alert.parentElement).toHaveClass("min-h-0", "overflow-y-auto");
   });
 
   test("puts the estimate note in the drawable viewer's tab row", async () => {

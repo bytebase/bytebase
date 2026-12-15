@@ -20,7 +20,6 @@ import {
   type MaskingAlgorithmChange,
   MaskingAlgorithmFields,
 } from "@/components/MaskingAlgorithmFields";
-import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -102,7 +101,6 @@ export interface MaskingRuleEditSheetProps {
   optionConfigMap: Map<Factor, OptionConfig>;
   maskingRule?: MaskingRulePolicy_MaskingRule;
   initialDraft?: MaskingRuleInitialDraft;
-  saveError?: boolean;
   topContent?: ReactNode;
   editorRef: Ref<MaskingRuleEditorHandle>;
   onCancel: () => void;
@@ -161,7 +159,6 @@ export function MaskingRuleEditSheet({
   optionConfigMap,
   maskingRule,
   initialDraft,
-  saveError,
   topContent,
   editorRef,
   onCancel,
@@ -212,7 +209,6 @@ export function MaskingRuleEditSheet({
             optionConfigMap={optionConfigMap}
             maskingRule={stable.maskingRule}
             initialDraft={stable.initialDraft}
-            saveError={saveError}
             topContent={topContent}
             editorRef={editorRef}
             onCancel={onCancel}
@@ -233,7 +229,6 @@ interface MaskingRuleEditFormProps {
   optionConfigMap: Map<Factor, OptionConfig>;
   maskingRule: MaskingRulePolicy_MaskingRule;
   initialDraft?: MaskingRuleInitialDraft;
-  saveError?: boolean;
   topContent?: ReactNode;
   editorRef: Ref<MaskingRuleEditorHandle>;
   onCancel: () => void;
@@ -249,7 +244,6 @@ function MaskingRuleEditForm({
   optionConfigMap,
   maskingRule,
   initialDraft,
-  saveError,
   topContent,
   editorRef,
   onCancel,
@@ -719,16 +713,8 @@ function MaskingRuleEditForm({
         </SheetTitle>
       </SheetHeader>
 
-      <SheetBody>
+      <SheetBody className="gap-4">
         {topContent}
-        {saveError && (
-          <Alert
-            variant="error"
-            description={t(
-              "settings.sensitive-data.global-rules.error.save-failed"
-            )}
-          />
-        )}
         <FormFieldGroup>
           <FormField
             title={

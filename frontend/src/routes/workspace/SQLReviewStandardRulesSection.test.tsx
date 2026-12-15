@@ -282,6 +282,11 @@ describe("SQLReviewStandardRulesSection", () => {
     );
     expect(screen.queryAllByRole("switch")).toHaveLength(0);
 
+    const retry = screen.getByRole("button", { name: "sql-review.standard-rules.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.closest('[data-slot="alert-actions"]')).not.toBeNull();
+    expect(retry).toHaveClass("text-xs", "min-h-7", "whitespace-normal", "border-control-border");
+
     seedPolicies({ [WORKSPACE]: reviewRulePolicy([...STANDARD_RULE_TYPES]) });
     fireEvent.click(
       screen.getByRole("button", { name: "sql-review.standard-rules.retry" })

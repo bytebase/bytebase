@@ -57,9 +57,25 @@ function queueMaskingProposal(provider: DeterministicProvider, id: string, title
   provider.respond(answer(10, prepared));
 }
 
-async function expectRecoveryWarning(warning: Locator, action: Locator, response: Locator) {
+async function expectRecoveryWarning(
+  warning: Locator,
+  action: Locator,
+  response: Locator,
+  placement: "alert" | "response" = "response",
+) {
   await expect(warning).toBeVisible();
-  await expect(warning.getByRole("button")).toHaveCount(0);
+  if (placement === "alert") {
+    const row = warning.locator('[data-slot="alert-footer"] [data-slot="alert-actions"]');
+    await expect(row.getByRole("button").and(action)).toHaveCount(1);
+  } else {
+    await expect(warning.getByRole("button")).toHaveCount(0);
+    expect(await action.evaluate((element) => {
+      const row = element.closest("[data-agent-action-group]");
+      return row?.previousElementSibling?.getAttribute("role") === "alert" &&
+        row.parentElement?.lastElementChild === row &&
+        element.closest('[role="alert"]') === null;
+    })).toBe(true);
+  }
   await expectAgentResponseActionAlignment(action);
   if ((await action.getAttribute("data-agent-primary-action")) !== null)
     await expectAgentResponseActionSize(action);
@@ -89,12 +105,6 @@ async function expectRecoveryWarning(warning: Locator, action: Locator, response
     background: true, body: true, border: true, icon: true,
     borderWidth: "1px", padding: "12px 16px",
   });
-  expect(await action.evaluate((element) => {
-    const row = element.closest("[data-agent-action-group]");
-    return row?.previousElementSibling?.getAttribute("role") === "alert" &&
-      row.parentElement?.lastElementChild === row &&
-      element.closest('[role="alert"]') === null;
-  })).toBe(true);
   expect(await response.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
 }
 
@@ -159,7 +169,7 @@ for (const width of [390, 1440]) {
     await expect(ruleName).toBeVisible();
     const prepared = "The unsaved masking proposal is ready for native review.";
     queueMaskingProposal(provider, "recovery-rule", "Prepared recovery rule", prepared);
-    await page.locator("#app").getByRole("button", { name: "Agent", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Ask Agent", exact: true }).click();
     const agent = page.locator("[data-agent-window]:not(button)");
     await agent.locator("textarea").last().fill("Prepare a masking rule for email columns using the default full masking type in this unsaved rule editor. Do not save it.");
     await agent.getByRole("button", { name: "Send", exact: true }).click();
@@ -213,7 +223,7 @@ for (const width of [390, 1440]) {
     const prepared = "The retry fixture is an unsaved masking proposal.";
     const title = "Transient recovery rule";
     queueMaskingProposal(provider, "transient-recovery-rule", title, prepared);
-    await page.locator("#app").getByRole("button", { name: "Agent", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Ask Agent", exact: true }).click();
     const agent = page.locator("[data-agent-window]:not(button)");
     await agent.locator("textarea").last().fill("Prepare a masking rule for email columns in the current unsaved editor using the default full masking type. Do not save it.");
     await agent.getByRole("button", { name: "Send", exact: true }).click();
@@ -238,10 +248,11 @@ for (const width of [390, 1440]) {
     await apply.click();
     const warning = response.getByRole("alert");
     const retry = response.getByRole("button", { name: "Retry", exact: true });
-    await expect(warning).toHaveText("Couldn't open or apply this draft. Check the current page and permissions, then try again.");
+    await expect(warning).toContainText("Couldn't open or apply this draft. Check the current page and permissions, then try again.");
     await expect(retry).toBeEnabled();
+    await expect(retry).toBeFocused();
     await expect(response.getByRole("button", { name: "Apply to draft", exact: true })).toHaveCount(0);
-    await expectRecoveryWarning(warning, retry, response);
+    await expectRecoveryWarning(warning, retry, response, "alert");
     await page.mouse.move(0, 0);
     await expect(retry).toHaveCSS("border-top-width", "1px");
     await expect(retry.locator("svg.lucide-refresh-cw")).toHaveCount(1);
@@ -268,12 +279,12 @@ for (const width of [390, 1440]) {
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
     await expect(retry).toBeFocused();
-    await capture(response, `draft-recovery-retry-focus-${width}.png`, "The enabled recovery Retry action remains keyboard reachable and response-aligned");
+    await capture(response, `draft-recovery-retry-focus-${width}.png`, "The Retry action remains keyboard reachable inside the alert");
     let releaseRetry!: () => void;
     pendingRetry = new Promise<void>((resolve) => { releaseRetry = resolve; });
     await retry.click();
     try {
-      const pending = response.locator("button[data-agent-primary-action]");
+      const pending = warning.locator('[data-slot="alert-actions"] button');
       await expect(pending).toBeDisabled();
       await expect(pending).toHaveAttribute("aria-busy", "true");
       await expect(pending.locator("svg.lucide-loader-circle")).toBeVisible();
