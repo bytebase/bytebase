@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { act, type ComponentProps, useRef, useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -19,9 +20,11 @@ afterEach(() => {
 function Confirmation({
   onConfirm,
   layer,
+  failureTitle,
 }: {
   onConfirm: ComponentProps<typeof ConfirmationPopover>["onConfirm"];
   layer?: "overlay" | "agent";
+  failureTitle?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -31,6 +34,7 @@ function Confirmation({
       title="Delete rule?"
       description="Remove this rule from the policy."
       confirmLabel="Delete rule"
+      failureTitle={failureTitle}
       trigger={<Button>Review deletion</Button>}
       onConfirm={onConfirm}
       layer={layer}
@@ -90,6 +94,28 @@ describe("ConfirmationPopover", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete rule" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  test("opted-in failures show the operation and backend detail only for the failed attempt", async () => {
+    const onConfirm = vi.fn()
+      .mockRejectedValueOnce(new ConnectError("Rule in use", Code.FailedPrecondition))
+      .mockRejectedValueOnce(new Error(""));
+    render(<Confirmation onConfirm={onConfirm} failureTitle="Could not delete rule" />);
+    fireEvent.click(screen.getByRole("button", { name: "Review deletion" }));
+    const button = await screen.findByRole("button", { name: "Delete rule" });
+    fireEvent.click(button);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not delete rule");
+    expect(alert).toHaveTextContent("Rule in use");
+    expect(alert).not.toHaveTextContent("failed_precondition");
+    await act(async () => button.click());
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not delete rule");
+    expect(screen.queryByText("Rule in use")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Review deletion" }));
+    await screen.findByRole("dialog");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   test("keeps caller-managed recovery open without a generic failure", async () => {

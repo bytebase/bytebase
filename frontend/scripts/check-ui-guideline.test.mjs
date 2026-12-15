@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { scanCssSource, scanSource } from "./check-ui-guideline.mjs";
 
 describe("check-ui-guideline", () => {
-  test.each(["Alert", "ProjectPageInfo", "WorkspacePageInfo"])(
+  test.each(["Alert", "ProjectPageInfo", "WorkspacePageInfo", "NeonWarning"])(
     "rejects %s action rows outside the actions prop",
     (tag) => {
       expect(
@@ -26,6 +26,16 @@ describe("check-ui-guideline", () => {
     ['<Alert appearance={"caption"} actions={<Retry />} />', "no-caption-alert-actions"],
     ['<ProjectPageInfo showIcon={false} />', "no-hidden-alert-icon"],
     ['<AlertActions>{failed && <Alert variant="error">Failed</Alert>}</AlertActions>', "no-alert-in-actions"],
+    ['<Alert><Button>Retry</Button></Alert>', "no-alert-action-children"],
+    ['<Alert><div>{failed && <AlertRetryButton />}</div></Alert>', "no-alert-action-children"],
+    ['<Alert description={<AgentPrimaryAction>Retry</AgentPrimaryAction>} />', "no-alert-action-children"],
+    ['<Alert><a href="/retry" role="button">Retry</a></Alert>', "no-alert-action-children"],
+    ['<Alert actions={<Button>Retry</Button>} />', "require-alert-actions"],
+    ['<ProjectPageInfo actions={ready ? <AlertActions /> : <Retry />} />', "require-alert-actions"],
+    ['<WorkspacePageInfo actions={<><div><Button /></div></>} />', "require-alert-actions"],
+    ['<Alert><div>{failed && <Alert />}</div></Alert>', "no-nested-alert"],
+    ['<Alert><span role="alert">Failure</span></Alert>', "no-nested-alert"],
+    ['<Alert title={<strong className="text-warning">Title</strong>} />', "no-alert-color-override"],
     ['<Alert appearance="caption" className="max-h-32 overflow-y-auto">Error</Alert>', "no-alert-height-limit"],
     ['<Alert><pre className="sm:line-clamp-3">Error</pre></Alert>', "no-alert-height-limit"],
     ['<Alert variant="warning"><p className="text-error">Evidence</p></Alert>', "no-alert-color-override"],
@@ -84,6 +94,10 @@ describe("check-ui-guideline", () => {
       scanSource(
         `export const Recovery = () => <>
           <Alert actions={<AlertActions><Retry /></AlertActions>}>Request failed.</Alert>
+          <Alert actions={retry && <AlertActions><Button>Retry</Button></AlertActions>} />
+          <Alert actions={actions}><a href="/docs">Details</a></Alert>
+          <Alert role="region" title={<span role="alert">Action failed</span>} />
+          <Alert actions={<AlertActions><PopoverContent><Alert /></PopoverContent></AlertActions>} />
           <Alert appearance="caption" className="max-h-none line-clamp-none">Field unavailable.</Alert>
           <AlertActions><PrepareAgain /></AlertActions>
         </>;`,
@@ -92,13 +106,13 @@ describe("check-ui-guideline", () => {
     ).toEqual([]);
   });
 
-  test("does not assign a nested alert's footer to its parent", () => {
+  test("reports the nested alert without assigning its footer to the parent", () => {
     expect(
       scanSource(
         'export const Recovery = () => <Alert><Alert actions={<AlertActions><Retry /></AlertActions>}>Request failed.</Alert></Alert>;',
         "src/Recovery.tsx"
       )
-    ).toEqual([]);
+    ).toEqual([expect.objectContaining({ rule: "no-nested-alert", count: 1 })]);
   });
 
   test("does not claim actions passed to an embedded tool", () => {

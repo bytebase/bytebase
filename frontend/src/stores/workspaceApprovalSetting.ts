@@ -5,6 +5,8 @@ import { create } from "zustand";
 import { settingServiceClientConnect } from "@/api";
 import { settingNamePrefix } from "@/lib/resourceName";
 import { useAppStore } from "@/stores/app";
+import type { ErrorReport } from "@/stores/app/types";
+import { callOptions } from "@/stores/app/utils";
 import type { LocalApprovalConfig, LocalApprovalRule } from "@/types";
 import {
   Setting_SettingName,
@@ -44,12 +46,16 @@ export type WorkspaceApprovalSettingState = {
   getRulesBySource: (
     source: WorkspaceApprovalSetting_Rule_Source
   ) => LocalApprovalRule[];
-  addRule: (rule: Omit<LocalApprovalRule, "uid">) => Promise<void>;
+  addRule: (
+    rule: Omit<LocalApprovalRule, "uid">,
+    report?: ErrorReport
+  ) => Promise<void>;
   updateRule: (
     uid: string,
-    updates: Partial<LocalApprovalRule>
+    updates: Partial<LocalApprovalRule>,
+    report?: ErrorReport
   ) => Promise<void>;
-  deleteRule: (uid: string) => Promise<void>;
+  deleteRule: (uid: string, report?: ErrorReport) => Promise<void>;
   reorderRules: (
     source: WorkspaceApprovalSetting_Rule_Source,
     fromIndex: number,
@@ -60,7 +66,10 @@ export type WorkspaceApprovalSettingState = {
 export const useWorkspaceApprovalSettingStore =
   create<WorkspaceApprovalSettingState>()((set, get) => {
     let pendingOptimisticWrites = 0;
-    const writeApprovalSetting = (approvalSetting: WorkspaceApprovalSetting) =>
+    const writeApprovalSetting = (
+      approvalSetting: WorkspaceApprovalSetting,
+      report?: ErrorReport
+    ) =>
       settingServiceClientConnect.updateSetting(
         createProto(UpdateSettingRequestSchema, {
           setting: createProto(SettingSchema, {
@@ -70,11 +79,15 @@ export const useWorkspaceApprovalSettingStore =
             }),
           }),
           allowMissing: true,
-        })
+        }),
+        callOptions(report)
       );
 
     // Optimistically apply `nextConfig`, persist it, and roll back on failure.
-    const applyAndPersist = async (nextConfig: LocalApprovalConfig) => {
+    const applyAndPersist = async (
+      nextConfig: LocalApprovalConfig,
+      report?: ErrorReport
+    ) => {
       if (get().deletingRuleUid) {
         throw new ConnectError(
           "An approval setting update is in progress.",
@@ -86,7 +99,8 @@ export const useWorkspaceApprovalSettingStore =
       set({ config: nextConfig });
       try {
         const response = await writeApprovalSetting(
-          await buildWorkspaceApprovalSetting(nextConfig)
+          await buildWorkspaceApprovalSetting(nextConfig),
+          report
         );
         useAppStore.getState().setSettingByName(response);
       } catch (err) {
@@ -127,24 +141,30 @@ export const useWorkspaceApprovalSettingStore =
       getRulesBySource: (source) =>
         get().config.rules.filter((rule) => rule.source === source),
 
-      addRule: async (rule) => {
+      addRule: async (rule, report) => {
         const newRule: LocalApprovalRule = { ...rule, uid: uuidv4() };
-        await applyAndPersist({
-          ...get().config,
-          rules: [...get().config.rules, newRule],
-        });
+        await applyAndPersist(
+          {
+            ...get().config,
+            rules: [...get().config.rules, newRule],
+          },
+          report
+        );
       },
 
-      updateRule: async (uid, updates) => {
-        await applyAndPersist({
-          ...get().config,
-          rules: get().config.rules.map((rule) =>
-            rule.uid === uid ? { ...rule, ...updates } : rule
-          ),
-        });
+      updateRule: async (uid, updates, report) => {
+        await applyAndPersist(
+          {
+            ...get().config,
+            rules: get().config.rules.map((rule) =>
+              rule.uid === uid ? { ...rule, ...updates } : rule
+            ),
+          },
+          report
+        );
       },
 
-      deleteRule: async (uid) => {
+      deleteRule: async (uid, report) => {
         const { config, deletingRuleUid } = get();
         if (deletingRuleUid || pendingOptimisticWrites > 0) {
           throw new ConnectError(
@@ -171,7 +191,7 @@ export const useWorkspaceApprovalSettingStore =
               "The workspace changed.",
               Code.FailedPrecondition
             );
-          const response = await writeApprovalSetting(setting);
+          const response = await writeApprovalSetting(setting, report);
           if (!isCurrentScope(scope)) throw new Error("The workspace changed.");
           useAppStore.getState().setSettingByName(response);
           // The row owns the confirmation, so keep it mounted until deletion is confirmed.

@@ -2,6 +2,7 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { skipErrorNotificationContextKey } from "@/api/context-key";
 import { canShareSqlExecutionEvidence } from "@/modules/sql-editor/model/executionEvidencePolicy";
 import {
   PolicyResourceType,
@@ -51,6 +52,23 @@ describe("policy store", () => {
       async (request: UpdatePolicyRequest) =>
         create(PolicySchema, request.policy)
     );
+  });
+
+  test("only suppresses policy error toasts when the caller reports the failure", async () => {
+    const store = createStore();
+    const request = {
+      parentPath: "workspaces/ws",
+      policy: { type: PolicyType.MASKING_RULE },
+    };
+    await store.upsertPolicy(request, { byCaller: true });
+    await store.upsertPolicy(request);
+    const [reported, ordinary] = mocks.updatePolicy.mock.calls;
+    expect(reported[1].contextValues.get(skipErrorNotificationContextKey)).toBe(
+      true
+    );
+    expect(
+      ordinary[1]?.contextValues.get(skipErrorNotificationContextKey)
+    ).not.toBe(true);
   });
 
   test.each([

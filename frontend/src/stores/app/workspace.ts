@@ -68,7 +68,7 @@ import {
 } from "@/types/v1/environment";
 import { colorToHex, hexToColor } from "@/utils";
 import { formatAbsoluteDateTime } from "@/utils/datetime";
-import type { AppSliceCreator, WorkspaceSlice } from "./types";
+import type { AppSliceCreator, ErrorReport, WorkspaceSlice } from "./types";
 import { callOptions } from "./utils";
 
 let workspaceSwitchListenerRegistered = false;
@@ -173,17 +173,21 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
   // Persist the ENVIRONMENT setting and re-derive the cached environment list
   // from the server's response.
   const writeEnvironmentSetting = async (
-    environments: EnvironmentSetting_Environment[]
+    environments: EnvironmentSetting_Environment[],
+    report?: ErrorReport
   ): Promise<Environment[]> => {
-    const response = await get().upsertSetting({
-      name: Setting_SettingName.ENVIRONMENT,
-      value: createProto(SettingValueSchema, {
-        value: {
-          case: "environment",
-          value: createProto(EnvironmentSettingSchema, { environments }),
-        },
-      }),
-    });
+    const response = await get().upsertSetting(
+      {
+        name: Setting_SettingName.ENVIRONMENT,
+        value: createProto(SettingValueSchema, {
+          value: {
+            case: "environment",
+            value: createProto(EnvironmentSettingSchema, { environments }),
+          },
+        }),
+      },
+      report
+    );
     const next =
       response.value?.value?.case === "environment"
         ? convertEnvironmentList(response.value.value.value.environments)
@@ -415,12 +419,10 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       }));
     },
 
-    upsertSetting: async ({
-      name,
-      value,
-      validateOnly = false,
-      updateMask,
-    }) => {
+    upsertSetting: async (
+      { name, value, validateOnly = false, updateMask },
+      report
+    ) => {
       const response = await settingServiceClientConnect.updateSetting(
         createProto(UpdateSettingRequestSchema, {
           setting: createProto(SettingSchema, {
@@ -430,7 +432,8 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
           validateOnly,
           allowMissing: true,
           updateMask,
-        })
+        }),
+        callOptions(report)
       );
       get().setSettingByName(response);
       const settingValue = response.value?.value;
@@ -831,12 +834,13 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       return updated;
     },
 
-    deleteEnvironment: async (name) => {
+    deleteEnvironment: async (name, report) => {
       const id = getEnvironmentId(name);
       await writeEnvironmentSetting(
         convertEnvironmentsToSetting(
           get().environmentList.filter((environment) => environment.id !== id)
-        )
+        ),
+        report
       );
     },
 

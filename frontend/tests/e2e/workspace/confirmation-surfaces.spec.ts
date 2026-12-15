@@ -91,6 +91,14 @@ test("failed project purge keeps the warning and actions reachable in landscape"
   await expect(failure).toContainText(message);
   await expectInViewport(page, dialog);
   await expect(page.getByText(message)).toHaveCount(1);
+  const gaps = await failure.evaluate((alert) => {
+    const bounds = alert.getBoundingClientRect();
+    return [
+      bounds.top - alert.previousElementSibling!.getBoundingClientRect().bottom,
+      alert.nextElementSibling!.getBoundingClientRect().top - bounds.bottom,
+    ];
+  });
+  expect(gaps).toEqual([16, 16]);
   const cancel = dialog.getByRole("button", { name: enUS.common.cancel, exact: true });
   for (const target of [dialog.getByRole("heading"), failure, confirm, cancel]) {
     await target.scrollIntoViewIfNeeded();
@@ -238,14 +246,18 @@ for (const width of [1280, 390]) {
         },
       });
       await page.goto(`${env.baseURL}/global-masking`);
-      await page.getByRole("button", { name: maskingCopy["edit-rule"].replace("{{name}}", title), exact: true }).click();
+      const edit = page.getByRole("button", { name: maskingCopy["edit-rule"].replace("{{name}}", title), exact: true });
+      await edit.click();
       const name = page.getByRole("textbox", { name: maskingCopy.name, exact: true });
       await expect(name).toHaveValue(title);
-      const trigger = page.getByRole("button", { name: maskingCopy["delete-rule"], exact: true });
-      const popup = page.getByRole("dialog", { name: enUS.common.delete, exact: true });
+      await page.getByRole("dialog").getByRole("button", { name: enUS.common.cancel, exact: true }).click();
+      await expect(name).toHaveCount(0);
+      const row = page.getByTestId("masking-rule-row").filter({ has: edit });
+      const trigger = row.getByRole("button", { name: maskingCopy["delete-rule"], exact: true });
+      const popup = page.getByRole("dialog", { name: maskingCopy["delete-rule-tip"], exact: true });
       await trigger.click();
       await expectAnchored(page, popup, trigger);
-      await expect(popup.getByText(maskingCopy["delete-rule-tip"], { exact: true })).toBeVisible();
+      await expect(popup.getByText(title, { exact: true })).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath(`global-masking-delete-${width}.png`) });
       await popup.getByRole("button", { name: enUS.common.cancel, exact: true }).click();
       await expect(popup).toHaveCount(0);
@@ -255,10 +267,21 @@ for (const width of [1280, 390]) {
       await page.keyboard.press("Escape");
       await expect(popup).toHaveCount(0);
       await expect(trigger).toBeFocused();
-      await expect(name).toHaveValue(title);
+      await expect(edit).toBeEnabled();
       await trigger.click();
-      await popup.getByRole("button", { name: enUS.common.delete, exact: true }).click();
-      await expect(name).toHaveCount(0);
+      const message = "The masking rule could not be deleted.";
+      await page.route("**/bytebase.v1.OrgPolicyService/UpdatePolicy", (route) =>
+        route.fulfill({ status: 400, json: { code: "failed_precondition", message } }),
+        { times: 1 }
+      );
+      const confirm = popup.getByRole("button", { name: enUS.common.delete, exact: true });
+      await confirm.click();
+      await expect(popup.getByRole("alert")).toContainText(message);
+      await expect(page.getByText(message)).toHaveCount(1);
+      await expect(page.getByText(maskingCopy.error["save-failed"])).toHaveCount(0);
+      await expectInViewport(page, popup);
+      await confirm.click();
+      await expect(edit).toHaveCount(0);
       await expect.poll(async () => (await readMasking(page, env.baseURL, token, workspace))
         ?.maskingRulePolicy?.rules?.some((rule) => rule.id === id) ?? false).toBe(false);
     } finally {
@@ -274,9 +297,9 @@ for (const width of [1280, 390]) {
 
   test(`permanent project purge remains an urgent alert and is canceled at ${width}px`, async ({ page }, testInfo) => {
     const env = loadTestEnv();
-    const token = await env.api.login(env.adminEmail, env.adminPassword);
     const title = `E2E purge confirmation ${randomUUID().slice(0, 8)}`;
     const project = await env.api.createProject(`confirmation-purge-${randomUUID().slice(0, 8)}`, title);
+    await env.api.deleteProject(project.name);
     let deleteAttempts = 0;
     await page.route((url) => /\/bytebase\.v1\.ProjectService\/(DeleteProject|PurgeProject)$/.test(url.pathname) || url.pathname === `/v1/${project.name}` || url.pathname === `/v1/${project.name}:purge`, async (route) => {
       if (/\/(DeleteProject|PurgeProject)$/.test(new URL(route.request().url()).pathname) || route.request().method() === "DELETE" || new URL(route.request().url()).pathname.endsWith(":purge")) {
@@ -284,23 +307,25 @@ for (const width of [1280, 390]) {
         await route.abort();
       } else await route.continue();
     });
-    try {
-      await page.setViewportSize({ width, height: 844 });
-      await page.goto(`${env.baseURL}/${project.name}/settings`);
-      await page.getByRole("button", { name: enUS.common.delete, exact: true }).click();
-      const alert = page.getByRole("alertdialog", { name: enUS.common["confirm-delete"], exact: true });
-      await expectInViewport(page, alert);
-      await expect(alert.getByText(enUS.project.settings["confirm-delete-project"].replace("{{name}}", title), { exact: true })).toBeVisible();
-      await expect(alert.getByRole("button", { name: enUS.common.delete, exact: true })).toBeEnabled();
-      await page.screenshot({ path: testInfo.outputPath(`project-purge-alert-${width}.png`) });
-      await alert.getByRole("button", { name: enUS.common.cancel, exact: true }).click();
-      await expect(alert).toHaveCount(0);
-      expect(deleteAttempts).toBe(0);
-      const response = await page.request.get(`${env.baseURL}/v1/${project.name}`, { headers: { Authorization: `Bearer ${token}` } });
-      expect(response.status()).toBe(200);
-      expect((await response.json()).state).toBe("ACTIVE");
-    } finally {
-      await env.api.deleteProject(project.name);
-    }
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`${env.baseURL}/${project.name}/settings`);
+    await page.getByRole("button", { name: enUS.common.delete, exact: true }).click();
+    const alert = page.getByRole("alertdialog", {
+      name: enUS.project.settings["confirm-delete-project-title"].replace("{{name}}", title), exact: true,
+    });
+    await expectInViewport(page, alert);
+    await expect(alert.getByText(enUS.project.settings["confirm-delete-project"], { exact: true })).toBeVisible();
+    const cancel = alert.getByRole("button", { name: enUS.common.cancel, exact: true });
+    const gap = await cancel.evaluate((button) => {
+      const footer = button.parentElement!;
+      return footer.getBoundingClientRect().top - footer.previousElementSibling!.getBoundingClientRect().bottom;
+    });
+    expect(gap).toBe(24);
+    await expect(alert.getByRole("button", { name: enUS.common.delete, exact: true })).toBeEnabled();
+    await page.screenshot({ path: testInfo.outputPath(`project-purge-alert-${width}.png`) });
+    await cancel.click();
+    await expect(alert).toHaveCount(0);
+    expect(deleteAttempts).toBe(0);
+    expect((await env.api.getProject(project.name)).state).toBe("DELETED");
   });
 }

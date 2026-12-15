@@ -274,12 +274,15 @@ export type WorkspaceSlice = {
   // a refresh.
   setSettingByName: (setting: Setting) => void;
   // Writes a setting to the server and updates the cache.
-  upsertSetting: (params: {
-    name: Setting_SettingName;
-    value: SettingValue;
-    validateOnly?: boolean;
-    updateMask?: FieldMask;
-  }) => Promise<Setting>;
+  upsertSetting: (
+    params: {
+      name: Setting_SettingName;
+      value: SettingValue;
+      validateOnly?: boolean;
+      updateMask?: FieldMask;
+    },
+    report?: ErrorReport
+  ) => Promise<Setting>;
   loadSubscription: () => Promise<Subscription | undefined>;
   refreshSubscription: () => Promise<Subscription | undefined>;
   startTrial: () => Promise<Subscription>;
@@ -336,7 +339,7 @@ export type WorkspaceSlice = {
     environment: Partial<Environment>
   ) => Promise<Environment>;
   updateEnvironment: (update: Partial<Environment>) => Promise<Environment>;
-  deleteEnvironment: (name: string) => Promise<void>;
+  deleteEnvironment: (name: string, report?: ErrorReport) => Promise<void>;
   reorderEnvironmentList: (
     orderedEnvironmentList: Environment[]
   ) => Promise<Environment[]>;
@@ -446,11 +449,17 @@ export type ProjectSlice = {
     updateMask: string[],
     report?: ErrorReport
   ) => Promise<Project>;
-  archiveProject: (project: Project) => Promise<void>;
-  restoreProject: (project: Project) => Promise<void>;
+  archiveProject: (project: Project, report?: ErrorReport) => Promise<void>;
+  restoreProject: (project: Project, report?: ErrorReport) => Promise<void>;
   deleteProject: (project: string, report?: ErrorReport) => Promise<void>;
-  batchDeleteProjects: (projectNames: string[]) => Promise<void>;
-  batchPurgeProjects: (projectNames: string[]) => Promise<void>;
+  batchDeleteProjects: (
+    projectNames: string[],
+    report?: ErrorReport
+  ) => Promise<void>;
+  batchPurgeProjects: (
+    projectNames: string[],
+    report?: ErrorReport
+  ) => Promise<void>;
   // Immutably upsert a single project into the by-name cache.
   updateProjectCache: (project: Project) => void;
   resetProjects: () => void;
@@ -488,9 +497,13 @@ export type InstanceSlice = {
     instance: Instance,
     updateMask: string[]
   ) => Promise<Instance>;
-  archiveInstance: (instance: Instance, force?: boolean) => Promise<Instance>;
+  archiveInstance: (
+    instance: Instance,
+    force?: boolean,
+    report?: ErrorReport
+  ) => Promise<Instance>;
   restoreInstance: (instance: Instance) => Promise<Instance>;
-  deleteInstance: (instance: string) => Promise<void>;
+  deleteInstance: (instance: string, report?: ErrorReport) => Promise<void>;
   syncInstance: (
     instance: string,
     enableFullSync: boolean
@@ -577,7 +590,8 @@ export type DatabaseSlice = {
   syncDatabase: (name: string, refresh?: boolean) => Promise<void>;
   batchSyncDatabases: (databases: string[]) => Promise<void>;
   batchUpdateDatabases: (
-    params: BatchUpdateDatabasesRequest
+    params: BatchUpdateDatabasesRequest,
+    report?: ErrorReport
   ) => Promise<Database[]>;
   updateDatabase: (params: UpdateDatabaseRequest) => Promise<Database>;
   // Drops cached databases (and their schema metadata) for the given instance.
@@ -989,10 +1003,13 @@ export type PolicySlice = {
     refresh?: boolean;
   }) => Promise<Policy | null | undefined>;
   getQueryDataPolicyByParent: (parent: string) => QueryDataPolicy;
-  upsertPolicy: (params: {
-    parentPath: string;
-    policy: Partial<Policy>;
-  }) => Promise<Policy>;
+  upsertPolicy: (
+    params: {
+      parentPath: string;
+      policy: Partial<Policy>;
+    },
+    report?: ErrorReport
+  ) => Promise<Policy>;
   deletePolicy: (name: string) => Promise<void>;
 };
 

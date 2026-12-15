@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { ConnectError } from "@connectrpc/connect";
 import { cloneDeep, isEqual } from "lodash-es";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -630,13 +631,15 @@ export function RuleEditSheet({
     } catch (error) {
       const reason =
         error instanceof ApprovalDraftSaveError ? error.reason : undefined;
+      const detail =
+        !agentDraft && error instanceof ConnectError && error.rawMessage.trim();
       setSaveError({
         message:
           reason === "changed"
             ? t("custom-approval.agent-draft.changed")
             : reason === "uncertain"
               ? t("custom-approval.agent-draft.uncertain")
-              : t("custom-approval.agent-draft.save-failed"),
+              : detail || t("custom-approval.agent-draft.save-failed"),
         variant: reason === "uncertain" ? "warning" : "error",
       });
     } finally {
@@ -680,7 +683,7 @@ export function RuleEditSheet({
           <SheetTitle>{t("custom-approval.rule.self")}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody>
+        <SheetBody className="gap-4">
           {saveError && (
             <Alert
               variant={saveError.variant}

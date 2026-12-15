@@ -201,23 +201,32 @@ describe("MCPAccessPolicySection", () => {
     unmount();
   });
 
-  test("repairs an unspecified capability reported by actuator info", async () => {
-    storePolicy(MCPSetting_Capability.CAPABILITY_UNSPECIFIED);
+  test.each([
+    [MCPSetting_Capability.CAPABILITY_UNSPECIFIED, "unreadable"],
+    [2 as MCPSetting_Capability, "unserved"],
+  ] as const)("repairs capability %s from the %s warning", async (capability, reason) => {
+    storePolicy(capability);
     const { container, render, unmount } = renderIntoContainer(
       <MCPAccessPolicySection />
     );
     render();
     await flush();
 
-    expect(container.textContent).toContain(
-      "settings.mcp.policy.unreadable.title"
-    );
+    const warning = container.querySelector('[role="alert"]');
+    expect(warning).toHaveClass("bg-warning/10", "text-main");
+    expect(warning?.querySelector("h5")).toHaveTextContent(`settings.mcp.policy.${reason}.title`);
+    expect(warning).toHaveTextContent(`settings.mcp.policy.${reason}.description`);
+    const edit = warning?.querySelector('[data-slot="alert-actions"] button');
+    expect(edit).toHaveTextContent("settings.mcp.policy.edit");
+    expect(edit).toHaveClass("min-h-7", "whitespace-normal");
     expect(container.textContent).not.toContain(
       "settings.mcp.policy.mode.read-only.title"
     );
 
     clickText(container, "settings.mcp.policy.edit");
     await flush();
+    expect(container.querySelector('[role="alert"] h5')).toHaveTextContent(`settings.mcp.policy.${reason}.title`);
+    expect(container.querySelector('[data-slot="alert-actions"]')).toBeNull();
     expect(container.textContent).toContain(
       "settings.mcp.policy.unreadable.pick"
     );

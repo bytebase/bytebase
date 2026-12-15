@@ -266,7 +266,7 @@ const scanTextPill = (node, path, counts) => {
   }
 };
 
-const alertTags = new Set(["Alert", "ProjectPageInfo", "WorkspacePageInfo"]);
+const alertTags = new Set(["Alert", "ProjectPageInfo", "WorkspacePageInfo", "NeonWarning"]);
 const portaledSurfaces = new Set([
   "AgentPopoverContent",
   "AlertDialogContent",
@@ -309,7 +309,10 @@ const scanAlertContract = (node, path, counts) => {
     attributes.set(property.name.getText(), value && ts.isJsxExpression(value) ? value.expression : value);
   }
   const appearance = attributes.get("appearance");
-  if (appearance && ts.isStringLiteralLike(appearance) && appearance.text === "caption" && attributes.has("actions")) {
+  const role = attributes.get("role");
+  const announcesAlert = !role || (ts.isStringLiteralLike(role) && role.text === "alert");
+  const caption = appearance && ts.isStringLiteralLike(appearance) && appearance.text === "caption";
+  if (caption && attributes.has("actions")) {
     addViolation(counts, path, "no-caption-alert-actions", "actions");
   }
   if (attributes.get("showIcon")?.kind === ts.SyntaxKind.FalseKeyword) {
@@ -339,31 +342,41 @@ const scanAlertContract = (node, path, counts) => {
   };
   scanCopy(node);
 
-  const visitChild = (child) => {
-    if (ts.isJsxElement(child)) {
-      const tag = getTagName(child.openingElement.tagName);
-      if (alertTags.has(tag) || portaledSurfaces.has(tag)) return;
-      if (["p", "pre", "span", "div"].includes(tag)) scanCopy(child.openingElement);
-      if (tag === "AlertActions") {
-        addViolation(counts, path, "no-alert-action-children", tag);
-        return;
-      }
-      child.children.forEach(visitChild);
+  // Follow inline JSX through fragments and conditionals, not through props
+  // owned by another component or the contents of a portal.
+  const visitSlot = (child, actions = false) => {
+    const visit = (item) => visitSlot(item, actions);
+    if (!ts.isJsxElement(child) && !ts.isJsxSelfClosingElement(child)) {
+      ts.forEachChild(child, visit);
       return;
     }
-    if (ts.isJsxSelfClosingElement(child)) {
-      if (getTagName(child.tagName) === "AlertActions") {
-        addViolation(counts, path, "no-alert-action-children", "AlertActions");
-      }
+    const element = ts.isJsxElement(child) ? child.openingElement : child;
+    const tag = getTagName(element.tagName);
+    if (actions) {
+      if (tag !== "AlertActions") addViolation(counts, path, "require-alert-actions", tag);
       return;
     }
-    ts.forEachChild(child, visitChild);
+    if (portaledSurfaces.has(tag)) return;
+    const roles = attributeTokens(element, new Set(["role"]));
+    if (alertTags.has(tag) || (announcesAlert && roles.includes("alert"))) {
+      addViolation(counts, path, "no-nested-alert", tag);
+      return;
+    }
+    if (tag === "AlertActions" || tag === "button" || tag.endsWith("Button") ||
+        tag === "AgentPrimaryAction" || tag === "AgentPrimaryActionLink" || roles.includes("button")) {
+      addViolation(counts, path, "no-alert-action-children", tag);
+      return;
+    }
+    if (["p", "pre", "span", "div", "strong", "b", "em", "code"].includes(tag)) scanCopy(element);
+    if (ts.isJsxElement(child)) child.children.forEach(visit);
   };
+  const actions = attributes.get("actions");
+  if (actions && !caption) visitSlot(actions, true);
   for (const prop of ["title", "description"]) {
     const copy = attributes.get(prop);
-    if (copy) visitChild(copy);
+    if (copy) visitSlot(copy);
   }
-  if (ts.isJsxOpeningElement(node)) node.parent.children.forEach(visitChild);
+  if (ts.isJsxOpeningElement(node)) node.parent.children.forEach((child) => visitSlot(child));
 };
 
 const scanLiteralColor = (node, path, counts) => {

@@ -373,16 +373,18 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       return response;
     },
 
-    archiveProject: async (project) => {
+    archiveProject: async (project, report) => {
       await projectServiceClientConnect.deleteProject(
-        createProto(DeleteProjectRequestSchema, { name: project.name })
+        createProto(DeleteProjectRequestSchema, { name: project.name }),
+        callOptions(report)
       );
       upsertProjects([{ ...project, state: State.DELETED }]);
     },
 
-    restoreProject: async (project) => {
+    restoreProject: async (project, report) => {
       const response = await projectServiceClientConnect.undeleteProject(
-        createProto(UndeleteProjectRequestSchema, { name: project.name })
+        createProto(UndeleteProjectRequestSchema, { name: project.name }),
+        callOptions(report)
       );
       upsertProjects([response]);
     },
@@ -398,9 +400,10 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       });
     },
 
-    batchDeleteProjects: async (projectNames) => {
+    batchDeleteProjects: async (projectNames, report) => {
       await projectServiceClientConnect.batchDeleteProjects(
-        createProto(BatchDeleteProjectsRequestSchema, { names: projectNames })
+        createProto(BatchDeleteProjectsRequestSchema, { names: projectNames }),
+        callOptions(report)
       );
       const deleted = projectNames
         .map((name) => get().projectsByName[name])
@@ -409,12 +412,13 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       upsertProjects(deleted);
     },
 
-    batchPurgeProjects: async (projectNames) => {
+    batchPurgeProjects: async (projectNames, report) => {
       await projectServiceClientConnect.batchDeleteProjects(
         createProto(BatchDeleteProjectsRequestSchema, {
           names: projectNames,
           purge: true,
-        })
+        }),
+        callOptions(report)
       );
       set((state) => {
         const next = { ...state.projectsByName };

@@ -559,7 +559,7 @@ function EnvironmentDeleteDialog({
   const pendingRef = useRef(false);
   const [pending, setPending] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const lock = (busy: boolean) => {
     pendingRef.current = busy;
@@ -582,22 +582,24 @@ function EnvironmentDeleteDialog({
           env.title === target.environment.title
       )
     ) {
-      setFailed(true);
+      setDeleteError(t("common.failed"));
       return;
     }
     lock(true);
-    setFailed(false);
+    setDeleteError("");
     try {
-      await store.deleteEnvironment(target.environment.name);
+      await store.deleteEnvironment(target.environment.name, {
+        byCaller: true,
+      });
     } catch (error) {
-      const code = ConnectError.from(error).code;
+      const { code, rawMessage } = ConnectError.from(error);
       if (
         code === Code.PermissionDenied ||
         code === Code.Unauthenticated ||
         code === Code.InvalidArgument ||
         code === Code.FailedPrecondition
       ) {
-        setFailed(true);
+        setDeleteError(rawMessage.trim() || t("common.failed"));
       } else {
         onReloadRequired();
       }
@@ -631,12 +633,12 @@ function EnvironmentDeleteDialog({
         </DialogTitle>
         {reloadRequired ? (
           <DialogDescription render={<div />}>
-            <Alert className="mt-2" variant="warning">
+            <Alert className="mt-4" variant="warning">
               {t("common.action-outcome-unknown")}
             </Alert>
           </DialogDescription>
         ) : showEligibilityError ? (
-          <Alert className="mt-2" variant="error">
+          <Alert className="mt-4" variant="error">
             {t("common.failed")}
           </Alert>
         ) : (
@@ -652,9 +654,9 @@ function EnvironmentDeleteDialog({
             </label>
           </DialogDescription>
         )}
-        {failed && eligible && (
-          <Alert className="mt-2" variant="error">
-            {t("common.failed")}
+        {deleteError && eligible && (
+          <Alert className="mt-4" variant="error">
+            {deleteError}
           </Alert>
         )}
         <DialogFooter>

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { create } from "@bufbuild/protobuf";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { skipErrorNotificationContextKey } from "@/api/context-key";
 import { State } from "@/types/proto-es/v1/common_pb";
 import { ProjectSchema } from "@/types/proto-es/v1/project_service_pb";
 import { createProjectSlice, getListProjectFilter } from "./project";
@@ -17,6 +18,9 @@ describe("getListProjectFilter", () => {
 });
 
 const mocks = vi.hoisted(() => ({
+  deleteProject: vi.fn(),
+  undeleteProject: vi.fn(),
+  batchDeleteProjects: vi.fn(),
   listProjects: vi.fn(),
   searchProjects: vi.fn(),
   hasWorkspacePermissionV2: vi.fn(() => false),
@@ -24,6 +28,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/api", () => ({
   projectServiceClientConnect: {
+    deleteProject: mocks.deleteProject,
+    undeleteProject: mocks.undeleteProject,
+    batchDeleteProjects: mocks.batchDeleteProjects,
     listProjects: mocks.listProjects,
     searchProjects: mocks.searchProjects,
   },
@@ -51,6 +58,31 @@ const createStore = () => {
 
 const project = (id: string) =>
   create(ProjectSchema, { name: `projects/${id}` });
+
+test.each([true, false])(
+  "project mutations suppress automatic notifications only when the caller reports errors: %s",
+  async (byCaller) => {
+    const store = createStore();
+    const target = project("sample");
+    const report = byCaller ? { byCaller: true } : undefined;
+    mocks.undeleteProject.mockResolvedValueOnce(target);
+    await store.archiveProject(target, report);
+    await store.restoreProject(target, report);
+    await store.batchDeleteProjects([target.name], report);
+    await store.batchPurgeProjects([target.name], report);
+    const calls = [
+      mocks.deleteProject.mock.lastCall,
+      mocks.undeleteProject.mock.lastCall,
+      ...mocks.batchDeleteProjects.mock.calls.slice(-2),
+    ];
+    expect(calls).toHaveLength(4);
+    for (const call of calls) {
+      expect(
+        call?.[1]?.contextValues?.get(skipErrorNotificationContextKey) ?? false
+      ).toBe(byCaller);
+    }
+  }
+);
 
 describe("fetchProjectList", () => {
   beforeEach(() => {

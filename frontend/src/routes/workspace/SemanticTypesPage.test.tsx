@@ -359,7 +359,20 @@ describe("SemanticTypesPage", () => {
         .find((button) => button.textContent === "common.delete")?.click();
     });
     expect(container.textContent).toContain("custom-email");
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("common.failed");
+    const error = document.querySelector('[role="dialog"] [role="alert"]');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(error).toHaveTextContent("common.failed");
+    expect(error).not.toHaveTextContent("settings.sensitive-data.semantic-types.error.save-failed");
+    expect(error).toHaveTextContent("Unavailable");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(mocks.upsertSetting).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="dialog"] button:last-child')?.click();
+    });
+    expect(mocks.upsertSetting).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain("custom-email");
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
   test("deletes only the confirmed persisted type while preserving another type's local edits", async () => {
@@ -1404,6 +1417,35 @@ describe("SemanticTypesPage", () => {
     expect(created?.algorithm).toBeUndefined();
   });
 
+  test("shows an algorithm update failure only in the open drawer and preserves the value for retry", async () => {
+    mocks.getSettingByName.mockReturnValue({
+      value: { value: { case: "semanticType", value: { types: [draftFixture()] } } },
+    });
+    mocks.upsertSetting.mockRejectedValueOnce(new Error("Algorithm update failed"));
+    const { container } = await renderPage();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(
+        'button[aria-label="settings.sensitive-data.semantic-types.edit-fallback-algorithm"]'
+      )?.click();
+    });
+    const drawer = document.querySelector('[role="dialog"]');
+    const mask = drawer?.querySelector<HTMLInputElement>(
+      'input[placeholder="settings.sensitive-data.algorithms.full-mask.substitution"]'
+    ) ?? null;
+    act(() => changeInput(mask, "updated"));
+    const save = drawer?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    await act(async () => save?.click());
+    expect(drawer?.querySelector('[role="alert"]')).toHaveTextContent("Algorithm update failed");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(mocks.upsertSetting).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
+    expect(mask?.value).toBe("updated");
+    await act(async () => save?.click());
+    expect(mocks.upsertSetting).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   test("preserves draft, surfaces error, and prevents double-submit when upsertSetting fails or is in-flight", async () => {
     let resolvePending: (() => void) | undefined;
     mocks.getSettingByName.mockReturnValue({
@@ -1433,7 +1475,6 @@ describe("SemanticTypesPage", () => {
     });
     const { container } = await renderPage();
 
-    // Rejecting onClearFallbackAlgorithm keeps the fallback badge visible and notifies CRITICAL.
     mocks.upsertSetting.mockRejectedValueOnce(new Error("Server unavailable"));
     const removeFallbackBtn = container.querySelector<HTMLButtonElement>(
       'button[aria-label="settings.sensitive-data.semantic-types.remove-fallback-algorithm"]'
@@ -1448,12 +1489,9 @@ describe("SemanticTypesPage", () => {
     expect(container.textContent).toContain(
       "settings.sensitive-data.semantic-types.error.save-failed"
     );
-    expect(mocks.pushNotification).toHaveBeenCalledWith(
-      expect.objectContaining({
-        style: "CRITICAL",
-        title: "settings.sensitive-data.semantic-types.error.save-failed",
-      })
-    );
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("Server unavailable");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(mocks.upsertSetting).toHaveBeenLastCalledWith(expect.anything(), { byCaller: true });
 
     // Rejecting onConfirm keeps the new row in CREATE mode with user input intact.
     mocks.upsertSetting.mockRejectedValueOnce(new Error("Write failed"));
@@ -1477,6 +1515,9 @@ describe("SemanticTypesPage", () => {
         'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
       )?.value
     ).toBe("Tax ID");
+    expect(container.querySelector('[role="alert"]')).toHaveTextContent("Write failed");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(mocks.upsertSetting).toHaveBeenLastCalledWith(expect.anything(), { byCaller: true });
 
     // While a save is in-flight, duplicate clicks do not trigger a second upsertSetting call.
     mocks.upsertSetting.mockClear();
@@ -1500,6 +1541,7 @@ describe("SemanticTypesPage", () => {
       await Promise.resolve();
     });
     expect(container.textContent).toContain("Tax ID");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   test("shows a validation error in IconPicker when an uploaded file exceeds 2 MiB", async () => {

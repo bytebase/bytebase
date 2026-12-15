@@ -608,6 +608,25 @@ test("native no-approval edits are explicit in the guarded save payload", async 
   expect(props.onSave.mock.calls[0][1].noApprovalRequired).toBe(true);
 });
 
+test("a rejected manual update shows the server detail inline and keeps the edited rule", async () => {
+  const rule = savedFixture();
+  const props = baseProps();
+  props.onSave.mockRejectedValueOnce(new ConnectError("Reviewer role is unavailable", Code.FailedPrecondition));
+  render(<RuleEditSheet {...props} mode="edit" rule={rule} />);
+  const update = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(update).toBeEnabled());
+  const title = screen.getByRole("textbox", { name: /Title/ });
+  fireEvent.change(title, { target: { value: "Edited approval rule" } });
+  fireEvent.click(update);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Reviewer role is unavailable");
+  expect(alert).toHaveClass("bg-error/10");
+  expect(title).toHaveValue("Edited approval rule");
+  expect(props.onOpenChange).not.toHaveBeenCalled();
+  fireEvent.change(title, { target: { value: "Fixed rule" } });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test.each(["changed", "uncertain"] as const)("a %s save outcome preserves native review fields", async (reason) => {
   const props = baseProps();
   props.onSave.mockRejectedValue(new ApprovalDraftSaveError(reason));
@@ -616,6 +635,7 @@ test.each(["changed", "uncertain"] as const)("a %s save outcome preserves native
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
   const alert = screen.getByRole("alert");
+  expect(alert.parentElement).toHaveClass("gap-4");
   expect(alert).toHaveClass(reason === "uncertain" ? "bg-warning/10" : "bg-error/10");
   expect(alert).toHaveClass("text-main");
   expect(alert.querySelector(reason === "uncertain" ? ".lucide-triangle-alert" : ".lucide-circle-alert")).not.toBeNull();
@@ -1075,7 +1095,7 @@ test("disables reviewer preview after the editor owner changes", () => {
 });
 import { create, fromJson } from "@bufbuild/protobuf";
 import { ApprovalFlowSchema } from "@/types/proto-es/v1/issue_service_pb";
-import { createClient } from "@connectrpc/connect";
+import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 
 test.each([

@@ -15,7 +15,7 @@ import {
   UpdatePolicyRequestSchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import type { AppSliceCreator, PolicySlice } from "./types";
-import { toError } from "./utils";
+import { callOptions, toError } from "./utils";
 
 const getUpdateMaskFromPolicyType = (policyType: PolicyType): string[] => {
   switch (policyType) {
@@ -184,7 +184,7 @@ export const createPolicySlice: AppSliceCreator<PolicySlice> = (set, get) => {
         : EMPTY_QUERY_DATA_POLICY;
     },
 
-    upsertPolicy: async ({ parentPath, policy }) => {
+    upsertPolicy: async ({ parentPath, policy }, report) => {
       if (!policy.type) {
         throw new Error("policy type is required");
       }
@@ -203,7 +203,8 @@ export const createPolicySlice: AppSliceCreator<PolicySlice> = (set, get) => {
           }),
           updateMask: { paths: getUpdateMaskFromPolicyType(policy.type) },
           allowMissing: true,
-        })
+        }),
+        callOptions(report)
       );
       set((state) => ({
         policyMapByName: {

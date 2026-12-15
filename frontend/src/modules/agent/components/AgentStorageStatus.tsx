@@ -143,7 +143,7 @@ export function AgentStorageStatus({
             {t("agent.storage.free-description")}
           </AgentDialogDescription>
           {freeFailed && (
-            <Alert variant="error" role="status" className="mb-3">
+            <Alert variant="error" role="status" className="mb-4">
               {t("agent.storage.free-failed")}
             </Alert>
           )}

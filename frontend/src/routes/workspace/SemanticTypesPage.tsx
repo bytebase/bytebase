@@ -50,6 +50,7 @@ import {
 import { useAgentStore } from "@/modules/agent/store/agent";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
+import type { ErrorReport } from "@/stores/app/types";
 import type {
   Algorithm,
   SemanticTypeSetting_SemanticType,
@@ -66,6 +67,7 @@ import {
   isBuiltinSemanticTypeId,
 } from "@/types/semanticTypes";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 
 type SemanticItemMode = "NORMAL" | "CREATE" | "EDIT";
 
@@ -129,7 +131,7 @@ export function SemanticTypesPage() {
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draftSaveError, setDraftSaveError] = useState(false);
-  const [saveError, setSaveError] = useState(false);
+  const [saveError, setSaveError] = useState<{ detail?: string }>();
   const savingRef = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -258,16 +260,23 @@ export function SemanticTypesPage() {
   }, [loaded]);
 
   const upsertSetting = useCallback(
-    async (types: SemanticTypeSetting_SemanticType[], notification: string) => {
-      await useAppStore.getState().upsertSetting({
-        name: Setting_SettingName.SEMANTIC_TYPES,
-        value: create(SettingSettingValueSchema, {
-          value: {
-            case: "semanticType",
-            value: { types },
-          },
-        }),
-      });
+    async (
+      types: SemanticTypeSetting_SemanticType[],
+      notification: string,
+      report?: ErrorReport
+    ) => {
+      await useAppStore.getState().upsertSetting(
+        {
+          name: Setting_SettingName.SEMANTIC_TYPES,
+          value: create(SettingSettingValueSchema, {
+            value: {
+              case: "semanticType",
+              value: { types },
+            },
+          }),
+        },
+        report
+      );
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
@@ -277,23 +286,14 @@ export function SemanticTypesPage() {
     []
   );
 
-  const notifySaveFailure = useCallback(
-    (err: unknown) => {
-      if (!mounted.current) return;
-      setSaveError(true);
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("settings.sensitive-data.semantic-types.error.save-failed"),
-        description: err instanceof Error ? err.message : undefined,
-      });
-    },
-    [t]
-  );
+  const showSaveFailure = useCallback((error: unknown) => {
+    if (!mounted.current) return;
+    setSaveError({ detail: getErrorDetail(error) });
+  }, []);
 
   const onAdd = useCallback(() => {
     if (savingRef.current) return;
-    setSaveError(false);
+    setSaveError(undefined);
     setItems((prev) => [
       ...prev,
       {
@@ -308,7 +308,7 @@ export function SemanticTypesPage() {
 
   const onStartEdit = useCallback((index: number) => {
     if (savingRef.current) return;
-    setSaveError(false);
+    setSaveError(undefined);
     setItems((prev) => {
       const next = [...prev];
       next[index] = {
@@ -333,28 +333,18 @@ export function SemanticTypesPage() {
       }
       savingRef.current = true;
       setSaving(true);
-      setSaveError(false);
+      setSaveError(undefined);
       try {
         const types = getPersistedSemanticTypes(next, configuredSemanticTypes);
-        await upsertSetting(types, t("common.deleted"));
+        await upsertSetting(types, t("common.deleted"), { byCaller: true });
         if (mounted.current && hasCurrentOwner()) setItems(next);
         return true;
-      } catch (err) {
-        notifySaveFailure(err);
-        return false;
       } finally {
         savingRef.current = false;
         if (mounted.current) setSaving(false);
       }
     },
-    [
-      upsertSetting,
-      notifySaveFailure,
-      t,
-      items,
-      configuredSemanticTypes,
-      hasCurrentOwner,
-    ]
+    [upsertSetting, t, items, configuredSemanticTypes, hasCurrentOwner]
   );
 
   const saveAgentDraft = useCallback(
@@ -363,7 +353,7 @@ export function SemanticTypesPage() {
       savingRef.current = true;
       setSaving(true);
       setDraftSaveError(false);
-      setSaveError(false);
+      setSaveError(undefined);
       const expectedRevision = revision.current.value;
       const assertCurrent = () => {
         if (
@@ -450,7 +440,7 @@ export function SemanticTypesPage() {
       }
       savingRef.current = true;
       setSaving(true);
-      setSaveError(false);
+      setSaveError(undefined);
       try {
         const msg = t(
           current.mode === "CREATE" ? "common.created" : "common.updated"
@@ -463,10 +453,10 @@ export function SemanticTypesPage() {
           originalItem: undefined,
         };
         const types = getPersistedSemanticTypes(next, configuredSemanticTypes);
-        await upsertSetting(types, msg);
+        await upsertSetting(types, msg, { byCaller: true });
         if (mounted.current) setItems(next);
       } catch (err) {
-        notifySaveFailure(err);
+        showSaveFailure(err);
       } finally {
         savingRef.current = false;
         if (mounted.current) setSaving(false);
@@ -474,7 +464,7 @@ export function SemanticTypesPage() {
     },
     [
       upsertSetting,
-      notifySaveFailure,
+      showSaveFailure,
       t,
       items,
       configuredSemanticTypes,
@@ -485,7 +475,7 @@ export function SemanticTypesPage() {
   const onCancel = useCallback(
     (index: number) => {
       if (savingRef.current) return;
-      setSaveError(false);
+      setSaveError(undefined);
       setItems((prev) => {
         const next = [...prev];
         const item = next[index];
@@ -556,15 +546,15 @@ export function SemanticTypesPage() {
         );
         savingRef.current = true;
         setSaving(true);
-        setSaveError(false);
+        setSaveError(undefined);
         try {
-          await upsertSetting(types, msg);
+          await upsertSetting(types, msg, { byCaller: true });
           if (mounted.current) {
             setItems(next);
             setAlgorithmDrawer(null);
           }
         } catch (err) {
-          notifySaveFailure(err);
+          showSaveFailure(err);
         } finally {
           savingRef.current = false;
           if (mounted.current) setSaving(false);
@@ -576,7 +566,7 @@ export function SemanticTypesPage() {
         setAlgorithmDrawer(null);
       }
     },
-    [upsertSetting, notifySaveFailure, t, items, configuredSemanticTypes]
+    [upsertSetting, showSaveFailure, t, items, configuredSemanticTypes]
   );
 
   const onClearFallbackAlgorithm = useCallback(
@@ -596,12 +586,12 @@ export function SemanticTypesPage() {
         const types = getPersistedSemanticTypes(next, configuredSemanticTypes);
         savingRef.current = true;
         setSaving(true);
-        setSaveError(false);
+        setSaveError(undefined);
         try {
-          await upsertSetting(types, t("common.updated"));
+          await upsertSetting(types, t("common.updated"), { byCaller: true });
           if (mounted.current) setItems(next);
         } catch (err) {
-          notifySaveFailure(err);
+          showSaveFailure(err);
         } finally {
           savingRef.current = false;
           if (mounted.current) setSaving(false);
@@ -612,12 +602,13 @@ export function SemanticTypesPage() {
         setItems(next);
       }
     },
-    [upsertSetting, notifySaveFailure, t, items, configuredSemanticTypes]
+    [upsertSetting, showSaveFailure, t, items, configuredSemanticTypes]
   );
 
   const onOpenAlgorithmDrawer = useCallback(
     (index: number, algorithm?: Algorithm) => {
       if (savingRef.current) return;
+      setSaveError(undefined);
       setAlgorithmDrawer({ index, algorithm });
     },
     []
@@ -640,6 +631,17 @@ export function SemanticTypesPage() {
     ({ dirty, mode }) => mode === "CREATE" || (mode === "EDIT" && dirty)
   );
   useUnsavedChangesGuard(hasUnsavedChanges);
+
+  const failureTitle = t(
+    "settings.sensitive-data.semantic-types.error.save-failed"
+  );
+  const saveErrorAlert = saveError && (
+    <Alert
+      variant="error"
+      title={saveError.detail ? failureTitle : undefined}
+      description={saveError.detail || failureTitle}
+    />
+  );
 
   return (
     <WorkspacePageLayout>
@@ -664,14 +666,7 @@ export function SemanticTypesPage() {
           description={t("agent.semantic-type-draft.save-failed")}
         />
       )}
-      {saveError && (
-        <Alert
-          variant="error"
-          description={t(
-            "settings.sensitive-data.semantic-types.error.save-failed"
-          )}
-        />
-      )}
+      {!algorithmDrawer && saveErrorAlert}
 
       <div className="overflow-x-auto rounded-sm border border-block-border">
         <Table className="min-w-5xl">
@@ -735,9 +730,12 @@ export function SemanticTypesPage() {
         open={algorithmDrawer !== null}
         algorithm={algorithmDrawer?.algorithm}
         submitting={saving}
+        topContent={algorithmDrawer && saveErrorAlert}
         onApply={(algorithm) => void onAlgorithmApply(algorithm)}
         onDismiss={() => {
-          if (!savingRef.current) setAlgorithmDrawer(null);
+          if (savingRef.current) return;
+          setSaveError(undefined);
+          setAlgorithmDrawer(null);
         }}
       />
     </WorkspacePageLayout>
@@ -1144,6 +1142,7 @@ function DeleteConfirmButton({
       onOpenChange={onShowChange}
       title={message}
       confirmLabel={t("common.delete")}
+      failureTitle={t("common.failed")}
       disabled={disabled}
       onConfirm={onConfirm}
       trigger={

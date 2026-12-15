@@ -233,9 +233,13 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       return upsertInstances([response])[0];
     },
 
-    archiveInstance: async (instance, force = false) => {
+    archiveInstance: async (instance, force = false, report) => {
       await instanceServiceClientConnect.deleteInstance(
-        createProto(DeleteInstanceRequestSchema, { name: instance.name, force })
+        createProto(DeleteInstanceRequestSchema, {
+          name: instance.name,
+          force,
+        }),
+        callOptions(report)
       );
       return upsertInstances([{ ...instance, state: State.DELETED }])[0];
     },
@@ -247,12 +251,13 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       return upsertInstances([{ ...instance, state: State.ACTIVE }])[0];
     },
 
-    deleteInstance: async (instance) => {
+    deleteInstance: async (instance, report) => {
       await instanceServiceClientConnect.deleteInstance(
         createProto(DeleteInstanceRequestSchema, {
           name: instance,
           purge: true,
-        })
+        }),
+        callOptions(report)
       );
       set((state) => {
         const { [instance]: _removed, ...instancesByName } =

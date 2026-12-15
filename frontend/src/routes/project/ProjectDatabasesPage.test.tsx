@@ -340,7 +340,13 @@ describe("ProjectDatabasesPage", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "database.unassign" })); });
     const alert = within(screen.getByRole("dialog")).getByRole("alert");
     expect(alert).toHaveTextContent("Ownership could not be verified");
-    expect(alert).toHaveClass("border-error/40", "bg-error/10");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10", "mt-4");
+    expect(alert.nextElementSibling).toHaveClass("mt-4");
+    expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith(
+      [expect.objectContaining({ name })], "projects/default", undefined, { byCaller: true }
+    );
+    const { pushNotification } = await import("@/stores");
+    expect(pushNotification).not.toHaveBeenCalled();
     expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
     act(() => root.unmount()); container.remove();
   });
@@ -359,6 +365,7 @@ describe("ProjectDatabasesPage", () => {
     expect(screen.getByRole("dialog").textContent).toContain(name);
     expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
     const confirm = screen.getByRole("button", { name: "database.unassign" });
+    expect(confirm.parentElement).toHaveClass("mt-6");
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     expect(mocks.batchUpdateDatabases).toHaveBeenCalledOnce();

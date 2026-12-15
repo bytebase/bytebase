@@ -12,7 +12,7 @@ import {
   mcpModeKey,
 } from "@/components/mcp/mcpPolicy";
 import { PermissionGuard } from "@/components/PermissionGuard";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
@@ -164,53 +164,59 @@ export function MCPAccessPolicySection() {
         />
       );
     }
+    const editButton = (
+      <PermissionGuard permissions={["bb.settings.set"]}>
+        {({ disabled }) => (
+          <Button
+            appearance="outline"
+            size="sm"
+            className={
+              storedMode === undefined
+                ? "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                : undefined
+            }
+            disabled={disabled}
+            onClick={startEditing}
+          >
+            {t("settings.mcp.policy.edit")}
+          </Button>
+        )}
+      </PermissionGuard>
+    );
+    const warning = storedMode === undefined && (
+      <Alert
+        variant="warning"
+        title={t(
+          unreadable
+            ? "settings.mcp.policy.unreadable.title"
+            : "settings.mcp.policy.unserved.title"
+        )}
+        description={
+          unreadable
+            ? t("settings.mcp.policy.unreadable.description")
+            : t("settings.mcp.policy.unserved.description", {
+                stored: String(storedCapability),
+              })
+        }
+        actions={!editing && <AlertActions>{editButton}</AlertActions>}
+      />
+    );
+    if (!editing && warning) return warning;
+
     return (
       <div className="rounded-sm border border-control-border p-4 flex flex-col gap-y-4">
-        {!editing && (
+        {!editing && storedMode !== undefined && (
           <div className="flex items-start justify-between gap-x-2">
-            {storedMode === undefined ? (
-              <span className="text-sm font-medium text-warning">
-                {t(
-                  unreadable
-                    ? "settings.mcp.policy.unreadable.title"
-                    : "settings.mcp.policy.unserved.title"
-                )}
-              </span>
-            ) : (
-              <MCPModeBadge
-                mode={storedMode}
-                describedAs={t("settings.mcp.policy.current", {
-                  mode: modeLabel(storedMode),
-                })}
-              />
-            )}
-            <PermissionGuard permissions={["bb.settings.set"]}>
-              {({ disabled }) => (
-                <Button
-                  appearance="outline"
-                  size="sm"
-                  disabled={disabled}
-                  onClick={startEditing}
-                >
-                  {t("settings.mcp.policy.edit")}
-                </Button>
-              )}
-            </PermissionGuard>
+            <MCPModeBadge
+              mode={storedMode}
+              describedAs={t("settings.mcp.policy.current", {
+                mode: modeLabel(storedMode),
+              })}
+            />
+            {editButton}
           </div>
         )}
-
-        {storedMode === undefined && (
-          <Alert
-            variant="warning"
-            description={
-              unreadable
-                ? t("settings.mcp.policy.unreadable.description")
-                : t("settings.mcp.policy.unserved.description", {
-                    stored: String(storedCapability),
-                  })
-            }
-          />
-        )}
+        {warning}
 
         {editing ? (
           <>
@@ -278,7 +284,7 @@ export function MCPAccessPolicySection() {
             </RadioGroup>
 
             {pick === undefined ? (
-              <p className="text-sm text-warning">
+              <p className="textinfolabel">
                 {t("settings.mcp.policy.unreadable.pick")}
               </p>
             ) : (

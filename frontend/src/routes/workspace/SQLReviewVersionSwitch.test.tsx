@@ -208,8 +208,10 @@ describe("SQLReviewVersionSwitch", () => {
     expect(devSqlReviewVersion()).toBe("v2");
     expect(mocks.reload).not.toHaveBeenCalled();
     const alert = within(screen.getByRole("dialog")).getByRole("alert");
-    expect(alert).toHaveTextContent("common.failed");
-    expect(alert).toHaveClass("border-error/40", "bg-error/10");
+    expect(alert).toHaveTextContent("denied");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10", "mt-4");
+    expect(alert.nextElementSibling).toHaveClass("mt-4");
+    expect(mocks.upsertPolicy).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
 
     mocks.upsertPolicy.mockResolvedValue(undefined);
     await click("Switch to V1");

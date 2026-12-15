@@ -387,7 +387,8 @@ solely because that content appears inside a button.
   error on its own full-width row below the query tabs, with 8px above and
   below. When both batch and individual export checks fail, show one alert
   with one Retry command for both checks. In dialogs, leave 16px between
-  the description, alert, and footer. In consent cards, group related
+  the description, alert, and footer. In edit sheets, separate alerts from
+  the next alert or form group by 16px. In consent cards, group related
   sections 16px apart and reserve 24px for the header and footer.
 - Framed alerts MUST keep their own actions inside the alert. Pass an
   `AlertActions` row through the shared `Alert`'s `actions` prop for a
@@ -402,8 +403,12 @@ solely because that content appears inside a button.
   hide or replace the icon, indent the footer manually, or wrap a caption in a
   custom status panel. An action failure belongs outside the action row.
   Use `FormError` for field validation, not standalone operation failures.
-  When a confirmation supplies its own failure alert, suppress the generic
-  failure so the same outcome is announced only once.
+  Report a failed operation once, in the surface where it can be retried.
+  When the caller displays the error, use `{ byCaller: true }` on supporting
+  store methods to suppress the automatic notification. A
+  `ConfirmationPopover` can display a safe error detail under `failureTitle`;
+  if the caller renders its own alert instead, return `"keep-open"` to
+  suppress the generic failure.
 - Let alerts grow with expanded details. Do not cap the message height or
   pin actions over the text. Keep the alert and its actions reachable
   without resizing the surrounding window.
@@ -920,7 +925,9 @@ node frontend/scripts/check-ui-guideline.mjs
 The scanner enforces raw and literal colors, manual dark variants, `space-*`,
 arbitrary and off-scale gaps, unsupported radii, native feature controls, raw
 feature tables, fixed shared `Button` height/size overrides, arbitrary
-typography, and ad hoc sheet widths. Every reported violation fails the check;
+typography, and ad hoc sheet widths. It checks inline JSX for nested alerts,
+buttons in alert copy, and action rows missing `AlertActions`. Check forwarded
+content and runtime notification counts separately. Every reported violation fails the check;
 there is no legacy-debt baseline or baseline-update workflow.
 
 For diagnostic output without a failing exit status, use:

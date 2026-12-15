@@ -53,6 +53,7 @@ import {
   useProductIntro,
 } from "@/lib/productIntro";
 import { normalizeInstanceName } from "@/lib/resourceName";
+import { cn } from "@/lib/utils";
 import { leadsWithQuery } from "@/modules/workspace-setup-guide/scenarios";
 import { readSelectedGuideScenarioId } from "@/modules/workspace-setup-guide/selection";
 import { pushNotification } from "@/stores";
@@ -86,6 +87,7 @@ import {
   PERMISSIONS_FOR_DATABASE_CREATE_ISSUE,
   supportedEngineV1List,
 } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 import { getDatabaseEngine } from "@/utils/v1/database";
 import { extractProjectResourceName } from "@/utils/v1/project";
 
@@ -523,7 +525,12 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
     setUnassignPending(true);
     setUnassignError("");
     try {
-      await transferDatabasesToProject(unassignTargets, unassignDestination);
+      await transferDatabasesToProject(
+        unassignTargets,
+        unassignDestination,
+        undefined,
+        { byCaller: true }
+      );
       refresh();
       pushNotification({
         module: "bytebase",
@@ -532,12 +539,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
       });
       setShowUnassignConfirm(false);
     } catch (error) {
-      setUnassignError(error instanceof Error ? error.message : String(error));
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("common.failed"),
-      });
+      setUnassignError(getErrorDetail(error) || t("common.failed"));
     } finally {
       unassignPendingRef.current = false;
       setUnassignPending(false);
@@ -950,11 +952,16 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
               ))}
             </ul>
             {unassignError && (
-              <Alert variant="error" className="mt-3">
+              <Alert variant="error" className="mt-4">
                 {unassignError}
               </Alert>
             )}
-            <div className="mt-6 flex items-center justify-end gap-x-2">
+            <div
+              className={cn(
+                "flex items-center justify-end gap-x-2",
+                unassignError ? "mt-4" : "mt-6"
+              )}
+            >
               <Button
                 appearance="secondary"
                 disabled={unassignPending}

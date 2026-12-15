@@ -2126,7 +2126,11 @@ describe("GlobalMaskingPage", () => {
     const name = await editFirstRule();
     fireEvent.change(name, { target: { value: "Retry title" } });
     fireEvent.click(screen.getByRole("button", { name: prefix + "save-rule" }));
-    await screen.findByRole("alert");
+    const alert = await screen.findByRole("alert");
+    expect(alert.parentElement).toHaveClass("gap-4");
+    expect(alert).toContainElement(screen.getByText(prefix + "error.save-failed"));
+    expect(alert).toHaveTextContent("write failed");
+    expect(state.upsertPolicy).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
     expect(name).toHaveValue("Retry title");
     expect(screen.getByRole("textbox", { name: prefix + "name" })).toBe(name);
     fireEvent.click(screen.getByRole("button", { name: prefix + "save-rule" }));
@@ -2232,7 +2236,11 @@ describe("GlobalMaskingPage", () => {
     fireEvent.click(
       within(popup).getByRole("button", { name: "common.delete" })
     );
-    await within(popup).findByRole("alert");
+    const error = await within(popup).findByRole("alert");
+    expect(error).toHaveTextContent("common.failed");
+    expect(screen.queryByText(prefix + "error.save-failed")).toBeNull();
+    expect(error).toHaveTextContent("delete failed");
+    expect(state.upsertPolicy).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
     expect(screen.getAllByTestId("masking-rule-row")).toHaveLength(2);
     fireEvent.click(
       within(popup).getByRole("button", { name: "common.delete" })
@@ -2312,6 +2320,21 @@ describe("GlobalMaskingPage", () => {
     expect(capturedFactorLists.length).toBeGreaterThan(0);
     expect(capturedFactorLists[0]).toContain("resource.semantic_type");
     expect(capturedFactorLists[0]).toContain("resource.schema_name");
+  });
+
+  it("reports a failed default rules save once on the page and allows retry", async () => {
+    await renderPage();
+    state.upsertPolicy.mockRejectedValueOnce(new Error("Policy update failed"));
+    const action = screen.getByRole("button", {
+      name: prefix + "default-rules-banner.action",
+    });
+    fireEvent.click(action);
+    const error = await screen.findByText(prefix + "error.save-failed");
+    expect(error.closest('[role="alert"]')).toHaveTextContent("Policy update failed");
+    expect(state.upsertPolicy).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
+    fireEvent.click(action);
+    await waitFor(() => expect(error).not.toBeInTheDocument());
+    expect(state.upsertPolicy).toHaveBeenCalledTimes(2);
   });
 
   it("shows the default rules banner when no semantic_type rule exists and appends the 4 defaults while preserving legacy rules", async () => {

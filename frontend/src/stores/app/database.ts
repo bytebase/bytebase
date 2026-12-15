@@ -26,7 +26,12 @@ import { isValidDatabaseName } from "@/types/v1/database";
 import { unknownInstanceResource } from "@/types/v1/instance";
 import { createUnknownDatabase, setDatabaseAccess } from "./databaseAccess";
 import type { AppSliceCreator, DatabaseSlice } from "./types";
-import { buildDatabaseFilter, isMissingOrForbidden, toError } from "./utils";
+import {
+  buildDatabaseFilter,
+  callOptions,
+  isMissingOrForbidden,
+  toError,
+} from "./utils";
 
 // Inlined to keep the app store's load graph free of the `@/stores` barrel
 // that `@/utils/v1/database` pulls in.
@@ -322,7 +327,10 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
       );
     },
 
-    batchUpdateDatabases: async (params: BatchUpdateDatabasesRequest) => {
+    batchUpdateDatabases: async (
+      params: BatchUpdateDatabasesRequest,
+      report
+    ) => {
       const response = await databaseServiceClientConnect.batchUpdateDatabases(
         createProto(BatchUpdateDatabasesRequestSchema, {
           parent: params.parent,
@@ -330,7 +338,8 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
             database: req.database,
             updateMask: req.updateMask,
           })),
-        })
+        }),
+        callOptions(report)
       );
       return upsertDatabases(response.databases);
     },

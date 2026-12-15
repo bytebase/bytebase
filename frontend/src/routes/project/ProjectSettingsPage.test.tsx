@@ -129,6 +129,7 @@ describe("ProjectSettingsPage", () => {
     const popover = within(await screen.findByRole("dialog"));
     fireEvent.click(popover.getByRole("button", { name: "Archive" }));
     const alert = await popover.findByRole("alert");
+    expect(mocks.archiveProject).toHaveBeenCalledWith(mocks.project, { byCaller: true });
     expect(alert).toHaveTextContent(message || i18n.t("common.failed"));
     expect(alert).toHaveClass("border-error/40", "bg-error/10");
     fireEvent.click(popover.getByRole("button", { name: "Cancel" }));
@@ -146,15 +147,18 @@ describe("ProjectSettingsPage", () => {
     render(<ProjectSettingsPage />);
     fireEvent.click(screen.getByRole("button", { name: "Restore" }));
     const restoreAlert = await screen.findByRole("alert");
+    expect(mocks.restoreProject).toHaveBeenCalledWith(mocks.project, { byCaller: true });
     expect(restoreAlert).toHaveTextContent("Restore failed");
     expect(restoreAlert).toHaveClass("border-error/40", "bg-error/10");
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     const dialog = within(await screen.findByRole("alertdialog"));
     expect(dialog.queryByRole("alert")).toBeNull();
+    expect(dialog.getByRole("button", { name: "Delete" }).parentElement).toHaveClass("mt-6");
     fireEvent.click(dialog.getByRole("button", { name: "Delete" }));
     const deleteAlert = await dialog.findByRole("alert");
     expect(deleteAlert).toHaveTextContent("Delete failed");
-    expect(deleteAlert).toHaveClass("border-error/40", "bg-error/10");
+    expect(deleteAlert).toHaveClass("border-error/40", "bg-error/10", "mt-4");
+    expect(deleteAlert.nextElementSibling).toHaveClass("mt-4");
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alert")).toBeNull();
   });

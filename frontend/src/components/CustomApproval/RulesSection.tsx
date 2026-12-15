@@ -45,7 +45,10 @@ import { useWorkspaceApprovalSettingStore } from "@/stores/workspaceApprovalSett
 import type { LocalApprovalRule } from "@/types";
 import type { WorkspaceApprovalSetting_Rule_Source } from "@/types/proto-es/v1/setting_service_pb";
 import { WorkspaceApprovalSetting_Rule_Source as RuleSource } from "@/types/proto-es/v1/setting_service_pb";
-import { saveApprovalRuleDraft } from "./approvalDraftSave";
+import {
+  ApprovalDraftSaveError,
+  saveApprovalRuleDraft,
+} from "./approvalDraftSave";
 import { type AgentApprovalRuleSave, RuleEditSheet } from "./RuleEditSheet";
 import { approvalSourceText, formatApprovalFlow } from "./utils";
 
@@ -55,6 +58,16 @@ interface RulesSectionProps {
   allowAdmin: boolean;
   hasFeature: boolean;
   onShowFeatureModal: () => void;
+}
+
+function isWriteOutcomeUnknown(error: unknown) {
+  const code = ConnectError.from(error).code;
+  return (
+    code !== Code.PermissionDenied &&
+    code !== Code.Unauthenticated &&
+    code !== Code.InvalidArgument &&
+    code !== Code.FailedPrecondition
+  );
 }
 
 function SortableRow({
@@ -166,18 +179,13 @@ function SortableRow({
               ) : undefined
             }
             confirmLabel={t("common.delete")}
+            failureTitle={t("common.failed")}
             disabled={deleteBlocked || reloadRequired}
             onConfirm={async () => {
               try {
                 return await onDelete(rule);
               } catch (error) {
-                const code = ConnectError.from(error).code;
-                if (
-                  code !== Code.PermissionDenied &&
-                  code !== Code.Unauthenticated &&
-                  code !== Code.InvalidArgument &&
-                  code !== Code.FailedPrecondition
-                ) {
+                if (isWriteOutcomeUnknown(error)) {
                   setReloadRequired(true);
                   return "keep-open" as const;
                 }
@@ -374,7 +382,7 @@ export function RulesSection({
     }
     deletedRuleRef.current = rule.uid;
     try {
-      await store.deleteRule(rule.uid);
+      await store.deleteRule(rule.uid, { byCaller: true });
     } catch (error) {
       deletedRuleRef.current = null;
       throw error;
@@ -479,9 +487,9 @@ export function RulesSection({
           // Local chat persistence cannot turn a saved rule into a failed save.
         }
       } else if (dialogMode === "create") {
-        await store.addRule(ruleData as Omit<LocalApprovalRule, "uid">);
+        await store.addRule(ruleData, { byCaller: true });
       } else if (editingRule && ruleData.uid) {
-        await store.updateRule(ruleData.uid, ruleData);
+        await store.updateRule(ruleData.uid, ruleData, { byCaller: true });
       }
       handleOpenChange(false);
       pushNotification({
@@ -490,8 +498,10 @@ export function RulesSection({
         title: t("common.updated"),
       });
     } catch (error) {
-      if (agentSave) throw error;
-      // Error handled by store
+      if (!agentSave && isWriteOutcomeUnknown(error)) {
+        throw new ApprovalDraftSaveError("uncertain");
+      }
+      throw error;
     }
   };
 

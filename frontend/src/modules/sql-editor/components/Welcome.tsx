@@ -563,6 +563,7 @@ export function Welcome({
                   )}
                   {databaseState === "unavailable" && (
                     <Alert
+                      className="mt-3"
                       variant="error"
                       actions={
                         <AlertActions>

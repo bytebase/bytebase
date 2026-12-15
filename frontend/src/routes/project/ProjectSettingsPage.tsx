@@ -47,6 +47,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
+import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { projectNamePrefix } from "@/stores/modules/v1/common";
@@ -78,6 +79,7 @@ import {
   hexToColor,
   sqlReviewPolicySlug,
 } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 import { sqlReviewV2Enabled } from "@/utils/featureGates";
 import { ProjectExportDestinationField } from "./ProjectExportDestinationField";
 
@@ -676,14 +678,18 @@ export function ProjectSettingsPage() {
       setDangerError("");
       try {
         if (action === "archive") {
-          await useAppStore.getState().archiveProject(project);
+          await useAppStore
+            .getState()
+            .archiveProject(project, { byCaller: true });
           pushNotification({
             module: "bytebase",
             style: "SUCCESS",
             title: `${project.title || project.name} ${t("common.archived")}`,
           });
         } else if (action === "restore") {
-          await useAppStore.getState().restoreProject(project);
+          await useAppStore
+            .getState()
+            .restoreProject(project, { byCaller: true });
           pushNotification({
             module: "bytebase",
             style: "SUCCESS",
@@ -703,10 +709,7 @@ export function ProjectSettingsPage() {
         setDangerAction(null);
         return true;
       } catch (error) {
-        const message = (
-          error instanceof Error ? error.message : String(error ?? "")
-        ).trim();
-        setDangerError(message || t("common.failed"));
+        setDangerError(getErrorDetail(error) || t("common.failed"));
         return "keep-open" as const;
       } finally {
         executingRef.current = false;
@@ -1408,11 +1411,16 @@ export function ProjectSettingsPage() {
             <p>{t("project.delete-impact.connected-databases")}</p>
           </AlertDialogDescription>
           {dangerError && (
-            <Alert variant="error" className="mt-3">
+            <Alert variant="error" className="mt-4">
               {dangerError}
             </Alert>
           )}
-          <div className="mt-6 flex justify-end items-center gap-x-2">
+          <div
+            className={cn(
+              "flex items-center justify-end gap-x-2",
+              dangerError ? "mt-4" : "mt-6"
+            )}
+          >
             <Button
               appearance="outline"
               onClick={closeDangerConfirm}

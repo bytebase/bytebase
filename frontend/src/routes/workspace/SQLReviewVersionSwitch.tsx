@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useWorkspaceResourceName } from "@/hooks/useAppState";
+import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import {
   PolicyResourceType,
@@ -21,6 +22,7 @@ import {
   ReviewRulePolicySchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 import {
   devSqlReviewVersion,
   type SqlReviewVersion,
@@ -62,32 +64,35 @@ export function SQLReviewVersionSwitch() {
   const [target, setTarget] = useState<SqlReviewVersion>();
   const [switching, setSwitching] = useState(false);
   const switchingRef = useRef(false);
-  const [failed, setFailed] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   const switchVersion = async (version: SqlReviewVersion) => {
     if (switchingRef.current) return;
     switchingRef.current = true;
     setSwitching(true);
-    setFailed(false);
+    setSaveError("");
     try {
-      await useAppStore.getState().upsertPolicy({
-        parentPath: workspace,
-        policy: {
-          type: PolicyType.REVIEW_RULE,
-          resourceType: PolicyResourceType.WORKSPACE,
-          enforce: true,
+      await useAppStore.getState().upsertPolicy(
+        {
+          parentPath: workspace,
           policy: {
-            case: "reviewRulePolicy",
-            value: create(ReviewRulePolicySchema, {
-              rules: version === "v1" ? [] : [...STANDARD_RULE_TYPES],
-            }),
+            type: PolicyType.REVIEW_RULE,
+            resourceType: PolicyResourceType.WORKSPACE,
+            enforce: true,
+            policy: {
+              case: "reviewRulePolicy",
+              value: create(ReviewRulePolicySchema, {
+                rules: version === "v1" ? [] : [...STANDARD_RULE_TYPES],
+              }),
+            },
           },
         },
-      });
-    } catch {
+        { byCaller: true }
+      );
+    } catch (error) {
       switchingRef.current = false;
       setSwitching(false);
-      setFailed(true);
+      setSaveError(getErrorDetail(error) || t("common.failed"));
       return;
     }
     setDevSqlReviewVersion(version);
@@ -100,7 +105,7 @@ export function SQLReviewVersionSwitch() {
         appearance="outline"
         className="h-auto whitespace-normal py-2 sm:ml-auto"
         onClick={() => {
-          setFailed(false);
+          setSaveError("");
           setTarget(next);
         }}
         disabled={!hasWorkspacePermissionV2("bb.policies.update") || switching}
@@ -127,12 +132,17 @@ export function SQLReviewVersionSwitch() {
               ? t("sql-review.version-switch.to-v1.description")
               : t("sql-review.version-switch.to-v2.description")}
           </DialogDescription>
-          {failed && (
+          {saveError && (
             <Alert variant="error" className="mt-4">
-              {t("common.failed")}
+              {saveError}
             </Alert>
           )}
-          <div className="mt-6 flex justify-end gap-x-2">
+          <div
+            className={cn(
+              "flex justify-end gap-x-2",
+              saveError ? "mt-4" : "mt-6"
+            )}
+          >
             <Button
               appearance="outline"
               disabled={switching}
