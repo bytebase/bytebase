@@ -26,7 +26,7 @@ import {
   type SimpleExpr,
 } from "@/modules/cel/types";
 import { useAppStore } from "@/stores/app";
-import { hasFeature } from "@/types/plan";
+import { featureDecision, subscriptionEntitlements } from "@/types/plan";
 import { ExprSchema as ConditionSchema } from "@/types/proto-es/google/type/expr_pb";
 import { State } from "@/types/proto-es/v1/common_pb";
 import { GetInstanceRequestSchema } from "@/types/proto-es/v1/instance_service_pb";
@@ -562,7 +562,10 @@ export async function validateApprovalRuleDraft(
     ? timestampDate(subscription.expiresTime).getTime()
     : undefined;
   if (
-    !hasFeature(subscription.plan, PlanFeature.FEATURE_APPROVAL_WORKFLOW) ||
+    featureDecision(
+      subscriptionEntitlements(subscription),
+      PlanFeature.FEATURE_APPROVAL_WORKFLOW
+    ) !== "AVAILABLE" ||
     (expiresAt !== undefined &&
       (!Number.isFinite(expiresAt) || expiresAt < Date.now()))
   )

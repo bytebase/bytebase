@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,8 +16,11 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/enterprise/pricing"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -28,6 +32,127 @@ func newTestLicenseService(sub *v1pb.Subscription) *LicenseService {
 	}
 	s.cache.Add(licenseCacheKey("test-workspace"), sub)
 	return s
+}
+
+func TestSubscriptionEntitlementParity(t *testing.T) {
+	const workspace = "test-workspace"
+	limit := func(count int32) int {
+		if count == -1 {
+			return math.MaxInt
+		}
+		return int(count)
+	}
+	tests := []struct {
+		name                                string
+		sub                                 *v1pb.Subscription
+		seats, instances, active, auditDays int32
+		requiresActivation                  bool
+	}{
+		{
+			name: "free", sub: &v1pb.Subscription{Plan: v1pb.PlanType_FREE},
+			seats: 20, instances: 10,
+		},
+		{
+			name: "legacy team", sub: &v1pb.Subscription{Plan: v1pb.PlanType_TEAM},
+			seats: -1, instances: 10, auditDays: 7, requiresActivation: true,
+		},
+		{
+			name: "team overrides", sub: &v1pb.Subscription{Plan: v1pb.PlanType_TEAM, Seats: 8, Instances: 12, ActiveInstances: 12},
+			seats: 8, instances: 12, active: 12, auditDays: 7,
+		},
+		{
+			name: "enterprise split", sub: &v1pb.Subscription{Plan: v1pb.PlanType_ENTERPRISE, Seats: 25, Instances: 50, ActiveInstances: 20},
+			seats: 25, instances: 50, active: 20, auditDays: -1, requiresActivation: true,
+		},
+		{
+			name: "enterprise unlimited", sub: &v1pb.Subscription{Plan: v1pb.PlanType_ENTERPRISE, ActiveInstances: -1},
+			seats: -1, instances: -1, active: -1, auditDays: -1,
+		},
+	}
+	for _, deployment := range []string{"self-hosted", "cloud"} {
+		for _, tt := range tests {
+			t.Run(deployment+"/"+tt.name, func(t *testing.T) {
+				ctx := t.Context()
+				s := newTestLicenseService(tt.sub)
+				s.saas = deployment == "cloud"
+				got := s.SubscriptionWithEntitlements(s.LoadEffectiveSubscription(ctx, workspace))
+				policy := got.GetEntitlements()
+				require.NotNil(t, policy)
+				require.Equal(t, tt.seats, policy.MaximumSeatCount)
+				require.Equal(t, tt.instances, policy.MaximumInstanceCount)
+				require.Equal(t, tt.active, policy.MaximumActiveInstanceCount)
+				require.Equal(t, tt.auditDays, policy.AuditLogRetentionDays)
+				require.Equal(t, tt.requiresActivation, policy.RequiresInstanceActivation)
+				require.Equal(t, limit(tt.seats), s.GetUserLimit(ctx, workspace))
+				require.Equal(t, limit(tt.instances), s.GetInstanceLimit(ctx, workspace))
+				require.Equal(t, limit(tt.active), s.GetActivatedInstanceLimit(ctx, workspace))
+				require.Equal(t, int(tt.auditDays), s.GetAuditLogRetentionDays(ctx, workspace))
+
+				require.ElementsMatch(t, []v1pb.PlanFeature{
+					v1pb.PlanFeature_FEATURE_CUSTOM_INSTANCE_SYNC_TIME,
+					v1pb.PlanFeature_FEATURE_DATA_MASKING,
+					v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION,
+					v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER,
+				}, policy.InstanceFeatures)
+				require.Contains(t, policy.Features, v1pb.PlanFeature_FEATURE_CUSTOM_INSTANCE_SYNC_TIME)
+				instance := &store.InstanceMessage{ResourceID: "prod", Workspace: workspace, Metadata: &storepb.Instance{}}
+				for _, feature := range policy.InstanceFeatures {
+					if !slices.Contains(policy.Features, feature) {
+						continue
+					}
+					instance.Metadata.Activation = false
+					err := s.IsFeatureEnabledForInstance(ctx, workspace, feature, instance)
+					if tt.requiresActivation {
+						require.ErrorContains(t, err, "requires an activated instance", feature)
+					} else {
+						require.NoError(t, err, feature)
+					}
+					instance.Metadata.Activation = true
+					require.NoError(t, s.IsFeatureEnabledForInstance(ctx, workspace, feature, instance), feature)
+				}
+
+				minimum := make(map[v1pb.PlanFeature]v1pb.PlanType)
+				for _, r := range policy.Requirements {
+					minimum[r.Feature] = r.MinimumPlan
+				}
+				require.Equal(t, v1pb.PlanType_TEAM, minimum[v1pb.PlanFeature_FEATURE_AUDIT_LOG])
+				require.Equal(t, v1pb.PlanType_ENTERPRISE, minimum[v1pb.PlanFeature_FEATURE_DATA_MASKING])
+				if tt.sub.Plan == v1pb.PlanType_FREE {
+					require.NotContains(t, policy.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG)
+					require.ErrorContains(t, s.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_AUDIT_LOG), "TEAM feature")
+				}
+				if tt.sub.Plan != v1pb.PlanType_ENTERPRISE {
+					require.NotContains(t, policy.Features, v1pb.PlanFeature_FEATURE_DATA_MASKING)
+					require.ErrorContains(t, s.IsFeatureEnabledForInstance(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING, instance), "ENTERPRISE feature")
+				}
+			})
+		}
+	}
+}
+
+func TestSubscriptionWithEntitlementsIsolatedResponses(t *testing.T) {
+	sub := &v1pb.Subscription{
+		Plan:        v1pb.PlanType_ENTERPRISE,
+		ExpiresTime: timestamppb.New(time.Now().Add(time.Hour)),
+		Trialing:    true,
+		Etag:        "original",
+	}
+	s := newTestLicenseService(sub)
+	original := proto.CloneOf(sub)
+	first := s.SubscriptionWithEntitlements(sub)
+	second := s.SubscriptionWithEntitlements(sub)
+	want := proto.CloneOf(second)
+	require.Equal(t, original.ExpiresTime.AsTime(), first.GetExpiresTime().AsTime())
+	require.NotEmpty(t, first.GetEntitlements().GetFeatures())
+	require.Contains(t, first.Entitlements.InstanceFeatures, v1pb.PlanFeature_FEATURE_DATA_MASKING)
+	require.NotEmpty(t, first.Entitlements.Requirements)
+	first.Etag = "changed"
+	first.ExpiresTime.Seconds++
+	first.Entitlements.Features[0] = v1pb.PlanFeature_FEATURE_UNSPECIFIED
+	first.Entitlements.InstanceFeatures[0] = v1pb.PlanFeature_FEATURE_UNSPECIFIED
+	first.Entitlements.Requirements[0].MinimumPlan = v1pb.PlanType_PLAN_TYPE_UNSPECIFIED
+	require.True(t, proto.Equal(original, sub))
+	require.True(t, proto.Equal(want, second))
 }
 
 func TestIsUnifiedInstanceLimit(t *testing.T) {
@@ -46,8 +171,9 @@ func TestIsUnifiedInstanceLimit(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := isUnifiedInstanceLimit(tt.instanceLimit, tt.activatedLimit); got != tt.want {
-				t.Fatalf("isUnifiedInstanceLimit(%d, %d) = %v, want %v", tt.instanceLimit, tt.activatedLimit, got, tt.want)
+			policy := pricing.Entitlements{InstanceLimit: tt.instanceLimit, ActivatedInstanceLimit: tt.activatedLimit}
+			if got := policy.Unified(); got != tt.want {
+				t.Fatalf("Unified() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -219,6 +345,10 @@ func TestLoadSubscriptionFromDB(t *testing.T) {
 	effective := service.LoadEffectiveSubscription(ctx, "default")
 	require.Equal(t, v1pb.PlanType_FREE, effective.Plan)
 	require.Equal(t, expiresAt, effective.ExpiresTime.AsTime())
+	response := service.SubscriptionWithEntitlements(effective)
+	require.Equal(t, expiresAt, response.GetExpiresTime().AsTime())
+	require.Equal(t, int32(20), response.GetEntitlements().GetMaximumSeatCount())
+	require.NotContains(t, response.Entitlements.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG)
 
 	require.NoError(t, stores.UpdateLicense(ctx, "default", "not-a-license"))
 	service.InvalidateCache("default")
@@ -256,14 +386,14 @@ func TestGetUserLimitUncached(t *testing.T) {
 	// No workspace: the Free plan limit applies.
 	limit, err := licenseService.GetUserLimitUncached(ctx, "")
 	require.NoError(t, err)
-	require.Equal(t, userLimitValues[v1pb.PlanType_FREE], limit)
+	require.Equal(t, 20, limit)
 
 	// Workspace without a license: the Free plan limit applies.
 	_, err = s.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: "ws-a"}, "admin@example.com")
 	require.NoError(t, err)
 	limit, err = licenseService.GetUserLimitUncached(ctx, "ws-a")
 	require.NoError(t, err)
-	require.Equal(t, userLimitValues[v1pb.PlanType_FREE], limit)
+	require.Equal(t, 20, limit)
 
 	storeLicense := func(t *testing.T, params *LicenseParams) {
 		t.Helper()
@@ -301,12 +431,12 @@ func TestGetUserLimitUncached(t *testing.T) {
 	})
 	limit, err = licenseService.GetUserLimitUncached(ctx, "ws-a")
 	require.NoError(t, err)
-	require.Equal(t, userLimitValues[v1pb.PlanType_FREE], limit)
+	require.Equal(t, 20, limit)
 	state, err = licenseService.GetVerifiedStateUncached(ctx, "ws-a")
 	require.NoError(t, err)
 	require.WithinDuration(t, expiresAt, *state.ExpiresAt, time.Second)
-	require.Equal(t, userLimitValues[v1pb.PlanType_FREE], state.UserLimit)
-	require.Equal(t, instanceLimitValues[v1pb.PlanType_FREE], state.InstanceLimit)
+	require.Equal(t, 20, state.UserLimit)
+	require.Equal(t, 10, state.InstanceLimit)
 
 	require.NoError(t, s.UpdateLicense(ctx, "ws-a", "not-a-license"))
 	_, err = licenseService.GetVerifiedStateUncached(ctx, "ws-a")

@@ -340,6 +340,74 @@ func (x *Subscription) Equal(y *Subscription) bool {
 	if x.Etag != y.Etag {
 		return false
 	}
+	if !x.Entitlements.Equal(y.Entitlements) {
+		return false
+	}
+	return true
+}
+
+func (x *SubscriptionEntitlements) Equal(y *SubscriptionEntitlements) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if len(x.Features) != len(y.Features) {
+		return false
+	}
+	for i := 0; i < len(x.Features); i++ {
+		if x.Features[i] != y.Features[i] {
+			return false
+		}
+	}
+	if len(x.InstanceFeatures) != len(y.InstanceFeatures) {
+		return false
+	}
+	for i := 0; i < len(x.InstanceFeatures); i++ {
+		if x.InstanceFeatures[i] != y.InstanceFeatures[i] {
+			return false
+		}
+	}
+	if x.MaximumSeatCount != y.MaximumSeatCount {
+		return false
+	}
+	if x.MaximumInstanceCount != y.MaximumInstanceCount {
+		return false
+	}
+	if x.MaximumActiveInstanceCount != y.MaximumActiveInstanceCount {
+		return false
+	}
+	if x.AuditLogRetentionDays != y.AuditLogRetentionDays {
+		return false
+	}
+	if len(x.Requirements) != len(y.Requirements) {
+		return false
+	}
+	for i := 0; i < len(x.Requirements); i++ {
+		if !x.Requirements[i].Equal(y.Requirements[i]) {
+			return false
+		}
+	}
+	if x.RequiresInstanceActivation != y.RequiresInstanceActivation {
+		return false
+	}
+	return true
+}
+
+func (x *FeatureRequirement) Equal(y *FeatureRequirement) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Feature != y.Feature {
+		return false
+	}
+	if x.MinimumPlan != y.MinimumPlan {
+		return false
+	}
 	return true
 }
 
@@ -363,6 +431,36 @@ func (x *PlanConfig) Equal(y *PlanConfig) bool {
 	}
 	for i := 0; i < len(x.InstanceFeatures); i++ {
 		if x.InstanceFeatures[i] != y.InstanceFeatures[i] {
+			return false
+		}
+	}
+	if len(x.FeatureGroups) != len(y.FeatureGroups) {
+		return false
+	}
+	for k := range x.FeatureGroups {
+		_, ok := y.FeatureGroups[k]
+		if !ok {
+			return false
+		}
+		if !x.FeatureGroups[k].Equal(y.FeatureGroups[k]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (x *FeatureGroup) Equal(y *FeatureGroup) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if len(x.Features) != len(y.Features) {
+		return false
+	}
+	for i := 0; i < len(x.Features); i++ {
+		if x.Features[i] != y.Features[i] {
 			return false
 		}
 	}
@@ -390,6 +488,50 @@ func (x *PlanLimitConfig) Equal(y *PlanLimitConfig) bool {
 	}
 	for i := 0; i < len(x.Features); i++ {
 		if x.Features[i] != y.Features[i] {
+			return false
+		}
+	}
+	if len(x.Groups) != len(y.Groups) {
+		return false
+	}
+	for i := 0; i < len(x.Groups); i++ {
+		if x.Groups[i] != y.Groups[i] {
+			return false
+		}
+	}
+	if x.AuditLogRetentionDays != y.AuditLogRetentionDays {
+		return false
+	}
+	if x.RequiresInstanceActivation != y.RequiresInstanceActivation {
+		return false
+	}
+	if !x.Offer.Equal(y.Offer) {
+		return false
+	}
+	return true
+}
+
+func (x *PlanOffer) Equal(y *PlanOffer) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.SelfServicePurchase != y.SelfServicePurchase {
+		return false
+	}
+	if x.FreeSeatCount != y.FreeSeatCount {
+		return false
+	}
+	if x.PricePerSeatPerMonth != y.PricePerSeatPerMonth {
+		return false
+	}
+	if len(x.Intervals) != len(y.Intervals) {
+		return false
+	}
+	for i := 0; i < len(x.Intervals); i++ {
+		if x.Intervals[i] != y.Intervals[i] {
 			return false
 		}
 	}

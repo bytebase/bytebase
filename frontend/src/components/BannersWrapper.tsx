@@ -206,21 +206,19 @@ function BannerUpgradeSubscription() {
   const getMinimumRequiredPlan = useAppStore(
     (state) => state.getMinimumRequiredPlan
   );
+  const hasFeature = useAppStore((state) => state.hasFeature);
   const [showModal, setShowModal] = useState(false);
-  const unlicensedFeatures = serverInfo?.unlicensedFeatures ?? [];
-  const neededPlan = useMemo(() => {
-    let plan = PlanType.FREE;
-    for (const featureKey of unlicensedFeatures) {
-      const requiredPlan = getMinimumRequiredPlan(
-        planFeatureFromKey(featureKey)
-      );
-      if (requiredPlan > plan) {
-        plan = requiredPlan;
-      }
-    }
-    return plan;
-  }, [getMinimumRequiredPlan, unlicensedFeatures]);
-  const showBanner = unlicensedFeatures.length > 0 && neededPlan > currentPlan;
+  const unlicensedFeatures = (serverInfo?.unlicensedFeatures ?? [])
+    .map(planFeatureFromKey)
+    .filter(
+      (feature) => !hasFeature(feature) && getMinimumRequiredPlan(feature)
+    );
+  const neededPlan = useAppStore((state) =>
+    state.getMinimumRequiredPlan(...unlicensedFeatures)
+  );
+  if (!unlicensedFeatures.length || !neededPlan || neededPlan === currentPlan) {
+    return null;
+  }
   const currentPlanTitle = t(planTitleKey(currentPlan));
   const neededPlanTitle = t(planTitleKey(neededPlan));
   const neededPlanFeatures = t("subscription.plan-features", {
@@ -230,8 +228,6 @@ function BannerUpgradeSubscription() {
   const gotoSubscriptionPage = () => {
     setShowModal(false);
   };
-
-  if (!showBanner) return null;
 
   return (
     <>
@@ -291,16 +287,14 @@ function BannerUpgradeSubscription() {
             </p>
             <div className="my-2 pl-4">
               <ul className="list-inside list-disc">
-                {unlicensedFeatures.map((featureKey) => {
-                  const feature = planFeatureFromKey(featureKey);
-                  const requiredPlan = getMinimumRequiredPlan(feature);
-                  return (
-                    <li key={featureKey}>
-                      {t(`dynamic.subscription.features.${featureKey}.title`)} (
-                      {t(planTitleKey(requiredPlan))})
-                    </li>
-                  );
-                })}
+                {unlicensedFeatures.map((feature) => (
+                  <li key={feature}>
+                    {t(
+                      `dynamic.subscription.features.${PlanFeature[feature]}.title`
+                    )}{" "}
+                    ({t(planTitleKey(getMinimumRequiredPlan(feature)))})
+                  </li>
+                ))}
               </ul>
             </div>
             <div className="mt-3 mb-4 w-full">

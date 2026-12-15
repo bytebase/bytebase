@@ -68,9 +68,6 @@ vi.mock("@/stores/app", () => ({
 
 vi.mock("@/types", () => ({
   ENTERPRISE_INQUIRE_LINK,
-  instanceLimitFeature: new Set<PlanFeature>([
-    PlanFeature.FEATURE_DATA_MASKING,
-  ]),
 }));
 
 vi.mock("@/utils", () => ({
@@ -135,6 +132,25 @@ beforeEach(async () => {
 });
 
 describe("FeatureAttention", () => {
+  test("does not offer a trial without a supplied upgrade target", () => {
+    mocks.useAppStore.mockImplementation(
+      (selector: (state: Record<string, unknown>) => unknown) =>
+        selector({
+          hasInstanceFeature: () => false,
+          instanceMissingLicense: () => false,
+          hasUnifiedInstanceLicense: () => false,
+          getMinimumRequiredPlan: () => PlanType.PLAN_TYPE_UNSPECIFIED,
+          hasFeature: () => false,
+        })
+    );
+    const { container, render, unmount } = renderIntoContainer(
+      <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
+    );
+    render();
+    expect(container.childElementCount).toBe(0);
+    unmount();
+  });
+
   test("renders the JIT feature title and description from dynamic i18n", () => {
     mocks.useTranslation.mockReturnValue({
       t: (key: string) => translateFromDynamicEn(key),

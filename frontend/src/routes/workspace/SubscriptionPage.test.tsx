@@ -10,12 +10,22 @@ import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 const mocks = vi.hoisted(() => ({
   exportVCSProviderUsers: vi.fn(),
   hasWorkspacePermissionV2: vi.fn(),
+  subscriptionUnavailable: false,
+  loadSubscription: vi.fn(),
   notify: vi.fn(),
   writeTextToClipboard: vi.fn(),
 }));
 
 vi.mock("@/lib/clipboard", () => ({
   writeTextToClipboard: mocks.writeTextToClipboard,
+}));
+
+vi.mock("@/stores/app", () => ({
+  useAppStore: (select: (state: unknown) => unknown) =>
+    select({
+      subscriptionUnavailable: () => mocks.subscriptionUnavailable,
+      loadSubscription: mocks.loadSubscription,
+    }),
 }));
 
 vi.mock("@/api", () => ({
@@ -119,6 +129,7 @@ describe("SubscriptionPage", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mocks.subscriptionUnavailable = false;
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 4, 28, 17, 10, 11));
     mocks.hasWorkspacePermissionV2.mockReturnValue(true);
@@ -223,6 +234,21 @@ describe("SubscriptionPage", () => {
       "common.copy-workspace-id"
     );
 
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("offers a retry rather than displaying a plan or limits after an initial read failure", () => {
+    mocks.subscriptionUnavailable = true;
+    act(() => root.render(<SubscriptionPage />));
+    expect(container.textContent).toContain("subscription.load-failed");
+    expect(container.textContent).not.toContain("subscription.current");
+    expect(container.textContent).not.toContain("subscription.instance-assignment");
+    const retry = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "common.retry"
+    );
+    act(() => retry?.click());
+    expect(mocks.loadSubscription).toHaveBeenCalledOnce();
     act(() => root.unmount());
     container.remove();
   });

@@ -1465,7 +1465,9 @@ type Subscription struct {
 	// Whether high availability (multiple replicas) is enabled.
 	Ha bool `protobuf:"varint,8,opt,name=ha,proto3" json:"ha,omitempty"`
 	// Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
-	Etag          string `protobuf:"bytes,9,opt,name=etag,proto3" json:"etag,omitempty"`
+	Etag string `protobuf:"bytes,9,opt,name=etag,proto3" json:"etag,omitempty"`
+	// Effective workspace policy, independent of the raw license claims above.
+	Entitlements  *SubscriptionEntitlements `protobuf:"bytes,10,opt,name=entitlements,proto3" json:"entitlements,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1563,18 +1565,179 @@ func (x *Subscription) GetEtag() string {
 	return ""
 }
 
+func (x *Subscription) GetEntitlements() *SubscriptionEntitlements {
+	if x != nil {
+		return x.Entitlements
+	}
+	return nil
+}
+
+// Limits are effective counts; -1 means unlimited.
+type SubscriptionEntitlements struct {
+	state                      protoimpl.MessageState `protogen:"open.v1"`
+	Features                   []PlanFeature          `protobuf:"varint,1,rep,packed,name=features,proto3,enum=bytebase.v1.PlanFeature" json:"features,omitempty"`
+	InstanceFeatures           []PlanFeature          `protobuf:"varint,2,rep,packed,name=instance_features,json=instanceFeatures,proto3,enum=bytebase.v1.PlanFeature" json:"instance_features,omitempty"`
+	MaximumSeatCount           int32                  `protobuf:"varint,3,opt,name=maximum_seat_count,json=maximumSeatCount,proto3" json:"maximum_seat_count,omitempty"`
+	MaximumInstanceCount       int32                  `protobuf:"varint,4,opt,name=maximum_instance_count,json=maximumInstanceCount,proto3" json:"maximum_instance_count,omitempty"`
+	MaximumActiveInstanceCount int32                  `protobuf:"varint,5,opt,name=maximum_active_instance_count,json=maximumActiveInstanceCount,proto3" json:"maximum_active_instance_count,omitempty"`
+	AuditLogRetentionDays      int32                  `protobuf:"varint,6,opt,name=audit_log_retention_days,json=auditLogRetentionDays,proto3" json:"audit_log_retention_days,omitempty"`
+	Requirements               []*FeatureRequirement  `protobuf:"bytes,7,rep,name=requirements,proto3" json:"requirements,omitempty"`
+	RequiresInstanceActivation bool                   `protobuf:"varint,8,opt,name=requires_instance_activation,json=requiresInstanceActivation,proto3" json:"requires_instance_activation,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
+}
+
+func (x *SubscriptionEntitlements) Reset() {
+	*x = SubscriptionEntitlements{}
+	mi := &file_v1_subscription_service_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubscriptionEntitlements) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubscriptionEntitlements) ProtoMessage() {}
+
+func (x *SubscriptionEntitlements) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_subscription_service_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubscriptionEntitlements.ProtoReflect.Descriptor instead.
+func (*SubscriptionEntitlements) Descriptor() ([]byte, []int) {
+	return file_v1_subscription_service_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SubscriptionEntitlements) GetFeatures() []PlanFeature {
+	if x != nil {
+		return x.Features
+	}
+	return nil
+}
+
+func (x *SubscriptionEntitlements) GetInstanceFeatures() []PlanFeature {
+	if x != nil {
+		return x.InstanceFeatures
+	}
+	return nil
+}
+
+func (x *SubscriptionEntitlements) GetMaximumSeatCount() int32 {
+	if x != nil {
+		return x.MaximumSeatCount
+	}
+	return 0
+}
+
+func (x *SubscriptionEntitlements) GetMaximumInstanceCount() int32 {
+	if x != nil {
+		return x.MaximumInstanceCount
+	}
+	return 0
+}
+
+func (x *SubscriptionEntitlements) GetMaximumActiveInstanceCount() int32 {
+	if x != nil {
+		return x.MaximumActiveInstanceCount
+	}
+	return 0
+}
+
+func (x *SubscriptionEntitlements) GetAuditLogRetentionDays() int32 {
+	if x != nil {
+		return x.AuditLogRetentionDays
+	}
+	return 0
+}
+
+func (x *SubscriptionEntitlements) GetRequirements() []*FeatureRequirement {
+	if x != nil {
+		return x.Requirements
+	}
+	return nil
+}
+
+func (x *SubscriptionEntitlements) GetRequiresInstanceActivation() bool {
+	if x != nil {
+		return x.RequiresInstanceActivation
+	}
+	return false
+}
+
+type FeatureRequirement struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Feature       PlanFeature            `protobuf:"varint,1,opt,name=feature,proto3,enum=bytebase.v1.PlanFeature" json:"feature,omitempty"`
+	MinimumPlan   PlanType               `protobuf:"varint,2,opt,name=minimum_plan,json=minimumPlan,proto3,enum=bytebase.v1.PlanType" json:"minimum_plan,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FeatureRequirement) Reset() {
+	*x = FeatureRequirement{}
+	mi := &file_v1_subscription_service_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FeatureRequirement) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FeatureRequirement) ProtoMessage() {}
+
+func (x *FeatureRequirement) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_subscription_service_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FeatureRequirement.ProtoReflect.Descriptor instead.
+func (*FeatureRequirement) Descriptor() ([]byte, []int) {
+	return file_v1_subscription_service_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *FeatureRequirement) GetFeature() PlanFeature {
+	if x != nil {
+		return x.Feature
+	}
+	return PlanFeature_FEATURE_UNSPECIFIED
+}
+
+func (x *FeatureRequirement) GetMinimumPlan() PlanType {
+	if x != nil {
+		return x.MinimumPlan
+	}
+	return PlanType_PLAN_TYPE_UNSPECIFIED
+}
+
 // PlanConfig represents the configuration for all plans loaded from plan.yaml
 type PlanConfig struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Plans            []*PlanLimitConfig     `protobuf:"bytes,1,rep,name=plans,proto3" json:"plans,omitempty"`
-	InstanceFeatures []PlanFeature          `protobuf:"varint,2,rep,packed,name=instance_features,json=instanceFeatures,proto3,enum=bytebase.v1.PlanFeature" json:"instance_features,omitempty"`
+	state            protoimpl.MessageState   `protogen:"open.v1"`
+	Plans            []*PlanLimitConfig       `protobuf:"bytes,1,rep,name=plans,proto3" json:"plans,omitempty"`
+	InstanceFeatures []PlanFeature            `protobuf:"varint,2,rep,packed,name=instance_features,json=instanceFeatures,proto3,enum=bytebase.v1.PlanFeature" json:"instance_features,omitempty"`
+	FeatureGroups    map[string]*FeatureGroup `protobuf:"bytes,3,rep,name=feature_groups,json=featureGroups,proto3" json:"feature_groups,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PlanConfig) Reset() {
 	*x = PlanConfig{}
-	mi := &file_v1_subscription_service_proto_msgTypes[19]
+	mi := &file_v1_subscription_service_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1586,7 +1749,7 @@ func (x *PlanConfig) String() string {
 func (*PlanConfig) ProtoMessage() {}
 
 func (x *PlanConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_subscription_service_proto_msgTypes[19]
+	mi := &file_v1_subscription_service_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1599,7 +1762,7 @@ func (x *PlanConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanConfig.ProtoReflect.Descriptor instead.
 func (*PlanConfig) Descriptor() ([]byte, []int) {
-	return file_v1_subscription_service_proto_rawDescGZIP(), []int{19}
+	return file_v1_subscription_service_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *PlanConfig) GetPlans() []*PlanLimitConfig {
@@ -1616,20 +1779,77 @@ func (x *PlanConfig) GetInstanceFeatures() []PlanFeature {
 	return nil
 }
 
+func (x *PlanConfig) GetFeatureGroups() map[string]*FeatureGroup {
+	if x != nil {
+		return x.FeatureGroups
+	}
+	return nil
+}
+
+type FeatureGroup struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Features      []PlanFeature          `protobuf:"varint,1,rep,packed,name=features,proto3,enum=bytebase.v1.PlanFeature" json:"features,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FeatureGroup) Reset() {
+	*x = FeatureGroup{}
+	mi := &file_v1_subscription_service_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FeatureGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FeatureGroup) ProtoMessage() {}
+
+func (x *FeatureGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_subscription_service_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FeatureGroup.ProtoReflect.Descriptor instead.
+func (*FeatureGroup) Descriptor() ([]byte, []int) {
+	return file_v1_subscription_service_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *FeatureGroup) GetFeatures() []PlanFeature {
+	if x != nil {
+		return x.Features
+	}
+	return nil
+}
+
 // PlanLimitConfig represents a single plan's configuration
 type PlanLimitConfig struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
 	Type                 PlanType               `protobuf:"varint,1,opt,name=type,proto3,enum=bytebase.v1.PlanType" json:"type,omitempty"`
 	MaximumInstanceCount int32                  `protobuf:"varint,2,opt,name=maximum_instance_count,json=maximumInstanceCount,proto3" json:"maximum_instance_count,omitempty"`
 	MaximumSeatCount     int32                  `protobuf:"varint,3,opt,name=maximum_seat_count,json=maximumSeatCount,proto3" json:"maximum_seat_count,omitempty"`
-	Features             []PlanFeature          `protobuf:"varint,4,rep,packed,name=features,proto3,enum=bytebase.v1.PlanFeature" json:"features,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Plan-specific features in addition to the shared groups.
+	Features                   []PlanFeature `protobuf:"varint,4,rep,packed,name=features,proto3,enum=bytebase.v1.PlanFeature" json:"features,omitempty"`
+	Groups                     []string      `protobuf:"bytes,5,rep,name=groups,proto3" json:"groups,omitempty"`
+	AuditLogRetentionDays      int32         `protobuf:"varint,6,opt,name=audit_log_retention_days,json=auditLogRetentionDays,proto3" json:"audit_log_retention_days,omitempty"`
+	RequiresInstanceActivation bool          `protobuf:"varint,7,opt,name=requires_instance_activation,json=requiresInstanceActivation,proto3" json:"requires_instance_activation,omitempty"`
+	// Presence puts this plan in the purchase catalog.
+	Offer         *PlanOffer `protobuf:"bytes,8,opt,name=offer,proto3" json:"offer,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PlanLimitConfig) Reset() {
 	*x = PlanLimitConfig{}
-	mi := &file_v1_subscription_service_proto_msgTypes[20]
+	mi := &file_v1_subscription_service_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1641,7 +1861,7 @@ func (x *PlanLimitConfig) String() string {
 func (*PlanLimitConfig) ProtoMessage() {}
 
 func (x *PlanLimitConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_subscription_service_proto_msgTypes[20]
+	mi := &file_v1_subscription_service_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1654,7 +1874,7 @@ func (x *PlanLimitConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanLimitConfig.ProtoReflect.Descriptor instead.
 func (*PlanLimitConfig) Descriptor() ([]byte, []int) {
-	return file_v1_subscription_service_proto_rawDescGZIP(), []int{20}
+	return file_v1_subscription_service_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PlanLimitConfig) GetType() PlanType {
@@ -1685,6 +1905,103 @@ func (x *PlanLimitConfig) GetFeatures() []PlanFeature {
 	return nil
 }
 
+func (x *PlanLimitConfig) GetGroups() []string {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *PlanLimitConfig) GetAuditLogRetentionDays() int32 {
+	if x != nil {
+		return x.AuditLogRetentionDays
+	}
+	return 0
+}
+
+func (x *PlanLimitConfig) GetRequiresInstanceActivation() bool {
+	if x != nil {
+		return x.RequiresInstanceActivation
+	}
+	return false
+}
+
+func (x *PlanLimitConfig) GetOffer() *PlanOffer {
+	if x != nil {
+		return x.Offer
+	}
+	return nil
+}
+
+type PlanOffer struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	SelfServicePurchase bool                   `protobuf:"varint,1,opt,name=self_service_purchase,json=selfServicePurchase,proto3" json:"self_service_purchase,omitempty"`
+	FreeSeatCount       int32                  `protobuf:"varint,2,opt,name=free_seat_count,json=freeSeatCount,proto3" json:"free_seat_count,omitempty"`
+	// USD cents.
+	PricePerSeatPerMonth int32             `protobuf:"varint,3,opt,name=price_per_seat_per_month,json=pricePerSeatPerMonth,proto3" json:"price_per_seat_per_month,omitempty"`
+	Intervals            []BillingInterval `protobuf:"varint,4,rep,packed,name=intervals,proto3,enum=bytebase.v1.BillingInterval" json:"intervals,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *PlanOffer) Reset() {
+	*x = PlanOffer{}
+	mi := &file_v1_subscription_service_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanOffer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanOffer) ProtoMessage() {}
+
+func (x *PlanOffer) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_subscription_service_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanOffer.ProtoReflect.Descriptor instead.
+func (*PlanOffer) Descriptor() ([]byte, []int) {
+	return file_v1_subscription_service_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *PlanOffer) GetSelfServicePurchase() bool {
+	if x != nil {
+		return x.SelfServicePurchase
+	}
+	return false
+}
+
+func (x *PlanOffer) GetFreeSeatCount() int32 {
+	if x != nil {
+		return x.FreeSeatCount
+	}
+	return 0
+}
+
+func (x *PlanOffer) GetPricePerSeatPerMonth() int32 {
+	if x != nil {
+		return x.PricePerSeatPerMonth
+	}
+	return 0
+}
+
+func (x *PlanOffer) GetIntervals() []BillingInterval {
+	if x != nil {
+		return x.Intervals
+	}
+	return nil
+}
+
 type StartTrialRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1693,7 +2010,7 @@ type StartTrialRequest struct {
 
 func (x *StartTrialRequest) Reset() {
 	*x = StartTrialRequest{}
-	mi := &file_v1_subscription_service_proto_msgTypes[21]
+	mi := &file_v1_subscription_service_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1705,7 +2022,7 @@ func (x *StartTrialRequest) String() string {
 func (*StartTrialRequest) ProtoMessage() {}
 
 func (x *StartTrialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_subscription_service_proto_msgTypes[21]
+	mi := &file_v1_subscription_service_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1718,7 +2035,7 @@ func (x *StartTrialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartTrialRequest.ProtoReflect.Descriptor instead.
 func (*StartTrialRequest) Descriptor() ([]byte, []int) {
-	return file_v1_subscription_service_proto_rawDescGZIP(), []int{21}
+	return file_v1_subscription_service_proto_rawDescGZIP(), []int{25}
 }
 
 var File_v1_subscription_service_proto protoreflect.FileDescriptor
@@ -1795,7 +2112,7 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\x0fFIXED_PRICE_OFF\x10\x03\"\x1a\n" +
 	"\x18ListPurchasePlansRequest\"L\n" +
 	"\x19ListPurchasePlansResponse\x12/\n" +
-	"\x05plans\x18\x01 \x03(\v2\x19.bytebase.v1.PurchasePlanR\x05plans\"\xe8\x02\n" +
+	"\x05plans\x18\x01 \x03(\v2\x19.bytebase.v1.PurchasePlanR\x05plans\"\xb9\x03\n" +
 	"\fSubscription\x12/\n" +
 	"\x04plan\x18\x01 \x01(\x0e2\x15.bytebase.v1.PlanTypeB\x04\xe2A\x01\x03R\x04plan\x12\x1a\n" +
 	"\x05seats\x18\x02 \x01(\x05B\x04\xe2A\x01\x03R\x05seats\x12\"\n" +
@@ -1805,16 +2122,45 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\btrialing\x18\x06 \x01(\bB\x04\xe2A\x01\x03R\btrialing\x12\x1f\n" +
 	"\borg_name\x18\a \x01(\tB\x04\xe2A\x01\x03R\aorgName\x12\x14\n" +
 	"\x02ha\x18\b \x01(\bB\x04\xe2A\x01\x03R\x02ha\x12\x18\n" +
-	"\x04etag\x18\t \x01(\tB\x04\xe2A\x01\x03R\x04etag\"\x87\x01\n" +
+	"\x04etag\x18\t \x01(\tB\x04\xe2A\x01\x03R\x04etag\x12O\n" +
+	"\fentitlements\x18\n" +
+	" \x01(\v2%.bytebase.v1.SubscriptionEntitlementsB\x04\xe2A\x01\x03R\fentitlements\"\xfe\x03\n" +
+	"\x18SubscriptionEntitlements\x124\n" +
+	"\bfeatures\x18\x01 \x03(\x0e2\x18.bytebase.v1.PlanFeatureR\bfeatures\x12E\n" +
+	"\x11instance_features\x18\x02 \x03(\x0e2\x18.bytebase.v1.PlanFeatureR\x10instanceFeatures\x12,\n" +
+	"\x12maximum_seat_count\x18\x03 \x01(\x05R\x10maximumSeatCount\x124\n" +
+	"\x16maximum_instance_count\x18\x04 \x01(\x05R\x14maximumInstanceCount\x12A\n" +
+	"\x1dmaximum_active_instance_count\x18\x05 \x01(\x05R\x1amaximumActiveInstanceCount\x127\n" +
+	"\x18audit_log_retention_days\x18\x06 \x01(\x05R\x15auditLogRetentionDays\x12C\n" +
+	"\frequirements\x18\a \x03(\v2\x1f.bytebase.v1.FeatureRequirementR\frequirements\x12@\n" +
+	"\x1crequires_instance_activation\x18\b \x01(\bR\x1arequiresInstanceActivation\"\x82\x01\n" +
+	"\x12FeatureRequirement\x122\n" +
+	"\afeature\x18\x01 \x01(\x0e2\x18.bytebase.v1.PlanFeatureR\afeature\x128\n" +
+	"\fminimum_plan\x18\x02 \x01(\x0e2\x15.bytebase.v1.PlanTypeR\vminimumPlan\"\xb7\x02\n" +
 	"\n" +
 	"PlanConfig\x122\n" +
 	"\x05plans\x18\x01 \x03(\v2\x1c.bytebase.v1.PlanLimitConfigR\x05plans\x12E\n" +
-	"\x11instance_features\x18\x02 \x03(\x0e2\x18.bytebase.v1.PlanFeatureR\x10instanceFeatures\"\xd6\x01\n" +
+	"\x11instance_features\x18\x02 \x03(\x0e2\x18.bytebase.v1.PlanFeatureR\x10instanceFeatures\x12Q\n" +
+	"\x0efeature_groups\x18\x03 \x03(\v2*.bytebase.v1.PlanConfig.FeatureGroupsEntryR\rfeatureGroups\x1a[\n" +
+	"\x12FeatureGroupsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12/\n" +
+	"\x05value\x18\x02 \x01(\v2\x19.bytebase.v1.FeatureGroupR\x05value:\x028\x01\"D\n" +
+	"\fFeatureGroup\x124\n" +
+	"\bfeatures\x18\x01 \x03(\x0e2\x18.bytebase.v1.PlanFeatureR\bfeatures\"\x97\x03\n" +
 	"\x0fPlanLimitConfig\x12)\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x15.bytebase.v1.PlanTypeR\x04type\x124\n" +
 	"\x16maximum_instance_count\x18\x02 \x01(\x05R\x14maximumInstanceCount\x12,\n" +
 	"\x12maximum_seat_count\x18\x03 \x01(\x05R\x10maximumSeatCount\x124\n" +
-	"\bfeatures\x18\x04 \x03(\x0e2\x18.bytebase.v1.PlanFeatureR\bfeatures\"\x13\n" +
+	"\bfeatures\x18\x04 \x03(\x0e2\x18.bytebase.v1.PlanFeatureR\bfeatures\x12\x16\n" +
+	"\x06groups\x18\x05 \x03(\tR\x06groups\x127\n" +
+	"\x18audit_log_retention_days\x18\x06 \x01(\x05R\x15auditLogRetentionDays\x12@\n" +
+	"\x1crequires_instance_activation\x18\a \x01(\bR\x1arequiresInstanceActivation\x12,\n" +
+	"\x05offer\x18\b \x01(\v2\x16.bytebase.v1.PlanOfferR\x05offer\"\xdb\x01\n" +
+	"\tPlanOffer\x122\n" +
+	"\x15self_service_purchase\x18\x01 \x01(\bR\x13selfServicePurchase\x12&\n" +
+	"\x0ffree_seat_count\x18\x02 \x01(\x05R\rfreeSeatCount\x126\n" +
+	"\x18price_per_seat_per_month\x18\x03 \x01(\x05R\x14pricePerSeatPerMonth\x12:\n" +
+	"\tintervals\x18\x04 \x03(\x0e2\x1c.bytebase.v1.BillingIntervalR\tintervals\"\x13\n" +
 	"\x11StartTrialRequest*H\n" +
 	"\x0fBillingInterval\x12 \n" +
 	"\x1cBILLING_INTERVAL_UNSPECIFIED\x10\x00\x12\t\n" +
@@ -1929,7 +2275,7 @@ func file_v1_subscription_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_subscription_service_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_v1_subscription_service_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_v1_subscription_service_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_v1_subscription_service_proto_goTypes = []any{
 	(BillingInterval)(0),                   // 0: bytebase.v1.BillingInterval
 	(PlanType)(0),                          // 1: bytebase.v1.PlanType
@@ -1955,10 +2301,15 @@ var file_v1_subscription_service_proto_goTypes = []any{
 	(*ListPurchasePlansRequest)(nil),       // 21: bytebase.v1.ListPurchasePlansRequest
 	(*ListPurchasePlansResponse)(nil),      // 22: bytebase.v1.ListPurchasePlansResponse
 	(*Subscription)(nil),                   // 23: bytebase.v1.Subscription
-	(*PlanConfig)(nil),                     // 24: bytebase.v1.PlanConfig
-	(*PlanLimitConfig)(nil),                // 25: bytebase.v1.PlanLimitConfig
-	(*StartTrialRequest)(nil),              // 26: bytebase.v1.StartTrialRequest
-	(*timestamppb.Timestamp)(nil),          // 27: google.protobuf.Timestamp
+	(*SubscriptionEntitlements)(nil),       // 24: bytebase.v1.SubscriptionEntitlements
+	(*FeatureRequirement)(nil),             // 25: bytebase.v1.FeatureRequirement
+	(*PlanConfig)(nil),                     // 26: bytebase.v1.PlanConfig
+	(*FeatureGroup)(nil),                   // 27: bytebase.v1.FeatureGroup
+	(*PlanLimitConfig)(nil),                // 28: bytebase.v1.PlanLimitConfig
+	(*PlanOffer)(nil),                      // 29: bytebase.v1.PlanOffer
+	(*StartTrialRequest)(nil),              // 30: bytebase.v1.StartTrialRequest
+	nil,                                    // 31: bytebase.v1.PlanConfig.FeatureGroupsEntry
+	(*timestamppb.Timestamp)(nil),          // 32: google.protobuf.Timestamp
 }
 var file_v1_subscription_service_proto_depIdxs = []int32{
 	1,  // 0: bytebase.v1.CreatePurchaseRequest.plan:type_name -> bytebase.v1.PlanType
@@ -1974,36 +2325,47 @@ var file_v1_subscription_service_proto_depIdxs = []int32{
 	4,  // 10: bytebase.v1.PurchaseDiscount.type:type_name -> bytebase.v1.PurchaseDiscount.Type
 	17, // 11: bytebase.v1.ListPurchasePlansResponse.plans:type_name -> bytebase.v1.PurchasePlan
 	1,  // 12: bytebase.v1.Subscription.plan:type_name -> bytebase.v1.PlanType
-	27, // 13: bytebase.v1.Subscription.expires_time:type_name -> google.protobuf.Timestamp
-	25, // 14: bytebase.v1.PlanConfig.plans:type_name -> bytebase.v1.PlanLimitConfig
-	2,  // 15: bytebase.v1.PlanConfig.instance_features:type_name -> bytebase.v1.PlanFeature
-	1,  // 16: bytebase.v1.PlanLimitConfig.type:type_name -> bytebase.v1.PlanType
-	2,  // 17: bytebase.v1.PlanLimitConfig.features:type_name -> bytebase.v1.PlanFeature
-	5,  // 18: bytebase.v1.SubscriptionService.GetSubscription:input_type -> bytebase.v1.GetSubscriptionRequest
-	6,  // 19: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:input_type -> bytebase.v1.ExportVCSProviderUsersRequest
-	8,  // 20: bytebase.v1.SubscriptionService.UploadLicense:input_type -> bytebase.v1.UploadLicenseRequest
-	26, // 21: bytebase.v1.SubscriptionService.StartTrial:input_type -> bytebase.v1.StartTrialRequest
-	9,  // 22: bytebase.v1.SubscriptionService.CreatePurchase:input_type -> bytebase.v1.CreatePurchaseRequest
-	13, // 23: bytebase.v1.SubscriptionService.UpdatePurchase:input_type -> bytebase.v1.UpdatePurchaseRequest
-	14, // 24: bytebase.v1.SubscriptionService.CancelPurchase:input_type -> bytebase.v1.CancelPurchaseRequest
-	15, // 25: bytebase.v1.SubscriptionService.GetPaymentInfo:input_type -> bytebase.v1.GetPaymentInfoRequest
-	11, // 26: bytebase.v1.SubscriptionService.VerifyCheckoutSession:input_type -> bytebase.v1.VerifyCheckoutSessionRequest
-	21, // 27: bytebase.v1.SubscriptionService.ListPurchasePlans:input_type -> bytebase.v1.ListPurchasePlansRequest
-	23, // 28: bytebase.v1.SubscriptionService.GetSubscription:output_type -> bytebase.v1.Subscription
-	7,  // 29: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:output_type -> bytebase.v1.ExportVCSProviderUsersResponse
-	23, // 30: bytebase.v1.SubscriptionService.UploadLicense:output_type -> bytebase.v1.Subscription
-	23, // 31: bytebase.v1.SubscriptionService.StartTrial:output_type -> bytebase.v1.Subscription
-	10, // 32: bytebase.v1.SubscriptionService.CreatePurchase:output_type -> bytebase.v1.PurchaseResponse
-	10, // 33: bytebase.v1.SubscriptionService.UpdatePurchase:output_type -> bytebase.v1.PurchaseResponse
-	10, // 34: bytebase.v1.SubscriptionService.CancelPurchase:output_type -> bytebase.v1.PurchaseResponse
-	16, // 35: bytebase.v1.SubscriptionService.GetPaymentInfo:output_type -> bytebase.v1.PaymentInfo
-	12, // 36: bytebase.v1.SubscriptionService.VerifyCheckoutSession:output_type -> bytebase.v1.VerifyCheckoutSessionResponse
-	22, // 37: bytebase.v1.SubscriptionService.ListPurchasePlans:output_type -> bytebase.v1.ListPurchasePlansResponse
-	28, // [28:38] is the sub-list for method output_type
-	18, // [18:28] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	32, // 13: bytebase.v1.Subscription.expires_time:type_name -> google.protobuf.Timestamp
+	24, // 14: bytebase.v1.Subscription.entitlements:type_name -> bytebase.v1.SubscriptionEntitlements
+	2,  // 15: bytebase.v1.SubscriptionEntitlements.features:type_name -> bytebase.v1.PlanFeature
+	2,  // 16: bytebase.v1.SubscriptionEntitlements.instance_features:type_name -> bytebase.v1.PlanFeature
+	25, // 17: bytebase.v1.SubscriptionEntitlements.requirements:type_name -> bytebase.v1.FeatureRequirement
+	2,  // 18: bytebase.v1.FeatureRequirement.feature:type_name -> bytebase.v1.PlanFeature
+	1,  // 19: bytebase.v1.FeatureRequirement.minimum_plan:type_name -> bytebase.v1.PlanType
+	28, // 20: bytebase.v1.PlanConfig.plans:type_name -> bytebase.v1.PlanLimitConfig
+	2,  // 21: bytebase.v1.PlanConfig.instance_features:type_name -> bytebase.v1.PlanFeature
+	31, // 22: bytebase.v1.PlanConfig.feature_groups:type_name -> bytebase.v1.PlanConfig.FeatureGroupsEntry
+	2,  // 23: bytebase.v1.FeatureGroup.features:type_name -> bytebase.v1.PlanFeature
+	1,  // 24: bytebase.v1.PlanLimitConfig.type:type_name -> bytebase.v1.PlanType
+	2,  // 25: bytebase.v1.PlanLimitConfig.features:type_name -> bytebase.v1.PlanFeature
+	29, // 26: bytebase.v1.PlanLimitConfig.offer:type_name -> bytebase.v1.PlanOffer
+	0,  // 27: bytebase.v1.PlanOffer.intervals:type_name -> bytebase.v1.BillingInterval
+	27, // 28: bytebase.v1.PlanConfig.FeatureGroupsEntry.value:type_name -> bytebase.v1.FeatureGroup
+	5,  // 29: bytebase.v1.SubscriptionService.GetSubscription:input_type -> bytebase.v1.GetSubscriptionRequest
+	6,  // 30: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:input_type -> bytebase.v1.ExportVCSProviderUsersRequest
+	8,  // 31: bytebase.v1.SubscriptionService.UploadLicense:input_type -> bytebase.v1.UploadLicenseRequest
+	30, // 32: bytebase.v1.SubscriptionService.StartTrial:input_type -> bytebase.v1.StartTrialRequest
+	9,  // 33: bytebase.v1.SubscriptionService.CreatePurchase:input_type -> bytebase.v1.CreatePurchaseRequest
+	13, // 34: bytebase.v1.SubscriptionService.UpdatePurchase:input_type -> bytebase.v1.UpdatePurchaseRequest
+	14, // 35: bytebase.v1.SubscriptionService.CancelPurchase:input_type -> bytebase.v1.CancelPurchaseRequest
+	15, // 36: bytebase.v1.SubscriptionService.GetPaymentInfo:input_type -> bytebase.v1.GetPaymentInfoRequest
+	11, // 37: bytebase.v1.SubscriptionService.VerifyCheckoutSession:input_type -> bytebase.v1.VerifyCheckoutSessionRequest
+	21, // 38: bytebase.v1.SubscriptionService.ListPurchasePlans:input_type -> bytebase.v1.ListPurchasePlansRequest
+	23, // 39: bytebase.v1.SubscriptionService.GetSubscription:output_type -> bytebase.v1.Subscription
+	7,  // 40: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:output_type -> bytebase.v1.ExportVCSProviderUsersResponse
+	23, // 41: bytebase.v1.SubscriptionService.UploadLicense:output_type -> bytebase.v1.Subscription
+	23, // 42: bytebase.v1.SubscriptionService.StartTrial:output_type -> bytebase.v1.Subscription
+	10, // 43: bytebase.v1.SubscriptionService.CreatePurchase:output_type -> bytebase.v1.PurchaseResponse
+	10, // 44: bytebase.v1.SubscriptionService.UpdatePurchase:output_type -> bytebase.v1.PurchaseResponse
+	10, // 45: bytebase.v1.SubscriptionService.CancelPurchase:output_type -> bytebase.v1.PurchaseResponse
+	16, // 46: bytebase.v1.SubscriptionService.GetPaymentInfo:output_type -> bytebase.v1.PaymentInfo
+	12, // 47: bytebase.v1.SubscriptionService.VerifyCheckoutSession:output_type -> bytebase.v1.VerifyCheckoutSessionResponse
+	22, // 48: bytebase.v1.SubscriptionService.ListPurchasePlans:output_type -> bytebase.v1.ListPurchasePlansResponse
+	39, // [39:49] is the sub-list for method output_type
+	29, // [29:39] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_v1_subscription_service_proto_init() }
@@ -2018,7 +2380,7 @@ func file_v1_subscription_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_subscription_service_proto_rawDesc), len(file_v1_subscription_service_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   22,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

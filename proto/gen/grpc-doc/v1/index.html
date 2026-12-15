@@ -3281,6 +3281,14 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.FeatureGroup"><span class="badge">M</span>FeatureGroup</a>
+                </li>
+
+                <li>
+                  <a href="#bytebase.v1.FeatureRequirement"><span class="badge">M</span>FeatureRequirement</a>
+                </li>
+
+                <li>
                   <a href="#bytebase.v1.GetPaymentInfoRequest"><span class="badge">M</span>GetPaymentInfoRequest</a>
                 </li>
               
@@ -3305,9 +3313,17 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.PlanConfig.FeatureGroupsEntry"><span class="badge">M</span>PlanConfig.FeatureGroupsEntry</a>
+                </li>
+
+                <li>
                   <a href="#bytebase.v1.PlanLimitConfig"><span class="badge">M</span>PlanLimitConfig</a>
                 </li>
               
+                <li>
+                  <a href="#bytebase.v1.PlanOffer"><span class="badge">M</span>PlanOffer</a>
+                </li>
+
                 <li>
                   <a href="#bytebase.v1.PurchaseBillingMethod"><span class="badge">M</span>PurchaseBillingMethod</a>
                 </li>
@@ -3336,6 +3352,10 @@
                   <a href="#bytebase.v1.Subscription"><span class="badge">M</span>Subscription</a>
                 </li>
               
+                <li>
+                  <a href="#bytebase.v1.SubscriptionEntitlements"><span class="badge">M</span>SubscriptionEntitlements</a>
+                </li>
+
                 <li>
                   <a href="#bytebase.v1.UpdatePurchaseRequest"><span class="badge">M</span>UpdatePurchaseRequest</a>
                 </li>
@@ -38933,6 +38953,61 @@ Required. </p></td>
 
         
       
+        <h3 id="bytebase.v1.FeatureGroup">FeatureGroup</h3>
+        <p></p>
+
+
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+
+                <tr>
+                  <td>features</td>
+                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+
+            </tbody>
+          </table>
+
+
+
+
+
+        <h3 id="bytebase.v1.FeatureRequirement">FeatureRequirement</h3>
+        <p></p>
+
+
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+
+                <tr>
+                  <td>feature</td>
+                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>minimum_plan</td>
+                  <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+            </tbody>
+          </table>
+
+
+
+
+
         <h3 id="bytebase.v1.GetPaymentInfoRequest">GetPaymentInfoRequest</h3>
         <p></p>
 
@@ -39069,6 +39144,44 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>feature_groups</td>
+                  <td><a href="#bytebase.v1.PlanConfig.FeatureGroupsEntry">PlanConfig.FeatureGroupsEntry</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+
+            </tbody>
+          </table>
+
+
+
+
+
+        <h3 id="bytebase.v1.PlanConfig.FeatureGroupsEntry">PlanConfig.FeatureGroupsEntry</h3>
+        <p></p>
+
+
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+
+                <tr>
+                  <td>key</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>value</td>
+                  <td><a href="#bytebase.v1.FeatureGroup">FeatureGroup</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
             </tbody>
           </table>
 
@@ -39110,6 +39223,79 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                 <tr>
                   <td>features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
+                  <td>repeated</td>
+                  <td><p>Plan-specific features in addition to the shared groups. </p></td>
+                </tr>
+
+                <tr>
+                  <td>groups</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>audit_log_retention_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>requires_instance_activation</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>offer</td>
+                  <td><a href="#bytebase.v1.PlanOffer">PlanOffer</a></td>
+                  <td></td>
+                  <td><p>Presence puts this plan in the purchase catalog. </p></td>
+                </tr>
+
+            </tbody>
+          </table>
+
+
+
+
+
+        <h3 id="bytebase.v1.PlanOffer">PlanOffer</h3>
+        <p></p>
+
+
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+
+                <tr>
+                  <td>self_service_purchase</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>free_seat_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>price_per_seat_per_month</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>USD cents. </p></td>
+                </tr>
+
+                <tr>
+                  <td>intervals</td>
+                  <td><a href="#bytebase.v1.BillingInterval">BillingInterval</a></td>
                   <td>repeated</td>
                   <td><p> </p></td>
                 </tr>
@@ -39392,6 +39578,86 @@ If empty, the update was applied directly using the existing payment method. </p
                   <td><p>Etag for optimistic concurrency on purchase updates. Only set in SaaS mode. </p></td>
                 </tr>
               
+                <tr>
+                  <td>entitlements</td>
+                  <td><a href="#bytebase.v1.SubscriptionEntitlements">SubscriptionEntitlements</a></td>
+                  <td></td>
+                  <td><p>Effective workspace policy, independent of the raw license claims above. </p></td>
+                </tr>
+
+            </tbody>
+          </table>
+
+
+
+
+
+        <h3 id="bytebase.v1.SubscriptionEntitlements">SubscriptionEntitlements</h3>
+        <p>Limits are effective counts; -1 means unlimited.</p>
+
+
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+
+                <tr>
+                  <td>features</td>
+                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>instance_features</td>
+                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>maximum_seat_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>maximum_instance_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>maximum_active_instance_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>audit_log_retention_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>requirements</td>
+                  <td><a href="#bytebase.v1.FeatureRequirement">FeatureRequirement</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>requires_instance_activation</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
             </tbody>
           </table>
 

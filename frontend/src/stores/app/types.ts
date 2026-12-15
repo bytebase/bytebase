@@ -241,6 +241,8 @@ export type WorkspaceSlice = {
   appFeatures: AppFeatures;
   subscription?: Subscription;
   subscriptionRequest?: Promise<Subscription | undefined>;
+  subscriptionReadFailed?: boolean;
+  activationRevision: number;
   // Subscription purchase metadata (SaaS).
   purchasePlans: PurchasePlan[];
   paymentInfo?: PaymentInfo;
@@ -281,6 +283,7 @@ export type WorkspaceSlice = {
     updateMask?: FieldMask;
   }) => Promise<Setting>;
   loadSubscription: () => Promise<Subscription | undefined>;
+  subscriptionUnavailable: () => boolean;
   refreshSubscription: () => Promise<Subscription | undefined>;
   startTrial: () => Promise<Subscription>;
   uploadLicense: (license: string) => Promise<Subscription | undefined>;
@@ -304,9 +307,9 @@ export type WorkspaceSlice = {
   ) => boolean;
   instanceMissingLicense: (
     feature: PlanFeature,
-    instance?: Instance | InstanceResource
+    instance?: Pick<Instance, "activation">
   ) => boolean;
-  getMinimumRequiredPlan: (feature: PlanFeature) => PlanType;
+  getMinimumRequiredPlan: (...features: PlanFeature[]) => PlanType;
   isSaaSMode: () => boolean;
   workspaceResourceName: () => string;
   externalUrl: () => string;

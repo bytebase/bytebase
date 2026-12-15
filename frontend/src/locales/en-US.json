@@ -5245,6 +5245,7 @@
       "used-and-total-license": "Assigned / Total Instance License",
       "used-and-total-user": "Active / Total User Limit"
     },
+    "load-failed": "Couldn't load subscription details.",
     "overuse-modal": {
       "description": "You are using features unavailable in the {{plan}}. Upgrade now to ensure continued access:"
     },

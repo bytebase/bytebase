@@ -18,7 +18,7 @@ export function VersionMenuItem({ onCloseMenu }: { onCloseMenu: () => void }) {
   const version = serverInfo?.version ?? "";
   const gitCommitBE = serverInfo?.gitCommit || "unknown";
   const gitCommitFE = import.meta.env.GIT_COMMIT || "unknown";
-  const currentPlan = subscription?.plan ?? PlanType.FREE;
+  const currentPlan = subscription?.plan;
 
   const planLabel = useMemo(() => {
     switch (currentPlan) {
@@ -26,8 +26,10 @@ export function VersionMenuItem({ onCloseMenu }: { onCloseMenu: () => void }) {
         return t("subscription.plan.team.title");
       case PlanType.ENTERPRISE:
         return t("subscription.plan.enterprise.title");
-      default:
+      case PlanType.FREE:
         return t("subscription.plan.free.title");
+      default:
+        return t("settings.sidebar.subscription");
     }
   }, [currentPlan, t]);
 

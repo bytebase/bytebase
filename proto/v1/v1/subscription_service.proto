@@ -287,6 +287,26 @@ message Subscription {
 
   // Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
   string etag = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Effective workspace policy, independent of the raw license claims above.
+  SubscriptionEntitlements entitlements = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Limits are effective counts; -1 means unlimited.
+message SubscriptionEntitlements {
+  repeated PlanFeature features = 1;
+  repeated PlanFeature instance_features = 2;
+  int32 maximum_seat_count = 3;
+  int32 maximum_instance_count = 4;
+  int32 maximum_active_instance_count = 5;
+  int32 audit_log_retention_days = 6;
+  repeated FeatureRequirement requirements = 7;
+  bool requires_instance_activation = 8;
+}
+
+message FeatureRequirement {
+  PlanFeature feature = 1;
+  PlanType minimum_plan = 2;
 }
 
 // PlanFeature represents the available features in Bytebase
@@ -381,6 +401,11 @@ enum PlanFeature {
 message PlanConfig {
   repeated PlanLimitConfig plans = 1;
   repeated PlanFeature instance_features = 2;
+  map<string, FeatureGroup> feature_groups = 3;
+}
+
+message FeatureGroup {
+  repeated PlanFeature features = 1;
 }
 
 // PlanLimitConfig represents a single plan's configuration
@@ -388,7 +413,21 @@ message PlanLimitConfig {
   PlanType type = 1;
   int32 maximum_instance_count = 2;
   int32 maximum_seat_count = 3;
+  // Plan-specific features in addition to the shared groups.
   repeated PlanFeature features = 4;
+  repeated string groups = 5;
+  int32 audit_log_retention_days = 6;
+  bool requires_instance_activation = 7;
+  // Presence puts this plan in the purchase catalog.
+  PlanOffer offer = 8;
+}
+
+message PlanOffer {
+  bool self_service_purchase = 1;
+  int32 free_seat_count = 2;
+  // USD cents.
+  int32 price_per_seat_per_month = 3;
+  repeated BillingInterval intervals = 4;
 }
 
 message StartTrialRequest {}

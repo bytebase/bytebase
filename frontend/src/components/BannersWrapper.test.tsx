@@ -159,6 +159,7 @@ beforeEach(async () => {
   mocks.useAppStore.mockImplementation((selector) =>
     selector({
       getMinimumRequiredPlan: mocks.getMinimumRequiredPlan,
+      hasFeature: mocks.usePlanFeature,
     })
   );
   ({ BannersWrapper } = await import("./BannersWrapper"));

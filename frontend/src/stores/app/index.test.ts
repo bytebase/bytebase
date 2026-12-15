@@ -190,12 +190,18 @@ const mocks = vi.hoisted(() => ({
   updateIssueComment: vi.fn(),
 }));
 
+vi.mock("@/stores/workspaceSwitchChannel", () => ({
+  workspaceSwitchChannel: { addEventListener: vi.fn() },
+  broadcastWorkspaceSwitch: vi.fn(),
+}));
+
 vi.mock("@/api", () => ({
   actuatorServiceClientConnect: {
     getActuatorInfo: mocks.getActuatorInfo,
   },
   authServiceClientConnect: {
     getAuthenticationInfo: mocks.getAuthenticationInfo,
+    switchWorkspace: vi.fn(),
     login: mocks.login,
     logout: mocks.logout,
     signup: mocks.signup,
@@ -2683,6 +2689,173 @@ describe("useAppStore", () => {
     ).toBe(true);
   });
 
+  test("prefers effective entitlements over raw license claims and plan defaults", () => {
+    const store = createAppStore();
+    const feature = PlanFeature.FEATURE_DATA_MASKING;
+    store.setState({
+      subscription: createProto(SubscriptionSchema, {
+        plan: PlanType.FREE,
+        seats: 12,
+        instances: 6,
+        activeInstances: 6,
+        entitlements: {
+          features: [feature],
+          instanceFeatures: [feature],
+          requiresInstanceActivation: true,
+          maximumSeatCount: -1,
+          maximumInstanceCount: 7,
+          maximumActiveInstanceCount: 2,
+          requirements: [
+            { feature, minimumPlan: PlanType.FREE },
+            {
+              feature: PlanFeature.FEATURE_BATCH_QUERY,
+              minimumPlan: PlanType.ENTERPRISE,
+            },
+            {
+              feature: PlanFeature.FEATURE_CUSTOM_ROLES,
+              minimumPlan: PlanType.TEAM,
+            },
+          ],
+        },
+      }),
+    });
+
+    const state = store.getState();
+    expect(state.userCountLimit()).toBe(Number.MAX_VALUE);
+    expect(state.instanceCountLimit()).toBe(7);
+    expect(state.instanceLicenseCount()).toBe(2);
+    expect(state.hasUnifiedInstanceLicense()).toBe(false);
+    expect(state.hasFeature(feature)).toBe(true);
+    expect(state.getMinimumRequiredPlan(feature)).toBe(PlanType.FREE);
+    expect(state.getMinimumRequiredPlan(PlanFeature.FEATURE_BATCH_QUERY)).toBe(
+      PlanType.ENTERPRISE
+    );
+    expect(
+      state.getMinimumRequiredPlan(
+        PlanFeature.FEATURE_CUSTOM_ROLES,
+        PlanFeature.FEATURE_BATCH_QUERY
+      )
+    ).toBe(PlanType.TEAM);
+    const instance = createProto(InstanceSchema, { activation: false });
+    expect(state.hasInstanceFeature(feature, instance)).toBe(false);
+    expect(state.instanceMissingLicense(feature, instance)).toBe(true);
+    expect(
+      state.instanceMissingLicense(PlanFeature.FEATURE_BATCH_QUERY, instance)
+    ).toBe(false);
+    instance.activation = true;
+    expect(state.hasInstanceFeature(feature, instance)).toBe(true);
+    expect(state.hasSplitInstanceLicense()).toBe(true);
+  });
+
+  test("does not infer activation requirements from a paid plan or raw counts", () => {
+    const store = createAppStore();
+    const feature = PlanFeature.FEATURE_DATA_MASKING;
+    store.setState({
+      subscription: createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        entitlements: {
+          features: [feature],
+          instanceFeatures: [feature],
+          maximumActiveInstanceCount: -1,
+          maximumInstanceCount: -1,
+        },
+      }),
+    });
+    const state = store.getState();
+    const instance = createProto(InstanceSchema, { activation: false });
+    expect(state.hasInstanceFeature(feature, instance)).toBe(true);
+    expect(state.instanceMissingLicense(feature, instance)).toBe(false);
+    expect(state.hasSplitInstanceLicense()).toBe(false);
+    expect(state.hasUnifiedInstanceLicense()).toBe(true);
+    expect(state.hasFeature(PlanFeature.FEATURE_CUSTOM_ROLES)).toBe(false);
+    expect(state.getMinimumRequiredPlan(PlanFeature.FEATURE_CUSTOM_ROLES)).toBe(
+      PlanType.PLAN_TYPE_UNSPECIFIED
+    );
+  });
+
+  test("does not apply bootstrap grants after a failed initial policy read", async () => {
+    const store = createAppStore();
+    const feature = PlanFeature.FEATURE_IAM;
+    expect(store.getState().hasFeature(feature)).toBe(true);
+    mocks.getSubscription.mockRejectedValueOnce(new Error("offline"));
+    expect(await store.getState().loadSubscription()).toBeUndefined();
+    expect(store.getState().subscriptionUnavailable()).toBe(true);
+    expect(store.getState().hasFeature(feature)).toBe(false);
+    expect(store.getState().userCountLimit()).toBe(0);
+    mocks.getSubscription.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, { plan: PlanType.FREE })
+    );
+    await store.getState().loadSubscription();
+    expect(store.getState().subscriptionUnavailable()).toBe(false);
+    expect(store.getState().hasFeature(feature)).toBe(true);
+    expect(store.getState().userCountLimit()).toBe(20);
+  });
+
+  test("preserves the current policy for display but fails fresh verification when a refresh fails", async () => {
+    const store = createAppStore();
+    const feature = PlanFeature.FEATURE_WATERMARK;
+    store.getState().setSubscription(
+      createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        entitlements: { features: [feature], maximumSeatCount: 35 },
+      })
+    );
+    mocks.getSubscription.mockRejectedValueOnce(new Error("offline"));
+    expect(await store.getState().refreshSubscription()).toBeUndefined();
+    expect(store.getState().subscriptionUnavailable()).toBe(false);
+    expect(store.getState().hasFeature(feature)).toBe(true);
+    expect(store.getState().userCountLimit()).toBe(35);
+  });
+
+  test("ignores pending subscription responses after switching workspaces", async () => {
+    const store = createAppStore();
+    const previous = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+    });
+    let resolve!: (value: typeof previous) => void;
+    const response = new Promise<typeof previous>((done) => {
+      resolve = done;
+    });
+    mocks.getSubscription
+      .mockReturnValueOnce(response)
+      .mockReturnValueOnce(response);
+    mocks.startTrial.mockReturnValueOnce(response);
+    mocks.uploadLicense.mockReturnValueOnce(response);
+    const state = store.getState();
+    state.setSubscription(previous);
+    const refresh = state.refreshSubscription();
+    const poll = state.pollSubscriptionUntil(() => true);
+    const trial = state.startTrial();
+    const upload = state.uploadLicense("license");
+    await state.switchWorkspace("workspaces/next", false, false);
+    expect(store.getState().subscription).toBeUndefined();
+    const next = createProto(SubscriptionSchema, { plan: PlanType.FREE });
+    state.setSubscription(next);
+    resolve(previous);
+    await Promise.all([trial, upload]);
+    expect(mocks.getActuatorInfo).not.toHaveBeenCalled();
+    expect(await refresh).toBeUndefined();
+    expect(await poll).toBeUndefined();
+    expect(store.getState().subscription).toBe(next);
+  });
+
+  test("does not apply a late response over a newer policy", async () => {
+    const store = createAppStore();
+    mocks.getSubscription.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, { plan: PlanType.ENTERPRISE })
+    );
+    const stale = store.getState().refreshSubscription();
+    store.getState().setSubscription(
+      createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        entitlements: {},
+      })
+    );
+    expect(await stale).toBeUndefined();
+    expect(store.getState().userCountLimit()).toBe(0);
+    expect(store.getState().hasFeature(PlanFeature.FEATURE_IAM)).toBe(false);
+  });
+
   test("treats expired subscriptions as feature unavailable", () => {
     const store = createAppStore();
     store.setState({
@@ -2720,6 +2893,197 @@ describe("useAppStore", () => {
     expect(subscription?.plan).toBe(PlanType.TEAM);
     expect(store.getState().currentPlan()).toBe(PlanType.TEAM);
     expect(store.getState().userCountLimit()).toBe(12);
+  });
+
+  test("publishes the uploaded license and its assignment count together", async () => {
+    const store = createAppStore();
+    const team = createProto(SubscriptionSchema, { plan: PlanType.TEAM });
+    const unified = createProto(ActuatorInfoSchema, {
+      totalInstanceCount: 3,
+      activatedInstanceCount: 3,
+    });
+    store.setState({
+      subscription: team,
+      serverInfo: unified,
+    });
+    const split = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+      entitlements: {
+        maximumInstanceCount: -1,
+        maximumActiveInstanceCount: 5,
+        requiresInstanceActivation: true,
+      },
+    });
+    mocks.uploadLicense.mockResolvedValueOnce(split);
+    mocks.getActuatorInfo.mockResolvedValueOnce(
+      createProto(ActuatorInfoSchema, {
+        totalInstanceCount: 3,
+        activatedInstanceCount: 1,
+      })
+    );
+    const displayed = new Set<number>();
+    store.subscribe((state) => {
+      if (state.subscription === split) {
+        displayed.add(state.activatedInstanceCount());
+      }
+    });
+
+    await store.getState().uploadLicense("split");
+
+    expect(mocks.getActuatorInfo).toHaveBeenCalledOnce();
+    expect(displayed).toEqual(new Set([1]));
+    expect(store.getState().instanceLicenseCount()).toBe(5);
+    expect(store.getState().totalInstanceCount()).toBe(3);
+
+    mocks.uploadLicense.mockResolvedValueOnce(team);
+    mocks.getActuatorInfo.mockResolvedValueOnce(unified);
+    await store.getState().uploadLicense("team");
+
+    expect(displayed).toEqual(new Set([1]));
+    expect(store.getState().subscription).toBe(team);
+    expect(store.getState().activatedInstanceCount()).toBe(3);
+  });
+
+  test("a failed concurrent refresh cannot discard a successful upload", async () => {
+    const store = createAppStore();
+    const team = createProto(SubscriptionSchema, { plan: PlanType.TEAM });
+    const enterprise = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+    });
+    const info = createProto(ActuatorInfoSchema, { activatedInstanceCount: 0 });
+    const counts = Promise.withResolvers<typeof info>();
+    store.setState({
+      subscription: team,
+      serverInfo: createProto(ActuatorInfoSchema, {
+        activatedInstanceCount: 3,
+      }),
+    });
+    mocks.uploadLicense.mockResolvedValueOnce(enterprise);
+    mocks.getActuatorInfo.mockReturnValueOnce(counts.promise);
+    mocks.getSubscription.mockRejectedValueOnce(new Error("offline"));
+    const upload = store.getState().uploadLicense("split");
+    await vi.waitFor(() =>
+      expect(mocks.getActuatorInfo).toHaveBeenCalledOnce()
+    );
+    const refresh = store.getState().refreshSubscription();
+    expect(store.getState().subscription).toBe(team);
+    counts.resolve(info);
+    expect(await upload).toBe(enterprise);
+    expect(await refresh).toBeUndefined();
+    expect(mocks.getSubscription).toHaveBeenCalledOnce();
+    expect(store.getState().subscription).toBe(enterprise);
+    expect(store.getState().activatedInstanceCount()).toBe(0);
+  });
+
+  test("invalidates effective activation only when the license mode changes", async () => {
+    const store = createAppStore();
+    const team = createProto(SubscriptionSchema, {
+      plan: PlanType.TEAM,
+      instances: 10,
+      activeInstances: 10,
+    });
+    const split = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+      instances: 10,
+      activeInstances: 2,
+    });
+    const name = "instances/sample";
+    const dbName = name + "/databases/sample";
+    const cached = {
+      instancesByName: {
+        [name]: createProto(InstanceSchema, { name, activation: true }),
+      },
+      databasesByName: {
+        [dbName]: createProto(DatabaseSchema$, {
+          name: dbName,
+          instanceResource: { name, activation: true },
+        }),
+      },
+    };
+    store.setState({ subscription: team, ...cached });
+    store.getState().setSubscription({ ...team, seats: 8 });
+    expect(store.getState().instancesByName).toBe(cached.instancesByName);
+    expect(store.getState().databasesByName).toBe(cached.databasesByName);
+    mocks.uploadLicense.mockResolvedValueOnce(split);
+    mocks.getActuatorInfo.mockResolvedValueOnce(
+      createProto(ActuatorInfoSchema, {})
+    );
+    await store.getState().uploadLicense("split");
+    expect(store.getState().instancesByName).toEqual({});
+    expect(store.getState().databasesByName).toEqual({});
+    expect(store.getState().activationRevision).toBe(1);
+    store.setState(cached);
+    store.getState().setSubscription(team);
+    expect(store.getState().instancesByName).toEqual({});
+    expect(store.getState().databasesByName).toEqual({});
+    expect(store.getState().activationRevision).toBe(2);
+  });
+
+  test("keeps the uploaded license if the count refresh fails", async () => {
+    const store = createAppStore();
+    const info = createProto(ActuatorInfoSchema, { totalInstanceCount: 3 });
+    store.setState({ serverInfo: info });
+    const license = createProto(SubscriptionSchema, { plan: PlanType.TEAM });
+    mocks.uploadLicense.mockResolvedValueOnce(license);
+    mocks.getActuatorInfo.mockRejectedValueOnce(new Error("offline"));
+
+    await expect(store.getState().uploadLicense("team")).resolves.toBe(license);
+
+    expect(mocks.getActuatorInfo).toHaveBeenCalledOnce();
+    expect(store.getState().subscription).toBe(license);
+    expect(store.getState().serverInfo).toBe(info);
+    expect(store.getState().serverInfoRequest).toBeUndefined();
+  });
+
+  test("ignores an older count response after a license upload", async () => {
+    const store = createAppStore();
+    const unified = createProto(ActuatorInfoSchema, {
+      activatedInstanceCount: 3,
+    });
+    const split = createProto(ActuatorInfoSchema, {
+      activatedInstanceCount: 0,
+    });
+    const stale = Promise.withResolvers<typeof unified>();
+    mocks.getActuatorInfo
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce(split);
+    mocks.uploadLicense.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, { plan: PlanType.ENTERPRISE })
+    );
+
+    const pending = store.getState().loadServerInfo();
+    await store.getState().uploadLicense("split");
+    stale.resolve(unified);
+    await pending;
+
+    expect(store.getState().serverInfo).toBe(split);
+  });
+
+  test("ignores a license count refresh that finishes after a workspace switch", async () => {
+    const store = createAppStore();
+    const previous = createProto(ActuatorInfoSchema, {
+      activatedInstanceCount: 3,
+    });
+    const next = createProto(ActuatorInfoSchema, {
+      workspace: "workspaces/next",
+    });
+    const counts = Promise.withResolvers<typeof previous>();
+    mocks.getActuatorInfo.mockReturnValueOnce(counts.promise);
+    mocks.uploadLicense.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, { plan: PlanType.ENTERPRISE })
+    );
+
+    const upload = store.getState().uploadLicense("split");
+    await vi.waitFor(() =>
+      expect(mocks.getActuatorInfo).toHaveBeenCalledOnce()
+    );
+    await store.getState().switchWorkspace(next.workspace, false, false);
+    store.setState({ serverInfo: next });
+    counts.resolve(previous);
+    await upload;
+
+    expect(store.getState().serverInfo).toBe(next);
+    expect(store.getState().subscription).toBeUndefined();
   });
 
   test("starts a trial and applies the returned subscription", async () => {

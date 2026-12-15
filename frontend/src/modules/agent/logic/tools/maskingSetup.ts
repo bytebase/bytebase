@@ -8,8 +8,9 @@ import type { AppStoreState } from "@/stores/app/types";
 import { projectWideBindings } from "@/stores/app/utils";
 import type { Permission } from "@/types/iam/permission";
 import {
-  getMinimumRequiredPlan,
-  hasFeature as planHasFeature,
+  featureDecision,
+  minimumPlan,
+  subscriptionEntitlements,
 } from "@/types/plan";
 import { State } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
@@ -30,8 +31,8 @@ type FeatureStatus = "available" | "unavailable" | "unknown";
 interface FeatureRequirement {
   feature: string;
   featureTitle: string;
-  minimumPlan: string;
-  minimumPlanTitle: string;
+  minimumPlan?: string;
+  minimumPlanTitle?: string;
   reason?:
     | "subscription-unverified"
     | "subscription-expired"
@@ -214,11 +215,13 @@ export async function getMaskingSetup({
   const subscriptionKnown = Boolean(
     verifiedSubscription &&
       state.subscription === verifiedSubscription &&
-      [PlanType.FREE, PlanType.TEAM, PlanType.ENTERPRISE].includes(
-        verifiedSubscription.plan
-      ) &&
+      verifiedSubscription.plan !== PlanType.PLAN_TYPE_UNSPECIFIED &&
+      PlanType[verifiedSubscription.plan] !== undefined &&
       sameContext()
   );
+  const policy = subscriptionKnown
+    ? subscriptionEntitlements(verifiedSubscription)
+    : undefined;
   const currentPlan = subscriptionKnown
     ? verifiedSubscription?.plan
     : undefined;
@@ -319,7 +322,7 @@ export async function getMaskingSetup({
     status: FeatureStatus,
     instanceLicenseRequired = false
   ): FeatureRequirement => {
-    const minimumPlan = getMinimumRequiredPlan(feature);
+    const target = minimumPlan(policy, feature);
     const reason: FeatureRequirement["reason"] =
       status === "available"
         ? undefined
@@ -327,7 +330,7 @@ export async function getMaskingSetup({
           ? "subscription-unverified"
           : expired
             ? "subscription-expired"
-            : currentPlan !== undefined && !planHasFeature(currentPlan, feature)
+            : featureDecision(policy, feature) === "UPGRADE_REQUIRED"
               ? "plan-does-not-include-feature"
               : instanceLicenseRequired
                 ? "instance-license-required"
@@ -339,8 +342,12 @@ export async function getMaskingSetup({
       featureTitle: i18n.t(
         `dynamic.subscription.features.${PlanFeature[feature]}.title`
       ),
-      minimumPlan: PlanType[minimumPlan],
-      minimumPlanTitle: planTitle(minimumPlan),
+      ...(target
+        ? {
+            minimumPlan: PlanType[target],
+            minimumPlanTitle: planTitle(target),
+          }
+        : {}),
       ...(reason ? { reason } : {}),
     };
   };

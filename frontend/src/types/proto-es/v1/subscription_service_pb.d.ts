@@ -528,6 +528,13 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
    * @generated from field: string etag = 9;
    */
   etag: string;
+
+  /**
+   * Effective workspace policy, independent of the raw license claims above.
+   *
+   * @generated from field: bytebase.v1.SubscriptionEntitlements entitlements = 10;
+   */
+  entitlements?: SubscriptionEntitlements | undefined;
 };
 
 /**
@@ -535,6 +542,80 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
  * Use `create(SubscriptionSchema)` to create a new message.
  */
 export declare const SubscriptionSchema: GenMessage<Subscription>;
+
+/**
+ * Limits are effective counts; -1 means unlimited.
+ *
+ * @generated from message bytebase.v1.SubscriptionEntitlements
+ */
+export declare type SubscriptionEntitlements = Message<"bytebase.v1.SubscriptionEntitlements"> & {
+  /**
+   * @generated from field: repeated bytebase.v1.PlanFeature features = 1;
+   */
+  features: PlanFeature[];
+
+  /**
+   * @generated from field: repeated bytebase.v1.PlanFeature instance_features = 2;
+   */
+  instanceFeatures: PlanFeature[];
+
+  /**
+   * @generated from field: int32 maximum_seat_count = 3;
+   */
+  maximumSeatCount: number;
+
+  /**
+   * @generated from field: int32 maximum_instance_count = 4;
+   */
+  maximumInstanceCount: number;
+
+  /**
+   * @generated from field: int32 maximum_active_instance_count = 5;
+   */
+  maximumActiveInstanceCount: number;
+
+  /**
+   * @generated from field: int32 audit_log_retention_days = 6;
+   */
+  auditLogRetentionDays: number;
+
+  /**
+   * @generated from field: repeated bytebase.v1.FeatureRequirement requirements = 7;
+   */
+  requirements: FeatureRequirement[];
+
+  /**
+   * @generated from field: bool requires_instance_activation = 8;
+   */
+  requiresInstanceActivation: boolean;
+};
+
+/**
+ * Describes the message bytebase.v1.SubscriptionEntitlements.
+ * Use `create(SubscriptionEntitlementsSchema)` to create a new message.
+ */
+export declare const SubscriptionEntitlementsSchema: GenMessage<SubscriptionEntitlements>;
+
+/**
+ * @generated from message bytebase.v1.FeatureRequirement
+ */
+export declare type FeatureRequirement = Message<"bytebase.v1.FeatureRequirement"> & {
+  /**
+   * @generated from field: bytebase.v1.PlanFeature feature = 1;
+   */
+  feature: PlanFeature;
+
+  /**
+   * @generated from field: bytebase.v1.PlanType minimum_plan = 2;
+   */
+  minimumPlan: PlanType;
+};
+
+/**
+ * Describes the message bytebase.v1.FeatureRequirement.
+ * Use `create(FeatureRequirementSchema)` to create a new message.
+ */
+export declare const FeatureRequirementSchema: GenMessage<FeatureRequirement>;
 
 /**
  * PlanConfig represents the configuration for all plans loaded from plan.yaml
@@ -551,6 +632,11 @@ export declare type PlanConfig = Message<"bytebase.v1.PlanConfig"> & {
    * @generated from field: repeated bytebase.v1.PlanFeature instance_features = 2;
    */
   instanceFeatures: PlanFeature[];
+
+  /**
+   * @generated from field: map<string, bytebase.v1.FeatureGroup> feature_groups = 3;
+   */
+  featureGroups: { [key: string]: FeatureGroup };
 };
 
 /**
@@ -558,6 +644,22 @@ export declare type PlanConfig = Message<"bytebase.v1.PlanConfig"> & {
  * Use `create(PlanConfigSchema)` to create a new message.
  */
 export declare const PlanConfigSchema: GenMessage<PlanConfig>;
+
+/**
+ * @generated from message bytebase.v1.FeatureGroup
+ */
+export declare type FeatureGroup = Message<"bytebase.v1.FeatureGroup"> & {
+  /**
+   * @generated from field: repeated bytebase.v1.PlanFeature features = 1;
+   */
+  features: PlanFeature[];
+};
+
+/**
+ * Describes the message bytebase.v1.FeatureGroup.
+ * Use `create(FeatureGroupSchema)` to create a new message.
+ */
+export declare const FeatureGroupSchema: GenMessage<FeatureGroup>;
 
 /**
  * PlanLimitConfig represents a single plan's configuration
@@ -581,9 +683,33 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
   maximumSeatCount: number;
 
   /**
+   * Plan-specific features in addition to the shared groups.
+   *
    * @generated from field: repeated bytebase.v1.PlanFeature features = 4;
    */
   features: PlanFeature[];
+
+  /**
+   * @generated from field: repeated string groups = 5;
+   */
+  groups: string[];
+
+  /**
+   * @generated from field: int32 audit_log_retention_days = 6;
+   */
+  auditLogRetentionDays: number;
+
+  /**
+   * @generated from field: bool requires_instance_activation = 7;
+   */
+  requiresInstanceActivation: boolean;
+
+  /**
+   * Presence puts this plan in the purchase catalog.
+   *
+   * @generated from field: bytebase.v1.PlanOffer offer = 8;
+   */
+  offer?: PlanOffer | undefined;
 };
 
 /**
@@ -591,6 +717,39 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
  * Use `create(PlanLimitConfigSchema)` to create a new message.
  */
 export declare const PlanLimitConfigSchema: GenMessage<PlanLimitConfig>;
+
+/**
+ * @generated from message bytebase.v1.PlanOffer
+ */
+export declare type PlanOffer = Message<"bytebase.v1.PlanOffer"> & {
+  /**
+   * @generated from field: bool self_service_purchase = 1;
+   */
+  selfServicePurchase: boolean;
+
+  /**
+   * @generated from field: int32 free_seat_count = 2;
+   */
+  freeSeatCount: number;
+
+  /**
+   * USD cents.
+   *
+   * @generated from field: int32 price_per_seat_per_month = 3;
+   */
+  pricePerSeatPerMonth: number;
+
+  /**
+   * @generated from field: repeated bytebase.v1.BillingInterval intervals = 4;
+   */
+  intervals: BillingInterval[];
+};
+
+/**
+ * Describes the message bytebase.v1.PlanOffer.
+ * Use `create(PlanOfferSchema)` to create a new message.
+ */
+export declare const PlanOfferSchema: GenMessage<PlanOffer>;
 
 /**
  * @generated from message bytebase.v1.StartTrialRequest

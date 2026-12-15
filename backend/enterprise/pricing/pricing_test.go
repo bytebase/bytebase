@@ -50,6 +50,13 @@ func TestNewPriceModel(t *testing.T) {
 			wantErr:  true,
 		},
 		{
+			name:     "interval not in catalog",
+			plan:     storepb.SubscriptionPayload_TEAM,
+			interval: storepb.SubscriptionPayload_BillingInterval(99),
+			seats:    5,
+			wantErr:  true,
+		},
+		{
 			name:     "unspecified interval",
 			plan:     storepb.SubscriptionPayload_TEAM,
 			interval: storepb.SubscriptionPayload_BILLING_INTERVAL_UNSPECIFIED,

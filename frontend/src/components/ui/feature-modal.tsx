@@ -73,7 +73,8 @@ export function FeatureModal({
   );
 
   useEffect(() => {
-    const isOpen = open && !!feature;
+    const isOpen =
+      open && !!feature && (instanceMissingLicense || !!requiredPlan);
     if (isOpen && !wasOpenRef.current) {
       setTrialRejected(false);
       captureFeatureGateMetric(
@@ -83,9 +84,16 @@ export function FeatureModal({
       );
     }
     wasOpenRef.current = isOpen;
-  }, [feature, instance, open, resolvedFeature]);
+  }, [
+    feature,
+    instance,
+    instanceMissingLicense,
+    open,
+    requiredPlan,
+    resolvedFeature,
+  ]);
 
-  if (!feature) {
+  if (!feature || (!requiredPlan && !instanceMissingLicense)) {
     return null;
   }
 

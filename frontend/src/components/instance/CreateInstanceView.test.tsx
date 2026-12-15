@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   sampleInstances: [] as { instance: string }[],
   totalInstanceCount: 0,
   instanceCountLimit: 10,
+  subscriptionUnavailable: false,
+  loadSubscription: vi.fn(),
   activatedInstanceCount: 0,
   providerProps: undefined as Record<string, unknown> | undefined,
   instanceFormContext: {
@@ -115,6 +117,8 @@ vi.mock("@/stores/app", () => ({
           },
         },
         totalInstanceCount: () => mocks.totalInstanceCount,
+        subscriptionUnavailable: () => mocks.subscriptionUnavailable,
+        loadSubscription: mocks.loadSubscription,
         instanceCountLimit: () => mocks.instanceCountLimit,
         instanceLicenseCount: () => mocks.instanceCountLimit,
         activatedInstanceCount: () => mocks.activatedInstanceCount,
@@ -231,6 +235,7 @@ beforeEach(async () => {
   mocks.sampleInstances = [];
   mocks.totalInstanceCount = 0;
   mocks.instanceCountLimit = 10;
+  mocks.subscriptionUnavailable = false;
   mocks.activatedInstanceCount = 0;
   mocks.prepareSampleProjectInstance.mockResolvedValue({
     name: "projects/demo/instances/sample",
@@ -424,6 +429,27 @@ describe("CreateInstanceView", () => {
     act(() => {
       root.unmount();
     });
+  });
+
+  test("retries an unknown quota without dismissing the create page", () => {
+    mocks.subscriptionUnavailable = true;
+    mocks.instanceCountLimit = 0;
+    const view = render(<CreateInstanceView {...props} />);
+    expect(mocks.onDismiss).not.toHaveBeenCalled();
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(view.getByRole("alert")).toHaveTextContent(
+      "subscription.load-failed"
+    );
+    expect(view.queryByRole("button", { name: "Create" })).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "common.retry" }));
+    expect(mocks.loadSubscription).toHaveBeenCalledOnce();
+
+    mocks.subscriptionUnavailable = false;
+    mocks.instanceCountLimit = 10;
+    view.rerender(<CreateInstanceView {...props} />);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.getByRole("button", { name: "Create" })).toBeEnabled();
+    cleanup();
   });
 
   test("dismisses SaaS sample creation when the instance quota is reached", () => {

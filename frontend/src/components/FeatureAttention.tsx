@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useServerState, useSubscriptionState } from "@/hooks/useAppState";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
-import { ENTERPRISE_INQUIRE_LINK, instanceLimitFeature } from "@/types";
+import { ENTERPRISE_INQUIRE_LINK } from "@/types";
 import type {
   Instance,
   InstanceResource,
@@ -54,16 +54,17 @@ export function FeatureAttention({
   const featureIncludedInPlan = useAppStore((state) =>
     state.hasFeature(feature)
   );
-  const existInstanceWithoutLicense =
-    !hasUnifiedInstanceLicense &&
-    totalInstanceCount > activatedInstanceCount &&
-    instanceLimitFeature.has(feature);
+  const existInstanceWithoutLicense = useAppStore(
+    (state) =>
+      totalInstanceCount > activatedInstanceCount &&
+      state.instanceMissingLicense(feature, { activation: false })
+  );
 
   const show =
     !hasFeature ||
     instanceMissingLicense ||
     (!instance && existInstanceWithoutLicense);
-  if (!show) return null;
+  if (!show || (!hasFeature && !requiredPlan)) return null;
 
   const isWarning = !hasFeature;
   const featureKey = PlanFeature[feature].split(".").join("-");

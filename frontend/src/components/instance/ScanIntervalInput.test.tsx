@@ -3,24 +3,43 @@ import { type Duration, DurationSchema } from "@bufbuild/protobuf/wkt";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { type Instance, InstanceSchema } from "@/types/proto-es/v1/instance_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { ScanIntervalInput } from "./ScanIntervalInput";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock("@/components/FeatureBadge", () => ({ FeatureBadge: () => null }));
+vi.mock("@/stores/app", () => ({
+  useAppStore: (selector: (state: unknown) => unknown) =>
+    selector({
+      hasInstanceFeature: (feature: PlanFeature, instance: Instance) =>
+        feature === PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME &&
+        instance.activation,
+    }),
+}));
 
 afterEach(cleanup);
 
 let latest: Duration | undefined;
-function Harness({ seconds }: { seconds: number }) {
+function Harness({
+  seconds,
+  activation = true,
+  allowEdit = true,
+}: {
+  seconds: number;
+  activation?: boolean;
+  allowEdit?: boolean;
+}) {
   const [interval, setInterval] = useState<Duration | undefined>(
     create(DurationSchema, { seconds: BigInt(seconds) })
   );
   latest = interval;
   return (
     <ScanIntervalInput
-      allowEdit
+      instance={create(InstanceSchema, { activation })}
+      allowEdit={allowEdit}
       scanInterval={interval}
       onScanIntervalChange={setInterval}
     />
@@ -29,6 +48,21 @@ function Harness({ seconds }: { seconds: number }) {
 
 const toggle = () =>
   screen.getByRole("switch", { name: "instance.scan-interval.self" });
+
+test("requires both instance entitlement and edit permission to change the interval", () => {
+  const view = render(<Harness seconds={3600} activation={false} />);
+  expect(toggle()).toHaveAttribute("data-disabled");
+  expect(screen.getByRole("spinbutton")).toBeDisabled();
+  expect(screen.getByRole("spinbutton")).toHaveValue(60);
+
+  view.rerender(<Harness seconds={3600} allowEdit={false} />);
+  expect(toggle()).toHaveAttribute("data-disabled");
+  expect(screen.getByRole("spinbutton")).toBeDisabled();
+
+  view.rerender(<Harness seconds={3600} />);
+  expect(toggle()).not.toHaveAttribute("data-disabled");
+  expect(screen.getByRole("spinbutton")).toBeEnabled();
+});
 
 test("an interval of zero is off, and turning it on starts from a day", () => {
   render(<Harness seconds={0} />);

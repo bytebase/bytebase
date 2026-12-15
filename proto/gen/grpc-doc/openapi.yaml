@@ -31649,6 +31649,29 @@ components:
           description: The comment is the comment of a foreign table.
       title: ExternalTableMetadata
       additionalProperties: false
+    bytebase.v1.FeatureGroup:
+      type: object
+      properties:
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: features
+      title: FeatureGroup
+      additionalProperties: false
+    bytebase.v1.FeatureRequirement:
+      type: object
+      properties:
+        feature:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: feature
+        minimumPlan:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanType'
+          title: minimum_plan
+      title: FeatureRequirement
+      additionalProperties: false
     bytebase.v1.FederatedIdentity:
       type: object
       properties:
@@ -36768,6 +36791,13 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanFeature'
           title: instance_features
+        featureGroups:
+          type: object
+          title: feature_groups
+          additionalProperties:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.FeatureGroup'
+            title: value
       title: PlanConfig
       additionalProperties: false
       description: PlanConfig represents the configuration for all plans loaded from plan.yaml
@@ -36870,9 +36900,49 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanFeature'
           title: features
+          description: Plan-specific features in addition to the shared groups.
+        groups:
+          type: array
+          items:
+            type: string
+          title: groups
+        auditLogRetentionDays:
+          type: integer
+          title: audit_log_retention_days
+          format: int32
+        requiresInstanceActivation:
+          type: boolean
+          title: requires_instance_activation
+        offer:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanOffer'
+          title: offer
+          description: Presence puts this plan in the purchase catalog.
       title: PlanLimitConfig
       additionalProperties: false
       description: PlanLimitConfig represents a single plan's configuration
+    bytebase.v1.PlanOffer:
+      type: object
+      properties:
+        selfServicePurchase:
+          type: boolean
+          title: self_service_purchase
+        freeSeatCount:
+          type: integer
+          title: free_seat_count
+          format: int32
+        pricePerSeatPerMonth:
+          type: integer
+          title: price_per_seat_per_month
+          format: int32
+          description: USD cents.
+        intervals:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.BillingInterval'
+          title: intervals
+      title: PlanOffer
+      additionalProperties: false
     bytebase.v1.PlanType:
       type: string
       title: PlanType
@@ -41011,8 +41081,54 @@ components:
           title: etag
           description: Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
           readOnly: true
+        entitlements:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.SubscriptionEntitlements'
+          title: entitlements
+          description: Effective workspace policy, independent of the raw license claims above.
+          readOnly: true
       title: Subscription
       additionalProperties: false
+    bytebase.v1.SubscriptionEntitlements:
+      type: object
+      properties:
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: features
+        instanceFeatures:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: instance_features
+        maximumSeatCount:
+          type: integer
+          title: maximum_seat_count
+          format: int32
+        maximumInstanceCount:
+          type: integer
+          title: maximum_instance_count
+          format: int32
+        maximumActiveInstanceCount:
+          type: integer
+          title: maximum_active_instance_count
+          format: int32
+        auditLogRetentionDays:
+          type: integer
+          title: audit_log_retention_days
+          format: int32
+        requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.FeatureRequirement'
+          title: requirements
+        requiresInstanceActivation:
+          type: boolean
+          title: requires_instance_activation
+      title: SubscriptionEntitlements
+      additionalProperties: false
+      description: Limits are effective counts; -1 means unlimited.
     bytebase.v1.SwitchWorkspaceRequest:
       type: object
       properties:
@@ -44816,15 +44932,10 @@ components:
       enum:
         - NULL_VALUE
       description: |-
-        Represents a JSON `null`.
+        `NullValue` is a singleton enumeration to represent the null value for the
+         `Value` type union.
 
-         `NullValue` is a sentinel, using an enum with only one value to represent
-         the null value for the `Value` type union.
-
-         A field of type `NullValue` with any value other than `0` is considered
-         invalid. Most ProtoJSON serializers will emit a `Value` with a `null_value`
-         set as a JSON `null` regardless of the integer value, and so will round trip
-         to a `0` value.
+         The JSON representation for `NullValue` is JSON `null`.
     google.protobuf.Struct:
       type: object
       additionalProperties:

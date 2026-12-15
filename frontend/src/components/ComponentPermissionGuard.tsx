@@ -13,12 +13,8 @@ import { Button } from "@/components/ui/button";
 import { REQUEST_ROLE_REQUIRED_PERMISSIONS } from "@/modules/access-control/requestRoleButton";
 import { useAppStore } from "@/stores/app";
 import { BASIC_WORKSPACE_PERMISSIONS, type Permission } from "@/types/iam";
-import { hasFeature as planHasFeature } from "@/types/plan";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
-import {
-  PlanFeature,
-  PlanType,
-} from "@/types/proto-es/v1/subscription_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 
 const RequestRoleSheet = lazy(async () => {
   const module = await import("@/modules/access-control/RequestRoleSheet");
@@ -163,12 +159,8 @@ export function PermissionDeniedFallback({
   const { t } = useTranslation();
   const [showRequestRoleSheet, setShowRequestRoleSheet] = useState(false);
   const loadSubscription = useAppStore((state) => state.loadSubscription);
-  const subscriptionPlan = useAppStore(
-    (state) => state.subscription?.plan ?? PlanType.FREE
-  );
-  const hasRequestRoleFeature = planHasFeature(
-    subscriptionPlan,
-    PlanFeature.FEATURE_REQUEST_ROLE_WORKFLOW
+  const hasRequestRoleFeature = useAppStore((state) =>
+    state.hasFeature(PlanFeature.FEATURE_REQUEST_ROLE_WORKFLOW)
   );
   const requestRolePermissionAccess = usePermissionAccess(project);
   const canRequestRole = useMemo(

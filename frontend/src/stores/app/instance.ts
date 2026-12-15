@@ -82,8 +82,13 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
 ) => {
   const unknownInstance = createUnknownInstance();
 
-  // Immutable bulk upsert into the by-name cache.
-  const upsertInstances = (instances: Instance[]): Instance[] => {
+  // A successful mutation still belongs to the caller, but its activation
+  // flags must not repopulate a cache reset by a subscription change.
+  const upsertInstances = (
+    revision: number,
+    instances: Instance[]
+  ): Instance[] => {
+    if (get().activationRevision !== revision) return instances;
     set((state) => {
       const instancesByName = { ...state.instancesByName };
       for (const instance of instances) {
@@ -119,6 +124,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       const request = instanceServiceClientConnect
         .getInstance(createProto(GetInstanceRequestSchema, { name }))
         .then((instance: Instance) => {
+          if (get().instanceRequests[name] !== request) return undefined;
           set((state) => {
             const { [name]: _, ...instanceRequests } = state.instanceRequests;
             return {
@@ -136,6 +142,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
           return instance;
         })
         .catch((error) => {
+          if (get().instanceRequests[name] !== request) return undefined;
           set((state) => {
             const { [name]: _, ...instanceRequests } = state.instanceRequests;
             return {
@@ -176,14 +183,17 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       // as `validateInstanceId` rely on a rejection to mean "id is available".
       // Do NOT swallow into `unknownInstance()` here; that variant is
       // `fetchInstance`.
+      const revision = get().activationRevision;
       const response = await instanceServiceClientConnect.getInstance(
         createProto(GetInstanceRequestSchema, { name }),
         { contextValues: createContextValues().set(silentContextKey, silent) }
       );
-      return upsertInstances([response])[0];
+      if (get().activationRevision !== revision) return unknownInstance;
+      return upsertInstances(revision, [response])[0];
     },
 
     createInstance: async (instance, validateOnly, options) => {
+      const revision = get().activationRevision;
       const validateOnlyValue = validateOnly ?? false;
       const response = await instanceServiceClientConnect.createInstance(
         createProto(CreateInstanceRequestSchema, {
@@ -200,7 +210,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         }
       );
       if (!validateOnlyValue) {
-        upsertInstances([response]);
+        upsertInstances(revision, [response]);
         await get()
           .refreshServerInfo()
           .catch(() => undefined);
@@ -209,6 +219,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
     },
 
     prepareSampleProjectInstance: async (parent) => {
+      const revision = get().activationRevision;
       // Every caller reports the failure itself, so the global error toast
       // would show it a second time.
       const response =
@@ -216,7 +227,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
           createProto(PrepareSampleProjectInstanceRequestSchema, { parent }),
           callOptions({ byCaller: true })
         );
-      const instance = upsertInstances([response])[0];
+      const instance = upsertInstances(revision, [response])[0];
       await get()
         .refreshServerInfo()
         .catch(() => undefined);
@@ -224,36 +235,45 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
     },
 
     updateInstance: async (instance, updateMask) => {
+      const revision = get().activationRevision;
       const response = await instanceServiceClientConnect.updateInstance(
         createProto(UpdateInstanceRequestSchema, {
           instance,
           updateMask: { paths: updateMask },
         })
       );
-      return upsertInstances([response])[0];
+      return upsertInstances(revision, [response])[0];
     },
 
     archiveInstance: async (instance, force = false) => {
+      const revision = get().activationRevision;
       await instanceServiceClientConnect.deleteInstance(
         createProto(DeleteInstanceRequestSchema, { name: instance.name, force })
       );
-      return upsertInstances([{ ...instance, state: State.DELETED }])[0];
+      return upsertInstances(revision, [
+        { ...instance, state: State.DELETED },
+      ])[0];
     },
 
     restoreInstance: async (instance) => {
+      const revision = get().activationRevision;
       await instanceServiceClientConnect.undeleteInstance(
         createProto(UndeleteInstanceRequestSchema, { name: instance.name })
       );
-      return upsertInstances([{ ...instance, state: State.ACTIVE }])[0];
+      return upsertInstances(revision, [
+        { ...instance, state: State.ACTIVE },
+      ])[0];
     },
 
     deleteInstance: async (instance) => {
+      const revision = get().activationRevision;
       await instanceServiceClientConnect.deleteInstance(
         createProto(DeleteInstanceRequestSchema, {
           name: instance,
           purge: true,
         })
       );
+      if (get().activationRevision !== revision) return;
       set((state) => {
         const { [instance]: _removed, ...instancesByName } =
           state.instancesByName;
@@ -279,13 +299,15 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
     },
 
     batchUpdateInstances: async (requests, parent) => {
+      const revision = get().activationRevision;
       const response = await instanceServiceClientConnect.batchUpdateInstances(
         createProto(BatchUpdateInstancesRequestSchema, { parent, requests })
       );
-      return upsertInstances(response.instances);
+      return upsertInstances(revision, response.instances);
     },
 
     createDataSource: async ({ instance, dataSource, validateOnly }) => {
+      const revision = get().activationRevision;
       const response = await instanceServiceClientConnect.addDataSource(
         createProto(AddDataSourceRequestSchema, {
           name: instance,
@@ -300,7 +322,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         }
       );
       if (!validateOnly) {
-        upsertInstances([response]);
+        upsertInstances(revision, [response]);
       }
       return response;
     },
@@ -311,6 +333,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       updateMask,
       validateOnly,
     }) => {
+      const revision = get().activationRevision;
       const response = await instanceServiceClientConnect.updateDataSource(
         createProto(UpdateDataSourceRequestSchema, {
           name: instance,
@@ -326,19 +349,20 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         }
       );
       if (!validateOnly) {
-        upsertInstances([response]);
+        upsertInstances(revision, [response]);
       }
       return response;
     },
 
     deleteDataSource: async (instance, dataSource) => {
+      const revision = get().activationRevision;
       const response = await instanceServiceClientConnect.removeDataSource(
         createProto(RemoveDataSourceRequestSchema, {
           name: instance.name,
           dataSource,
         })
       );
-      return upsertInstances([response])[0];
+      return upsertInstances(revision, [response])[0];
     },
 
     listInstanceDatabases: (name, instance) =>
@@ -347,6 +371,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       ),
 
     fetchInstanceList: async (params) => {
+      const revision = get().activationRevision;
       const response = await instanceServiceClientConnect.listInstances(
         createProto(ListInstancesRequestSchema, {
           parent: params.parent,
@@ -363,8 +388,11 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
           ),
         }
       );
+      if (get().activationRevision !== revision) {
+        return { instances: [], nextPageToken: "" };
+      }
       return {
-        instances: upsertInstances(response.instances),
+        instances: upsertInstances(revision, response.instances),
         nextPageToken: response.nextPageToken,
       };
     },

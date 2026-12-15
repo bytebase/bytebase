@@ -44,6 +44,7 @@ vi.mock("@/utils", async (importOriginal) => ({
 
 const createStore = () => {
   const state: Record<string, unknown> = {
+    activationRevision: 0,
     refreshServerInfo: mocks.refreshServerInfo,
   };
   const set = (updater: unknown) => {
@@ -58,7 +59,9 @@ const createStore = () => {
     state,
     createInstanceSlice(set as never, get as never, {} as never)
   );
-  return state as ReturnType<typeof createInstanceSlice>;
+  return state as ReturnType<typeof createInstanceSlice> & {
+    activationRevision: number;
+  };
 };
 
 describe("instance store project parent", () => {
@@ -85,6 +88,52 @@ describe("instance store project parent", () => {
     mocks.refreshServerInfo.mockResolvedValue({});
     mocks.batchSyncInstances.mockResolvedValue({});
     mocks.batchUpdateInstances.mockResolvedValue({ instances: [] });
+  });
+
+  test.each(["success", "failure"])(
+    "a stale %s cannot replace a pending instance read after an activation change",
+    async (outcome) => {
+      const store = createStore();
+      const name = "instances/prod";
+      const stale = create(InstanceSchema, { name, activation: true });
+      const current = create(InstanceSchema, { name, activation: false });
+      const pending = Promise.withResolvers<typeof current>();
+      if (outcome === "success") mocks.getInstance.mockResolvedValueOnce(stale);
+      else mocks.getInstance.mockRejectedValueOnce(new Error("stale"));
+      const previous = store.fetchInstance(name);
+      store.activationRevision++;
+      store.resetInstances();
+      mocks.getInstance.mockReturnValueOnce(pending.promise);
+      const next = store.fetchInstance(name);
+      expect(await previous).toBeUndefined();
+      expect(store.instanceRequests[name]).toBeDefined();
+      expect(store.instanceErrorsByName[name]).toBeUndefined();
+      expect(store.instancesByName[name]).toBeUndefined();
+      pending.resolve(current);
+      expect(await next).toBe(current);
+      expect(store.instancesByName[name]).toBe(current);
+    }
+  );
+
+  test("a late lookup, list or mutation cannot repopulate stale activation", async () => {
+    const store = createStore();
+    const name = "instances/prod";
+    const instance = create(InstanceSchema, { name, activation: true });
+    mocks.getInstance.mockResolvedValueOnce(instance);
+    mocks.listInstances.mockResolvedValueOnce({
+      instances: [instance],
+      nextPageToken: "stale",
+    });
+    mocks.batchUpdateInstances.mockResolvedValueOnce({ instances: [instance] });
+    const lookup = store.getOrFetchInstanceByName(name);
+    const list = store.fetchInstanceList({});
+    const write = store.batchUpdateInstances([]);
+    store.activationRevision++;
+    store.resetInstances();
+    expect(await lookup).not.toBe(instance);
+    expect(await list).toEqual({ instances: [], nextPageToken: "" });
+    expect(await write).toEqual([instance]);
+    expect(store.instancesByName).toEqual({});
   });
 
   test("forwards the project parent when listing instances", async () => {

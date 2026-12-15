@@ -28,6 +28,7 @@ import {
   WorkspaceApprovalSetting_Rule_Source as Source,
 } from "@/types/proto-es/v1/setting_service_pb";
 import {
+  PlanFeature,
   PlanType,
   SubscriptionSchema,
   SubscriptionService,
@@ -551,6 +552,29 @@ describe("validated approval rule drafts", () => {
       /feature/i
     );
     expect(mocks.getSetting).not.toHaveBeenCalled();
+  });
+
+  it("checks the fresh policy instead of the license name", async () => {
+    mocks.getSubscription.mockResolvedValueOnce(
+      create(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        entitlements: {},
+      })
+    );
+    await expect(validateApprovalRuleDraft(input, context)).rejects.toThrow(
+      /feature/i
+    );
+    expect(mocks.getSetting).not.toHaveBeenCalled();
+
+    mocks.getSubscription.mockResolvedValueOnce(
+      create(SubscriptionSchema, {
+        plan: PlanType.TEAM,
+        entitlements: { features: [PlanFeature.FEATURE_APPROVAL_WORKFLOW] },
+      })
+    );
+    await expect(
+      validateApprovalRuleDraft(input, context)
+    ).resolves.toBeDefined();
   });
 
   it.each(["name", "oneof", "missing"])(

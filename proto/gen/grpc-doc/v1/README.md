@@ -810,13 +810,17 @@
     - [CreatePurchaseRequest](#bytebase-v1-CreatePurchaseRequest)
     - [ExportVCSProviderUsersRequest](#bytebase-v1-ExportVCSProviderUsersRequest)
     - [ExportVCSProviderUsersResponse](#bytebase-v1-ExportVCSProviderUsersResponse)
+    - [FeatureGroup](#bytebase-v1-FeatureGroup)
+    - [FeatureRequirement](#bytebase-v1-FeatureRequirement)
     - [GetPaymentInfoRequest](#bytebase-v1-GetPaymentInfoRequest)
     - [GetSubscriptionRequest](#bytebase-v1-GetSubscriptionRequest)
     - [ListPurchasePlansRequest](#bytebase-v1-ListPurchasePlansRequest)
     - [ListPurchasePlansResponse](#bytebase-v1-ListPurchasePlansResponse)
     - [PaymentInfo](#bytebase-v1-PaymentInfo)
     - [PlanConfig](#bytebase-v1-PlanConfig)
+    - [PlanConfig.FeatureGroupsEntry](#bytebase-v1-PlanConfig-FeatureGroupsEntry)
     - [PlanLimitConfig](#bytebase-v1-PlanLimitConfig)
+    - [PlanOffer](#bytebase-v1-PlanOffer)
     - [PurchaseBillingMethod](#bytebase-v1-PurchaseBillingMethod)
     - [PurchaseDiscount](#bytebase-v1-PurchaseDiscount)
     - [PurchasePlan](#bytebase-v1-PurchasePlan)
@@ -824,6 +828,7 @@
     - [PurchaseResponse](#bytebase-v1-PurchaseResponse)
     - [StartTrialRequest](#bytebase-v1-StartTrialRequest)
     - [Subscription](#bytebase-v1-Subscription)
+    - [SubscriptionEntitlements](#bytebase-v1-SubscriptionEntitlements)
     - [UpdatePurchaseRequest](#bytebase-v1-UpdatePurchaseRequest)
     - [UploadLicenseRequest](#bytebase-v1-UploadLicenseRequest)
     - [VerifyCheckoutSessionRequest](#bytebase-v1-VerifyCheckoutSessionRequest)
@@ -13474,6 +13479,37 @@ SheetService manages SQL scripts and saved queries.
 
 
 
+<a name="bytebase-v1-FeatureGroup"></a>
+
+### FeatureGroup
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-v1-FeatureRequirement"></a>
+
+### FeatureRequirement
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| feature | [PlanFeature](#bytebase-v1-PlanFeature) |  |  |
+| minimum_plan | [PlanType](#bytebase-v1-PlanType) |  |  |
+
+
+
+
+
+
 <a name="bytebase-v1-GetPaymentInfoRequest"></a>
 
 ### GetPaymentInfoRequest
@@ -13550,6 +13586,23 @@ PlanConfig represents the configuration for all plans loaded from plan.yaml
 | ----- | ---- | ----- | ----------- |
 | plans | [PlanLimitConfig](#bytebase-v1-PlanLimitConfig) | repeated |  |
 | instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated |  |
+| feature_groups | [PlanConfig.FeatureGroupsEntry](#bytebase-v1-PlanConfig-FeatureGroupsEntry) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-v1-PlanConfig-FeatureGroupsEntry"></a>
+
+### PlanConfig.FeatureGroupsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [FeatureGroup](#bytebase-v1-FeatureGroup) |  |  |
 
 
 
@@ -13567,7 +13620,29 @@ PlanLimitConfig represents a single plan&#39;s configuration
 | type | [PlanType](#bytebase-v1-PlanType) |  |  |
 | maximum_instance_count | [int32](#int32) |  |  |
 | maximum_seat_count | [int32](#int32) |  |  |
-| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated |  |
+| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Plan-specific features in addition to the shared groups. |
+| groups | [string](#string) | repeated |  |
+| audit_log_retention_days | [int32](#int32) |  |  |
+| requires_instance_activation | [bool](#bool) |  |  |
+| offer | [PlanOffer](#bytebase-v1-PlanOffer) |  | Presence puts this plan in the purchase catalog. |
+
+
+
+
+
+
+<a name="bytebase-v1-PlanOffer"></a>
+
+### PlanOffer
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| self_service_purchase | [bool](#bool) |  |  |
+| free_seat_count | [int32](#int32) |  |  |
+| price_per_seat_per_month | [int32](#int32) |  | USD cents. |
+| intervals | [BillingInterval](#bytebase-v1-BillingInterval) | repeated |  |
 
 
 
@@ -13686,6 +13761,29 @@ PlanLimitConfig represents a single plan&#39;s configuration
 | org_name | [string](#string) |  |  |
 | ha | [bool](#bool) |  | Whether high availability (multiple replicas) is enabled. |
 | etag | [string](#string) |  | Etag for optimistic concurrency on purchase updates. Only set in SaaS mode. |
+| entitlements | [SubscriptionEntitlements](#bytebase-v1-SubscriptionEntitlements) |  | Effective workspace policy, independent of the raw license claims above. |
+
+
+
+
+
+
+<a name="bytebase-v1-SubscriptionEntitlements"></a>
+
+### SubscriptionEntitlements
+Limits are effective counts; -1 means unlimited.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated |  |
+| instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated |  |
+| maximum_seat_count | [int32](#int32) |  |  |
+| maximum_instance_count | [int32](#int32) |  |  |
+| maximum_active_instance_count | [int32](#int32) |  |  |
+| audit_log_retention_days | [int32](#int32) |  |  |
+| requirements | [FeatureRequirement](#bytebase-v1-FeatureRequirement) | repeated |  |
+| requires_instance_activation | [bool](#bool) |  |  |
 
 
 

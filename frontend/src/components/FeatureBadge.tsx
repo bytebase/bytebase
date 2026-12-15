@@ -79,6 +79,7 @@ export function FeatureBadge({
   if (hasFeature) {
     return <>{fallback}</>;
   }
+  if (!minimumPlan) return null;
 
   const requiredPlanLabel = t(
     `subscription.plan.${planLabel[minimumPlan] ?? "enterprise"}.title`

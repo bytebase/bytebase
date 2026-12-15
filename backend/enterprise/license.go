@@ -6,11 +6,9 @@ import (
 	"crypto/rsa"
 	"embed"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"math"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -19,12 +17,12 @@ import (
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/pkg/errors"
 	"golang.org/x/sync/singleflight"
-	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"gopkg.in/yaml.v3"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/enterprise/pricing"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -32,47 +30,8 @@ import (
 //go:embed keys
 var keysFS embed.FS
 
-//go:embed plan.yaml
-var planConfigStr string
-
-var userLimitValues = map[v1pb.PlanType]int{}
-var instanceLimitValues = map[v1pb.PlanType]int{}
-
-// planFeatureMatrix maps plans to their available features
-var planFeatureMatrix = make(map[v1pb.PlanType]map[v1pb.PlanFeature]bool)
-
 var defaultFreeSubscription = &v1pb.Subscription{
 	Plan: v1pb.PlanType_FREE,
-}
-
-func init() {
-	// First unmarshal YAML to a generic map, then convert to JSON for protojson
-	var yamlData map[string]any
-	if err := yaml.Unmarshal([]byte(planConfigStr), &yamlData); err != nil {
-		panic("failed to unmarshal plan.yaml: " + err.Error())
-	}
-
-	// Convert YAML data to JSON bytes
-	jsonBytes, err := json.Marshal(yamlData)
-	if err != nil {
-		panic("failed to convert plan.yaml to JSON: " + err.Error())
-	}
-
-	conf := &v1pb.PlanConfig{}
-	//nolint:forbidigo
-	if err := protojson.Unmarshal(jsonBytes, conf); err != nil {
-		panic("failed to unmarshal plan config proto: " + err.Error())
-	}
-
-	for _, plan := range conf.Plans {
-		userLimitValues[plan.Type] = int(plan.MaximumSeatCount)
-		instanceLimitValues[plan.Type] = int(plan.MaximumInstanceCount)
-
-		planFeatureMatrix[plan.Type] = make(map[v1pb.PlanFeature]bool)
-		for _, feature := range plan.Features {
-			planFeatureMatrix[plan.Type][feature] = true
-		}
-	}
 }
 
 // Config is the API message for enterprise config.
@@ -281,31 +240,42 @@ func (s *LicenseService) GetEffectivePlan(ctx context.Context, workspaceID strin
 	return s.LoadEffectiveSubscription(ctx, workspaceID).Plan
 }
 
+// SubscriptionWithEntitlements creates an API response without modifying the
+// cached subscription or the shared Free fallback.
+func (*LicenseService) SubscriptionWithEntitlements(sub *v1pb.Subscription) *v1pb.Subscription {
+	response := proto.CloneOf(sub)
+	response.Entitlements = pricing.Resolve(sub).Proto()
+	return response
+}
+
+func (s *LicenseService) entitlements(ctx context.Context, workspaceID string) pricing.Entitlements {
+	return pricing.Resolve(s.LoadEffectiveSubscription(ctx, workspaceID))
+}
+
 // IsFeatureEnabled returns whether a feature is enabled.
 func (s *LicenseService) IsFeatureEnabled(ctx context.Context, workspaceID string, f v1pb.PlanFeature) error {
-	plan := s.GetEffectivePlan(ctx, workspaceID)
-	features, ok := planFeatureMatrix[plan]
-	if !ok || !features[f] {
-		minimalPlan := v1pb.PlanType_ENTERPRISE
-		if planFeatureMatrix[v1pb.PlanType_TEAM][f] {
-			minimalPlan = v1pb.PlanType_TEAM
-		}
-		return errors.Errorf("feature %s is a %s feature, please upgrade to access it", f.String(), minimalPlan.String())
+	return checkFeature(s.entitlements(ctx, workspaceID), f)
+}
+
+func checkFeature(policy pricing.Entitlements, f v1pb.PlanFeature) error {
+	if policy.HasFeature(f) {
+		return nil
 	}
-	return nil
+	target := pricing.MinimumPlan(f)
+	// Preserve the legacy denial for uncatalogued and Free-only features.
+	if target == v1pb.PlanType_PLAN_TYPE_UNSPECIFIED || target == v1pb.PlanType_FREE {
+		target = v1pb.PlanType_ENTERPRISE
+	}
+	return errors.Errorf("feature %s is a %s feature, please upgrade to access it", f.String(), target.String())
 }
 
 // IsFeatureEnabledForInstance returns whether a feature is enabled for the instance.
 func (s *LicenseService) IsFeatureEnabledForInstance(ctx context.Context, workspaceID string, f v1pb.PlanFeature, instance *store.InstanceMessage) error {
-	plan := s.GetEffectivePlan(ctx, workspaceID)
-	// DO NOT check instance license fo FREE plan.
-	if plan == v1pb.PlanType_FREE {
-		return s.IsFeatureEnabled(ctx, workspaceID, f)
-	}
-	if err := s.IsFeatureEnabled(ctx, workspaceID, f); err != nil {
+	policy := s.entitlements(ctx, workspaceID)
+	if err := checkFeature(policy, f); err != nil {
 		return err
 	}
-	if !s.IsInstanceEffectivelyActivated(ctx, workspaceID, instance) {
+	if policy.ChecksActivation() && !effectivelyActivated(policy, instance) {
 		instanceID := ""
 		if instance != nil {
 			instanceID = instance.ResourceID
@@ -317,7 +287,7 @@ func (s *LicenseService) IsFeatureEnabledForInstance(ctx context.Context, worksp
 
 // GetUserLimit gets the user limit value for the plan.
 func (s *LicenseService) GetUserLimit(ctx context.Context, workspaceID string) int {
-	return userLimitFromSubscription(s.LoadEffectiveSubscription(ctx, workspaceID))
+	return s.entitlements(ctx, workspaceID).UserLimit
 }
 
 // GetUserLimitUncached returns the effective user limit read directly from the
@@ -333,36 +303,9 @@ func (s *LicenseService) GetUserLimitUncached(ctx context.Context, workspaceID s
 	return state.UserLimit, nil
 }
 
-func userLimitFromSubscription(subscription *v1pb.Subscription) int {
-	// Prefer to take values from the license first.
-	if subscription.Seats > 0 {
-		return int(subscription.Seats)
-	}
-
-	limit := userLimitValues[subscription.Plan]
-	if subscription.Plan == v1pb.PlanType_FREE {
-		return limit
-	}
-
-	// To be compatible with old licenses which don't have seat field set in the claim.
-	// Unlimited seat license.
-	return math.MaxInt
-}
-
 // GetInstanceLimit gets the instance limit value for the plan.
 func (s *LicenseService) GetInstanceLimit(ctx context.Context, workspaceID string) int {
-	subscription := s.LoadEffectiveSubscription(ctx, workspaceID)
-	// Prefer to take values from the license first.
-	if subscription.Instances > 0 {
-		return int(subscription.Instances)
-	}
-
-	limit := instanceLimitValues[subscription.Plan]
-	if limit == -1 {
-		// Enterprise license.
-		limit = math.MaxInt
-	}
-	return limit
+	return s.entitlements(ctx, workspaceID).InstanceLimit
 }
 
 // VerifiedState is the effective license state read directly from shared
@@ -399,9 +342,10 @@ func (s *LicenseService) GetVerifiedStateUncached(ctx context.Context, workspace
 }
 
 func verifiedState(subscription *v1pb.Subscription) *VerifiedState {
+	policy := pricing.Resolve(subscription)
 	state := &VerifiedState{
-		UserLimit:     userLimitFromSubscription(subscription),
-		InstanceLimit: instanceLimitFromSubscription(subscription),
+		UserLimit:     policy.UserLimit,
+		InstanceLimit: policy.InstanceLimit,
 	}
 	if subscription.GetExpiresTime() != nil {
 		expiresAt := subscription.GetExpiresTime().AsTime()
@@ -410,44 +354,23 @@ func verifiedState(subscription *v1pb.Subscription) *VerifiedState {
 	return state
 }
 
-func instanceLimitFromSubscription(subscription *v1pb.Subscription) int {
-	if subscription.Instances > 0 {
-		return int(subscription.Instances)
-	}
-	limit := instanceLimitValues[subscription.Plan]
-	if limit == -1 {
-		return math.MaxInt
-	}
-	return limit
-}
-
 // GetActivatedInstanceLimit returns the activated instance limit for the current subscription.
 func (s *LicenseService) GetActivatedInstanceLimit(ctx context.Context, workspaceID string) int {
-	limit := s.LoadEffectiveSubscription(ctx, workspaceID).ActiveInstances
-	if limit < 0 {
-		return math.MaxInt
-	}
-	return int(limit)
-}
-
-func isUnifiedInstanceLimit(instanceLimit, activatedInstanceLimit int) bool {
-	return instanceLimit <= activatedInstanceLimit
+	return s.entitlements(ctx, workspaceID).ActivatedInstanceLimit
 }
 
 // IsUnifiedInstanceLicense returns whether every registrable instance is effectively activated.
 func (s *LicenseService) IsUnifiedInstanceLicense(ctx context.Context, workspaceID string) bool {
-	return isUnifiedInstanceLimit(
-		s.GetInstanceLimit(ctx, workspaceID),
-		s.GetActivatedInstanceLimit(ctx, workspaceID),
-	)
+	return s.entitlements(ctx, workspaceID).Unified()
 }
 
 // IsInstanceEffectivelyActivated returns whether the instance can use instance-gated features.
 func (s *LicenseService) IsInstanceEffectivelyActivated(ctx context.Context, workspaceID string, instance *store.InstanceMessage) bool {
-	if instance == nil {
-		return false
-	}
-	return instance.Metadata.GetActivation() || s.IsUnifiedInstanceLicense(ctx, workspaceID)
+	return effectivelyActivated(s.entitlements(ctx, workspaceID), instance)
+}
+
+func effectivelyActivated(policy pricing.Entitlements, instance *store.InstanceMessage) bool {
+	return instance != nil && (instance.Metadata.GetActivation() || policy.Unified())
 }
 
 // StoreLicense will store license into file.
@@ -518,22 +441,8 @@ func (s *LicenseService) InvalidateCache(workspaceID string) {
 }
 
 // GetAuditLogRetentionDays returns the audit log retention period in days for the current plan.
-// Returns:
-//   - 0: No access (FREE plan)
-//   - positive number: Days of retention (TEAM plan = 7 days)
-//   - -1: Unlimited retention (ENTERPRISE plan)
 func (s *LicenseService) GetAuditLogRetentionDays(ctx context.Context, workspaceID string) int {
-	plan := s.GetEffectivePlan(ctx, workspaceID)
-	switch plan {
-	case v1pb.PlanType_FREE:
-		return 0
-	case v1pb.PlanType_TEAM:
-		return 7 // 7 days retention for TEAM plan
-	case v1pb.PlanType_ENTERPRISE:
-		return -1 // Unlimited
-	default:
-		return 0
-	}
+	return s.entitlements(ctx, workspaceID).AuditLogRetentionDays()
 }
 
 // GetAuditLogRetentionCutoff returns the earliest timestamp for accessible audit logs.

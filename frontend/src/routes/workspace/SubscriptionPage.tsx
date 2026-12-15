@@ -7,6 +7,7 @@ import { subscriptionServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { InstanceAssignmentSheet } from "@/components/InstanceAssignmentSheet";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
+import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormLabel } from "@/components/ui/form";
@@ -23,6 +24,7 @@ import {
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { getResourceId, workspaceNamePrefix } from "@/lib/resourceName";
 import { cn } from "@/lib/utils";
+import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
@@ -75,6 +77,17 @@ export function SubscriptionPage({
   const [copied, setCopied] = useState(false);
   const [showInstanceAssignmentSheet, setShowInstanceAssignmentSheet] =
     useState(false);
+  const subscriptionUnavailable = useAppStore((state) =>
+    state.subscriptionUnavailable()
+  );
+
+  if (subscriptionUnavailable) {
+    return (
+      <WorkspacePageLayout>
+        <SubscriptionLoadError />
+      </WorkspacePageLayout>
+    );
+  }
 
   const disabled = loading || !license;
   const onRequireEnterprise =

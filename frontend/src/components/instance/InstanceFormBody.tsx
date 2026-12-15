@@ -1873,6 +1873,7 @@ export function InstanceFormBody({
             {/* Scan Interval (edit mode only) */}
             {!isCreating && instance && !ctx.hideAdvancedFeatures && (
               <ScanIntervalInput
+                instance={instance}
                 scanInterval={basicInfo.syncInterval}
                 allowEdit={allowEdit}
                 onScanIntervalChange={changeScanInterval}
