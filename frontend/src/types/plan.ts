@@ -6,6 +6,20 @@ import {
 } from "@/types/proto-es/v1/subscription_service_pb";
 import { legacyEntitlements } from "./legacyEntitlements";
 
+export function planTitleKey(plan?: PlanType) {
+  switch (plan) {
+    case PlanType.FREE:
+      return "subscription.plan.free.title";
+    case PlanType.TEAM:
+      return "subscription.plan.team.title";
+    case PlanType.ENTERPRISE:
+      return "subscription.plan.enterprise.title";
+  }
+}
+
+export const requiredPlanTitleKey = (plan: PlanType) =>
+  planTitleKey(plan) ?? "subscription.plan.enterprise.title";
+
 export function subscriptionEntitlements(subscription?: Subscription) {
   if (!subscription) return undefined;
   return subscription.entitlements ?? legacyEntitlements(subscription);

@@ -125,14 +125,17 @@ describe("instance store project parent", () => {
       nextPageToken: "stale",
     });
     mocks.batchUpdateInstances.mockResolvedValueOnce({ instances: [instance] });
+    mocks.createInstance.mockResolvedValueOnce(instance);
     const lookup = store.getOrFetchInstanceByName(name);
     const list = store.fetchInstanceList({});
     const write = store.batchUpdateInstances([]);
+    const creation = store.createInstance(instance);
     store.activationRevision++;
     store.resetInstances();
     expect(await lookup).not.toBe(instance);
     expect(await list).toEqual({ instances: [], nextPageToken: "" });
     expect(await write).toEqual([instance]);
+    expect(await creation).toBe(instance);
     expect(store.instancesByName).toEqual({});
   });
 
@@ -158,6 +161,16 @@ describe("instance store project parent", () => {
     const request = mocks.listInstances.mock
       .calls[0][0] as ListInstancesRequest;
     expect(request.parent).toBeUndefined();
+  });
+
+  test("validation alone never caches an instance or refreshes counts", async () => {
+    const store = createStore();
+    await store.createInstance(
+      create(InstanceSchema, { name: "instances/prod" }),
+      true
+    );
+    expect(store.instancesByName).toEqual({});
+    expect(mocks.refreshServerInfo).not.toHaveBeenCalled();
   });
 
   test("forwards the project parent when creating an instance", async () => {

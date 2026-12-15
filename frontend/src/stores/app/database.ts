@@ -40,6 +40,12 @@ function instanceResourceNameFromDatabase(databaseName: string): string {
     : `instances/${match[2]}`;
 }
 
+export const emptyDatabaseCache = () => ({
+  databasesByName: {},
+  databaseRequests: {},
+  databaseErrorsByName: {},
+});
+
 export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
   set,
   get
@@ -159,17 +165,8 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
   };
 
   const slice: DatabaseSlice = {
-    databasesByName: {},
-    databaseRequests: {},
-    databaseErrorsByName: {},
-
-    resetDatabases: () => {
-      set({
-        databasesByName: {},
-        databaseRequests: {},
-        databaseErrorsByName: {},
-      });
-    },
+    ...emptyDatabaseCache(),
+    resetDatabases: () => set(emptyDatabaseCache()),
 
     getDatabaseList: () => Object.values(get().databasesByName),
 

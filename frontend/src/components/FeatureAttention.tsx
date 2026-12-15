@@ -9,14 +9,12 @@ import { useServerState, useSubscriptionState } from "@/hooks/useAppState";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
+import { requiredPlanTitleKey } from "@/types/plan";
 import type {
   Instance,
   InstanceResource,
 } from "@/types/proto-es/v1/instance_service_pb";
-import {
-  PlanFeature,
-  PlanType,
-} from "@/types/proto-es/v1/subscription_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { autoSubscriptionRoute, hasWorkspacePermissionV2 } from "@/utils";
 import { InstanceAssignmentSheet } from "./InstanceAssignmentSheet";
 
@@ -41,9 +39,15 @@ export function FeatureAttention({
   const [startingTrial, setStartingTrial] = useState(false);
   const [trialRejected, setTrialRejected] = useState(false);
 
-  const hasFeature = useAppStore((state) => state.hasInstanceFeature(feature));
-  const instanceMissingLicense = useAppStore((state) =>
-    state.instanceMissingLicense(feature, instance)
+  const hasFeature = useAppStore((state) => state.hasFeature(feature));
+  // Without an explicit instance, show a notice if any assignment is missing.
+  const target =
+    instance ??
+    (totalInstanceCount > activatedInstanceCount
+      ? { activation: false }
+      : undefined);
+  const needsAssignment = useAppStore((state) =>
+    state.instanceMissingLicense(feature, target)
   );
   const hasUnifiedInstanceLicense = useAppStore((state) =>
     state.hasUnifiedInstanceLicense()
@@ -51,22 +55,9 @@ export function FeatureAttention({
   const requiredPlan = useAppStore((state) =>
     state.getMinimumRequiredPlan(feature)
   );
-  const featureIncludedInPlan = useAppStore((state) =>
-    state.hasFeature(feature)
-  );
-  const existInstanceWithoutLicense = useAppStore(
-    (state) =>
-      totalInstanceCount > activatedInstanceCount &&
-      state.instanceMissingLicense(feature, { activation: false })
-  );
+  if (hasFeature && !needsAssignment) return null;
+  if (!hasFeature && !requiredPlan) return null;
 
-  const show =
-    !hasFeature ||
-    instanceMissingLicense ||
-    (!instance && existInstanceWithoutLicense);
-  if (!show || (!hasFeature && !requiredPlan)) return null;
-
-  const isWarning = !hasFeature;
   const featureKey = PlanFeature[feature].split(".").join("-");
 
   const title = t(`dynamic.subscription.features.${featureKey}.title`);
@@ -74,29 +65,14 @@ export function FeatureAttention({
   const featureDesc =
     descriptionProp || t(`dynamic.subscription.features.${featureKey}.desc`);
 
-  // What the plan or the instance license lacks, without the feature's own
-  // description.
-  let requirementText: string;
-  if (!hasFeature) {
-    const startTrial = isTrialing
-      ? ""
-      : t("subscription.trial-for-days", {
-          days: trialingDays,
-        });
-    requirementText =
-      requiredPlan === PlanType.FREE && featureIncludedInPlan
-        ? startTrial
-        : t("subscription.required-plan-with-trial", {
-            requiredPlan: t(
-              `subscription.plan.${PlanType[requiredPlan].toLowerCase()}.title`
-            ),
-            startTrial,
-          });
-  } else {
-    requirementText = t(
-      "subscription.instance-assignment.missing-license-attention"
-    );
-  }
+  const requirementText = hasFeature
+    ? t("subscription.instance-assignment.missing-license-attention")
+    : t("subscription.required-plan-with-trial", {
+        requiredPlan: t(requiredPlanTitleKey(requiredPlan)),
+        startTrial: isTrialing
+          ? ""
+          : t("subscription.trial-for-days", { days: trialingDays }),
+      });
   const descriptionText = `${featureDesc}\n${requirementText}`;
 
   const canManageSettings = hasWorkspacePermissionV2("bb.settings.set");
@@ -129,32 +105,24 @@ export function FeatureAttention({
   }
 
   const onAction = async () => {
-    if (!hasFeature) {
-      if (canOfferTrial) {
-        setStartingTrial(true);
-        try {
-          await startTrial();
-        } catch (error) {
-          if (ConnectError.from(error).code === Code.FailedPrecondition) {
-            setTrialRejected(true);
-          }
-        } finally {
-          setStartingTrial(false);
-        }
-        return;
-      }
-      if (trialRejected) {
-        void router.push(autoSubscriptionRoute());
-        return;
-      }
-      window.open(ENTERPRISE_INQUIRE_LINK, "_blank");
-      return;
-    }
-    if (instanceMissingLicense || existInstanceWithoutLicense) {
+    if (hasFeature) {
       setShowInstanceAssignment(true);
-      return;
+    } else if (canOfferTrial) {
+      setStartingTrial(true);
+      try {
+        await startTrial();
+      } catch (error) {
+        if (ConnectError.from(error).code === Code.FailedPrecondition) {
+          setTrialRejected(true);
+        }
+      } finally {
+        setStartingTrial(false);
+      }
+    } else if (trialRejected) {
+      void router.push(autoSubscriptionRoute());
+    } else {
+      window.open(ENTERPRISE_INQUIRE_LINK, "_blank");
     }
-    router.push(autoSubscriptionRoute());
   };
 
   const actionButton = actionText && (
@@ -195,7 +163,7 @@ export function FeatureAttention({
         </Alert>
       ) : (
         <Alert
-          variant={isWarning ? "warning" : "info"}
+          variant={hasFeature ? "info" : "warning"}
           title={title}
           description={
             <span className="block max-w-prose whitespace-pre-line">

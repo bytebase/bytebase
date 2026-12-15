@@ -50,6 +50,7 @@ import {
   PlanType,
   StartTrialRequestSchema,
   type Subscription,
+  type SubscriptionEntitlements,
   SubscriptionSchema,
   UpdatePurchaseRequestSchema,
   UploadLicenseRequestSchema,
@@ -69,6 +70,8 @@ import {
 } from "@/types/v1/environment";
 import { colorToHex, hexToColor } from "@/utils";
 import { formatAbsoluteDateTime } from "@/utils/datetime";
+import { emptyDatabaseCache } from "./database";
+import { emptyInstanceCache } from "./instance";
 import type { AppSliceCreator, WorkspaceSlice } from "./types";
 import { callOptions } from "./utils";
 
@@ -87,23 +90,23 @@ const trialingDays = 14;
 function resetActivationCache(revision: number) {
   return {
     activationRevision: revision + 1,
-    instancesByName: {},
-    instanceRequests: {},
-    instanceErrorsByName: {},
-    databasesByName: {},
-    databaseRequests: {},
-    databaseErrorsByName: {},
+    ...emptyInstanceCache(),
+    ...emptyDatabaseCache(),
   };
+}
+
+function hasUnifiedLicense(policy?: SubscriptionEntitlements) {
+  return (
+    !!policy &&
+    effectiveLimit(policy.maximumInstanceCount) <=
+      effectiveLimit(policy.maximumActiveInstanceCount)
+  );
 }
 
 function activationMode(subscription: Subscription) {
   const policy = subscriptionEntitlements(subscription);
   if (policy?.requiresInstanceActivation) return "split";
-  return policy &&
-    effectiveLimit(policy.maximumInstanceCount) <=
-      effectiveLimit(policy.maximumActiveInstanceCount)
-    ? "unified"
-    : "unassigned";
+  return hasUnifiedLicense(policy) ? "unified" : "unassigned";
 }
 
 function subscriptionState(state: WorkspaceSlice, subscription: Subscription) {
@@ -215,12 +218,25 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     return environment;
   };
 
-  const refreshServerInfo = async () => {
-    const generation = workspaceGeneration;
-    while (publishingLicense) {
-      await publishingLicense;
-      if (generation !== workspaceGeneration) return undefined;
-    }
+  // Both reads must wait for the accepted license and its counts to publish
+  // together. A queued read must never follow the user into another workspace.
+  const afterLicenseUpload =
+    <T>(read: () => Promise<T>) =>
+    async () => {
+      const generation = workspaceGeneration;
+      while (publishingLicense) {
+        await publishingLicense;
+        if (generation !== workspaceGeneration) return undefined;
+      }
+      return read();
+    };
+
+  const readSubscription = () =>
+    subscriptionServiceClientConnect
+      .getSubscription(createProto(GetSubscriptionRequestSchema, {}))
+      .catch(() => undefined);
+
+  const refreshServerInfo = afterLicenseUpload(async () => {
     const request = actuatorServiceClientConnect.getActuatorInfo({});
     set({ serverInfoRequest: request });
     try {
@@ -235,7 +251,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       }
       throw error;
     }
-  };
+  });
 
   // Persist the ENVIRONMENT setting and re-derive the cached environment list
   // from the server's response.
@@ -564,33 +580,23 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       return subscriptionRequest ?? get().refreshSubscription();
     },
 
-    refreshSubscription: async () => {
-      // A forced verification must not supersede an accepted license while
-      // its counts are pending. Read again after both have been published.
-      const generation = workspaceGeneration;
-      while (publishingLicense) {
-        await publishingLicense;
-        if (generation !== workspaceGeneration) return undefined;
-      }
-      const request = subscriptionServiceClientConnect
-        .getSubscription(createProto(GetSubscriptionRequestSchema, {}))
-        .catch(() => undefined)
-        .then((subscription) => {
-          // A workspace switch, upload, or newer refresh supersedes this response.
-          if (get().subscriptionRequest !== request) return undefined;
-          if (subscription) {
-            get().setSubscription(subscription);
-          } else {
-            set({
-              subscriptionRequest: undefined,
-              subscriptionReadFailed: true,
-            });
-          }
-          return subscription;
-        });
+    refreshSubscription: afterLicenseUpload(() => {
+      const request = readSubscription().then((subscription) => {
+        // A workspace switch, upload, or newer refresh supersedes this response.
+        if (get().subscriptionRequest !== request) return undefined;
+        if (subscription) {
+          get().setSubscription(subscription);
+        } else {
+          set({
+            subscriptionRequest: undefined,
+            subscriptionReadFailed: true,
+          });
+        }
+        return subscription;
+      });
       set({ subscriptionRequest: request });
       return request;
-    },
+    }),
 
     startTrial: async () => {
       const generation = workspaceGeneration;
@@ -694,8 +700,10 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     instanceLicenseCount: () =>
       effectiveLimit(policy()?.maximumActiveInstanceCount),
 
-    hasUnifiedInstanceLicense: () =>
-      !!policy() && get().instanceCountLimit() <= get().instanceLicenseCount(),
+    hasUnifiedInstanceLicense: () => hasUnifiedLicense(policy()),
+
+    hasSplitInstanceLicense: () =>
+      policy()?.requiresInstanceActivation ?? false,
 
     hasFeature: (feature) => get().hasInstanceFeature(feature),
 
@@ -875,9 +883,6 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     setSubscription: (subscription) =>
       set((state) => subscriptionState(state, subscription)),
 
-    hasSplitInstanceLicense: () =>
-      policy()?.requiresInstanceActivation ?? false,
-
     pollSubscriptionUntil: async (predicate, options = {}) => {
       const generation = workspaceGeneration;
       const { timeoutMs = 60_000, intervalMs = 2_000, signal } = options;
@@ -885,9 +890,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       while (Date.now() < deadline) {
         if (signal?.aborted || generation !== workspaceGeneration)
           return undefined;
-        const sub = await subscriptionServiceClientConnect
-          .getSubscription(createProto(GetSubscriptionRequestSchema, {}))
-          .catch(() => undefined);
+        const sub = await readSubscription();
         if (signal?.aborted || generation !== workspaceGeneration)
           return undefined;
         if (sub && predicate(sub)) {

@@ -5,14 +5,12 @@ import { captureFeatureGateMetric } from "@/app/analytics/feature-gate";
 import { RouterLink } from "@/components/RouterLink";
 import { useSubscriptionState } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
+import { requiredPlanTitleKey } from "@/types/plan";
 import type {
   Instance,
   InstanceResource,
 } from "@/types/proto-es/v1/instance_service_pb";
-import {
-  PlanFeature,
-  PlanType,
-} from "@/types/proto-es/v1/subscription_service_pb";
+import type { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { Tooltip } from "./ui/tooltip";
 
 interface FeatureBadgeProps {
@@ -28,12 +26,6 @@ interface FeatureBadgeProps {
    */
   readonly fallback?: ReactNode;
 }
-
-const planLabel: Record<number, string> = {
-  [PlanType.FREE]: "free",
-  [PlanType.TEAM]: "team",
-  [PlanType.ENTERPRISE]: "enterprise",
-};
 
 /**
  * FeatureBadge shows a sparkles icon with tooltip when the user's plan
@@ -81,11 +73,8 @@ export function FeatureBadge({
   }
   if (!minimumPlan) return null;
 
-  const requiredPlanLabel = t(
-    `subscription.plan.${planLabel[minimumPlan] ?? "enterprise"}.title`
-  );
   const tooltip = t("subscription.require-subscription", {
-    requiredPlan: requiredPlanLabel,
+    requiredPlan: t(requiredPlanTitleKey(minimumPlan)),
   });
 
   if (clickable) {

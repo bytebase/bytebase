@@ -3035,6 +3035,31 @@ describe("useAppStore", () => {
     expect(store.getState().serverInfoRequest).toBeUndefined();
   });
 
+  test("a forced count refresh waits for the accepted license and its counts", async () => {
+    const store = createAppStore();
+    const license = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+    });
+    const info = createProto(ActuatorInfoSchema, { activatedInstanceCount: 1 });
+    const counts = Promise.withResolvers<typeof info>();
+    mocks.uploadLicense.mockResolvedValueOnce(license);
+    mocks.getActuatorInfo
+      .mockReturnValueOnce(counts.promise)
+      .mockResolvedValueOnce(
+        createProto(ActuatorInfoSchema, { activatedInstanceCount: 2 })
+      );
+    const upload = store.getState().uploadLicense("split");
+    await vi.waitFor(() =>
+      expect(mocks.getActuatorInfo).toHaveBeenCalledOnce()
+    );
+    const refresh = store.getState().refreshServerInfo();
+    expect(mocks.getActuatorInfo).toHaveBeenCalledOnce();
+    counts.resolve(info);
+    await Promise.all([upload, refresh]);
+    expect(store.getState().subscription).toBe(license);
+    expect(store.getState().activatedInstanceCount()).toBe(2);
+  });
+
   test("ignores an older count response after a license upload", async () => {
     const store = createAppStore();
     const unified = createProto(ActuatorInfoSchema, {
@@ -3077,11 +3102,17 @@ describe("useAppStore", () => {
     await vi.waitFor(() =>
       expect(mocks.getActuatorInfo).toHaveBeenCalledOnce()
     );
+    const refresh = store.getState().refreshSubscription();
+    const refreshCounts = store.getState().refreshServerInfo();
     await store.getState().switchWorkspace(next.workspace, false, false);
     store.setState({ serverInfo: next });
     counts.resolve(previous);
     await upload;
 
+    expect(await refresh).toBeUndefined();
+    expect(await refreshCounts).toBeUndefined();
+    expect(mocks.getSubscription).not.toHaveBeenCalled();
+    expect(mocks.getActuatorInfo).toHaveBeenCalledOnce();
     expect(store.getState().serverInfo).toBe(next);
     expect(store.getState().subscription).toBeUndefined();
   });

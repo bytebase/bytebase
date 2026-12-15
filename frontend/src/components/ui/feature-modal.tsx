@@ -15,6 +15,7 @@ import {
 import { useSubscriptionState } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
+import { requiredPlanTitleKey } from "@/types/plan";
 import type {
   Instance,
   InstanceResource,
@@ -31,12 +32,6 @@ type Props = {
   readonly instance?: Instance | InstanceResource;
   readonly onOpenChange: (open: boolean) => void;
   readonly onFeatureUnlocked?: () => void;
-};
-
-const planLabel: Record<number, string> = {
-  [PlanType.FREE]: "free",
-  [PlanType.TEAM]: "team",
-  [PlanType.ENTERPRISE]: "enterprise",
 };
 
 /**
@@ -72,9 +67,9 @@ export function FeatureModal({
     state.getMinimumRequiredPlan(resolvedFeature)
   );
 
+  const canShow = !!feature && (instanceMissingLicense || !!requiredPlan);
   useEffect(() => {
-    const isOpen =
-      open && !!feature && (instanceMissingLicense || !!requiredPlan);
+    const isOpen = open && canShow;
     if (isOpen && !wasOpenRef.current) {
       setTrialRejected(false);
       captureFeatureGateMetric(
@@ -84,18 +79,9 @@ export function FeatureModal({
       );
     }
     wasOpenRef.current = isOpen;
-  }, [
-    feature,
-    instance,
-    instanceMissingLicense,
-    open,
-    requiredPlan,
-    resolvedFeature,
-  ]);
+  }, [canShow, instance, open, resolvedFeature]);
 
-  if (!feature || (!requiredPlan && !instanceMissingLicense)) {
-    return null;
-  }
+  if (!canShow) return null;
 
   const featureKey = PlanFeature[feature].split(".").join("-");
   const title = instanceMissingLicense
@@ -144,9 +130,7 @@ export function FeatureModal({
     }
   };
 
-  const requiredPlanLabel = t(
-    `subscription.plan.${planLabel[requiredPlan] ?? "enterprise"}.title`
-  );
+  const requiredPlanLabel = t(requiredPlanTitleKey(requiredPlan));
   const startTrialLabel = hasPermission
     ? t("subscription.trial-for-days", { days: trialingDays })
     : t("subscription.contact-to-upgrade");

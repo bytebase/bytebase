@@ -22,6 +22,7 @@ import {
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
 import { useAppStore } from "@/stores/app";
+import { requiredPlanTitleKey } from "@/types/plan";
 import {
   PlanFeature,
   PlanType,
@@ -29,16 +30,6 @@ import {
 import { isDev, urlfy } from "@/utils";
 
 const LICENSE_EXPIRATION_THRESHOLD = 7;
-
-const planLabelKey: Partial<Record<PlanType, string>> = {
-  [PlanType.FREE]: "free",
-  [PlanType.TEAM]: "team",
-  [PlanType.ENTERPRISE]: "enterprise",
-};
-
-function planTitleKey(plan: PlanType) {
-  return `subscription.plan.${planLabelKey[plan] ?? "enterprise"}.title`;
-}
 
 function planFeatureFromKey(key: string): PlanFeature {
   const feature = PlanFeature[key as keyof typeof PlanFeature];
@@ -128,7 +119,7 @@ function BannerSubscription() {
   const content = useMemo(() => {
     if (currentPlan === PlanType.FREE) return "";
 
-    const plan = t(planTitleKey(currentPlan));
+    const plan = t(requiredPlanTitleKey(currentPlan));
     if (isTrialing) {
       return t("banner.trial-expires", {
         days: daysBeforeExpire,
@@ -219,8 +210,8 @@ function BannerUpgradeSubscription() {
   if (!unlicensedFeatures.length || !neededPlan || neededPlan === currentPlan) {
     return null;
   }
-  const currentPlanTitle = t(planTitleKey(currentPlan));
-  const neededPlanTitle = t(planTitleKey(neededPlan));
+  const currentPlanTitle = t(requiredPlanTitleKey(currentPlan));
+  const neededPlanTitle = t(requiredPlanTitleKey(neededPlan));
   const neededPlanFeatures = t("subscription.plan-features", {
     plan: neededPlanTitle,
   });
@@ -292,7 +283,7 @@ function BannerUpgradeSubscription() {
                     {t(
                       `dynamic.subscription.features.${PlanFeature[feature]}.title`
                     )}{" "}
-                    ({t(planTitleKey(getMinimumRequiredPlan(feature)))})
+                    ({t(requiredPlanTitleKey(getMinimumRequiredPlan(feature)))})
                   </li>
                 ))}
               </ul>

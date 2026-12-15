@@ -26,6 +26,7 @@ import { getResourceId, workspaceNamePrefix } from "@/lib/resourceName";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
+import { planTitleKey } from "@/types/plan";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
 import { PurchaseSection } from "./PurchaseSection";
@@ -97,25 +98,15 @@ export function SubscriptionPage({
     onManageInstanceLicensesProp ??
     (() => setShowInstanceAssignmentSheet(true));
 
-  let planType: "FREE" | "TEAM" | "ENTERPRISE" = "FREE";
-  let planLabel = t("subscription.plan.free.title");
-  if (currentPlan === PlanType.TEAM) {
-    planType = "TEAM";
-    planLabel = t("subscription.plan.team.title");
-  } else if (currentPlan === PlanType.ENTERPRISE) {
-    planType = "ENTERPRISE";
-    planLabel = t("subscription.plan.enterprise.title");
-  }
+  const planLabel = t(
+    planTitleKey(currentPlan) ?? "subscription.plan.free.title"
+  );
 
-  const userLimit =
-    userCountLimit === Number.MAX_VALUE
-      ? t("common.unlimited")
-      : `${userCountLimit}`;
-
-  const totalLicenseCount =
-    instanceLicenseCount === Number.MAX_VALUE
-      ? t("common.unlimited")
-      : `${instanceLicenseCount}`;
+  const showAssignments =
+    !hasUnifiedInstanceLicense &&
+    (currentPlan === PlanType.TEAM || currentPlan === PlanType.ENTERPRISE);
+  const formatLimit = (limit: number) =>
+    limit === Number.MAX_VALUE ? t("common.unlimited") : String(limit);
 
   const handleUpload = async () => {
     if (disabled) return;
@@ -227,7 +218,7 @@ export function SubscriptionPage({
         )}
 
         {/* Inquire enterprise */}
-        {isTrialing && planType === "ENTERPRISE" && (
+        {isTrialing && currentPlan === PlanType.ENTERPRISE && (
           <div className="flex flex-col text-left">
             <div className="text-main">
               {t("subscription.inquire-enterprise-plan")}
@@ -242,15 +233,37 @@ export function SubscriptionPage({
 
         {/* Instance license stats */}
         {allowManageInstanceLicenses && (
-          <InstanceLicenseStats
-            planType={planType}
-            instanceCountLimit={instanceCountLimit}
-            totalInstanceCount={totalInstanceCount}
-            hasUnifiedInstanceLicense={hasUnifiedInstanceLicense}
-            activatedCount={activatedInstanceCount}
-            totalLicenseCount={totalLicenseCount}
-            onManageInstanceLicenses={onManageInstanceLicenses}
-          />
+          <div className="flex flex-col text-left">
+            <dt className="text-main">
+              {showAssignments
+                ? t("subscription.instance-assignment.used-and-total-license")
+                : t("subscription.instance-assignment.used-and-total-instance")}
+            </dt>
+            <div className="mt-1 text-4xl flex items-center gap-2">
+              {showAssignments ? (
+                <>
+                  <span>
+                    {activatedInstanceCount}
+                    <span className="font-mono text-control-light"> / </span>
+                    {formatLimit(instanceLicenseCount)}
+                  </span>
+                  <Button
+                    appearance="secondary"
+                    size="sm"
+                    onClick={onManageInstanceLicenses}
+                  >
+                    <Pencil className="h-5 w-5" />
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {totalInstanceCount}
+                  <span className="font-mono text-control-light">/</span>
+                  {formatLimit(instanceCountLimit)}
+                </>
+              )}
+            </div>
+          </div>
         )}
 
         {/* User count */}
@@ -261,7 +274,7 @@ export function SubscriptionPage({
           <div className="mt-1 text-4xl flex items-center gap-2">
             {userCountInIam}
             <span className="font-mono text-control-light">/</span>
-            {userLimit}
+            {formatLimit(userCountLimit)}
           </div>
         </div>
 
@@ -284,7 +297,7 @@ export function SubscriptionPage({
           <div className="mt-1 text-4xl flex items-center gap-2">
             {activeVcsUserCount}
             <span className="font-mono text-control-light">/</span>
-            {userLimit}
+            {formatLimit(userCountLimit)}
           </div>
         </div>
       </div>
@@ -396,68 +409,5 @@ export function SubscriptionPage({
         />
       )}
     </WorkspacePageLayout>
-  );
-}
-
-function InstanceLicenseStats({
-  planType,
-  instanceCountLimit,
-  totalInstanceCount,
-  hasUnifiedInstanceLicense,
-  activatedCount,
-  totalLicenseCount,
-  onManageInstanceLicenses,
-}: {
-  planType: string;
-  instanceCountLimit: number;
-  totalInstanceCount: number;
-  hasUnifiedInstanceLicense: boolean;
-  activatedCount: number;
-  totalLicenseCount: string;
-  onManageInstanceLicenses: () => void;
-}) {
-  const { t } = useTranslation();
-  const instanceLimit =
-    instanceCountLimit === Number.MAX_VALUE
-      ? t("common.unlimited")
-      : `${instanceCountLimit}`;
-
-  if (planType === "FREE" || hasUnifiedInstanceLicense) {
-    return (
-      <div className="flex flex-col text-left">
-        <dt className="text-main">
-          {t("subscription.instance-assignment.used-and-total-instance")}
-        </dt>
-        <div className="mt-1 text-4xl flex items-center gap-2">
-          {totalInstanceCount}
-          <span className="font-mono text-control-light">/</span>
-          {instanceLimit}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <>
-      <div className="flex flex-col text-left">
-        <dt className="text-main">
-          {t("subscription.instance-assignment.used-and-total-license")}
-        </dt>
-        <div className="mt-1 text-4xl flex items-center gap-2">
-          <span>
-            {activatedCount}
-            <span className="font-mono text-control-light"> / </span>
-            {totalLicenseCount}
-          </span>
-          <Button
-            appearance="secondary"
-            size="sm"
-            onClick={onManageInstanceLicenses}
-          >
-            <Pencil className="h-5 w-5" />
-          </Button>
-        </div>
-      </div>
-    </>
   );
 }

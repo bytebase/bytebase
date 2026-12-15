@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { useSubscriptionState } from "@/hooks/useAppState";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 
 (
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   exportVCSProviderUsers: vi.fn(),
   hasWorkspacePermissionV2: vi.fn(),
   subscriptionUnavailable: false,
+  subscription: {} as Partial<ReturnType<typeof useSubscriptionState>>,
   loadSubscription: vi.fn(),
   notify: vi.fn(),
   writeTextToClipboard: vi.fn(),
@@ -97,6 +99,7 @@ vi.mock("@/hooks/useAppState", () => ({
     trialingDays: 14,
     uploadLicense: vi.fn(),
     userCountLimit: 20,
+    ...mocks.subscription,
   }),
 }));
 
@@ -130,6 +133,7 @@ describe("SubscriptionPage", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mocks.subscriptionUnavailable = false;
+    mocks.subscription = {};
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 4, 28, 17, 10, 11));
     mocks.hasWorkspacePermissionV2.mockReturnValue(true);
@@ -167,6 +171,37 @@ describe("SubscriptionPage", () => {
     ).toBe(true);
     expect(container.textContent?.includes("3/10")).toBe(true);
 
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test.each([
+    { currentPlan: PlanType.FREE, assignments: false },
+    { currentPlan: PlanType.PLAN_TYPE_UNSPECIFIED, assignments: false },
+    { currentPlan: PlanType.TEAM, assignments: true },
+    { currentPlan: PlanType.ENTERPRISE, assignments: true },
+  ])("shows usage and actions for plan $currentPlan", ({
+    currentPlan,
+    assignments,
+  }) => {
+    mocks.subscription = {
+      currentPlan,
+      hasUnifiedInstanceLicense: false,
+      instanceLicenseCount: 5,
+    };
+    const manage = vi.fn();
+    act(() => {
+      root.render(<SubscriptionPage onManageInstanceLicenses={manage} />);
+    });
+    const stats = container.querySelector("dt")?.parentElement;
+    expect(stats).toHaveTextContent(assignments ? "2 / 5" : "3/10");
+    const edit = stats?.querySelector("button");
+    if (assignments) {
+      act(() => edit!.click());
+      expect(manage).toHaveBeenCalledOnce();
+    } else {
+      expect(edit).toBeNull();
+    }
     act(() => root.unmount());
     container.remove();
   });

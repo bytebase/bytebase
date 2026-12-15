@@ -1,9 +1,7 @@
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import {
-  type PlanConfig,
   PlanConfigSchema,
   type PlanFeature,
-  type PlanLimitConfig,
   type PlanType,
   type Subscription,
   type SubscriptionEntitlements,
@@ -11,33 +9,41 @@ import {
 } from "@/types/proto-es/v1/subscription_service_pb";
 import planData from "./plan.yaml";
 
-let legacyCatalog: PlanConfig | undefined;
+function buildLegacyCatalog() {
+  const { plans, featureGroups, instanceFeatures } = fromJson(
+    PlanConfigSchema,
+    planData as JsonValue
+  );
+  const minimum = new Map<PlanFeature, PlanType>();
+  for (const plan of plans) {
+    plan.features.unshift(
+      ...plan.groups.flatMap((name) => featureGroups[name].features)
+    );
+    for (const feature of plan.features) {
+      if (!minimum.has(feature)) minimum.set(feature, plan.type);
+    }
+  }
+  return {
+    plans,
+    instanceFeatures,
+    requirements: Array.from(minimum, ([feature, minimumPlan]) => ({
+      feature,
+      minimumPlan,
+    })),
+  };
+}
+
+let catalog: ReturnType<typeof buildLegacyCatalog> | undefined;
 const cache = new WeakMap<Subscription, SubscriptionEntitlements>();
 
-// Only servers that predate Subscription.entitlements need the old catalog order
-// and license overrides. A present policy, even an empty one, always wins.
+// Older servers supply only license claims. Workspaces on the same plan
+// share the catalog but can have different signed limits.
 export function legacyEntitlements(subscription: Subscription) {
   const cached = cache.get(subscription);
   if (cached) return cached;
-  const catalog = (legacyCatalog ??= fromJson(
-    PlanConfigSchema,
-    planData as JsonValue
-  ));
-  const features = (plan: PlanLimitConfig) => [
-    ...plan.groups.flatMap((name) => catalog.featureGroups[name].features),
-    ...plan.features,
-  ];
+  catalog ??= buildLegacyCatalog();
   const plan = catalog.plans.find((p) => p.type === subscription.plan);
   if (!plan) return undefined;
-
-  const requirements = new Map<PlanFeature, PlanType>();
-  for (const candidate of catalog.plans) {
-    for (const feature of features(candidate)) {
-      if (!requirements.has(feature)) {
-        requirements.set(feature, candidate.type);
-      }
-    }
-  }
 
   const maximumInstanceCount =
     subscription.instances > 0
@@ -45,12 +51,9 @@ export function legacyEntitlements(subscription: Subscription) {
       : plan.maximumInstanceCount;
   const active = subscription.activeInstances;
   const policy = create(SubscriptionEntitlementsSchema, {
-    features: features(plan),
+    features: plan.features,
     instanceFeatures: catalog.instanceFeatures,
-    requirements: Array.from(requirements, ([feature, minimumPlan]) => ({
-      feature,
-      minimumPlan,
-    })),
+    requirements: catalog.requirements,
     maximumInstanceCount,
     maximumSeatCount: subscription.seats || plan.maximumSeatCount,
     maximumActiveInstanceCount: active,
