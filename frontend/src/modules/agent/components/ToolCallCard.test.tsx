@@ -928,7 +928,8 @@ describe("ToolCallCard", () => {
     expect(container.querySelector('[role="radio"]')).toBeNull();
     const alert = container.querySelector('[data-agent-query-result] [role="alert"]');
     expect(alert?.textContent).toBe(error);
-    expect(alert).toHaveClass("text-error", "text-xs", "leading-4");
+    expect(alert).toHaveClass("text-main", "text-xs", "leading-4");
+    expect(alert?.querySelector(":scope > svg")).toHaveClass("text-error");
     expect(alert?.querySelector("svg")).toHaveClass("size-3.5");
     expect(alert?.lastElementChild).toHaveClass("min-w-0", "wrap-anywhere");
     expect(container.querySelector("button .text-error")).toHaveTextContent(

@@ -42,7 +42,7 @@ describe("AgentStorageStatus", () => {
     render(<AgentStorageStatus pressure={pressure} onRetrySaving={vi.fn()} />);
     const region = screen.getByRole("alert");
     const retry = screen.getByRole("button", { name: "agent.storage.retry" });
-    expect(region).toHaveClass("border", "border-error/40", "bg-error/10", "px-4", "py-3", "text-sm", "leading-5", "text-error");
+    expect(region).toHaveClass("border", "border-error/40", "bg-error/10", "px-4", "py-3", "text-sm", "leading-5", "text-main");
     expect(region).not.toHaveClass("border-0", "px-3", "py-2", "text-xs", "text-warning", "bg-warning/10");
     const header = region.querySelector("[data-agent-storage-header]");
     expect(header).toContainElement(screen.getByText("agent.storage.save-failed"));

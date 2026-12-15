@@ -617,7 +617,7 @@ test.each(["changed", "uncertain"] as const)("a %s save outcome preserves native
   await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
   const alert = screen.getByRole("alert");
   expect(alert).toHaveClass(reason === "uncertain" ? "bg-warning/10" : "bg-error/10");
-  expect(alert).toHaveClass(reason === "uncertain" ? "text-main" : "text-error");
+  expect(alert).toHaveClass("text-main");
   expect(alert.querySelector(reason === "uncertain" ? ".lucide-triangle-alert" : ".lucide-circle-alert")).not.toBeNull();
   expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("Keep this local review");
   expect(props.onOpenChange).not.toHaveBeenCalled();
@@ -633,7 +633,7 @@ test("a confirmed save failure does not inherit an earlier unverified outcome's 
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-warning/10"));
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
-  await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "text-error"));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "text-main"));
   expect(screen.getByRole("alert")).not.toHaveClass("bg-warning/10");
   expect(props.onSave).toHaveBeenCalledTimes(2);
 });
@@ -648,7 +648,7 @@ test.each(["Refine with Agent", "Who can review?"])("a failed %s launch does not
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-warning/10"));
   fireEvent.click(screen.getByRole("button", { name: action }));
-  expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "text-error");
+  expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "text-main");
   expect(screen.getByRole("alert")).not.toHaveClass("bg-warning/10");
   expect(props.onSave).toHaveBeenCalledOnce();
 });

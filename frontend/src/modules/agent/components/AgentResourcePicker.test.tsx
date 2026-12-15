@@ -1518,7 +1518,7 @@ describe("AgentResourcePicker", () => {
     );
     expect(screen.queryByText("No projects found")).toBeNull();
     const retry = screen.getByRole("button", { name: "Retry" });
-    expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "border-error/40", "text-sm", "text-error");
+    expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "border-error/40", "text-sm", "text-main");
     expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(retry.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "flex-wrap");
     expect(retry).toHaveClass("border-control-border", "whitespace-normal");

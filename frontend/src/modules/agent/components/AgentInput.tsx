@@ -16,7 +16,7 @@ import { v4 as uuidv4 } from "uuid";
 import { router } from "@/app/router";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { FormError, FormField, FormLabel } from "@/components/ui/form";
+import { FormField, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { projectNamePrefix } from "@/lib/resourceName";
 import { cn } from "@/lib/utils";
@@ -5118,7 +5118,7 @@ export function AgentInput({
   return (
     <div
       ref={composerRef}
-      className="flex max-h-full min-h-0 flex-col gap-3 border-t p-3 has-[>[role=alert]]:overflow-y-auto has-[>[data-agent-token-budget]]:overflow-y-auto"
+      className="flex max-h-full min-h-0 flex-col gap-3 px-3 pb-3 has-[>[role=alert]]:overflow-y-auto has-[>[data-agent-token-budget]]:overflow-y-auto"
     >
       <AgentFollowUpQueueList
         queue={followUpQueue}
@@ -5167,9 +5167,7 @@ export function AgentInput({
           </div>
           {feedback === "continuation-unavailable" &&
             currentContinuationFailure?.endFailed && (
-              <FormError role="presentation">
-                {t("agent.token-budget.action-failed")}
-              </FormError>
+              <p className="mt-1">{t("agent.token-budget.action-failed")}</p>
             )}
           <AgentErrorDetails error={currentChat?.lastError} />
         </Alert>

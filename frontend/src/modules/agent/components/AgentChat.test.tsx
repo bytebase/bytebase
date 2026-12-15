@@ -4479,7 +4479,7 @@ describe("AgentChat", () => {
       expect(result?.textContent).toContain("agent.interrupted");
       expect(result?.textContent).toContain("agent.interrupted-retry-hint");
       expect(result).toHaveAttribute("role", "status");
-      expect(result).toHaveClass("border-error/40", "bg-error/10", "text-error", "text-sm");
+      expect(result).toHaveClass("border-error/40", "bg-error/10", "text-main", "text-sm");
       expect(result?.querySelector(":scope > svg")).toHaveClass("lucide-circle-alert", "size-5");
       expect(result?.querySelector('[data-slot="alert-footer"]')).toHaveTextContent("agent.retry-last-chat-turn");
       const retry = [...(result?.querySelectorAll("button") ?? [])].find(

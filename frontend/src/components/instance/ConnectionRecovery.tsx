@@ -154,7 +154,7 @@ export function ConnectionRecovery({
         </AlertActions>
       }
     >
-      <ul className="mt-2 list-disc pl-5 text-sm leading-5 opacity-90">
+      <ul className="mt-2 list-disc pl-5 text-sm leading-5">
         {recovery.steps.map((step) => (
           <li key={step}>{step}</li>
         ))}

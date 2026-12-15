@@ -172,8 +172,6 @@ export function FeatureAttention({
   return (
     <>
       {compact ? (
-        // An upsell is not a warning: the info tone, with the body in the
-        // normal text color so the sentence reads first.
         <Alert
           variant="info"
           actions={
@@ -182,7 +180,7 @@ export function FeatureAttention({
             ) : undefined
           }
         >
-          <p className="min-w-0 text-control">{requirementText}</p>
+          <p className="min-w-0">{requirementText}</p>
         </Alert>
       ) : (
         <Alert

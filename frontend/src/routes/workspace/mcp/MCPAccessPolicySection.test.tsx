@@ -413,8 +413,8 @@ describe("MCPAccessPolicySection", () => {
     expect(disclosure?.textContent).toContain("settings.mcp.ladder.disabled");
     expect(disclosure?.classList.contains("px-4")).toBe(true);
     expect(disclosure?.classList.contains("py-3")).toBe(true);
-    expect(disclosure).toHaveClass("text-error", "bg-error/10");
-    expect(disclosure).not.toHaveClass("text-info");
+    expect(disclosure).toHaveClass("text-main", "bg-error/10");
+    expect(disclosure?.querySelector(":scope > svg")).toHaveClass("text-error");
     expect(container.querySelector('[role="alert"]')).toBeNull();
     unmount();
   });

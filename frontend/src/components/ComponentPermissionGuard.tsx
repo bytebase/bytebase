@@ -243,7 +243,7 @@ export function PermissionDeniedFallback({
         }
       >
         {(path || resources.length > 0) && (
-          <div className="mt-3 break-words text-error/80">
+          <div className="mt-3 break-words">
             {path && <div>{path}</div>}
             {resources.map((resource) => (
               <div key={resource}>{resource}</div>

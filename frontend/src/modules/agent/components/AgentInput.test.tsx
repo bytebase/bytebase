@@ -3597,10 +3597,10 @@ describe("AgentInput", () => {
       await act(async () => { retryActionRef.current?.(); });
       await act(async () => screen.getByRole("button", { name: "agent.token-budget.end-run" }).click());
       const error = screen.getByText("agent.token-budget.action-failed");
-      expect(error).toHaveAttribute("data-slot", "form-error");
-      expect(error).toHaveAttribute("role", "presentation");
-      expect(within(view.container).getAllByRole("alert")).toHaveLength(1);
-      expect(view.container.textContent).toContain("agent.token-budget.continuation-unavailable");
+      const warning = within(view.container).getByRole("alert");
+      expect(warning).toHaveTextContent("agent.token-budget.continuation-unavailable");
+      expect(warning).toContainElement(error);
+      expect(error).not.toHaveAttribute("data-slot", "form-error");
       expect(endPausedRun).toHaveBeenCalledOnce();
       expect(store.getMessages(chat.id)).toEqual(history);
       expect(store.getDraft(chat.id).text).toBe("Keep my next question");

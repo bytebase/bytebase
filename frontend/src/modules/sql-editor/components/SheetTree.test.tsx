@@ -248,7 +248,9 @@ vi.mock("@/components/ui/dialog", () => ({
     mocks.dialogOnOpenChange = onOpenChange;
     return open ? children : null;
   },
-  DialogContent: ({ children }: { children: React.ReactNode }) => <div data-testid="dialog-content">{children}</div>,
+  DialogContent: (props: React.ComponentProps<"div">) => (
+    <div data-testid="dialog-content" {...props} />
+  ),
   DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
   DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
   DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -1176,6 +1178,16 @@ describe("SheetTree", () => {
     unmount();
   });
 
+  const expectFolderAlert = (container: HTMLElement, message: string) => {
+    const dialog = container.querySelector('[data-testid="dialog-content"]')!;
+    const alerts = dialog.querySelectorAll('[role="alert"]');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent(message);
+    expect(alerts[0].parentElement).toBe(dialog);
+    expect(dialog).toHaveClass("flex", "flex-col", "gap-4");
+    return alerts[0];
+  };
+
   test("keeps a failed folder choice open and retries only queries that did not delete", async () => {
     const defaults = setupDefaultMocks();
     const folder = makeFolderNode("/my/reports", [makeSavedQueryNode("/my/reports/first", "savedQueries/first"), makeSavedQueryNode("/my/reports/second", "savedQueries/second")]);
@@ -1194,7 +1206,7 @@ describe("SheetTree", () => {
       expect(button).toHaveAttribute("data-size", "sm");
     }
     await act(async () => confirm().click());
-    expect(container.textContent).toContain("common.failed");
+    expectFolderAlert(container, "common.failed");
     expect(defaults.folderContext.removeFolder).not.toHaveBeenCalled();
     expect(defaults.sheetContext.batchUpdateSavedQueryFolderPaths).not.toHaveBeenCalled();
     await act(async () => confirm().click());
@@ -1253,9 +1265,7 @@ describe("SheetTree", () => {
       expect(moved).not.toHaveBeenCalled();
       expect(folderContext.moveFolder).not.toHaveBeenCalled();
       await act(async () => rejectWrite(new ConnectError("write rejected", Code.FailedPrecondition)));
-      expect(container.querySelector('[role="alert"]')).toHaveTextContent(
-        "common.failed"
-      );
+      expectFolderAlert(container, "common.failed");
       expect(choice("common.merge")).toBeEnabled();
       expect(moved).not.toHaveBeenCalled();
       expect(sheetContext.batchUpdateSavedQueryFolderPaths).toHaveBeenCalledTimes(1);
@@ -1281,9 +1291,9 @@ describe("SheetTree", () => {
     try {
       await act(async () => { pendingMove = drop(); });
       await act(async () => choice("common.merge")!.click());
-      expect(container.querySelector('[role="alert"]')).toHaveTextContent("common.action-outcome-unknown");
-      expect(container.querySelector('[role="alert"]')).toHaveClass("text-main");
-      expect(container.querySelector('[role="alert"] svg')).toHaveClass("lucide-triangle-alert");
+      const alert = expectFolderAlert(container, "common.action-outcome-unknown");
+      expect(alert).toHaveClass("text-main");
+      expect(alert.querySelector("svg")).toHaveClass("lucide-triangle-alert");
       expect(choice("common.merge")).toBeDisabled();
       expect(choice("common.cancel")).toBeEnabled();
       await act(async () => choice("common.merge")!.click());
@@ -1428,11 +1438,9 @@ describe("SheetTree", () => {
     expect(closeTab).not.toHaveBeenCalled();
     mocks.getSavedQuery.mockResolvedValue({ name });
     const verify = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="dialog-content"] button')).find((button) => button.textContent === "common.verify")!;
-    const alerts = container.querySelectorAll('[data-testid="dialog-content"] [role="alert"]');
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toHaveTextContent("sheet.hint-tips.delete-status-unverified");
-    expect(alerts[0]).toHaveClass("text-main");
-    expect(alerts[0].querySelector("svg")).toHaveClass("lucide-triangle-alert");
+    const alert = expectFolderAlert(container, "sheet.hint-tips.delete-status-unverified");
+    expect(alert).toHaveClass("text-main");
+    expect(alert.querySelector("svg")).toHaveClass("lucide-triangle-alert");
     expect(verify.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(verify.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "gap-2");
     expect(verify).toHaveClass("h-auto", "min-h-7", "gap-1.5", "whitespace-normal", "wrap-anywhere");

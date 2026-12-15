@@ -17,13 +17,13 @@ import { cn } from "@/lib/utils";
 import { Button, type ButtonProps, buttonVariants } from "./button";
 
 const alertVariants = cva(
-  "relative flex w-full items-start gap-x-3 rounded-xs border px-4 py-3 text-sm leading-5 shadow-xs",
+  "relative flex w-full items-start gap-x-3 rounded-xs border px-4 py-3 text-sm leading-5 text-main shadow-xs",
   {
     variants: {
       variant: {
-        info: "border-info/40 bg-info/10 text-info",
-        warning: "border-warning/40 bg-warning/10 text-main",
-        error: "border-error/40 bg-error/10 text-error",
+        info: "border-info/40 bg-info/10",
+        warning: "border-warning/40 bg-warning/10",
+        error: "border-error/40 bg-error/10",
       },
       appearance: {
         default: "",

@@ -63,7 +63,7 @@ export function AgentApiRecovery({ attempt }: { attempt: AgentApiAttempt }) {
             )}
           </p>
           {attempt.operationId !== "*" && (
-            <p className="font-mono text-xs text-control-light wrap-anywhere">
+            <p className="font-mono text-xs text-control wrap-anywhere">
               {attempt.operationId}
             </p>
           )}

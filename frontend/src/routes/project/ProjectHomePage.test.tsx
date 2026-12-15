@@ -1080,7 +1080,7 @@ describe("ProjectHomePage", () => {
     const databases = screen.getByRole("region", { name: "project.home.databases" });
     const error = await within(databases).findByRole("alert");
     expect(error).toHaveTextContent("project.home.databases-load-error");
-    expect(error).toHaveClass("bg-error/10", "text-error");
+    expect(error).toHaveClass("bg-error/10", "text-main");
     const refresh = within(error).getByRole("button", { name: "common.refresh" });
     expect(refresh.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(refresh.lastElementChild).toHaveClass("lucide-refresh-cw", "size-3.5");
@@ -1396,7 +1396,7 @@ describe("ProjectHomePage", () => {
 
     const error = await within(issues).findByRole("alert");
     expect(error).toHaveTextContent("project.home.active-issues-load-error");
-    expect(error).toHaveClass("bg-error/10", "text-error");
+    expect(error).toHaveClass("bg-error/10", "text-main");
     const retry = within(error).getByRole("button", { name: "common.retry" });
     expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(retry).toHaveClass("min-h-7", "whitespace-normal");

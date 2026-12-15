@@ -107,9 +107,9 @@ export function ReviewRejectionBanner({
           </span>
           {rejection.createTime && (
             <>
-              <span className="text-error/50">·</span>
+              <span className="text-control">·</span>
               <HumanizeTs
-                className="text-xs font-normal text-error/70"
+                className="text-xs font-normal text-control"
                 tsMs={getTimeForPbTimestampProtoEs(rejection.createTime)}
               />
             </>

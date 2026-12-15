@@ -1708,23 +1708,25 @@ export function SheetTree({
           if (!open) cancelDialog();
         }}
       >
-        <DialogContent className="max-w-xl">
-          <DialogTitle>
-            {t("sheet.hint-tips.non-empty-folder-title")}
-          </DialogTitle>
-          <DialogDescription>
-            {t("sheet.hint-tips.non-empty-folder-loaded-content", {
-              count:
-                deleteDialogState.type === "delete-folders"
-                  ? deleteDialogState.savedQueries.length
-                  : 0,
-            })}
-          </DialogDescription>
+        <DialogContent className="flex max-w-xl flex-col gap-4">
+          <div>
+            <DialogTitle>
+              {t("sheet.hint-tips.non-empty-folder-title")}
+            </DialogTitle>
+            <DialogDescription>
+              {t("sheet.hint-tips.non-empty-folder-loaded-content", {
+                count:
+                  deleteDialogState.type === "delete-folders"
+                    ? deleteDialogState.savedQueries.length
+                    : 0,
+              })}
+            </DialogDescription>
+          </div>
           {dialogFailed && !needsDeletionVerification && (
             <Alert variant="error">{t("common.failed")}</Alert>
           )}
           {renderDeletionRecovery()}
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               appearance="outline"
               size="sm"
@@ -1842,15 +1844,20 @@ export function SheetTree({
           if (!open) cancelDialog();
         }}
       >
-        <DialogContent className="max-w-xl" aria-busy={dialogPending}>
-          <DialogTitle>
-            {t("sheet.hint-tips.duplicate-folder-name-title")}
-          </DialogTitle>
-          <DialogDescription>
-            {t("sheet.hint-tips.duplicate-folder-name-content", {
-              folder: existingLabel,
-            })}
-          </DialogDescription>
+        <DialogContent
+          className="flex max-w-xl flex-col gap-4"
+          aria-busy={dialogPending}
+        >
+          <div>
+            <DialogTitle>
+              {t("sheet.hint-tips.duplicate-folder-name-title")}
+            </DialogTitle>
+            <DialogDescription>
+              {t("sheet.hint-tips.duplicate-folder-name-content", {
+                folder: existingLabel,
+              })}
+            </DialogDescription>
+          </div>
           {dialogFailed && (
             <Alert variant={mergeOutcomeUnknown ? "warning" : "error"}>
               {t(
@@ -1860,7 +1867,7 @@ export function SheetTree({
               )}
             </Alert>
           )}
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               appearance="outline"
               size="sm"

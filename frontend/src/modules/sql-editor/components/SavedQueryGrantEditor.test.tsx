@@ -272,7 +272,7 @@ describe("SavedQueryGrantEditor", () => {
       await render();
       const alert = within(container).getByRole("alert");
       expect(alert).toHaveTextContent("sql-editor.saved-query-share.load-failed");
-      expect(alert).toHaveClass("bg-error/10", "border-error/40", "text-sm", "text-error");
+      expect(alert).toHaveClass("bg-error/10", "border-error/40", "text-sm", "text-main");
       const refresh = within(alert).getByRole("button", { name: "common.refresh" });
       expect(refresh.closest('[data-slot="alert-footer"]')).not.toBeNull();
       expect(refresh.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "flex-wrap");

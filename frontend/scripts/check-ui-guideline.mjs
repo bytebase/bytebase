@@ -325,8 +325,6 @@ const scanAlertContract = (node, path, counts) => {
       break;
     }
   }
-  const variant = attributes.get("variant");
-  const warning = variant && ts.isStringLiteralLike(variant) && variant.text === "warning";
   const scanCopy = (element) => {
     for (const token of attributeTokens(element, new Set(["className"]))) {
       if (token.includes("[&")) continue;
@@ -334,19 +332,18 @@ const scanAlertContract = (node, path, counts) => {
       if (/^(?:max-h|line-clamp)-(?!none$)/.test(utility)) {
         addViolation(counts, path, "no-alert-height-limit", token);
       }
-      if (warning && /^text-(?:warning|error)(?:[-/]|$)/.test(utility)) {
-        addViolation(counts, path, "no-warning-alert-color-override", token);
+      if (/^text-(?:info|warning|error)(?:[-/]|$)/.test(utility)) {
+        addViolation(counts, path, "no-alert-color-override", token);
       }
     }
   };
   scanCopy(node);
 
-  if (!ts.isJsxOpeningElement(node)) return;
   const visitChild = (child) => {
     if (ts.isJsxElement(child)) {
       const tag = getTagName(child.openingElement.tagName);
       if (alertTags.has(tag) || portaledSurfaces.has(tag)) return;
-      if (tag === "p" || tag === "pre") scanCopy(child.openingElement);
+      if (["p", "pre", "span", "div"].includes(tag)) scanCopy(child.openingElement);
       if (tag === "AlertActions") {
         addViolation(counts, path, "no-alert-action-children", tag);
         return;
@@ -362,7 +359,11 @@ const scanAlertContract = (node, path, counts) => {
     }
     ts.forEachChild(child, visitChild);
   };
-  node.parent.children.forEach(visitChild);
+  for (const prop of ["title", "description"]) {
+    const copy = attributes.get(prop);
+    if (copy) visitChild(copy);
+  }
+  if (ts.isJsxOpeningElement(node)) node.parent.children.forEach(visitChild);
 };
 
 const scanLiteralColor = (node, path, counts) => {

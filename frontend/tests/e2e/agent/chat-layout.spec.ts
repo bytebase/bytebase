@@ -794,6 +794,16 @@ for (const [width, height] of [[320, 568], [390, 667], [844, 390]]) {
     await status.scrollIntoViewIfNeeded();
     await expect(status).toBeInViewport({ ratio: 1 });
     await expect(actions).toBeInViewport({ ratio: 1 });
+
+    const chat = agent.locator("[data-agent-chat-scroll-area]");
+    await status.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await expect
+      .poll(async () => {
+        const messages = await chat.boundingBox();
+        const band = await status.boundingBox();
+        return messages && band ? band.y - (messages.y + messages.height) : null;
+      })
+      .toBe(12);
     expect(provider.calls).toBe(0);
   });
 }

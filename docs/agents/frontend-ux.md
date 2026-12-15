@@ -363,9 +363,10 @@ solely because that content appears inside a button.
   failures are errors. When an outcome is unknown, show the verification
   warning without also claiming that the operation failed.
 - Use the shared alert and its semantic icon rather than nested alerts or
-  custom colored callouts. Keep compact status bands compact; their warning
-  body copy still uses neutral text with a warning-colored icon. Inherit the
-  alert's typography and wrapping so long identifiers stay inside the frame.
+  custom colored callouts. All alert titles and messages, including captions,
+  MUST inherit neutral `text-main`. Use the icon, border, and background to
+  convey severity. Inherit the alert's typography and wrapping so long
+  identifiers stay inside the frame.
 - Retry commands in response and recovery rows use the neutral `outline`
   appearance. Use `AlertRetryButton` for standard Retry and Refresh commands
   in alert footers. Agent response commands retain `AgentPrimaryAction`.
@@ -384,8 +385,10 @@ solely because that content appears inside a button.
   both visual and keyboard order.
 - The parent owns spacing around an alert. In SQL results, put the export
   error on its own full-width row below the query tabs, with 8px above and
-  below. In consent cards, group related sections 16px apart and reserve
-  24px for the header and footer.
+  below. When both batch and individual export checks fail, show one alert
+  with one Retry command for both checks. In dialogs, leave 16px between
+  the description, alert, and footer. In consent cards, group related
+  sections 16px apart and reserve 24px for the header and footer.
 - Framed alerts MUST keep their own actions inside the alert. Pass an
   `AlertActions` row through the shared `Alert`'s `actions` prop for a
   footer aligned with the title and body copy, not the severity icon.
@@ -433,9 +436,7 @@ solely because that content appears inside a button.
   `useAlertActionClassName` inside `AlertActions` or
   `alertActionLinkClassName()` for links. Other commands keep their existing
   appearances.
-- Warning body text MUST use neutral text colors rather than the warning
-  background/accent color. Let the shared `Alert` own its warning text and icon
-  treatment; custom warning previews use `text-main` for body copy.
+- Custom warning previews also use `text-main` for body copy.
 - This layout applies to contextual help and recovery controls, not dialog,
   popover, approval, or form decision footers. Preserve those workflows' action
   ordering and alignment. Table, comment, and section-header actions keep their

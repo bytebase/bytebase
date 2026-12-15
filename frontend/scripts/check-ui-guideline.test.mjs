@@ -28,7 +28,10 @@ describe("check-ui-guideline", () => {
     ['<AlertActions>{failed && <Alert variant="error">Failed</Alert>}</AlertActions>', "no-alert-in-actions"],
     ['<Alert appearance="caption" className="max-h-32 overflow-y-auto">Error</Alert>', "no-alert-height-limit"],
     ['<Alert><pre className="sm:line-clamp-3">Error</pre></Alert>', "no-alert-height-limit"],
-    ['<Alert variant="warning"><p className="text-error">Evidence</p></Alert>', "no-warning-alert-color-override"],
+    ['<Alert variant="warning"><p className="text-error">Evidence</p></Alert>', "no-alert-color-override"],
+    ['<Alert variant="error"><div className="text-error/80">Path</div></Alert>', "no-alert-color-override"],
+    ['<Alert title={<span className="text-info">Details</span>} />', "no-alert-color-override"],
+    ['<Alert variant={severity} description={<p className="text-warning">Details</p>} />', "no-alert-color-override"],
   ])("rejects standalone alert layout overrides: %s", (jsx, rule) => {
     expect(scanSource(`const result = ${jsx};`, "src/Recovery.tsx"))
       .toEqual([expect.objectContaining({ rule, count: 1 })]);
@@ -116,7 +119,7 @@ describe("check-ui-guideline", () => {
     ).toEqual([
       {
         path: "src/Warning.tsx",
-        rule: "no-warning-alert-color-override",
+        rule: "no-alert-color-override",
         token: "text-warning-hover",
         count: 1,
       },

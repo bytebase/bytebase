@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { ExportGrantLookupStatus } from "./ExportGrantLookupStatus";
+import {
+  ExportGrantLookupGroup,
+  ExportGrantLookupStatus,
+} from "./ExportGrantLookupStatus";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -22,4 +25,41 @@ test("pending lookup cannot be clicked; a failed lookup offers retry", () => {
   expect(retry).toHaveBeenCalledOnce();
   rerender(<ExportGrantLookupStatus loading={false} failed={false} onRetry={retry} />);
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("one batch alert retries both failures and only the remaining failed check after partial recovery", () => {
+  const batch = vi.fn();
+  const result = vi.fn();
+  const statuses = (batchFailed: boolean, resultFailed: boolean) => (
+    <ExportGrantLookupGroup>
+      <ExportGrantLookupStatus
+        batch
+        loading={false}
+        failed={batchFailed}
+        onRetry={batch}
+      />
+      <ExportGrantLookupStatus
+        loading={false}
+        failed={resultFailed}
+        onRetry={result}
+      />
+    </ExportGrantLookupGroup>
+  );
+  const { rerender } = render(statuses(true, true));
+  expect(screen.getByRole("alert")).toHaveTextContent("sql-editor.batch-export.lookup-failed");
+  fireEvent.click(screen.getByRole("button"));
+  expect(batch).toHaveBeenCalledOnce();
+  expect(result).toHaveBeenCalledOnce();
+
+  rerender(statuses(false, true));
+  expect(screen.getByRole("alert")).toHaveTextContent("sql-editor.export-grant-lookup-failed");
+  fireEvent.click(screen.getByRole("button"));
+  expect(batch).toHaveBeenCalledOnce();
+  expect(result).toHaveBeenCalledTimes(2);
+
+  rerender(statuses(true, false));
+  expect(screen.getByRole("alert")).toHaveTextContent("sql-editor.batch-export.lookup-failed");
+  fireEvent.click(screen.getByRole("button"));
+  expect(batch).toHaveBeenCalledTimes(2);
+  expect(result).toHaveBeenCalledTimes(2);
 });

@@ -22,6 +22,7 @@ import type { SQLEditorDatabaseQueryContext } from "@/types";
 import { getDataSourceTypeI18n } from "@/types";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { formatAbsoluteDateTime, getInstanceResource } from "@/utils";
+import { ExportGrantLookupGroup } from "../ExportGrantLookupStatus";
 import { BatchQuerySelect } from "./BatchQuerySelect";
 import { DatabaseQueryContext } from "./DatabaseQueryContext";
 import { MaximizeToggle } from "./MaximizeToggle";
@@ -44,6 +45,14 @@ import { MaximizeToggle } from "./MaximizeToggle";
  *   flips re-render this tree.
  */
 export function ResultPanel() {
+  return (
+    <ExportGrantLookupGroup>
+      <ResultPanelContent />
+    </ExportGrantLookupGroup>
+  );
+}
+
+function ResultPanelContent() {
   const { t } = useTranslation();
   const currentTab = useCurrentSQLEditorTab();
   const isInBatchMode = useIsInBatchMode();

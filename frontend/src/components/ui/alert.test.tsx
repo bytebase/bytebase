@@ -51,7 +51,24 @@ describe("Alert", () => {
     unmount();
   });
 
-  test("uses readable warning copy without fading rich descriptions", () => {
+  test.each([
+    ["info", "text-info"],
+    ["warning", "text-warning-hover"],
+    ["error", "text-error"],
+  ] as const)("uses neutral copy and a severity icon for %s alerts", (variant, iconColor) => {
+    const { container, unmount } = renderIntoContainer(
+      <Alert variant={variant} title="Review" description="See details" />
+    );
+    try {
+      const alert = container.querySelector('[role="alert"]')!;
+      expect(alert).toHaveClass("text-main", `border-${variant}/40`, `bg-${variant}/10`);
+      expect(alert.querySelector(":scope > svg")).toHaveClass(iconColor);
+    } finally {
+      unmount();
+    }
+  });
+
+  test("preserves rich descriptions without fading them", () => {
     let clicks = 0;
     const { container, unmount } = renderIntoContainer(
       createElement(Alert, {
@@ -65,11 +82,6 @@ describe("Alert", () => {
       })
     );
 
-    const alert = container.querySelector('[role="alert"]');
-    expect(alert?.classList.contains("text-main")).toBe(true);
-    expect(alert?.classList.contains("bg-warning/10")).toBe(true);
-    expect(alert?.querySelector("svg")?.classList.contains("text-warning-hover"))
-      .toBe(true);
     const button = container.querySelector("button");
     expect(button?.parentElement?.classList.contains("opacity-90")).toBe(false);
     act(() => button?.click());
@@ -126,7 +138,7 @@ describe("Alert", () => {
         const alert = container.querySelector('[role="alert"]')!;
         const title = alert.querySelector("h5")!;
         const description = title.nextElementSibling!;
-        expect(alert).toHaveClass("text-xs", "leading-4");
+        expect(alert).toHaveClass("text-xs", "leading-4", "text-main");
         expect(title).toHaveClass("font-semibold");
         expect(title).not.toHaveClass("leading-5");
         expect(description).toHaveClass("mt-1");

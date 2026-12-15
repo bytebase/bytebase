@@ -261,7 +261,12 @@ export function ResultView({
   const lookupFailed = !grantLoading && failedDatabases.length > 0;
   const requestExportButton = lookupFailed ? null : exportSlot;
   const exportGrantError = lookupFailed ? (
-    <div className={cn("mb-2 shrink-0", viewMode === "MULTI-RESULT" && "mt-2")}>
+    <div
+      className={cn(
+        "mb-2 shrink-0 empty:hidden",
+        viewMode === "MULTI-RESULT" && "mt-2"
+      )}
+    >
       {exportSlot}
     </div>
   ) : null;

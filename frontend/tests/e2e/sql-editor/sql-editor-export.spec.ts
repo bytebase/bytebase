@@ -554,6 +554,11 @@ test.describe("Multi-statement and batch export access checks (C10)", () => {
       const split = page.locator('[data-separator][aria-orientation="horizontal"]');
       await split.press("End");
       await checkVirtualScroll();
+      const lookupErrors = page.getByRole("alert").filter({
+        hasText: "Could not check export access",
+      });
+      await expect(page.getByRole("button", { name: /Checking export access/ })).toHaveCount(0);
+      await expect(lookupErrors).toHaveCount(1);
 
       await page.unroute(lookup);
       const [response] = await Promise.all([
@@ -561,7 +566,8 @@ test.describe("Multi-statement and batch export access checks (C10)", () => {
         batchError.getByRole("button", { name: "Retry" }).click(),
       ]);
       expect(response.ok()).toBe(true);
-      await expect(batchError).toHaveCount(0);
+      await expect(editor.requestExportButton).toHaveCount(2);
+      await expect(lookupErrors).toHaveCount(0);
       await checkVirtualScroll();
     } finally {
       await env.api.deleteDatabaseGroup(group.name);

@@ -123,7 +123,7 @@ export function LifecycleAdvanceButton({
                   <li key={blocker.id}>
                     {blocker.message}
                     {blocker.kind === "wait" && (
-                      <span className="flex items-center gap-1 text-xs text-control-light">
+                      <span className="flex items-center gap-1 text-xs text-control">
                         <Clock3 className="size-3.5 shrink-0" />
                         {t("plan.blocker.clears-on-its-own")}
                       </span>
