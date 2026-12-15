@@ -274,6 +274,29 @@ describe("saved action outcome context", () => {
     });
   });
 
+  test("summarizes v1.1 algorithm on saved masking-rule receipts without leaking MD5 salt", () => {
+    const v11Rule: Extract<AgentActionReceipt, { kind: "masking-rule" }> = {
+      ...rule("rule-v11"),
+      rule: {
+        id: "rule-v11",
+        condition: { expression: 'resource.semantic_type == "bb.email"' },
+        algorithm: { md5Mask: { salt: "top-secret-salt" } },
+      },
+    };
+    const history = sanitizeOutboundHistory(
+      [referencedQuery(), source([v11Rule]), nextTurn()],
+      "workspaces/example",
+      { ownerEmail: "member@example.com" }
+    );
+    expect(history[0].content).not.toContain("top-secret-salt");
+    expect(outcomeData(history[0].content).receipts[0]).toMatchObject({
+      kind: "masking-rule",
+      ruleId: "rule-v11",
+      semanticType: "",
+      algorithm: { kind: "md5-mask", saltConfigured: true },
+    });
+  });
+
   test("does not restore omitted outcomes for interrupted, failed, pending, foreign-owner or diagnostic sources", () => {
     const saved = source([grant()]);
     for (const [first, answer, options] of [

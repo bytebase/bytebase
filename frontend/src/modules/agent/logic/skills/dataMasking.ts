@@ -25,7 +25,7 @@ Use setup.subscription and setup.featureRequirements for license explanations: p
 
 This turn's refreshed evidence supersedes historical blockers; a changed plan is not proof the earlier evidence was wrong. When eligibility becomes available, continue setup rather than ending with a correction or conceptual explanation.
 
-Block only that step and its dependent steps; continue independent allowed steps and synthetic explanations. Existing types can remain usable when only creation is blocked. Before suggesting catalog assignment of a legacy-algorithm type instead of denied global configuration, confirm that no global rule assigns a semantic type to the target columns. If global rule evidence is unavailable, explain that the effect remains unverified. Check alternatives independently; never bypass permissions.
+Block only that step and its dependent steps; continue independent allowed steps and synthetic explanations. Existing types can remain usable when only creation is blocked. Before suggesting catalog assignment of a legacy-algorithm type instead of denied global configuration, confirm that no global rule supplies an algorithm or semantic type to the target columns. If global rule evidence is unavailable, explain that the effect remains unverified. Check alternatives independently; never bypass permissions.
 
 For unmasked data, load section="exemption"; for explicit JIT load get_skill(name="just-in-time").
 

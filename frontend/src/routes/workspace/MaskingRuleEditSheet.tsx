@@ -322,6 +322,8 @@ function MaskingRuleEditForm({
   >(initialAlgorithmState);
   const [algorithmFieldsKey, setAlgorithmFieldsKey] = useState(0);
   const [algorithmErrorMessage, setAlgorithmErrorMessage] = useState("");
+  const [algorithmHasUnserializedDraft, setAlgorithmHasUnserializedDraft] =
+    useState(false);
   const [configuringAlgorithm, setConfiguringAlgorithm] = useState(() =>
     Boolean(getMaskingType(initialAlgorithmState))
   );
@@ -383,6 +385,7 @@ function MaskingRuleEditForm({
     (next: MaskingAlgorithmChange) => {
       setAlgorithm(next.algorithm);
       setAlgorithmErrorMessage(next.errorMessage);
+      setAlgorithmHasUnserializedDraft(Boolean(next.hasUnserializedDraft));
     },
     []
   );
@@ -406,6 +409,7 @@ function MaskingRuleEditForm({
   const currentSemanticType = preservingLegacy ? maskingRule.semanticType : "";
   const algorithmUnchanged =
     mode === "EDIT" &&
+    !algorithmHasUnserializedDraft &&
     Boolean(maskingRule.algorithm?.mask?.case) &&
     isEqual(algorithm, maskingRule.algorithm);
   const invalidCondition = !validateSimpleExpr(expr);

@@ -1553,6 +1553,7 @@ export function GlobalMaskingPage() {
               collisionDetection={closestCenter}
               onDragStart={handleDragStart}
               onDragEnd={(event) => void handleDragEnd(event)}
+              onDragCancel={() => setActiveDragId(null)}
             >
               <SortableContext
                 items={rules.map((r) => r.id)}
