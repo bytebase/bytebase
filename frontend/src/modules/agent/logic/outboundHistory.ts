@@ -1,6 +1,9 @@
-import { fromJson } from "@bufbuild/protobuf";
+import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import i18n from "@/lib/i18n";
-import { WorkspaceApprovalSetting_RuleSchema } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  AlgorithmSchema,
+  WorkspaceApprovalSetting_RuleSchema,
+} from "@/types/proto-es/v1/setting_service_pb";
 import {
   decodeAccessGrantActionReceipt,
   getActionReceiptStatus,
@@ -18,6 +21,7 @@ import {
   type AgentSqlEditorSnapshot,
   getAgentSourceSqlEditorContext,
 } from "./sqlEditorContext";
+import { summarizeAlgorithm } from "./tools/maskingOverview";
 import type {
   AgentActionReceipt,
   AgentMessage,
@@ -115,6 +119,20 @@ const summarizeActionReceipt = (
     if (receipt.kind === "masking-rule") {
       summary.ruleId = text(receipt.rule.id as string);
       summary.semanticType = text((receipt.rule.semanticType ?? "") as string);
+      if (
+        receipt.rule.algorithm &&
+        typeof receipt.rule.algorithm === "object"
+      ) {
+        try {
+          summary.algorithm = summarizeAlgorithm(
+            fromJson(AlgorithmSchema, receipt.rule.algorithm as JsonValue, {
+              ignoreUnknownFields: true,
+            })
+          );
+        } catch {
+          // Malformed legacy receipt; leave algorithm unset.
+        }
+      }
     } else {
       summary.memberCount = (receipt.exemption.members as unknown[]).length;
       summary.configurationMatchOnly = true;

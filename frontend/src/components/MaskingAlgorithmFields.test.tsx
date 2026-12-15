@@ -201,4 +201,46 @@ describe("MaskingAlgorithmFields", () => {
 
     expect(isEqual(last().algorithm, fullMask("******"))).toBe(true);
   });
+
+  it("flags clearedStoredDefault when clearing an empty stored full-mask substitution", () => {
+    const initial = fullMask("");
+    const { last } = renderFields(initial);
+
+    const input = screen.getByLabelText(
+      /settings\.sensitive-data\.algorithms\.full-mask\.substitution/
+    );
+    expect(last().clearedStoredDefault).toBe(false);
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(last().clearedStoredDefault).toBe(true);
+    expect(last().errorMessage).toBe(
+      "settings.sensitive-data.algorithms.error.substitution-required"
+    );
+  });
+
+  it("allows clearing and typing negative bounds in range-mask inputs without snapping to 0", () => {
+    const { last } = renderFields(rangeMask(slice(0, 2)));
+    const endInput = sliceInputs("slice-end")[0];
+
+    fireEvent.change(endInput, { target: { value: "" } });
+    expect(endInput).toHaveValue("");
+    expect(last().errorMessage).toBe(
+      "settings.sensitive-data.algorithms.error.slice-invalid-number"
+    );
+
+    fireEvent.change(endInput, { target: { value: "-" } });
+    expect(endInput).toHaveValue("-");
+    expect(last().errorMessage).toBe(
+      "settings.sensitive-data.algorithms.error.slice-invalid-number"
+    );
+
+    fireEvent.change(endInput, { target: { value: "-4" } });
+    expect(endInput).toHaveValue("-4");
+    expect(last().errorMessage).toBe("");
+    const value = last().algorithm.mask;
+    expect(
+      value.case === "rangeMask" &&
+        value.value.slices.map(({ start, end }) => [start, end])
+    ).toEqual([[0, -4]]);
+  });
 });

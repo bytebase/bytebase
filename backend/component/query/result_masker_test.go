@@ -342,6 +342,19 @@ func TestMaskResultsErrorRedactionAndFailClosed(t *testing.T) {
 	require.ErrorContains(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{badSpan}, []*v1pb.QueryResult{{Error: "mid-stream fail", Rows: res.Rows}}, pg, nil), "unknown table")
 	require.NoError(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{badSpan}, []*v1pb.QueryResult{{}}, instanceOn(storepb.Engine_COCKROACHDB), nil))
 
+	// Zero-row error with LookupFailure redacts error details fail-closed.
+	notFoundSpan := &omnianalysis.ResolvedSpan{
+		Type:          omnianalysis.Select,
+		NotFoundError: &omnianalysis.ResourceNotFoundError{Table: new("new_view")},
+	}
+	resLookupErr := &v1pb.QueryResult{
+		Error:         `invalid input syntax for type integer: "123-45-6789"`,
+		DetailedError: &v1pb.QueryResult_PostgresError_{PostgresError: &v1pb.QueryResult_PostgresError{Message: "leaked"}},
+	}
+	require.NoError(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{notFoundSpan}, []*v1pb.QueryResult{resLookupErr}, pg, nil))
+	require.Equal(t, maskedQueryErrorMessage, resLookupErr.Error)
+	require.Nil(t, resLookupErr.DetailedError)
+
 	// Non-column-masking engines return early without preloading schemas from store.
 	unpreloaded := &omnianalysis.ResolvedSpan{
 		Type:    omnianalysis.Select,

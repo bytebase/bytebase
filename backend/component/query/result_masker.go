@@ -238,7 +238,9 @@ func (m *queryMasker) MaskResults(ctx context.Context, spans []*omnianalysis.Res
 				return err
 			}
 			if result.Error != "" {
-				if touches {
+				// Fail closed on unresolved lookup/function errors when 0 rows came
+				// back, since the DB error text may include values from masked columns.
+				if touches || span.LookupFailure() != nil || span.FunctionNotSupportedError != nil {
 					result.Error, result.DetailedError = maskedQueryErrorMessage, nil
 				}
 				if len(result.Rows) == 0 {

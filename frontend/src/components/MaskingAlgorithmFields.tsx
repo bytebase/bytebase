@@ -37,6 +37,25 @@ export interface RangeMaskSlice {
   substitution: string;
 }
 
+interface RangeMaskSliceDraft extends RangeMaskSlice {
+  startText: string;
+  endText: string;
+}
+
+function toSliceDraft(slice: RangeMaskSlice): RangeMaskSliceDraft {
+  return {
+    ...slice,
+    startText: String(slice.start),
+    endText: String(slice.end),
+  };
+}
+
+function parseSliceBound(raw: string): number {
+  const trimmed = raw.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) return Number.NaN;
+  return Number(trimmed);
+}
+
 export const DEFAULT_FULL_MASK_SUBSTITUTION = "******";
 const MAX_SUBSTITUTION_BYTES = 16;
 const INT32_MIN = -(2 ** 31);
@@ -127,6 +146,11 @@ export interface MaskingAlgorithmChange {
   algorithm: Algorithm;
   errorMessage: string;
   maskingType: MaskingType;
+  /**
+   * True when the user edited the displayed field away from an empty stored
+   * default even if the serialized algorithm still equals the stored value.
+   */
+  clearedStoredDefault?: boolean;
 }
 
 export interface MaskingAlgorithmFieldsProps {
@@ -167,14 +191,16 @@ export function MaskingAlgorithmFields({
   const [fullMaskSubstitution, setFullMaskSubstitution] = useState(
     storedFullMaskSubstitution || DEFAULT_FULL_MASK_SUBSTITUTION
   );
-  const [rangeMaskSlices, setRangeMaskSlices] = useState<RangeMaskSlice[]>(
+  const [rangeMaskSlices, setRangeMaskSlices] = useState<RangeMaskSliceDraft[]>(
     initialAlgorithm?.mask?.case === "rangeMask"
-      ? initialAlgorithm.mask.value.slices.map((s) => ({
-          start: s.start,
-          end: s.end,
-          substitution: s.substitution,
-        }))
-      : [{ start: 0, end: 1, substitution: "*" }]
+      ? initialAlgorithm.mask.value.slices.map((s) =>
+          toSliceDraft({
+            start: s.start,
+            end: s.end,
+            substitution: s.substitution,
+          })
+        )
+      : [toSliceDraft({ start: 0, end: 1, substitution: "*" })]
   );
   const [md5Salt, setMd5Salt] = useState(
     initialAlgorithm?.mask?.case === "md5Mask"
@@ -343,7 +369,11 @@ export function MaskingAlgorithmFields({
             case: "rangeMask",
             value: create(Algorithm_RangeMaskSchema, {
               slices: rangeMaskSlices.map((s) =>
-                create(Algorithm_RangeMask_SliceSchema, s)
+                create(Algorithm_RangeMask_SliceSchema, {
+                  start: Number.isSafeInteger(s.start) ? s.start : 0,
+                  end: Number.isSafeInteger(s.end) ? s.end : 0,
+                  substitution: s.substitution,
+                })
               ),
             }),
           },
@@ -388,11 +418,27 @@ export function MaskingAlgorithmFields({
     innerOuterSubstitution,
   ]);
 
-  useEffect(() => {
-    onChange({ algorithm: builtAlgorithm, errorMessage, maskingType });
-  }, [builtAlgorithm, errorMessage, maskingType, onChange]);
+  const clearedStoredDefault =
+    maskingType === "full-mask" &&
+    storedFullMaskSubstitution === "" &&
+    fullMaskSubstitution === "";
 
-  const updateSlice = (index: number, patch: Partial<RangeMaskSlice>) => {
+  useEffect(() => {
+    onChange({
+      algorithm: builtAlgorithm,
+      errorMessage,
+      maskingType,
+      clearedStoredDefault,
+    });
+  }, [
+    builtAlgorithm,
+    errorMessage,
+    maskingType,
+    clearedStoredDefault,
+    onChange,
+  ]);
+
+  const updateSlice = (index: number, patch: Partial<RangeMaskSliceDraft>) => {
     setRangeMaskSlices((prev) => {
       const next = [...prev];
       next[index] = { ...next[index], ...patch };
@@ -528,9 +574,9 @@ export function MaskingAlgorithmFields({
                   </FormLabel>
                   <Input
                     id={startId}
-                    type="number"
-                    step={1}
-                    value={slice.start}
+                    type="text"
+                    inputMode="numeric"
+                    value={slice.startText}
                     disabled={disabled}
                     className="w-20"
                     aria-invalid={showRangeError || undefined}
@@ -538,14 +584,23 @@ export function MaskingAlgorithmFields({
                       showRangeError ? rangeMaskErrorId : undefined
                     }
                     onChange={(e) => {
-                      const start = Number(e.target.value);
+                      const startText = e.target.value;
+                      const start = parseSliceBound(startText);
                       // Keep a head-anchored slice non-empty while typing;
                       // tail-anchored ends are left as the user set them.
-                      const end =
-                        start >= 0 && slice.end >= 0 && slice.end <= start
-                          ? start + 1
-                          : slice.end;
-                      updateSlice(i, { start, end });
+                      const bumpEnd =
+                        Number.isInteger(start) &&
+                        start >= 0 &&
+                        Number.isInteger(slice.end) &&
+                        slice.end >= 0 &&
+                        slice.end <= start;
+                      updateSlice(i, {
+                        start,
+                        startText,
+                        ...(bumpEnd
+                          ? { end: start + 1, endText: String(start + 1) }
+                          : {}),
+                      });
                     }}
                     onBlur={() => markTouched("rangeMask")}
                   />
@@ -559,18 +614,22 @@ export function MaskingAlgorithmFields({
                   </FormLabel>
                   <Input
                     id={endId}
-                    type="number"
-                    step={1}
-                    value={slice.end}
+                    type="text"
+                    inputMode="numeric"
+                    value={slice.endText}
                     disabled={disabled}
                     className="w-20"
                     aria-invalid={showRangeError || undefined}
                     aria-describedby={
                       showRangeError ? rangeMaskErrorId : undefined
                     }
-                    onChange={(e) =>
-                      updateSlice(i, { end: Number(e.target.value) })
-                    }
+                    onChange={(e) => {
+                      const endText = e.target.value;
+                      updateSlice(i, {
+                        end: parseSliceBound(endText),
+                        endText,
+                      });
+                    }}
                     onBlur={() => markTouched("rangeMask")}
                   />
                 </div>
@@ -623,7 +682,10 @@ export function MaskingAlgorithmFields({
             disabled={disabled}
             className="ml-auto"
             onClick={() =>
-              setRangeMaskSlices((prev) => [...prev, nextRangeMaskSlice(prev)])
+              setRangeMaskSlices((prev) => [
+                ...prev,
+                toSliceDraft(nextRangeMaskSlice(prev)),
+              ])
             }
           >
             {t("common.add")}
