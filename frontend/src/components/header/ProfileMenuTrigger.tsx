@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createBehaviorMetric } from "@/app/analytics/behavior";
 import { behaviorAnalytics } from "@/app/analytics/provider";
@@ -92,6 +92,7 @@ export function ProfileMenuTrigger({
     },
   ];
   const customLogo = workspace?.logo ?? "";
+  const profileLinesRef = useRef<HTMLDivElement>(null);
   const [open, setMenuOpen] = useState(false);
   const setOpen = (next: boolean) => {
     setMenuOpen(next);
@@ -163,13 +164,21 @@ export function ProfileMenuTrigger({
 
         <DropdownMenuContent className="w-56 max-w-[calc(100vw-1rem)] max-h-none overflow-visible p-0">
           <BlockTooltip
+            side="left"
+            onOpenChange={(nextOpen, details) => {
+              if (!nextOpen) return;
+              const lines = Array.from(profileLinesRef.current?.children ?? []);
+              if (lines.every((line) => line.scrollWidth <= line.clientWidth)) {
+                details.cancel();
+              }
+            }}
             content={
               <>
                 <div>{currentUser?.title}</div>
                 <div>{currentUser?.email}</div>
               </>
             }
-            popupClassName="whitespace-normal [overflow-wrap:anywhere]"
+            popupClassName="whitespace-normal wrap-anywhere"
             render={
               <DropdownMenuItem
                 className="w-full px-4 py-3"
@@ -177,11 +186,14 @@ export function ProfileMenuTrigger({
               />
             }
           >
-            <div className="min-w-0 flex-1 text-left">
-              <p className="truncate text-sm font-medium text-main">
+            <div
+              ref={profileLinesRef}
+              className="min-w-0 flex-1 text-left whitespace-normal wrap-anywhere"
+            >
+              <p className="text-sm font-medium text-main sm:truncate">
                 {currentUser?.title}
               </p>
-              <p className="truncate text-sm text-control">
+              <p className="text-sm text-control sm:truncate">
                 {currentUser?.email}
               </p>
             </div>
