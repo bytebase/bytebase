@@ -1,5 +1,11 @@
 import { expect, type Locator } from "@playwright/test";
 
+export async function expectFullWidthResponse(answer: Locator) {
+  await expect.poll(() => answer.evaluate((node) =>
+    Math.abs(node.getBoundingClientRect().width - node.parentElement!.getBoundingClientRect().width)
+  )).toBeLessThanOrEqual(1);
+}
+
 export async function expectAgentActionGroupHierarchy(scope: Locator) {
   await scope.page().mouse.move(0, 0);
   await expect.poll(() => scope.evaluate((node) => {

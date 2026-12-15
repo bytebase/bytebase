@@ -23,6 +23,7 @@ import { loginBrowserContext } from "../framework/sign-in";
 import {
   expectAgentActionGroupHierarchy,
   expectAgentResponseActionSize,
+  expectFullWidthResponse,
 } from "./agent-action-appearance";
 
 const chatId = "agent-chat-layout-e2e";
@@ -136,6 +137,7 @@ function layoutState(scenario: Scenario, workspace: string, project: string) {
       { role: "assistant", content: shortAssistantContent },
       { role: "assistant", content: `\`\`\`sql\n${shortSql}\n\`\`\`` },
       { role: "assistant", content: `\`\`\`json\n${shortJson}\n\`\`\`` },
+      { role: "assistant", content: "| Step | Role |\n| --- | --- |\n| 1 | DBA |" },
     ].map((message, index) => ({
       ...message,
       role: message.role as AgentMessage["role"],
@@ -1466,7 +1468,7 @@ for (const width of widths) {
     });
   }
 
-  test(`short code replies fill the Agent response lane at ${width}px`, async ({
+  test(`short code and table replies fill the Agent response lane at ${width}px`, async ({
     page,
     provider,
   }, testInfo) => {
@@ -1475,7 +1477,7 @@ for (const width of widths) {
     const pane = agent.locator("[data-agent-chat-scroll-area]");
     const userBubble = agent.locator("[data-agent-user-message]");
     const answers = agent.locator("[data-agent-answer]");
-    await expect(answers).toHaveCount(3);
+    await expect(answers).toHaveCount(4);
     expect(await userBubble.textContent()).toBe(shortUserContent);
     expect(await answers.first().textContent()).toBe(shortAssistantContent);
 
@@ -1488,16 +1490,11 @@ for (const width of widths) {
       expect(await pre.textContent()).toBe(`${code}\n`);
       await expect(pre).toHaveCSS("white-space", "pre");
       await expect(pre).toHaveCSS("overflow-x", "auto");
-      await expect
-        .poll(() =>
-          answer.evaluate((node) =>
-            Math.abs(
-              node.getBoundingClientRect().width -
-                node.parentElement!.getBoundingClientRect().width
-            )
-          )
-        )
-        .toBeLessThanOrEqual(1);
+    }
+
+    await expect(answers.nth(3).getByRole("table")).toBeVisible();
+    for (const answer of [answers.nth(1), answers.nth(2), answers.nth(3)]) {
+      await expectFullWidthResponse(answer);
       await expectContained(answer, pane);
     }
 

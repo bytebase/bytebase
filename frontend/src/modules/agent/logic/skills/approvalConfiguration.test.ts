@@ -27,6 +27,12 @@ test("refines the exact saved-rule form without replacing unrelated configuratio
   );
 });
 
+test("explains only runtime-produced new draft warnings before Open or Apply", () => {
+  expect(skill.content).toContain("only new draft.healthCheck warnings");
+  expect(skill.content).toContain("before Open/Apply");
+  expect(skill.content).toContain("partial or unchecked coverage");
+});
+
 test("reviewer lookup uses one clarification workflow with an optional preselected form", () => {
   expect(skill.content).toContain('"Who can review?"');
   expect(skill.content).toContain("same read-only workflow");

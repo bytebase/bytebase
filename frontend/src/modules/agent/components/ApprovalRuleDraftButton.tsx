@@ -5,6 +5,7 @@ import { WORKSPACE_ROUTE_CUSTOM_APPROVAL } from "@/app/router/handles";
 import { approvalSourceText } from "@/components/CustomApproval/utils";
 import { Alert } from "@/components/ui/alert";
 import { useAppStore } from "@/stores/app";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { displayRoleTitle } from "@/utils";
 import {
   consumeApprovalRuleDraft,
@@ -29,6 +30,10 @@ import {
 } from "../logic/pageHandoff";
 import { useAgentStore } from "../store/agent";
 import { AgentDraftAction } from "./AgentDraftAction";
+import {
+  ApprovalRuleDraftComparison,
+  changedApprovalFields,
+} from "./ApprovalRuleDraftComparison";
 import { useAgentDraftFailure } from "./useAgentDraftFailure";
 
 export function ApprovalRuleDraftButton({
@@ -43,6 +48,12 @@ export function ApprovalRuleDraftButton({
   const { t } = useTranslation();
   const userName = useAppStore((state) => state.currentUser?.name);
   const workspaceName = useAppStore((state) => state.workspaceResourceName());
+  const canReview = useAppStore(
+    (state) =>
+      state.hasWorkspacePermission("bb.settings.get") &&
+      state.hasWorkspacePermission("bb.settings.set") &&
+      state.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
+  );
   const ownsSelectedChat = useAgentStore(
     (state) =>
       state.currentChatId === chatId &&
@@ -64,11 +75,20 @@ export function ApprovalRuleDraftButton({
     return receipt?.draftId === draftId ? receipt.outcome : undefined;
   });
   const context =
-    userName && workspaceName && ownsSelectedChat
+    userName && workspaceName && ownsSelectedChat && canReview
       ? { workspaceName, userName, chatId }
       : undefined;
-  const draft = context && getApprovalRuleDraft(draftId, context);
+  const draft =
+    !completed && failure !== "blocked" && context
+      ? getApprovalRuleDraft(draftId, context)
+      : undefined;
   const source = context && getApprovalRuleDraftSource(draftId, context);
+  const healthCheck = draft?.healthCheck;
+  const fields =
+    draft?.ruleIndex !== undefined && source?.mode === "edit"
+      ? changedApprovalFields(source, draft)
+      : undefined;
+  const unchanged = fields?.length === 0;
   const label =
     completed === "opened"
       ? t("agent.approval-rule-draft.opened")
@@ -79,7 +99,8 @@ export function ApprovalRuleDraftButton({
           : t("agent.approval-rule-draft.open");
 
   const openDraft = async () => {
-    if (inFlight.current || completed || failure === "blocked") return;
+    if (inFlight.current || completed || failure === "blocked" || unchanged)
+      return;
     const handoffContext = captureAgentPageHandoffContext(chatId);
     const initialPath = router.currentRoute.value.fullPath;
     inFlight.current = true;
@@ -142,7 +163,15 @@ export function ApprovalRuleDraftButton({
 
   return (
     <div className="flex w-full min-w-0 flex-col items-start gap-2">
-      {draft && (
+      {draft && source && fields && !unchanged && (
+        <ApprovalRuleDraftComparison
+          key={draftId}
+          current={source}
+          draft={draft}
+          fields={fields}
+        />
+      )}
+      {draft && !fields && (
         <>
           <dl className="flex max-w-full min-w-0 flex-col gap-1 text-xs">
             <div className="flex flex-wrap items-baseline gap-x-2">
@@ -175,6 +204,10 @@ export function ApprovalRuleDraftButton({
           <code className="max-h-24 max-w-full overflow-y-auto whitespace-pre-wrap text-xs wrap-anywhere">
             {draft.condition}
           </code>
+        </>
+      )}
+      {draft && !unchanged && (
+        <>
           {draft.noApprovalRequired && (
             <Alert
               variant="warning"
@@ -182,6 +215,77 @@ export function ApprovalRuleDraftButton({
               description={t("agent.approval-rule-draft.no-approval-warning")}
             />
           )}
+          {healthCheck && healthCheck.warnings.length > 0 && (
+            <Alert
+              variant="warning"
+              title={t("agent.approval-rule-draft.health-warning-title")}
+              description={
+                <ul className="flex list-disc flex-col gap-1 pl-4">
+                  {healthCheck.warnings.map((warning) => (
+                    <li
+                      key={`${warning.kind}:${warning.rulePosition}`}
+                      className="wrap-anywhere"
+                    >
+                      {warning.kind === "empty_condition"
+                        ? t(
+                            "agent.approval-rule-draft.health-empty-condition",
+                            {
+                              rulePosition: warning.rulePosition,
+                              ruleTitle: warning.ruleTitle,
+                            }
+                          )
+                        : warning.kind === "shadowed_by_catch_all"
+                          ? t(
+                              "agent.approval-rule-draft.health-shadowed-by-catch-all",
+                              {
+                                rulePosition: warning.rulePosition,
+                                ruleTitle: warning.ruleTitle,
+                                earlierRulePosition:
+                                  warning.earlierRulePosition,
+                                earlierRuleTitle: warning.earlierRuleTitle,
+                              }
+                            )
+                          : t(
+                              "agent.approval-rule-draft.health-duplicate-condition",
+                              {
+                                rulePosition: warning.rulePosition,
+                                ruleTitle: warning.ruleTitle,
+                                earlierRulePosition:
+                                  warning.earlierRulePosition,
+                                earlierRuleTitle: warning.earlierRuleTitle,
+                              }
+                            )}
+                    </li>
+                  ))}
+                </ul>
+              }
+            />
+          )}
+          {healthCheck &&
+            (healthCheck.partial || !healthCheck.candidateChecked) && (
+              <Alert
+                variant="warning"
+                appearance="caption"
+                description={
+                  <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+                    {healthCheck.partial && (
+                      <p>
+                        {t("agent.approval-rule-draft.health-partial", {
+                          checkedRules: healthCheck.checkedRules,
+                        })}
+                      </p>
+                    )}
+                    {!healthCheck.candidateChecked && (
+                      <p>
+                        {t(
+                          "agent.approval-rule-draft.health-candidate-not-checked"
+                        )}
+                      </p>
+                    )}
+                  </div>
+                }
+              />
+            )}
           <p className="text-xs text-control-light">
             {draft.ruleIndex === undefined
               ? t("agent.approval-rule-draft.append-warning")
@@ -189,21 +293,25 @@ export function ApprovalRuleDraftButton({
           </p>
         </>
       )}
-      <p className="text-xs text-control-light">
-        {completed
-          ? t("agent.approval-rule-draft.handoff-note")
-          : !draft && !failure
-            ? t("agent.approval-rule-draft.inactive")
-            : draft?.ruleIndex === undefined
-              ? t("agent.approval-rule-draft.unsaved")
-              : t("agent.approval-rule-draft.unsaved-edit")}
-      </p>
+      {(completed || draft || !failure) && (
+        <p className="text-xs text-control-light">
+          {completed
+            ? t("agent.approval-rule-draft.handoff-note")
+            : !draft
+              ? t("agent.approval-rule-draft.inactive")
+              : unchanged
+                ? t("agent.approval-rule-draft.no-changes")
+                : draft.ruleIndex === undefined
+                  ? t("agent.approval-rule-draft.unsaved")
+                  : t("agent.approval-rule-draft.unsaved-edit")}
+        </p>
+      )}
       <AgentDraftAction
         data-agent-action-draft-approval-rule
         actionKind={source ? "apply" : "open"}
         loading={loading}
         completed={Boolean(completed)}
-        disabled={!draft}
+        disabled={!draft || unchanged}
         failure={failure}
         blockedMessage={t("agent.approval-rule-draft.unavailable")}
         onClick={() => void openDraft()}

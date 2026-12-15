@@ -301,9 +301,9 @@ solely because that content appears inside a button.
 - Approval-rule draft saves MUST report the verified, member-edited saved rule
   in the originating chat without resuming the Agent. The saved receipt is
   historical evidence, not a fresh check of current configuration.
-- Agent responses containing code blocks MUST use the available response width
-  while retaining horizontal scrolling inside code. Plain prose and member
-  messages SHOULD remain content-sized.
+- Agent responses containing code blocks, tables, or structured draft previews
+  MUST use the available response width. Keep horizontal scrolling inside code
+  blocks. Plain prose and member messages SHOULD remain content-sized.
 - Execution evidence sharing MUST stay blocked until applicable copy policies
   are known and allow it, including during a pending refresh. Recheck before
   every AI request, including retries and recovered runs. Check captured targets

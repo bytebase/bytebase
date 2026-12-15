@@ -16,6 +16,7 @@ import { loadTestEnv } from "../framework/env";
 import {
   expectAgentActionAppearance,
   expectAgentResponseActionAlignment,
+  expectFullWidthResponse,
 } from "./agent-action-appearance";
 
 interface SavedAnswer {
@@ -301,6 +302,7 @@ for (const width of [320, 390, 1440]) {
       await expectFinalActionRow(action, answer);
       await expectAgentActionAppearance(action, "primary");
       if (index === 2) {
+        await expectFullWidthResponse(answer);
         await answer.locator("summary").click();
         await expect(answer.getByText("Review the exact access scope before approving this unsent proposal.", { exact: true })).toBeVisible();
         await expectFinalActionRow(action, answer);
@@ -381,6 +383,7 @@ for (const width of [320, 390, 1440]) {
       const answer = agent.locator("[data-agent-answer]").filter({ hasText: title });
       const action = answer.locator(scenario.selector);
       await expect(action).toBeEnabled();
+      await expectFullWidthResponse(answer);
       await expectFinalActionRow(action, answer);
       await expectAgentActionAppearance(action, "primary");
       await capture(answer, `runtime-draft-${scenario.section}-${width}.png`, `Active ${scenario.section} draft`);
@@ -430,7 +433,10 @@ for (const width of [320, 390, 1440]) {
     const answer = agent.locator("[data-agent-answer]").filter({ hasText: title });
     const action = answer.locator("[data-agent-action-draft-approval-rule]");
     await expect(action).toBeEnabled({ timeout: 30_000 });
-    const warning = answer.getByRole("alert");
+    await expectFullWidthResponse(answer);
+    const warning = answer.getByRole("alert").filter({
+      has: page.getByRole("heading", { name: "No approval required", exact: true }),
+    });
     await expect(warning.getByRole("heading", { name: "No approval required", exact: true })).toBeVisible();
     await expect(warning).toContainText("This rule requires no approval for matching requests.");
     await expect(warning).toHaveCSS("border-left-width", "1px");

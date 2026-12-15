@@ -71,6 +71,10 @@ import {
   type ApprovalRuleDraftEditorSnapshot,
   getApprovalRuleEditorSnapshot,
 } from "./approvalRuleDraftTarget";
+import {
+  type ApprovalRuleDraftHealthCheck,
+  getApprovalRuleDraftHealthCheck,
+} from "./approvalRuleHealth";
 import { DraftHandoffBlockedError } from "./draftHandoffError";
 import { getMaskingDraftCELShape } from "./maskingDraftCEL";
 
@@ -94,11 +98,12 @@ export interface ApprovalRuleDraft {
   noApprovalRequired: boolean;
   baseline: string;
   ruleIndex?: number;
+  healthCheck?: ApprovalRuleDraftHealthCheck;
 }
 
 type Proposal = Omit<
   ApprovalRuleDraft,
-  "conditionExpr" | "baseline" | "ruleIndex"
+  "conditionExpr" | "baseline" | "ruleIndex" | "healthCheck"
 >;
 interface DraftEntry {
   draft: ApprovalRuleDraft;
@@ -626,6 +631,18 @@ export async function validateApprovalRuleDraft(
     throw new Error(
       "The approval configuration validation response could not be verified."
     );
+  const before = setting.value?.value;
+  const proposed = proposedSetting.value?.value;
+  if (
+    before?.case !== "workspaceApproval" ||
+    proposed?.case !== "workspaceApproval"
+  )
+    throw new Error("The approval configuration could not be verified.");
+  draft.healthCheck = getApprovalRuleDraftHealthCheck(
+    before.value.rules,
+    proposed.value.rules,
+    draft.ruleIndex ?? before.value.rules.length
+  );
   return structuredClone(draft);
 }
 
@@ -784,6 +801,7 @@ export async function revalidateApprovalRuleDraft(
     conditionExpr: _,
     baseline: __,
     ruleIndex: ___,
+    healthCheck: _healthCheck,
     ...proposal
   } = entry.draft;
   const draft = await validateApprovalRuleDraft(
