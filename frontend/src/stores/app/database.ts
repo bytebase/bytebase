@@ -26,7 +26,12 @@ import { isValidDatabaseName } from "@/types/v1/database";
 import { unknownInstanceResource } from "@/types/v1/instance";
 import { createUnknownDatabase, setDatabaseAccess } from "./databaseAccess";
 import type { AppSliceCreator, DatabaseSlice } from "./types";
-import { buildDatabaseFilter, isMissingOrForbidden, toError } from "./utils";
+import {
+  activationChangedInWorkspace,
+  buildDatabaseFilter,
+  isMissingOrForbidden,
+  toError,
+} from "./utils";
 
 // Inlined to keep the app store's load graph free of the `@/stores` barrel
 // that `@/utils/v1/database` pulls in.
@@ -140,14 +145,19 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     const pending = get().databaseRequests[name];
     if (pending) return pending;
 
+    const revision = get().activationRevision;
+    const retry = () =>
+      activationChangedInWorkspace(get(), revision)
+        ? fetchByName(name, silent)
+        : undefined;
     const request = databaseServiceClientConnect
       .getDatabase(createProto(GetDatabaseRequestSchema, { name }), {
         contextValues: createContextValues().set(silentContextKey, silent),
       })
       .then(async (database: Database) => {
-        if (get().databaseRequests[name] !== request) return undefined;
+        if (get().databaseRequests[name] !== request) return retry();
         const [composed] = await composeDatabases([database], silent);
-        if (get().databaseRequests[name] !== request) return undefined;
+        if (get().databaseRequests[name] !== request) return retry();
         set((state) => {
           const { [name]: _, ...databaseRequests } = state.databaseRequests;
           return {

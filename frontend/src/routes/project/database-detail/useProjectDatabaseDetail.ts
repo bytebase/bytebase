@@ -32,7 +32,7 @@ export function useProjectDatabaseDetail({
     () => databasesByName[fullDatabaseName] ?? unknownDatabase(),
     [databasesByName, fullDatabaseName]
   );
-  const activationRevision = useAppStore((s) => s.activationRevision);
+  const staleActivation = useAppStore((s) => s.staleActivation);
   const [loadedName, setLoadedName] = useState<string>();
   const loading = loadedName !== fullDatabaseName;
 
@@ -71,7 +71,7 @@ export function useProjectDatabaseDetail({
     fullDatabaseName,
     getOrFetchDatabaseMetadata,
     projectId,
-    activationRevision,
+    staleActivation,
   ]);
 
   const allowAlterSchema = useMemo(() => {

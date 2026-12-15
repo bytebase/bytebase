@@ -83,9 +83,30 @@ describe("database store project instance scope", () => {
     mocks.getDatabase.mockResolvedValueOnce(current);
     expect(await store.getOrFetchDatabaseByName(name)).toBe(current);
     projects.resolve();
-    expect(await previous).not.toBe(stale);
+    expect(await previous).toBe(current);
+    expect(mocks.getDatabase).toHaveBeenCalledTimes(2);
     expect(store.getDatabaseByName(name)).toBe(current);
   });
+
+  test.each(["reset", "workspace switch"])(
+    "does not retry a database read after a %s",
+    async (reason) => {
+      const store = createStore();
+      const name = "instances/prod/databases/main";
+      mocks.getDatabase.mockResolvedValueOnce(
+        create(DatabaseSchema$, { name })
+      );
+      const read = store.getOrFetchDatabaseByName(name);
+      if (reason === "workspace switch") {
+        store.activationRevision++;
+        store.workspaceRevision = store.activationRevision;
+      }
+      store.resetDatabases();
+      expect((await read).name).not.toBe(name);
+      expect(mocks.getDatabase).toHaveBeenCalledOnce();
+      expect(store.databasesByName).toEqual({});
+    }
+  );
 
   test("keeps cached rows while retrying a page invalidated during project lookup", async () => {
     const store = createStore();

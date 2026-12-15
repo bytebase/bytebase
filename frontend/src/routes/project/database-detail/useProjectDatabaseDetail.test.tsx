@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => {
   return {
     localStorage,
     activationRevision: 0,
+    staleActivation: undefined as WeakSet<object> | undefined,
     replace: vi.fn(),
     getOrFetchDatabaseByName: vi.fn(),
     getOrFetchDatabaseMetadata: vi.fn(),
@@ -71,6 +72,7 @@ const buildDatabasesByName = (): Record<string, unknown> => {
 vi.mock("@/stores/app", () => {
   const appState = () => ({
     activationRevision: mocks.activationRevision,
+    staleActivation: mocks.staleActivation,
     getOrFetchDatabaseMetadata: mocks.dbSchemaStore.getOrFetchDatabaseMetadata,
     getOrFetchDatabaseByName: mocks.databaseStore.getOrFetchDatabaseByName,
     databasesByName: buildDatabasesByName(),
@@ -176,6 +178,7 @@ beforeEach(() => {
   mocks.localStorage.clear.mockReset();
   mocks.replace.mockReset();
   mocks.activationRevision = 0;
+  mocks.staleActivation = undefined;
   mocks.getOrFetchDatabaseByName.mockReset();
   mocks.getOrFetchDatabaseMetadata.mockReset();
   mocks.getDatabaseByName.mockReset();
@@ -243,9 +246,14 @@ describe("useProjectDatabaseDetail", () => {
     );
     expect(mocks.replace).not.toHaveBeenCalled();
 
+    // A workspace redirect invalidates requests without changing the mounted database.
+    mocks.activationRevision++;
+    act(() => render(probe()));
+    expect(mocks.getOrFetchDatabaseByName).toHaveBeenCalledOnce();
+
     const reload = Promise.withResolvers<typeof database>();
     mocks.getOrFetchDatabaseByName.mockReturnValueOnce(reload.promise);
-    mocks.activationRevision++;
+    mocks.staleActivation = new WeakSet([database]);
     act(() => render(probe()));
     expect(mocks.getOrFetchDatabaseByName).toHaveBeenCalledTimes(2);
     expect(latest?.ready).toBe(true);

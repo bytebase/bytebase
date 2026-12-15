@@ -39,7 +39,12 @@ import {
 } from "@/utils";
 import { celString, celStringList } from "@/utils/v1/celLiteral";
 import type { AppSliceCreator, InstanceFilter, InstanceSlice } from "./types";
-import { callOptions, getLabelFilter, toError } from "./utils";
+import {
+  activationChangedInWorkspace,
+  callOptions,
+  getLabelFilter,
+  toError,
+} from "./utils";
 
 export const getListInstanceFilter = (params: InstanceFilter): string => {
   const list: string[] = [];
@@ -138,10 +143,15 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       const pending = get().instanceRequests[name];
       if (pending) return pending;
 
+      const revision = get().activationRevision;
       const request = instanceServiceClientConnect
         .getInstance(createProto(GetInstanceRequestSchema, { name }))
         .then((instance: Instance) => {
-          if (get().instanceRequests[name] !== request) return undefined;
+          if (get().instanceRequests[name] !== request) {
+            return activationChangedInWorkspace(get(), revision)
+              ? get().fetchInstance(name)
+              : undefined;
+          }
           set((state) => {
             const { [name]: _, ...instanceRequests } = state.instanceRequests;
             return {
@@ -205,7 +215,10 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         createProto(GetInstanceRequestSchema, { name }),
         { contextValues: createContextValues().set(silentContextKey, silent) }
       );
-      if (get().activationRevision !== revision) return unknownInstance;
+      if (revision < get().workspaceRevision) return unknownInstance;
+      if (revision !== get().activationRevision) {
+        return get().getOrFetchInstanceByName(name, silent);
+      }
       return upsertInstances(revision, [response])[0];
     },
 

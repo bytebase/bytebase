@@ -779,10 +779,9 @@ describe("SQLEditorHeader", () => {
     expect(mocks.record).not.toHaveBeenCalled();
     expect(mocks.switchWorkspace).toHaveBeenCalledWith(
       "workspaces/other",
-      false,
-      true
+      "/sql-editor"
     );
-    expect(mocks.assignLocation).toHaveBeenCalledWith("/sql-editor");
+    expect(mocks.assignLocation).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
 
     unmount();

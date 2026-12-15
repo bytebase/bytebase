@@ -107,15 +107,46 @@ describe("instance store project parent", () => {
       store.resetInstances();
       mocks.getInstance.mockReturnValueOnce(pending.promise);
       const next = store.fetchInstance(name);
-      expect(await previous).toBeUndefined();
+      await Promise.resolve();
       expect(store.instanceRequests[name]).toBeDefined();
       expect(store.instanceErrorsByName[name]).toBeUndefined();
       expect(store.instancesByName[name]).toBeUndefined();
       pending.resolve(current);
       expect(await next).toBe(current);
+      expect(await previous).toBe(outcome === "success" ? current : undefined);
+      expect(mocks.getInstance).toHaveBeenCalledTimes(2);
       expect(store.instancesByName[name]).toBe(current);
     }
   );
+
+  test("a retried direct instance lookup keeps its silent and rejection behavior", async () => {
+    const store = createStore();
+    const name = "instances/prod";
+    const missing = new ConnectError("missing", Code.NotFound);
+    mocks.getInstance
+      .mockResolvedValueOnce(create(InstanceSchema, { name, activation: true }))
+      .mockRejectedValueOnce(missing);
+    const read = store.getOrFetchInstanceByName(name, true);
+    store.activationRevision++;
+    store.resetInstances();
+    await expect(read).rejects.toBe(missing);
+    expect(mocks.getInstance).toHaveBeenCalledTimes(2);
+    expect(
+      mocks.getInstance.mock.calls[1][1].contextValues.get(silentContextKey)
+    ).toBe(true);
+    expect(store.instancesByName).toEqual({});
+  });
+
+  test("does not retry an instance read after a plain cache reset", async () => {
+    const store = createStore();
+    const name = "instances/prod";
+    mocks.getInstance.mockResolvedValueOnce(create(InstanceSchema, { name }));
+    const read = store.fetchInstance(name);
+    store.resetInstances();
+    expect(await read).toBeUndefined();
+    expect(mocks.getInstance).toHaveBeenCalledOnce();
+    expect(store.instancesByName).toEqual({});
+  });
 
   test("retries the same instance page after activation changes", async () => {
     const store = createStore();

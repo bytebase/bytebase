@@ -90,7 +90,6 @@ const trialingDays = 14;
 function resetActivationCache(revision: number) {
   return {
     activationRevision: revision + 1,
-    staleActivation: undefined,
     ...emptyInstanceCache(),
     ...emptyDatabaseCache(),
   };
@@ -374,7 +373,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
 
     switchWorkspace: async (
       workspaceName: string,
-      redirect = true,
+      redirect: boolean | string = true,
       recordVisit = true
     ) => {
       await authServiceClientConnect.switchWorkspace(
@@ -390,20 +389,26 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         );
       }
       publishingLicense = undefined;
-      const cache = resetActivationCache(get().activationRevision);
+      const state = get();
+      const cache = resetActivationCache(state.activationRevision);
       set({
         ...cache,
         workspaceRevision: cache.activationRevision,
         serverInfoRequest: undefined,
-        subscription: undefined,
         subscriptionRequest: undefined,
-        subscriptionReadFailed: false,
+        // A canceled beforeunload must leave the mounted form intact. Only an
+        // in-place switch needs to drop the visible data before the next load.
+        ...(redirect
+          ? {
+              instancesByName: state.instancesByName,
+              databasesByName: state.databasesByName,
+            }
+          : { subscription: undefined, subscriptionReadFailed: false }),
       });
       // Notify other tabs to reload with the new workspace.
       broadcastWorkspaceSwitch(workspaceName);
       if (redirect) {
-        // Full-reload to the landing page to reset all frontend state.
-        window.location.href = "/";
+        window.location.href = redirect === true ? "/" : redirect;
       }
     },
 
@@ -642,7 +647,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       // A license can change which instances count as activated. Publish its
       // limits and counts together without treating a failed read as a failed upload.
       const serverInfoRequest = actuatorServiceClientConnect
-        .getActuatorInfo({})
+        .getActuatorInfo({}, callOptions({ byCaller: true }))
         .catch(() => undefined);
       const publish = serverInfoRequest.then((serverInfo) => {
         if (publishingLicense !== publish) return undefined;

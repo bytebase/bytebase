@@ -245,6 +245,8 @@ export type WorkspaceSlice = {
   // The first activation revision in this workspace. Earlier writes belong elsewhere.
   workspaceRevision: number;
   activationRevision: number;
+  // Mounted views watch this set for license changes. Workspace switches
+  // invalidate requests without triggering new reads for the old view.
   staleActivation?: WeakSet<Instance | Database>;
   // Subscription purchase metadata (SaaS).
   purchasePlans: PurchasePlan[];
@@ -261,7 +263,8 @@ export type WorkspaceSlice = {
   ) => Promise<Workspace>;
   switchWorkspace: (
     workspaceName: string,
-    redirect?: boolean,
+    // Use a resolved route for a custom destination, or false to switch in place.
+    redirect?: boolean | string,
     recordVisit?: boolean
   ) => Promise<void>;
   loadWorkspaceProfile: (
