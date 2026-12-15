@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { revisionServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -13,7 +14,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
-import { FormError } from "@/components/ui/form";
 import { PagedTableFooter, usePagedData } from "@/hooks/usePagedData";
 import { useAppStore } from "@/stores/app";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
@@ -130,11 +130,7 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
       for (const revision of unknown) next.add(revision.name);
       return next;
     });
-    setDeleteError(
-      unknown.length
-        ? t("database.revision.delete-status-unverified")
-        : failureMessage
-    );
+    setDeleteError(remaining.length === 0 ? "" : failureMessage);
     handleRevisionDeleted();
     if (remaining.length === 0) setShowDeleteConfirm(false);
     return remaining.length === 0;
@@ -169,16 +165,12 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
         databaseName !== databaseNameRef.current
       )
         return false;
-      const failure = results.find((result) => result.status === "rejected");
-      return reconcileTargets(
-        targets,
-        statuses,
-        failure?.status === "rejected"
-          ? failure.reason instanceof Error
-            ? failure.reason.message
-            : String(failure.reason)
-          : ""
-      );
+      const reason = results.find(
+        (result) => result.status === "rejected"
+      )?.reason;
+      const message =
+        reason instanceof Error ? reason.message : String(reason ?? "");
+      return reconcileTargets(targets, statuses, message || t("common.failed"));
     } finally {
       if (
         generation === generationRef.current &&
@@ -239,6 +231,29 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
     setDeleteTargets([]);
   }, [paged.pageSize, database.name]);
 
+  const deleteAlert = needsVerification ? (
+    <Alert
+      variant="warning"
+      actions={
+        <AlertActions>
+          <Button
+            appearance="outline"
+            size="sm"
+            className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+            disabled={deleting}
+            onClick={() => void verifyDeletion()}
+          >
+            {t("common.verify")}
+          </Button>
+        </AlertActions>
+      }
+    >
+      {t("database.revision.delete-status-unverified")}
+    </Alert>
+  ) : deleteError ? (
+    <Alert variant="error">{deleteError}</Alert>
+  ) : null;
+
   return (
     <>
       <div className="flex flex-col gap-y-2">
@@ -272,11 +287,7 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
                     selectedNames.has(revision.name) &&
                     !removedNames.has(revision.name)
                 );
-                setDeleteError(
-                  targets.some((revision) => unknownNames.has(revision.name))
-                    ? t("database.revision.delete-status-unverified")
-                    : ""
-                );
+                setDeleteError("");
                 setDeleteTargets(targets);
                 setShowDeleteConfirm(targets.length > 0);
               }}
@@ -307,12 +318,12 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
           <AlertDialogTitle>
             {t("database.revision.delete-confirm-dialog")}
           </AlertDialogTitle>
-          <AlertDialogDescription>
+          <AlertDialogDescription className={deleteAlert ? "mb-4" : undefined}>
             {t("database.revision.versioned-delete-description", {
               count: deleteTargets.length,
             })}
           </AlertDialogDescription>
-          {deleteError && <FormError>{deleteError}</FormError>}
+          {deleteAlert}
           <AlertDialogFooter>
             <Button
               appearance="outline"
@@ -321,15 +332,6 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
             >
               {t("common.cancel")}
             </Button>
-            {needsVerification && (
-              <Button
-                disabled={deleting}
-                appearance="outline"
-                onClick={() => void verifyDeletion()}
-              >
-                {t("common.verify")}
-              </Button>
-            )}
             <Button
               disabled={
                 deleting || needsVerification || deleteTargets.length === 0
@@ -352,19 +354,12 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
         })}
         confirmLabel={t("common.delete")}
         disabled={deleting || needsVerification || deleteTargets.length === 0}
-        onConfirm={handleDeleteSelected}
+        onConfirm={async () => {
+          const deleted = await handleDeleteSelected();
+          return deleted ? true : ("keep-open" as const);
+        }}
       >
-        {deleteError && <FormError>{deleteError}</FormError>}
-        {needsVerification && (
-          <Button
-            disabled={deleting}
-            appearance="outline"
-            size="sm"
-            onClick={() => void verifyDeletion()}
-          >
-            {t("common.verify")}
-          </Button>
-        )}
+        {deleteAlert}
       </ConfirmationPopover>
 
       <ImportRevisionSheet

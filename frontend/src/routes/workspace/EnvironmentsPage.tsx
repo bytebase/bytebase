@@ -559,7 +559,7 @@ function EnvironmentDeleteDialog({
   const pendingRef = useRef(false);
   const [pending, setPending] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const lock = (busy: boolean) => {
     pendingRef.current = busy;
@@ -582,22 +582,22 @@ function EnvironmentDeleteDialog({
           env.title === target.environment.title
       )
     ) {
-      setFailed(true);
+      setDeleteError(t("common.failed"));
       return;
     }
     lock(true);
-    setFailed(false);
+    setDeleteError("");
     try {
       await store.deleteEnvironment(target.environment.name);
     } catch (error) {
-      const code = ConnectError.from(error).code;
+      const { code, rawMessage } = ConnectError.from(error);
       if (
         code === Code.PermissionDenied ||
         code === Code.Unauthenticated ||
         code === Code.InvalidArgument ||
         code === Code.FailedPrecondition
       ) {
-        setFailed(true);
+        setDeleteError(rawMessage.trim() || t("common.failed"));
       } else {
         onReloadRequired();
       }
@@ -630,11 +630,13 @@ function EnvironmentDeleteDialog({
           {t("common.delete")} '{target.environment.title}'?
         </DialogTitle>
         {reloadRequired ? (
-          <DialogDescription>
-            {t("common.action-outcome-unknown")}
+          <DialogDescription render={<div />}>
+            <Alert className="mt-4" variant="warning">
+              {t("common.action-outcome-unknown")}
+            </Alert>
           </DialogDescription>
         ) : showEligibilityError ? (
-          <Alert className="mt-2" variant="error" appearance="caption">
+          <Alert className="mt-4" variant="error">
             {t("common.failed")}
           </Alert>
         ) : (
@@ -650,9 +652,9 @@ function EnvironmentDeleteDialog({
             </label>
           </DialogDescription>
         )}
-        {failed && eligible && (
-          <Alert className="mt-2" variant="error" appearance="caption">
-            {t("common.failed")}
+        {deleteError && eligible && (
+          <Alert className="mt-4" variant="error">
+            {deleteError}
           </Alert>
         )}
         <DialogFooter>
@@ -1088,7 +1090,7 @@ function CreateSheet({
           <SheetTitle>{t("common.environment")}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody>
+        <SheetBody className="gap-y-6 has-[>[role=alert]]:gap-y-4">
           <div className="flex flex-col gap-y-6">
             {/* Name */}
             <FormField
@@ -1147,31 +1149,29 @@ function CreateSheet({
                   {t("policy.environment-tier.mark-env-as-production")}
                 </span>
               </label>
-              {isProtected && !hasEnvironmentTiers && (
-                <FeatureAttention
-                  feature={PlanFeature.FEATURE_ENVIRONMENT_TIERS}
-                />
-              )}
-            </FormField>
-
-            {/* Rollout Policy */}
-            <FormField
-              title={<>{t("policy.rollout.name")}</>}
-              description={
-                <>
-                  {t("policy.rollout.info", {
-                    permission: "bb.taskRuns.create",
-                  })}{" "}
-                  <LearnMoreLink href="https://docs.bytebase.com/change-database/environment-policy/rollout-policy/?source=console" />
-                </>
-              }
-            >
-              <RolloutPolicyConfig
-                policy={rolloutPolicy}
-                onChange={setRolloutPolicy}
-              />
             </FormField>
           </div>
+          {isProtected && !hasEnvironmentTiers && (
+            <FeatureAttention feature={PlanFeature.FEATURE_ENVIRONMENT_TIERS} />
+          )}
+
+          {/* Rollout Policy */}
+          <FormField
+            title={<>{t("policy.rollout.name")}</>}
+            description={
+              <>
+                {t("policy.rollout.info", {
+                  permission: "bb.taskRuns.create",
+                })}{" "}
+                <LearnMoreLink href="https://docs.bytebase.com/change-database/environment-policy/rollout-policy/?source=console" />
+              </>
+            }
+          >
+            <RolloutPolicyConfig
+              policy={rolloutPolicy}
+              onChange={setRolloutPolicy}
+            />
+          </FormField>
         </SheetBody>
 
         <SheetFooter>
@@ -1574,7 +1574,7 @@ export function EnvironmentsPage() {
   return (
     <div className="pt-4 w-full h-full flex flex-col gap-4">
       {reloadRequired && !deleteReview?.open && (
-        <Alert variant="error">{t("common.action-outcome-unknown")}</Alert>
+        <Alert variant="warning">{t("common.action-outcome-unknown")}</Alert>
       )}
       <Tabs
         value={selectedId}

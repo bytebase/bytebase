@@ -126,9 +126,13 @@ test.describe("Create asks before saving a connection that failed (I4)", () => {
     await port().fill("1");
     await create().click();
 
-    const dialog = page.getByRole("alertdialog");
+    const dialog = page.getByRole("dialog", { name: INSTANCE["failed-to-connect-instance"] });
     await expect(dialog.getByRole("heading", { name: INSTANCE["failed-to-connect-instance"] })).toBeVisible({ timeout: 20_000 });
-    await expect(dialog.getByRole("heading", { name: RECOVERY.network.title })).toBeVisible();
+    const warning = dialog.getByRole("alert");
+    await expect(warning.getByRole("heading", { name: RECOVERY.network.title })).toBeVisible();
+    const actions = warning.locator('[data-slot="alert-footer"] [data-slot="alert-actions"]');
+    await expect(actions.getByRole("link", { name: RECOVERY.docs })).toBeVisible();
+    await expect(actions.getByRole("button", { name: INSTANCE["ask-agent-about-error"] })).toBeVisible();
     await expect(dialog.getByRole("button", { name: COMMON["continue-anyway"] })).toBeVisible();
     await dialog.getByRole("button", { name: COMMON.cancel, exact: true }).click();
     await expect(dialog).toBeHidden();

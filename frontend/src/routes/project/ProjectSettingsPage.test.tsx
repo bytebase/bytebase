@@ -11,6 +11,8 @@ import { ProjectSettingsPage } from "./ProjectSettingsPage";
 const mocks = vi.hoisted(() => ({
   project: undefined as unknown,
   archiveProject: vi.fn(),
+  restoreProject: vi.fn(),
+  deleteProject: vi.fn(),
 }));
 
 vi.mock("@/app/router", () => ({
@@ -32,6 +34,8 @@ vi.mock("@/stores/app", () => {
     hasFeature: () => false,
     getOrFetchPolicyByParentAndType: vi.fn(),
     archiveProject: mocks.archiveProject,
+    restoreProject: mocks.restoreProject,
+    deleteProject: mocks.deleteProject,
   };
   return {
     useAppStore: Object.assign(
@@ -58,7 +62,7 @@ vi.mock("@/utils", () => ({
   convertKVListToLabels: () => ({}),
   extractProjectResourceName: () => "sample",
   hasProjectPermissionV2: (_project: unknown, permission: string) =>
-    permission === "bb.projects.delete" || permission === "bb.projects.update",
+    ["bb.projects.delete", "bb.projects.undelete", "bb.projects.update"].includes(permission),
   hasWorkspacePermissionV2: () => false,
 }));
 vi.mock("@/utils/featureGates", () => ({ sqlReviewV2Enabled: () => true }));
@@ -111,6 +115,52 @@ describe("ProjectSettingsPage", () => {
     expect(dialog).toHaveAccessibleDescription(/project instances.*removed from Bytebase/i);
     expect(dialog).toHaveAccessibleDescription(/connected databases are not dropped; Bytebase sample databases are/i);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test.each(["Archive failed", ""])("shows one archive error for %j", async (message) => {
+    mocks.project = create(ProjectSchema, {
+      name: "projects/sample",
+      title: "Sample project",
+      state: State.ACTIVE,
+    });
+    mocks.archiveProject.mockRejectedValueOnce(new Error(message));
+    render(<ProjectSettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    const popover = within(await screen.findByRole("dialog"));
+    fireEvent.click(popover.getByRole("button", { name: "Archive" }));
+    const alert = await popover.findByRole("alert");
+    expect(mocks.archiveProject).toHaveBeenCalledWith(mocks.project);
+    expect(alert).toHaveTextContent(message || i18n.t("common.failed"));
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
+    fireEvent.click(popover.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("keeps restore and delete failures on their own surfaces", async () => {
+    mocks.project = create(ProjectSchema, {
+      name: "projects/sample",
+      title: "Sample project",
+      state: State.DELETED,
+    });
+    mocks.restoreProject.mockRejectedValueOnce(new Error("Restore failed"));
+    mocks.deleteProject.mockRejectedValueOnce(new Error("Delete failed"));
+    render(<ProjectSettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    const restoreAlert = await screen.findByRole("alert");
+    expect(mocks.restoreProject).toHaveBeenCalledWith(mocks.project);
+    expect(restoreAlert).toHaveTextContent("Restore failed");
+    expect(restoreAlert).toHaveClass("border-error/40", "bg-error/10");
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    expect(dialog.queryByRole("alert")).toBeNull();
+    expect(dialog.getByRole("button", { name: "Delete" }).parentElement).toHaveClass("mt-6");
+    fireEvent.click(dialog.getByRole("button", { name: "Delete" }));
+    const deleteAlert = await dialog.findByRole("alert");
+    expect(deleteAlert).toHaveTextContent("Delete failed");
+    expect(deleteAlert).toHaveClass("border-error/40", "bg-error/10", "mt-4");
+    expect(deleteAlert.nextElementSibling).toHaveClass("mt-4");
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   test.each([

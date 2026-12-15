@@ -1,6 +1,7 @@
 import { RotateCcw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   FormControlGroup,
@@ -251,7 +252,9 @@ export function AgentPreferences() {
             </AgentPopoverContent>
           </AgentPopover>
           {storageError && (
-            <FormError>{t("agent.preferences.storage-failed")}</FormError>
+            <Alert variant="error">
+              {t("agent.preferences.storage-failed")}
+            </Alert>
           )}
         </div>
       </div>

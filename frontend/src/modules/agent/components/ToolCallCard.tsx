@@ -540,7 +540,7 @@ export function ToolCallCard({
           variant="error"
           appearance="caption"
           aria-label={t("agent.tool-failed")}
-          className="max-h-32 overflow-y-auto border-t border-block-border px-2 py-1.5 whitespace-pre-wrap break-words"
+          className="border-t border-block-border px-2 py-1.5 whitespace-pre-wrap"
         >
           {askError}
         </Alert>

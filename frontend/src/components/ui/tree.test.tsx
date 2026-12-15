@@ -1,4 +1,5 @@
 import { act, useEffect } from "react";
+import { within } from "@testing-library/react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { TreeDataNode } from "./tree";
@@ -70,7 +71,11 @@ describe("Tree", () => {
           />
         );
       });
-      expect(container.textContent).toContain("common.render-failed");
+      const alert = within(container).getByRole("alert");
+      expect(alert).toHaveTextContent("common.render-failed");
+      expect(alert).toHaveClass("border-error/40", "bg-error/10", "text-sm");
+      expect(alert.querySelector("svg.lucide-circle-alert")).not.toBeNull();
+      expect(alert.parentElement).toHaveClass("overflow-y-auto", "p-2");
     } finally {
       consoleError.mockRestore();
     }
@@ -111,6 +116,7 @@ describe("Tree", () => {
         );
       });
       expect(container.textContent).toContain("Recovered");
+      expect(within(container).queryByRole("alert")).toBeNull();
     } finally {
       consoleError.mockRestore();
     }

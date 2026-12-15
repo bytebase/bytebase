@@ -9,6 +9,7 @@ import type { SavedQueryPolicy } from "@/types/proto-es/v1/saved_query_service_p
 import {
   SavedQueryBinding_Level,
   SavedQueryPolicySchema,
+  SavedQuerySchema,
 } from "@/types/proto-es/v1/saved_query_service_pb";
 
 (
@@ -158,12 +159,12 @@ vi.mock("@/components/UserHoverCard", () => ({
 
 let SavedQueryGrantEditor: typeof import("./SavedQueryGrantEditor").SavedQueryGrantEditor;
 
-const mockSavedQuery = {
+const mockSavedQuery = createProto(SavedQuerySchema, {
   name: "projects/proj1/savedQueries/1",
   project: "projects/proj1",
   creator: "users/test@example.com",
   title: "test sheet",
-} as never;
+});
 
 const makePolicy = (
   init?: Partial<{ bindings: unknown[]; etag: string }>
@@ -263,6 +264,31 @@ afterEach(() => {
 });
 
 describe("SavedQueryGrantEditor", () => {
+  test("offers a compact refresh after a failed read without writing the policy", async () => {
+    mocks.getSavedQueryPolicy.mockRejectedValueOnce(new Error("offline"));
+    const { container, render, unmount } = renderIntoContainer(
+      <SavedQueryGrantEditor savedQuery={mockSavedQuery} canManage={false} />
+    );
+    try {
+      await render();
+      const alert = within(container).getByRole("alert");
+      expect(alert).toHaveTextContent("sql-editor.saved-query-share.load-failed");
+      expect(alert).toHaveClass("bg-error/10", "border-error/40", "text-sm", "text-main");
+      const refresh = within(alert).getByRole("button", { name: "common.refresh" });
+      expect(refresh.closest('[data-slot="alert-footer"]')).not.toBeNull();
+      expect(refresh.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "flex-wrap");
+      expect(refresh).toHaveClass("border-control-border", "whitespace-normal");
+      expect(refresh.lastChild).toHaveClass("lucide-refresh-cw", "size-3.5");
+      await act(async () => refresh.click());
+      expect(mocks.getSavedQueryPolicy).toHaveBeenCalledTimes(2);
+      expect(within(container).queryByRole("alert")).toBeNull();
+      expect(container.querySelectorAll('[data-testid="grant-row"]')).toHaveLength(3);
+      expect(mocks.setSavedQueryPolicy).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+
   test("renders one row per grantee with resolved names and level labels", async () => {
     const { container, render, unmount } = renderIntoContainer(
       <SavedQueryGrantEditor savedQuery={mockSavedQuery} canManage={true} />
@@ -381,6 +407,41 @@ describe("SavedQueryGrantEditor", () => {
     ]);
     unmount();
   });
+
+  test.each([Code.FailedPrecondition, Code.Aborted])(
+    "preserves the removal notification and handles policy conflicts (code %i)",
+    async (code) => {
+      const { container, render, unmount } = renderIntoContainer(
+        <SavedQueryGrantEditor savedQuery={mockSavedQuery} canManage={true} />
+      );
+      await render();
+      const remove = rowFor(container, "user:editor@x.com")!.querySelector<HTMLButtonElement>('button[aria-label="common.remove"]')!;
+      await act(async () => remove.click());
+      const error = new ConnectError("Grant changed", code);
+      mocks.setSavedQueryPolicy.mockRejectedValueOnce(error);
+      const dialog = within(document.body).getByRole("dialog");
+      await act(async () => within(dialog).getByRole("button", { name: "common.remove" }).click());
+      expect(mocks.setSavedQueryPolicy).toHaveBeenCalledWith(
+        mockSavedQuery.name, expect.anything()
+      );
+      if (code === Code.Aborted) {
+        expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ title: "sql-editor.saved-query-share.policy-changed" })
+        );
+        expect(mocks.getSavedQueryPolicy).toHaveBeenCalledTimes(2);
+        expect(within(document.body).queryByRole("dialog")).toBeNull();
+      } else {
+        expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            style: "CRITICAL",
+            title: error.message,
+          })
+        );
+        expect(within(dialog).getByRole("alert")).toHaveTextContent("Grant changed");
+      }
+      unmount();
+    }
+  );
 
   test("canceling removal preserves the grant and restores its row control focus", async () => {
     const { container, render, unmount } = renderIntoContainer(<SavedQueryGrantEditor savedQuery={mockSavedQuery} canManage={true} />);

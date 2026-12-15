@@ -123,9 +123,11 @@ export function InstanceActionDropdown({
           Code.Unauthenticated,
           Code.FailedPrecondition,
         ].includes(error.code);
-      if (!rejected && archiveTargetRef.current === target)
+      if (!rejected && archiveTargetRef.current === target) {
         setArchiveOutcomeUnknown(true);
-      return false;
+        return "keep-open" as const;
+      }
+      throw error;
     } finally {
       archivingRef.current = false;
       setArchiving(false);
@@ -248,6 +250,7 @@ export function InstanceActionDropdown({
         </DropdownMenuContent>
       </DropdownMenu>
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open={showArchiveConfirm}
         onOpenChange={(open) => {
           if (!open && !archivingRef.current) closeArchiveReview();
@@ -277,9 +280,7 @@ export function InstanceActionDropdown({
           </label>
         )}
         {archiveOutcomeUnknown && (
-          <Alert variant="error" appearance="caption">
-            {t("common.action-outcome-unknown")}
-          </Alert>
+          <Alert variant="warning">{t("common.action-outcome-unknown")}</Alert>
         )}
       </ConfirmationPopover>
       <InstanceDeleteDialog

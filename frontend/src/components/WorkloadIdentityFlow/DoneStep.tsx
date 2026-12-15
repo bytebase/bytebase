@@ -176,7 +176,6 @@ export function DoneStep(props: DoneStepProps) {
             {needConfigureExternalUrl && (
               <Alert
                 variant="warning"
-                className="py-1.5"
                 description={t(
                   "workload-identity.done.external-url-placeholder",
                   {

@@ -88,7 +88,6 @@ export function MaskingRuleDraftButton({
     const handoffContext = captureAgentPageHandoffContext(chatId);
     inFlight.current = true;
     setLoading(true);
-    setFailure(undefined);
     try {
       if (!context || !getMaskingRuleDrafts(draftId, context)?.length)
         throw new DraftHandoffBlockedError(
@@ -143,6 +142,7 @@ export function MaskingRuleDraftButton({
           expected ? "applied" : "opened"
         );
       consumeMaskingRuleDraft(draftId, context);
+      setFailure(undefined);
       minimizeAgentAfterPageHandoff(handoffContext);
     } catch (error) {
       setFailure(

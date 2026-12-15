@@ -22,6 +22,10 @@ import type { SQLEditorDatabaseQueryContext } from "@/types";
 import { getDataSourceTypeI18n } from "@/types";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { formatAbsoluteDateTime, getInstanceResource } from "@/utils";
+import {
+  ExportGrantLookupGroup,
+  ExportGrantResultActiveContext,
+} from "../ExportGrantLookupStatus";
 import { BatchQuerySelect } from "./BatchQuerySelect";
 import { DatabaseQueryContext } from "./DatabaseQueryContext";
 import { MaximizeToggle } from "./MaximizeToggle";
@@ -44,6 +48,14 @@ import { MaximizeToggle } from "./MaximizeToggle";
  *   flips re-render this tree.
  */
 export function ResultPanel() {
+  return (
+    <ExportGrantLookupGroup>
+      <ResultPanelContent />
+    </ExportGrantLookupGroup>
+  );
+}
+
+function ResultPanelContent() {
   const { t } = useTranslation();
   const currentTab = useCurrentSQLEditorTab();
   const isInBatchMode = useIsInBatchMode();
@@ -162,7 +174,12 @@ export function ResultPanel() {
   };
 
   return (
-    <div className="relative w-full h-full flex flex-col justify-start items-start z-10 overflow-x-hidden">
+    <div
+      className={cn(
+        "relative w-full h-full flex flex-col justify-start items-start z-10 overflow-x-hidden overflow-y-auto",
+        isBatchQuery && "group/batch"
+      )}
+    >
       <div className="w-full shrink-0">
         <BatchQuerySelect
           selectedDatabase={selectedDatabase}
@@ -175,6 +192,8 @@ export function ResultPanel() {
           onValueChange={(v) => setSelectedTab(v as string)}
           className={cn(
             "flex-1 flex flex-col overflow-hidden px-2 min-h-0",
+            // In a short split, scroll batch and per-database notices with the result.
+            "group-has-[[role=alert]]/batch:min-h-min",
             isBatchQuery ? "pt-0" : "pt-2"
           )}
         >
@@ -248,7 +267,7 @@ export function ResultPanel() {
               {i === 0 &&
                 batchModeDataSourceType &&
                 !isMatchedDataSource(context) && (
-                  <Alert variant="warning" className="mb-2">
+                  <Alert variant="warning" className="mb-2 shrink-0">
                     {t("sql-editor.batch-query.select-data-source.not-match", {
                       expect: getDataSourceTypeI18n(
                         currentTab?.batchQueryContext?.dataSourceType
@@ -259,10 +278,14 @@ export function ResultPanel() {
                     })}
                   </Alert>
                 )}
-              <DatabaseQueryContext
-                database={selectedDatabase}
-                context={context}
-              />
+              <ExportGrantResultActiveContext.Provider
+                value={context.id === selectedTab}
+              >
+                <DatabaseQueryContext
+                  database={selectedDatabase}
+                  context={context}
+                />
+              </ExportGrantResultActiveContext.Provider>
             </TabsPanel>
           ))}
         </Tabs>

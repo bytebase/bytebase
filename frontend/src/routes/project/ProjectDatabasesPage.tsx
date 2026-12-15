@@ -34,7 +34,7 @@ import {
   ProjectPageToolbar,
 } from "@/components/ProjectPageLayout";
 import { SQLEditorButton } from "@/components/SQLEditorButton";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -42,7 +42,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { FormError } from "@/components/ui/form";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import type { DatabaseFilter } from "@/lib/databaseFilter";
 import { preCreateIssue } from "@/lib/plan/issue";
@@ -54,6 +53,7 @@ import {
   useProductIntro,
 } from "@/lib/productIntro";
 import { normalizeInstanceName } from "@/lib/resourceName";
+import { cn } from "@/lib/utils";
 import { leadsWithQuery } from "@/modules/workspace-setup-guide/scenarios";
 import { readSelectedGuideScenarioId } from "@/modules/workspace-setup-guide/selection";
 import { pushNotification } from "@/stores";
@@ -87,6 +87,7 @@ import {
   PERMISSIONS_FOR_DATABASE_CREATE_ISSUE,
   supportedEngineV1List,
 } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 import { getDatabaseEngine } from "@/utils/v1/database";
 import { extractProjectResourceName } from "@/utils/v1/project";
 
@@ -533,7 +534,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
       });
       setShowUnassignConfirm(false);
     } catch (error) {
-      setUnassignError(error instanceof Error ? error.message : String(error));
+      setUnassignError(getErrorDetail(error) || t("common.failed"));
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
@@ -768,14 +769,9 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
           description={t("db.project-instance-syncing-description")}
           actions={
             <AlertActions>
-              <Button
-                size="sm"
-                appearance="outline"
-                className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
-                onClick={refresh}
-              >
+              <AlertRetryButton onClick={refresh}>
                 {t("common.refresh")}
-              </Button>
+              </AlertRetryButton>
             </AlertActions>
           }
         />
@@ -849,22 +845,13 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
         onDatabasesChange={setVisibleDatabases}
         refreshToken={refreshToken}
         emptyPlaceholder={
-          showSyncingInstanceHint ? (
-            <div className="flex flex-col items-center gap-y-3 text-center">
-              <div className="text-sm text-control-light">
-                {t("db.project-instance-syncing-empty")}
-              </div>
-              <Button size="sm" appearance="outline" onClick={refresh}>
-                {t("common.refresh")}
-              </Button>
-            </div>
-          ) : (
-            <span className="text-sm text-control-light">
-              {emptyProjectHasInstance
+          <span className="text-sm text-control-light">
+            {showSyncingInstanceHint
+              ? t("db.project-instance-syncing-empty")
+              : emptyProjectHasInstance
                 ? t("project.add-database-empty-placeholder")
                 : t("project.connect-instance-empty-placeholder")}
-            </span>
-          )
+          </span>
         }
       />
 
@@ -964,8 +951,17 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
                 <li key={name}>{name}</li>
               ))}
             </ul>
-            {unassignError && <FormError>{unassignError}</FormError>}
-            <div className="mt-6 flex items-center justify-end gap-x-2">
+            {unassignError && (
+              <Alert variant="error" className="mt-4">
+                {unassignError}
+              </Alert>
+            )}
+            <div
+              className={cn(
+                "flex items-center justify-end gap-x-2",
+                unassignError ? "mt-4" : "mt-6"
+              )}
+            >
               <Button
                 appearance="secondary"
                 disabled={unassignPending}

@@ -1,7 +1,7 @@
 import { Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { AgentErrorDetails } from "./AgentErrorDetails";
@@ -81,18 +81,11 @@ export function AgentStorageStatus({
     <>
       <Alert
         variant="error"
-        showIcon={false}
-        className="rounded-sm border-0 bg-error/10 px-3 py-2 text-sm shadow-none"
         aria-label={t("agent.storage.title")}
         data-agent-storage-status
-      >
-        <p className="min-w-0 break-words" data-agent-storage-header>
-          {full ? t("agent.storage.full") : t("agent.storage.save-failed")}
-        </p>
-        <AgentErrorDetails
-          error={error}
-          actions={
-            full ? (
+        actions={
+          <AlertActions data-agent-error-actions>
+            {full ? (
               <Button
                 ref={recoveryRef}
                 size="sm"
@@ -125,9 +118,14 @@ export function AgentStorageStatus({
               >
                 {t("agent.storage.retry")}
               </AgentPrimaryAction>
-            )
-          }
-        />
+            )}
+          </AlertActions>
+        }
+      >
+        <p className="min-w-0 break-words" data-agent-storage-header>
+          {full ? t("agent.storage.full") : t("agent.storage.save-failed")}
+        </p>
+        <AgentErrorDetails error={error} />
       </Alert>
       <AgentDialog
         open={confirmationOpen}
@@ -145,9 +143,9 @@ export function AgentStorageStatus({
             {t("agent.storage.free-description")}
           </AgentDialogDescription>
           {freeFailed && (
-            <p role="status" className="mb-3 text-xs text-error">
+            <Alert variant="error" role="status" className="mb-4">
               {t("agent.storage.free-failed")}
-            </p>
+            </Alert>
           )}
           <div className="flex flex-wrap justify-end gap-2">
             <Button

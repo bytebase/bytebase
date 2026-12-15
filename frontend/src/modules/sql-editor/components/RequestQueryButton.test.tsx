@@ -272,6 +272,22 @@ describe("RequestQueryButton", () => {
     unmount();
   });
 
+  test("keeps connection tree requests on one line", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <RequestQueryButton
+        size="sm"
+        text
+        permissionDeniedDetail={makePermissionDeniedDetail()}
+      />
+    );
+    render();
+    expect(container.querySelector("button")).not.toHaveClass(
+      "whitespace-normal"
+    );
+    expect(container.querySelector("svg")).toHaveClass("size-4");
+    unmount();
+  });
+
   test("bb.sql.info-only denial also takes the JIT path", () => {
     setupDefaultMocks(true, true);
     const { container, render, unmount } = renderIntoContainer(
@@ -346,7 +362,7 @@ describe("RequestQueryButton", () => {
     setupDefaultMocks(false, true);
     const { container, render, unmount } = renderIntoContainer(
       <RequestQueryButton
-        text={false}
+        size="sm"
         permissionDeniedDetail={makePermissionDeniedDetail({
           requiredPermissions: ["bb.issues.create"],
         })}
@@ -359,6 +375,8 @@ describe("RequestQueryButton", () => {
     ).toBeNull();
 
     const btn = container.querySelector("button") as HTMLButtonElement;
+    expect(btn).toHaveClass("min-h-7", "whitespace-normal", "wrap-anywhere");
+    expect(btn.querySelector("svg")).toHaveClass("size-3.5");
     await act(async () => {
       btn.click();
     });
@@ -514,7 +532,7 @@ describe("RequestQueryButton", () => {
     setupDefaultMocks(true, true);
     const { container, render, unmount } = renderIntoContainer(
       <RequestQueryButton
-        text={false}
+        size="sm"
         statement="SELECT 1"
         permissionDeniedDetail={makePermissionDeniedDetail({
           requiredPermissions: ["bb.sql.select"],
@@ -528,6 +546,8 @@ describe("RequestQueryButton", () => {
     ).toBeNull();
 
     const btn = container.querySelector("button") as HTMLButtonElement;
+    expect(btn).toHaveClass("min-h-7", "whitespace-normal", "wrap-anywhere");
+    expect(btn.querySelector("svg")).toHaveClass("size-3.5");
     await act(async () => {
       btn.click();
     });

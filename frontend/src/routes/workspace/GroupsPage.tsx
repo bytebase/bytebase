@@ -390,6 +390,7 @@ function GroupRow({
           <div className="flex justify-end gap-x-1">
             {canDelete && (
               <ConfirmationPopover
+                failureTitle={t("common.failed")}
                 open={deleteOpen}
                 onOpenChange={setDeleteOpen}
                 title={t("settings.members.groups.delete-title", {
@@ -922,8 +923,6 @@ function GroupForm({
         title: t("common.deleted"),
       });
       onCloseWithoutConfirm();
-    } catch {
-      return false;
     } finally {
       onRequestFinish();
     }
@@ -945,15 +944,14 @@ function GroupForm({
         <SheetTitle>{t("common.group")}</SheetTitle>
       </SheetHeader>
 
-      <SheetBody>
+      <SheetBody className="gap-y-4">
+        {isExternalGroup && (
+          <Alert
+            variant="info"
+            description={t("settings.members.groups.external-readonly")}
+          />
+        )}
         <FormFieldGroup>
-          {isExternalGroup && (
-            <Alert
-              variant="info"
-              description={t("settings.members.groups.external-readonly")}
-            />
-          )}
-
           {/* Email */}
           <FormField
             title={
@@ -1112,6 +1110,7 @@ function GroupForm({
         <div>
           {canDelete && (
             <ConfirmationPopover
+              failureTitle={t("common.failed")}
               open={showDeleteConfirm}
               onOpenChange={setShowDeleteConfirm}
               title={t("settings.members.groups.delete-title", {

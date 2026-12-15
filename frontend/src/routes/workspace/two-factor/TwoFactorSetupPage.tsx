@@ -330,9 +330,7 @@ export function TwoFactorSetupPage({ cancelAction }: TwoFactorSetupPageProps) {
           <p>{t("two-factor.setup-steps.setup-auth-app.description")}</p>
           <Alert
             variant={isExpired || isExpiringSoon ? "error" : "warning"}
-            showIcon={false}
             role="none"
-            className="w-full p-3"
             actions={
               isExpired ? (
                 <AlertActions>
@@ -347,15 +345,11 @@ export function TwoFactorSetupPage({ cancelAction }: TwoFactorSetupPageProps) {
               ) : undefined
             }
           >
-            <div className="flex items-center justify-between">
-              <p className="text-sm">
-                {isExpired
-                  ? t("two-factor.setup-steps.setup-auth-app.expired-notice")
-                  : t("two-factor.setup-steps.setup-auth-app.time-remaining", {
-                      time: timeRemaining,
-                    })}
-              </p>
-            </div>
+            {isExpired
+              ? t("two-factor.setup-steps.setup-auth-app.expired-notice")
+              : t("two-factor.setup-steps.setup-auth-app.time-remaining", {
+                  time: timeRemaining,
+                })}
           </Alert>
           <p className="text-2xl">
             {t("two-factor.setup-steps.setup-auth-app.scan-qr-code.self")}

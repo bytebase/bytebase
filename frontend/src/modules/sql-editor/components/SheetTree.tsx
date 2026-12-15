@@ -31,7 +31,7 @@ import { useTranslation } from "react-i18next";
 import { savedQueryServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
@@ -753,6 +753,18 @@ export function SheetTree({
     closeDeletedQueryTabs(savedQueries);
     if (savedQueries.some((name) => !completedDeletesRef.current.has(name)))
       throw new Error("Saved query deletion failed");
+  };
+
+  const confirmDeleteSavedQueries = async (names: string[]) => {
+    setDialogFailed(false);
+    try {
+      await doDeleteSavedQueries(names);
+    } catch (error) {
+      if (names.some((name) => unknownDeletesRef.current.has(name))) {
+        return "keep-open" as const;
+      }
+      throw error;
+    }
   };
 
   const verifyPendingDeletes = async () => {
@@ -1639,19 +1651,26 @@ export function SheetTree({
   // ---- Delete sheet dialog -------------------------------------------------
   const renderDeletionRecovery = () =>
     needsDeletionVerification ? (
-      <div className="flex flex-col gap-2">
-        <Alert variant="error" appearance="caption">
-          {t("sheet.hint-tips.delete-status-unverified")}
-        </Alert>
-        <Button
-          appearance="outline"
-          size="sm"
-          disabled={dialogPending}
-          onClick={() => void verifyPendingDeletes()}
-        >
-          {t("common.verify")}
-        </Button>
-      </div>
+      <Alert
+        variant="warning"
+        actions={
+          <AlertActions>
+            <Button
+              appearance="outline"
+              size="sm"
+              className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+              disabled={dialogPending}
+              onClick={() => void verifyPendingDeletes()}
+            >
+              {t("common.verify")}
+            </Button>
+          </AlertActions>
+        }
+      >
+        {t("sheet.hint-tips.delete-status-unverified")}
+      </Alert>
+    ) : dialogFailed ? (
+      <Alert variant="error">{t("common.failed")}</Alert>
     ) : null;
 
   const renderDeleteSheetDialog = () => {
@@ -1675,7 +1694,7 @@ export function SheetTree({
         })}
         confirmLabel={t("common.delete")}
         disabled={dialogPending || needsDeletionVerification}
-        onConfirm={() => doDeleteSavedQueries([name])}
+        onConfirm={() => confirmDeleteSavedQueries([name])}
       >
         {renderDeletionRecovery()}
       </ConfirmationPopover>
@@ -1692,25 +1711,22 @@ export function SheetTree({
           if (!open) cancelDialog();
         }}
       >
-        <DialogContent className="max-w-xl">
-          <DialogTitle>
-            {t("sheet.hint-tips.non-empty-folder-title")}
-          </DialogTitle>
-          <DialogDescription>
-            {t("sheet.hint-tips.non-empty-folder-loaded-content", {
-              count:
-                deleteDialogState.type === "delete-folders"
-                  ? deleteDialogState.savedQueries.length
-                  : 0,
-            })}
-          </DialogDescription>
-          {dialogFailed && (
-            <Alert variant="error" appearance="caption">
-              {t("common.failed")}
-            </Alert>
-          )}
+        <DialogContent className="flex max-w-xl flex-col gap-4">
+          <div>
+            <DialogTitle>
+              {t("sheet.hint-tips.non-empty-folder-title")}
+            </DialogTitle>
+            <DialogDescription>
+              {t("sheet.hint-tips.non-empty-folder-loaded-content", {
+                count:
+                  deleteDialogState.type === "delete-folders"
+                    ? deleteDialogState.savedQueries.length
+                    : 0,
+              })}
+            </DialogDescription>
+          </div>
           {renderDeletionRecovery()}
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               appearance="outline"
               size="sm"
@@ -1798,7 +1814,8 @@ export function SheetTree({
           if (deleteDialogState.type !== "multi-delete") return false;
           const { folders, savedQueries } = deleteDialogState;
           const resolve = multiDeleteResolveRef.current;
-          await doDeleteSavedQueries(savedQueries);
+          const result = await confirmDeleteSavedQueries(savedQueries);
+          if (result === "keep-open") return result;
           if (resolve !== multiDeleteResolveRef.current) return false;
           await moveFoldersToRoot(folders);
           if (resolve !== multiDeleteResolveRef.current) return false;
@@ -1827,17 +1844,22 @@ export function SheetTree({
           if (!open) cancelDialog();
         }}
       >
-        <DialogContent className="max-w-xl" aria-busy={dialogPending}>
-          <DialogTitle>
-            {t("sheet.hint-tips.duplicate-folder-name-title")}
-          </DialogTitle>
-          <DialogDescription>
-            {t("sheet.hint-tips.duplicate-folder-name-content", {
-              folder: existingLabel,
-            })}
-          </DialogDescription>
+        <DialogContent
+          className="flex max-w-xl flex-col gap-4"
+          aria-busy={dialogPending}
+        >
+          <div>
+            <DialogTitle>
+              {t("sheet.hint-tips.duplicate-folder-name-title")}
+            </DialogTitle>
+            <DialogDescription>
+              {t("sheet.hint-tips.duplicate-folder-name-content", {
+                folder: existingLabel,
+              })}
+            </DialogDescription>
+          </div>
           {dialogFailed && (
-            <Alert variant="error" appearance="caption">
+            <Alert variant={mergeOutcomeUnknown ? "warning" : "error"}>
               {t(
                 mergeOutcomeUnknown
                   ? "common.action-outcome-unknown"
@@ -1845,7 +1867,7 @@ export function SheetTree({
               )}
             </Alert>
           )}
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               appearance="outline"
               size="sm"

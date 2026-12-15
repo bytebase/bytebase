@@ -259,6 +259,12 @@ test("a failed page keeps rows and selections and retries in place", () => {
     name: "instance.neon.select.retry-page",
   });
   const actions = retry.closest('[data-slot="alert-actions"]');
+  expect(retry).toHaveClass(
+    "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
+  );
+  expect(retry.lastElementChild).toHaveClass(
+    "lucide-refresh-cw", "size-3.5", "shrink-0"
+  );
   expect(actions).toHaveClass("mt-3", "flex-wrap");
   expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
   expect(retry).not.toHaveClass("mt-3");
@@ -292,14 +298,43 @@ test("lists a Neon project that could not be enumerated as its own row with retr
   const row = screen
     .getByText(/project-failed.*misty-credit-15529086/)
     .closest("tr") as HTMLElement;
+  const alert = within(row).getByRole("alert");
+  expect(alert).toHaveClass("bg-error/10", "border-error/40");
+  expect(alert).toHaveTextContent("instance.neon.reason.access-denied");
+  expect(alert).toHaveTextContent("misty-credit-15529086");
+  const retry = within(alert).getByRole("button", {
+    name: /retry-project.*misty-credit-15529086/,
+  });
   expect(
-    within(row).getByText("instance.neon.reason.access-denied")
-  ).toBeVisible();
-  fireEvent.click(within(row).getByRole("button"));
+    retry.closest('[data-slot="alert-actions"]')?.parentElement
+  ).toHaveAttribute("data-slot", "alert-footer");
+  expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw");
+  expect(retry.lastElementChild).not.toHaveClass("motion-safe:animate-spin");
+  fireEvent.click(retry);
   expect(onRetryProject).toHaveBeenCalledWith("misty-credit-15529086");
   expect(
     screen.getByText(/status.failed-projects.*"count":1/)
   ).toBeVisible();
+});
+
+test("only disables the project retry that is in progress", () => {
+  const { onRetryProject } = renderStep({
+    failures: ["first", "second"].map((projectId) => ({
+      projectId,
+      reason: "VENDOR_UNAVAILABLE",
+      message: "",
+      retrying: projectId === "first",
+    })),
+  });
+  const pending = screen.getByRole("button", { name: /retry-project.*first/ });
+  expect(pending).toBeDisabled();
+  expect(pending).toHaveAttribute("aria-busy", "true");
+  expect(pending).toHaveTextContent("instance.neon.select.retrying");
+  expect(pending.lastElementChild).toHaveClass("motion-safe:animate-spin");
+  fireEvent.click(pending);
+  expect(onRetryProject).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /retry-project.*second/ }));
+  expect(onRetryProject).toHaveBeenCalledWith("second");
 });
 
 test("does not call an incomplete listing empty", () => {

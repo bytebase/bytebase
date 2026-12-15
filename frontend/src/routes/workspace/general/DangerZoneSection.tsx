@@ -98,14 +98,14 @@ export function DangerZoneSection() {
         title: t("settings.general.workspace.danger-zone.exited"),
       });
       window.location.href = "/";
-    } catch {
+    } catch (error) {
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
         title: t("settings.general.workspace.danger-zone.exit-failed"),
       });
       setExiting(false);
-      return false;
+      throw error;
     }
   }, [workspace?.name, t]);
 
@@ -128,6 +128,9 @@ export function DangerZoneSection() {
                 </p>
               </div>
               <ConfirmationPopover
+                failureTitle={t(
+                  "settings.general.workspace.danger-zone.exit-failed"
+                )}
                 open={exitOpen}
                 onOpenChange={setExitOpen}
                 title={t(

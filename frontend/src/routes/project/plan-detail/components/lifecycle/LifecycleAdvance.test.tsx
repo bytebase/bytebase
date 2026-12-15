@@ -143,23 +143,31 @@ describe("LifecycleAdvance tier 1", () => {
     rerender(<Harness blockers={[fix("statement")]} />);
 
     const notice = screen.getByRole("alert");
+    expect(notice).toHaveClass("border-error/40", "bg-error/10");
+    expect(notice.querySelector(":scope > svg")).toHaveClass("size-5");
     expect(notice).toHaveTextContent("statement");
     expect(notice).not.toHaveTextContent("title");
   });
 
-  test("marks a self-resolving blocker so it does not read as a chore", () => {
-    render(
-      <Harness
-        blockers={[
-          { id: "checks-running", kind: "wait", message: "checks are running" },
-        ]}
-      />
+  test("keeps the blocking error when only a running check remains", () => {
+    const check: AdvanceBlocker = {
+      id: "checks-running",
+      kind: "wait",
+      message: "checks are running",
+    };
+    const { rerender } = render(
+      <Harness blockers={[fix("title"), check]} />
     );
     pressPrimary();
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "plan.blocker.clears-on-its-own"
-    );
+    expect(screen.getByRole("alert")).toHaveClass("bg-error/10");
+
+    rerender(<Harness blockers={[check]} />);
+
+    const notice = screen.getByRole("alert");
+    expect(notice).toHaveClass("border-error/40", "bg-error/10");
+    expect(notice).toHaveTextContent(check.message);
+    expect(notice).toHaveTextContent("plan.blocker.clears-on-its-own");
   });
 
   test("does not mark a blocker the reader has to resolve", () => {
@@ -203,7 +211,7 @@ describe("LifecycleAdvance tier 1", () => {
 });
 
 describe("LifecycleAdvance tier 2", () => {
-  test("asks before advancing", () => {
+  test("asks before advancing with Cancel before the override in the warning footer", () => {
     const onAdvance = vi.fn();
     render(<Harness decision={DECISION} onAdvance={onAdvance} />);
 
@@ -216,6 +224,15 @@ describe("LifecycleAdvance tier 2", () => {
     expect(screen.getByTestId("popover")).toHaveTextContent(
       "issue.checks-warning-hint"
     );
+    const warning = screen.getByRole("note");
+    expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "text-main");
+    const actions = warning.querySelector(
+      '[data-slot="alert-footer"] [data-slot="alert-actions"]'
+    );
+    expect(Array.from(actions?.querySelectorAll("button") ?? [])).toEqual([
+      screen.getByRole("button", { name: "common.cancel" }),
+      screen.getByRole("button", { name: "plan.submit-review-anyway" }),
+    ]);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 

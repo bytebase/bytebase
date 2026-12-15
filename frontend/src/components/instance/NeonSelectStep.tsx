@@ -6,11 +6,10 @@ import {
   CircleDashed,
   LoaderCircle,
   RotateCw,
-  TriangleAlert,
 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -428,44 +427,38 @@ export function NeonSelectStep({
           {failures.length > 0 && (
             <TableBody striped={false}>
               {failures.map((failure) => (
-                <TableRow
-                  key={failure.projectId}
-                  className="bg-error/5 hover:bg-error/5"
-                >
-                  <TableCell className="align-top">
-                    <TriangleAlert className="size-4 text-error" />
-                  </TableCell>
-                  <TableCell colSpan={COLUMN_COUNT - 1}>
-                    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                      <div className="min-w-0">
-                        <div className="font-medium text-main break-words">
-                          {t("instance.neon.select.project-failed", {
-                            id: failure.projectId,
-                          })}
-                        </div>
-                        <p className="max-w-2xl text-xs leading-4 text-control">
-                          {neonReasonText(t, failure.reason, failure.message)}
-                        </p>
-                      </div>
-                      <Button
-                        appearance="outline"
-                        size="sm"
-                        disabled={failure.retrying}
-                        aria-label={t("instance.neon.select.retry-project", {
-                          id: failure.projectId,
-                        })}
-                        onClick={() => onRetryProject(failure.projectId)}
-                      >
-                        {failure.retrying ? (
-                          <LoaderCircle className="size-3.5 motion-safe:animate-spin" />
-                        ) : (
-                          <RotateCw className="size-3.5" />
-                        )}
-                        {failure.retrying
-                          ? t("instance.neon.select.retrying")
-                          : t("instance.neon.select.retry")}
-                      </Button>
-                    </div>
+                <TableRow key={failure.projectId}>
+                  <TableCell colSpan={COLUMN_COUNT}>
+                    <Alert
+                      variant="error"
+                      title={t("instance.neon.select.project-failed", {
+                        id: failure.projectId,
+                      })}
+                      description={neonReasonText(
+                        t,
+                        failure.reason,
+                        failure.message
+                      )}
+                      actions={
+                        <AlertActions>
+                          <AlertRetryButton
+                            aria-label={t(
+                              "instance.neon.select.retry-project",
+                              {
+                                id: failure.projectId,
+                              }
+                            )}
+                            aria-busy={failure.retrying}
+                            disabled={failure.retrying}
+                            onClick={() => onRetryProject(failure.projectId)}
+                          >
+                            {failure.retrying
+                              ? t("instance.neon.select.retrying")
+                              : t("instance.neon.select.retry")}
+                          </AlertRetryButton>
+                        </AlertActions>
+                      }
+                    />
                   </TableCell>
                 </TableRow>
               ))}
@@ -719,15 +712,12 @@ export function NeonSelectStep({
               description={pageFailureText(status.pageFailure)}
               actions={
                 <AlertActions>
-                  <Button
-                    appearance="outline"
-                    size="sm"
+                  <AlertRetryButton
                     disabled={status.loading || status.retryInSeconds > 0}
                     onClick={onLoadMore}
                   >
-                    <RotateCw className="size-3.5" />
                     {t("instance.neon.select.retry-page")}
-                  </Button>
+                  </AlertRetryButton>
                 </AlertActions>
               }
             />

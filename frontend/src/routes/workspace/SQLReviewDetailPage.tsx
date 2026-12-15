@@ -406,6 +406,7 @@ export function SQLReviewDetailPage({
       )}
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open={showDisableModal}
         onOpenChange={setShowDisableModal}
         anchor={actionAnchor}
@@ -418,6 +419,7 @@ export function SQLReviewDetailPage({
         onConfirm={onArchive}
       />
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open={showDeleteConfirm}
         onOpenChange={setShowDeleteConfirm}
         anchor={actionAnchor}

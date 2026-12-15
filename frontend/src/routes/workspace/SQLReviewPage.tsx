@@ -292,6 +292,7 @@ function PolicyTable({
       </div>
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         open={pendingDelete !== undefined}
         onOpenChange={(open) => {
           if (!open) setPendingDelete(undefined);

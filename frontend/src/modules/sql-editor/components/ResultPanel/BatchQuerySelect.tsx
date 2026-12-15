@@ -434,8 +434,23 @@ export function BatchQuerySelect({
     return null;
   }
 
+  const lookupFailed = !grantLoading && failedDatabases.length > 0;
+  const lookupStatus = (
+    <ExportGrantLookupStatus
+      batch
+      loading={grantLoading}
+      failed={lookupFailed}
+      onRetry={retry}
+    />
+  );
+
   return (
-    <div className="w-full flex flex-row justify-start items-center p-2 pb-0 gap-2 shrink-0">
+    <div
+      className={cn(
+        "w-full flex items-center px-2 pt-2 gap-x-2 shrink-0",
+        lookupFailed && "flex-wrap"
+      )}
+    >
       {showEmptySwitch && (
         <Tooltip
           content={t("sql-editor.batch-query.show-or-hide-empty-query-results")}
@@ -466,12 +481,8 @@ export function BatchQuerySelect({
         pre-seeds the uncovered set so the user can extend coverage
         without losing the immediate export.
       */}
-      <div className="mb-2 flex flex-row flex-wrap items-center gap-2">
-        <ExportGrantLookupStatus
-          loading={grantLoading}
-          failed={failedDatabases.length > 0}
-          onRetry={retry}
-        />
+      <div className="mb-2 flex flex-row flex-wrap items-center gap-2 empty:hidden">
+        {!lookupFailed && lookupStatus}
         {showExport && (
           <DataExportButton
             size="sm"
@@ -531,7 +542,12 @@ export function BatchQuerySelect({
         )}
       </div>
 
-      <div className="overflow-x-auto pb-2 flex-1">
+      <div
+        className={cn(
+          "overflow-x-auto pb-2 flex-1",
+          lookupFailed && "basis-36"
+        )}
+      >
         <div className="flex flex-row justify-start items-center gap-2">
           {filteredItems.map((item) => (
             <TabContextMenu
@@ -550,6 +566,7 @@ export function BatchQuerySelect({
           ))}
         </div>
       </div>
+      {lookupFailed && <div className="mb-2 w-full">{lookupStatus}</div>}
     </div>
   );
 }

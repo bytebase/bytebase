@@ -295,9 +295,7 @@ export function PlanDetailRollbackSheet({
                       />
                     </div>
                     {preview.error ? (
-                      <div className="rounded-sm border border-error/30 bg-error/5 p-3 text-sm text-error">
-                        {preview.error}
-                      </div>
+                      <Alert variant="error" description={preview.error} />
                     ) : preview.statement ? (
                       <ReadonlyMonaco
                         className="relative rounded-sm border border-control-border"

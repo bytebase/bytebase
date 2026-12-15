@@ -8,8 +8,11 @@ vi.mock("@/app/router", () => ({ router: { resolve: () => ({ href: "/" }), push:
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const roots: Root[] = [];
+const containers: HTMLElement[] = [];
 function render(props: Partial<ComponentProps<typeof AgentDraftAction>> = {}) {
   const container = document.createElement("div");
+  document.body.append(container);
+  containers.push(container);
   const root = createRoot(container);
   roots.push(root);
   const click = vi.fn();
@@ -17,7 +20,10 @@ function render(props: Partial<ComponentProps<typeof AgentDraftAction>> = {}) {
   act(() => root.render(<AgentDraftAction {...initial} />));
   return { container, root, click, initial, button: container.querySelector("button")! };
 }
-afterEach(() => act(() => { for (const root of roots.splice(0)) root.unmount(); }));
+afterEach(() => {
+  act(() => { for (const root of roots.splice(0)) root.unmount(); });
+  for (const container of containers.splice(0)) container.remove();
+});
 
 describe("AgentDraftAction", () => {
   test("keeps the original action before a failure", () => {
@@ -41,7 +47,8 @@ describe("AgentDraftAction", () => {
     const warning = container.querySelector('[role="alert"]')!;
     expect(warning).toHaveTextContent("agent.draft-handoff.retry-hint");
     expect(warning).toHaveClass("bg-warning/10", "text-main");
-    expect(warning.querySelector("button")).toBeNull();
+    expect(warning.querySelector('[data-slot="alert-footer"] [data-slot="alert-actions"]')).toContainElement(button);
+    expect(container.querySelectorAll("button")).toHaveLength(1);
     expect(button).toHaveTextContent("common.retry");
     expect(button).toHaveClass("border", "text-control");
     expect(button).not.toHaveClass("bg-accent/10");
@@ -60,11 +67,30 @@ describe("AgentDraftAction", () => {
     expect(button).toBeDisabled();
   });
 
-  test("keeps the same control when an action becomes retryable", () => {
+  test("keeps keyboard focus on the command when it moves into the alert", () => {
     const { container, root, initial, button } = render();
+    button.focus();
+    act(() => button.click());
+    act(() => root.render(<AgentDraftAction {...initial} loading />));
     act(() => root.render(<AgentDraftAction {...initial} failure="retryable" retryLabel="Retry selector" />));
-    expect(container.querySelector("button")).toBe(button);
-    expect(button).toHaveTextContent("Retry selector");
+    const retry = container.querySelector('[data-slot="alert-actions"] button');
+    expect(retry).toHaveFocus();
+    expect(retry).toHaveTextContent("Retry selector");
+    expect(container.querySelectorAll("button")).toHaveLength(1);
+  });
+
+  test("does not reclaim focus after the user leaves a pending action", () => {
+    const { container, root, initial, button } = render();
+    const input = document.createElement("input");
+    container.after(input);
+    containers.push(input);
+    button.focus();
+    act(() => button.click());
+    act(() => root.render(<AgentDraftAction {...initial} loading />));
+    input.focus();
+    input.blur();
+    act(() => root.render(<AgentDraftAction {...initial} failure="retryable" />));
+    expect(container.querySelector("button")).not.toHaveFocus();
   });
 
   test.each(["blocked", "retryable"] as const)("keeps completion final after %s and hides obsolete failures", (failure) => {

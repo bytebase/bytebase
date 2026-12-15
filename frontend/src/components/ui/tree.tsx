@@ -9,6 +9,7 @@ import type {
 } from "react-arborist";
 import { Tree as ArboristTree } from "react-arborist";
 import { useTranslation } from "react-i18next";
+import { Alert } from "@/components/ui/alert";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { cn } from "@/lib/utils";
 
@@ -71,6 +72,15 @@ function TreeRow({
   return renderNode?.({ node, style, dragHandle }) ?? null;
 }
 
+export function TreeRenderError({ className }: { className?: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className={cn("max-h-full overflow-y-auto p-2", className)}>
+      <Alert variant="error">{t("common.render-failed")}</Alert>
+    </div>
+  );
+}
+
 export function Tree<T>({
   data,
   renderNode,
@@ -90,7 +100,6 @@ export function Tree<T>({
   disableDrop = true,
   className,
 }: TreeProps<T>) {
-  const { t } = useTranslation();
   const treeRef = useRef<TreeApi<TreeDataNode<T>> | null>(null);
   const prevExpandedRef = useRef<readonly string[] | undefined>(undefined);
   // react-arborist fires `onToggle` synchronously inside `tree.open()` /
@@ -192,23 +201,18 @@ export function Tree<T>({
       }
     : baseSearchMatch;
 
+  // react-arborist throws on malformed data (e.g. a falsy node id).
+  // Contain the failure to this pane and retry when the data changes.
   return (
-    <div
-      className={cn("outline-none focus:outline-none rounded-sm", className)}
+    <ErrorBoundary
+      resetKey={data}
+      fallback={<TreeRenderError className={className} />}
+      onError={(error) => {
+        console.error("[Tree] failed to render tree data:", error);
+      }}
     >
-      {/* react-arborist hard-throws on malformed data (e.g. a falsy node
-          id). Contain that to this pane — a broken tree must not unmount
-          the whole app. */}
-      <ErrorBoundary
-        resetKey={data}
-        fallback={
-          <div className="px-2 py-1 text-sm text-control-light">
-            {t("common.render-failed")}
-          </div>
-        }
-        onError={(error) => {
-          console.error("[Tree] failed to render tree data:", error);
-        }}
+      <div
+        className={cn("outline-none focus:outline-none rounded-sm", className)}
       >
         <RenderNodeContext.Provider value={renderNode as RenderNode}>
           <ArboristTree<TreeDataNode<T>>
@@ -235,7 +239,7 @@ export function Tree<T>({
             {TreeRow as ElementType<NodeRendererProps<TreeDataNode<T>>>}
           </ArboristTree>
         </RenderNodeContext.Provider>
-      </ErrorBoundary>
-    </div>
+      </div>
+    </ErrorBoundary>
   );
 }

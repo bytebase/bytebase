@@ -135,7 +135,11 @@ import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentActionReceiptActions } from "./AgentActionReceiptActions";
 import { AgentAIConfigurationRecovery } from "./AgentAIConfigurationRecovery";
 import { AgentApiRecovery } from "./AgentApiRecovery";
-import { AgentDraftActionControl } from "./AgentDraftAction";
+import {
+  AgentDraftActionControl,
+  AgentDraftRetryAlert,
+  useDraftRetryFocus,
+} from "./AgentDraftAction";
 import { AgentErrorDetails } from "./AgentErrorDetails";
 import {
   AgentPrimaryAction,
@@ -804,18 +808,20 @@ function AgentExpressionDraftActions({
     if (mode === "selector") setSelectorFailure(next);
     else setRawFailure(next);
   };
-  const [failedMode, setFailedMode] = useState<AgentExpressionDraftMode>();
-  const failure = appliedMode
-    ? undefined
-    : failedMode
-      ? failures[failedMode]
-      : (selectorFailure ?? rawFailure);
   const canApplySelector = useAgentStore((state) =>
     state.canApplyExpressionDraft(chatId, "selector")
   );
   const canApplyRaw = useAgentStore((state) =>
     state.canApplyExpressionDraft(chatId, "raw")
   );
+  const retrySelector =
+    canApplySelector && !appliedMode && selectorFailure === "retryable";
+  const retryRaw = canApplyRaw && !appliedMode && rawFailure === "retryable";
+  const selectorFocus = useDraftRetryFocus(
+    retrySelector,
+    applyingMode === "selector"
+  );
+  const rawFocus = useDraftRetryFocus(retryRaw, applyingMode === "raw");
 
   if (!canApplySelector && !canApplyRaw) return null;
 
@@ -823,8 +829,6 @@ function AgentExpressionDraftActions({
     if (applyingMode || appliedMode || failures[mode] === "blocked") return;
     const handoffContext = captureAgentPageHandoffContext(chatId);
     setApplyingMode(mode);
-    setFailedMode(undefined);
-    setFailure(mode);
     try {
       if (await applyAgentExpressionDraft(chatId, expression, mode)) {
         setFailure(mode);
@@ -832,19 +836,60 @@ function AgentExpressionDraftActions({
         minimizeAgentAfterPageHandoff(handoffContext);
       } else {
         setFailure(mode, "retryable");
-        setFailedMode(mode);
       }
     } catch (error) {
       setFailure(
         mode,
         error instanceof DraftHandoffBlockedError ? "blocked" : "retryable"
       );
-      setFailedMode(mode);
     } finally {
       setApplyingMode(undefined);
     }
   };
 
+  const blocked =
+    !appliedMode &&
+    ((canApplySelector && selectorFailure === "blocked") ||
+      (canApplyRaw && rawFailure === "blocked"));
+  const selector = canApplySelector && (
+    <AgentDraftActionControl
+      {...selectorFocus}
+      type="button"
+      actionKind="apply"
+      data-agent-expression-draft="selector"
+      failure={appliedMode ? undefined : selectorFailure}
+      blockedMessage={t("cel.agent-help.invalid")}
+      retryLabel={t("cel.agent-help.retry-selector")}
+      disabled={Boolean(applyingMode || appliedMode)}
+      loading={applyingMode === "selector"}
+      completed={appliedMode === "selector"}
+      onClick={() => void apply("selector")}
+    >
+      {appliedMode === "selector"
+        ? t("cel.agent-help.applied-selector")
+        : t("cel.agent-help.apply-selector")}
+    </AgentDraftActionControl>
+  );
+  const raw = canApplyRaw && (
+    <AgentDraftActionControl
+      {...rawFocus}
+      type="button"
+      actionKind="apply"
+      data-agent-expression-draft="raw"
+      emphasis={canApplySelector ? "secondary" : "primary"}
+      failure={appliedMode ? undefined : rawFailure}
+      blockedMessage={t("cel.agent-help.invalid")}
+      retryLabel={t("cel.agent-help.retry-raw")}
+      disabled={Boolean(applyingMode || appliedMode)}
+      loading={applyingMode === "raw"}
+      completed={appliedMode === "raw"}
+      onClick={() => void apply("raw")}
+    >
+      {appliedMode === "raw"
+        ? t("cel.agent-help.applied-raw")
+        : t("cel.agent-help.apply-raw")}
+    </AgentDraftActionControl>
+  );
   return (
     <div
       className="mt-2 flex w-full min-w-0 flex-col gap-2"
@@ -855,52 +900,21 @@ function AgentExpressionDraftActions({
       <p className="text-xs text-control-light">
         {t("cel.agent-help.unsaved")}
       </p>
-      {failure && (
-        <Alert variant="warning">
-          {failure === "blocked"
-            ? t("cel.agent-help.invalid")
-            : t("agent.draft-handoff.retry-hint")}
-        </Alert>
+      {(retrySelector || retryRaw) && (
+        <AgentDraftRetryAlert>
+          {retryRaw && raw}
+          {retrySelector && selector}
+        </AgentDraftRetryAlert>
       )}
-      <AgentActionGroup align="start">
-        {canApplySelector && (
-          <AgentDraftActionControl
-            type="button"
-            actionKind="apply"
-            data-agent-expression-draft="selector"
-            failure={failures.selector}
-            blockedMessage={t("cel.agent-help.invalid")}
-            retryLabel={t("cel.agent-help.retry-selector")}
-            disabled={Boolean(applyingMode || appliedMode)}
-            loading={applyingMode === "selector"}
-            completed={appliedMode === "selector"}
-            onClick={() => void apply("selector")}
-          >
-            {appliedMode === "selector"
-              ? t("cel.agent-help.applied-selector")
-              : t("cel.agent-help.apply-selector")}
-          </AgentDraftActionControl>
-        )}
-        {canApplyRaw && (
-          <AgentDraftActionControl
-            type="button"
-            actionKind="apply"
-            data-agent-expression-draft="raw"
-            emphasis={canApplySelector ? "secondary" : "primary"}
-            failure={failures.raw}
-            blockedMessage={t("cel.agent-help.invalid")}
-            retryLabel={t("cel.agent-help.retry-raw")}
-            disabled={Boolean(applyingMode || appliedMode)}
-            loading={applyingMode === "raw"}
-            completed={appliedMode === "raw"}
-            onClick={() => void apply("raw")}
-          >
-            {appliedMode === "raw"
-              ? t("cel.agent-help.applied-raw")
-              : t("cel.agent-help.apply-raw")}
-          </AgentDraftActionControl>
-        )}
-      </AgentActionGroup>
+      {blocked && (
+        <Alert variant="warning">{t("cel.agent-help.invalid")}</Alert>
+      )}
+      {((selector && !retrySelector) || (raw && !retryRaw)) && (
+        <AgentActionGroup align="start">
+          {!retrySelector && selector}
+          {!retryRaw && raw}
+        </AgentActionGroup>
+      )}
     </div>
   );
 }
@@ -2054,55 +2068,46 @@ export function AgentChat({
               (msg.metadata?.error ||
                 (msg.metadata?.legacySqlStatus &&
                   msg.metadata.legacySqlStatus !== "DONE")) && (
-                <p className="mt-1 text-xs text-error">
-                  {[
+                <Alert
+                  role="note"
+                  className="mt-3"
+                  variant="error"
+                  title={
                     msg.metadata.legacySqlStatus === "LOADING"
                       ? t("agent.interrupted")
                       : msg.metadata.legacySqlStatus === "FAILED"
                         ? t("agent.request-failed")
-                        : "",
-                    msg.metadata.error,
-                  ]
-                    .filter(Boolean)
-                    .join(": ")}
-                </p>
+                        : undefined
+                  }
+                  description={msg.metadata.error}
+                />
               )}
             {showInterruption && (
-              <div
+              <Alert
                 role="status"
                 data-agent-interruption-status
-                className="mt-3 rounded-sm border border-block-border bg-control-bg px-2 py-1.5 text-xs"
-              >
-                <div>
-                  <span
-                    className={cn(
-                      "min-w-0 break-words font-medium",
-                      interruption.reason === "user"
-                        ? "text-warning"
-                        : "text-error"
-                    )}
-                  >
-                    {interruption.reason === "user"
-                      ? t("agent.request-stopped-by-user")
-                      : t("agent.interrupted")}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-control-light">
-                  {interruption.reason === "user"
+                className="mt-3"
+                variant={interruption.reason === "user" ? "warning" : "error"}
+                title={
+                  interruption.reason === "user"
+                    ? t("agent.request-stopped-by-user")
+                    : t("agent.interrupted")
+                }
+                description={
+                  interruption.reason === "user"
                     ? t("agent.request-stopped-retry-hint")
-                    : t("agent.interrupted-retry-hint")}
-                </div>
-                {canRetry && (
-                  <AlertActions
-                    className="mt-2"
-                    data-agent-interruption-actions
-                  >
-                    <AgentPrimaryAction actionKind="retry" onClick={onRetry}>
-                      {t("agent.retry-last-chat-turn")}
-                    </AgentPrimaryAction>
-                  </AlertActions>
-                )}
-              </div>
+                    : t("agent.interrupted-retry-hint")
+                }
+                actions={
+                  canRetry ? (
+                    <AlertActions data-agent-interruption-actions>
+                      <AgentPrimaryAction actionKind="retry" onClick={onRetry}>
+                        {t("agent.retry-last-chat-turn")}
+                      </AgentPrimaryAction>
+                    </AlertActions>
+                  ) : undefined
+                }
+              />
             )}
           </div>
         );
@@ -2145,17 +2150,11 @@ export function AgentChat({
       ) : (
         feedback === "error" &&
         error && (
-          <div
-            className="rounded-sm bg-error/10 px-3 py-2 text-sm text-error"
-            role="alert"
-          >
-            <div className="min-w-0 break-words" data-agent-error-summary>
-              {getAgentErrorSummary(error) ?? t("agent.request-failed")}
-            </div>
-            <AgentErrorDetails
-              error={error}
-              actions={
-                canRetryError ? (
+          <Alert
+            variant="error"
+            actions={
+              canRetryError ? (
+                <AlertActions data-agent-error-actions>
                   <AgentPrimaryAction
                     actionKind="retry"
                     data-agent-retry
@@ -2163,10 +2162,15 @@ export function AgentChat({
                   >
                     {t("agent.retry-last-chat-turn")}
                   </AgentPrimaryAction>
-                ) : undefined
-              }
-            />
-          </div>
+                </AlertActions>
+              ) : undefined
+            }
+          >
+            <div className="min-w-0 break-words" data-agent-error-summary>
+              {getAgentErrorSummary(error) ?? t("agent.request-failed")}
+            </div>
+            <AgentErrorDetails error={error} />
+          </Alert>
         )
       )}
     </div>

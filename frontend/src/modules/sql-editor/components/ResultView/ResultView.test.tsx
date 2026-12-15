@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { orgPolicyServiceClientConnect } from "@/api";
+import { RequestQueryButton } from "@/modules/sql-editor/components/RequestQueryButton";
 import { useAppStore } from "@/stores/app";
 import type { SQLEditorQueryParams } from "@/types";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
@@ -30,6 +31,8 @@ import {
   QueryRowSchema,
   RowValueSchema,
 } from "@/types/proto-es/v1/sql_service_pb";
+import { hasProjectPermissionV2 } from "@/utils/iam/permission";
+import { extractDatabaseResourceName } from "@/utils/v1/database";
 import { ResultView } from "./ResultView";
 
 const {
@@ -78,7 +81,7 @@ vi.mock("@/modules/sql-editor/components/RequestExportButton", () => ({
 }));
 
 vi.mock("@/modules/sql-editor/components/RequestQueryButton", () => ({
-  RequestQueryButton: () => null,
+  RequestQueryButton: vi.fn(() => null),
 }));
 
 vi.mock("@/modules/sql-editor/components/useExportGrantBypass", () => ({
@@ -137,11 +140,11 @@ vi.mock("@/modules/sql-editor/store/tab", () => ({
 
 vi.mock("@/utils/iam/permission", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/iam/permission")>()),
-  hasProjectPermissionV2: () => false,
+  hasProjectPermissionV2: vi.fn(() => false),
 }));
 
 vi.mock("@/utils/v1/database", () => ({
-  extractDatabaseResourceName: () => ({ databaseName: "main" }),
+  extractDatabaseResourceName: vi.fn(() => ({ databaseName: "main" })),
   getDatabaseProject: () => "projects/prod",
   getInstanceResource: () => ({ engine: Engine.POSTGRES }),
 }));
@@ -153,16 +156,19 @@ vi.mock("./EmptyView", () => ({
 vi.mock("./SingleResultView", () => ({
   SingleResultView: ({
     execution,
+    exportGrantError,
     onExport,
     requestExportSlot,
     showExport,
   }: {
     execution?: unknown;
+    exportGrantError?: React.ReactNode;
     onExport: (request: unknown) => void;
     requestExportSlot?: React.ReactNode;
     showExport: boolean;
   }) => (
     <>
+      {exportGrantError}
       {execution && <button type="button">Analyze with Agent</button>}
       {showExport ? (
         <button
@@ -236,6 +242,9 @@ const grantLookup = ({ grantName = "", unmatchedDatabases = [] as string[] }) =>
 describe("ResultView", () => {
   afterEach(() => vi.restoreAllMocks());
   beforeEach(() => {
+    vi.mocked(RequestQueryButton).mockReset();
+    vi.mocked(hasProjectPermissionV2).mockReset();
+    vi.mocked(extractDatabaseResourceName).mockReset();
     vi.spyOn(orgPolicyServiceClientConnect, "getPolicy").mockImplementation(
       () => new Promise(() => {})
     );
@@ -571,6 +580,90 @@ describe("ResultView", () => {
     }
   );
 
+  test("groups the access request with Show in editor in one alert", () => {
+    vi.mocked(RequestQueryButton).mockReturnValue(
+      <button type="button">Request access</button>
+    );
+    const denied = create(QueryResultSchema, {
+      statement: executeParams.statement,
+      error: "Access denied",
+      detailedError: {
+        case: "permissionDenied",
+        value: {
+          requiredPermissions: ["bb.sql.select"],
+          resources: [database.name],
+        },
+      },
+    });
+    render(
+      <ResultView
+        executeParams={executeParams}
+        database={database}
+        resultSet={{ error: "", results: [denied] }}
+      />
+    );
+    const alert = screen.getByRole("alert");
+    const row = alert.querySelector('[data-slot="alert-actions"]');
+    expect(row).toContainElement(
+      screen.getByRole("button", { name: "Request access" })
+    );
+    expect(row).toContainElement(
+      screen.getByRole("button", { name: "sql-editor.show-in-editor" })
+    );
+    expect(vi.mocked(RequestQueryButton).mock.calls[0][0]).toMatchObject({
+      size: "sm",
+      statement: executeParams.statement,
+      permissionDeniedDetail: denied.detailedError.value,
+    });
+  });
+
+  function renderMissingDatabase(canSync: boolean) {
+    vi.mocked(hasProjectPermissionV2).mockReturnValue(canSync);
+    vi.mocked(extractDatabaseResourceName).mockReturnValue({
+      database: database.name,
+      databaseName: "main",
+      instance: "instances/prod",
+      instanceName: "prod",
+    });
+    render(
+      <ResultView
+        executeParams={executeParams}
+        database={database}
+        resultSet={{ error: "resource not found", results: [] }}
+      />
+    );
+  }
+
+  test("keeps sync in the missing database alert and only syncs on request", async () => {
+    renderMissingDatabase(true);
+    const { syncDatabase, getOrFetchDatabaseMetadata } = useAppStore.getState();
+    const sync = screen.getByRole("button", { name: "database.sync-database" });
+    const row = screen
+      .getByRole("alert")
+      .querySelector('[data-slot="alert-actions"]');
+    expect(row).toContainElement(sync);
+    expect(sync).toHaveClass("min-h-7", "whitespace-normal", "wrap-anywhere");
+    expect(syncDatabase).not.toHaveBeenCalled();
+    fireEvent.click(sync);
+    await waitFor(() =>
+      expect(getOrFetchDatabaseMetadata).toHaveBeenCalledWith({
+        database: database.name,
+        skipCache: true,
+      })
+    );
+    expect(syncDatabase).toHaveBeenCalledWith(database.name);
+  });
+
+  test("leaves no visible recovery row without sync permission", () => {
+    renderMissingDatabase(false);
+    expect(screen.queryByRole("button")).toBeNull();
+    const row = screen
+      .getByRole("alert")
+      .querySelector('[data-slot="alert-actions"]');
+    expect(row).toBeEmptyDOMElement();
+    expect(row).toHaveClass("empty:hidden");
+  });
+
   test("does not offer diagnosis for permission denials or errors with no result", () => {
     const denied = create(QueryResultSchema, {
       error: "Access denied",
@@ -629,6 +722,35 @@ describe("ResultView", () => {
     error: "",
     results: [create(QueryResultSchema, { statement: "SELECT 1" })],
   };
+
+  test.each([1, 2])("keeps one retryable export error outside the controls for %i result sets", (count) => {
+    const retry = vi.fn();
+    useExportGrantBypass.mockReturnValue({
+      loading: false, failedDatabases: [database.name], matchedDatabases: [],
+      unmatchedDatabases: [database.name], grantName: "", retry,
+    });
+    render(<ResultView executeParams={executeParams} database={database}
+      resultSet={{ error: "", results: Array.from({ length: count }, () => queryResult.results[0]) }} />);
+    const notice = screen.getByRole("alert");
+    expect(notice).toHaveClass("bg-error/10", "border-error/40");
+    expect(notice.closest('[role="tablist"], .result-toolbar')).toBeNull();
+    expect(notice.parentElement).toHaveClass("mb-2", "shrink-0");
+    if (count === 2) {
+      const panel = screen.getByRole("tabpanel");
+      const header = screen.getByRole("tablist").parentElement;
+      expect(header?.nextElementSibling).toBe(notice.parentElement);
+      expect(panel.previousElementSibling).toBe(notice.parentElement);
+      expect(notice.parentElement).toHaveClass("mt-2");
+      expect(panel.parentElement).not.toHaveClass("overflow-hidden");
+      expect(panel).toHaveClass("mt-0");
+      expect(panel).not.toHaveClass("overflow-hidden");
+    } else {
+      expect(notice.parentElement).not.toHaveClass("mt-2");
+    }
+    expect(screen.queryByTestId("request-export")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "sql-editor.export-grant-lookup-retry" }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
 
   test("bb.sql.export offers Export without looking up a grant", () => {
     exportAccess.databasesWithExport = [database.name];

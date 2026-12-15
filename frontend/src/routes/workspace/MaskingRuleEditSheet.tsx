@@ -20,7 +20,6 @@ import {
   type MaskingAlgorithmChange,
   MaskingAlgorithmFields,
 } from "@/components/MaskingAlgorithmFields";
-import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -102,7 +101,6 @@ export interface MaskingRuleEditSheetProps {
   optionConfigMap: Map<Factor, OptionConfig>;
   maskingRule?: MaskingRulePolicy_MaskingRule;
   initialDraft?: MaskingRuleInitialDraft;
-  saveError?: boolean;
   topContent?: ReactNode;
   editorRef: Ref<MaskingRuleEditorHandle>;
   onCancel: () => void;
@@ -161,7 +159,6 @@ export function MaskingRuleEditSheet({
   optionConfigMap,
   maskingRule,
   initialDraft,
-  saveError,
   topContent,
   editorRef,
   onCancel,
@@ -212,7 +209,6 @@ export function MaskingRuleEditSheet({
             optionConfigMap={optionConfigMap}
             maskingRule={stable.maskingRule}
             initialDraft={stable.initialDraft}
-            saveError={saveError}
             topContent={topContent}
             editorRef={editorRef}
             onCancel={onCancel}
@@ -233,7 +229,6 @@ interface MaskingRuleEditFormProps {
   optionConfigMap: Map<Factor, OptionConfig>;
   maskingRule: MaskingRulePolicy_MaskingRule;
   initialDraft?: MaskingRuleInitialDraft;
-  saveError?: boolean;
   topContent?: ReactNode;
   editorRef: Ref<MaskingRuleEditorHandle>;
   onCancel: () => void;
@@ -249,7 +244,6 @@ function MaskingRuleEditForm({
   optionConfigMap,
   maskingRule,
   initialDraft,
-  saveError,
   topContent,
   editorRef,
   onCancel,
@@ -322,6 +316,8 @@ function MaskingRuleEditForm({
   >(initialAlgorithmState);
   const [algorithmFieldsKey, setAlgorithmFieldsKey] = useState(0);
   const [algorithmErrorMessage, setAlgorithmErrorMessage] = useState("");
+  const [algorithmHasUnserializedDraft, setAlgorithmHasUnserializedDraft] =
+    useState(false);
   const [configuringAlgorithm, setConfiguringAlgorithm] = useState(() =>
     Boolean(getMaskingType(initialAlgorithmState))
   );
@@ -383,6 +379,7 @@ function MaskingRuleEditForm({
     (next: MaskingAlgorithmChange) => {
       setAlgorithm(next.algorithm);
       setAlgorithmErrorMessage(next.errorMessage);
+      setAlgorithmHasUnserializedDraft(Boolean(next.hasUnserializedDraft));
     },
     []
   );
@@ -406,6 +403,7 @@ function MaskingRuleEditForm({
   const currentSemanticType = preservingLegacy ? maskingRule.semanticType : "";
   const algorithmUnchanged =
     mode === "EDIT" &&
+    !algorithmHasUnserializedDraft &&
     Boolean(maskingRule.algorithm?.mask?.case) &&
     isEqual(algorithm, maskingRule.algorithm);
   const invalidCondition = !validateSimpleExpr(expr);
@@ -715,16 +713,8 @@ function MaskingRuleEditForm({
         </SheetTitle>
       </SheetHeader>
 
-      <SheetBody>
+      <SheetBody className="gap-4">
         {topContent}
-        {saveError && (
-          <Alert
-            variant="error"
-            description={t(
-              "settings.sensitive-data.global-rules.error.save-failed"
-            )}
-          />
-        )}
         <FormFieldGroup>
           <FormField
             title={

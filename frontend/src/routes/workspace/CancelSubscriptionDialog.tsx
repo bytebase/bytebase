@@ -1,6 +1,7 @@
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,9 +9,9 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { FormError } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 
 // Stripe cancellation_details.feedback enum values.
 // See https://stripe.com/docs/api/subscriptions/cancel
@@ -128,10 +129,12 @@ export function CancelSubscriptionDialog({
               {comment.length}/{COMMENT_MAX_LENGTH}
             </div>
           </div>
+          {failed && <Alert variant="error">{t("common.failed")}</Alert>}
         </div>
 
-        {failed && <FormError>{t("common.failed")}</FormError>}
-        <div className="mt-6 flex justify-end gap-x-2">
+        <div
+          className={cn("flex justify-end gap-x-2", failed ? "mt-4" : "mt-6")}
+        >
           <Button
             appearance="outline"
             disabled={submitting}

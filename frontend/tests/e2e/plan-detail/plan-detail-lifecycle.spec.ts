@@ -448,12 +448,14 @@ test.describe("Failed checks resolve to a blocker or one explicit override (S2)"
     await page.waitForLoadState("networkidle");
     await planPage.headerReadyForReviewButton.click();
 
-    const submitAnyway = page.getByRole("button", {
+    const decision = page.getByRole("note").filter({
+      hasText: "Some checks were not successful",
+    });
+    const submitAnyway = decision.getByRole("button", {
       name: "Submit anyway",
       exact: true,
     });
     await expect(submitAnyway).toBeVisible();
-    const decision = submitAnyway.locator("..").locator("..");
     await expect(
       decision.getByText("Some checks were not successful", { exact: true }),
     ).toBeVisible();
@@ -468,14 +470,12 @@ test.describe("Failed checks resolve to a blocker or one explicit override (S2)"
     ).toHaveCount(0);
     await expect(decision.getByRole("checkbox")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await decision.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(submitAnyway).toHaveCount(0);
     await waitForIssueDraft(seeded.issueName, true);
 
     await planPage.headerReadyForReviewButton.click();
-    await page
-      .getByRole("button", { name: "Submit anyway", exact: true })
-      .click();
+    await submitAnyway.click();
     await waitForIssueDraft(seeded.issueName, false);
     await expect(planPage.headerStatusPill("Under review")).toBeVisible({
       timeout: 15_000,

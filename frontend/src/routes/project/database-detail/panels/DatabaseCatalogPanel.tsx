@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { PermissionGuard } from "@/components/PermissionGuard";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FeatureModal } from "@/components/ui/feature-modal";
@@ -524,11 +524,14 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
                   .join(".")
               : "",
           })}
-        >
-          <Button appearance="outline" onClick={() => setDeleteOpen(true)}>
-            {t("common.retry")}
-          </Button>
-        </Alert>
+          actions={
+            <AlertActions>
+              <AlertRetryButton onClick={() => setDeleteOpen(true)}>
+                {t("common.retry")}
+              </AlertRetryButton>
+            </AlertActions>
+          }
+        />
       )}
 
       <SensitiveColumnTable
@@ -587,6 +590,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
       />
 
       <ConfirmationPopover
+        failureTitle={t("common.failed")}
         anchor={deleteAnchor}
         open={deleteOpen}
         onOpenChange={(open) => {

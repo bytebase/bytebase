@@ -3,6 +3,7 @@ import { StrictMode, type MouseEvent, type ReactNode } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { PROJECT_V1_ROUTE_DETAIL } from "@/app/router/handles";
 import type { SelectionAction } from "@/components/SelectionActionBar";
+import { pushNotification } from "@/stores";
 import { State } from "@/types/proto-es/v1/common_pb";
 import { ProjectsPage } from "./ProjectsPage";
 
@@ -10,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   fetchProjectList: vi.fn(),
   getProjectByName: vi.fn(),
   getProject: vi.fn(),
+  batchDeleteProjects: vi.fn(),
+  archiveProject: vi.fn(),
   batchPurgeProjects: vi.fn(),
   restoreProject: vi.fn(),
   canManage: vi.fn(() => false),
@@ -22,6 +25,8 @@ vi.mock("@/stores/app", () => {
     fetchProjectList: mocks.fetchProjectList,
     getProjectByName: mocks.getProjectByName,
     restoreProject: mocks.restoreProject,
+    archiveProject: mocks.archiveProject,
+    batchDeleteProjects: mocks.batchDeleteProjects,
     batchPurgeProjects: mocks.batchPurgeProjects,
   };
   return {
@@ -74,23 +79,29 @@ vi.mock("@/components/ProjectTable", () => ({
     onRowClick,
     onSelectedChange,
     selectedProjectNames,
+    renderActions,
   }: {
     projectList: { name: string }[];
     onRowClick?: (project: { name: string }, event: MouseEvent<HTMLElement>) => void;
     onSelectedChange: (names: string[]) => void;
     selectedProjectNames: string[];
+    renderActions: (project: { name: string }) => ReactNode;
   }) => (
     <div>
       <button onClick={() => onSelectedChange(projectList.map((p) => p.name))}>Select projects</button>
       <output aria-label="Selected projects">{selectedProjectNames.join(",")}</output>
       {projectList.map((project) => (
-        <button
-          key={project.name}
-          type="button"
-          onClick={(event) => onRowClick?.(project, event)}
-        >
-          {project.name}
-        </button>
+        <div key={project.name}>
+          <button
+            type="button"
+            onClick={(event) => onRowClick?.(project, event)}
+          >
+            {project.name}
+          </button>
+          <div role="group" aria-label={`Actions for ${project.name}`}>
+            {renderActions(project)}
+          </div>
+        </div>
       ))}
     </div>
   ),
@@ -129,6 +140,7 @@ vi.mock("@/lib/productIntro", () => ({
 vi.mock("@/utils", async (original) => ({
   ...(await original<typeof import("@/utils")>()),
   hasWorkspacePermissionV2: mocks.canManage,
+  hasProjectPermissionV2: mocks.canManage,
 }));
 
 describe("ProjectsPage", () => {
@@ -197,13 +209,80 @@ describe("ProjectsPage", () => {
     mocks.getProjectByName.mockReturnValue({ ...project, state: State.ACTIVE });
     fireEvent.click(within(dialog).getByRole("button", { name: "common.delete" }));
 
-    expect(await view.findByText("common.failed")).toBeDefined();
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("common.failed");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
     expect(mocks.batchPurgeProjects).not.toHaveBeenCalled();
     view.unmount();
     mocks.canManage.mockReturnValue(false);
   });
 
+  test.each([
+    ["archive", State.ACTIVE, "dialog", mocks.batchDeleteProjects],
+    ["delete", State.DELETED, "alertdialog", mocks.batchPurgeProjects],
+  ] as const)("batch %s shows a single detailed error in the dialog, cleared on retry", async (action, state, role, save) => {
+    vi.clearAllMocks();
+    mocks.canManage.mockReturnValue(true);
+    const project = { name: "projects/sample", title: "Sample", state };
+    mocks.fetchProjectList.mockResolvedValue({ projects: [project], nextPageToken: "" });
+    mocks.getProjectByName.mockReturnValue(project);
+    save.mockRejectedValueOnce(new Error("Operation blocked by policy"));
+    const view = render(<ProjectsPage />);
+    try {
+      await view.findByRole("button", { name: project.name });
+      fireEvent.click(view.getByRole("button", { name: "Select projects" }));
+      fireEvent.click(view.getByRole("button", { name: `common.${action}` }));
+      const dialog = await view.findByRole(role);
+      const submit = within(dialog).getByRole("button", { name: `common.${action}` });
+      expect(submit.parentElement).toHaveClass("mt-6");
+      fireEvent.click(submit);
+      const error = await within(dialog).findByRole("alert");
+      expect(error).toHaveTextContent("Operation blocked by policy");
+      expect(error).toHaveTextContent(`project.batch.${action}.error`);
+      expect(error).toHaveClass("mt-4");
+      expect(submit.parentElement).toHaveClass("mt-4");
+      expect(save).toHaveBeenCalledWith([project.name]);
+      expect(pushNotification).toHaveBeenCalledWith(expect.objectContaining({
+        style: "CRITICAL",
+        title: `project.batch.${action}.error`,
+        description: "Operation blocked by policy",
+      }));
+      fireEvent.click(submit);
+      await waitFor(() => expect(view.queryByRole(role)).toBeNull());
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(pushNotification).toHaveBeenLastCalledWith(expect.objectContaining({
+        style: "SUCCESS",
+        title: `project.batch.${action}.success`,
+      }));
+    } finally {
+      view.unmount();
+      mocks.canManage.mockReturnValue(false);
+    }
+  });
+
+  test("a row archive failure keeps one detailed alert in its confirmation", async () => {
+    vi.clearAllMocks();
+    mocks.canManage.mockReturnValue(true);
+    const project = { name: "projects/sample", title: "Sample", state: State.ACTIVE };
+    mocks.fetchProjectList.mockResolvedValue({ projects: [project], nextPageToken: "" });
+    mocks.archiveProject.mockRejectedValueOnce(new Error("Operation blocked by policy"));
+    const view = render(<ProjectsPage />);
+    try {
+      const actions = await view.findByRole("group", { name: `Actions for ${project.name}` });
+      fireEvent.click(within(actions).getByRole("button"));
+      fireEvent.click(await view.findByRole("menuitem", { name: "common.archive" }));
+      const popover = within(await view.findByRole("dialog"));
+      fireEvent.click(popover.getByRole("button", { name: "common.archive" }));
+      expect(await popover.findByRole("alert")).toHaveTextContent("Operation blocked by policy");
+      expect(mocks.archiveProject).toHaveBeenCalledWith(project);
+    } finally {
+      view.unmount();
+      mocks.canManage.mockReturnValue(false);
+    }
+  });
+
   test("restores once and retains only projects still needing restoration after a partial failure", async () => {
+    vi.clearAllMocks();
     mocks.canManage.mockReturnValue(true);
     const names = ["projects/ok", "projects/lost", "projects/failed"];
     const projects = names.map((name) => ({ name, state: State.DELETED }));

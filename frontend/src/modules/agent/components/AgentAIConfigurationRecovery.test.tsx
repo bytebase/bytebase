@@ -68,10 +68,12 @@ describe("AgentAIConfigurationRecovery", () => {
     const actions = container.querySelector("[data-agent-ai-configuration-actions]")!;
     const recovery = container.querySelector("[data-agent-ai-configuration]")!;
 
-    expect(alert).toHaveClass("p-2", "gap-x-2", "sm:px-4", "sm:py-3", "sm:gap-x-3");
+    expect(alert).toHaveClass("px-4", "py-3", "gap-x-3");
+    expect(alert).not.toHaveClass("p-2", "gap-x-2", "sm:px-4", "sm:py-3", "sm:gap-x-3");
     expect(recovery).toBe(alert);
     expect(alert).not.toHaveClass("flex-wrap");
-    expect(actions).toHaveClass("mt-2", "sm:mt-3");
+    expect(actions).toHaveClass("mt-3", "gap-2");
+    expect(actions).not.toHaveClass("mt-2", "sm:mt-3");
     const footer = actions.parentElement;
     expect(footer).toHaveAttribute("data-slot", "alert-footer");
     const content = alert.querySelector("h5")!.parentElement!;

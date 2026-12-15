@@ -9,6 +9,7 @@ import {
   firstLineOf,
   parseReleaseFileError,
 } from "@/components/task-run-log/model";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -335,16 +336,17 @@ export function PlanDetailTaskRolloutActionPanel({
         <SheetBody className="relative">
           <div className="flex h-full flex-col gap-y-4 px-1">
             {validationErrors.length > 0 && (
-              <div className="rounded-xs border border-error/30 bg-error/5 px-4 py-3">
-                <div className="mb-1 font-medium text-error">
-                  {t("rollout.task-execution-errors")}
-                </div>
-                <ul className="flex list-inside list-disc flex-col gap-y-1 text-sm text-error">
-                  {validationErrors.map((error) => (
-                    <li key={error}>{error}</li>
-                  ))}
-                </ul>
-              </div>
+              <Alert
+                variant="error"
+                title={t("rollout.task-execution-errors")}
+                description={
+                  <ul className="flex list-inside list-disc flex-col gap-y-1">
+                    {validationErrors.map((error) => (
+                      <li key={error}>{error}</li>
+                    ))}
+                  </ul>
+                }
+              />
             )}
 
             {showStageInfo && target.stage?.environment && (

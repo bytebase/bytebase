@@ -558,6 +558,11 @@ describe("ProjectSQLReviewPage", () => {
     );
     expect(within(rulesSection()).queryAllByRole("switch")).toHaveLength(0);
 
+    const retry = screen.getByRole("button", { name: "sql-review.standard-rules.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.closest('[data-slot="alert-actions"]')).not.toBeNull();
+    expect(retry).toHaveClass("text-xs", "min-h-7", "whitespace-normal", "border-control-border");
+
     mocks.unreadable.clear();
     fireEvent.click(
       screen.getByRole("button", { name: "sql-review.standard-rules.retry" })

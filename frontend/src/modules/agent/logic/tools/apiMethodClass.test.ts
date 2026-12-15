@@ -109,4 +109,17 @@ describe("apiCallNeedsConfirmation", () => {
     );
     expect(apiCallNeedsConfirmation("SettingService/GetSetting")).toBe(true);
   });
+
+  it("requires confirmation for OrgPolicyService/GetPolicy and ListPolicies despite their READ class", () => {
+    expect(getApiMethodClass("OrgPolicyService/GetPolicy")).toBe(
+      MCPMethodClass.READ
+    );
+    expect(getApiMethodClass("OrgPolicyService/ListPolicies")).toBe(
+      MCPMethodClass.READ
+    );
+    expect(apiCallNeedsConfirmation("OrgPolicyService/GetPolicy")).toBe(true);
+    expect(apiCallNeedsConfirmation("OrgPolicyService/ListPolicies")).toBe(
+      true
+    );
+  });
 });

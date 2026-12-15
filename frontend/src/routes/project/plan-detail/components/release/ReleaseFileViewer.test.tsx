@@ -428,24 +428,33 @@ describe("ReleaseFileViewer", () => {
     );
   });
 
-  test("a sheet that cannot be loaded says so instead of loading forever", async () => {
-    mocks.fetchSheet.mockRejectedValue(new Error("permission denied"));
-    render(<ReleaseFileViewer target={target()} onClose={() => {}} />);
-    await flush();
-    expect(screen.getByTestId("release-file-statement-state").textContent).toBe(
-      "The file's statement could not be loaded."
+  test.each([false, true])("frames a failed load but not the pending state (docked: %s)", async (docked) => {
+    mocks.fetchSheet.mockRejectedValueOnce(new Error("permission denied"));
+    render(
+      <ReleaseFileViewerProvider docked={docked}>
+        <FileOpener path="a.sql" />
+        <ReleaseFileViewerColumn />
+      </ReleaseFileViewerProvider>
     );
-    const { unmount } = render(
+    fireEvent.click(screen.getByRole("button", { name: "open a.sql" }));
+    expect(screen.getByTestId("release-file-statement-state")).toHaveTextContent("Loading");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await flush();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("The file's statement could not be loaded.");
+    expect(alert).toHaveClass("border-error/40", "bg-error/10");
+    expect(alert.querySelector("svg.lucide-circle-alert")).not.toBeNull();
+  });
+
+  test("a missing sheet reference shows an error without a request", () => {
+    render(
       <ReleaseFileViewer
         target={target({ file: { version: "009", path: "x.sql", sheet: "" } })}
         onClose={() => {}}
       />
     );
-    await flush();
-    expect(screen.getAllByTestId("release-file-statement-state").at(-1)?.textContent).toBe(
-      "The file's statement could not be loaded."
-    );
-    unmount();
+    expect(screen.getByRole("alert")).toHaveTextContent("The file's statement could not be loaded.");
+    expect(mocks.fetchSheet).not.toHaveBeenCalled();
   });
 
   test("the page has one viewer: a file opened from anywhere swaps its content", async () => {

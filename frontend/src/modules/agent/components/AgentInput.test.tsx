@@ -732,7 +732,10 @@ describe("AgentInput", () => {
       const textarea = screen.getByRole<HTMLTextAreaElement>("textbox");
       await act(async () => { setTextareaValue(textarea, "billing"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
       await act(async () => { view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click(); });
-      expect(screen.getByRole("alert")).toHaveTextContent("agent.project-reference-unavailable");
+      const notice = screen.getByRole("alert");
+      expect(notice).toHaveTextContent("agent.project-reference-unavailable");
+      expect(notice).toHaveClass("border-error/40", "bg-error/10", "text-sm");
+      expect(notice.querySelector(":scope > svg")).toHaveClass("size-5");
       await act(async () => {
         if (change === "cancel") screen.getByRole("button", { name: "agent.cancel-request" }).click();
         else if (change === "end") store.cancelPendingAsk(chat.id);
@@ -2869,15 +2872,17 @@ describe("AgentInput", () => {
         expect(screen.queryByRole("button", { name: "agent.token-budget.end-run" })).toBeNull();
         const notice = screen.getByRole("alert");
         expect(notice).not.toHaveClass("items-center");
-        const details = within(notice).getByRole("button", { name: "error-page.error-details" });
+        const details = screen.getByRole("button", { name: "error-page.error-details" });
         expect(details).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4", "text-control", "whitespace-normal", "wrap-anywhere");
         expect(details.firstElementChild).toHaveClass("lucide-chevron-right", "group-aria-expanded:rotate-90");
         expect(details.firstElementChild).toHaveAttribute("width", "14");
         expect(details.firstElementChild).toHaveAttribute("height", "14");
-        const header = details.parentElement;
-        expect(header).toHaveTextContent("agent.token-budget.continuation-unavailable");
+        expect(notice).toContainElement(details);
+        expect(notice).toHaveClass("bg-warning/10", "border-warning/40", "text-sm");
+        const summary = within(notice).getByText("agent.token-budget.continuation-unavailable");
+        expect(summary.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         await act(async () => details.click());
-        expect(notice).toHaveTextContent("AgentStorageFullError");
+        expect(notice.querySelector("pre")).toHaveTextContent("AgentStorageFullError");
       } finally { view.unmount(); useAgentStore.setState({ freeAgentStorage }); }
     });
 
@@ -3079,6 +3084,13 @@ describe("AgentInput", () => {
         if (!configuration) {
           const details = view.container.querySelector<HTMLButtonElement>("[data-agent-error-details]");
           expect(details).not.toBeNull();
+          if (unavailable || continuation) {
+            const notice = screen.getByRole("alert");
+            expect(notice).toHaveClass("border-warning/40", "bg-warning/10", "text-sm", "leading-5");
+            expect(notice).toContainElement(details);
+            expect(notice.querySelector(":scope > svg")).toHaveClass("size-5");
+            expect(notice).toHaveTextContent(title);
+          }
           expect(view.container.textContent).not.toContain(rawError);
           act(() => details?.click());
           expect(view.container.textContent).toContain(rawError);
@@ -3405,7 +3417,7 @@ describe("AgentInput", () => {
       const notice = screen.getByRole("alert");
       const icon = notice.querySelector(":scope > svg");
       expect(icon).not.toBeNull();
-      expect(icon).toHaveClass("text-warning-hover", "size-3.5");
+      expect(icon).toHaveClass("text-warning-hover", "size-5");
       expect(icon).toHaveAttribute("aria-hidden", "true");
       expect(view.container.querySelector("[data-agent-token-budget]")).toBeNull();
       expect(store.getChat(chat.id)).toMatchObject({ status: "error", runId, totalTokensUsed, runBudget: budget });
@@ -3585,10 +3597,10 @@ describe("AgentInput", () => {
       await act(async () => { retryActionRef.current?.(); });
       await act(async () => screen.getByRole("button", { name: "agent.token-budget.end-run" }).click());
       const error = screen.getByText("agent.token-budget.action-failed");
-      expect(error).toHaveAttribute("data-slot", "form-error");
-      expect(error).toHaveAttribute("role", "presentation");
-      expect(within(view.container).getAllByRole("alert")).toHaveLength(1);
-      expect(view.container.textContent).toContain("agent.token-budget.continuation-unavailable");
+      const warning = within(view.container).getByRole("alert");
+      expect(warning).toHaveTextContent("agent.token-budget.continuation-unavailable");
+      expect(warning).toContainElement(error);
+      expect(error).not.toHaveAttribute("data-slot", "form-error");
       expect(endPausedRun).toHaveBeenCalledOnce();
       expect(store.getMessages(chat.id)).toEqual(history);
       expect(store.getDraft(chat.id).text).toBe("Keep my next question");

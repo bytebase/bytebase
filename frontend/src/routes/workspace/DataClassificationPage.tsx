@@ -338,6 +338,7 @@ export function DataClassificationPage() {
                 <>
                   {!emptyConfig && (
                     <ConfirmationPopover
+                      failureTitle={t("common.failed")}
                       open={showClearConfirm}
                       onOpenChange={setShowClearConfirm}
                       title={t(

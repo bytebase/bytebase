@@ -1,6 +1,11 @@
-import type { ComponentProps } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import type { DraftHandoffFailure } from "../logic/draftHandoffError";
 import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentPrimaryAction } from "./AgentPrimaryAction";
@@ -10,6 +15,44 @@ type AgentDraftActionProps = ComponentProps<typeof AgentPrimaryAction> & {
   blockedMessage: string;
   retryLabel?: string;
 };
+
+// Moving a command into the alert replaces its DOM node. Restore focus only
+// for the originating command and only if the user hasn't moved on.
+export function useDraftRetryFocus(retry: boolean, loading?: boolean) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const restore = useRef(false);
+  useLayoutEffect(() => {
+    if (!restore.current) return;
+    const cancel = () => {
+      restore.current = false;
+    };
+    if (loading) {
+      document.addEventListener("focusin", cancel, true);
+      document.addEventListener("pointerdown", cancel, true);
+      return () => {
+        document.removeEventListener("focusin", cancel, true);
+        document.removeEventListener("pointerdown", cancel, true);
+      };
+    }
+    cancel();
+    if (retry && document.activeElement === document.body) ref.current?.focus();
+  }, [retry, loading]);
+  return {
+    ref,
+    onClickCapture: () => {
+      restore.current = document.activeElement === ref.current;
+    },
+  };
+}
+
+export function AgentDraftRetryAlert({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <Alert variant="warning" actions={<AlertActions>{children}</AlertActions>}>
+      {t("agent.draft-handoff.retry-hint")}
+    </Alert>
+  );
+}
 
 export function AgentDraftActionControl({
   failure,
@@ -39,22 +82,23 @@ export function AgentDraftActionControl({
 }
 
 export function AgentDraftAction(props: AgentDraftActionProps) {
-  const { t } = useTranslation();
   const blocked =
-    props.failure === "blocked" || Boolean(props.failure && props.disabled);
+    !props.completed &&
+    (props.failure === "blocked" || Boolean(props.failure && props.disabled));
+  const retry = !props.completed && !blocked && props.failure === "retryable";
+  const focus = useDraftRetryFocus(retry, props.loading);
+  const action = (
+    <AgentDraftActionControl
+      {...props}
+      {...focus}
+      failure={blocked ? "blocked" : props.failure}
+    />
+  );
+  if (retry) return <AgentDraftRetryAlert>{action}</AgentDraftRetryAlert>;
   return (
     <>
-      {!props.completed && props.failure && (
-        <Alert variant="warning">
-          {blocked ? props.blockedMessage : t("agent.draft-handoff.retry-hint")}
-        </Alert>
-      )}
-      <AgentActionGroup align="start">
-        <AgentDraftActionControl
-          {...props}
-          failure={blocked && !props.completed ? "blocked" : props.failure}
-        />
-      </AgentActionGroup>
+      {blocked && <Alert variant="warning">{props.blockedMessage}</Alert>}
+      <AgentActionGroup align="start">{action}</AgentActionGroup>
     </>
   );
 }

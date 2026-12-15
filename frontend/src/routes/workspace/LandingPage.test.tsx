@@ -84,8 +84,8 @@ vi.mock("@/api", () => ({
 }));
 
 vi.mock("@/components/RouterLink", () => ({
-  RouterLink: ({ children, to }: { children: ReactNode; to: unknown }) => (
-    <a href="#" data-route={JSON.stringify(to)}>{children}</a>
+  RouterLink: ({ children, to, className }: { children: ReactNode; to: unknown; className?: string }) => (
+    <a href="#" className={className} data-route={JSON.stringify(to)}>{children}</a>
   ),
 }));
 
@@ -965,6 +965,12 @@ describe("LandingPage", () => {
     expect(screen.queryByRole("button", { name: "agent.send" })).not.toBeInTheDocument();
     expect(screen.getByText("landing.ai-setup.description")).toBeVisible();
     const configure = screen.getByRole("link", { name: "landing.ai-setup.action" });
+    const notice = screen.getByRole("region", { name: "landing.ai-setup.title" });
+    expect(notice).toHaveClass("bg-info/10", "border-info/40");
+    expect(notice.querySelector(":scope > svg")).toHaveClass("size-5", "lucide-info");
+    expect(notice.querySelector('[data-slot="alert-footer"]')).toContainElement(configure);
+    expect(configure).toHaveClass("border-control-border", "bg-background", "min-h-7", "whitespace-normal");
+    expect(configure).not.toHaveClass("bg-accent");
     expect(JSON.parse(configure.getAttribute("data-route")!)).toEqual({
       name: SETTING_ROUTE_WORKSPACE_GENERAL,
       hash: "#ai-assistant",

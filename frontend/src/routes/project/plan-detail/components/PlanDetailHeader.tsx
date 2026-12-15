@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { issueServiceClientConnect, planServiceClientConnect } from "@/api";
 import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_PLAN_DETAIL } from "@/app/router/handles";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,7 +20,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FormError } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
   createPlanWithDraftReview,
@@ -733,7 +733,11 @@ export function PlanDetailHeader() {
         <DialogContent className="max-w-lg">
           <DialogTitle>{lifecycleAction?.label}</DialogTitle>
           <DialogDescription>{lifecycleAction?.description}</DialogDescription>
-          {lifecycleError && <FormError>{lifecycleError}</FormError>}
+          {lifecycleError && (
+            <Alert variant="error" className="mt-4">
+              {lifecycleError}
+            </Alert>
+          )}
           <DialogFooter>
             <Button
               appearance="secondary"
