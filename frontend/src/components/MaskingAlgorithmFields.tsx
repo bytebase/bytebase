@@ -147,10 +147,11 @@ export interface MaskingAlgorithmChange {
   errorMessage: string;
   maskingType: MaskingType;
   /**
-   * True when the user edited the displayed field away from an empty stored
-   * default even if the serialized algorithm still equals the stored value.
+   * True when the displayed draft has an edit that serializes identically to
+   * the stored algorithm (e.g. clearing an empty stored full-mask default, or
+   * typing a non-integer range bound that falls back to 0 in proto serialization).
    */
-  clearedStoredDefault?: boolean;
+  hasUnserializedDraft?: boolean;
 }
 
 export interface MaskingAlgorithmFieldsProps {
@@ -418,23 +419,27 @@ export function MaskingAlgorithmFields({
     innerOuterSubstitution,
   ]);
 
-  const clearedStoredDefault =
-    maskingType === "full-mask" &&
-    storedFullMaskSubstitution === "" &&
-    fullMaskSubstitution === "";
+  const hasUnserializedDraft =
+    (maskingType === "full-mask" &&
+      storedFullMaskSubstitution === "" &&
+      fullMaskSubstitution === "") ||
+    (maskingType === "range-mask" &&
+      rangeMaskSlices.some(
+        (s) => !Number.isSafeInteger(s.start) || !Number.isSafeInteger(s.end)
+      ));
 
   useEffect(() => {
     onChange({
       algorithm: builtAlgorithm,
       errorMessage,
       maskingType,
-      clearedStoredDefault,
+      hasUnserializedDraft,
     });
   }, [
     builtAlgorithm,
     errorMessage,
     maskingType,
-    clearedStoredDefault,
+    hasUnserializedDraft,
     onChange,
   ]);
 
