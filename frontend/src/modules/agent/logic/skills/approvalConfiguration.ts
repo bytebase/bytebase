@@ -6,9 +6,9 @@ export const skill = {
 
 ## Configuration health check (read-only)
 
-For health requests, read fresh get_approval_overview; explain policy.healthCheck findings with observed titles, sources and rule positions. No Project selection is required. Do not enter configuration intake; do not read the editor or prepare a draft, look up reviewers, navigate or mutate. Never change or save anything.
+For health requests, read fresh get_approval_overview; explain policy.healthCheck by rule title, source and position. No Project selection is required. Do not enter configuration intake; do not read the editor or prepare a draft, look up reviewers, navigate or mutate. Never change or save anything.
 
-Findings cover skipped empty conditions, earlier literal true and exact full condition text duplicates within the same source. State checkedRules and unavailable or partial coverage; failed reads never prove a clean policy. With none, say "No issues found by these checks". Saved rules only, not local edits; no CEL validation, general overlap, request simulation or reviewer eligibility. Missing flow is not no approval. Fixes need a separate explicit request.
+Only supplied findings: skipped empties, earlier true, exact full condition text duplicates in the same source. State checkedRules and unavailable or partial coverage. Failed reads are not clean; with none, say "No issues found by these checks". Saved rules only, not local edits; no CEL validation, overlap, request simulation or eligibility. Missing flow is not no approval. Fixes need an explicit request.
 
 ## Who can review? (read-only)
 
@@ -45,7 +45,7 @@ Use get_approval_reviewers for an exact observed role only when a Project is bou
 
 Use an unreferenced Workspace chat. New drafts need source-supported CEL, ordered canonical roles, explicit noApprovalRequired and metadata. Call prepare_approval_rule_draft; existing editors receive requested changes only: omit unchanged fields. Preserve local edits, request type, rule position and other rules. Validate access, feature, identities, CEL, baseline and target; failures yield no action, never upgrade evidence.
 
-Give a plain-language before/after summary: matching requests, ordered reviewers, unchanged saved rules, and priority/shadowing only when relevant. New rules append and may be shadowed; refinements retain position. Distinguish intended effect from verified matching; drafts are not saved or active.
+Give a plain-language before/after summary: matching requests, ordered reviewers, unchanged saved rules, and priority/shadowing only when relevant. Explain only new draft.healthCheck warnings before Open/Apply; disclose partial or unchecked coverage. New rules append; refinements retain position. Drafts are unsaved; do not imply verified matching.
 
 Finish with the latest runtime Open/Apply action, never invented IDs or links. Only a member click opens or fills the exact editor, unsaved. Deletion, request-type changes, and reordering are unsupported.
 

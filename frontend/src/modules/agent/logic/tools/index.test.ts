@@ -841,6 +841,20 @@ describe("approval configuration explanations", () => {
         roles: ["roles/workspaceDBA", "roles/projectOwner"],
         baseline: "private saved policy",
         ruleIndex: 2,
+        healthCheck: {
+          warnings: [
+            {
+              kind: "shadowed_by_catch_all",
+              rulePosition: 4,
+              ruleTitle: "Later review",
+              earlierRulePosition: 3,
+              earlierRuleTitle: snapshot.title,
+            },
+          ],
+          checkedRules: 4,
+          partial: false,
+          candidateChecked: true,
+        },
       },
     });
     const context = {
@@ -879,6 +893,11 @@ describe("approval configuration explanations", () => {
     expect(output.draft).not.toHaveProperty("ruleIndex");
     expect(output.draft).not.toHaveProperty("baseline");
     expect(output.draft).not.toHaveProperty("conditionExpr");
+    expect(output.draft.healthCheck).toMatchObject({
+      warnings: [{ kind: "shadowed_by_catch_all", ruleTitle: "Later review" }],
+      partial: false,
+      candidateChecked: true,
+    });
   });
 
   test("binds preparation to the last inspected editor and hides its private baseline", async () => {

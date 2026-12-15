@@ -319,6 +319,139 @@ describe("validated approval rule drafts", () => {
     });
   });
 
+  it("attaches runtime warnings for an appended draft blocked by a saved catch-all", async () => {
+    const setting = saved();
+    if (setting.value?.value.case !== "workspaceApproval")
+      throw new Error("missing setting");
+    setting.value.value.value.rules[0].source = Source.CHANGE_DATABASE;
+    mocks.getSetting.mockResolvedValue(setting);
+    const before = structuredClone(setting);
+
+    const prepared = await prepareApprovalRuleDraft(input, context);
+    ids.push(prepared.draftId);
+    expect(prepared.draft.healthCheck).toEqual({
+      checkedRules: 2,
+      partial: false,
+      candidateChecked: true,
+      warnings: [
+        {
+          kind: "shadowed_by_catch_all",
+          rulePosition: 2,
+          ruleTitle: input.title,
+          earlierRulePosition: 1,
+          earlierRuleTitle: "Existing",
+        },
+      ],
+    });
+    expect(setting).toEqual(before);
+    expect(
+      mocks.updateSetting.mock.calls.every(
+        ([request]) => request.validateOnly === true
+      )
+    ).toBe(true);
+
+    const original = structuredClone(prepared.draft.healthCheck);
+    prepared.draft.healthCheck!.warnings[0].ruleTitle =
+      "Changed outside the stored draft";
+    expect(
+      getApprovalRuleDraft(prepared.draftId, context)?.healthCheck
+    ).toEqual(original);
+    const refreshed = await revalidateApprovalRuleDraft(
+      prepared.draftId,
+      context
+    );
+    expect(refreshed.healthCheck).toEqual(original);
+    expect(
+      getApprovalRuleDraft(prepared.draftId, context)?.healthCheck
+    ).toEqual(original);
+  });
+
+  it("warns about newly blocked downstream rules when refining an earlier rule", async () => {
+    const setting = saved();
+    if (setting.value?.value.case !== "workspaceApproval")
+      throw new Error("missing setting");
+    const original = setting.value.value.value.rules[0];
+    original.condition!.expression = input.condition;
+    const downstream = structuredClone(original);
+    downstream.condition!.expression = "true";
+    downstream.template!.title = "Later access review";
+    setting.value.value.value.rules.push(downstream);
+    mocks.getSetting.mockResolvedValue(setting);
+    const current = editSnapshot();
+    current.condition.args = [
+      { type: ExprType.RawString, content: input.condition },
+    ];
+    current.savedRule!.baselineHash = approvalRuleBaselineHash(
+      canonicalApprovalRuleDraftBaseline(setting)
+    );
+    mocks.getSnapshot.mockResolvedValue(current);
+
+    const prepared = await prepareApprovalRuleDraft(
+      { condition: "true" },
+      context
+    );
+    ids.push(prepared.draftId);
+    expect(prepared.draft.healthCheck).toMatchObject({
+      candidateChecked: true,
+      partial: false,
+      warnings: [
+        {
+          kind: "shadowed_by_catch_all",
+          rulePosition: 2,
+          ruleTitle: "Later access review",
+          earlierRulePosition: 1,
+          earlierRuleTitle: current.title,
+        },
+      ],
+    });
+    expect(
+      buildApprovalRuleDraftSetting(prepared.draft).value?.value
+    ).toMatchObject({
+      case: "workspaceApproval",
+      value: {
+        rules: [
+          { template: { title: current.title } },
+          { template: { title: "Later access review" } },
+        ],
+      },
+    });
+  });
+
+  it("omits unrelated saved warnings from a clean Agent-generated draft", async () => {
+    const setting = saved();
+    if (setting.value?.value.case !== "workspaceApproval")
+      throw new Error("missing setting");
+    setting.value.value.value.rules.push(
+      structuredClone(setting.value.value.value.rules[0])
+    );
+    mocks.getSetting.mockResolvedValue(setting);
+    const draft = await validateApprovalRuleDraft(input, context);
+    expect(draft.healthCheck).toEqual({
+      checkedRules: 3,
+      partial: false,
+      candidateChecked: true,
+      warnings: [],
+    });
+  });
+
+  it("does not mark an appended draft beyond the checker bound as checked or clean", async () => {
+    const setting = saved();
+    if (setting.value?.value.case !== "workspaceApproval")
+      throw new Error("missing setting");
+    const original = setting.value.value.value.rules[0];
+    setting.value.value.value.rules = Array.from({ length: 50 }, () =>
+      structuredClone(original)
+    );
+    mocks.getSetting.mockResolvedValue(setting);
+    const draft = await validateApprovalRuleDraft(input, context);
+    expect(draft.healthCheck).toEqual({
+      checkedRules: 50,
+      partial: true,
+      candidateChecked: false,
+      warnings: [],
+    });
+  });
+
   it.each([
     "CHANGE_DATABASE",
     "CREATE_DATABASE",
@@ -364,6 +497,7 @@ describe("validated approval rule drafts", () => {
     { noApprovalRequired: "true" },
     { noApprovalRequired: true },
     { baseline: "{}" },
+    { healthCheck: { warnings: [], partial: false, candidateChecked: true } },
     { extra: true },
   ])(
     "rejects invalid or model-controlled fields %j before RPC",
