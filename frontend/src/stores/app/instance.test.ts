@@ -45,6 +45,7 @@ vi.mock("@/utils", async (importOriginal) => ({
 const createStore = () => {
   const state: Record<string, unknown> = {
     activationRevision: 0,
+    workspaceRevision: 0,
     refreshServerInfo: mocks.refreshServerInfo,
   };
   const set = (updater: unknown) => {
@@ -61,6 +62,7 @@ const createStore = () => {
   );
   return state as ReturnType<typeof createInstanceSlice> & {
     activationRevision: number;
+    workspaceRevision: number;
   };
 };
 
@@ -115,7 +117,32 @@ describe("instance store project parent", () => {
     }
   );
 
-  test("a late lookup, list or mutation cannot repopulate stale activation", async () => {
+  test("retries the same instance page after activation changes", async () => {
+    const store = createStore();
+    const name = "projects/app/instances/prod";
+    const fresh = create(InstanceSchema, { name, activation: false });
+    mocks.listInstances
+      .mockResolvedValueOnce({
+        instances: [create(InstanceSchema, { name, activation: true })],
+        nextPageToken: "old",
+      })
+      .mockResolvedValue({ instances: [fresh], nextPageToken: "next" });
+    const list = store.fetchInstanceList({
+      parent: "projects/app",
+      pageToken: "page-2",
+      pageSize: 10,
+      filter: { query: "prod" },
+    });
+    store.activationRevision++;
+    expect(await list).toEqual({ instances: [fresh], nextPageToken: "next" });
+    expect(store.instancesByName[name]).toBe(fresh);
+    expect(mocks.listInstances).toHaveBeenCalledTimes(2);
+    expect(mocks.listInstances.mock.calls[1][0]).toEqual(
+      mocks.listInstances.mock.calls[0][0]
+    );
+  });
+
+  test("a late lookup, list or mutation cannot follow a workspace switch", async () => {
     const store = createStore();
     const name = "instances/prod";
     const instance = create(InstanceSchema, { name, activation: true });
@@ -131,9 +158,11 @@ describe("instance store project parent", () => {
     const write = store.batchUpdateInstances([]);
     const creation = store.createInstance(instance);
     store.activationRevision++;
+    store.workspaceRevision = store.activationRevision;
     store.resetInstances();
     expect(await lookup).not.toBe(instance);
     expect(await list).toEqual({ instances: [], nextPageToken: "" });
+    expect(mocks.listInstances).toHaveBeenCalledOnce();
     expect(await write).toEqual([instance]);
     expect(await creation).toBe(instance);
     expect(store.instancesByName).toEqual({});

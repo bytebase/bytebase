@@ -275,7 +275,7 @@ func (s *LicenseService) IsFeatureEnabledForInstance(ctx context.Context, worksp
 	if err := checkFeature(policy, f); err != nil {
 		return err
 	}
-	if policy.ChecksActivation() && !effectivelyActivated(policy, instance) {
+	if policy.ChecksActivation() && !effectivelyActivated(instance, policy.Unified) {
 		instanceID := ""
 		if instance != nil {
 			instanceID = instance.ResourceID
@@ -366,11 +366,13 @@ func (s *LicenseService) IsUnifiedInstanceLicense(ctx context.Context, workspace
 
 // IsInstanceEffectivelyActivated returns whether the instance can use instance-gated features.
 func (s *LicenseService) IsInstanceEffectivelyActivated(ctx context.Context, workspaceID string, instance *store.InstanceMessage) bool {
-	return effectivelyActivated(s.entitlements(ctx, workspaceID), instance)
+	return effectivelyActivated(instance, func() bool {
+		return s.IsUnifiedInstanceLicense(ctx, workspaceID)
+	})
 }
 
-func effectivelyActivated(policy pricing.Entitlements, instance *store.InstanceMessage) bool {
-	return instance != nil && (instance.Metadata.GetActivation() || policy.Unified())
+func effectivelyActivated(instance *store.InstanceMessage, unified func() bool) bool {
+	return instance != nil && (instance.Metadata.GetActivation() || unified())
 }
 
 // StoreLicense will store license into file.

@@ -3523,6 +3523,62 @@ describe("useAppStore", () => {
     ).toBe(true);
   });
 
+  test.each(["", "page-2"])(
+    "retries the same database page when a trial starts during the request (token: %s)",
+    async (pageToken) => {
+      const store = createAppStore();
+      store.setState({
+        serverInfo: createProto(ActuatorInfoSchema, { saas: true }),
+        subscription: createProto(SubscriptionSchema, { plan: PlanType.FREE }),
+      });
+      mocks.startTrial.mockResolvedValueOnce(
+        createProto(SubscriptionSchema, {
+          plan: PlanType.ENTERPRISE,
+          trialing: true,
+          instances: 10,
+          activeInstances: 10,
+        })
+      );
+      const name = "instances/prod/databases/main";
+      const db = createProto(DatabaseSchema$, {
+        name,
+        project: projectA.name,
+        instanceResource: { activation: true },
+      });
+      const page = { databases: [db], nextPageToken: "next" };
+      const pending = Promise.withResolvers<typeof page>();
+      mocks.listDatabases
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValue(page);
+      mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
+      const result = store.getState().fetchDatabases({
+        parent: projectA.name,
+        pageToken,
+        pageSize: 50,
+        filter: 'environment == "environments/prod"',
+        orderBy: "name",
+        silent: true,
+      });
+      await store.getState().startTrial();
+      pending.resolve({
+        databases: [
+          createProto(DatabaseSchema$, {
+            name,
+            instanceResource: { activation: false },
+          }),
+        ],
+        nextPageToken: "stale",
+      });
+
+      expect(await result).toEqual(page);
+      expect(mocks.listDatabases).toHaveBeenCalledTimes(2);
+      const [first, retry] = mocks.listDatabases.mock.calls;
+      expect(retry[0]).toEqual(first[0]);
+      expect(retry[1].contextValues.get(silentContextKey)).toBe(true);
+      expect(store.getState().databasesByName[name]).toBe(db);
+    }
+  );
+
   test("fetchDatabases populates databasesByName from the list response", async () => {
     const dbA = createProto(DatabaseSchema$, {
       name: "instances/i1/databases/db1",

@@ -92,7 +92,15 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
   const upsertDatabases = async (
     revision: number,
     databases: Database[],
-    { silent, mutation }: { silent?: boolean; mutation?: boolean } = {}
+    {
+      silent,
+      mutation,
+      replaceInstance,
+    }: {
+      silent?: boolean;
+      mutation?: boolean;
+      replaceInstance?: string;
+    } = {}
   ): Promise<Database[] | undefined> => {
     const superseded = () =>
       mutation
@@ -101,6 +109,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     if (superseded()) return undefined;
     const composed = await composeDatabases(databases, silent);
     if (superseded()) return undefined;
+    if (replaceInstance) get().removeCacheByInstance(replaceInstance);
     set((state) => {
       const next = { ...state.databasesByName };
       for (const db of composed) {
@@ -194,6 +203,10 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
       const validNames = uniq(names).filter(isValidDatabaseName);
       if (!validNames.length) return [];
       const revision = get().activationRevision;
+      const retry = () =>
+        revision < get().workspaceRevision
+          ? []
+          : get().batchFetchDatabases(validNames, silent);
       try {
         const response = await databaseServiceClientConnect.batchGetDatabases(
           createProto(BatchGetDatabasesRequestSchema, {
@@ -216,10 +229,10 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
         );
         return (
           (await upsertDatabases(revision, response.databases, { silent })) ??
-          []
+          retry()
         );
       } catch (error) {
-        if (get().activationRevision !== revision) return [];
+        if (get().activationRevision !== revision) return retry();
         if (!isMissingOrForbidden(error)) throw error;
         // Batch is all-or-nothing; refetch per name so one stale name isn't
         // fatal. Raw gets, composed once: composeDatabases fans out to
@@ -237,7 +250,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
             )
           )
         );
-        if (get().activationRevision !== revision) return [];
+        if (get().activationRevision !== revision) return retry();
         // Record what did not come back, the way fetchByName does. A rejection
         // here is one database missing from an already degraded view, not a
         // reason to discard the ones that did resolve.
@@ -254,11 +267,14 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
           result.status === "fulfilled" ? [result.value] : []
         );
         if (!found.length) return [];
-        return (await upsertDatabases(revision, found, { silent: true })) ?? [];
+        return (
+          (await upsertDatabases(revision, found, { silent: true })) ?? retry()
+        );
       }
     },
 
     batchGetOrFetchDatabases: async (names, silent = false) => {
+      const { workspaceRevision } = get();
       const validNames = uniq(names).filter(isValidDatabaseName);
       const pending = validNames.filter((name) => {
         const cached = get().databasesByName[name];
@@ -269,18 +285,20 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
         );
       });
       await get().batchFetchDatabases(pending, silent);
+      if (get().workspaceRevision !== workspaceRevision) return [];
       return validNames.map((name) => get().getDatabaseByName(name));
     },
 
-    fetchDatabases: async ({
-      parent,
-      pageSize,
-      pageToken,
-      filter,
-      orderBy,
-      silent,
-      skipCacheRemoval,
-    }) => {
+    fetchDatabases: async (params) => {
+      const {
+        parent,
+        pageSize,
+        pageToken,
+        filter,
+        orderBy,
+        silent,
+        skipCacheRemoval,
+      } = params;
       const filterString =
         typeof filter === "string"
           ? filter
@@ -306,20 +324,23 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
           ),
         }
       );
-      if (
-        get().activationRevision === revision &&
-        /^(?:projects\/[^/]+\/)?instances\/[^/]+$/.test(parent) &&
-        !skipCacheRemoval
-      ) {
-        get().removeCacheByInstance(parent);
-      }
       const composed = await upsertDatabases(revision, response.databases, {
         silent,
+        replaceInstance:
+          !skipCacheRemoval &&
+          /^(?:projects\/[^/]+\/)?instances\/[^/]+$/.test(parent)
+            ? parent
+            : undefined,
       });
-      return {
-        databases: composed ?? [],
-        nextPageToken: composed ? response.nextPageToken : "",
-      };
+      if (!composed) {
+        // Consumers treat an empty page as the end of the list. Retry the
+        // original page after a license change, never in another workspace.
+        if (revision < get().workspaceRevision) {
+          return { databases: [], nextPageToken: "" };
+        }
+        return get().fetchDatabases(params);
+      }
+      return { databases: composed, nextPageToken: response.nextPageToken };
     },
 
     syncDatabase: async (name, refresh = false) => {

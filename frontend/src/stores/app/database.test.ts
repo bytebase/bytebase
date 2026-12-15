@@ -30,6 +30,7 @@ vi.mock("@/api", () => ({
 const createStore = () => {
   const state: Record<string, unknown> = {
     activationRevision: 0,
+    workspaceRevision: 0,
     instancesByName: {},
     projectsByName: {},
     batchFetchProjects: mocks.batchFetchProjects,
@@ -49,6 +50,7 @@ const createStore = () => {
   );
   return state as ReturnType<typeof createDatabaseSlice> & {
     activationRevision: number;
+    workspaceRevision: number;
   };
 };
 
@@ -85,7 +87,52 @@ describe("database store project instance scope", () => {
     expect(store.getDatabaseByName(name)).toBe(current);
   });
 
-  test("late lists and batch fallbacks cannot overwrite newer database entries or errors", async () => {
+  test("keeps cached rows while retrying a page invalidated during project lookup", async () => {
+    const store = createStore();
+    const name = "instances/prod/databases/main";
+    const stale = create(DatabaseSchema$, { name, project: "projects/app" });
+    const fresh = create(DatabaseSchema$, {
+      name,
+      instanceResource: { activation: true },
+    });
+    const projects = Promise.withResolvers<void>();
+    mocks.batchFetchProjects.mockReturnValueOnce(projects.promise);
+    mocks.listDatabases
+      .mockResolvedValueOnce({ databases: [stale], nextPageToken: "old" })
+      .mockResolvedValue({ databases: [fresh], nextPageToken: "next" });
+    store.databasesByName = { [name]: stale };
+    const list = store.fetchDatabases({
+      parent: "instances/prod",
+      pageSize: 10,
+    });
+    await Promise.resolve();
+    expect(mocks.batchFetchProjects).toHaveBeenCalledOnce();
+    store.activationRevision++;
+    expect(store.getDatabaseByName(name)).toBe(stale);
+    projects.resolve();
+    expect(await list).toEqual({ databases: [fresh], nextPageToken: "next" });
+    expect(store.getDatabaseByName(name)).toBe(fresh);
+    expect(mocks.removeDatabaseMetadataCache).toHaveBeenCalledOnce();
+  });
+
+  test("retries a superseded batch without recording stale fallback errors", async () => {
+    const store = createStore();
+    const name = "instances/prod/databases/main";
+    const db = create(DatabaseSchema$, { name });
+    mocks.batchGetDatabases
+      .mockRejectedValueOnce(new ConnectError("missing", Code.NotFound))
+      .mockResolvedValue({ databases: [db] });
+    mocks.getDatabase.mockRejectedValueOnce(new Error("missing"));
+    const batch = store.batchFetchDatabases([name]);
+    await Promise.resolve();
+    expect(mocks.getDatabase).toHaveBeenCalledOnce();
+    store.activationRevision++;
+    expect(await batch).toEqual([db]);
+    expect(store.databaseErrorsByName).toEqual({});
+    expect(mocks.batchGetDatabases).toHaveBeenCalledTimes(2);
+  });
+
+  test("late lists and batch fallbacks cannot follow a workspace switch", async () => {
     const store = createStore();
     const name = "instances/prod/databases/main";
     const current = create(DatabaseSchema$, { name });
@@ -101,7 +148,7 @@ describe("database store project instance scope", () => {
       new ConnectError("missing", Code.NotFound)
     );
     mocks.getDatabase.mockRejectedValueOnce(new Error("missing"));
-    const batch = store.batchFetchDatabases([name]);
+    const batch = store.batchGetOrFetchDatabases([name]);
     await Promise.resolve();
     expect(mocks.getDatabase).toHaveBeenCalledOnce();
     const list = store.fetchDatabases({
@@ -109,13 +156,28 @@ describe("database store project instance scope", () => {
       pageSize: 10,
     });
     store.activationRevision++;
+    store.workspaceRevision = store.activationRevision;
     store.resetDatabases();
     store.databasesByName = { [name]: current };
     expect(await batch).toEqual([]);
     expect(await list).toEqual({ databases: [], nextPageToken: "" });
+    expect(mocks.listDatabases).toHaveBeenCalledOnce();
+    expect(mocks.batchGetDatabases).toHaveBeenCalledOnce();
     expect(store.databaseErrorsByName).toEqual({});
     expect(store.getDatabaseByName(name)).toBe(current);
     expect(mocks.removeDatabaseMetadataCache).not.toHaveBeenCalled();
+  });
+
+  test("does not retry a real empty page or a failed list request", async () => {
+    const store = createStore();
+    const params = { parent: "projects/app", pageSize: 10 };
+    const empty = { databases: [], nextPageToken: "" };
+    mocks.listDatabases
+      .mockResolvedValueOnce(empty)
+      .mockRejectedValueOnce(new Error("unavailable"));
+    expect(await store.fetchDatabases(params)).toEqual(empty);
+    await expect(store.fetchDatabases(params)).rejects.toThrow("unavailable");
+    expect(mocks.listDatabases).toHaveBeenCalledTimes(2);
   });
 
   test("uses the cross-parent wildcard for batch schema sync", async () => {

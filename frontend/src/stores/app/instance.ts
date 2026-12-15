@@ -396,7 +396,10 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         }
       );
       if (get().activationRevision !== revision) {
-        return { instances: [], nextPageToken: "" };
+        if (revision < get().workspaceRevision) {
+          return { instances: [], nextPageToken: "" };
+        }
+        return get().fetchInstanceList(params);
       }
       return {
         instances: upsertInstances(revision, response.instances),

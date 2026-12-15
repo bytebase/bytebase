@@ -215,6 +215,15 @@ func TestIsFeatureEnabledForInstanceSplitLicense(t *testing.T) {
 	}
 }
 
+func TestInstanceActivationWithoutSubscriptionLookup(t *testing.T) {
+	// No store or license cache: these answers depend only on the instance.
+	service := &LicenseService{}
+	require.False(t, service.IsInstanceEffectivelyActivated(t.Context(), "test-workspace", nil))
+	require.True(t, service.IsInstanceEffectivelyActivated(t.Context(), "test-workspace", &store.InstanceMessage{
+		Metadata: &storepb.Instance{Activation: true},
+	}))
+}
+
 func TestIsInstanceEffectivelyActivated(t *testing.T) {
 	ctx := context.Background()
 	instance := &store.InstanceMessage{
