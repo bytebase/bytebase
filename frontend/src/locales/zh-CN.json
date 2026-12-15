@@ -5248,6 +5248,7 @@
       "used-and-total-license": "已分配 / 总实例证书",
       "used-and-total-user": "活跃/总用户限制"
     },
+    "load-failed": "无法加载订阅信息。",
     "overuse-modal": {
       "description": "您正在使用{{plan}}不可用的功能。请尽快升级以确保正常使用："
     },

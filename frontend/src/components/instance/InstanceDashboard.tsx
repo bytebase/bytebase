@@ -31,6 +31,7 @@ import {
   type SelectionAction,
   SelectionActionBar,
 } from "@/components/SelectionActionBar";
+import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -382,12 +383,16 @@ export function InstanceDashboard({
   );
 
   // Instance count warning
+  const subscriptionUnavailable = useAppStore((s) =>
+    s.subscriptionUnavailable()
+  );
   const instanceCountLimit = useAppStore((s) => s.instanceCountLimit());
   const totalInstanceCount = useAppStore((s) => s.totalInstanceCount());
   const hasSplitInstanceLicense = useAppStore((s) =>
     s.hasSplitInstanceLicense()
   );
-  const quotaExhausted = totalInstanceCount >= instanceCountLimit;
+  const quotaExhausted =
+    !subscriptionUnavailable && totalInstanceCount >= instanceCountLimit;
 
   // Data fetching
   const [instances, setInstances] = useState<Instance[]>([]);
@@ -844,6 +849,11 @@ export function InstanceDashboard({
   return (
     <>
       {/* Instance count warning */}
+      {subscriptionUnavailable && (
+        <SubscriptionLoadError
+          className={cn(layout === "workspace" && "mb-4")}
+        />
+      )}
       {quotaExhausted && (
         <Alert
           variant="warning"
@@ -869,7 +879,7 @@ export function InstanceDashboard({
         >
           <Button
             data-product-intro-target={CREATE_INSTANCE_PRODUCT_INTRO}
-            disabled={!canCreate}
+            disabled={!canCreate || subscriptionUnavailable}
             onClick={navigateToCreate}
           >
             <Plus className="h-4 w-4 mr-1" />

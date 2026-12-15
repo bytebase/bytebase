@@ -26,7 +26,12 @@ import { isValidDatabaseName } from "@/types/v1/database";
 import { unknownInstanceResource } from "@/types/v1/instance";
 import { createUnknownDatabase, setDatabaseAccess } from "./databaseAccess";
 import type { AppSliceCreator, DatabaseSlice } from "./types";
-import { buildDatabaseFilter, isMissingOrForbidden, toError } from "./utils";
+import {
+  activationChangedInWorkspace,
+  buildDatabaseFilter,
+  isMissingOrForbidden,
+  toError,
+} from "./utils";
 
 // Inlined to keep the app store's load graph free of the `@/stores` barrel
 // that `@/utils/v1/database` pulls in.
@@ -39,6 +44,12 @@ function instanceResourceNameFromDatabase(databaseName: string): string {
     ? `${match[1]}/instances/${match[2]}`
     : `instances/${match[2]}`;
 }
+
+export const emptyDatabaseCache = () => ({
+  databasesByName: {},
+  databaseRequests: {},
+  databaseErrorsByName: {},
+});
 
 export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
   set,
@@ -81,17 +92,43 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     return databases;
   };
 
-  // Compose then immutably merge into the by-name cache; returns the composed
-  // list so callers can hand it straight back to their consumers.
+  // A database write survives a license change, but not a workspace switch.
+  // Both can happen during the RPC or while resolving projects.
   const upsertDatabases = async (
+    revision: number,
     databases: Database[],
-    silent = false
-  ): Promise<Database[]> => {
+    {
+      silent,
+      mutation,
+      replaceInstance,
+    }: {
+      silent?: boolean;
+      mutation?: boolean;
+      replaceInstance?: string;
+    } = {}
+  ): Promise<Database[] | undefined> => {
+    const superseded = () =>
+      mutation
+        ? revision < get().workspaceRevision
+        : revision !== get().activationRevision;
+    if (superseded()) return undefined;
     const composed = await composeDatabases(databases, silent);
+    if (superseded()) return undefined;
+    if (replaceInstance) get().removeCacheByInstance(replaceInstance);
     set((state) => {
       const next = { ...state.databasesByName };
       for (const db of composed) {
-        next[db.name] = db;
+        if (revision === state.activationRevision) {
+          next[db.name] = db;
+          continue;
+        }
+        const current = next[db.name];
+        if (!current) continue;
+        const updated = { ...db, instanceResource: current.instanceResource };
+        if (state.staleActivation?.has(current)) {
+          state.staleActivation.add(updated);
+        }
+        next[db.name] = updated;
       }
       return { databasesByName: next };
     });
@@ -104,16 +141,23 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
   ): Promise<Database | undefined> => {
     if (!isValidDatabaseName(name)) return undefined;
     const existing = get().databasesByName[name];
-    if (existing) return existing;
+    if (existing && !get().staleActivation?.has(existing)) return existing;
     const pending = get().databaseRequests[name];
     if (pending) return pending;
 
+    const revision = get().activationRevision;
+    const retry = () =>
+      activationChangedInWorkspace(get(), revision)
+        ? fetchByName(name, silent)
+        : undefined;
     const request = databaseServiceClientConnect
       .getDatabase(createProto(GetDatabaseRequestSchema, { name }), {
         contextValues: createContextValues().set(silentContextKey, silent),
       })
       .then(async (database: Database) => {
+        if (get().databaseRequests[name] !== request) return retry();
         const [composed] = await composeDatabases([database], silent);
+        if (get().databaseRequests[name] !== request) return retry();
         set((state) => {
           const { [name]: _, ...databaseRequests } = state.databaseRequests;
           return {
@@ -131,6 +175,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
         return composed;
       })
       .catch((error) => {
+        if (get().databaseRequests[name] !== request) return undefined;
         set((state) => {
           const { [name]: _, ...databaseRequests } = state.databaseRequests;
           return {
@@ -153,17 +198,8 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
   };
 
   const slice: DatabaseSlice = {
-    databasesByName: {},
-    databaseRequests: {},
-    databaseErrorsByName: {},
-
-    resetDatabases: () => {
-      set({
-        databasesByName: {},
-        databaseRequests: {},
-        databaseErrorsByName: {},
-      });
-    },
+    ...emptyDatabaseCache(),
+    resetDatabases: () => set(emptyDatabaseCache()),
 
     getDatabaseList: () => Object.values(get().databasesByName),
 
@@ -176,6 +212,11 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     batchFetchDatabases: async (names, silent = false) => {
       const validNames = uniq(names).filter(isValidDatabaseName);
       if (!validNames.length) return [];
+      const revision = get().activationRevision;
+      const retry = () =>
+        revision < get().workspaceRevision
+          ? []
+          : get().batchFetchDatabases(validNames, silent);
       try {
         const response = await databaseServiceClientConnect.batchGetDatabases(
           createProto(BatchGetDatabasesRequestSchema, {
@@ -196,16 +237,12 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
               .set(silentContextKey, silent),
           }
         );
-        const composed = await composeDatabases(response.databases, silent);
-        set((state) => {
-          const next = { ...state.databasesByName };
-          for (const db of composed) {
-            next[db.name] = db;
-          }
-          return { databasesByName: next };
-        });
-        return composed;
+        return (
+          (await upsertDatabases(revision, response.databases, { silent })) ??
+          retry()
+        );
       } catch (error) {
+        if (get().activationRevision !== revision) return retry();
         if (!isMissingOrForbidden(error)) throw error;
         // Batch is all-or-nothing; refetch per name so one stale name isn't
         // fatal. Raw gets, composed once: composeDatabases fans out to
@@ -223,6 +260,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
             )
           )
         );
+        if (get().activationRevision !== revision) return retry();
         // Record what did not come back, the way fetchByName does. A rejection
         // here is one database missing from an already degraded view, not a
         // reason to discard the ones that did resolve.
@@ -238,29 +276,39 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
         const found = settled.flatMap((result) =>
           result.status === "fulfilled" ? [result.value] : []
         );
-        return found.length > 0 ? await upsertDatabases(found, true) : [];
+        if (!found.length) return [];
+        return (
+          (await upsertDatabases(revision, found, { silent: true })) ?? retry()
+        );
       }
     },
 
     batchGetOrFetchDatabases: async (names, silent = false) => {
+      const { workspaceRevision } = get();
       const validNames = uniq(names).filter(isValidDatabaseName);
       const pending = validNames.filter((name) => {
         const cached = get().databasesByName[name];
-        return !(cached && isValidDatabaseName(cached.name));
+        return (
+          !cached ||
+          !isValidDatabaseName(cached.name) ||
+          get().staleActivation?.has(cached)
+        );
       });
       await get().batchFetchDatabases(pending, silent);
+      if (get().workspaceRevision !== workspaceRevision) return [];
       return validNames.map((name) => get().getDatabaseByName(name));
     },
 
-    fetchDatabases: async ({
-      parent,
-      pageSize,
-      pageToken,
-      filter,
-      orderBy,
-      silent,
-      skipCacheRemoval,
-    }) => {
+    fetchDatabases: async (params) => {
+      const {
+        parent,
+        pageSize,
+        pageToken,
+        filter,
+        orderBy,
+        silent,
+        skipCacheRemoval,
+      } = params;
       const filterString =
         typeof filter === "string"
           ? filter
@@ -269,6 +317,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
             : "";
       const showDeleted =
         typeof filter === "object" ? filter?.showDeleted : undefined;
+      const revision = get().activationRevision;
       const response = await databaseServiceClientConnect.listDatabases(
         createProto(ListDatabasesRequestSchema, {
           parent,
@@ -285,31 +334,36 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
           ),
         }
       );
-      if (
-        /^(?:projects\/[^/]+\/)?instances\/[^/]+$/.test(parent) &&
-        !skipCacheRemoval
-      ) {
-        get().removeCacheByInstance(parent);
+      const composed = await upsertDatabases(revision, response.databases, {
+        silent,
+        replaceInstance:
+          !skipCacheRemoval &&
+          /^(?:projects\/[^/]+\/)?instances\/[^/]+$/.test(parent)
+            ? parent
+            : undefined,
+      });
+      if (!composed) {
+        // Consumers treat an empty page as the end of the list. Retry the
+        // original page after a license change, never in another workspace.
+        if (revision < get().workspaceRevision) {
+          return { databases: [], nextPageToken: "" };
+        }
+        return get().fetchDatabases(params);
       }
-      const composed = await upsertDatabases(
-        response.databases,
-        silent ?? false
-      );
-      return {
-        databases: composed,
-        nextPageToken: response.nextPageToken,
-      };
+      return { databases: composed, nextPageToken: response.nextPageToken };
     },
 
     syncDatabase: async (name, refresh = false) => {
+      const { workspaceRevision } = get();
       await databaseServiceClientConnect.syncDatabase(
         createProto(SyncDatabaseRequestSchema, { name })
       );
-      if (refresh) {
+      if (refresh && workspaceRevision === get().workspaceRevision) {
+        const revision = get().activationRevision;
         const database = await databaseServiceClientConnect.getDatabase(
           createProto(GetDatabaseRequestSchema, { name })
         );
-        await upsertDatabases([database]);
+        await upsertDatabases(revision, [database], { mutation: true });
       }
     },
 
@@ -323,6 +377,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     },
 
     batchUpdateDatabases: async (params: BatchUpdateDatabasesRequest) => {
+      const revision = get().activationRevision;
       const response = await databaseServiceClientConnect.batchUpdateDatabases(
         createProto(BatchUpdateDatabasesRequestSchema, {
           parent: params.parent,
@@ -332,21 +387,28 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
           })),
         })
       );
-      return upsertDatabases(response.databases);
+      return (
+        (await upsertDatabases(revision, response.databases, {
+          mutation: true,
+        })) ?? response.databases
+      );
     },
 
     updateDatabase: async (params: UpdateDatabaseRequest) => {
       if (!params.database) {
         throw new Error("Database is required for update");
       }
+      const revision = get().activationRevision;
       const updated = await databaseServiceClientConnect.updateDatabase(
         createProto(UpdateDatabaseRequestSchema, {
           database: params.database,
           updateMask: params.updateMask,
         })
       );
-      const [composed] = await upsertDatabases([updated]);
-      return composed;
+      const composed = await upsertDatabases(revision, [updated], {
+        mutation: true,
+      });
+      return composed?.[0] ?? updated;
     },
 
     removeCacheByInstance: (instance) => {
@@ -367,6 +429,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     },
 
     updateDatabaseInstance: (instance: Instance) => {
+      if (get().instancesByName[instance.name] !== instance) return;
       set((state) => {
         const next = { ...state.databasesByName };
         for (const [name, database] of Object.entries(next)) {

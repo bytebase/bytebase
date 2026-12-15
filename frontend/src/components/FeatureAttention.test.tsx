@@ -1,3 +1,4 @@
+import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { ReactElement } from "react";
 import { act } from "react";
@@ -5,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import dynamicEn from "@/locales/dynamic/en-US.json";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types/common";
+import { InstanceSchema } from "@/types/proto-es/v1/instance_service_pb";
 import {
   PlanFeature,
   PlanType,
@@ -20,7 +22,14 @@ const mocks = vi.hoisted(() => ({
   })),
   useSubscriptionState: vi.fn(),
   useServerState: vi.fn(),
-  useAppStore: vi.fn(),
+  access: {
+    subscriptionUnavailable: vi.fn(),
+    loadSubscription: vi.fn(),
+    hasFeature: vi.fn(),
+    instanceMissingLicense: vi.fn(),
+    hasUnifiedInstanceLicense: vi.fn(),
+    getMinimumRequiredPlan: vi.fn(),
+  },
   startTrial: vi.fn(),
   hasWorkspacePermissionV2: vi.fn(() => true),
   autoSubscriptionRoute: vi.fn(() => "/subscription"),
@@ -63,14 +72,12 @@ vi.mock("@/app/router", async (importOriginal) => ({
 }));
 
 vi.mock("@/stores/app", () => ({
-  useAppStore: mocks.useAppStore,
+  useAppStore: (select: (state: typeof mocks.access) => unknown) =>
+    select(mocks.access),
 }));
 
 vi.mock("@/types", () => ({
   ENTERPRISE_INQUIRE_LINK,
-  instanceLimitFeature: new Set<PlanFeature>([
-    PlanFeature.FEATURE_DATA_MASKING,
-  ]),
 }));
 
 vi.mock("@/utils", () => ({
@@ -84,9 +91,9 @@ const renderIntoContainer = (element: ReactElement) => {
 
   return {
     container,
-    render: () => {
+    render: (nextElement = element) => {
       act(() => {
-        root.render(element);
+        root.render(nextElement);
       });
     },
     unmount: () =>
@@ -115,17 +122,12 @@ beforeEach(async () => {
     totalInstanceCount: 0,
     activatedInstanceCount: 0,
   });
-  mocks.useAppStore.mockReset();
-  mocks.useAppStore.mockImplementation(
-    (selector: (state: Record<string, unknown>) => unknown) =>
-      selector({
-        hasInstanceFeature: () => false,
-        instanceMissingLicense: () => false,
-        hasUnifiedInstanceLicense: () => false,
-        getMinimumRequiredPlan: () => PlanType.TEAM,
-        hasFeature: () => false,
-      })
-  );
+  mocks.access.subscriptionUnavailable.mockReturnValue(false);
+  mocks.access.loadSubscription.mockReset();
+  mocks.access.hasFeature.mockReturnValue(false);
+  mocks.access.instanceMissingLicense.mockReturnValue(false);
+  mocks.access.hasUnifiedInstanceLicense.mockReturnValue(false);
+  mocks.access.getMinimumRequiredPlan.mockReturnValue(PlanType.TEAM);
   mocks.hasWorkspacePermissionV2.mockReset();
   mocks.hasWorkspacePermissionV2.mockReturnValue(true);
   mocks.autoSubscriptionRoute.mockReset();
@@ -135,6 +137,43 @@ beforeEach(async () => {
 });
 
 describe("FeatureAttention", () => {
+  test("offers retry instead of an upgrade until approval access is verified", () => {
+    mocks.access.subscriptionUnavailable.mockReturnValue(true);
+    mocks.access.getMinimumRequiredPlan.mockReturnValue(
+      PlanType.PLAN_TYPE_UNSPECIFIED
+    );
+    const { container, render, unmount } = renderIntoContainer(
+      <FeatureAttention feature={PlanFeature.FEATURE_APPROVAL_WORKFLOW} />
+    );
+    render();
+    expect(container.textContent).toContain("subscription.load-failed");
+    const retry = container.querySelector("button");
+    expect(retry?.textContent).toBe("common.retry");
+    act(() => retry?.click());
+    expect(mocks.access.loadSubscription).toHaveBeenCalledOnce();
+    expect(mocks.startTrial).not.toHaveBeenCalled();
+
+    mocks.access.subscriptionUnavailable.mockReturnValue(false);
+    mocks.access.hasFeature.mockReturnValue(true);
+    mocks.access.getMinimumRequiredPlan.mockReturnValue(PlanType.ENTERPRISE);
+    render(<FeatureAttention feature={PlanFeature.FEATURE_APPROVAL_WORKFLOW} />);
+    expect(container.childElementCount).toBe(0);
+    unmount();
+  });
+
+  test.each([PlanType.PLAN_TYPE_UNSPECIFIED, 999])(
+    "does not offer a trial for an unknown upgrade target (%s)",
+    (target) => {
+      mocks.access.getMinimumRequiredPlan.mockReturnValue(target);
+      const { container, render, unmount } = renderIntoContainer(
+        <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
+      );
+      render();
+      expect(container.childElementCount).toBe(0);
+      unmount();
+    }
+  );
+
   test("renders the JIT feature title and description from dynamic i18n", () => {
     mocks.useTranslation.mockReturnValue({
       t: (key: string) => translateFromDynamicEn(key),
@@ -259,15 +298,10 @@ describe("FeatureAttention", () => {
   });
 
   test("keeps a missing instance license informational with its assignment action", () => {
-    mocks.useAppStore.mockImplementation(
-      (selector: (state: Record<string, unknown>) => unknown) =>
-        selector({
-          hasInstanceFeature: () => true,
-          instanceMissingLicense: () => true,
-          hasUnifiedInstanceLicense: () => false,
-          getMinimumRequiredPlan: () => PlanType.TEAM,
-          hasFeature: () => true,
-        })
+    mocks.access.hasFeature.mockReturnValue(true);
+    mocks.access.instanceMissingLicense.mockReturnValue(true);
+    mocks.access.getMinimumRequiredPlan.mockReturnValue(
+      PlanType.PLAN_TYPE_UNSPECIFIED
     );
     const { container, render, unmount } = renderIntoContainer(
       <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
@@ -285,6 +319,38 @@ describe("FeatureAttention", () => {
       "subscription.instance-assignment.assign-license"
     );
 
+    unmount();
+  });
+
+  test.each([
+    { activation: undefined, show: true },
+    { activation: true, show: false },
+    { activation: false, show: true },
+  ])("scopes the assignment notice to activation=$activation", ({
+    activation,
+    show,
+  }) => {
+    mocks.useServerState.mockReturnValue({
+      totalInstanceCount: 2,
+      activatedInstanceCount: 1,
+    });
+    mocks.access.hasFeature.mockReturnValue(true);
+    mocks.access.instanceMissingLicense.mockImplementation(
+      (_feature, instance) => instance?.activation === false
+    );
+    const instance = activation === undefined
+      ? undefined
+      : create(InstanceSchema, { activation });
+    const { container, render, unmount } = renderIntoContainer(
+      <FeatureAttention
+        feature={PlanFeature.FEATURE_DATA_MASKING}
+        instance={instance}
+      />
+    );
+    render();
+    expect(container.querySelector("button")?.textContent).toBe(
+      show ? "subscription.instance-assignment.assign-license" : undefined
+    );
     unmount();
   });
 
@@ -443,26 +509,12 @@ describe("FeatureAttention", () => {
   });
 
   test("does not show assignment attention in unified instance license mode", () => {
-    mocks.useSubscriptionState.mockReturnValue({
-      canStartTrial: false,
-      isTrialing: false,
-      startTrial: mocks.startTrial,
-      trialingDays: 14,
-    });
     mocks.useServerState.mockReturnValue({
       totalInstanceCount: 2,
       activatedInstanceCount: 1,
     });
-    mocks.useAppStore.mockImplementation(
-      (selector: (state: Record<string, unknown>) => unknown) =>
-        selector({
-          hasInstanceFeature: () => true,
-          instanceMissingLicense: () => false,
-          hasUnifiedInstanceLicense: () => true,
-          getMinimumRequiredPlan: () => PlanType.TEAM,
-          hasFeature: () => true,
-        })
-    );
+    mocks.access.hasFeature.mockReturnValue(true);
+    mocks.access.hasUnifiedInstanceLicense.mockReturnValue(true);
     const { container, render, unmount } = renderIntoContainer(
       <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
     );

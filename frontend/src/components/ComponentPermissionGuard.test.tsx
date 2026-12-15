@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { ProjectSchema } from "@/types/proto-es/v1/project_service_pb";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { PermissionDeniedFallback } from "./ComponentPermissionGuard";
 
 vi.mock("react-i18next", () => ({
@@ -17,7 +17,8 @@ vi.mock("@/stores/app", () => ({
       roles: [],
       workspacePolicy: undefined,
       projectPoliciesByName: {},
-      subscription: { plan: PlanType.ENTERPRISE },
+      hasFeature: (feature: PlanFeature) =>
+        feature === PlanFeature.FEATURE_REQUEST_ROLE_WORKFLOW,
       loadSubscription: vi.fn(async () => undefined),
       hasWorkspacePermission: () => true,
       hasProjectPermission: () => true,

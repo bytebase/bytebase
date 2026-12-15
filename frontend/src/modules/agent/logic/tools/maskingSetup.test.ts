@@ -7,7 +7,7 @@ import i18n from "@/lib/i18n";
 import type { AppStoreState } from "@/stores/app/types";
 import { bindingMatchesUser } from "@/stores/app/utils";
 import type { Permission } from "@/types/iam/permission";
-import { hasFeature } from "@/types/plan";
+import { featureDecision, subscriptionEntitlements } from "@/types/plan";
 import { ExprSchema } from "@/types/proto-es/google/type/expr_pb";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
 import { State } from "@/types/proto-es/v1/common_pb";
@@ -129,7 +129,10 @@ beforeEach(() => {
     isExpired: () => false,
     hasFeature: (feature) =>
       !mocks.state.isExpired() &&
-      hasFeature(mocks.state.currentPlan(), feature),
+      featureDecision(
+        subscriptionEntitlements(mocks.state.subscription),
+        feature
+      ) === "AVAILABLE",
     hasInstanceFeature: (_feature, instance) => Boolean(instance?.activation),
     instanceMissingLicense: (_feature, instance) =>
       Boolean(instance && !instance.activation),
@@ -392,6 +395,29 @@ describe("getMaskingSetup", () => {
       expect(step(result, "global-masking").configure.status).toBe("allowed");
     }
   );
+
+  test("reports the server's feature set and supplied plan requirements", async () => {
+    mocks.state.subscription = create(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+      entitlements: {
+        features: [PlanFeature.FEATURE_DATA_CLASSIFICATION],
+        requirements: [
+          {
+            feature: PlanFeature.FEATURE_DATA_MASKING,
+            minimumPlan: PlanType.TEAM,
+          },
+        ],
+      },
+    });
+
+    const result = await getMaskingSetup({ workspaceName });
+    expect(result.features.classification).toBe("available");
+    expect(result.features.masking).toBe("unavailable");
+    expect(result.featureRequirements.masking).toMatchObject({
+      minimumPlan: "TEAM",
+      reason: "plan-does-not-include-feature",
+    });
+  });
 
   test("distinguishes an expired subscription from a plan upgrade and instance licensing", async () => {
     mocks.state.subscription = create(SubscriptionSchema, {

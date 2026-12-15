@@ -135,6 +135,18 @@ beforeEach(async () => {
 });
 
 describe("VersionMenuItem", () => {
+  test("links to subscription details without inventing a plan", () => {
+    mocks.subscription.plan = PlanType.PLAN_TYPE_UNSPECIFIED;
+    const { container, render, unmount } = renderIntoContainer(
+      <VersionMenuItem onCloseMenu={mocks.closeMenu} />
+    );
+    render();
+    expect(container.querySelector("a")).toHaveTextContent(
+      "settings.sidebar.subscription"
+    );
+    unmount();
+  });
+
   test("links subscription when the user can manage settings", () => {
     const { container, render, unmount } = renderIntoContainer(
       <VersionMenuItem onCloseMenu={mocks.closeMenu} />

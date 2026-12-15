@@ -477,30 +477,45 @@ export declare type ListPurchasePlansResponse = Message<"bytebase.v1.ListPurchas
 export declare const ListPurchasePlansResponseSchema: GenMessage<ListPurchasePlansResponse>;
 
 /**
+ * A workspace's subscription. Use entitlements for feature checks and limits
+ * rather than inferring them from the plan or the license claims below.
+ *
  * @generated from message bytebase.v1.Subscription
  */
 export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
   /**
+   * Effective plan after license validation. An expired license resolves to FREE.
+   *
    * @generated from field: bytebase.v1.PlanType plan = 1;
    */
   plan: PlanType;
 
   /**
+   * Seat limit from the license. Zero or negative values use the plan default.
+   *
    * @generated from field: int32 seats = 2;
    */
   seats: number;
 
   /**
+   * Instance registration limit from the license. Only positive values override
+   * the plan default.
+   *
    * @generated from field: int32 instances = 3;
    */
   instances: number;
 
   /**
+   * Licensed activation limit, not the number of instances currently activated.
+   * Zero means no activation slots; a negative value means unlimited.
+   *
    * @generated from field: int32 active_instances = 4;
    */
   activeInstances: number;
 
   /**
+   * License expiration, retained even when the workspace falls back to FREE.
+   *
    * @generated from field: google.protobuf.Timestamp expires_time = 5;
    */
   expiresTime?: Timestamp | undefined;
@@ -528,6 +543,14 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
    * @generated from field: string etag = 9;
    */
   etag: string;
+
+  /**
+   * Plan defaults with license overrides applied. Older servers may omit this
+   * field. A present but empty policy grants no features.
+   *
+   * @generated from field: bytebase.v1.SubscriptionEntitlements entitlements = 10;
+   */
+  entitlements?: SubscriptionEntitlements | undefined;
 };
 
 /**
@@ -537,20 +560,131 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
 export declare const SubscriptionSchema: GenMessage<Subscription>;
 
 /**
- * PlanConfig represents the configuration for all plans loaded from plan.yaml
+ * Product access for this workspace. It does not grant the caller IAM permissions.
+ * Each maximum is a capacity, not current usage; -1 means unlimited.
+ *
+ * @generated from message bytebase.v1.SubscriptionEntitlements
+ */
+export declare type SubscriptionEntitlements = Message<"bytebase.v1.SubscriptionEntitlements"> & {
+  /**
+   * Features included in the subscription, before any per-instance checks.
+   *
+   * @generated from field: repeated bytebase.v1.PlanFeature features = 1;
+   */
+  features: PlanFeature[];
+
+  /**
+   * Catalog-wide list of features subject to instance activation. Membership
+   * here does not grant access: the feature must also appear in features.
+   *
+   * @generated from field: repeated bytebase.v1.PlanFeature instance_features = 2;
+   */
+  instanceFeatures: PlanFeature[];
+
+  /**
+   * Maximum number of seat-occupying users in the workspace.
+   *
+   * @generated from field: int32 maximum_seat_count = 3;
+   */
+  maximumSeatCount: number;
+
+  /**
+   * Maximum number of instances the workspace can register.
+   *
+   * @generated from field: int32 maximum_instance_count = 4;
+   */
+  maximumInstanceCount: number;
+
+  /**
+   * Maximum number of activated instances. This can be lower than the
+   * registration limit when licenses are assigned to individual instances.
+   *
+   * @generated from field: int32 maximum_active_instance_count = 5;
+   */
+  maximumActiveInstanceCount: number;
+
+  /**
+   * How far back audit logs are visible: 0 for no access, -1 for all history.
+   *
+   * @generated from field: int32 audit_log_retention_days = 6;
+   */
+  auditLogRetentionDays: number;
+
+  /**
+   * Plan suggestions for catalog features, including those already granted.
+   * Entries follow catalog order. A missing entry means there is no suggested plan.
+   *
+   * @generated from field: repeated bytebase.v1.FeatureRequirement requirements = 7;
+   */
+  requirements: FeatureRequirement[];
+
+  /**
+   * When true, an included instance feature also requires an activated target.
+   * False means the plan skips this check or every registrable instance is covered.
+   *
+   * @generated from field: bool requires_instance_activation = 8;
+   */
+  requiresInstanceActivation: boolean;
+};
+
+/**
+ * Describes the message bytebase.v1.SubscriptionEntitlements.
+ * Use `create(SubscriptionEntitlementsSchema)` to create a new message.
+ */
+export declare const SubscriptionEntitlementsSchema: GenMessage<SubscriptionEntitlements>;
+
+/**
+ * A display hint, not an access check. Plans need not inherit each other's features.
+ *
+ * @generated from message bytebase.v1.FeatureRequirement
+ */
+export declare type FeatureRequirement = Message<"bytebase.v1.FeatureRequirement"> & {
+  /**
+   * @generated from field: bytebase.v1.PlanFeature feature = 1;
+   */
+  feature: PlanFeature;
+
+  /**
+   * First plan in catalog order that includes this feature.
+   *
+   * @generated from field: bytebase.v1.PlanType minimum_plan = 2;
+   */
+  minimumPlan: PlanType;
+};
+
+/**
+ * Describes the message bytebase.v1.FeatureRequirement.
+ * Use `create(FeatureRequirementSchema)` to create a new message.
+ */
+export declare const FeatureRequirementSchema: GenMessage<FeatureRequirement>;
+
+/**
+ * Shared catalog loaded from plan.yaml. These are configuration inputs, not
+ * the resolved entitlements returned for an individual workspace.
  *
  * @generated from message bytebase.v1.PlanConfig
  */
 export declare type PlanConfig = Message<"bytebase.v1.PlanConfig"> & {
   /**
+   * Declaration order determines the minimum plan displayed for each feature.
+   *
    * @generated from field: repeated bytebase.v1.PlanLimitConfig plans = 1;
    */
   plans: PlanLimitConfig[];
 
   /**
+   * Features that can require activation of the target instance.
+   *
    * @generated from field: repeated bytebase.v1.PlanFeature instance_features = 2;
    */
   instanceFeatures: PlanFeature[];
+
+  /**
+   * Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups.
+   *
+   * @generated from field: map<string, bytebase.v1.FeatureGroup> feature_groups = 3;
+   */
+  featureGroups: { [key: string]: FeatureGroup };
 };
 
 /**
@@ -560,7 +694,25 @@ export declare type PlanConfig = Message<"bytebase.v1.PlanConfig"> & {
 export declare const PlanConfigSchema: GenMessage<PlanConfig>;
 
 /**
- * PlanLimitConfig represents a single plan's configuration
+ * A set of features that a plan can include by name.
+ *
+ * @generated from message bytebase.v1.FeatureGroup
+ */
+export declare type FeatureGroup = Message<"bytebase.v1.FeatureGroup"> & {
+  /**
+   * @generated from field: repeated bytebase.v1.PlanFeature features = 1;
+   */
+  features: PlanFeature[];
+};
+
+/**
+ * Describes the message bytebase.v1.FeatureGroup.
+ * Use `create(FeatureGroupSchema)` to create a new message.
+ */
+export declare const FeatureGroupSchema: GenMessage<FeatureGroup>;
+
+/**
+ * Defaults for one plan before license overrides.
  *
  * @generated from message bytebase.v1.PlanLimitConfig
  */
@@ -571,19 +723,57 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
   type: PlanType;
 
   /**
+   * Default registration limit: a positive instance count or -1 for unlimited.
+   *
    * @generated from field: int32 maximum_instance_count = 2;
    */
   maximumInstanceCount: number;
 
   /**
+   * Default seat limit: a positive seat count or -1 for unlimited.
+   *
    * @generated from field: int32 maximum_seat_count = 3;
    */
   maximumSeatCount: number;
 
   /**
+   * Additional grants specific to this plan, such as a support entitlement.
+   *
    * @generated from field: repeated bytebase.v1.PlanFeature features = 4;
    */
   features: PlanFeature[];
+
+  /**
+   * Named groups to include. Each feature must occur only once across all
+   * referenced groups and the plan-specific features.
+   *
+   * @generated from field: repeated string groups = 5;
+   */
+  groups: string[];
+
+  /**
+   * Audit log visibility in days. Use 0 without audit access, -1 for unlimited
+   * access, or a positive window when the plan includes audit logs.
+   *
+   * @generated from field: int32 audit_log_retention_days = 6;
+   */
+  auditLogRetentionDays: number;
+
+  /**
+   * Whether instance features require assignment when activation capacity
+   * is lower than registration capacity.
+   *
+   * @generated from field: bool requires_instance_activation = 7;
+   */
+  requiresInstanceActivation: boolean;
+
+  /**
+   * Omit to exclude the plan from the purchase catalog. An empty offer lists
+   * the plan without enabling self-service purchase.
+   *
+   * @generated from field: bytebase.v1.PlanOffer offer = 8;
+   */
+  offer?: PlanOffer | undefined;
 };
 
 /**
@@ -591,6 +781,48 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
  * Use `create(PlanLimitConfigSchema)` to create a new message.
  */
 export declare const PlanLimitConfigSchema: GenMessage<PlanLimitConfig>;
+
+/**
+ * Purchase terms, independent of the features and limits a workspace receives.
+ *
+ * @generated from message bytebase.v1.PlanOffer
+ */
+export declare type PlanOffer = Message<"bytebase.v1.PlanOffer"> & {
+  /**
+   * Whether the plan can be purchased directly through checkout.
+   *
+   * @generated from field: bool self_service_purchase = 1;
+   */
+  selfServicePurchase: boolean;
+
+  /**
+   * Seats deducted from the purchased quantity when calculating the price.
+   * This does not increase the workspace's seat limit.
+   *
+   * @generated from field: int32 free_seat_count = 2;
+   */
+  freeSeatCount: number;
+
+  /**
+   * Monthly price per billable seat in USD cents, even for annual billing.
+   *
+   * @generated from field: int32 price_per_seat_per_month = 3;
+   */
+  pricePerSeatPerMonth: number;
+
+  /**
+   * Billing intervals offered at checkout. Self-service plans require at least one.
+   *
+   * @generated from field: repeated bytebase.v1.BillingInterval intervals = 4;
+   */
+  intervals: BillingInterval[];
+};
+
+/**
+ * Describes the message bytebase.v1.PlanOffer.
+ * Use `create(PlanOfferSchema)` to create a new message.
+ */
+export declare const PlanOfferSchema: GenMessage<PlanOffer>;
 
 /**
  * @generated from message bytebase.v1.StartTrialRequest
@@ -630,6 +862,8 @@ export enum BillingInterval {
 export declare const BillingIntervalSchema: GenEnum<BillingInterval>;
 
 /**
+ * Identifies a subscription plan. Enum values do not define a feature hierarchy.
+ *
  * @generated from enum bytebase.v1.PlanType
  */
 export enum PlanType {

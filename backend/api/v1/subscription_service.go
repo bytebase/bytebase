@@ -48,7 +48,8 @@ func NewSubscriptionService(
 // GetSubscription gets the subscription.
 func (s *SubscriptionService) GetSubscription(ctx context.Context, _ *connect.Request[v1pb.GetSubscriptionRequest]) (*connect.Response[v1pb.Subscription], error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	subscription := s.licenseService.LoadEffectiveSubscription(ctx, workspaceID)
+	effective := s.licenseService.LoadEffectiveSubscription(ctx, workspaceID)
+	subscription := s.licenseService.SubscriptionWithEntitlements(effective)
 	// Attach etag from subscription table for optimistic concurrency.
 	if subscription.Plan != v1pb.PlanType_FREE {
 		if existing, err := s.store.GetSubscriptionByWorkspace(ctx, workspaceID); err == nil && existing != nil {
@@ -117,8 +118,8 @@ func (s *SubscriptionService) UploadLicense(ctx context.Context, req *connect.Re
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to store license"))
 	}
 
-	subscription := s.licenseService.LoadEffectiveSubscription(ctx, common.GetWorkspaceIDFromContext(ctx))
-	return connect.NewResponse(subscription), nil
+	effective := s.licenseService.LoadEffectiveSubscription(ctx, common.GetWorkspaceIDFromContext(ctx))
+	return connect.NewResponse(s.licenseService.SubscriptionWithEntitlements(effective)), nil
 }
 
 // StartTrial starts a free trial for an eligible SaaS workspace.
@@ -157,7 +158,8 @@ func (s *SubscriptionService) StartTrial(ctx context.Context, _ *connect.Request
 	}
 	s.licenseService.InvalidateCache(workspaceID)
 
-	return connect.NewResponse(subscriptionFromTrialParams(params)), nil
+	subscription := subscriptionFromTrialParams(params)
+	return connect.NewResponse(s.licenseService.SubscriptionWithEntitlements(subscription)), nil
 }
 
 // CreatePurchase creates a Stripe Checkout session (SaaS only).
@@ -451,13 +453,8 @@ func (s *SubscriptionService) ListPurchasePlans(_ context.Context, _ *connect.Re
 		return connect.NewResponse(&v1pb.ListPurchasePlansResponse{}), nil
 	}
 
-	allPlans := []storepb.SubscriptionPayload_Plan{
-		storepb.SubscriptionPayload_TEAM,
-		storepb.SubscriptionPayload_ENTERPRISE,
-	}
-
 	var plans []*v1pb.PurchasePlan
-	for _, p := range allPlans {
+	for _, p := range pricing.Offers() {
 		limit := pricing.GetPlanLimit(p)
 		if limit == nil {
 			continue

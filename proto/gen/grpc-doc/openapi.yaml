@@ -31649,6 +31649,32 @@ components:
           description: The comment is the comment of a foreign table.
       title: ExternalTableMetadata
       additionalProperties: false
+    bytebase.v1.FeatureGroup:
+      type: object
+      properties:
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: features
+      title: FeatureGroup
+      additionalProperties: false
+      description: A set of features that a plan can include by name.
+    bytebase.v1.FeatureRequirement:
+      type: object
+      properties:
+        feature:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: feature
+        minimumPlan:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanType'
+          title: minimum_plan
+          description: First plan in catalog order that includes this feature.
+      title: FeatureRequirement
+      additionalProperties: false
+      description: A display hint, not an access check. Plans need not inherit each other's features.
     bytebase.v1.FederatedIdentity:
       type: object
       properties:
@@ -36763,14 +36789,26 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanLimitConfig'
           title: plans
+          description: Declaration order determines the minimum plan displayed for each feature.
         instanceFeatures:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanFeature'
           title: instance_features
+          description: Features that can require activation of the target instance.
+        featureGroups:
+          type: object
+          title: feature_groups
+          additionalProperties:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.FeatureGroup'
+            title: value
+          description: Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups.
       title: PlanConfig
       additionalProperties: false
-      description: PlanConfig represents the configuration for all plans loaded from plan.yaml
+      description: |-
+        Shared catalog loaded from plan.yaml. These are configuration inputs, not
+         the resolved entitlements returned for an individual workspace.
     bytebase.v1.PlanFeature:
       type: string
       title: PlanFeature
@@ -36861,18 +36899,77 @@ components:
           type: integer
           title: maximum_instance_count
           format: int32
+          description: 'Default registration limit: a positive instance count or -1 for unlimited.'
         maximumSeatCount:
           type: integer
           title: maximum_seat_count
           format: int32
+          description: 'Default seat limit: a positive seat count or -1 for unlimited.'
         features:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanFeature'
           title: features
+          description: Additional grants specific to this plan, such as a support entitlement.
+        groups:
+          type: array
+          items:
+            type: string
+          title: groups
+          description: |-
+            Named groups to include. Each feature must occur only once across all
+             referenced groups and the plan-specific features.
+        auditLogRetentionDays:
+          type: integer
+          title: audit_log_retention_days
+          format: int32
+          description: |-
+            Audit log visibility in days. Use 0 without audit access, -1 for unlimited
+             access, or a positive window when the plan includes audit logs.
+        requiresInstanceActivation:
+          type: boolean
+          title: requires_instance_activation
+          description: |-
+            Whether instance features require assignment when activation capacity
+             is lower than registration capacity.
+        offer:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanOffer'
+          title: offer
+          description: |-
+            Omit to exclude the plan from the purchase catalog. An empty offer lists
+             the plan without enabling self-service purchase.
       title: PlanLimitConfig
       additionalProperties: false
-      description: PlanLimitConfig represents a single plan's configuration
+      description: Defaults for one plan before license overrides.
+    bytebase.v1.PlanOffer:
+      type: object
+      properties:
+        selfServicePurchase:
+          type: boolean
+          title: self_service_purchase
+          description: Whether the plan can be purchased directly through checkout.
+        freeSeatCount:
+          type: integer
+          title: free_seat_count
+          format: int32
+          description: |-
+            Seats deducted from the purchased quantity when calculating the price.
+             This does not increase the workspace's seat limit.
+        pricePerSeatPerMonth:
+          type: integer
+          title: price_per_seat_per_month
+          format: int32
+          description: Monthly price per billable seat in USD cents, even for annual billing.
+        intervals:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.BillingInterval'
+          title: intervals
+          description: Billing intervals offered at checkout. Self-service plans require at least one.
+      title: PlanOffer
+      additionalProperties: false
+      description: Purchase terms, independent of the features and limits a workspace receives.
     bytebase.v1.PlanType:
       type: string
       title: PlanType
@@ -36881,6 +36978,7 @@ components:
         - FREE
         - TEAM
         - ENTERPRISE
+      description: Identifies a subscription plan. Enum values do not define a feature hierarchy.
     bytebase.v1.Policy:
       type: object
       anyOf:
@@ -40972,26 +41070,35 @@ components:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PlanType'
           title: plan
+          description: Effective plan after license validation. An expired license resolves to FREE.
           readOnly: true
         seats:
           type: integer
           title: seats
           format: int32
+          description: Seat limit from the license. Zero or negative values use the plan default.
           readOnly: true
         instances:
           type: integer
           title: instances
           format: int32
+          description: |-
+            Instance registration limit from the license. Only positive values override
+             the plan default.
           readOnly: true
         activeInstances:
           type: integer
           title: active_instances
           format: int32
+          description: |-
+            Licensed activation limit, not the number of instances currently activated.
+             Zero means no activation slots; a negative value means unlimited.
           readOnly: true
         expiresTime:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: expires_time
+          description: License expiration, retained even when the workspace falls back to FREE.
           readOnly: true
         trialing:
           type: boolean
@@ -41011,8 +41118,77 @@ components:
           title: etag
           description: Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
           readOnly: true
+        entitlements:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.SubscriptionEntitlements'
+          title: entitlements
+          description: |-
+            Plan defaults with license overrides applied. Older servers may omit this
+             field. A present but empty policy grants no features.
+          readOnly: true
       title: Subscription
       additionalProperties: false
+      description: |-
+        A workspace's subscription. Use entitlements for feature checks and limits
+         rather than inferring them from the plan or the license claims below.
+    bytebase.v1.SubscriptionEntitlements:
+      type: object
+      properties:
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: features
+          description: Features included in the subscription, before any per-instance checks.
+        instanceFeatures:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: instance_features
+          description: |-
+            Catalog-wide list of features subject to instance activation. Membership
+             here does not grant access: the feature must also appear in features.
+        maximumSeatCount:
+          type: integer
+          title: maximum_seat_count
+          format: int32
+          description: Maximum number of seat-occupying users in the workspace.
+        maximumInstanceCount:
+          type: integer
+          title: maximum_instance_count
+          format: int32
+          description: Maximum number of instances the workspace can register.
+        maximumActiveInstanceCount:
+          type: integer
+          title: maximum_active_instance_count
+          format: int32
+          description: |-
+            Maximum number of activated instances. This can be lower than the
+             registration limit when licenses are assigned to individual instances.
+        auditLogRetentionDays:
+          type: integer
+          title: audit_log_retention_days
+          format: int32
+          description: 'How far back audit logs are visible: 0 for no access, -1 for all history.'
+        requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.FeatureRequirement'
+          title: requirements
+          description: |-
+            Plan suggestions for catalog features, including those already granted.
+             Entries follow catalog order. A missing entry means there is no suggested plan.
+        requiresInstanceActivation:
+          type: boolean
+          title: requires_instance_activation
+          description: |-
+            When true, an included instance feature also requires an activated target.
+             False means the plan skips this check or every registrable instance is covered.
+      title: SubscriptionEntitlements
+      additionalProperties: false
+      description: |-
+        Product access for this workspace. It does not grant the caller IAM permissions.
+         Each maximum is a capacity, not current usage; -1 means unlimited.
     bytebase.v1.SwitchWorkspaceRequest:
       type: object
       properties:

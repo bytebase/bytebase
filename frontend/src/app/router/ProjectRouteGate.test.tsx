@@ -61,7 +61,7 @@ vi.mock("@/stores/app", () => {
   const state = {
     currentUser: { name: "users/alice@example.com" },
     roles: [],
-    subscription: { plan: 3 },
+    hasFeature: () => true,
     workspacePolicy: undefined,
     projectPoliciesByName: {},
     get projectsByName() {

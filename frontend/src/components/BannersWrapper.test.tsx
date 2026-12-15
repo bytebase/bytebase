@@ -159,6 +159,7 @@ beforeEach(async () => {
   mocks.useAppStore.mockImplementation((selector) =>
     selector({
       getMinimumRequiredPlan: mocks.getMinimumRequiredPlan,
+      hasFeature: mocks.usePlanFeature,
     })
   );
   ({ BannersWrapper } = await import("./BannersWrapper"));
@@ -277,6 +278,16 @@ describe("BannersWrapper", () => {
     // info preset background follows --color-accent (#4f46e5), white text.
     expect(banner?.style.backgroundColor).toBe("rgb(79, 70, 229)");
     expect(banner?.style.color).toBe("rgb(255, 255, 255)");
+    unmount();
+  });
+
+  test("does not advertise Enterprise for an unknown upgrade target", () => {
+    mocks.useServerState.mockReturnValue({
+      serverInfo: { unlicensedFeatures: ["FEATURE_BATCH_QUERY"] },
+    });
+    mocks.getMinimumRequiredPlan.mockReturnValue(99);
+    const { container, unmount } = renderIntoContainer(<BannersWrapper />);
+    expect(container.querySelector(".bb-banner-scroll")).toBeNull();
     unmount();
   });
 

@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Permission } from "@/types";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   },
   workspacePermissions: new Set<Permission>(),
   projectPermissions: new Set<Permission>(),
+  requestRoleEnabled: true,
   loadWorkspacePermissionState: vi.fn(async () => {}),
   loadProjectIamPolicy: vi.fn(async (_project: string) => undefined),
   loadSubscription: vi.fn(async () => undefined),
@@ -40,7 +42,7 @@ vi.mock("@/stores/app", () => ({
     selector: (state: {
       currentUser: { name: string };
       roles: unknown[];
-      subscription: { plan: number };
+      hasFeature: (feature: PlanFeature) => boolean;
       workspacePolicy: undefined;
       projectPoliciesByName: Record<string, unknown>;
       hasWorkspacePermission: (permission: Permission) => boolean;
@@ -56,7 +58,9 @@ vi.mock("@/stores/app", () => ({
     selector({
       currentUser: { name: "users/alice@example.com" },
       roles: [],
-      subscription: { plan: 3 },
+      hasFeature: (feature) =>
+        feature === PlanFeature.FEATURE_REQUEST_ROLE_WORKFLOW &&
+        mocks.requestRoleEnabled,
       workspacePolicy: undefined,
       projectPoliciesByName: {},
       hasWorkspacePermission: (permission) =>
@@ -91,6 +95,7 @@ beforeEach(() => {
   mocks.route.fullPath = "/settings";
   mocks.workspacePermissions = new Set(BASIC_PERMISSIONS);
   mocks.projectPermissions = new Set();
+  mocks.requestRoleEnabled = true;
   mocks.loadWorkspacePermissionState.mockReset();
   mocks.loadWorkspacePermissionState.mockResolvedValue(undefined);
   mocks.loadProjectIamPolicy.mockReset();
@@ -270,19 +275,23 @@ describe("RoutePermissionGuardShell", () => {
     expect(container.querySelector("[role='alert']")).toBeNull();
   });
 
-  test("enables request role CTA through React project permissions", async () => {
-    mocks.route.requiredPermissions = ["bb.databases.get"];
-    mocks.projectPermissions = new Set(["bb.issues.create"]);
+  test.each([true, false])(
+    "checks request role entitlement (%s) independently of project permissions",
+    async (enabled) => {
+      mocks.route.requiredPermissions = ["bb.databases.get"];
+      mocks.projectPermissions = new Set(["bb.issues.create"]);
+      mocks.requestRoleEnabled = enabled;
 
-    await renderShell({
-      project: {
-        name: "projects/prod",
-        allowRequestRole: true,
-      } as never,
-    });
+      await renderShell({
+        project: {
+          name: "projects/prod",
+          allowRequestRole: true,
+        } as never,
+      });
 
-    expect(requestRoleButton()?.disabled).toBe(false);
-  });
+      expect(requestRoleButton()?.disabled).toBe(!enabled);
+    }
+  );
 
   test("disables request role CTA when React project permissions are missing", async () => {
     mocks.route.requiredPermissions = ["bb.databases.get"];

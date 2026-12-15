@@ -35,7 +35,7 @@ jobs:
           # backend/api/mcp renders these frontend cases too.
           go=$(changed '^(backend/|action/|proto/.*\.go$|go\.(mod|sum)$|\.golangci\.yaml$|frontend/src/routes/project/gitops-workflow-cases/|\.github/workflows/ci\.yml$)')
           # The frontend gate's `prepare` script also reads these backend files.
-          frontend=$(changed '^(frontend/|backend/enterprise/plan\.yaml$|backend/common/permission/permission\.yaml$|backend/api/mcp/gen/openapi\.yaml$|scripts/check_link_test\.go$|\.github/workflows/ci\.yml$)')
+          frontend=$(changed '^(frontend/|backend/enterprise/pricing/plan\.yaml$|backend/common/permission/permission\.yaml$|backend/api/mcp/gen/openapi\.yaml$|scripts/check_link_test\.go$|\.github/workflows/ci\.yml$)')
           proto=$(changed '^(proto/|\.github/workflows/ci\.yml$)')
           printf 'go=%s\nfrontend=%s\nproto=%s\n' "$go" "$frontend" "$proto" >> "$GITHUB_OUTPUT"
           echo "Changed areas: go=$go, frontend=$frontend, proto=$proto. Checks for an unchanged area are skipped, and all-checks-passed counts a skipped check as passing." | tee -a "$GITHUB_STEP_SUMMARY"

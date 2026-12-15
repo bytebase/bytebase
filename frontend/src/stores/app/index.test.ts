@@ -23,7 +23,10 @@ import {
   DatabaseGroupSchema,
   DatabaseGroupView,
 } from "@/types/proto-es/v1/database_group_service_pb";
-import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
+import {
+  DatabaseSchema$,
+  UpdateDatabaseRequestSchema,
+} from "@/types/proto-es/v1/database_service_pb";
 import { GroupSchema } from "@/types/proto-es/v1/group_service_pb";
 import {
   BindingSchema,
@@ -131,12 +134,15 @@ const mocks = vi.hoisted(() => ({
   removeWebhook: vi.fn(),
   testWebhook: vi.fn(),
   getInstance: vi.fn(),
+  updateInstance: vi.fn(),
+  deleteInstance: vi.fn(),
   listReleases: vi.fn(),
   getRelease: vi.fn(),
   listRevisions: vi.fn(),
   getRevision: vi.fn(),
   deleteRevision: vi.fn(),
   getDatabase: vi.fn(),
+  updateDatabase: vi.fn(),
   batchGetDatabases: vi.fn(),
   listDatabases: vi.fn(),
   listChangelogs: vi.fn(),
@@ -190,12 +196,18 @@ const mocks = vi.hoisted(() => ({
   updateIssueComment: vi.fn(),
 }));
 
+vi.mock("@/stores/workspaceSwitchChannel", () => ({
+  workspaceSwitchChannel: { addEventListener: vi.fn() },
+  broadcastWorkspaceSwitch: vi.fn(),
+}));
+
 vi.mock("@/api", () => ({
   actuatorServiceClientConnect: {
     getActuatorInfo: mocks.getActuatorInfo,
   },
   authServiceClientConnect: {
     getAuthenticationInfo: mocks.getAuthenticationInfo,
+    switchWorkspace: vi.fn(),
     login: mocks.login,
     logout: mocks.logout,
     signup: mocks.signup,
@@ -223,6 +235,8 @@ vi.mock("@/api", () => ({
   },
   instanceServiceClientConnect: {
     getInstance: mocks.getInstance,
+    updateInstance: mocks.updateInstance,
+    deleteInstance: mocks.deleteInstance,
   },
   changelogServiceClientConnect: {
     listChangelogs: mocks.listChangelogs,
@@ -230,6 +244,7 @@ vi.mock("@/api", () => ({
   },
   databaseServiceClientConnect: {
     getDatabase: mocks.getDatabase,
+    updateDatabase: mocks.updateDatabase,
     batchGetDatabases: mocks.batchGetDatabases,
     listDatabases: mocks.listDatabases,
     getDatabaseMetadata: mocks.getDatabaseMetadata,
@@ -2683,6 +2698,211 @@ describe("useAppStore", () => {
     ).toBe(true);
   });
 
+  test("prefers effective entitlements over raw license claims and plan defaults", () => {
+    const store = createAppStore();
+    const feature = PlanFeature.FEATURE_DATA_MASKING;
+    store.setState({
+      subscription: createProto(SubscriptionSchema, {
+        plan: PlanType.FREE,
+        seats: 12,
+        instances: 6,
+        activeInstances: 6,
+        entitlements: {
+          features: [feature],
+          instanceFeatures: [feature],
+          requiresInstanceActivation: true,
+          maximumSeatCount: -1,
+          maximumInstanceCount: 7,
+          maximumActiveInstanceCount: 2,
+          requirements: [
+            { feature, minimumPlan: PlanType.FREE },
+            {
+              feature: PlanFeature.FEATURE_BATCH_QUERY,
+              minimumPlan: PlanType.ENTERPRISE,
+            },
+            {
+              feature: PlanFeature.FEATURE_CUSTOM_ROLES,
+              minimumPlan: PlanType.TEAM,
+            },
+          ],
+        },
+      }),
+    });
+
+    const state = store.getState();
+    expect(state.userCountLimit()).toBe(Number.MAX_VALUE);
+    expect(state.instanceCountLimit()).toBe(7);
+    expect(state.instanceLicenseCount()).toBe(2);
+    expect(state.hasUnifiedInstanceLicense()).toBe(false);
+    expect(state.hasFeature(feature)).toBe(true);
+    expect(state.getMinimumRequiredPlan(feature)).toBe(PlanType.FREE);
+    expect(state.getMinimumRequiredPlan(PlanFeature.FEATURE_BATCH_QUERY)).toBe(
+      PlanType.ENTERPRISE
+    );
+    expect(
+      state.getMinimumRequiredPlan(
+        PlanFeature.FEATURE_CUSTOM_ROLES,
+        PlanFeature.FEATURE_BATCH_QUERY
+      )
+    ).toBe(PlanType.TEAM);
+    const instance = createProto(InstanceSchema, { activation: false });
+    expect(state.hasInstanceFeature(feature, instance)).toBe(false);
+    expect(state.instanceMissingLicense(feature, instance)).toBe(true);
+    expect(
+      state.instanceMissingLicense(PlanFeature.FEATURE_BATCH_QUERY, instance)
+    ).toBe(false);
+    instance.activation = true;
+    expect(state.hasInstanceFeature(feature, instance)).toBe(true);
+    expect(state.hasSplitInstanceLicense()).toBe(true);
+  });
+
+  test("does not infer activation requirements from a paid plan or raw counts", () => {
+    const store = createAppStore();
+    const feature = PlanFeature.FEATURE_DATA_MASKING;
+    store.setState({
+      subscription: createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        entitlements: {
+          features: [feature],
+          instanceFeatures: [feature],
+          maximumActiveInstanceCount: -1,
+          maximumInstanceCount: -1,
+        },
+      }),
+    });
+    const state = store.getState();
+    const instance = createProto(InstanceSchema, { activation: false });
+    expect(state.hasInstanceFeature(feature, instance)).toBe(true);
+    expect(state.instanceMissingLicense(feature, instance)).toBe(false);
+    expect(state.hasSplitInstanceLicense()).toBe(false);
+    expect(state.hasUnifiedInstanceLicense()).toBe(true);
+    expect(state.hasFeature(PlanFeature.FEATURE_CUSTOM_ROLES)).toBe(false);
+    expect(state.getMinimumRequiredPlan(PlanFeature.FEATURE_CUSTOM_ROLES)).toBe(
+      PlanType.PLAN_TYPE_UNSPECIFIED
+    );
+  });
+
+  test("does not apply bootstrap grants after a failed initial policy read", async () => {
+    const store = createAppStore();
+    const feature = PlanFeature.FEATURE_IAM;
+    expect(store.getState().hasFeature(feature)).toBe(true);
+    mocks.getSubscription.mockRejectedValueOnce(new Error("offline"));
+    expect(await store.getState().loadSubscription()).toBeUndefined();
+    expect(store.getState().subscriptionUnavailable()).toBe(true);
+    expect(store.getState().hasFeature(feature)).toBe(false);
+    expect(store.getState().userCountLimit()).toBe(0);
+    mocks.getSubscription.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, { plan: PlanType.FREE })
+    );
+    await store.getState().loadSubscription();
+    expect(store.getState().subscriptionUnavailable()).toBe(false);
+    expect(store.getState().hasFeature(feature)).toBe(true);
+    expect(store.getState().userCountLimit()).toBe(20);
+  });
+
+  test("preserves the current policy for display but fails fresh verification when a refresh fails", async () => {
+    const store = createAppStore();
+    const feature = PlanFeature.FEATURE_WATERMARK;
+    store.getState().setSubscription(
+      createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        entitlements: { features: [feature], maximumSeatCount: 35 },
+      })
+    );
+    mocks.getSubscription.mockRejectedValueOnce(new Error("offline"));
+    expect(await store.getState().refreshSubscription()).toBeUndefined();
+    expect(store.getState().subscriptionUnavailable()).toBe(false);
+    expect(store.getState().hasFeature(feature)).toBe(true);
+    expect(store.getState().userCountLimit()).toBe(35);
+  });
+
+  test.each([undefined, "/sql-editor"])(
+    "a canceled workspace redirect (%s) preserves mounted resources but invalidates pending reads",
+    async (redirect) => {
+      const location = { href: "/instances/prod" };
+      vi.stubGlobal("window", { location });
+      const store = createAppStore();
+      const instance = createProto(InstanceSchema, { name: "instances/prod" });
+      const db = createProto(DatabaseSchema$, {
+        name: "instances/prod/databases/main",
+      });
+      const subscription = createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+      });
+      store.setState({
+        instancesByName: { [instance.name]: instance },
+        databasesByName: { [db.name]: db },
+        subscription,
+      });
+      const pending = Promise.withResolvers<typeof instance>();
+      mocks.getInstance.mockReturnValueOnce(pending.promise);
+      const read = store.getState().fetchInstance("instances/other");
+
+      await store
+        .getState()
+        .switchWorkspace("workspaces/next", redirect, false);
+      expect(location.href).toBe(redirect ?? "/");
+      pending.resolve(createProto(InstanceSchema, { name: "instances/other" }));
+      expect(await read).toBeUndefined();
+      expect(mocks.getInstance).toHaveBeenCalledOnce();
+      expect(store.getState().instancesByName[instance.name]).toBe(instance);
+      expect(store.getState().databasesByName[db.name]).toBe(db);
+      expect(store.getState().subscription).toBe(subscription);
+      expect(store.getState().hasFeature(PlanFeature.FEATURE_WATERMARK)).toBe(
+        true
+      );
+    }
+  );
+
+  test("ignores pending subscription responses after switching workspaces", async () => {
+    const store = createAppStore();
+    const previous = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+    });
+    let resolve!: (value: typeof previous) => void;
+    const response = new Promise<typeof previous>((done) => {
+      resolve = done;
+    });
+    mocks.getSubscription
+      .mockReturnValueOnce(response)
+      .mockReturnValueOnce(response);
+    mocks.startTrial.mockReturnValueOnce(response);
+    mocks.uploadLicense.mockReturnValueOnce(response);
+    const state = store.getState();
+    state.setSubscription(previous);
+    const refresh = state.refreshSubscription();
+    const poll = state.pollSubscriptionUntil(() => true);
+    const trial = state.startTrial();
+    const upload = state.uploadLicense("license");
+    await state.switchWorkspace("workspaces/next", false, false);
+    expect(store.getState().subscription).toBeUndefined();
+    const next = createProto(SubscriptionSchema, { plan: PlanType.FREE });
+    state.setSubscription(next);
+    resolve(previous);
+    await Promise.all([trial, upload]);
+    expect(mocks.getActuatorInfo).not.toHaveBeenCalled();
+    expect(await refresh).toBeUndefined();
+    expect(await poll).toBeUndefined();
+    expect(store.getState().subscription).toBe(next);
+  });
+
+  test("does not apply a late response over a newer policy", async () => {
+    const store = createAppStore();
+    mocks.getSubscription.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, { plan: PlanType.ENTERPRISE })
+    );
+    const stale = store.getState().refreshSubscription();
+    store.getState().setSubscription(
+      createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        entitlements: {},
+      })
+    );
+    expect(await stale).toBeUndefined();
+    expect(store.getState().userCountLimit()).toBe(0);
+    expect(store.getState().hasFeature(PlanFeature.FEATURE_IAM)).toBe(false);
+  });
+
   test("treats expired subscriptions as feature unavailable", () => {
     const store = createAppStore();
     store.setState({
@@ -2720,6 +2940,363 @@ describe("useAppStore", () => {
     expect(subscription?.plan).toBe(PlanType.TEAM);
     expect(store.getState().currentPlan()).toBe(PlanType.TEAM);
     expect(store.getState().userCountLimit()).toBe(12);
+  });
+
+  test("publishes the uploaded license and its assignment count together", async () => {
+    const store = createAppStore();
+    const team = createProto(SubscriptionSchema, { plan: PlanType.TEAM });
+    const unified = createProto(ActuatorInfoSchema, {
+      totalInstanceCount: 3,
+      activatedInstanceCount: 3,
+    });
+    store.setState({
+      subscription: team,
+      serverInfo: unified,
+    });
+    const split = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+      entitlements: {
+        maximumInstanceCount: -1,
+        maximumActiveInstanceCount: 5,
+        requiresInstanceActivation: true,
+      },
+    });
+    mocks.uploadLicense.mockResolvedValueOnce(split);
+    mocks.getActuatorInfo.mockResolvedValueOnce(
+      createProto(ActuatorInfoSchema, {
+        totalInstanceCount: 3,
+        activatedInstanceCount: 1,
+      })
+    );
+    const displayed = new Set<number>();
+    store.subscribe((state) => {
+      if (state.subscription === split) {
+        displayed.add(state.activatedInstanceCount());
+      }
+    });
+
+    await store.getState().uploadLicense("split");
+
+    expect(mocks.getActuatorInfo).toHaveBeenCalledOnce();
+    expect(displayed).toEqual(new Set([1]));
+    expect(store.getState().instanceLicenseCount()).toBe(5);
+    expect(store.getState().totalInstanceCount()).toBe(3);
+
+    mocks.uploadLicense.mockResolvedValueOnce(team);
+    mocks.getActuatorInfo.mockResolvedValueOnce(unified);
+    await store.getState().uploadLicense("team");
+
+    expect(displayed).toEqual(new Set([1]));
+    expect(store.getState().subscription).toBe(team);
+    expect(store.getState().activatedInstanceCount()).toBe(3);
+  });
+
+  test("a failed concurrent refresh cannot discard a successful upload", async () => {
+    const store = createAppStore();
+    const team = createProto(SubscriptionSchema, { plan: PlanType.TEAM });
+    const enterprise = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+    });
+    const info = createProto(ActuatorInfoSchema, { activatedInstanceCount: 0 });
+    const counts = Promise.withResolvers<typeof info>();
+    store.setState({
+      subscription: team,
+      serverInfo: createProto(ActuatorInfoSchema, {
+        activatedInstanceCount: 3,
+      }),
+    });
+    mocks.uploadLicense.mockResolvedValueOnce(enterprise);
+    mocks.getActuatorInfo.mockReturnValueOnce(counts.promise);
+    mocks.getSubscription.mockRejectedValueOnce(new Error("offline"));
+    const upload = store.getState().uploadLicense("split");
+    await vi.waitFor(() =>
+      expect(mocks.getActuatorInfo).toHaveBeenCalledOnce()
+    );
+    const refresh = store.getState().refreshSubscription();
+    expect(store.getState().subscription).toBe(team);
+    counts.resolve(info);
+    expect(await upload).toBe(enterprise);
+    expect(await refresh).toBeUndefined();
+    expect(mocks.getSubscription).toHaveBeenCalledOnce();
+    expect(store.getState().subscription).toBe(enterprise);
+    expect(store.getState().activatedInstanceCount()).toBe(0);
+  });
+
+  test("preserves cached resources but refreshes masked assignments after a license change", async () => {
+    const store = createAppStore();
+    const team = createProto(SubscriptionSchema, {
+      plan: PlanType.TEAM,
+      instances: 10,
+      activeInstances: 10,
+    });
+    const split = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+      instances: 10,
+      activeInstances: 2,
+    });
+    const name = "instances/sample";
+    const dbName = name + "/databases/sample";
+    const cached = {
+      instancesByName: {
+        [name]: createProto(InstanceSchema, { name, activation: true }),
+      },
+      databasesByName: {
+        [dbName]: createProto(DatabaseSchema$, {
+          name: dbName,
+          instanceResource: { name, activation: true },
+        }),
+      },
+    };
+    store.setState({ subscription: team, ...cached });
+    store.getState().setSubscription({ ...team, seats: 8 });
+    expect(store.getState().instancesByName).toBe(cached.instancesByName);
+    expect(store.getState().databasesByName).toBe(cached.databasesByName);
+    mocks.uploadLicense.mockResolvedValueOnce(split);
+    mocks.getActuatorInfo.mockResolvedValueOnce(
+      createProto(ActuatorInfoSchema, {})
+    );
+    await store.getState().uploadLicense("split");
+    expect(store.getState().instancesByName[name]).toMatchObject({
+      name,
+      activation: false,
+    });
+    expect(store.getState().databasesByName[dbName]).toMatchObject({
+      name: dbName,
+      instanceResource: { name, activation: false },
+    });
+    expect(store.getState().activationRevision).toBe(1);
+
+    mocks.getInstance.mockResolvedValueOnce(
+      createProto(InstanceSchema, { name, activation: false })
+    );
+    mocks.getDatabase.mockResolvedValueOnce(
+      createProto(DatabaseSchema$, {
+        name: dbName,
+        project: projectA.name,
+        instanceResource: { name, activation: false },
+      })
+    );
+    mocks.batchGetProjects.mockResolvedValueOnce({ projects: [projectA] });
+    await store.getState().fetchInstance(name);
+    await store.getState().getOrFetchDatabaseByName(dbName);
+    expect(store.getState().instancesByName[name].activation).toBe(false);
+    expect(
+      store.getState().databasesByName[dbName].instanceResource?.activation
+    ).toBe(false);
+    await store.getState().fetchInstance(name);
+    await store.getState().getOrFetchDatabaseByName(dbName);
+    expect(mocks.getInstance).toHaveBeenCalledOnce();
+    expect(mocks.getDatabase).toHaveBeenCalledOnce();
+
+    store.getState().setSubscription(team);
+    expect(store.getState().instancesByName[name].activation).toBe(true);
+    expect(
+      store.getState().databasesByName[dbName].instanceResource?.activation
+    ).toBe(true);
+    expect(store.getState().activationRevision).toBe(2);
+    await store.getState().switchWorkspace("workspaces/next", false, false);
+    expect(store.getState().instancesByName).toEqual({});
+    expect(store.getState().databasesByName).toEqual({});
+  });
+
+  describe("resource writes in flight during a license change", () => {
+    const name = "instances/sample";
+    const dbName = name + "/databases/main";
+    const purged = "instances/archived";
+
+    function beginWrites(unified: boolean) {
+      const store = createAppStore();
+      const subscription = createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        instances: 10,
+        activeInstances: unified ? 10 : 2,
+      });
+      const instance = createProto(InstanceSchema, {
+        name,
+        activation: unified,
+      });
+      const database = createProto(DatabaseSchema$, {
+        name: dbName,
+        project: projectA.name,
+        instanceResource: { name, activation: unified },
+      });
+      const cached = {
+        instancesByName: {
+          [name]: instance,
+          [purged]: createProto(InstanceSchema, { name: purged }),
+        },
+        databasesByName: { [dbName]: database },
+      };
+      store.setState({ subscription, ...cached });
+      const gate = Promise.withResolvers<void>();
+      const environment = "environments/test";
+      const updated = { ...instance, title: "Updated" };
+      mocks.updateDatabase.mockReturnValueOnce(
+        gate.promise.then(() => ({
+          ...database,
+          environment,
+          effectiveEnvironment: environment,
+        }))
+      );
+      mocks.updateInstance.mockReturnValueOnce(
+        gate.promise.then(() => updated)
+      );
+      mocks.deleteInstance.mockReturnValueOnce(gate.promise);
+      const writes = Promise.all([
+        store.getState().updateInstance(updated, ["title"]),
+        store.getState().updateDatabase(
+          createProto(UpdateDatabaseRequestSchema, {
+            database: { name: dbName, environment },
+            updateMask: { paths: ["environment"] },
+          })
+        ),
+        store.getState().deleteInstance(purged),
+      ]);
+      return { store, subscription, cached, gate, writes };
+    }
+
+    test.each([true, false])(
+      "keeps committed changes and current activation (unified: %s)",
+      async (unified) => {
+        const { store, subscription, gate, writes } = beginWrites(!unified);
+        mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
+        store.getState().setSubscription({
+          ...subscription,
+          activeInstances: unified ? 10 : 2,
+        });
+        gate.resolve();
+        await writes;
+
+        const { instancesByName, databasesByName, staleActivation } =
+          store.getState();
+        expect(instancesByName[purged]).toBeUndefined();
+        expect(instancesByName[name]).toMatchObject({
+          title: "Updated",
+          activation: unified,
+        });
+        expect(databasesByName[dbName]).toMatchObject({
+          effectiveEnvironment: "environments/test",
+          instanceResource: { activation: unified },
+        });
+        expect(!!staleActivation?.has(instancesByName[name])).toBe(!unified);
+        expect(!!staleActivation?.has(databasesByName[dbName])).toBe(!unified);
+      }
+    );
+
+    test("never applies old writes to colliding names in a different workspace", async () => {
+      const { store, cached, gate, writes } = beginWrites(true);
+      await store.getState().switchWorkspace("workspaces/next", false, false);
+      store.setState(cached);
+      gate.resolve();
+      await writes;
+
+      expect(store.getState().instancesByName).toEqual(cached.instancesByName);
+      expect(store.getState().databasesByName).toEqual(cached.databasesByName);
+      expect(mocks.batchGetProjects).not.toHaveBeenCalled();
+    });
+  });
+
+  test("keeps the uploaded license without a generic error if the count refresh fails", async () => {
+    const store = createAppStore();
+    const info = createProto(ActuatorInfoSchema, { totalInstanceCount: 3 });
+    store.setState({ serverInfo: info });
+    const license = createProto(SubscriptionSchema, { plan: PlanType.TEAM });
+    mocks.uploadLicense.mockResolvedValueOnce(license);
+    mocks.getActuatorInfo.mockRejectedValueOnce(new Error("offline"));
+
+    await expect(store.getState().uploadLicense("team")).resolves.toBe(license);
+
+    expect(mocks.getActuatorInfo).toHaveBeenCalledOnce();
+    expect(
+      mocks.getActuatorInfo.mock.calls[0][1]?.contextValues.get(
+        skipErrorNotificationContextKey
+      )
+    ).toBe(true);
+    expect(store.getState().subscription).toBe(license);
+    expect(store.getState().serverInfo).toBe(info);
+    expect(store.getState().serverInfoRequest).toBeUndefined();
+  });
+
+  test("a forced count refresh waits for the accepted license and its counts", async () => {
+    const store = createAppStore();
+    const license = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+    });
+    const info = createProto(ActuatorInfoSchema, { activatedInstanceCount: 1 });
+    const counts = Promise.withResolvers<typeof info>();
+    mocks.uploadLicense.mockResolvedValueOnce(license);
+    mocks.getActuatorInfo
+      .mockReturnValueOnce(counts.promise)
+      .mockResolvedValueOnce(
+        createProto(ActuatorInfoSchema, { activatedInstanceCount: 2 })
+      );
+    const upload = store.getState().uploadLicense("split");
+    await vi.waitFor(() =>
+      expect(mocks.getActuatorInfo).toHaveBeenCalledOnce()
+    );
+    const refresh = store.getState().refreshServerInfo();
+    expect(mocks.getActuatorInfo).toHaveBeenCalledOnce();
+    counts.resolve(info);
+    await Promise.all([upload, refresh]);
+    expect(store.getState().subscription).toBe(license);
+    expect(store.getState().activatedInstanceCount()).toBe(2);
+  });
+
+  test("ignores an older count response after a license upload", async () => {
+    const store = createAppStore();
+    const unified = createProto(ActuatorInfoSchema, {
+      activatedInstanceCount: 3,
+    });
+    const split = createProto(ActuatorInfoSchema, {
+      activatedInstanceCount: 0,
+    });
+    const stale = Promise.withResolvers<typeof unified>();
+    mocks.getActuatorInfo
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce(split);
+    mocks.uploadLicense.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, { plan: PlanType.ENTERPRISE })
+    );
+
+    const pending = store.getState().loadServerInfo();
+    await store.getState().uploadLicense("split");
+    stale.resolve(unified);
+    await pending;
+
+    expect(store.getState().serverInfo).toBe(split);
+  });
+
+  test("ignores a license count refresh that finishes after a workspace switch", async () => {
+    const store = createAppStore();
+    const previous = createProto(ActuatorInfoSchema, {
+      activatedInstanceCount: 3,
+    });
+    const next = createProto(ActuatorInfoSchema, {
+      workspace: "workspaces/next",
+    });
+    const counts = Promise.withResolvers<typeof previous>();
+    mocks.getActuatorInfo.mockReturnValueOnce(counts.promise);
+    mocks.uploadLicense.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, { plan: PlanType.ENTERPRISE })
+    );
+
+    const upload = store.getState().uploadLicense("split");
+    await vi.waitFor(() =>
+      expect(mocks.getActuatorInfo).toHaveBeenCalledOnce()
+    );
+    const refresh = store.getState().refreshSubscription();
+    const refreshCounts = store.getState().refreshServerInfo();
+    await store.getState().switchWorkspace(next.workspace, false, false);
+    store.setState({ serverInfo: next });
+    counts.resolve(previous);
+    await upload;
+
+    expect(await refresh).toBeUndefined();
+    expect(await refreshCounts).toBeUndefined();
+    expect(mocks.getSubscription).not.toHaveBeenCalled();
+    expect(mocks.getActuatorInfo).toHaveBeenCalledOnce();
+    expect(store.getState().serverInfo).toBe(next);
+    expect(store.getState().subscription).toBeUndefined();
   });
 
   test("starts a trial and applies the returned subscription", async () => {
@@ -2988,6 +3565,108 @@ describe("useAppStore", () => {
       )
     ).toBe(true);
   });
+
+  test("retries individual reads that finish after a trial starts", async () => {
+    const store = createAppStore();
+    store.setState({
+      subscription: createProto(SubscriptionSchema, { plan: PlanType.FREE }),
+    });
+    mocks.startTrial.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        trialing: true,
+        instances: 10,
+        activeInstances: 10,
+      })
+    );
+    const name = "instances/prod";
+    const instance = createProto(InstanceSchema, { name, activation: true });
+    const db = createProto(DatabaseSchema$, {
+      name: `${name}/databases/main`,
+      project: projectA.name,
+      instanceResource: { name, activation: true },
+    });
+    const pendingInstance = Promise.withResolvers<typeof instance>();
+    const pendingDB = Promise.withResolvers<typeof db>();
+    mocks.getInstance
+      .mockReturnValueOnce(pendingInstance.promise)
+      .mockResolvedValueOnce(instance);
+    mocks.getDatabase
+      .mockReturnValueOnce(pendingDB.promise)
+      .mockResolvedValueOnce(db);
+    mocks.batchGetProjects.mockResolvedValueOnce({ projects: [projectA] });
+    const instanceRead = store.getState().fetchInstance(name);
+    const dbRead = store.getState().getOrFetchDatabaseByName(db.name, false);
+    await store.getState().startTrial();
+    pendingInstance.resolve(createProto(InstanceSchema, { name }));
+    pendingDB.resolve(createProto(DatabaseSchema$, { name: db.name }));
+
+    expect(await instanceRead).toBe(instance);
+    expect(await dbRead).toBe(db);
+    expect(mocks.getInstance).toHaveBeenCalledTimes(2);
+    expect(mocks.getDatabase).toHaveBeenCalledTimes(2);
+    expect(
+      mocks.getDatabase.mock.calls[1][1].contextValues.get(silentContextKey)
+    ).toBe(false);
+    expect(store.getState().instancesByName[name]).toBe(instance);
+    expect(store.getState().databasesByName[db.name]).toBe(db);
+  });
+
+  test.each(["", "page-2"])(
+    "retries the same database page when a trial starts during the request (token: %s)",
+    async (pageToken) => {
+      const store = createAppStore();
+      store.setState({
+        serverInfo: createProto(ActuatorInfoSchema, { saas: true }),
+        subscription: createProto(SubscriptionSchema, { plan: PlanType.FREE }),
+      });
+      mocks.startTrial.mockResolvedValueOnce(
+        createProto(SubscriptionSchema, {
+          plan: PlanType.ENTERPRISE,
+          trialing: true,
+          instances: 10,
+          activeInstances: 10,
+        })
+      );
+      const name = "instances/prod/databases/main";
+      const db = createProto(DatabaseSchema$, {
+        name,
+        project: projectA.name,
+        instanceResource: { activation: true },
+      });
+      const page = { databases: [db], nextPageToken: "next" };
+      const pending = Promise.withResolvers<typeof page>();
+      mocks.listDatabases
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValue(page);
+      mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
+      const result = store.getState().fetchDatabases({
+        parent: projectA.name,
+        pageToken,
+        pageSize: 50,
+        filter: 'environment == "environments/prod"',
+        orderBy: "name",
+        silent: true,
+      });
+      await store.getState().startTrial();
+      pending.resolve({
+        databases: [
+          createProto(DatabaseSchema$, {
+            name,
+            instanceResource: { activation: false },
+          }),
+        ],
+        nextPageToken: "stale",
+      });
+
+      expect(await result).toEqual(page);
+      expect(mocks.listDatabases).toHaveBeenCalledTimes(2);
+      const [first, retry] = mocks.listDatabases.mock.calls;
+      expect(retry[0]).toEqual(first[0]);
+      expect(retry[1].contextValues.get(silentContextKey)).toBe(true);
+      expect(store.getState().databasesByName[name]).toBe(db);
+    }
+  );
 
   test("fetchDatabases populates databasesByName from the list response", async () => {
     const dbA = createProto(DatabaseSchema$, {
@@ -3539,5 +4218,76 @@ describe("useAppStore", () => {
       const group = await store.getState().getOrFetchDBGroupByName(name);
       expect(group.name).toBe(name);
     });
+  });
+
+  test("keeps a mounted database visible across activation mode changes", async () => {
+    const { act, createElement } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { useAppDatabase } = await import("@/hooks/useAppDatabase");
+    const { useAppStore } = await import("@/stores/app");
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const previous = useAppStore.getState();
+    const name = "instances/i1/databases/db1";
+    const split = createProto(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+      instances: 10,
+      activeInstances: 2,
+    });
+    mocks.getDatabase.mockResolvedValueOnce(
+      createProto(DatabaseSchema$, {
+        name,
+        project: projectA.name,
+        instanceResource: { name: "instances/i1", activation: false },
+      })
+    );
+    mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
+
+    function DatabaseView() {
+      const database = useAppDatabase(name);
+      const canMask = useAppStore((s) =>
+        s.hasInstanceFeature(
+          PlanFeature.FEATURE_DATA_MASKING,
+          database.instanceResource
+        )
+      );
+      return `${database.name}:${canMask}`;
+    }
+
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      useAppStore.getState().setSubscription(split);
+      await act(async () => root.render(createElement(DatabaseView)));
+      expect(container.textContent).toBe(`${name}:false`);
+
+      await act(async () => {
+        useAppStore
+          .getState()
+          .setSubscription({ ...split, activeInstances: 10 });
+      });
+      expect(container.textContent).toBe(`${name}:true`);
+      expect(mocks.getDatabase).toHaveBeenCalledOnce();
+      mocks.getDatabase.mockResolvedValueOnce(
+        createProto(DatabaseSchema$, {
+          name,
+          project: projectA.name,
+          instanceResource: { name: "instances/i1", activation: true },
+        })
+      );
+      await act(async () => useAppStore.getState().setSubscription(split));
+      expect(container.textContent).toBe(`${name}:true`);
+      expect(mocks.getDatabase).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        await useAppStore
+          .getState()
+          .switchWorkspace("workspaces/next", false, false);
+      });
+      expect(useAppStore.getState().databasesByName).toEqual({});
+      expect(mocks.getDatabase).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => root.unmount());
+      useAppStore.setState(previous, true);
+    }
   });
 });

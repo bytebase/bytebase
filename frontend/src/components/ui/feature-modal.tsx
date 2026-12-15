@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { captureFeatureGateMetric } from "@/app/analytics/feature-gate";
 import { router } from "@/app/router";
 import { INSTANCE_ROUTE_DASHBOARD } from "@/app/router/handles";
+import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,6 +16,7 @@ import {
 import { useSubscriptionState } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
+import { planTitleKey } from "@/types/plan";
 import type {
   Instance,
   InstanceResource,
@@ -31,12 +33,6 @@ type Props = {
   readonly instance?: Instance | InstanceResource;
   readonly onOpenChange: (open: boolean) => void;
   readonly onFeatureUnlocked?: () => void;
-};
-
-const planLabel: Record<number, string> = {
-  [PlanType.FREE]: "free",
-  [PlanType.TEAM]: "team",
-  [PlanType.ENTERPRISE]: "enterprise",
 };
 
 /**
@@ -65,15 +61,29 @@ export function FeatureModal({
   const [trialRejected, setTrialRejected] = useState(false);
 
   const resolvedFeature = feature ?? PlanFeature.FEATURE_UNSPECIFIED;
+  const subscriptionUnavailable = useAppStore((state) =>
+    state.subscriptionUnavailable()
+  );
+  const hasFeature = useAppStore((state) =>
+    state.hasInstanceFeature(resolvedFeature, instance)
+  );
   const instanceMissingLicense = useAppStore((state) =>
     state.instanceMissingLicense(resolvedFeature, instance)
   );
   const requiredPlan = useAppStore((state) =>
     state.getMinimumRequiredPlan(resolvedFeature)
   );
+  const requiredPlanKey = planTitleKey(requiredPlan);
 
+  // Only an explicit trial activation resumes the caller's action.
   useEffect(() => {
-    const isOpen = open && !!feature;
+    if (open && feature && hasFeature && !startingTrial) onOpenChange(false);
+  }, [feature, hasFeature, onOpenChange, open, startingTrial]);
+
+  const canShow =
+    !!feature && !hasFeature && (instanceMissingLicense || !!requiredPlanKey);
+  useEffect(() => {
+    const isOpen = open && canShow;
     if (isOpen && !wasOpenRef.current) {
       setTrialRejected(false);
       captureFeatureGateMetric(
@@ -83,11 +93,27 @@ export function FeatureModal({
       );
     }
     wasOpenRef.current = isOpen;
-  }, [feature, instance, open, resolvedFeature]);
+  }, [canShow, instance, open, resolvedFeature]);
 
-  if (!feature) {
-    return null;
+  if (feature && subscriptionUnavailable) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-lg">
+          <div className="flex items-center justify-between gap-2">
+            <DialogTitle>{t("settings.sidebar.subscription")}</DialogTitle>
+            <DialogClose
+              aria-label={t("common.close")}
+              render={<Button appearance="secondary" size="sm" />}
+            >
+              <X className="size-4" />
+            </DialogClose>
+          </div>
+          <SubscriptionLoadError className="mt-4" />
+        </DialogContent>
+      </Dialog>
+    );
   }
+  if (!canShow) return null;
 
   const featureKey = PlanFeature[feature].split(".").join("-");
   const title = instanceMissingLicense
@@ -136,9 +162,6 @@ export function FeatureModal({
     }
   };
 
-  const requiredPlanLabel = t(
-    `subscription.plan.${planLabel[requiredPlan] ?? "enterprise"}.title`
-  );
   const startTrialLabel = hasPermission
     ? t("subscription.trial-for-days", { days: trialingDays })
     : t("subscription.contact-to-upgrade");
@@ -191,9 +214,9 @@ export function FeatureModal({
                 ? t(
                     "subscription.instance-assignment.missing-license-attention"
                   )
-                : requiredPlan !== PlanType.FREE
+                : requiredPlanKey && requiredPlan !== PlanType.FREE
                   ? t("subscription.required-plan-with-trial", {
-                      requiredPlan: requiredPlanLabel,
+                      requiredPlan: t(requiredPlanKey),
                       startTrial: startTrialLabel,
                     })
                   : t("subscription.trial-for-days", {

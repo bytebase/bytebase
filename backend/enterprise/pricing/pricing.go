@@ -1,6 +1,8 @@
 package pricing
 
 import (
+	"slices"
+
 	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -24,6 +26,9 @@ func NewPriceModel(plan storepb.SubscriptionPayload_Plan, interval storepb.Subsc
 	}
 	if interval == storepb.SubscriptionPayload_BILLING_INTERVAL_UNSPECIFIED {
 		return nil, errors.New("billing interval is required")
+	}
+	if !slices.Contains(limit.BillingMethods, BillingMethodConfig{Interval: interval}) {
+		return nil, errors.Errorf("billing interval %v is not offered for plan %v", interval, plan)
 	}
 	if seats < 1 {
 		return nil, errors.Errorf("seats must be at least 1, got %d", seats)

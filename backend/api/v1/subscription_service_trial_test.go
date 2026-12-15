@@ -13,6 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -43,7 +44,8 @@ func TestNewTrialLicenseParams(t *testing.T) {
 	require.Equal(t, params.ExpiresAt, subscription.ExpiresTime.AsTime())
 }
 
-func TestSubscriptionServiceStartTrial(t *testing.T) {
+func newTestSubscriptionService(t *testing.T, saas bool) (*SubscriptionService, func(*testing.T, string) context.Context) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
 	_, stores, _ := testcontainer.NewMetadataDB(t)
@@ -51,11 +53,11 @@ func TestSubscriptionServiceStartTrial(t *testing.T) {
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	privateKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(privateKey)})
-	licenseService, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, string(privateKeyPEM))
+	licenseService, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, saas, string(privateKeyPEM))
 	require.NoError(t, err)
 	setLicenseServicePublicKey(t, licenseService, &privateKey.PublicKey)
 
-	service := NewSubscriptionService(&config.Profile{SaaS: true, Mode: common.ReleaseModeProd}, stores, licenseService)
+	service := NewSubscriptionService(&config.Profile{SaaS: saas, Mode: common.ReleaseModeProd}, stores, licenseService)
 	createWorkspace := func(t *testing.T, workspace string) context.Context {
 		t.Helper()
 		_, err := stores.GetDB().ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ($1)`, workspace)
@@ -68,6 +70,68 @@ func TestSubscriptionServiceStartTrial(t *testing.T) {
 		require.NoError(t, err)
 		return context.WithValue(ctx, common.WorkspaceIDContextKey, workspace)
 	}
+	return service, createWorkspace
+}
+
+func TestSubscriptionServiceEntitlements(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		saas bool
+	}{
+		{name: "cloud", saas: true},
+		{name: "self-hosted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service, createWorkspace := newTestSubscriptionService(t, tc.saas)
+			const workspace = "entitlements"
+			ctx := createWorkspace(t, workspace)
+			licenses := service.licenseService
+			free := licenses.LoadEffectiveSubscription(ctx, workspace)
+			initial, err := service.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+			require.NoError(t, err)
+			require.Equal(t, v1pb.PlanType_FREE, initial.Msg.Plan)
+			require.NotNil(t, initial.Msg.Entitlements)
+			require.Nil(t, free.Entitlements)
+
+			license, err := licenses.CreateLicense(&enterprise.LicenseParams{
+				Plan:        v1pb.PlanType_TEAM.String(),
+				WorkspaceID: workspace,
+				Seats:       12,
+				Instances:   10,
+			})
+			require.NoError(t, err)
+			var etag string
+			if tc.saas {
+				require.NoError(t, licenses.StoreLicense(ctx, workspace, license))
+				billing, err := service.store.UpsertSubscription(ctx, workspace, &storepb.SubscriptionPayload{
+					Plan:   storepb.SubscriptionPayload_TEAM,
+					Status: storepb.SubscriptionPayload_ACTIVE,
+				})
+				require.NoError(t, err)
+				etag = billing.Etag
+			} else {
+				upload, err := service.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{License: license}))
+				require.NoError(t, err)
+				require.Equal(t, int32(12), upload.Msg.GetEntitlements().GetMaximumSeatCount())
+				require.NotSame(t, licenses.LoadEffectiveSubscription(ctx, workspace), upload.Msg)
+			}
+
+			cached := licenses.LoadEffectiveSubscription(ctx, workspace)
+			current, err := service.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+			require.NoError(t, err)
+			require.Equal(t, v1pb.PlanType_TEAM, current.Msg.Plan)
+			require.Equal(t, int32(12), current.Msg.GetEntitlements().GetMaximumSeatCount())
+			require.Equal(t, etag, current.Msg.Etag)
+			require.Nil(t, cached.Entitlements)
+			require.Empty(t, cached.Etag)
+		})
+	}
+}
+
+func TestSubscriptionServiceStartTrial(t *testing.T) {
+	service, createWorkspace := newTestSubscriptionService(t, true)
+	stores := service.store
+	licenseService := service.licenseService
 
 	t.Run("starts ENTERPRISE trial", func(t *testing.T) {
 		requestContext := createWorkspace(t, "starts-enterprise-trial")
@@ -76,6 +140,8 @@ func TestSubscriptionServiceStartTrial(t *testing.T) {
 		require.Equal(t, v1pb.PlanType_ENTERPRISE, response.Msg.Plan)
 		require.Equal(t, int32(20), response.Msg.Seats)
 		require.Equal(t, int32(10), response.Msg.Instances)
+		require.Equal(t, int32(20), response.Msg.GetEntitlements().GetMaximumSeatCount())
+		require.Equal(t, int32(10), response.Msg.GetEntitlements().GetMaximumInstanceCount())
 		require.True(t, response.Msg.Trialing)
 		require.WithinDuration(t, time.Now().Add(14*24*time.Hour), response.Msg.ExpiresTime.AsTime(), 5*time.Second)
 
@@ -94,6 +160,7 @@ func TestSubscriptionServiceStartTrial(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, v1pb.PlanType_ENTERPRISE, current.Msg.Plan)
 		require.True(t, current.Msg.Trialing)
+		require.True(t, proto.Equal(response.Msg.Entitlements, current.Msg.Entitlements))
 
 		_, err = service.StartTrial(requestContext, connect.NewRequest(&v1pb.StartTrialRequest{}))
 		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))

@@ -241,6 +241,13 @@ export type WorkspaceSlice = {
   appFeatures: AppFeatures;
   subscription?: Subscription;
   subscriptionRequest?: Promise<Subscription | undefined>;
+  subscriptionReadFailed?: boolean;
+  // The first activation revision in this workspace. Earlier writes belong elsewhere.
+  workspaceRevision: number;
+  activationRevision: number;
+  // Mounted views watch this set for license changes. Workspace switches
+  // invalidate requests without triggering new reads for the old view.
+  staleActivation?: WeakSet<Instance | Database>;
   // Subscription purchase metadata (SaaS).
   purchasePlans: PurchasePlan[];
   paymentInfo?: PaymentInfo;
@@ -256,7 +263,8 @@ export type WorkspaceSlice = {
   ) => Promise<Workspace>;
   switchWorkspace: (
     workspaceName: string,
-    redirect?: boolean,
+    // Use a resolved route for a custom destination, or false to switch in place.
+    redirect?: boolean | string,
     recordVisit?: boolean
   ) => Promise<void>;
   loadWorkspaceProfile: (
@@ -281,6 +289,7 @@ export type WorkspaceSlice = {
     updateMask?: FieldMask;
   }) => Promise<Setting>;
   loadSubscription: () => Promise<Subscription | undefined>;
+  subscriptionUnavailable: () => boolean;
   refreshSubscription: () => Promise<Subscription | undefined>;
   startTrial: () => Promise<Subscription>;
   uploadLicense: (license: string) => Promise<Subscription | undefined>;
@@ -304,9 +313,9 @@ export type WorkspaceSlice = {
   ) => boolean;
   instanceMissingLicense: (
     feature: PlanFeature,
-    instance?: Instance | InstanceResource
+    instance?: Pick<Instance, "activation">
   ) => boolean;
-  getMinimumRequiredPlan: (feature: PlanFeature) => PlanType;
+  getMinimumRequiredPlan: (...features: PlanFeature[]) => PlanType;
   isSaaSMode: () => boolean;
   workspaceResourceName: () => string;
   externalUrl: () => string;

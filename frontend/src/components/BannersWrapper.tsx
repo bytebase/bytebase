@@ -22,6 +22,7 @@ import {
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
 import { useAppStore } from "@/stores/app";
+import { planTitleKey } from "@/types/plan";
 import {
   PlanFeature,
   PlanType,
@@ -29,16 +30,6 @@ import {
 import { isDev, urlfy } from "@/utils";
 
 const LICENSE_EXPIRATION_THRESHOLD = 7;
-
-const planLabelKey: Partial<Record<PlanType, string>> = {
-  [PlanType.FREE]: "free",
-  [PlanType.TEAM]: "team",
-  [PlanType.ENTERPRISE]: "enterprise",
-};
-
-function planTitleKey(plan: PlanType) {
-  return `subscription.plan.${planLabelKey[plan] ?? "enterprise"}.title`;
-}
 
 function planFeatureFromKey(key: string): PlanFeature {
   const feature = PlanFeature[key as keyof typeof PlanFeature];
@@ -126,9 +117,10 @@ function BannerSubscription() {
     useSubscriptionState();
 
   const content = useMemo(() => {
-    if (currentPlan === PlanType.FREE) return "";
+    const key = planTitleKey(currentPlan);
+    if (!key || currentPlan === PlanType.FREE) return "";
 
-    const plan = t(planTitleKey(currentPlan));
+    const plan = t(key);
     if (isTrialing) {
       return t("banner.trial-expires", {
         days: daysBeforeExpire,
@@ -206,32 +198,38 @@ function BannerUpgradeSubscription() {
   const getMinimumRequiredPlan = useAppStore(
     (state) => state.getMinimumRequiredPlan
   );
+  const hasFeature = useAppStore((state) => state.hasFeature);
   const [showModal, setShowModal] = useState(false);
-  const unlicensedFeatures = serverInfo?.unlicensedFeatures ?? [];
-  const neededPlan = useMemo(() => {
-    let plan = PlanType.FREE;
-    for (const featureKey of unlicensedFeatures) {
-      const requiredPlan = getMinimumRequiredPlan(
-        planFeatureFromKey(featureKey)
-      );
-      if (requiredPlan > plan) {
-        plan = requiredPlan;
-      }
+  const unlicensedFeatures = (serverInfo?.unlicensedFeatures ?? []).flatMap(
+    (name) => {
+      const feature = planFeatureFromKey(name);
+      const key = planTitleKey(getMinimumRequiredPlan(feature));
+      return key && !hasFeature(feature) ? [{ feature, key }] : [];
     }
-    return plan;
-  }, [getMinimumRequiredPlan, unlicensedFeatures]);
-  const showBanner = unlicensedFeatures.length > 0 && neededPlan > currentPlan;
-  const currentPlanTitle = t(planTitleKey(currentPlan));
-  const neededPlanTitle = t(planTitleKey(neededPlan));
+  );
+  const neededPlan = useAppStore((state) =>
+    state.getMinimumRequiredPlan(
+      ...unlicensedFeatures.map(({ feature }) => feature)
+    )
+  );
+  const currentKey = planTitleKey(currentPlan);
+  const neededKey = planTitleKey(neededPlan);
+  if (
+    !unlicensedFeatures.length ||
+    !currentKey ||
+    !neededKey ||
+    neededPlan === currentPlan
+  ) {
+    return null;
+  }
+  const currentPlanTitle = t(currentKey);
   const neededPlanFeatures = t("subscription.plan-features", {
-    plan: neededPlanTitle,
+    plan: t(neededKey),
   });
 
   const gotoSubscriptionPage = () => {
     setShowModal(false);
   };
-
-  if (!showBanner) return null;
 
   return (
     <>
@@ -291,16 +289,14 @@ function BannerUpgradeSubscription() {
             </p>
             <div className="my-2 pl-4">
               <ul className="list-inside list-disc">
-                {unlicensedFeatures.map((featureKey) => {
-                  const feature = planFeatureFromKey(featureKey);
-                  const requiredPlan = getMinimumRequiredPlan(feature);
-                  return (
-                    <li key={featureKey}>
-                      {t(`dynamic.subscription.features.${featureKey}.title`)} (
-                      {t(planTitleKey(requiredPlan))})
-                    </li>
-                  );
-                })}
+                {unlicensedFeatures.map(({ feature, key }) => (
+                  <li key={feature}>
+                    {t(
+                      `dynamic.subscription.features.${PlanFeature[feature]}.title`
+                    )}{" "}
+                    ({t(key)})
+                  </li>
+                ))}
               </ul>
             </div>
             <div className="mt-3 mb-4 w-full">

@@ -38,6 +38,7 @@ import { RoleSelect } from "@/components/RoleSelect";
 import { DirectExecutionCallout } from "@/components/role-grant/DirectExecutionCallout";
 import { DirectExecutionField } from "@/components/role-grant/DirectExecutionField";
 import { RoleDescription } from "@/components/role-grant/RoleDescription";
+import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { UserCell } from "@/components/UserCell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -2120,6 +2121,9 @@ export function MembersPage({ projectId }: { projectId?: string }) {
   void projectsByName;
 
   const userCountInIam = useAppStore((s) => s.userCountInIam());
+  const subscriptionUnavailable = useAppStore((s) =>
+    s.subscriptionUnavailable()
+  );
   const userCountLimit = useAppStore((s) => s.userCountLimit());
   const remainingUserCount = useMemo(
     () => Math.max(0, userCountLimit - userCountInIam),
@@ -2367,7 +2371,8 @@ export function MembersPage({ projectId }: { projectId?: string }) {
 
   return (
     <PageLayout>
-      {!projectName && remainingUserCount <= 3 && (
+      {!projectName && subscriptionUnavailable && <SubscriptionLoadError />}
+      {!projectName && !subscriptionUnavailable && remainingUserCount <= 3 && (
         <Alert
           variant="warning"
           title={t("subscription.usage.user-count.title")}

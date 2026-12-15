@@ -11,6 +11,6 @@ copy_atomic() {
   mv "$tmp" "$2"
 }
 
-copy_atomic ../backend/enterprise/plan.yaml ./src/types/plan.yaml
+copy_atomic ../backend/enterprise/pricing/plan.yaml ./src/types/plan.yaml
 copy_atomic ../backend/common/permission/permission.yaml ./src/types/iam/permission.yaml
 node ./scripts/generate-permissions.js

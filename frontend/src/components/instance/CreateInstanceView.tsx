@@ -11,6 +11,7 @@ import {
   useInstanceFormContext,
 } from "@/components/instance";
 import type { InfoSection } from "@/components/instance/info-content";
+import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormField, ResponsiveFormLayout } from "@/components/ui/form";
@@ -59,6 +60,9 @@ export function CreateInstanceView({
     (state) => (state.serverInfo?.sample?.instances.length ?? 0) > 0
   );
   const totalInstanceCount = useAppStore((state) => state.totalInstanceCount());
+  const subscriptionUnavailable = useAppStore((state) =>
+    state.subscriptionUnavailable()
+  );
   const canPrepareSampleProjectInstance =
     sampleAvailable &&
     !sampleProvisioned &&
@@ -68,6 +72,7 @@ export function CreateInstanceView({
 
   // Check instance limit on mount
   useEffect(() => {
+    if (subscriptionUnavailable) return;
     const store = useAppStore.getState();
     if (store.instanceCountLimit() <= store.activatedInstanceCount()) {
       pushNotification({
@@ -80,7 +85,9 @@ export function CreateInstanceView({
       });
       onDismiss();
     }
-  }, [canPrepareSampleProjectInstance, onDismiss, t]);
+  }, [canPrepareSampleProjectInstance, onDismiss, subscriptionUnavailable, t]);
+
+  if (subscriptionUnavailable) return <SubscriptionLoadError />;
 
   return (
     <div className="h-full overflow-hidden">

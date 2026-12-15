@@ -36,6 +36,7 @@ import {
   workspaceNamePrefix,
 } from "@/lib/resourceName";
 import { cn } from "@/lib/utils";
+import { planTitleKey } from "@/types/plan";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { ProjectCreateDialog } from "./ProjectCreateDialog";
 import {
@@ -54,22 +55,6 @@ export type HeaderBreadcrumbProps = {
   ) => void;
   onSelectProject?: NonNullable<ProjectSwitchPanelProps["onSelectProject"]>;
 };
-
-function planLabel(
-  t: (key: string) => string,
-  plan: PlanType
-): string | undefined {
-  switch (plan) {
-    case PlanType.FREE:
-      return t("subscription.plan.free.title");
-    case PlanType.TEAM:
-      return t("subscription.plan.team.title");
-    case PlanType.ENTERPRISE:
-      return t("subscription.plan.enterprise.title");
-    default:
-      return undefined;
-  }
-}
 
 function planVariant(
   plan: PlanType
@@ -99,8 +84,9 @@ export function WorkspaceSegment({
   const workspaceList = useWorkspaceList();
   const currentWorkspaceName = workspace?.name ?? "";
   const { subscription } = useSubscription();
-  const currentPlan = subscription?.plan ?? PlanType.FREE;
-  const label = planLabel(t, currentPlan);
+  const currentPlan = subscription?.plan ?? PlanType.PLAN_TYPE_UNSPECIFIED;
+  const labelKey = planTitleKey(currentPlan);
+  const label = labelKey && t(labelKey);
   const hasMultiple = workspaceList.length > 1;
   const switchWorkspace = useSwitchWorkspace();
   const [open, setOpen] = useState(false);

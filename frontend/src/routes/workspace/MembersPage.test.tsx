@@ -33,6 +33,7 @@ const {
     userName: "users/me@example.com",
     email: "me@example.com",
     workspaceName: "workspaces/default",
+    subscriptionUnavailable: false,
     projectPermission: true,
     workspacePermission: true,
     projectState: 1,
@@ -145,6 +146,7 @@ vi.mock("@/components/UserCell", () => ({
 }));
 
 vi.mock("@/components/ui/alert", () => ({
+  AlertActions: () => null,
   Alert: ({
     children,
     description,
@@ -395,7 +397,8 @@ vi.mock("@/stores/app", () => {
     isSaaSMode: () => false,
     workspaceResourceName: () => owner.workspaceName,
     userCountInIam: () => 1,
-    userCountLimit: () => 10,
+    userCountLimit: () => owner.subscriptionUnavailable ? 0 : 10,
+    subscriptionUnavailable: () => owner.subscriptionUnavailable,
     hasFeature: () => true,
     settingsByName: {},
     getOrFetchSettingByName: vi.fn(),
@@ -447,6 +450,7 @@ beforeEach(() => {
   mockUpdateProjectIamPolicy.mockReset().mockResolvedValue(undefined);
   mockPatchWorkspaceIamPolicy.mockReset().mockResolvedValue(undefined);
   Object.assign(owner, {
+    subscriptionUnavailable: false,
     userName: "users/me@example.com",
     email: "me@example.com",
     workspaceName: "workspaces/default",
@@ -495,6 +499,13 @@ async function flush(): Promise<void> {
     await Promise.resolve();
   });
 }
+
+it("does not recommend an upgrade when the workspace seat limit is unknown", async () => {
+  owner.subscriptionUnavailable = true;
+  await renderWorkspacePage();
+  expect(container.textContent).toContain("subscription.load-failed");
+  expect(container.textContent).not.toContain("subscription.usage.user-count");
+});
 
 describe("MembersPage bulk revocation confirmation", () => {
   const a = "user:member-a@example.com";
