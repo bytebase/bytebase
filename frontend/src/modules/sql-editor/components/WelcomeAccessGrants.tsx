@@ -299,7 +299,7 @@ function AccessGrantsOverview({
       <Separator />
       {preview.status === "error" ? (
         <Alert
-          variant="warning"
+          variant="error"
           className="mt-3"
           actions={
             <AlertActions>
@@ -347,7 +347,7 @@ function AccessGrantsOverview({
         />
       )}
       {openError && (
-        <Alert variant="warning" className="mt-3">
+        <Alert variant="error" className="mt-3">
           {t("sql-editor.landing.open-query-error")}
         </Alert>
       )}

@@ -174,7 +174,7 @@ function RecentQueries({
       <Separator />
       {history.status === "error" ? (
         <Alert
-          variant="warning"
+          variant="error"
           className="mt-3"
           actions={
             <AlertActions>

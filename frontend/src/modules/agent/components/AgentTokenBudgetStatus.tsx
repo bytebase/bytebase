@@ -75,6 +75,7 @@ function TokenBudgetStatus({
   const active = chat.status === "running" || chat.status === "awaiting_user";
   const showThreshold = !paused && active && state !== "normal";
   if (!paused && !showThreshold) return null;
+  const actionFailed = failed && !open;
   const minimum = Math.max(budget.limit, budget.totalTokensUsed);
   const minimumLimit = formatTokenLimit(
     minimum < Number.MAX_SAFE_INTEGER ? minimum + 1 : Number.MAX_SAFE_INTEGER
@@ -254,7 +255,18 @@ function TokenBudgetStatus({
 
   return (
     <Alert
-      variant={(paused && !showRetry) || showThreshold ? "warning" : "info"}
+      variant={
+        actionFailed
+          ? "error"
+          : (paused && !showRetry) || showThreshold
+            ? "warning"
+            : "info"
+      }
+      title={
+        actionFailed ? (
+          <span role="alert">{t("agent.token-budget.action-failed")}</span>
+        ) : undefined
+      }
       className="min-w-0 shrink-0"
       role="region"
       aria-label={t("agent.token-budget.title")}
@@ -277,9 +289,6 @@ function TokenBudgetStatus({
         <AgentErrorDetails error={error} />
         {hasUnreportedUsage && (paused || showThreshold) && (
           <span>{t("agent.token-budget.partial")}</span>
-        )}
-        {failed && !open && (
-          <FormError>{t("agent.token-budget.action-failed")}</FormError>
         )}
       </div>
     </Alert>

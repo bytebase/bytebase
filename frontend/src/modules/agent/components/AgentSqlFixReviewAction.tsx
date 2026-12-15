@@ -209,7 +209,11 @@ export function AgentSqlFixReviewAction({
     unavailable: t("agent.sql-fix.unavailable"),
   }[status];
   const statusVariant =
-    status === "busy" || status === "loading" ? "info" : "warning";
+    status === "busy" || status === "loading"
+      ? "info"
+      : status === "open-failed" || status === "apply-failed"
+        ? "error"
+        : "warning";
 
   const currentDraft = () => {
     const latest = useAgentStore.getState();

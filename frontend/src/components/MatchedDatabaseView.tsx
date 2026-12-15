@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { ConditionGroupExpr } from "@/modules/cel";
 import { validateSimpleExpr } from "@/modules/cel";
@@ -72,7 +72,7 @@ export function MatchedDatabaseView({
       const slice = names.slice(currentToken, next);
       if (slice.length === 0) return;
 
-      setMatchedDbs((prev) => ({ ...prev, error: undefined, loading: true }));
+      setMatchedDbs((prev) => ({ ...prev, loading: true }));
       try {
         await useAppStore.getState().batchGetOrFetchDatabases(slice);
         const newDbs = slice
@@ -97,11 +97,7 @@ export function MatchedDatabaseView({
   const loadMoreUnmatched = useCallback(
     async (token: string, currentDbs: Database[]) => {
       const names = matchedNamesRef.current;
-      setUnmatchedDbs((prev) => ({
-        ...prev,
-        error: undefined,
-        loading: true,
-      }));
+      setUnmatchedDbs((prev) => ({ ...prev, loading: true }));
       try {
         let unmatched: Database[] = [];
         let pageToken = token;
@@ -358,15 +354,25 @@ export function MatchedDatabaseView({
                       );
                     })}
                   </div>
-                  {section.error && (
-                    <div className="px-2">
+                  {section.error ? (
+                    <div className="px-2 pb-2">
                       <Alert
                         variant="error"
                         description={t("database-group.load-database-failed")}
+                        actions={
+                          <AlertActions>
+                            <AlertRetryButton
+                              aria-busy={section.sectionLoading}
+                              disabled={section.sectionLoading}
+                              onClick={section.onLoadMore}
+                            >
+                              {t("common.retry")}
+                            </AlertRetryButton>
+                          </AlertActions>
+                        }
                       />
                     </div>
-                  )}
-                  {section.hasMore && (
+                  ) : section.hasMore ? (
                     <Button
                       type="button"
                       appearance="link"
@@ -377,7 +383,7 @@ export function MatchedDatabaseView({
                     >
                       {section.sectionLoading ? "..." : t("common.load-more")}
                     </Button>
-                  )}
+                  ) : null}
                 </div>
               )}
             </div>

@@ -519,7 +519,7 @@ export function Welcome({
           workspaceLanding={workspaceLanding}
         />
         {navigationFailed && (
-          <Alert variant="warning">
+          <Alert variant="error">
             {t("sql-editor.landing.open-project-error")}
           </Alert>
         )}
@@ -563,7 +563,7 @@ export function Welcome({
                   )}
                   {databaseState === "unavailable" && (
                     <Alert
-                      variant="warning"
+                      variant="error"
                       actions={
                         <AlertActions>
                           <AlertRetryButton

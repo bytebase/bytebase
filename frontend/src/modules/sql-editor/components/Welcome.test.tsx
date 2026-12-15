@@ -715,7 +715,9 @@ describe("Welcome", () => {
     const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={() => {}} />);
     render();
     await act(async () => within(container).getByTestId("choose-project").click());
-    expect(within(container).getByRole("alert")).toHaveTextContent("sql-editor.landing.open-project-error");
+    const alert = within(container).getByRole("alert");
+    expect(alert).toHaveTextContent("sql-editor.landing.open-project-error");
+    expect(alert).toHaveClass("border-error/40");
     expect(mocks.navigatePush).not.toHaveBeenCalled();
     expect(mocks.setRecentProject).not.toHaveBeenCalled();
     unmount();
@@ -1021,7 +1023,9 @@ describe("Welcome", () => {
     const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={() => {}} />);
     render();
     await flushEffects();
-    expect(within(container).getByRole("alert").textContent).toContain("sql-editor.database-discovery-unavailable");
+    const alert = within(container).getByRole("alert");
+    expect(alert).toHaveTextContent("sql-editor.database-discovery-unavailable");
+    expect(alert).toHaveClass("border-error/40");
     const retry = within(container).getByRole("button", { name: "common.retry" });
     expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(retry).toHaveClass("h-auto", "min-h-7", "gap-1.5", "whitespace-normal", "wrap-anywhere");

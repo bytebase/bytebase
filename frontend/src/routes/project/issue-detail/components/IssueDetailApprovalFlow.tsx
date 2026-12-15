@@ -13,7 +13,7 @@ import { issueServiceClientConnect } from "@/api";
 import { AccountTypeBadge } from "@/components/AccountTypeBadge";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { getAvatarColor, getInitials } from "@/components/UserAvatar";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useCurrentUser } from "@/hooks/useAppState";
@@ -151,22 +151,23 @@ function CheckingState({ issue }: { issue: Issue }) {
   };
 
   return (
-    <div className="flex items-center gap-x-2 text-sm text-control-placeholder">
-      <div className="h-4 w-4 animate-spin rounded-full border-2 border-control-border border-t-accent" />
-      <span>{t("custom-approval.issue-review.generating-approval-flow")}</span>
-      <Button
-        className="gap-x-1.5"
-        disabled={retrying}
-        onClick={() => {
-          void handleRetry();
-        }}
-        size="xs"
-        appearance="outline"
-      >
-        <RotateCcw className="h-3 w-3" />
-        {t("custom-approval.issue-review.retry-approval-finding")}
-      </Button>
-    </div>
+    <Alert
+      variant="info"
+      role="status"
+      actions={
+        <AlertActions>
+          <AlertRetryButton
+            aria-busy={retrying}
+            disabled={retrying}
+            onClick={() => void handleRetry()}
+          >
+            {t("custom-approval.issue-review.retry-approval-finding")}
+          </AlertRetryButton>
+        </AlertActions>
+      }
+    >
+      {t("custom-approval.issue-review.generating-approval-flow")}
+    </Alert>
   );
 }
 

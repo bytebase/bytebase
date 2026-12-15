@@ -557,6 +557,7 @@ describe("AgentSqlFixReviewAction", () => {
     expect(currentSql).toBe(original);
     expect(screen.getByRole("dialog")).toBeDefined();
     expect(screen.getByRole("alert").textContent).toContain("agent.sql-fix.apply-failed");
+    expect(dialog().getByRole("alert")).toHaveClass("border-error/40", "bg-error/10");
     expect(useAgentStore.getState().minimized).toBe(false);
   });
 
@@ -690,6 +691,7 @@ describe("AgentSqlFixReviewAction", () => {
     show();
     await act(async () => open());
     expect(screen.getByRole("alert")).toHaveTextContent("agent.sql-fix.open-failed");
+    expect(screen.getByRole("alert")).toHaveClass("border-error/40", "bg-error/10");
     expect(screen.queryByText("agent.sql-fix.apply-failed")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(useAgentStore.getState().minimized).toBe(false);

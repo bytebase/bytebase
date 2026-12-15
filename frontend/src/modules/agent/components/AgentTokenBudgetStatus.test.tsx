@@ -410,11 +410,13 @@ describe("AgentTokenBudgetStatus", () => {
     onResume.mockReturnValueOnce(false);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry" })));
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't update this run. Try again.");
+    expect(screen.getByRole("region")).toHaveClass("border-error/40", "bg-error/10");
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry" })));
     expect(onResume).toHaveBeenCalledTimes(2);
     expect(onIncreaseLimit).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("region")).toHaveClass("bg-info/10");
   });
 
   test("prevents duplicate Retry and End run while continuation is pending", async () => {
@@ -493,6 +495,10 @@ describe("AgentTokenBudgetStatus", () => {
     expect(onEndRun).toHaveBeenCalledOnce();
     await act(async () => fail(new Error("Run could not be saved")));
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't update this run. Try again.");
+    const region = screen.getByRole("region");
+    expect(region).toHaveClass("border-error/40", "bg-error/10");
+    expect(region.querySelector(":scope > svg")).toHaveClass("lucide-circle-alert");
+    expect(region.querySelector('[data-slot="alert-footer"]')).toContainElement(screen.getByRole("button", { name: "End run" }));
     expect(screen.getByRole("button", { name: "End run" })).toBeEnabled();
     expect(onResume).not.toHaveBeenCalled();
     expect(onIncreaseLimit).not.toHaveBeenCalled();

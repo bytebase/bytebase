@@ -282,6 +282,7 @@ describe("WelcomeAccessGrants", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Close request" }));
     await screen.findByText("sql-editor.landing.access-grants-error");
+    expect(screen.getByRole("alert")).toHaveClass("border-error/40");
     const retry = screen.getByRole("button", { name: "common.retry" });
     expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(retry).toHaveClass("h-auto", "min-h-7", "gap-1.5", "whitespace-normal", "wrap-anywhere");
@@ -502,6 +503,7 @@ describe("WelcomeAccessGrants", () => {
       screen.getByRole("button", { name: "sql-editor.landing.open-query" })
     );
     await screen.findByText("sql-editor.landing.open-query-error");
+    expect(screen.getByRole("alert")).toHaveClass("border-error/40");
     expect(mocks.hydrate).not.toHaveBeenCalled();
     expect(getSQLEditorTabsState().openTmpTabList).toHaveLength(0);
   });

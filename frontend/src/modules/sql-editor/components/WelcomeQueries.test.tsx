@@ -79,6 +79,7 @@ describe("WelcomeQueries", () => {
     mocks.searchHistories.mockRejectedValueOnce(new Error("Temporary failure")).mockResolvedValue({ queryHistories: [history("h1", "SELECT 1")] });
     const view = render(<WelcomeQueries project={project} />);
     await within(historyRegion()).findByText("sql-editor.landing.history-error");
+    expect(within(historyRegion()).getByRole("alert")).toHaveClass("border-error/40");
     const retry = within(historyRegion()).getByRole("button", { name: "common.retry" });
     expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(retry).toHaveClass("h-auto", "min-h-7", "gap-1.5", "whitespace-normal", "wrap-anywhere");
