@@ -242,6 +242,8 @@ export type WorkspaceSlice = {
   subscription?: Subscription;
   subscriptionRequest?: Promise<Subscription | undefined>;
   subscriptionReadFailed?: boolean;
+  // The first activation revision in this workspace. Earlier writes belong elsewhere.
+  workspaceRevision: number;
   activationRevision: number;
   staleActivation?: WeakSet<Instance | Database>;
   // Subscription purchase metadata (SaaS).

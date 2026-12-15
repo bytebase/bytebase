@@ -49,13 +49,15 @@ export function legacyEntitlements(subscription: Subscription) {
     subscription.instances > 0
       ? subscription.instances
       : plan.maximumInstanceCount;
-  const active = subscription.activeInstances;
+  const active =
+    subscription.activeInstances < 0 ? -1 : subscription.activeInstances;
   const policy = create(SubscriptionEntitlementsSchema, {
     features: plan.features,
     instanceFeatures: catalog.instanceFeatures,
     requirements: catalog.requirements,
     maximumInstanceCount,
-    maximumSeatCount: subscription.seats || plan.maximumSeatCount,
+    maximumSeatCount:
+      subscription.seats > 0 ? subscription.seats : plan.maximumSeatCount,
     maximumActiveInstanceCount: active,
     auditLogRetentionDays: plan.auditLogRetentionDays,
     requiresInstanceActivation:

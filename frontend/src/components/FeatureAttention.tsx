@@ -9,7 +9,7 @@ import { useServerState, useSubscriptionState } from "@/hooks/useAppState";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
-import { requiredPlanTitleKey } from "@/types/plan";
+import { planTitleKey } from "@/types/plan";
 import type {
   Instance,
   InstanceResource,
@@ -17,6 +17,7 @@ import type {
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { autoSubscriptionRoute, hasWorkspacePermissionV2 } from "@/utils";
 import { InstanceAssignmentSheet } from "./InstanceAssignmentSheet";
+import { SubscriptionLoadError } from "./SubscriptionLoadError";
 
 // `compact` is one row for a section that already names and describes the
 // feature: what the plan requires, and a short action.
@@ -39,6 +40,9 @@ export function FeatureAttention({
   const [startingTrial, setStartingTrial] = useState(false);
   const [trialRejected, setTrialRejected] = useState(false);
 
+  const subscriptionUnavailable = useAppStore((state) =>
+    state.subscriptionUnavailable()
+  );
   const hasFeature = useAppStore((state) => state.hasFeature(feature));
   // Without an explicit instance, show a notice if any assignment is missing.
   const target =
@@ -55,24 +59,29 @@ export function FeatureAttention({
   const requiredPlan = useAppStore((state) =>
     state.getMinimumRequiredPlan(feature)
   );
-  if (hasFeature && !needsAssignment) return null;
-  if (!hasFeature && !requiredPlan) return null;
+  if (subscriptionUnavailable) return <SubscriptionLoadError />;
+
+  let requirementText: string;
+  if (hasFeature) {
+    if (!needsAssignment) return null;
+    requirementText = t(
+      "subscription.instance-assignment.missing-license-attention"
+    );
+  } else {
+    const titleKey = planTitleKey(requiredPlan);
+    if (!titleKey) return null;
+    requirementText = t("subscription.required-plan-with-trial", {
+      requiredPlan: t(titleKey),
+      startTrial: isTrialing
+        ? ""
+        : t("subscription.trial-for-days", { days: trialingDays }),
+    });
+  }
 
   const featureKey = PlanFeature[feature].split(".").join("-");
-
   const title = t(`dynamic.subscription.features.${featureKey}.title`);
-
   const featureDesc =
     descriptionProp || t(`dynamic.subscription.features.${featureKey}.desc`);
-
-  const requirementText = hasFeature
-    ? t("subscription.instance-assignment.missing-license-attention")
-    : t("subscription.required-plan-with-trial", {
-        requiredPlan: t(requiredPlanTitleKey(requiredPlan)),
-        startTrial: isTrialing
-          ? ""
-          : t("subscription.trial-for-days", { days: trialingDays }),
-      });
   const descriptionText = `${featureDesc}\n${requirementText}`;
 
   const canManageSettings = hasWorkspacePermissionV2("bb.settings.set");

@@ -172,13 +172,30 @@ export function InstanceFormProvider({
     isRequesting: false,
   }));
 
-  const [basicInfo, setBasicInfo] = useState<BasicInfo>(() => {
+  const [basicInfoDraft, setBasicInfo] = useState<BasicInfo>(() => {
     const info = extractBasicInfo(instance);
     if (!instance && parent) {
       info.name = `${parent}/${info.name}`;
     }
     return info;
   });
+  const intervalLocked = useAppStore(
+    (s) =>
+      !!instance &&
+      !s.hasInstanceFeature(
+        PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME,
+        instance
+      )
+  );
+  // Keep the draft through activation reloads, but display and submit only
+  // the persisted interval while the field is locked.
+  const basicInfo = useMemo(
+    () =>
+      instance && intervalLocked
+        ? { ...basicInfoDraft, syncInterval: instance.syncInterval }
+        : basicInfoDraft,
+    [basicInfoDraft, instance, intervalLocked]
+  );
   const [dataSourceEditState, setDataSourceEditState] =
     useState<DataSourceEditState>(() => extractDataSourceEditState(instance));
   const [labelKVList, setLabelKVList] = useState(() =>

@@ -17,21 +17,23 @@ export function planTitleKey(plan?: PlanType) {
   }
 }
 
-export const requiredPlanTitleKey = (plan: PlanType) =>
-  planTitleKey(plan) ?? "subscription.plan.enterprise.title";
-
 export function subscriptionEntitlements(subscription?: Subscription) {
   if (!subscription) return undefined;
   return subscription.entitlements ?? legacyEntitlements(subscription);
 }
 
 // Requirements are grouped in catalog order, independent of enum numbers.
-export const minimumPlan = (
+export function minimumPlan(
   policy: SubscriptionEntitlements | undefined,
   ...features: PlanFeature[]
-) =>
-  policy?.requirements.findLast((r) => features.includes(r.feature))
-    ?.minimumPlan ?? PlanType.PLAN_TYPE_UNSPECIFIED;
+) {
+  const target = policy?.requirements.findLast((r) =>
+    features.includes(r.feature)
+  )?.minimumPlan;
+  return target !== undefined && PlanType[target] !== undefined
+    ? target
+    : PlanType.PLAN_TYPE_UNSPECIFIED;
+}
 
 export function featureDecision(
   policy: SubscriptionEntitlements | undefined,

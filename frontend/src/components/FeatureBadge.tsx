@@ -5,7 +5,7 @@ import { captureFeatureGateMetric } from "@/app/analytics/feature-gate";
 import { RouterLink } from "@/components/RouterLink";
 import { useSubscriptionState } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
-import { requiredPlanTitleKey } from "@/types/plan";
+import { planTitleKey } from "@/types/plan";
 import type {
   Instance,
   InstanceResource,
@@ -50,8 +50,8 @@ export function FeatureBadge({
   const instanceMissingLicense = useAppStore((state) =>
     state.instanceMissingLicense(feature, instance)
   );
-  const minimumPlan = useAppStore((state) =>
-    state.getMinimumRequiredPlan(feature)
+  const requiredPlanKey = useAppStore((state) =>
+    planTitleKey(state.getMinimumRequiredPlan(feature))
   );
 
   if (instanceMissingLicense) {
@@ -71,10 +71,10 @@ export function FeatureBadge({
   if (hasFeature) {
     return <>{fallback}</>;
   }
-  if (!minimumPlan) return null;
+  if (!requiredPlanKey) return null;
 
   const tooltip = t("subscription.require-subscription", {
-    requiredPlan: t(requiredPlanTitleKey(minimumPlan)),
+    requiredPlan: t(requiredPlanKey),
   });
 
   if (clickable) {

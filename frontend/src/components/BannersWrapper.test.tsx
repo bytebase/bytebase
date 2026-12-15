@@ -281,6 +281,16 @@ describe("BannersWrapper", () => {
     unmount();
   });
 
+  test("does not advertise Enterprise for an unknown upgrade target", () => {
+    mocks.useServerState.mockReturnValue({
+      serverInfo: { unlicensedFeatures: ["FEATURE_BATCH_QUERY"] },
+    });
+    mocks.getMinimumRequiredPlan.mockReturnValue(99);
+    const { container, unmount } = renderIntoContainer(<BannersWrapper />);
+    expect(container.querySelector(".bb-banner-scroll")).toBeNull();
+    unmount();
+  });
+
   test("renders upgrade banner for unlicensed features above current plan", () => {
     mocks.useServerState.mockReturnValue({
       needConfigureExternalUrl: false,

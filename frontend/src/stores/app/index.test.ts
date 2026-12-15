@@ -23,7 +23,10 @@ import {
   DatabaseGroupSchema,
   DatabaseGroupView,
 } from "@/types/proto-es/v1/database_group_service_pb";
-import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
+import {
+  DatabaseSchema$,
+  UpdateDatabaseRequestSchema,
+} from "@/types/proto-es/v1/database_service_pb";
 import { GroupSchema } from "@/types/proto-es/v1/group_service_pb";
 import {
   BindingSchema,
@@ -131,12 +134,15 @@ const mocks = vi.hoisted(() => ({
   removeWebhook: vi.fn(),
   testWebhook: vi.fn(),
   getInstance: vi.fn(),
+  updateInstance: vi.fn(),
+  deleteInstance: vi.fn(),
   listReleases: vi.fn(),
   getRelease: vi.fn(),
   listRevisions: vi.fn(),
   getRevision: vi.fn(),
   deleteRevision: vi.fn(),
   getDatabase: vi.fn(),
+  updateDatabase: vi.fn(),
   batchGetDatabases: vi.fn(),
   listDatabases: vi.fn(),
   listChangelogs: vi.fn(),
@@ -229,6 +235,8 @@ vi.mock("@/api", () => ({
   },
   instanceServiceClientConnect: {
     getInstance: mocks.getInstance,
+    updateInstance: mocks.updateInstance,
+    deleteInstance: mocks.deleteInstance,
   },
   changelogServiceClientConnect: {
     listChangelogs: mocks.listChangelogs,
@@ -236,6 +244,7 @@ vi.mock("@/api", () => ({
   },
   databaseServiceClientConnect: {
     getDatabase: mocks.getDatabase,
+    updateDatabase: mocks.updateDatabase,
     batchGetDatabases: mocks.batchGetDatabases,
     listDatabases: mocks.listDatabases,
     getDatabaseMetadata: mocks.getDatabaseMetadata,
@@ -3050,6 +3059,103 @@ describe("useAppStore", () => {
     await store.getState().switchWorkspace("workspaces/next", false, false);
     expect(store.getState().instancesByName).toEqual({});
     expect(store.getState().databasesByName).toEqual({});
+  });
+
+  describe("resource writes in flight during a license change", () => {
+    const name = "instances/sample";
+    const dbName = name + "/databases/main";
+    const purged = "instances/archived";
+
+    function beginWrites(unified: boolean) {
+      const store = createAppStore();
+      const subscription = createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        instances: 10,
+        activeInstances: unified ? 10 : 2,
+      });
+      const instance = createProto(InstanceSchema, {
+        name,
+        activation: unified,
+      });
+      const database = createProto(DatabaseSchema$, {
+        name: dbName,
+        project: projectA.name,
+        instanceResource: { name, activation: unified },
+      });
+      const cached = {
+        instancesByName: {
+          [name]: instance,
+          [purged]: createProto(InstanceSchema, { name: purged }),
+        },
+        databasesByName: { [dbName]: database },
+      };
+      store.setState({ subscription, ...cached });
+      const gate = Promise.withResolvers<void>();
+      const environment = "environments/test";
+      const updated = { ...instance, title: "Updated" };
+      mocks.updateDatabase.mockReturnValueOnce(
+        gate.promise.then(() => ({
+          ...database,
+          environment,
+          effectiveEnvironment: environment,
+        }))
+      );
+      mocks.updateInstance.mockReturnValueOnce(
+        gate.promise.then(() => updated)
+      );
+      mocks.deleteInstance.mockReturnValueOnce(gate.promise);
+      const writes = Promise.all([
+        store.getState().updateInstance(updated, ["title"]),
+        store.getState().updateDatabase(
+          createProto(UpdateDatabaseRequestSchema, {
+            database: { name: dbName, environment },
+            updateMask: { paths: ["environment"] },
+          })
+        ),
+        store.getState().deleteInstance(purged),
+      ]);
+      return { store, subscription, cached, gate, writes };
+    }
+
+    test.each([true, false])(
+      "keeps committed changes and current activation (unified: %s)",
+      async (unified) => {
+        const { store, subscription, gate, writes } = beginWrites(!unified);
+        mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
+        store.getState().setSubscription({
+          ...subscription,
+          activeInstances: unified ? 10 : 2,
+        });
+        gate.resolve();
+        await writes;
+
+        const { instancesByName, databasesByName, staleActivation } =
+          store.getState();
+        expect(instancesByName[purged]).toBeUndefined();
+        expect(instancesByName[name]).toMatchObject({
+          title: "Updated",
+          activation: unified,
+        });
+        expect(databasesByName[dbName]).toMatchObject({
+          effectiveEnvironment: "environments/test",
+          instanceResource: { activation: unified },
+        });
+        expect(!!staleActivation?.has(instancesByName[name])).toBe(!unified);
+        expect(!!staleActivation?.has(databasesByName[dbName])).toBe(!unified);
+      }
+    );
+
+    test("never applies old writes to colliding names in a different workspace", async () => {
+      const { store, cached, gate, writes } = beginWrites(true);
+      await store.getState().switchWorkspace("workspaces/next", false, false);
+      store.setState(cached);
+      gate.resolve();
+      await writes;
+
+      expect(store.getState().instancesByName).toEqual(cached.instancesByName);
+      expect(store.getState().databasesByName).toEqual(cached.databasesByName);
+      expect(mocks.batchGetProjects).not.toHaveBeenCalled();
+    });
   });
 
   test("keeps the uploaded license if the count refresh fails", async () => {

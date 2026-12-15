@@ -22,7 +22,7 @@ import {
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
 import { useAppStore } from "@/stores/app";
-import { requiredPlanTitleKey } from "@/types/plan";
+import { planTitleKey } from "@/types/plan";
 import {
   PlanFeature,
   PlanType,
@@ -117,9 +117,10 @@ function BannerSubscription() {
     useSubscriptionState();
 
   const content = useMemo(() => {
-    if (currentPlan === PlanType.FREE) return "";
+    const key = planTitleKey(currentPlan);
+    if (!key || currentPlan === PlanType.FREE) return "";
 
-    const plan = t(requiredPlanTitleKey(currentPlan));
+    const plan = t(key);
     if (isTrialing) {
       return t("banner.trial-expires", {
         days: daysBeforeExpire,
@@ -199,21 +200,31 @@ function BannerUpgradeSubscription() {
   );
   const hasFeature = useAppStore((state) => state.hasFeature);
   const [showModal, setShowModal] = useState(false);
-  const unlicensedFeatures = (serverInfo?.unlicensedFeatures ?? [])
-    .map(planFeatureFromKey)
-    .filter(
-      (feature) => !hasFeature(feature) && getMinimumRequiredPlan(feature)
-    );
-  const neededPlan = useAppStore((state) =>
-    state.getMinimumRequiredPlan(...unlicensedFeatures)
+  const unlicensedFeatures = (serverInfo?.unlicensedFeatures ?? []).flatMap(
+    (name) => {
+      const feature = planFeatureFromKey(name);
+      const key = planTitleKey(getMinimumRequiredPlan(feature));
+      return key && !hasFeature(feature) ? [{ feature, key }] : [];
+    }
   );
-  if (!unlicensedFeatures.length || !neededPlan || neededPlan === currentPlan) {
+  const neededPlan = useAppStore((state) =>
+    state.getMinimumRequiredPlan(
+      ...unlicensedFeatures.map(({ feature }) => feature)
+    )
+  );
+  const currentKey = planTitleKey(currentPlan);
+  const neededKey = planTitleKey(neededPlan);
+  if (
+    !unlicensedFeatures.length ||
+    !currentKey ||
+    !neededKey ||
+    neededPlan === currentPlan
+  ) {
     return null;
   }
-  const currentPlanTitle = t(requiredPlanTitleKey(currentPlan));
-  const neededPlanTitle = t(requiredPlanTitleKey(neededPlan));
+  const currentPlanTitle = t(currentKey);
   const neededPlanFeatures = t("subscription.plan-features", {
-    plan: neededPlanTitle,
+    plan: t(neededKey),
   });
 
   const gotoSubscriptionPage = () => {
@@ -278,12 +289,12 @@ function BannerUpgradeSubscription() {
             </p>
             <div className="my-2 pl-4">
               <ul className="list-inside list-disc">
-                {unlicensedFeatures.map((feature) => (
+                {unlicensedFeatures.map(({ feature, key }) => (
                   <li key={feature}>
                     {t(
                       `dynamic.subscription.features.${PlanFeature[feature]}.title`
                     )}{" "}
-                    ({t(requiredPlanTitleKey(getMinimumRequiredPlan(feature)))})
+                    ({t(key)})
                   </li>
                 ))}
               </ul>

@@ -16,7 +16,7 @@ import {
 import { useSubscriptionState } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
-import { requiredPlanTitleKey } from "@/types/plan";
+import { planTitleKey } from "@/types/plan";
 import type {
   Instance,
   InstanceResource,
@@ -73,6 +73,7 @@ export function FeatureModal({
   const requiredPlan = useAppStore((state) =>
     state.getMinimumRequiredPlan(resolvedFeature)
   );
+  const requiredPlanKey = planTitleKey(requiredPlan);
 
   // Only an explicit trial activation resumes the caller's action.
   useEffect(() => {
@@ -80,7 +81,7 @@ export function FeatureModal({
   }, [feature, hasFeature, onOpenChange, open, startingTrial]);
 
   const canShow =
-    !!feature && !hasFeature && (instanceMissingLicense || !!requiredPlan);
+    !!feature && !hasFeature && (instanceMissingLicense || !!requiredPlanKey);
   useEffect(() => {
     const isOpen = open && canShow;
     if (isOpen && !wasOpenRef.current) {
@@ -161,7 +162,6 @@ export function FeatureModal({
     }
   };
 
-  const requiredPlanLabel = t(requiredPlanTitleKey(requiredPlan));
   const startTrialLabel = hasPermission
     ? t("subscription.trial-for-days", { days: trialingDays })
     : t("subscription.contact-to-upgrade");
@@ -214,9 +214,9 @@ export function FeatureModal({
                 ? t(
                     "subscription.instance-assignment.missing-license-attention"
                   )
-                : requiredPlan !== PlanType.FREE
+                : requiredPlanKey && requiredPlan !== PlanType.FREE
                   ? t("subscription.required-plan-with-trial", {
-                      requiredPlan: requiredPlanLabel,
+                      requiredPlan: t(requiredPlanKey),
                       startTrial: startTrialLabel,
                     })
                   : t("subscription.trial-for-days", {

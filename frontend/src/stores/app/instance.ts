@@ -88,17 +88,27 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
 ) => {
   const unknownInstance = createUnknownInstance();
 
-  // A successful mutation still belongs to the caller, but its activation
-  // flags must not repopulate a cache reset by a subscription change.
+  // Reads reject old revisions before upserting. A late write can still
+  // update its resource, but only the current license can supply activation.
   const upsertInstances = (
     revision: number,
     instances: Instance[]
   ): Instance[] => {
-    if (get().activationRevision !== revision) return instances;
+    if (revision < get().workspaceRevision) return instances;
     set((state) => {
       const instancesByName = { ...state.instancesByName };
       for (const instance of instances) {
-        instancesByName[instance.name] = instance;
+        if (revision === state.activationRevision) {
+          instancesByName[instance.name] = instance;
+          continue;
+        }
+        const current = instancesByName[instance.name];
+        if (!current) continue;
+        const updated = { ...instance, activation: current.activation };
+        if (state.staleActivation?.has(current)) {
+          state.staleActivation.add(updated);
+        }
+        instancesByName[instance.name] = updated;
       }
       return { instancesByName };
     });
@@ -200,6 +210,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
     },
 
     createInstance: async (instance, validateOnly = false, options) => {
+      const { workspaceRevision } = get();
       const request = instanceServiceClientConnect.createInstance(
         createProto(CreateInstanceRequestSchema, {
           parent: options?.parent,
@@ -215,7 +226,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         }
       );
       const response = await cacheInstanceMutation(request, validateOnly);
-      if (!validateOnly) {
+      if (!validateOnly && workspaceRevision === get().workspaceRevision) {
         await get()
           .refreshServerInfo()
           .catch(() => undefined);
@@ -224,6 +235,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
     },
 
     prepareSampleProjectInstance: async (parent) => {
+      const { workspaceRevision } = get();
       // Every caller reports the failure itself, so the global error toast
       // would show it a second time.
       const request = instanceServiceClientConnect.prepareSampleProjectInstance(
@@ -231,9 +243,11 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         callOptions({ byCaller: true })
       );
       const instance = await cacheInstanceMutation(request);
-      await get()
-        .refreshServerInfo()
-        .catch(() => undefined);
+      if (workspaceRevision === get().workspaceRevision) {
+        await get()
+          .refreshServerInfo()
+          .catch(() => undefined);
+      }
       return instance;
     },
 
@@ -268,14 +282,14 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
     },
 
     deleteInstance: async (instance) => {
-      const revision = get().activationRevision;
+      const { workspaceRevision } = get();
       await instanceServiceClientConnect.deleteInstance(
         createProto(DeleteInstanceRequestSchema, {
           name: instance,
           purge: true,
         })
       );
-      if (get().activationRevision !== revision) return;
+      if (workspaceRevision !== get().workspaceRevision) return;
       set((state) => {
         const { [instance]: _removed, ...instancesByName } =
           state.instancesByName;

@@ -98,9 +98,7 @@ export function SubscriptionPage({
     onManageInstanceLicensesProp ??
     (() => setShowInstanceAssignmentSheet(true));
 
-  const planLabel = t(
-    planTitleKey(currentPlan) ?? "subscription.plan.free.title"
-  );
+  const planLabel = t(planTitleKey(currentPlan) ?? "common.unknown");
 
   const showAssignments =
     !hasUnifiedInstanceLicense &&

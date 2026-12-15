@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   useSubscriptionState: vi.fn(),
   useServerState: vi.fn(),
   access: {
+    subscriptionUnavailable: vi.fn(),
+    loadSubscription: vi.fn(),
     hasFeature: vi.fn(),
     instanceMissingLicense: vi.fn(),
     hasUnifiedInstanceLicense: vi.fn(),
@@ -89,9 +91,9 @@ const renderIntoContainer = (element: ReactElement) => {
 
   return {
     container,
-    render: () => {
+    render: (nextElement = element) => {
       act(() => {
-        root.render(element);
+        root.render(nextElement);
       });
     },
     unmount: () =>
@@ -120,6 +122,8 @@ beforeEach(async () => {
     totalInstanceCount: 0,
     activatedInstanceCount: 0,
   });
+  mocks.access.subscriptionUnavailable.mockReturnValue(false);
+  mocks.access.loadSubscription.mockReset();
   mocks.access.hasFeature.mockReturnValue(false);
   mocks.access.instanceMissingLicense.mockReturnValue(false);
   mocks.access.hasUnifiedInstanceLicense.mockReturnValue(false);
@@ -133,17 +137,42 @@ beforeEach(async () => {
 });
 
 describe("FeatureAttention", () => {
-  test("does not offer a trial without a supplied upgrade target", () => {
+  test("offers retry instead of an upgrade until approval access is verified", () => {
+    mocks.access.subscriptionUnavailable.mockReturnValue(true);
     mocks.access.getMinimumRequiredPlan.mockReturnValue(
       PlanType.PLAN_TYPE_UNSPECIFIED
     );
     const { container, render, unmount } = renderIntoContainer(
-      <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
+      <FeatureAttention feature={PlanFeature.FEATURE_APPROVAL_WORKFLOW} />
     );
     render();
+    expect(container.textContent).toContain("subscription.load-failed");
+    const retry = container.querySelector("button");
+    expect(retry?.textContent).toBe("common.retry");
+    act(() => retry?.click());
+    expect(mocks.access.loadSubscription).toHaveBeenCalledOnce();
+    expect(mocks.startTrial).not.toHaveBeenCalled();
+
+    mocks.access.subscriptionUnavailable.mockReturnValue(false);
+    mocks.access.hasFeature.mockReturnValue(true);
+    mocks.access.getMinimumRequiredPlan.mockReturnValue(PlanType.ENTERPRISE);
+    render(<FeatureAttention feature={PlanFeature.FEATURE_APPROVAL_WORKFLOW} />);
     expect(container.childElementCount).toBe(0);
     unmount();
   });
+
+  test.each([PlanType.PLAN_TYPE_UNSPECIFIED, 999])(
+    "does not offer a trial for an unknown upgrade target (%s)",
+    (target) => {
+      mocks.access.getMinimumRequiredPlan.mockReturnValue(target);
+      const { container, render, unmount } = renderIntoContainer(
+        <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
+      );
+      render();
+      expect(container.childElementCount).toBe(0);
+      unmount();
+    }
+  );
 
   test("renders the JIT feature title and description from dynamic i18n", () => {
     mocks.useTranslation.mockReturnValue({
@@ -268,6 +297,9 @@ describe("FeatureAttention", () => {
   test("keeps a missing instance license informational with its assignment action", () => {
     mocks.access.hasFeature.mockReturnValue(true);
     mocks.access.instanceMissingLicense.mockReturnValue(true);
+    mocks.access.getMinimumRequiredPlan.mockReturnValue(
+      PlanType.PLAN_TYPE_UNSPECIFIED
+    );
     const { container, render, unmount } = renderIntoContainer(
       <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
     );

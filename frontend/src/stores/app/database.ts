@@ -87,20 +87,34 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     return databases;
   };
 
-  // The embedded instance's activation can change during the original RPC
-  // or while resolving projects. Never cache a response from the old policy.
+  // A database write survives a license change, but not a workspace switch.
+  // Both can happen during the RPC or while resolving projects.
   const upsertDatabases = async (
     revision: number,
     databases: Database[],
-    silent = false
+    { silent, mutation }: { silent?: boolean; mutation?: boolean } = {}
   ): Promise<Database[] | undefined> => {
-    if (get().activationRevision !== revision) return undefined;
+    const superseded = () =>
+      mutation
+        ? revision < get().workspaceRevision
+        : revision !== get().activationRevision;
+    if (superseded()) return undefined;
     const composed = await composeDatabases(databases, silent);
-    if (get().activationRevision !== revision) return undefined;
+    if (superseded()) return undefined;
     set((state) => {
       const next = { ...state.databasesByName };
       for (const db of composed) {
-        next[db.name] = db;
+        if (revision === state.activationRevision) {
+          next[db.name] = db;
+          continue;
+        }
+        const current = next[db.name];
+        if (!current) continue;
+        const updated = { ...db, instanceResource: current.instanceResource };
+        if (state.staleActivation?.has(current)) {
+          state.staleActivation.add(updated);
+        }
+        next[db.name] = updated;
       }
       return { databasesByName: next };
     });
@@ -201,7 +215,8 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
           }
         );
         return (
-          (await upsertDatabases(revision, response.databases, silent)) ?? []
+          (await upsertDatabases(revision, response.databases, { silent })) ??
+          []
         );
       } catch (error) {
         if (get().activationRevision !== revision) return [];
@@ -239,7 +254,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
           result.status === "fulfilled" ? [result.value] : []
         );
         if (!found.length) return [];
-        return (await upsertDatabases(revision, found, true)) ?? [];
+        return (await upsertDatabases(revision, found, { silent: true })) ?? [];
       }
     },
 
@@ -298,11 +313,9 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
       ) {
         get().removeCacheByInstance(parent);
       }
-      const composed = await upsertDatabases(
-        revision,
-        response.databases,
-        silent ?? false
-      );
+      const composed = await upsertDatabases(revision, response.databases, {
+        silent,
+      });
       return {
         databases: composed ?? [],
         nextPageToken: composed ? response.nextPageToken : "",
@@ -310,15 +323,16 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     },
 
     syncDatabase: async (name, refresh = false) => {
-      const revision = get().activationRevision;
+      const { workspaceRevision } = get();
       await databaseServiceClientConnect.syncDatabase(
         createProto(SyncDatabaseRequestSchema, { name })
       );
-      if (refresh && get().activationRevision === revision) {
+      if (refresh && workspaceRevision === get().workspaceRevision) {
+        const revision = get().activationRevision;
         const database = await databaseServiceClientConnect.getDatabase(
           createProto(GetDatabaseRequestSchema, { name })
         );
-        await upsertDatabases(revision, [database]);
+        await upsertDatabases(revision, [database], { mutation: true });
       }
     },
 
@@ -343,8 +357,9 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
         })
       );
       return (
-        (await upsertDatabases(revision, response.databases)) ??
-        response.databases
+        (await upsertDatabases(revision, response.databases, {
+          mutation: true,
+        })) ?? response.databases
       );
     },
 
@@ -359,7 +374,9 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
           updateMask: params.updateMask,
         })
       );
-      const composed = await upsertDatabases(revision, [updated]);
+      const composed = await upsertDatabases(revision, [updated], {
+        mutation: true,
+      });
       return composed?.[0] ?? updated;
     },
 

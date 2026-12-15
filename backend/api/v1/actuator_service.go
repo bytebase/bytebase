@@ -149,11 +149,6 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get used features"))
 		}
-		// A different replica may have just accepted a license upload. HA already
-		// bypasses the setting cache; refresh the local license before counting.
-		if s.profile.HA && !s.profile.SaaS {
-			s.licenseService.InvalidateCache(workspaceID)
-		}
 		unlicensedFeatures := s.getUnlicensedFeatures(ctx, workspaceID, usedFeatures)
 		var unlicensedFeaturesString []string
 		for _, f := range unlicensedFeatures {

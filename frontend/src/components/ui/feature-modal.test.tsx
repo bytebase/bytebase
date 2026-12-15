@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   loadSubscription: vi.fn(),
   hasInstanceFeature: vi.fn(),
   instanceMissingLicense: false,
-  requiredPlan: 1, // TEAM
+  requiredPlan: 2, // TEAM
   showTrial: false,
   canStartTrial: false,
   startTrial: vi.fn(),
@@ -63,11 +63,13 @@ vi.mock("@/types/proto-es/v1/subscription_service_pb", () => ({
     2: "FEATURE_DATABASE_GROUPS",
   },
   PlanType: {
-    FREE: 0,
-    TEAM: 1,
+    PLAN_TYPE_UNSPECIFIED: 0,
+    FREE: 1,
+    TEAM: 2,
     ENTERPRISE: 3,
-    0: "FREE",
-    1: "TEAM",
+    0: "PLAN_TYPE_UNSPECIFIED",
+    1: "FREE",
+    2: "TEAM",
     3: "ENTERPRISE",
   },
 }));
@@ -170,7 +172,7 @@ beforeEach(async () => {
   mocks.subscriptionUnavailable = false;
   mocks.hasInstanceFeature.mockReturnValue(false);
   mocks.instanceMissingLicense = false;
-  mocks.requiredPlan = 1;
+  mocks.requiredPlan = 2;
   mocks.showTrial = false;
   mocks.canStartTrial = false;
   mocks.startTrial.mockResolvedValue(undefined);
@@ -220,7 +222,7 @@ describe("FeatureModal", () => {
     expect(props.onOpenChange).not.toHaveBeenCalled();
 
     mocks.subscriptionUnavailable = false;
-    mocks.requiredPlan = 1;
+    mocks.requiredPlan = 2;
     mocks.hasInstanceFeature.mockReturnValue(true);
     render(<FeatureModal {...props} />);
     expect(mocks.hasInstanceFeature).toHaveBeenCalledWith(1, props.instance);
@@ -250,7 +252,7 @@ describe("FeatureModal", () => {
 
       mocks.subscriptionUnavailable = false;
       mocks.instanceMissingLicense = missingLicense;
-      mocks.requiredPlan = 1;
+      mocks.requiredPlan = missingLicense ? 0 : 2;
       render(<FeatureModal {...props} />);
       expect(container.textContent).not.toContain("subscription.load-failed");
       expect(container.textContent).toContain(
@@ -264,8 +266,8 @@ describe("FeatureModal", () => {
     }
   );
 
-  test("does not offer retry or upgrade for a verified feature without a target", () => {
-    mocks.requiredPlan = 0;
+  test.each([0, 99])("does not offer retry or upgrade for an unknown target %s", (plan) => {
+    mocks.requiredPlan = plan;
     const { container, render, unmount } = renderIntoContainer(
       <FeatureModal open feature={1} onOpenChange={() => {}} />
     );

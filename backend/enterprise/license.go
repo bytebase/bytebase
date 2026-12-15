@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -95,8 +94,6 @@ type LicenseService struct {
 	saas         bool
 	sfGroup      singleflight.Group
 	cache        *expirable.LRU[string, *v1pb.Subscription]
-	cacheMu      sync.Mutex
-	cacheEpoch   uint64
 	replicaCache atomic.Pointer[replicaCacheState]
 }
 
@@ -171,9 +168,6 @@ func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspac
 				return sub, nil
 			}
 
-			s.cacheMu.Lock()
-			epoch := s.cacheEpoch
-			s.cacheMu.Unlock()
 			subscription, err := s.LoadSubscriptionFromDB(ctx, workspaceID)
 			if err != nil {
 				return nil, err
@@ -181,13 +175,7 @@ func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspac
 			if subscription == nil {
 				return nil, nil
 			}
-			// Forget stops new callers from joining an old read, but that
-			// read can still complete after invalidation. Do not republish it.
-			s.cacheMu.Lock()
-			if epoch == s.cacheEpoch {
-				s.cache.Add(key, subscription)
-			}
-			s.cacheMu.Unlock()
+			s.cache.Add(key, subscription)
 			return subscription, nil
 		})
 		if err != nil {
@@ -397,7 +385,8 @@ func (s *LicenseService) StoreLicense(ctx context.Context, workspaceID string, l
 		return err
 	}
 
-	s.InvalidateCache(workspaceID)
+	// Invalidate cache
+	s.cache.Remove(licenseCacheKey(workspaceID))
 
 	return nil
 }
@@ -445,14 +434,10 @@ func (s *LicenseService) CreateLicense(params *LicenseParams) (string, error) {
 	return token.SignedString(s.config.PrivateKey)
 }
 
-// InvalidateCache prevents subsequent lookups from joining a pre-upload read.
+// InvalidateCache removes the cached subscription for a workspace,
+// forcing the next LoadSubscription call to reload from the database.
 func (s *LicenseService) InvalidateCache(workspaceID string) {
-	key := licenseCacheKey(workspaceID)
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
-	s.cacheEpoch++
-	s.sfGroup.Forget(key)
-	s.cache.Remove(key)
+	s.cache.Remove(licenseCacheKey(workspaceID))
 }
 
 // GetAuditLogRetentionDays returns the audit log retention period in days for the current plan.
