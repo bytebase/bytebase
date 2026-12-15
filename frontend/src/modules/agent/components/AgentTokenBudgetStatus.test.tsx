@@ -209,17 +209,33 @@ describe("AgentTokenBudgetStatus", () => {
     }
   });
 
-  test("keeps failed recovery feedback above the final action row", async () => {
-    const { onResume } = setup({ ...chat, status: "paused", runCheckpoint: checkpoint, runBudget: { ...chat.runBudget!, limit: 2000, totalTokensUsed: 1100 } });
+  test.each(["Retry", "End run"])("keeps failed %s feedback between expanded diagnostics and recovery actions", async (name) => {
+    const { onResume, onEndRun } = setup({
+      ...chat, status: "paused", runCheckpoint: checkpoint,
+      runBudget: { ...chat.runBudget!, limit: 2000, totalTokensUsed: 1100, hasUnreportedUsage: true },
+    }, false, { error: "Provider response unavailable" });
     onResume.mockReturnValueOnce(false);
-    const retry = screen.getByRole("button", { name: "Retry" });
-    await act(async () => fireEvent.click(retry));
+    onEndRun.mockRejectedValueOnce(new Error("Run could not be saved"));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Error details" })));
+    const command = screen.getByRole("button", { name });
+    const original = Element.prototype.scrollIntoView;
+    const reveal = vi.fn();
+    Element.prototype.scrollIntoView = reveal;
+    try {
+      await act(async () => fireEvent.click(command));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
 
-    const actions = retry.parentElement!;
+    const actions = command.parentElement!;
     const failure = screen.getByRole("alert");
+    expect(screen.getByText("Provider response unavailable")).toBeVisible();
+    expect(failure.previousElementSibling).toHaveTextContent("Some token usage was not reported.");
     expect(actions.parentElement?.lastElementChild).toBe(actions);
     expect(failure.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(retry).toBeEnabled();
+    expect(reveal.mock.contexts).toEqual([failure, actions]);
+    expect(reveal).toHaveBeenCalledWith({ block: "nearest" });
+    expect(command).toBeEnabled();
   });
 
   test("does not show a missing-usage warning while the first response is pending", () => {

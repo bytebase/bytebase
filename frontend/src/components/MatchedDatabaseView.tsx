@@ -74,9 +74,7 @@ export function MatchedDatabaseView({
 
       setMatchedDbs((prev) => ({ ...prev, loading: true }));
       try {
-        await useAppStore
-          .getState()
-          .batchGetOrFetchDatabases(slice, false, { byCaller: true });
+        await useAppStore.getState().batchGetOrFetchDatabases(slice);
         const newDbs = slice
           .map((n) => useAppStore.getState().getDatabaseByName(n))
           .filter((db) => isValidDatabaseName(db.name));
@@ -170,9 +168,7 @@ export function MatchedDatabaseView({
 
         let newMatchedDbs: Database[] = [];
         if (matchedSlice.length > 0) {
-          await useAppStore
-            .getState()
-            .batchGetOrFetchDatabases(matchedSlice, false, { byCaller: true });
+          await useAppStore.getState().batchGetOrFetchDatabases(matchedSlice);
           newMatchedDbs = matchedSlice
             .map((n) => useAppStore.getState().getDatabaseByName(n))
             .filter((db) => isValidDatabaseName(db.name));

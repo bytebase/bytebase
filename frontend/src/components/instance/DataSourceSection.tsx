@@ -108,9 +108,7 @@ export function DataSourceSection({
   const handleDeleteDataSource = useCallback(
     async (ds: EditDataSource) => {
       if (instance && !ds.pendingCreate) {
-        await useAppStore
-          .getState()
-          .deleteDataSource(instance, ds, { byCaller: true });
+        await useAppStore.getState().deleteDataSource(instance, ds);
       }
       setDataSourceEditState((prev) => {
         const dataSources = prev.dataSources.filter((d) => d.id !== ds.id);

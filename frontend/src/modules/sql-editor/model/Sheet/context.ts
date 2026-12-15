@@ -18,7 +18,6 @@ import {
   useSQLEditorTabsStore,
 } from "@/modules/sql-editor/store/tab";
 import { useAppStore } from "@/stores/app";
-import type { ErrorReport } from "@/stores/app/types";
 import type { SQLEditorTab, SQLEditorTabMode } from "@/types";
 import { DEBOUNCE_SEARCH_DELAY } from "@/types";
 import { type SavedQuery } from "@/types/proto-es/v1/saved_query_service_pb";
@@ -97,7 +96,7 @@ export interface ViewContext {
   folderTree: SavedQueryFolderNode;
   folderContext: FolderContext;
   events: SheetTreeEvents;
-  fetchSheetList: (report?: ErrorReport) => Promise<void>;
+  fetchSheetList: () => Promise<void>;
   fetchNextPage: (folderKey?: string) => Promise<void>;
   fetchSavedQueriesByFolder: (folderKey: string) => Promise<void>;
   hasMore: boolean;
@@ -929,17 +928,16 @@ const getRebuildTreeFn = (view: SheetViewMode): (() => void) => {
   return debounced;
 };
 
-const fetchSheetListFor = async (view: SheetViewMode, report?: ErrorReport) => {
+const fetchSheetListFor = async (view: SheetViewMode) => {
   const state = useSheetContextStore.getState();
   state.setViewIsLoading(view, true);
   try {
     state.resetViewFolderPageState(view);
-    await fetchSavedQueryFoldersForView(view, report);
+    await fetchSavedQueryFoldersForView(view);
     const { savedQueries, nextPageToken } = await fetchSavedQueriesPage(
       view,
       "",
-      [`folder == ""`],
-      report
+      [`folder == ""`]
     );
     state.setViewSavedQueryNames(
       view,
@@ -1047,8 +1045,7 @@ const sheetFilterForView = (
 const fetchSavedQueriesPage = async (
   view: SheetViewMode,
   pageToken: string,
-  extraFilters: string[] = [],
-  report?: ErrorReport
+  extraFilters: string[] = []
 ): Promise<{ savedQueries: SavedQuery[]; nextPageToken: string }> => {
   if (view !== "my" && view !== "shared") {
     return { savedQueries: [], nextPageToken: "" };
@@ -1059,14 +1056,10 @@ const fetchSavedQueriesPage = async (
   return sheetStore.fetchSavedQueryList(project, filter, {
     pageSize: getDefaultPagination(),
     pageToken,
-    report,
   });
 };
 
-const fetchSavedQueryFoldersForView = async (
-  view: SheetViewMode,
-  report?: ErrorReport
-) => {
+const fetchSavedQueryFoldersForView = async (view: SheetViewMode) => {
   if (view !== "my" && view !== "shared") {
     return;
   }
@@ -1079,11 +1072,7 @@ const fetchSavedQueryFoldersForView = async (
   const project = getSQLEditorEditorState().project;
   const paths = await useAppStore
     .getState()
-    .searchSavedQueryFolders(
-      project,
-      sheetFilterForView(view, [], false),
-      report
-    );
+    .searchSavedQueryFolders(project, sheetFilterForView(view, [], false));
   for (const path of paths) {
     folderPaths.add(getFolderContext(view).rootPath + "/" + path);
   }
@@ -1178,7 +1167,7 @@ const buildViewContext = (view: SheetViewMode): ViewContext => {
     },
     folderContext,
     events: getEvents(view),
-    fetchSheetList: (report) => fetchSheetListFor(view, report),
+    fetchSheetList: () => fetchSheetListFor(view),
     fetchNextPage: (folderKey) => fetchNextSheetPageFor(view, folderKey),
     fetchSavedQueriesByFolder: (folderKey) =>
       fetchSavedQueriesByFolder(view, folderKey),
@@ -1297,8 +1286,7 @@ const batchUpdateSavedQueryFolders = async (
 
 const batchUpdateSavedQueryFolderPaths = async (
   view: SheetViewMode,
-  updates: SavedQueryFolderPathUpdate[],
-  report?: ErrorReport
+  updates: SavedQueryFolderPathUpdate[]
 ): Promise<void> => {
   // Only the caller's own tree can be re-filed: MoveMySavedQueries scopes to
   // creator, so running this for the Shared view would move nothing while the
@@ -1356,14 +1344,10 @@ const batchUpdateSavedQueryFolderPaths = async (
         name: savedQuery.name,
         folder: target + savedQuery.folder.slice(source.length),
       }));
-    await useAppStore.getState().moveMySavedQueries(
-      project,
-      {
-        sourceFolder: source,
-        targetFolder: target,
-      },
-      report
-    );
+    await useAppStore.getState().moveMySavedQueries(project, {
+      sourceFolder: source,
+      targetFolder: target,
+    });
     // One patch per destination: a flat move lands every row in the same
     // folder, while a subtree move keeps each descendant's own tail.
     const byFolder = new Map<string, string[]>();
@@ -1560,8 +1544,7 @@ export interface SheetContext {
   ) => Promise<void>;
   batchUpdateSavedQueryFolderPaths: (
     view: SheetViewMode,
-    updates: SavedQueryFolderPathUpdate[],
-    report?: ErrorReport
+    updates: SavedQueryFolderPathUpdate[]
   ) => Promise<void>;
   getContextByView: (view: SheetViewMode) => ViewContext;
   setFilter: SheetContextState["setFilter"];

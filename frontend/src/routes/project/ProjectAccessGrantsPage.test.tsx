@@ -154,7 +154,7 @@ describe("ProjectAccessGrantsPage refresh", () => {
       within(popup).getByRole("button", { name: "sql-editor.revoke-access" })
     );
     await waitFor(() => expect(listAccessGrants).toHaveBeenCalledTimes(2));
-    expect(revokeAccessGrant).toHaveBeenCalledWith(grant.name, { byCaller: true });
+    expect(revokeAccessGrant).toHaveBeenCalledWith(grant.name);
     expect(table).toBeInTheDocument();
     expect(trigger).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "common.more" })).toBe(trigger);

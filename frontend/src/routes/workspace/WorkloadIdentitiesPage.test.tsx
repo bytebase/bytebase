@@ -336,8 +336,7 @@ describe("WorkloadIdentitiesPage", () => {
     await act(async () => confirm?.click());
 
     expect(mocks.deleteWorkloadIdentity).toHaveBeenCalledWith(
-      "workloadIdentities/deploy-ci@workload.bytebase.com",
-      { byCaller: true }
+      "workloadIdentities/deploy-ci@workload.bytebase.com"
     );
     expect(mocks.removeCache).toHaveBeenCalledWith(
       expect.objectContaining({ email: "deploy-ci@workload.bytebase.com" })

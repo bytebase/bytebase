@@ -201,8 +201,7 @@ export type AuthSlice = {
   unauthenticatedOccurred: boolean;
   loadAuthenticationInfo: () => Promise<AuthenticationInfo | undefined>;
   fetchAuthenticationInfo: (
-    workspace?: string,
-    report?: ErrorReport
+    workspace?: string
   ) => Promise<AuthenticationInfo | undefined>;
   loadCurrentUser: () => Promise<User | undefined>;
   isLoggedIn: () => boolean;
@@ -228,7 +227,6 @@ export type AuthSlice = {
 export type WorkspaceSlice = {
   serverInfo?: ActuatorInfo;
   serverInfoRequest?: Promise<ActuatorInfo | undefined>;
-  callerServerInfoRequest?: Promise<ActuatorInfo | undefined>;
   workspace?: Workspace;
   workspaceList: Workspace[];
   workspaceRequest?: Promise<Workspace | undefined>;
@@ -246,10 +244,8 @@ export type WorkspaceSlice = {
   // Subscription purchase metadata (SaaS).
   purchasePlans: PurchasePlan[];
   paymentInfo?: PaymentInfo;
-  loadServerInfo: (report?: ErrorReport) => Promise<ActuatorInfo | undefined>;
-  refreshServerInfo: (
-    report?: ErrorReport
-  ) => Promise<ActuatorInfo | undefined>;
+  loadServerInfo: () => Promise<ActuatorInfo | undefined>;
+  refreshServerInfo: () => Promise<ActuatorInfo | undefined>;
   fetchServerInfo: () => Promise<ActuatorInfo | undefined>;
   loadWorkspace: () => Promise<Workspace | undefined>;
   loadWorkspaceList: () => Promise<Workspace[]>;
@@ -261,8 +257,7 @@ export type WorkspaceSlice = {
   switchWorkspace: (
     workspaceName: string,
     redirect?: boolean,
-    recordVisit?: boolean,
-    report?: ErrorReport
+    recordVisit?: boolean
   ) => Promise<void>;
   loadWorkspaceProfile: (
     force?: boolean
@@ -279,19 +274,14 @@ export type WorkspaceSlice = {
   // a refresh.
   setSettingByName: (setting: Setting) => void;
   // Writes a setting to the server and updates the cache.
-  upsertSetting: (
-    params: {
-      name: Setting_SettingName;
-      value: SettingValue;
-      validateOnly?: boolean;
-      updateMask?: FieldMask;
-    },
-    report?: ErrorReport
-  ) => Promise<Setting>;
+  upsertSetting: (params: {
+    name: Setting_SettingName;
+    value: SettingValue;
+    validateOnly?: boolean;
+    updateMask?: FieldMask;
+  }) => Promise<Setting>;
   loadSubscription: () => Promise<Subscription | undefined>;
-  refreshSubscription: (
-    report?: ErrorReport
-  ) => Promise<Subscription | undefined>;
+  refreshSubscription: () => Promise<Subscription | undefined>;
   startTrial: () => Promise<Subscription>;
   uploadLicense: (license: string) => Promise<Subscription | undefined>;
   currentPlan: () => PlanType;
@@ -346,7 +336,7 @@ export type WorkspaceSlice = {
     environment: Partial<Environment>
   ) => Promise<Environment>;
   updateEnvironment: (update: Partial<Environment>) => Promise<Environment>;
-  deleteEnvironment: (name: string, report?: ErrorReport) => Promise<void>;
+  deleteEnvironment: (name: string) => Promise<void>;
   reorderEnvironmentList: (
     orderedEnvironmentList: Environment[]
   ) => Promise<Environment[]>;
@@ -367,11 +357,7 @@ export type WorkspaceSlice = {
     seats: number,
     etag: string
   ) => Promise<string>;
-  cancelPurchase: (
-    feedback: string,
-    comment: string,
-    report?: ErrorReport
-  ) => Promise<void>;
+  cancelPurchase: (feedback: string, comment: string) => Promise<void>;
   fetchPaymentInfo: () => Promise<PaymentInfo | undefined>;
   verifyCheckoutSession: (sessionId: string) => Promise<string>;
   fetchPurchasePlans: () => Promise<PurchasePlan[] | undefined>;
@@ -433,11 +419,7 @@ export type ProjectSlice = {
     silent?: boolean
   ) => Promise<Project | undefined>;
   getOrFetchProjectByName: (name: string, silent?: boolean) => Promise<Project>;
-  batchFetchProjects: (
-    names: string[],
-    silent?: boolean,
-    report?: ErrorReport
-  ) => Promise<Project[]>;
+  batchFetchProjects: (names: string[], silent?: boolean) => Promise<Project[]>;
   // Returns ALL requested projects (fetching the missing ones first),
   // resolved through `getProjectByName` so the placeholder is filled in.
   batchGetOrFetchProjects: (names: string[]) => Promise<Project[]>;
@@ -464,17 +446,11 @@ export type ProjectSlice = {
     updateMask: string[],
     report?: ErrorReport
   ) => Promise<Project>;
-  archiveProject: (project: Project, report?: ErrorReport) => Promise<void>;
-  restoreProject: (project: Project, report?: ErrorReport) => Promise<void>;
-  deleteProject: (project: string, report?: ErrorReport) => Promise<void>;
-  batchDeleteProjects: (
-    projectNames: string[],
-    report?: ErrorReport
-  ) => Promise<void>;
-  batchPurgeProjects: (
-    projectNames: string[],
-    report?: ErrorReport
-  ) => Promise<void>;
+  archiveProject: (project: Project) => Promise<void>;
+  restoreProject: (project: Project) => Promise<void>;
+  deleteProject: (project: string) => Promise<void>;
+  batchDeleteProjects: (projectNames: string[]) => Promise<void>;
+  batchPurgeProjects: (projectNames: string[]) => Promise<void>;
   // Immutably upsert a single project into the by-name cache.
   updateProjectCache: (project: Project) => void;
   resetProjects: () => void;
@@ -505,20 +481,16 @@ export type InstanceSlice = {
   createInstance: (
     instance: Instance,
     validateOnly?: boolean,
-    options?: { parent?: string } & ErrorReport
+    options?: { parent?: string }
   ) => Promise<Instance>;
   prepareSampleProjectInstance: (parent: string) => Promise<Instance>;
   updateInstance: (
     instance: Instance,
     updateMask: string[]
   ) => Promise<Instance>;
-  archiveInstance: (
-    instance: Instance,
-    force?: boolean,
-    report?: ErrorReport
-  ) => Promise<Instance>;
+  archiveInstance: (instance: Instance, force?: boolean) => Promise<Instance>;
   restoreInstance: (instance: Instance) => Promise<Instance>;
-  deleteInstance: (instance: string, report?: ErrorReport) => Promise<void>;
+  deleteInstance: (instance: string) => Promise<void>;
   syncInstance: (
     instance: string,
     enableFullSync: boolean
@@ -545,8 +517,7 @@ export type InstanceSlice = {
   }) => Promise<Instance>;
   deleteDataSource: (
     instance: Instance,
-    dataSource: DataSource,
-    report?: ErrorReport
+    dataSource: DataSource
   ) => Promise<Instance>;
   listInstanceDatabases: (
     name: string,
@@ -593,13 +564,11 @@ export type DatabaseSlice = {
   ) => Promise<Database>;
   batchFetchDatabases: (
     names: string[],
-    silent?: boolean,
-    report?: ErrorReport
+    silent?: boolean
   ) => Promise<Database[]>;
   batchGetOrFetchDatabases: (
     names: string[],
-    silent?: boolean,
-    report?: ErrorReport
+    silent?: boolean
   ) => Promise<Database[]>;
   fetchDatabases: (params: DatabaseListParams) => Promise<{
     databases: Database[];
@@ -608,8 +577,7 @@ export type DatabaseSlice = {
   syncDatabase: (name: string, refresh?: boolean) => Promise<void>;
   batchSyncDatabases: (databases: string[]) => Promise<void>;
   batchUpdateDatabases: (
-    params: BatchUpdateDatabasesRequest,
-    report?: ErrorReport
+    params: BatchUpdateDatabasesRequest
   ) => Promise<Database[]>;
   updateDatabase: (params: UpdateDatabaseRequest) => Promise<Database>;
   // Drops cached databases (and their schema metadata) for the given instance.
@@ -660,7 +628,7 @@ export type DBGroupSlice = {
     databaseGroup: DatabaseGroup,
     updateMask: string[]
   ) => Promise<DatabaseGroup>;
-  deleteDatabaseGroup: (name: string, report?: ErrorReport) => Promise<void>;
+  deleteDatabaseGroup: (name: string) => Promise<void>;
   fetchDatabaseGroupMatchList: (params: {
     projectName: string;
     expr: ConditionGroupExpr;
@@ -674,11 +642,7 @@ export type SheetSlice = {
     { raw: boolean; request: Promise<Sheet | undefined> }
   >;
   sheetErrorsByName: Record<string, Error | undefined>;
-  fetchSheet: (
-    name: string,
-    raw?: boolean,
-    report?: ErrorReport
-  ) => Promise<Sheet | undefined>;
+  fetchSheet: (name: string, raw?: boolean) => Promise<Sheet | undefined>;
   createSheet: (parent: string, sheet: Sheet) => Promise<Sheet>;
   getSheetByName: (name: string) => Sheet | undefined;
   getOrFetchSheetByName: (name: string) => Promise<Sheet | undefined>;
@@ -704,15 +668,13 @@ export type SavedQuerySlice = {
     parent: string,
     filter: string,
     params?: {
-      report?: ErrorReport;
       pageSize?: number;
       pageToken?: string;
     }
   ) => Promise<{ savedQueries: SavedQuery[]; nextPageToken: string }>;
   searchSavedQueryFolders: (
     parent: string,
-    filter?: string,
-    report?: ErrorReport
+    filter?: string
   ) => Promise<string[]>;
   createSavedQuery: (
     savedQuery: SavedQuery,
@@ -723,7 +685,7 @@ export type SavedQuerySlice = {
     updateMask: string[],
     signal?: AbortSignal
   ) => Promise<SavedQuery | undefined>;
-  deleteSavedQueryByName: (name: string, report?: ErrorReport) => Promise<void>;
+  deleteSavedQueryByName: (name: string) => Promise<void>;
   updateSavedQueryStar: (name: string, starred: boolean) => Promise<void>;
   /**
    * Move the caller's saved queries filed under `sourceFolder`, descendants
@@ -736,8 +698,7 @@ export type SavedQuerySlice = {
     params: {
       sourceFolder: string;
       targetFolder: string;
-    },
-    report?: ErrorReport
+    }
   ) => Promise<number>;
   /**
    * Mirror a completed server-side folder move onto the cached rows. The
@@ -765,10 +726,7 @@ export type SavedQuerySlice = {
    * its policy, so this is also how a grantee learns whether they may edit —
    * nothing caller-relative rides on the resource itself.
    */
-  getSavedQueryPolicy: (
-    name: string,
-    report?: ErrorReport
-  ) => Promise<SavedQueryPolicy>;
+  getSavedQueryPolicy: (name: string) => Promise<SavedQueryPolicy>;
   /**
    * Replace a saved query's grants. `policy.etag` must carry the etag from the
    * last read; the server aborts on a mismatch rather than clobbering a
@@ -776,8 +734,7 @@ export type SavedQuerySlice = {
    */
   setSavedQueryPolicy: (
     name: string,
-    policy: SavedQueryPolicy,
-    report?: ErrorReport
+    policy: SavedQueryPolicy
   ) => Promise<SavedQueryPolicy>;
 };
 
@@ -796,7 +753,7 @@ export type GroupSlice = {
   getGroupByIdentifier: (id: string) => Group | undefined;
   createGroup: (group: Group) => Promise<Group>;
   updateGroup: (group: Group) => Promise<Group>;
-  deleteGroup: (name: string, report?: ErrorReport) => Promise<void>;
+  deleteGroup: (name: string) => Promise<void>;
 };
 
 export type ServiceAccountSlice = {
@@ -817,10 +774,9 @@ export type ServiceAccountSlice = {
   ) => Promise<ServiceAccount>;
   updateServiceAccount: (
     serviceAccount: Partial<ServiceAccount>,
-    updateMask: { paths: string[] },
-    report?: ErrorReport
+    updateMask: { paths: string[] }
   ) => Promise<ServiceAccount>;
-  deleteServiceAccount: (name: string, report?: ErrorReport) => Promise<void>;
+  deleteServiceAccount: (name: string) => Promise<void>;
   undeleteServiceAccount: (name: string) => Promise<ServiceAccount>;
 };
 
@@ -848,7 +804,7 @@ export type WorkloadIdentitySlice = {
     workloadIdentity: Partial<WorkloadIdentity>,
     updateMask: { paths: string[] }
   ) => Promise<WorkloadIdentity>;
-  deleteWorkloadIdentity: (name: string, report?: ErrorReport) => Promise<void>;
+  deleteWorkloadIdentity: (name: string) => Promise<void>;
   undeleteWorkloadIdentity: (name: string) => Promise<WorkloadIdentity>;
 };
 
@@ -870,7 +826,7 @@ export type IdentityProviderSlice = {
   updateIdentityProvider: (
     update: Partial<IdentityProvider>
   ) => Promise<IdentityProvider>;
-  deleteIdentityProvider: (name: string, report?: ErrorReport) => Promise<void>;
+  deleteIdentityProvider: (name: string) => Promise<void>;
 };
 
 export type AccessGrantSlice = {
@@ -878,20 +834,13 @@ export type AccessGrantSlice = {
   accessGrantRequests: Record<string, Promise<AccessGrant | undefined>>;
   fetchAccessGrant: (name: string) => Promise<AccessGrant | undefined>;
   searchMyAccessGrants: (
-    params: ListAccessGrantsParams,
-    report?: ErrorReport
+    params: ListAccessGrantsParams
   ) => Promise<{ accessGrants: AccessGrant[]; nextPageToken: string }>;
   listAccessGrants: (
     params: ListAccessGrantsParams
   ) => Promise<{ accessGrants: AccessGrant[]; nextPageToken: string }>;
-  activateAccessGrant: (
-    name: string,
-    report?: ErrorReport
-  ) => Promise<AccessGrant>;
-  revokeAccessGrant: (
-    name: string,
-    report?: ErrorReport
-  ) => Promise<AccessGrant>;
+  activateAccessGrant: (name: string) => Promise<AccessGrant>;
+  revokeAccessGrant: (name: string) => Promise<AccessGrant>;
 };
 
 export type UserSlice = {
@@ -923,7 +872,7 @@ export type RoleSlice = {
   listRoles: (silent?: boolean) => Promise<Role[]>;
   getRoleByName: (name: string) => Role | undefined;
   upsertRole: (role: Role) => Promise<Role>;
-  deleteRole: (role: Role, report?: ErrorReport) => Promise<void>;
+  deleteRole: (role: Role) => Promise<void>;
 };
 
 export type ReleaseSlice = {
@@ -954,7 +903,7 @@ export type RevisionSlice = {
   ) => Promise<Revision[]>;
   fetchRevision: (name: string) => Promise<Revision>;
   getRevisionByName: (name: string) => Revision | undefined;
-  deleteRevision: (name: string, report?: ErrorReport) => Promise<void>;
+  deleteRevision: (name: string) => Promise<void>;
 };
 
 export type ChangelogSlice = {
@@ -987,10 +936,7 @@ export type ProjectWebhookSlice = {
     webhook: Webhook,
     updateMask: string[]
   ) => Promise<Project>;
-  deleteProjectWebhook: (
-    webhook: Webhook,
-    report?: ErrorReport
-  ) => Promise<Project>;
+  deleteProjectWebhook: (webhook: Webhook) => Promise<Project>;
   testProjectWebhook: (
     project: Project,
     webhook: Webhook
@@ -1042,14 +988,11 @@ export type PolicySlice = {
     refresh?: boolean;
   }) => Promise<Policy | null | undefined>;
   getQueryDataPolicyByParent: (parent: string) => QueryDataPolicy;
-  upsertPolicy: (
-    params: {
-      parentPath: string;
-      policy: Partial<Policy>;
-    },
-    report?: ErrorReport
-  ) => Promise<Policy>;
-  deletePolicy: (name: string, report?: ErrorReport) => Promise<void>;
+  upsertPolicy: (params: {
+    parentPath: string;
+    policy: Partial<Policy>;
+  }) => Promise<Policy>;
+  deletePolicy: (name: string) => Promise<void>;
 };
 
 // Stateless issue service slice: thin wrapper around
@@ -1164,14 +1107,10 @@ export type DatabaseCatalogSlice = {
   getDatabaseCatalog: (database: string) => DatabaseCatalog;
   getOrFetchDatabaseCatalog: (params: {
     database: string;
-    report?: ErrorReport;
     skipCache?: boolean;
     silent?: boolean;
   }) => Promise<DatabaseCatalog>;
-  updateDatabaseCatalog: (
-    catalog: DatabaseCatalog,
-    report?: ErrorReport
-  ) => Promise<DatabaseCatalog>;
+  updateDatabaseCatalog: (catalog: DatabaseCatalog) => Promise<DatabaseCatalog>;
 };
 
 export type IssueCommentSlice = {
@@ -1180,8 +1119,7 @@ export type IssueCommentSlice = {
   issueCommentsByIssue: Record<string, IssueComment[]>;
   // Arbitrary CEL queries return results without changing the timeline cache.
   listIssueComments: (
-    request: ListIssueCommentsRequest,
-    report?: ErrorReport
+    request: ListIssueCommentsRequest
   ) => Promise<{ nextPageToken: string; issueComments: IssueComment[] }>;
   // Fetch an unfiltered timeline page and replace the cached page for this issue.
   fetchIssueCommentTimeline: (request: {
@@ -1193,7 +1131,6 @@ export type IssueCommentSlice = {
   // each thread root. Replaces the cache for this issue.
   fetchIssueCommentThreads: (request: {
     parent: string;
-    report?: ErrorReport;
   }) => Promise<IssueComment[]>;
   // Omit `root` and `statementAnchor` for a general comment. An anchor starts
   // a thread; `root` creates a reply in that thread.

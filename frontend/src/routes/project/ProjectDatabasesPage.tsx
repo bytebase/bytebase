@@ -484,9 +484,16 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
 
   const handleTransferProject = useCallback(
     async (projectName: string, databases = transferTargets) => {
-      await transferDatabasesToProject(databases, projectName, undefined, {
-        byCaller: true,
-      });
+      try {
+        await transferDatabasesToProject(databases, projectName);
+      } catch (error) {
+        pushNotification({
+          module: "bytebase",
+          style: "CRITICAL",
+          title: t("common.failed"),
+        });
+        throw error;
+      }
       refresh();
       pushNotification({
         module: "bytebase",
@@ -518,12 +525,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
     setUnassignPending(true);
     setUnassignError("");
     try {
-      await transferDatabasesToProject(
-        unassignTargets,
-        unassignDestination,
-        undefined,
-        { byCaller: true }
-      );
+      await transferDatabasesToProject(unassignTargets, unassignDestination);
       refresh();
       pushNotification({
         module: "bytebase",
@@ -533,6 +535,11 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
       setShowUnassignConfirm(false);
     } catch (error) {
       setUnassignError(getErrorDetail(error) || t("common.failed"));
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("common.failed"),
+      });
     } finally {
       unassignPendingRef.current = false;
       setUnassignPending(false);

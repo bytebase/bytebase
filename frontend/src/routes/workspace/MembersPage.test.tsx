@@ -584,10 +584,9 @@ describe("MembersPage bulk revocation confirmation", () => {
     });
     await act(async () => rejectFirst(new Error("Unavailable")));
     expect(popup).toHaveTextContent("Unavailable");
-    expect(mockPushNotification).not.toHaveBeenCalled();
     await act(async () => confirm(popup));
-    expect(mockPatchWorkspaceIamPolicy).toHaveBeenNthCalledWith(1, [{ member: a, roles: [] }], { byCaller: true });
-    expect(mockPatchWorkspaceIamPolicy).toHaveBeenNthCalledWith(2, [{ member: a, roles: [] }], { byCaller: true });
+    expect(mockPatchWorkspaceIamPolicy).toHaveBeenNthCalledWith(1, [{ member: a, roles: [] }]);
+    expect(mockPatchWorkspaceIamPolicy).toHaveBeenNthCalledWith(2, [{ member: a, roles: [] }]);
     expect(mockUpdateProjectIamPolicy).not.toHaveBeenCalled();
     expect(memberCheckbox(1)).toBeChecked();
   });
@@ -676,7 +675,9 @@ describe("MembersPage bulk revocation confirmation", () => {
     await act(async () => confirm(popup));
     expect(mockUpdateProjectIamPolicy).not.toHaveBeenCalled();
     expect(popup).toHaveTextContent("settings.members.cannot-revoke-self");
-    expect(mockPushNotification).not.toHaveBeenCalled();
+    expect(mockPushNotification).toHaveBeenCalledWith(expect.objectContaining({
+      title: "settings.members.cannot-revoke-self",
+    }));
   });
 });
 

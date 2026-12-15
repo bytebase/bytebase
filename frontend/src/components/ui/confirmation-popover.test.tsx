@@ -131,6 +131,30 @@ describe("ConfirmationPopover", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  test.each([false, "keep-open"] as const)("notification dismissal preserves recovery for %s, ordinary outside clicks do not", async (result) => {
+    const onConfirm = vi.fn(async () => result);
+    render(
+      <>
+        <Confirmation onConfirm={onConfirm} />
+        <button type="button" data-slot="toast-close"><span>Dismiss error</span></button>
+        <button type="button">Outside</button>
+      </>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Review deletion" }));
+    const confirm = await screen.findByRole("button", { name: "Delete rule" });
+    await act(async () => confirm.click());
+    const clickOutside = (target: HTMLElement) => {
+      fireEvent.pointerDown(target, { pointerType: "mouse" });
+      fireEvent.mouseDown(target);
+      fireEvent.click(target);
+    };
+    clickOutside(screen.getByText("Dismiss error"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    clickOutside(screen.getByText("Outside"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
   test("allows Escape cancellation before submission", async () => {
     const onConfirm = vi.fn();
     render(<Confirmation onConfirm={onConfirm} />);

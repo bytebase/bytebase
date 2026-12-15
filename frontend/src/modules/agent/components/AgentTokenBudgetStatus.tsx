@@ -24,6 +24,11 @@ import {
 
 const formatter = new Intl.NumberFormat();
 
+// Expanded diagnostics can leave either the failure or its controls offscreen.
+function revealFailedAction(element: HTMLElement | null) {
+  element?.scrollIntoView?.({ block: "nearest" });
+}
+
 interface AgentTokenBudgetStatusProps {
   chat: AgentChat | null;
   onIncreaseLimit: (value: number) => Promise<boolean | void>;
@@ -131,7 +136,10 @@ function TokenBudgetStatus({
   };
 
   const actions = (
-    <AlertActions data-agent-token-budget-actions>
+    <AlertActions
+      ref={actionFailed ? revealFailedAction : undefined}
+      data-agent-token-budget-actions
+    >
       {paused && (
         <Button
           size="sm"
@@ -262,11 +270,6 @@ function TokenBudgetStatus({
             ? "warning"
             : "info"
       }
-      title={
-        actionFailed ? (
-          <span role="alert">{t("agent.token-budget.action-failed")}</span>
-        ) : undefined
-      }
       className="min-w-0 shrink-0"
       role="region"
       aria-label={t("agent.token-budget.title")}
@@ -289,6 +292,11 @@ function TokenBudgetStatus({
         <AgentErrorDetails error={error} />
         {hasUnreportedUsage && (paused || showThreshold) && (
           <span>{t("agent.token-budget.partial")}</span>
+        )}
+        {actionFailed && (
+          <span ref={revealFailedAction} role="alert">
+            {t("agent.token-budget.action-failed")}
+          </span>
         )}
       </div>
     </Alert>

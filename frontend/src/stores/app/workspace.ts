@@ -68,7 +68,7 @@ import {
 } from "@/types/v1/environment";
 import { colorToHex, hexToColor } from "@/utils";
 import { formatAbsoluteDateTime } from "@/utils/datetime";
-import type { AppSliceCreator, ErrorReport, WorkspaceSlice } from "./types";
+import type { AppSliceCreator, WorkspaceSlice } from "./types";
 import { callOptions } from "./utils";
 
 let workspaceSwitchListenerRegistered = false;
@@ -173,21 +173,17 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
   // Persist the ENVIRONMENT setting and re-derive the cached environment list
   // from the server's response.
   const writeEnvironmentSetting = async (
-    environments: EnvironmentSetting_Environment[],
-    report?: ErrorReport
+    environments: EnvironmentSetting_Environment[]
   ): Promise<Environment[]> => {
-    const response = await get().upsertSetting(
-      {
-        name: Setting_SettingName.ENVIRONMENT,
-        value: createProto(SettingValueSchema, {
-          value: {
-            case: "environment",
-            value: createProto(EnvironmentSettingSchema, { environments }),
-          },
-        }),
-      },
-      report
-    );
+    const response = await get().upsertSetting({
+      name: Setting_SettingName.ENVIRONMENT,
+      value: createProto(SettingValueSchema, {
+        value: {
+          case: "environment",
+          value: createProto(EnvironmentSettingSchema, { environments }),
+        },
+      }),
+    });
     const next =
       response.value?.value?.case === "environment"
         ? convertEnvironmentList(response.value.value.value.environments)
@@ -204,36 +200,30 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     appFeatures: defaultAppProfile().features,
     purchasePlans: [],
 
-    loadServerInfo: async (report) => {
+    loadServerInfo: async () => {
       const existing = get().serverInfo;
       if (existing) return existing;
-      const key = report?.byCaller
-        ? "callerServerInfoRequest"
-        : "serverInfoRequest";
-      const pending = get()[key];
+      const pending = get().serverInfoRequest;
       if (pending) return pending;
       const request = actuatorServiceClientConnect
-        .getActuatorInfo({}, callOptions(report))
+        .getActuatorInfo({})
         .then((info) => {
           set({
             serverInfo: info,
-            [key]: undefined,
+            serverInfoRequest: undefined,
           });
           return info;
         })
         .catch(() => {
-          set({ [key]: undefined });
+          set({ serverInfoRequest: undefined });
           return undefined;
         });
-      set({ [key]: request });
+      set({ serverInfoRequest: request });
       return request;
     },
 
-    refreshServerInfo: async (report) => {
-      const info = await actuatorServiceClientConnect.getActuatorInfo(
-        {},
-        callOptions(report)
-      );
+    refreshServerInfo: async () => {
+      const info = await actuatorServiceClientConnect.getActuatorInfo({});
       set({ serverInfo: info });
       return info;
     },
@@ -297,15 +287,13 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     switchWorkspace: async (
       workspaceName: string,
       redirect = true,
-      recordVisit = true,
-      report
+      recordVisit = true
     ) => {
       await authServiceClientConnect.switchWorkspace(
         createProto(SwitchWorkspaceRequestSchema, {
           workspace: workspaceName,
           web: true,
-        }),
-        callOptions(report)
+        })
       );
       if (recordVisit) {
         get().recordRecentVisit(
@@ -427,10 +415,12 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       }));
     },
 
-    upsertSetting: async (
-      { name, value, validateOnly = false, updateMask },
-      report
-    ) => {
+    upsertSetting: async ({
+      name,
+      value,
+      validateOnly = false,
+      updateMask,
+    }) => {
       const response = await settingServiceClientConnect.updateSetting(
         createProto(UpdateSettingRequestSchema, {
           setting: createProto(SettingSchema, {
@@ -440,8 +430,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
           validateOnly,
           allowMissing: true,
           updateMask,
-        }),
-        callOptions(report)
+        })
       );
       get().setSettingByName(response);
       const settingValue = response.value?.value;
@@ -525,23 +514,18 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       return request;
     },
 
-    refreshSubscription: async (report) => {
+    refreshSubscription: async () => {
       const request = subscriptionServiceClientConnect
-        .getSubscription(
-          createProto(GetSubscriptionRequestSchema, {}),
-          callOptions(report)
-        )
+        .getSubscription(createProto(GetSubscriptionRequestSchema, {}))
         .then((subscription) => {
-          set({ subscription });
+          set({ subscription, subscriptionRequest: undefined });
           return subscription;
         })
-        .catch(() => undefined)
-        .finally(() => {
-          if (get().subscriptionRequest === request)
-            set({ subscriptionRequest: undefined });
+        .catch(() => {
+          set({ subscriptionRequest: undefined });
+          return undefined;
         });
-      // A background load must not inherit an editor's inline error policy.
-      if (!report?.byCaller) set({ subscriptionRequest: request });
+      set({ subscriptionRequest: request });
       return request;
     },
 
@@ -847,13 +831,12 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       return updated;
     },
 
-    deleteEnvironment: async (name, report) => {
+    deleteEnvironment: async (name) => {
       const id = getEnvironmentId(name);
       await writeEnvironmentSetting(
         convertEnvironmentsToSetting(
           get().environmentList.filter((environment) => environment.id !== id)
-        ),
-        report
+        )
       );
     },
 
@@ -906,10 +889,9 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       return response.paymentUrl;
     },
 
-    cancelPurchase: async (feedback, comment, report) => {
+    cancelPurchase: async (feedback, comment) => {
       await subscriptionServiceClientConnect.cancelPurchase(
-        createProto(CancelPurchaseRequestSchema, { feedback, comment }),
-        callOptions(report)
+        createProto(CancelPurchaseRequestSchema, { feedback, comment })
       );
       await get().refreshSubscription();
     },

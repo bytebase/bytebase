@@ -17,7 +17,6 @@ const mocks = vi.hoisted(() => ({
   getInstance: vi.fn(),
   listInstances: vi.fn(),
   createInstance: vi.fn(),
-  deleteInstance: vi.fn(),
   prepareSampleProjectInstance: vi.fn(),
   batchSyncInstances: vi.fn(),
   batchUpdateInstances: vi.fn(),
@@ -31,7 +30,6 @@ vi.mock("@/api", () => ({
     getInstance: mocks.getInstance,
     listInstances: mocks.listInstances,
     createInstance: mocks.createInstance,
-    deleteInstance: mocks.deleteInstance,
     prepareSampleProjectInstance: mocks.prepareSampleProjectInstance,
     batchSyncInstances: mocks.batchSyncInstances,
     batchUpdateInstances: mocks.batchUpdateInstances,
@@ -88,27 +86,6 @@ describe("instance store project parent", () => {
     mocks.batchSyncInstances.mockResolvedValue({});
     mocks.batchUpdateInstances.mockResolvedValue({ instances: [] });
   });
-
-  test.each([false, true])(
-    "delegates archive and purge failure reporting only on request: %s",
-    async (byCaller) => {
-      const store = createStore();
-      const instance = create(InstanceSchema, { name: "instances/example" });
-      const report = byCaller ? { byCaller } : undefined;
-      mocks.deleteInstance.mockRejectedValue(new Error("unavailable"));
-      await expect(
-        store.archiveInstance(instance, true, report)
-      ).rejects.toThrow("unavailable");
-      await expect(store.deleteInstance(instance.name, report)).rejects.toThrow(
-        "unavailable"
-      );
-      for (const [, options] of mocks.deleteInstance.mock.calls) {
-        expect(
-          options?.contextValues.get(skipErrorNotificationContextKey)
-        ).toBe(report?.byCaller);
-      }
-    }
-  );
 
   test("forwards the project parent when listing instances", async () => {
     const store = createStore();

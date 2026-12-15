@@ -20,6 +20,13 @@ type MaskingPolicy = Record<string, unknown> & {
 const approvalCopy = enUS["custom-approval"];
 const maskingCopy = enUS.settings["sensitive-data"]["global-rules"];
 
+async function dismissErrorNotification(page: Page, message: string) {
+  const close = page.locator('[data-type="error"]').filter({ hasText: message })
+    .getByRole("button", { name: enUS.common.close, exact: true, includeHidden: true });
+  await close.click();
+  await expect(close).toHaveCount(0);
+}
+
 async function readApproval(page: Page, baseURL: string, token: string) {
   const response = await page.request.get(`${baseURL}/v1/settings/WORKSPACE_APPROVAL`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -90,7 +97,8 @@ test("failed project purge keeps the warning and actions reachable in landscape"
   const failure = dialog.getByRole("alert");
   await expect(failure).toContainText(message);
   await expectInViewport(page, dialog);
-  await expect(page.getByText(message)).toHaveCount(1);
+  await dismissErrorNotification(page, message);
+  await expect(dialog.getByText(message)).toHaveCount(1);
   const gaps = await failure.evaluate((alert) => {
     const bounds = alert.getBoundingClientRect();
     return [
@@ -277,7 +285,8 @@ for (const width of [1280, 390]) {
       const confirm = popup.getByRole("button", { name: enUS.common.delete, exact: true });
       await confirm.click();
       await expect(popup.getByRole("alert")).toContainText(message);
-      await expect(page.getByText(message)).toHaveCount(1);
+      await dismissErrorNotification(page, message);
+      await expect(popup.getByText(message)).toHaveCount(1);
       await expect(page.getByText(maskingCopy.error["save-failed"])).toHaveCount(0);
       await expectInViewport(page, popup);
       await confirm.click();

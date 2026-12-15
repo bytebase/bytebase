@@ -14,7 +14,6 @@ import {
 } from "@/types/proto-es/v1/database_catalog_service_pb";
 import { extractDatabaseResourceName } from "@/utils";
 import type { AppSliceCreator, DatabaseCatalogSlice } from "./types";
-import { callOptions } from "./utils";
 
 // Catalog resource name is `{database}/catalog`.
 export const catalogResourceName = (database: string): string =>
@@ -63,31 +62,25 @@ export const createDatabaseCatalogSlice: AppSliceCreator<
       database,
       skipCache = false,
       silent = false,
-      report,
     }) => {
       if (isUnknownDatabase(database)) {
         return getEmptyDatabaseCatalog(UNKNOWN_DATABASE);
       }
       const key = catalogResourceName(database);
-      // A pending RPC already has an error reporter; only share it with like callers.
-      const requestKey = report?.byCaller ? `caller:${key}` : key;
       if (!skipCache) {
         const cached = get().catalogsByName[key];
         if (cached) return cached;
-        const pending = get().catalogRequests[requestKey];
+        const pending = get().catalogRequests[key];
         if (pending) return pending;
       }
       const request = databaseCatalogServiceClientConnect
         .getDatabaseCatalog(
           createProto(GetDatabaseCatalogRequestSchema, { name: key }),
-          callOptions(report) ?? {
-            contextValues: createContextValues().set(silentContextKey, silent),
-          }
+          { contextValues: createContextValues().set(silentContextKey, silent) }
         )
         .then((res) => {
           set((state) => {
-            const { [requestKey]: _, ...catalogRequests } =
-              state.catalogRequests;
+            const { [key]: _, ...catalogRequests } = state.catalogRequests;
             return {
               catalogsByName: { ...state.catalogsByName, [res.name]: res },
               catalogRequests,
@@ -97,19 +90,18 @@ export const createDatabaseCatalogSlice: AppSliceCreator<
         })
         .catch((err) => {
           set((state) => {
-            const { [requestKey]: _, ...catalogRequests } =
-              state.catalogRequests;
+            const { [key]: _, ...catalogRequests } = state.catalogRequests;
             return { catalogRequests };
           });
           throw err;
         });
       set((state) => ({
-        catalogRequests: { ...state.catalogRequests, [requestKey]: request },
+        catalogRequests: { ...state.catalogRequests, [key]: request },
       }));
       return request;
     },
 
-    updateDatabaseCatalog: async (catalog, report) => {
+    updateDatabaseCatalog: async (catalog) => {
       const database = extractDatabaseResourceName(catalog.name).database;
       const validCatalog = createProto(DatabaseCatalogSchema, {
         name: catalog.name,
@@ -132,8 +124,7 @@ export const createDatabaseCatalogSlice: AppSliceCreator<
         await databaseCatalogServiceClientConnect.updateDatabaseCatalog(
           createProto(UpdateDatabaseCatalogRequestSchema, {
             catalog: validCatalog,
-          }),
-          callOptions(report)
+          })
         );
       set((state) => ({
         catalogsByName: { ...state.catalogsByName, [response.name]: response },

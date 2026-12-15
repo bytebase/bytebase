@@ -121,7 +121,7 @@ test("holds a failed environment deletion open for explicit retry and locks it w
   expect(unload.defaultPrevented).toBe(true);
   fireEvent.keyDown(dialog, { key: "Escape" });
   fireEvent.click(confirm);
-  expect(deleteEnvironment).toHaveBeenCalledExactlyOnceWith("environments/development", { byCaller: true });
+  expect(deleteEnvironment).toHaveBeenCalledExactlyOnceWith("environments/development");
   await act(async () => rejectWrite(new ConnectError("cannot delete", Code.FailedPrecondition)));
   expect(within(dialog).getByRole("alert")).toHaveTextContent("cannot delete");
   expect(within(dialog).getByRole("alert")).toHaveClass("mt-4");

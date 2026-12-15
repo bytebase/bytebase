@@ -95,7 +95,10 @@ describe("IDPDetailPage deletion", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "common.delete" }));
     const alert = await within(confirm).findByRole("alert");
     expect(alert).toHaveTextContent("auth.sign-in.load-failed");
-    expect(mocks.notify).not.toHaveBeenCalled();
+    expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+      style: "CRITICAL",
+      title: "identity-provider.identity-provider-delete-failed",
+    }));
     expect(mocks.deleteIdentityProvider).not.toHaveBeenCalled();
   });
 
@@ -107,9 +110,11 @@ describe("IDPDetailPage deletion", () => {
     const alert = await within(confirm).findByRole("alert");
     expect(alert).toHaveTextContent("identity-provider.identity-provider-delete-failed");
     expect(alert).toHaveTextContent("Unavailable");
-    expect(mocks.notify).not.toHaveBeenCalled();
-    expect(mocks.fetchAuthenticationInfo).toHaveBeenLastCalledWith(undefined, { byCaller: true });
-    expect(mocks.deleteIdentityProvider).toHaveBeenCalledWith("idps/example", { byCaller: true });
+    expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+      style: "CRITICAL",
+      title: "identity-provider.identity-provider-delete-failed",
+    }));
+    expect(mocks.deleteIdentityProvider).toHaveBeenCalledWith("idps/example");
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 

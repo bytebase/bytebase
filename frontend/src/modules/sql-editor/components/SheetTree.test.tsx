@@ -1054,7 +1054,7 @@ describe("SheetTree", () => {
     )!;
     await act(async () => deleteButton.click());
 
-    expect(deleteSavedQueryByName).toHaveBeenCalledWith("savedQueries/ws2", { byCaller: true });
+    expect(deleteSavedQueryByName).toHaveBeenCalledWith("savedQueries/ws2");
     expect(dialog).not.toBeInTheDocument();
 
     unmount();
@@ -1091,8 +1091,8 @@ describe("SheetTree", () => {
     const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="dialog-content"] button')).find((button) => button.textContent === "sheet.hint-tips.delete-loaded-sheets");
     expect(confirm).toBeTruthy();
     await act(async () => confirm!.click());
-    expect(mocks.appStore.deleteSavedQueryByName).toHaveBeenCalledExactlyOnceWith("savedQueries/loaded", { byCaller: true });
-    expect(defaults.sheetContext.batchUpdateSavedQueryFolderPaths).toHaveBeenCalledWith("my", [{ sourceFolder: ["reports"], targetFolder: [] }], { byCaller: true });
+    expect(mocks.appStore.deleteSavedQueryByName).toHaveBeenCalledExactlyOnceWith("savedQueries/loaded");
+    expect(defaults.sheetContext.batchUpdateSavedQueryFolderPaths).toHaveBeenCalledWith("my", [{ sourceFolder: ["reports"], targetFolder: [] }]);
     expect(defaults.folderContext.removeFolder).toHaveBeenCalledWith("/my/reports");
     unmount();
   });
@@ -1167,7 +1167,7 @@ describe("SheetTree", () => {
       { sourceFolder: ["old"], targetFolder: [] },
       { sourceFolder: ["old", "child"], targetFolder: [] },
       { sourceFolder: ["old", "child", "grand"], targetFolder: [] },
-    ], { byCaller: true });
+    ]);
     expect(
       defaultMocks.sheetContext.batchUpdateSavedQueryFolders
     ).not.toHaveBeenCalled();
@@ -1359,11 +1359,11 @@ describe("SheetTree", () => {
     await act(async () => container.querySelector<HTMLElement>('[data-testid="dropdown-menu-item"]')!.click());
     const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="dialog-content"] button')).find((button) => button.textContent === "sheet.hint-tips.delete-loaded-sheets")!;
     await act(async () => confirm.click());
-    expect(mocks.appStore.deleteSavedQueryByName).toHaveBeenCalledExactlyOnceWith(name, { byCaller: true });
+    expect(mocks.appStore.deleteSavedQueryByName).toHaveBeenCalledExactlyOnceWith(name);
     expect(mocks.getSavedQuery.mock.calls[0][0].name).toBe(name);
     expect(mocks.listSavedQueries.mock.calls.map(([request]) => ({ parent: request.parent, pageToken: request.pageToken }))).toEqual([{ parent: "projects/proj1", pageToken: "" }, { parent: "projects/proj1", pageToken: "next" }]);
-    expect(defaults.viewContext.fetchSheetList).toHaveBeenCalledExactlyOnceWith({ byCaller: true });
-    expect(defaults.sheetContext.batchUpdateSavedQueryFolderPaths).toHaveBeenCalledWith("my", [{ sourceFolder: ["reports"], targetFolder: [] }], { byCaller: true });
+    expect(defaults.viewContext.fetchSheetList).toHaveBeenCalledExactlyOnceWith();
+    expect(defaults.sheetContext.batchUpdateSavedQueryFolderPaths).toHaveBeenCalledWith("my", [{ sourceFolder: ["reports"], targetFolder: [] }]);
     expect(defaults.folderContext.removeFolder).toHaveBeenCalledWith("/my/reports");
     expect(closeTab).toHaveBeenCalledWith("lost-tab");
     unmount();
@@ -1425,12 +1425,12 @@ describe("SheetTree", () => {
         } else {
           expect(dialog.querySelectorAll('[role="alert"]')).toHaveLength(1);
           expect(dialog.querySelector('[role="alert"]')).toHaveTextContent("common.failed");
-          expect(defaults.viewContext.fetchSheetList).toHaveBeenCalledExactlyOnceWith({ byCaller: true });
+          expect(defaults.viewContext.fetchSheetList).toHaveBeenCalledExactlyOnceWith();
           await act(async () => button("common.delete").click());
           expect(defaults.viewContext.fetchSheetList).toHaveBeenCalledTimes(2);
         }
         expect(mocks.appStore.deleteSavedQueryByName.mock.calls).toEqual(
-          names.map((key) => [key, { byCaller: true }])
+          names.map((key) => [key])
         );
       } finally {
         unmount();
@@ -1529,7 +1529,7 @@ describe("SheetTree", () => {
     ).toHaveBeenCalledWith("my", [
       { sourceFolder: ["old"], targetFolder: [] },
       { sourceFolder: ["old", "child"], targetFolder: [] },
-    ], undefined);
+    ]);
     expect(defaultMocks.folderContext.removeFolder).toHaveBeenCalledWith(
       "/my/old"
     );
@@ -1916,7 +1916,7 @@ describe("SheetTree", () => {
     ).toHaveBeenCalledWith("my", [
       { sourceFolder: ["old"], targetFolder: ["new"] },
       { sourceFolder: ["old", "child"], targetFolder: ["new", "child"] },
-    ], undefined);
+    ]);
     expect(defaultMocks.viewContext.rebuildTree).toHaveBeenCalled();
 
     unmount();

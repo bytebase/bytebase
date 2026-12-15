@@ -192,9 +192,12 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
           instanceId: extractInstanceResourceName(instance.name),
           validateOnly: validateOnlyValue,
         }),
-        validateOnlyValue
-          ? { contextValues: createContextValues().set(silentContextKey, true) }
-          : callOptions(options)
+        {
+          contextValues: createContextValues().set(
+            silentContextKey,
+            validateOnlyValue
+          ),
+        }
       );
       if (!validateOnlyValue) {
         upsertInstances([response]);
@@ -230,13 +233,9 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       return upsertInstances([response])[0];
     },
 
-    archiveInstance: async (instance, force = false, report) => {
+    archiveInstance: async (instance, force = false) => {
       await instanceServiceClientConnect.deleteInstance(
-        createProto(DeleteInstanceRequestSchema, {
-          name: instance.name,
-          force,
-        }),
-        callOptions(report)
+        createProto(DeleteInstanceRequestSchema, { name: instance.name, force })
       );
       return upsertInstances([{ ...instance, state: State.DELETED }])[0];
     },
@@ -248,13 +247,12 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       return upsertInstances([{ ...instance, state: State.ACTIVE }])[0];
     },
 
-    deleteInstance: async (instance, report) => {
+    deleteInstance: async (instance) => {
       await instanceServiceClientConnect.deleteInstance(
         createProto(DeleteInstanceRequestSchema, {
           name: instance,
           purge: true,
-        }),
-        callOptions(report)
+        })
       );
       set((state) => {
         const { [instance]: _removed, ...instancesByName } =
@@ -333,13 +331,12 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       return response;
     },
 
-    deleteDataSource: async (instance, dataSource, report) => {
+    deleteDataSource: async (instance, dataSource) => {
       const response = await instanceServiceClientConnect.removeDataSource(
         createProto(RemoveDataSourceRequestSchema, {
           name: instance.name,
           dataSource,
-        }),
-        callOptions(report)
+        })
       );
       return upsertInstances([response])[0];
     },

@@ -4,7 +4,6 @@ import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { databaseServiceClientConnect } from "@/api";
-import { callerErrorOptions } from "@/api/context-key";
 import { ReadonlyMonaco } from "@/components/monaco/ReadonlyMonaco";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -113,10 +112,8 @@ export function PreviewPane({ db, database, schema, table }: Props) {
           name: `${db.name}/schemaString`,
           metadata: mockedMetadata,
         });
-        const response = await databaseServiceClientConnect.getSchemaString(
-          request,
-          callerErrorOptions()
-        );
+        const response =
+          await databaseServiceClientConnect.getSchemaString(request);
         if (id !== fetchIdRef.current) return;
         setDdl(response.schemaString);
       } catch (err) {

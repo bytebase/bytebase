@@ -361,9 +361,7 @@ describe("OAuth2ConsentPage", () => {
     expect(mocks.switchWorkspace).toHaveBeenCalledTimes(1);
     expect(mocks.switchWorkspace).toHaveBeenCalledWith(
       "workspaces/ws-2",
-      false,
-      true,
-      { byCaller: true }
+      false
     );
     expect(reload).toHaveBeenCalledTimes(1);
     unmount();

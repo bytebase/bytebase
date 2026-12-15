@@ -129,7 +129,7 @@ describe("ProjectSettingsPage", () => {
     const popover = within(await screen.findByRole("dialog"));
     fireEvent.click(popover.getByRole("button", { name: "Archive" }));
     const alert = await popover.findByRole("alert");
-    expect(mocks.archiveProject).toHaveBeenCalledWith(mocks.project, { byCaller: true });
+    expect(mocks.archiveProject).toHaveBeenCalledWith(mocks.project);
     expect(alert).toHaveTextContent(message || i18n.t("common.failed"));
     expect(alert).toHaveClass("border-error/40", "bg-error/10");
     fireEvent.click(popover.getByRole("button", { name: "Cancel" }));
@@ -147,7 +147,7 @@ describe("ProjectSettingsPage", () => {
     render(<ProjectSettingsPage />);
     fireEvent.click(screen.getByRole("button", { name: "Restore" }));
     const restoreAlert = await screen.findByRole("alert");
-    expect(mocks.restoreProject).toHaveBeenCalledWith(mocks.project, { byCaller: true });
+    expect(mocks.restoreProject).toHaveBeenCalledWith(mocks.project);
     expect(restoreAlert).toHaveTextContent("Restore failed");
     expect(restoreAlert).toHaveClass("border-error/40", "bg-error/10");
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));

@@ -119,12 +119,7 @@ export function ProjectDatabaseDetailPage({
       ) {
         throw new Error(t("database.transfer-source-changed"));
       }
-      await transferDatabasesToProject(
-        reviewedDatabases,
-        projectName,
-        undefined,
-        { byCaller: true }
-      );
+      await transferDatabasesToProject(reviewedDatabases, projectName);
       const updatedDatabase = { ...reviewedDatabases[0], project: projectName };
       try {
         pushNotification({

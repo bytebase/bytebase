@@ -748,6 +748,11 @@ function useExemptionData(projectName: string) {
           projectName,
           message: error instanceof Error ? error.message : String(error),
         });
+        pushNotification({
+          module: "bytebase",
+          style: "CRITICAL",
+          title: `${error}`,
+        });
       }
     } finally {
       if (isCurrent()) {
@@ -847,21 +852,18 @@ function useExemptionData(projectName: string) {
             policyType: PolicyType.MASKING_EXEMPTION,
           });
         if (!pol || !isCurrent()) return false;
-        await useAppStore.getState().upsertPolicy(
-          {
-            parentPath: source.projectName,
+        await useAppStore.getState().upsertPolicy({
+          parentPath: source.projectName,
+          policy: {
+            ...pol,
             policy: {
-              ...pol,
-              policy: {
-                case: "maskingExemptionPolicy",
-                value: create(MaskingExemptionPolicySchema, {
-                  exemptions: rebuildExemptions(currentList),
-                }),
-              },
+              case: "maskingExemptionPolicy",
+              value: create(MaskingExemptionPolicySchema, {
+                exemptions: rebuildExemptions(currentList),
+              }),
             },
           },
-          { byCaller: true }
-        );
+        });
         if (!isCurrent()) return true;
         const next = {
           projectName: source.projectName,
@@ -875,6 +877,13 @@ function useExemptionData(projectName: string) {
           title: t("common.updated"),
         });
         return true;
+      } catch (error) {
+        pushNotification({
+          module: "bytebase",
+          style: "CRITICAL",
+          title: `${error}`,
+        });
+        throw error;
       } finally {
         processingRef.current = false;
       }

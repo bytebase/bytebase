@@ -3,7 +3,6 @@ import { EllipsisVertical } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { issueServiceClientConnect, planServiceClientConnect } from "@/api";
-import { callerErrorOptions } from "@/api/context-key";
 import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_PLAN_DETAIL } from "@/app/router/handles";
 import { Alert } from "@/components/ui/alert";
@@ -275,8 +274,7 @@ export function PlanDetailHeader() {
         create(UpdatePlanRequestSchema, {
           plan: planPatch,
           updateMask: { paths: ["state"] },
-        }),
-        callerErrorOptions()
+        })
       );
       if (pageKeyRef.current !== actionPageKey) return;
       if (draftIssue && page.issue) {
@@ -294,6 +292,12 @@ export function PlanDetailHeader() {
       });
     } catch (error) {
       if (pageKeyRef.current !== actionPageKey) return;
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("common.failed"),
+        description: String(error),
+      });
       throw error;
     }
   };
@@ -313,8 +317,7 @@ export function PlanDetailHeader() {
           parent: project.name,
           issues: [issue.name],
           status,
-        }),
-        callerErrorOptions()
+        })
       );
       // This mutation changes the Plan List's Issue-derived review badge but
       // not the Plan resource. Invalidate immediately instead of relying on a
@@ -331,7 +334,6 @@ export function PlanDetailHeader() {
           page.refreshState(),
           useAppStore.getState().fetchIssueCommentThreads({
             parent: issue.name,
-            report: { byCaller: true },
           }),
         ]);
         if (pageKeyRef.current !== actionPageKey) return;
@@ -354,6 +356,12 @@ export function PlanDetailHeader() {
       await recover();
     } catch (error) {
       if (pageKeyRef.current !== actionPageKey) return;
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("common.failed"),
+        description: String(error),
+      });
       throw error;
     }
   };

@@ -409,7 +409,7 @@ describe("ReleaseFileViewer", () => {
     await flush();
     expect(screen.getAllByTestId("release-file-viewer")).toHaveLength(1);
     expect(screen.getByTestId("release-file-viewer").textContent).toContain("migrations/003_index.sql");
-    expect(mocks.fetchSheet).toHaveBeenLastCalledWith("projects/p/sheets/s3", true, { byCaller: true });
+    expect(mocks.fetchSheet).toHaveBeenLastCalledWith("projects/p/sheets/s3", true);
   });
 
   test("Esc closes it", async () => {

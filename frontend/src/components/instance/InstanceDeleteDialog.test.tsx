@@ -103,7 +103,9 @@ describe("InstanceDeleteDialog", () => {
     expect(alert).toHaveTextContent("Purge unavailable");
     expect(alert).toHaveClass("mt-4");
     expect(alert.nextElementSibling).toHaveClass("mt-4");
-    expect(pushNotification).not.toHaveBeenCalled();
+    expect(pushNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ style: "CRITICAL", description: "Purge unavailable" })
+    );
     view.update(instance());
     await act(async () =>
       screen.getByRole("button", { name: "common.delete" }).click()
@@ -138,10 +140,9 @@ describe("InstanceDeleteDialog", () => {
     expect(mocks.archiveInstance).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ name: "instances/other" }),
-      true,
-      { byCaller: true }
+      true
     );
-    expect(mocks.deleteInstance).toHaveBeenNthCalledWith(2, "instances/other", { byCaller: true });
+    expect(mocks.deleteInstance).toHaveBeenNthCalledWith(2, "instances/other");
   });
 
   test("retries a failed archive before attempting to purge", async () => {
@@ -150,7 +151,9 @@ describe("InstanceDeleteDialog", () => {
     await submit();
     expect(mocks.deleteInstance).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Archive unavailable");
-    expect(pushNotification).not.toHaveBeenCalled();
+    expect(pushNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ style: "CRITICAL", description: "Archive unavailable" })
+    );
     await submit();
 
     expect(mocks.archiveInstance).toHaveBeenCalledTimes(2);

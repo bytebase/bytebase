@@ -500,14 +500,11 @@ export function AttachResourcesPanel({
     setSaveError(undefined);
     const conflictMap = new Map(resourcesBindingWithOtherPolicy);
     try {
-      await sqlReviewStore.upsertReviewConfigTag(
-        {
-          oldResources: review.resources,
-          newResources: [...resources],
-          review: review.id,
-        },
-        { byCaller: true }
-      );
+      await sqlReviewStore.upsertReviewConfigTag({
+        oldResources: review.resources,
+        newResources: [...resources],
+        review: review.id,
+      });
       if (conflictMap.size > 0)
         sqlReviewStore.removeResourceForReview(conflictMap);
       if (!mountedRef.current) return;

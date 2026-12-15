@@ -139,7 +139,7 @@ describe("DataClassificationPage", () => {
         value: {
           value: { case: "dataClassification", value: { configs: [] } },
         },
-      }, { byCaller: true })
+      })
     );
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()

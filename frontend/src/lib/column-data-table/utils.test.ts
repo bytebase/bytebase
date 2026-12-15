@@ -95,26 +95,3 @@ test("updates multiple columns and uses the provided localized notification", as
     expect.objectContaining({ title: "Updated" })
   );
 });
-
-test("confirmed removal delegates the catalog read error without silencing authentication", async () => {
-  const database = "instances/instance/databases/database";
-  const report = { byCaller: true };
-  mocks.getOrFetchDatabaseCatalog.mockRejectedValueOnce(
-    new Error("unavailable")
-  );
-  await expect(
-    updateColumnCatalog({
-      database,
-      schema: "public",
-      table: "customers",
-      column: "email",
-      columnCatalog: { semanticType: "" },
-      notification: "Removed",
-      report,
-    })
-  ).rejects.toThrow("unavailable");
-  expect(mocks.getOrFetchDatabaseCatalog).toHaveBeenLastCalledWith({
-    database,
-    report,
-  });
-});

@@ -203,7 +203,7 @@ describe("ProjectMaskingExemptionPage revocation scope", () => {
     const condition = await screen.findByText(firstExpression);
     fireEvent.click(condition.closest('[data-testid="exemption-grant-card"]')!.querySelector("button")!);
     await act(async () => { await mocks.confirmation?.onConfirm(); });
-    expect(mocks.write).toHaveBeenCalledWith(expect.objectContaining({ parentPath: "projects/a" }), { byCaller: true });
+    expect(mocks.write).toHaveBeenCalledWith(expect.objectContaining({ parentPath: "projects/a" }));
     const exemptions = mocks.write.mock.calls[0][0].policy.policy.value.exemptions;
     expect(exemptions).toHaveLength(1);
     expect(exemptions[0].condition.expression).toBe(secondExpression);

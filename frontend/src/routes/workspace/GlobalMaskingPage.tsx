@@ -605,7 +605,7 @@ export function GlobalMaskingPage() {
 
   const checkQueue = async (recheck = false) => {
     let owner = assertQueueOwner();
-    if (!(await useAppStore.getState().refreshSubscription({ byCaller: true })))
+    if (!(await useAppStore.getState().refreshSubscription()))
       throw new Error("The masking feature could not be verified.");
     const baseline = await readQueueBaseline();
     assertQueueOwner();
@@ -626,7 +626,7 @@ export function GlobalMaskingPage() {
           userName: owner.userName,
           chatId: owner.chatId,
         },
-        { purpose: "review", report: { byCaller: true } }
+        { purpose: "review" }
       );
       assertQueueOwner();
     }
@@ -751,23 +751,15 @@ export function GlobalMaskingPage() {
       draftOperation.current = true;
       setDraftPreparing(true);
       try {
-        if (
-          !(await useAppStore
-            .getState()
-            .refreshSubscription({ byCaller: true }))
-        )
+        if (!(await useAppStore.getState().refreshSubscription()))
           throw new Error("The masking feature could not be verified.");
         const parsed: QueuedDraft[] = [];
         for (const [index, draft] of drafts.entries()) {
-          await validateMaskingRuleDraft(
-            draft,
-            {
-              workspaceName,
-              userName: userName!,
-              chatId,
-            },
-            { report: { byCaller: true } }
-          );
+          await validateMaskingRuleDraft(draft, {
+            workspaceName,
+            userName: userName!,
+            chatId,
+          });
           parsed.push({
             id: `${uuidv4()}-${index}`,
             draft: structuredClone(draft),
@@ -1003,13 +995,10 @@ export function GlobalMaskingPage() {
           }),
         },
       };
-      await useAppStore.getState().upsertPolicy(
-        {
-          parentPath: useAppStore.getState().workspaceResourceName(),
-          policy: patch,
-        },
-        { byCaller: true }
-      );
+      await useAppStore.getState().upsertPolicy({
+        parentPath: useAppStore.getState().workspaceResourceName(),
+        policy: patch,
+      });
     },
     []
   );
@@ -1135,8 +1124,7 @@ export function GlobalMaskingPage() {
             workspaceName: owner.workspaceName,
             userName: owner.userName,
             chatId: owner.chatId,
-          },
-          { report: { byCaller: true } }
+          }
         );
         assertQueueOwner();
         if (!isEqual(await readQueueBaseline(), owner.baseline)) {

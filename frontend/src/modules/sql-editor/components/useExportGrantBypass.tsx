@@ -136,21 +136,18 @@ export function useExportGrantBypass({
                 byTarget[target.database] = { failed: true };
                 return;
               }
-              const res = await searchMyAccessGrants(
-                {
-                  parent: project,
-                  filter: {
-                    queryHash: target.queryHash,
-                    schema: target.schema,
-                    container: target.container,
-                    status: ["ACTIVE"],
-                    export: true,
-                    target: target.database,
-                  },
-                  pageSize: 1,
+              const res = await searchMyAccessGrants({
+                parent: project,
+                filter: {
+                  queryHash: target.queryHash,
+                  schema: target.schema,
+                  container: target.container,
+                  status: ["ACTIVE"],
+                  export: true,
+                  target: target.database,
                 },
-                { byCaller: true }
-              );
+                pageSize: 1,
+              });
               byTarget[target.database] = {
                 grant: res.accessGrants[0],
                 failed: false,

@@ -409,7 +409,7 @@ describe("SavedQueryGrantEditor", () => {
   });
 
   test.each([Code.FailedPrecondition, Code.Aborted])(
-    "reports a failed removal only once (code %i)",
+    "preserves the removal notification and handles policy conflicts (code %i)",
     async (code) => {
       const { container, render, unmount } = renderIntoContainer(
         <SavedQueryGrantEditor savedQuery={mockSavedQuery} canManage={true} />
@@ -417,13 +417,12 @@ describe("SavedQueryGrantEditor", () => {
       await render();
       const remove = rowFor(container, "user:editor@x.com")!.querySelector<HTMLButtonElement>('button[aria-label="common.remove"]')!;
       await act(async () => remove.click());
-      mocks.setSavedQueryPolicy.mockRejectedValueOnce(
-        new ConnectError("Grant changed", code)
-      );
+      const error = new ConnectError("Grant changed", code);
+      mocks.setSavedQueryPolicy.mockRejectedValueOnce(error);
       const dialog = within(document.body).getByRole("dialog");
       await act(async () => within(dialog).getByRole("button", { name: "common.remove" }).click());
       expect(mocks.setSavedQueryPolicy).toHaveBeenCalledWith(
-        mockSavedQuery.name, expect.anything(), { byCaller: true }
+        mockSavedQuery.name, expect.anything()
       );
       if (code === Code.Aborted) {
         expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
@@ -432,7 +431,12 @@ describe("SavedQueryGrantEditor", () => {
         expect(mocks.getSavedQueryPolicy).toHaveBeenCalledTimes(2);
         expect(within(document.body).queryByRole("dialog")).toBeNull();
       } else {
-        expect(mocks.notify).not.toHaveBeenCalled();
+        expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            style: "CRITICAL",
+            title: error.message,
+          })
+        );
         expect(within(dialog).getByRole("alert")).toHaveTextContent("Grant changed");
       }
       unmount();
@@ -696,7 +700,6 @@ describe("SavedQueryGrantEditor", () => {
       addButton?.click();
     });
 
-    expect(mocks.setSavedQueryPolicy).toHaveBeenCalledWith(mockSavedQuery.name, expect.anything(), { byCaller: true });
     expect(mocks.notify).toHaveBeenCalledWith(
       expect.objectContaining({ style: "CRITICAL" })
     );

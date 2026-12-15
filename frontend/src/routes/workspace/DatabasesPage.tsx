@@ -443,12 +443,20 @@ export function DatabasesPage() {
 
   const handleTransferProject = useCallback(
     async (projectName: string, reviewedDatabases: Database[]) => {
-      await transferDatabasesToProject(
-        reviewedDatabases,
-        projectName,
-        useAppStore.getState().workspaceResourceName(),
-        { byCaller: true }
-      );
+      try {
+        await transferDatabasesToProject(
+          reviewedDatabases,
+          projectName,
+          useAppStore.getState().workspaceResourceName()
+        );
+      } catch (error) {
+        pushNotification({
+          module: "bytebase",
+          style: "CRITICAL",
+          title: t("common.failed"),
+        });
+        throw error;
+      }
       refresh();
       pushNotification({
         module: "bytebase",

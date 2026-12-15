@@ -14,7 +14,6 @@ import type {
   AccessGrantSlice,
   AppSliceCreator,
 } from "./types";
-import { callOptions } from "./utils";
 
 export const buildAccessGrantFilter = (
   filter: AccessGrantFilter | undefined
@@ -128,7 +127,7 @@ export const createAccessGrantSlice: AppSliceCreator<AccessGrantSlice> = (
     return request;
   },
 
-  searchMyAccessGrants: async (params, report) => {
+  searchMyAccessGrants: async (params) => {
     const response = await accessGrantServiceClientConnect.searchMyAccessGrants(
       createProto(SearchMyAccessGrantsRequestSchema, {
         parent: params.parent,
@@ -136,8 +135,7 @@ export const createAccessGrantSlice: AppSliceCreator<AccessGrantSlice> = (
         pageSize: params.pageSize ?? 0,
         pageToken: params.pageToken ?? "",
         orderBy: params.orderBy ?? "",
-      }),
-      callOptions(report)
+      })
     );
     upsertAccessGrants(set, response.accessGrants);
     return {
@@ -163,19 +161,17 @@ export const createAccessGrantSlice: AppSliceCreator<AccessGrantSlice> = (
     };
   },
 
-  activateAccessGrant: async (name, report) => {
+  activateAccessGrant: async (name) => {
     const grant = await accessGrantServiceClientConnect.activateAccessGrant(
-      createProto(ActivateAccessGrantRequestSchema, { name }),
-      callOptions(report)
+      createProto(ActivateAccessGrantRequestSchema, { name })
     );
     upsertAccessGrants(set, [grant]);
     return grant;
   },
 
-  revokeAccessGrant: async (name, report) => {
+  revokeAccessGrant: async (name) => {
     const grant = await accessGrantServiceClientConnect.revokeAccessGrant(
-      createProto(RevokeAccessGrantRequestSchema, { name }),
-      callOptions(report)
+      createProto(RevokeAccessGrantRequestSchema, { name })
     );
     upsertAccessGrants(set, [grant]);
     return grant;

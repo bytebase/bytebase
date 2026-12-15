@@ -25,7 +25,6 @@ import {
 } from "@/components/ui/sheet";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
-import { callOptions } from "@/stores/app/utils";
 import { RotateDirectorySyncTokenRequestSchema } from "@/types/proto-es/v1/workspace_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
 
@@ -88,8 +87,7 @@ export function AADSyncSheet({
       const resp = await workspaceServiceClientConnect.rotateDirectorySyncToken(
         create(RotateDirectorySyncTokenRequestSchema, {
           name: workspaceResourceName,
-        }),
-        callOptions({ byCaller: true })
+        })
       );
       setMintedToken(resp.token);
       setRotatedSinceMount(true);

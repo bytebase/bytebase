@@ -85,19 +85,26 @@ export function ProjectWebhooksPage({ projectId }: { projectId: string }) {
 
   const handleDelete = useCallback(async () => {
     if (!deleteTarget || !project) return false;
-    const name = deleteTarget.title;
-    const updatedProject = await deleteProjectWebhook(deleteTarget, {
-      byCaller: true,
-    });
-    useAppStore.getState().updateProjectCache({
-      ...project,
-      ...updatedProject,
-    });
-    pushNotification({
-      module: "bytebase",
-      style: "SUCCESS",
-      title: t("project.webhook.success-deleted-prompt", { name }),
-    });
+    try {
+      const name = deleteTarget.title;
+      const updatedProject = await deleteProjectWebhook(deleteTarget);
+      useAppStore.getState().updateProjectCache({
+        ...project,
+        ...updatedProject,
+      });
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("project.webhook.success-deleted-prompt", { name }),
+      });
+    } catch (error: unknown) {
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: (error as { message?: string })?.message ?? String(error),
+      });
+      throw error;
+    }
     setDeleteTarget(null);
   }, [deleteTarget, project, deleteProjectWebhook, t]);
 

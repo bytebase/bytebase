@@ -319,9 +319,7 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
   const handleCancel = async (feedback: string, comment: string) => {
     setCanceling(true);
     try {
-      await useAppStore
-        .getState()
-        .cancelPurchase(feedback, comment, { byCaller: true });
+      await useAppStore.getState().cancelPurchase(feedback, comment);
       // Wait for the Stripe webhook to reconcile before releasing the UI,
       // so the cached subscription/license reflects the new state.
       await useAppStore

@@ -77,7 +77,6 @@ import {
 import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
-import { callOptions } from "@/stores/app/utils";
 import { getProjectName } from "@/stores/modules/v1/common";
 import { isDefaultProject } from "@/types";
 import { State } from "@/types/proto-es/v1/common_pb";
@@ -258,7 +257,7 @@ function ProjectActionDropdown({
   const canUndelete = hasProjectPermissionV2(project, "bb.projects.undelete");
 
   const handleArchive = useCallback(async () => {
-    await useAppStore.getState().archiveProject(project, { byCaller: true });
+    await useAppStore.getState().archiveProject(project);
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",
@@ -560,22 +559,32 @@ export function ProjectsPage() {
     selectedProjectList.every(isPurgeableProject);
 
   const handleBatchArchive = useCallback(async () => {
-    const activeProjects = selectedProjectList.filter(
-      (p) => p.state === State.ACTIVE
-    );
-    await useAppStore.getState().batchDeleteProjects(
-      activeProjects.map((p) => p.name),
-      { byCaller: true }
-    );
-    pushNotification({
-      module: "bytebase",
-      style: "SUCCESS",
-      title: t("project.batch.archive.success", {
-        count: activeProjects.length,
-      }),
-    });
-    setShowArchiveConfirm(false);
-    handleBatchOperation();
+    try {
+      const activeProjects = selectedProjectList.filter(
+        (p) => p.state === State.ACTIVE
+      );
+      await useAppStore
+        .getState()
+        .batchDeleteProjects(activeProjects.map((p) => p.name));
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("project.batch.archive.success", {
+          count: activeProjects.length,
+        }),
+      });
+      setShowArchiveConfirm(false);
+      handleBatchOperation();
+    } catch (error: unknown) {
+      const err = error as { message?: string };
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("project.batch.archive.error"),
+        description: err.message,
+      });
+      throw error;
+    }
   }, [selectedProjectList, t, handleBatchOperation]);
 
   const handleBatchRestore = useCallback(async () => {
@@ -590,17 +599,14 @@ export function ProjectsPage() {
         targets.map(async ({ name }) => {
           const read = () =>
             projectServiceClientConnect.getProject(
-              create(GetProjectRequestSchema, { name }),
-              callOptions({ byCaller: true })
+              create(GetProjectRequestSchema, { name })
             );
           const project = await read();
           if (project.state === State.ACTIVE) return;
           if (project.state !== State.DELETED)
             throw new Error(t("common.failed"));
           try {
-            await useAppStore
-              .getState()
-              .restoreProject(project, { byCaller: true });
+            await useAppStore.getState().restoreProject(project);
           } catch (error) {
             // A lost response can mean the restore already succeeded.
             if ((await read()).state !== State.ACTIVE) throw error;
@@ -649,16 +655,27 @@ export function ProjectsPage() {
       return false;
     const names = deleteTargets.map(({ name }) => name);
     if (!getPurgeableProjects(names)) return false;
-    await useAppStore.getState().batchPurgeProjects(names, { byCaller: true });
-    pushNotification({
-      module: "bytebase",
-      style: "SUCCESS",
-      title: t("project.batch.delete.success", {
-        count: names.length,
-      }),
-    });
-    setDeleteTargets(undefined);
-    handleBatchOperation();
+    try {
+      await useAppStore.getState().batchPurgeProjects(names);
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("project.batch.delete.success", {
+          count: names.length,
+        }),
+      });
+      setDeleteTargets(undefined);
+      handleBatchOperation();
+    } catch (error: unknown) {
+      const err = error as { message?: string };
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("project.batch.delete.error"),
+        description: err.message,
+      });
+      throw error;
+    }
   }, [deleteTargets, t, handleBatchOperation]);
 
   const batchActions: SelectionAction[] = [

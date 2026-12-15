@@ -13,7 +13,6 @@ import {
   UpdateIdentityProviderRequestSchema,
 } from "@/types/proto-es/v1/idp_service_pb";
 import type { AppSliceCreator, IdentityProviderSlice } from "./types";
-import { callOptions } from "./utils";
 
 const getUpdateMaskFromIdentityProvider = (
   origin: IdentityProvider,
@@ -141,10 +140,9 @@ export const createIdentityProviderSlice: AppSliceCreator<
     return idp;
   },
 
-  deleteIdentityProvider: async (name, report) => {
+  deleteIdentityProvider: async (name) => {
     await identityProviderServiceClientConnect.deleteIdentityProvider(
-      createProto(DeleteIdentityProviderRequestSchema, { name }),
-      callOptions(report)
+      createProto(DeleteIdentityProviderRequestSchema, { name })
     );
     set((state) => {
       const { [name]: _, ...identityProvidersByName } =

@@ -95,9 +95,7 @@ export function ProjectDatabaseGroupsPage({
 
   const handleDelete = useCallback(async () => {
     if (!deleteTarget) return;
-    await useAppStore
-      .getState()
-      .deleteDatabaseGroup(deleteTarget.name, { byCaller: true });
+    await useAppStore.getState().deleteDatabaseGroup(deleteTarget.name);
     setDbGroupList((prev) => prev.filter((g) => g.name !== deleteTarget.name));
     setDeleteTarget(null);
   }, [deleteTarget]);

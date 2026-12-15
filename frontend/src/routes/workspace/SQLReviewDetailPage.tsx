@@ -202,10 +202,7 @@ export function SQLReviewDetailPage({
   ]);
 
   const onArchive = useCallback(async () => {
-    await store.upsertReviewPolicy(
-      { id: reviewPolicy.id, enforce: false },
-      { byCaller: true }
-    );
+    await store.upsertReviewPolicy({ id: reviewPolicy.id, enforce: false });
     setShowDisableModal(false);
     pushUpdatedNotify();
   }, [store, reviewPolicy.id, pushUpdatedNotify]);
@@ -216,7 +213,7 @@ export function SQLReviewDetailPage({
   }, [store, reviewPolicy.id, pushUpdatedNotify]);
 
   const onRemove = useCallback(async () => {
-    await store.removeReviewPolicy(reviewPolicy.id, { byCaller: true });
+    await store.removeReviewPolicy(reviewPolicy.id);
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",

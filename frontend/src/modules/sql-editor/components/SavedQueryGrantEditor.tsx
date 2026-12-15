@@ -117,9 +117,7 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
     const generation = ++loadGeneration.current;
     setLoading(true);
     try {
-      const fetched = await getSavedQueryPolicy(savedQuery.name, {
-        byCaller: true,
-      });
+      const fetched = await getSavedQueryPolicy(savedQuery.name);
       if (generation !== loadGeneration.current) return;
       setPolicy(fetched);
       // Prefetch grantee display names; rows fall back to emails if this fails.
@@ -231,8 +229,7 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
     try {
       const updated = await setSavedQueryPolicy(
         savedQuery.name,
-        createProto(SavedQueryPolicySchema, { bindings, etag: policy.etag }),
-        { byCaller: true }
+        createProto(SavedQueryPolicySchema, { bindings, etag: policy.etag })
       );
       if (generation !== loadGeneration.current) return false;
       setPolicy(updated);
@@ -255,13 +252,13 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
         await load();
         return false;
       }
-      if (removing) throw error;
       notify({
         module: "bytebase",
         style: "CRITICAL",
         title:
           error instanceof ConnectError ? error.message : t("common.error"),
       });
+      if (removing) throw error;
       return false;
     } finally {
       if (generation === loadGeneration.current) {

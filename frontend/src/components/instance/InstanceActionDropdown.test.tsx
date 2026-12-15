@@ -242,8 +242,7 @@ describe("InstanceActionDropdown", () => {
     await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
     expect(mocks.archiveInstance).toHaveBeenCalledWith(
       expect.objectContaining({ name: "projects/app/instances/prod" }),
-      false,
-      { byCaller: true }
+      false
     );
 
     confirmSpy.mockRestore();
@@ -258,7 +257,7 @@ describe("InstanceActionDropdown", () => {
     expect(mocks.archiveInstance).not.toHaveBeenCalled();
     await act(async () => screen.getByRole("checkbox").click());
     await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
-    expect(mocks.archiveInstance).toHaveBeenCalledWith(expect.objectContaining({ name: "instances/prod" }), true, { byCaller: true });
+    expect(mocks.archiveInstance).toHaveBeenCalledWith(expect.objectContaining({ name: "instances/prod" }), true);
     act(() => menu.root.unmount());
   });
 
@@ -280,8 +279,7 @@ describe("InstanceActionDropdown", () => {
       await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
       expect(mocks.archiveInstance).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ name: "instances/prod" }),
-        true,
-        { byCaller: true }
+        true
       );
     } finally {
       act(() => menu.root.unmount());
@@ -339,8 +337,7 @@ describe("InstanceActionDropdown", () => {
         });
         expect(mocks.archiveInstance).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({ name: "instances/prod" }),
-          force,
-          { byCaller: true }
+          force
         );
         expect(screen.queryByRole("menu")).not.toBeInTheDocument();
         expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -450,10 +447,9 @@ describe("InstanceActionDropdown", () => {
 
     expect(mocks.archiveInstance).toHaveBeenCalledWith(
       expect.objectContaining({ name: "instances/prod" }),
-      true,
-      { byCaller: true }
+      true
     );
-    expect(mocks.deleteInstance).toHaveBeenCalledWith("instances/prod", { byCaller: true });
+    expect(mocks.deleteInstance).toHaveBeenCalledWith("instances/prod");
     expect(mocks.archiveInstance.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.deleteInstance.mock.invocationCallOrder[0]
     );
@@ -490,7 +486,7 @@ describe("InstanceActionDropdown", () => {
     });
 
     expect(mocks.archiveInstance).not.toHaveBeenCalled();
-    expect(mocks.deleteInstance).toHaveBeenCalledWith("instances/prod", { byCaller: true });
+    expect(mocks.deleteInstance).toHaveBeenCalledWith("instances/prod");
 
     act(() => menu.root.unmount());
   });
@@ -541,12 +537,10 @@ describe("InstanceActionDropdown", () => {
 
     expect(mocks.archiveInstance).toHaveBeenCalledWith(
       expect.objectContaining({ name: "projects/app/instances/prod" }),
-      false,
-      { byCaller: true }
+      false
     );
     expect(mocks.deleteInstance).toHaveBeenCalledWith(
-      "projects/app/instances/prod",
-      { byCaller: true }
+      "projects/app/instances/prod"
     );
 
     act(() => menu.root.unmount());

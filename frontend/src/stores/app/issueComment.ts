@@ -14,7 +14,6 @@ import {
 } from "@/types/proto-es/v1/issue_service_pb";
 import { celStringList } from "@/utils/v1/celLiteral";
 import type { AppSliceCreator, IssueCommentSlice } from "./types";
-import { callOptions } from "./utils";
 
 export enum IssueCommentType {
   USER_COMMENT = "USER_COMMENT",
@@ -124,15 +123,14 @@ export const createIssueCommentSlice: AppSliceCreator<IssueCommentSlice> = (
   return {
     issueCommentsByIssue: {},
 
-    listIssueComments: async (request, report) => {
+    listIssueComments: async (request) => {
       const resp = await issueServiceClientConnect.listIssueComments(
         createProto(ListIssueCommentsRequestSchema, {
           parent: request.parent,
           pageSize: request.pageSize,
           pageToken: request.pageToken,
           filter: request.filter,
-        }),
-        callOptions(report)
+        })
       );
       return {
         nextPageToken: resp.nextPageToken,
@@ -158,7 +156,7 @@ export const createIssueCommentSlice: AppSliceCreator<IssueCommentSlice> = (
       }
     },
 
-    fetchIssueCommentThreads: async ({ parent, report }) => {
+    fetchIssueCommentThreads: async ({ parent }) => {
       const writes = beginLoad(parent);
       try {
         const listAll = async (filter: string): Promise<IssueComment[]> => {
@@ -171,8 +169,7 @@ export const createIssueCommentSlice: AppSliceCreator<IssueCommentSlice> = (
                 pageSize: MAX_PAGE_SIZE,
                 pageToken,
                 filter,
-              }),
-              report
+              })
             );
             all.push(...resp.issueComments);
             pageToken = resp.nextPageToken;

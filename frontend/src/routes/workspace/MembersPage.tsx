@@ -1516,7 +1516,7 @@ function EditMemberRoleDrawer({
         roleBinding,
         member.binding
       );
-      await updateProjectIamPolicy(projectName, policy, { byCaller: true });
+      await updateProjectIamPolicy(projectName, policy);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
@@ -1744,11 +1744,9 @@ function EditMemberRoleDrawer({
           binding.members = binding.members.filter((m) => m !== member.binding);
         }
         policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
-        await updateProjectIamPolicy(projectName, policy, { byCaller: true });
+        await updateProjectIamPolicy(projectName, policy);
       } else {
-        await patchWorkspaceIamPolicy([{ member: member.binding, roles: [] }], {
-          byCaller: true,
-        });
+        await patchWorkspaceIamPolicy([{ member: member.binding, roles: [] }]);
       }
       pushNotification({
         module: "bytebase",
@@ -2275,6 +2273,11 @@ export function MembersPage({ projectId }: { projectId?: string }) {
         (m) => m === `${userBindingPrefix}${review.userEmail}`
       )
     ) {
+      pushNotification({
+        module: "bytebase",
+        style: "WARN",
+        title: t("settings.members.cannot-revoke-self"),
+      });
       throw new Error(t("settings.members.cannot-revoke-self"));
     }
     const app = useAppStore.getState();
@@ -2296,14 +2299,11 @@ export function MembersPage({ projectId }: { projectId?: string }) {
         );
       }
       policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
-      await app.updateProjectIamPolicy(review.projectName, policy, {
-        byCaller: true,
-      });
+      await app.updateProjectIamPolicy(review.projectName, policy);
     } else {
       if (!hasWorkspacePermissionV2("bb.workspaces.setIamPolicy")) return false;
       await app.patchWorkspaceIamPolicy(
-        review.members.map((m) => ({ member: m, roles: [] })),
-        { byCaller: true }
+        review.members.map((m) => ({ member: m, roles: [] }))
       );
     }
     if (!isRevocationReviewCurrent(review)) return;
@@ -2329,11 +2329,9 @@ export function MembersPage({ projectId }: { projectId?: string }) {
         b.members = b.members.filter((member) => member !== binding.binding);
       }
       policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
-      await updateProjectIamPolicy(projectName, policy, { byCaller: true });
+      await updateProjectIamPolicy(projectName, policy);
     } else {
-      await patchWorkspaceIamPolicy([{ member: binding.binding, roles: [] }], {
-        byCaller: true,
-      });
+      await patchWorkspaceIamPolicy([{ member: binding.binding, roles: [] }]);
     }
     pushNotification({
       module: "bytebase",

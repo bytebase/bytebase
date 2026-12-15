@@ -739,7 +739,6 @@ describe("TableDetailSheet", () => {
         table: "audit",
         column: "query",
         columnCatalog: { semanticType: "PHONE" },
-        report: undefined,
       })
     );
     expect(mocks.updateColumnCatalog).toHaveBeenNthCalledWith(
@@ -750,7 +749,6 @@ describe("TableDetailSheet", () => {
         table: "audit",
         column: "query",
         columnCatalog: { classification: "CONFIDENTIAL" },
-        report: undefined,
       })
     );
     expect(mocks.updateColumnCatalog).toHaveBeenNthCalledWith(
@@ -761,7 +759,6 @@ describe("TableDetailSheet", () => {
         table: "audit",
         column: "query",
         columnCatalog: { classification: "" },
-        report: { byCaller: true },
       })
     );
 

@@ -427,8 +427,7 @@ describe("ServiceAccountsPage", () => {
     await act(async () => dialogButton("common.deactivate")?.click());
 
     expect(mockDeleteServiceAccount).toHaveBeenCalledWith(
-      "serviceAccounts/bot@service.bytebase.com",
-      { byCaller: true }
+      "serviceAccounts/bot@service.bytebase.com"
     );
     expect(mockRemoveCache).toHaveBeenCalledWith(
       expect.objectContaining({ email: "bot@service.bytebase.com", state: 2 })

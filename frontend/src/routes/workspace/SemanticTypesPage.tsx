@@ -50,7 +50,6 @@ import {
 import { useAgentStore } from "@/modules/agent/store/agent";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
-import type { ErrorReport } from "@/stores/app/types";
 import type {
   Algorithm,
   SemanticTypeSetting_SemanticType,
@@ -262,23 +261,16 @@ export function SemanticTypesPage() {
   }, [loaded]);
 
   const upsertSetting = useCallback(
-    async (
-      types: SemanticTypeSetting_SemanticType[],
-      notification: string,
-      report?: ErrorReport
-    ) => {
-      await useAppStore.getState().upsertSetting(
-        {
-          name: Setting_SettingName.SEMANTIC_TYPES,
-          value: create(SettingSettingValueSchema, {
-            value: {
-              case: "semanticType",
-              value: { types },
-            },
-          }),
-        },
-        report
-      );
+    async (types: SemanticTypeSetting_SemanticType[], notification: string) => {
+      await useAppStore.getState().upsertSetting({
+        name: Setting_SettingName.SEMANTIC_TYPES,
+        value: create(SettingSettingValueSchema, {
+          value: {
+            case: "semanticType",
+            value: { types },
+          },
+        }),
+      });
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
@@ -288,10 +280,19 @@ export function SemanticTypesPage() {
     []
   );
 
-  const showSaveFailure = useCallback((error: unknown) => {
-    if (!mounted.current) return;
-    setSaveError({ detail: getErrorDetail(error) });
-  }, []);
+  const notifySaveFailure = useCallback(
+    (err: unknown, target: "page" | "popover" = "page") => {
+      if (!mounted.current) return;
+      if (target === "page") setSaveError({ detail: getErrorDetail(err) });
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("settings.sensitive-data.semantic-types.error.save-failed"),
+        description: err instanceof Error ? err.message : undefined,
+      });
+    },
+    [t]
+  );
 
   const onAdd = useCallback(() => {
     if (savingRef.current) return;
@@ -339,15 +340,25 @@ export function SemanticTypesPage() {
       setSaveError(undefined);
       try {
         const types = getPersistedSemanticTypes(next, configuredSemanticTypes);
-        await upsertSetting(types, t("common.deleted"), { byCaller: true });
+        await upsertSetting(types, t("common.deleted"));
         if (mounted.current && hasCurrentOwner()) setItems(next);
         return true;
+      } catch (err) {
+        notifySaveFailure(err, "popover");
+        throw err;
       } finally {
         savingRef.current = false;
         if (mounted.current) setSaving(false);
       }
     },
-    [upsertSetting, t, items, configuredSemanticTypes, hasCurrentOwner]
+    [
+      upsertSetting,
+      notifySaveFailure,
+      t,
+      items,
+      configuredSemanticTypes,
+      hasCurrentOwner,
+    ]
   );
 
   const saveAgentDraft = useCallback(
@@ -380,9 +391,7 @@ export function SemanticTypesPage() {
             : {}),
         };
         const { draft: validated, types: existing } =
-          await validateSemanticTypeDraftForSave(draft, current.draftContext, {
-            byCaller: true,
-          });
+          await validateSemanticTypeDraftForSave(draft, current.draftContext);
         assertCurrent();
         const types = [
           ...existing.filter(({ id }) => !isBuiltinSemanticTypeId(id)),
@@ -391,7 +400,7 @@ export function SemanticTypesPage() {
             icon: current.item.icon,
           }),
         ];
-        await upsertSetting(types, t("common.created"), { byCaller: true });
+        await upsertSetting(types, t("common.created"));
         if (current.draftOrigin) {
           const origin = current.draftOrigin;
           try {
@@ -462,10 +471,10 @@ export function SemanticTypesPage() {
           originalItem: undefined,
         };
         const types = getPersistedSemanticTypes(next, configuredSemanticTypes);
-        await upsertSetting(types, msg, { byCaller: true });
+        await upsertSetting(types, msg);
         if (mounted.current) setItems(next);
       } catch (err) {
-        showSaveFailure(err);
+        notifySaveFailure(err);
       } finally {
         savingRef.current = false;
         if (mounted.current) setSaving(false);
@@ -473,7 +482,7 @@ export function SemanticTypesPage() {
     },
     [
       upsertSetting,
-      showSaveFailure,
+      notifySaveFailure,
       t,
       items,
       configuredSemanticTypes,
@@ -557,13 +566,13 @@ export function SemanticTypesPage() {
         setSaving(true);
         setSaveError(undefined);
         try {
-          await upsertSetting(types, msg, { byCaller: true });
+          await upsertSetting(types, msg);
           if (mounted.current) {
             setItems(next);
             setAlgorithmDrawer(null);
           }
         } catch (err) {
-          showSaveFailure(err);
+          notifySaveFailure(err);
         } finally {
           savingRef.current = false;
           if (mounted.current) setSaving(false);
@@ -575,7 +584,7 @@ export function SemanticTypesPage() {
         setAlgorithmDrawer(null);
       }
     },
-    [upsertSetting, showSaveFailure, t, items, configuredSemanticTypes]
+    [upsertSetting, notifySaveFailure, t, items, configuredSemanticTypes]
   );
 
   const onClearFallbackAlgorithm = useCallback(
@@ -597,10 +606,10 @@ export function SemanticTypesPage() {
         setSaving(true);
         setSaveError(undefined);
         try {
-          await upsertSetting(types, t("common.updated"), { byCaller: true });
+          await upsertSetting(types, t("common.updated"));
           if (mounted.current) setItems(next);
         } catch (err) {
-          showSaveFailure(err);
+          notifySaveFailure(err);
         } finally {
           savingRef.current = false;
           if (mounted.current) setSaving(false);
@@ -611,7 +620,7 @@ export function SemanticTypesPage() {
         setItems(next);
       }
     },
-    [upsertSetting, showSaveFailure, t, items, configuredSemanticTypes]
+    [upsertSetting, notifySaveFailure, t, items, configuredSemanticTypes]
   );
 
   const onOpenAlgorithmDrawer = useCallback(

@@ -2,11 +2,7 @@ import { create as createProto } from "@bufbuild/protobuf";
 import { Code, createContextValues } from "@connectrpc/connect";
 import { uniq } from "lodash-es";
 import { databaseServiceClientConnect } from "@/api";
-import {
-  ignoredCodesContextKey,
-  silentContextKey,
-  skipErrorNotificationContextKey,
-} from "@/api/context-key";
+import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
 import {
   BatchGetDatabasesRequestSchema,
   BatchSyncDatabasesRequestSchema,
@@ -29,13 +25,8 @@ import {
 import { isValidDatabaseName } from "@/types/v1/database";
 import { unknownInstanceResource } from "@/types/v1/instance";
 import { createUnknownDatabase, setDatabaseAccess } from "./databaseAccess";
-import type { AppSliceCreator, DatabaseSlice, ErrorReport } from "./types";
-import {
-  buildDatabaseFilter,
-  callOptions,
-  isMissingOrForbidden,
-  toError,
-} from "./utils";
+import type { AppSliceCreator, DatabaseSlice } from "./types";
+import { buildDatabaseFilter, isMissingOrForbidden, toError } from "./utils";
 
 // Inlined to keep the app store's load graph free of the `@/stores` barrel
 // that `@/utils/v1/database` pulls in.
@@ -65,8 +56,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
   // there is refreshed without holding up the caller.
   const composeDatabases = async (
     databases: Database[],
-    silent = false,
-    report?: ErrorReport
+    silent = false
   ): Promise<Database[]> => {
     const { projectsByName } = get();
     const names = uniq(databases.map((db) => db.project));
@@ -78,8 +68,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     }
     await get().batchFetchProjects(
       names.filter((name) => !projectsByName[name]),
-      silent,
-      report
+      silent
     );
     for (const database of databases) {
       if (!database.instanceResource) {
@@ -184,7 +173,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     getOrFetchDatabaseByName: async (name, silent = true) =>
       (await fetchByName(name, silent)) ?? getUnknownDatabase(),
 
-    batchFetchDatabases: async (names, silent = false, report) => {
+    batchFetchDatabases: async (names, silent = false) => {
       const validNames = uniq(names).filter(isValidDatabaseName);
       if (!validNames.length) return [];
       try {
@@ -204,15 +193,10 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
                 Code.NotFound,
                 Code.PermissionDenied,
               ])
-              .set(silentContextKey, silent)
-              .set(skipErrorNotificationContextKey, report?.byCaller ?? false),
+              .set(silentContextKey, silent),
           }
         );
-        const composed = await composeDatabases(
-          response.databases,
-          silent,
-          report
-        );
+        const composed = await composeDatabases(response.databases, silent);
         set((state) => {
           const next = { ...state.databasesByName };
           for (const db of composed) {
@@ -258,13 +242,13 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
       }
     },
 
-    batchGetOrFetchDatabases: async (names, silent = false, report) => {
+    batchGetOrFetchDatabases: async (names, silent = false) => {
       const validNames = uniq(names).filter(isValidDatabaseName);
       const pending = validNames.filter((name) => {
         const cached = get().databasesByName[name];
         return !(cached && isValidDatabaseName(cached.name));
       });
-      await get().batchFetchDatabases(pending, silent, report);
+      await get().batchFetchDatabases(pending, silent);
       return validNames.map((name) => get().getDatabaseByName(name));
     },
 
@@ -338,10 +322,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
       );
     },
 
-    batchUpdateDatabases: async (
-      params: BatchUpdateDatabasesRequest,
-      report
-    ) => {
+    batchUpdateDatabases: async (params: BatchUpdateDatabasesRequest) => {
       const response = await databaseServiceClientConnect.batchUpdateDatabases(
         createProto(BatchUpdateDatabasesRequestSchema, {
           parent: params.parent,
@@ -349,8 +330,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
             database: req.database,
             updateMask: req.updateMask,
           })),
-        }),
-        callOptions(report)
+        })
       );
       return upsertDatabases(response.databases);
     },

@@ -72,7 +72,6 @@ import { useSQLEditorStore } from "@/modules/sql-editor/store";
 import { useSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
 import { getSQLEditorTabsState } from "@/modules/sql-editor/store/tab";
 import { useAppStore } from "@/stores/app";
-import type { ErrorReport } from "@/stores/app/types";
 import {
   GetSavedQueryRequestSchema,
   ListSavedQueriesRequestSchema,
@@ -582,7 +581,7 @@ export function SheetTree({
   );
 
   const updateFolderFolders = useCallback(
-    async (oldKey: string, newKey: string, report?: ErrorReport) => {
+    async (oldKey: string, newKey: string) => {
       const updates = collectFolderKeys(oldKey).map<SavedQueryFolderPathUpdate>(
         (sourceKey) => ({
           sourceFolder: getFoldersForSavedQuery(sourceKey),
@@ -593,7 +592,7 @@ export function SheetTree({
           ),
         })
       );
-      await batchUpdateSavedQueryFolderPaths(view, updates, report);
+      await batchUpdateSavedQueryFolderPaths(view, updates);
     },
     [
       batchUpdateSavedQueryFolderPaths,
@@ -604,7 +603,7 @@ export function SheetTree({
   );
 
   const moveFoldersToRoot = useCallback(
-    async (folders: string[], report?: ErrorReport) => {
+    async (folders: string[]) => {
       const folderKeys = new Set<string>();
       for (const folder of folders) {
         for (const key of collectFolderKeys(folder)) {
@@ -618,7 +617,7 @@ export function SheetTree({
         })
       );
       if (updates.length === 0) return;
-      await batchUpdateSavedQueryFolderPaths(view, updates, report);
+      await batchUpdateSavedQueryFolderPaths(view, updates);
     },
     [
       batchUpdateSavedQueryFolderPaths,
@@ -723,7 +722,7 @@ export function SheetTree({
     setUnknownDeletes(new Set(unknownDeletesRef.current));
     closeDeletedQueryTabs(names);
     if (refreshDeletedQueriesRef.current) {
-      await fetchSheetList({ byCaller: true });
+      await fetchSheetList();
       if (generation === contextGenerationRef.current)
         refreshDeletedQueriesRef.current = false;
     }
@@ -737,9 +736,7 @@ export function SheetTree({
       (name) => !completedDeletesRef.current.has(name)
     );
     const results = await Promise.allSettled(
-      pending.map((name) =>
-        useAppStore.getState().deleteSavedQueryByName(name, { byCaller: true })
-      )
+      pending.map((name) => useAppStore.getState().deleteSavedQueryByName(name))
     );
     if (generation !== contextGenerationRef.current) return;
     const uncertain: string[] = [];
@@ -903,9 +900,7 @@ export function SheetTree({
           sameNode.label,
           async () => {
             if (generation !== contextGenerationRef.current) return;
-            await updateFolderFolders(editing.node.key, newKey, {
-              byCaller: true,
-            });
+            await updateFolderFolders(editing.node.key, newKey);
             if (generation !== contextGenerationRef.current) return;
             replaceExpandedKeys({ oldKey: editing.node.key, newKey });
             folderContext.moveFolder(editing.node.key, newKey);
@@ -1364,11 +1359,7 @@ export function SheetTree({
               parentFolderNode.key
             );
           } else {
-            await updateFolderFolders(
-              draggedNode.key,
-              newKey,
-              collision ? { byCaller: true } : undefined
-            );
+            await updateFolderFolders(draggedNode.key, newKey);
           }
           if (generation !== contextGenerationRef.current) return;
 
@@ -1753,7 +1744,7 @@ export function SheetTree({
                   if (deleteDialogState.type !== "delete-folders") return;
                   const { folders } = deleteDialogState;
                   const pending = deleteFoldersResolveRef.current;
-                  await moveFoldersToRoot(folders, { byCaller: true });
+                  await moveFoldersToRoot(folders);
                   if (pending !== deleteFoldersResolveRef.current) return;
                   pending?.cleanFolders();
                   pending?.resolve(true);
@@ -1774,7 +1765,7 @@ export function SheetTree({
                   const pending = deleteFoldersResolveRef.current;
                   await doDeleteSavedQueries(savedQueries);
                   if (pending !== deleteFoldersResolveRef.current) return;
-                  await moveFoldersToRoot(folders, { byCaller: true });
+                  await moveFoldersToRoot(folders);
                   if (pending !== deleteFoldersResolveRef.current) return;
                   pending?.cleanFolders();
                   pending?.resolve(true);
@@ -1826,7 +1817,7 @@ export function SheetTree({
           const result = await confirmDeleteSavedQueries(savedQueries);
           if (result === "keep-open") return result;
           if (resolve !== multiDeleteResolveRef.current) return false;
-          await moveFoldersToRoot(folders, { byCaller: true });
+          await moveFoldersToRoot(folders);
           if (resolve !== multiDeleteResolveRef.current) return false;
           for (const folder of folders) folderContext.removeFolder(folder);
           onMultiSelectModeChange?.(false);

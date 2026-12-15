@@ -3,8 +3,6 @@ import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { databaseServiceClientConnect } from "@/api";
 import i18n from "@/lib/i18n";
 import { useAppStore } from "@/stores/app";
-import type { ErrorReport } from "@/stores/app/types";
-import { callOptions } from "@/stores/app/utils";
 import {
   BatchUpdateDatabasesRequestSchema,
   type Database,
@@ -18,8 +16,7 @@ import { extractDatabaseResourceName } from "@/utils/v1/database";
 
 const findDatabaseInWorkspace = async (
   name: string,
-  workspaceName: string,
-  report?: ErrorReport
+  workspaceName: string
 ): Promise<Database> => {
   const { instance, database, databaseName } =
     extractDatabaseResourceName(name);
@@ -36,8 +33,7 @@ const findDatabaseInWorkspace = async (
         filter,
         pageSize: 100,
         pageToken,
-      }),
-      callOptions(report)
+      })
     );
     const current = response.databases.find(
       (database) => database.name === name
@@ -52,18 +48,16 @@ const findDatabaseInWorkspace = async (
 export async function transferDatabasesToProject(
   databases: readonly Database[],
   projectName: string,
-  workspaceName?: string,
-  report?: ErrorReport
+  workspaceName?: string
 ): Promise<void> {
   // Workspace transfers must also work with list/update-only custom roles.
   const current = await Promise.all(
     databases.map((database) =>
       workspaceName === undefined
         ? databaseServiceClientConnect.getDatabase(
-            create(GetDatabaseRequestSchema, { name: database.name }),
-            callOptions(report)
+            create(GetDatabaseRequestSchema, { name: database.name })
           )
-        : findDatabaseInWorkspace(database.name, workspaceName, report)
+        : findDatabaseInWorkspace(database.name, workspaceName)
     )
   );
   const remaining = current.filter((database, index) => {
@@ -88,7 +82,6 @@ export async function transferDatabasesToProject(
           updateMask: create(FieldMaskSchema, { paths: ["project"] }),
         })
       ),
-    }),
-    report
+    })
   );
 }

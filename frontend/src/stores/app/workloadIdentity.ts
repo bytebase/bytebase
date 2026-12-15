@@ -16,7 +16,6 @@ import {
 } from "@/types/proto-es/v1/workload_identity_service_pb";
 import { buildAccountListFilter } from "./serviceAccount";
 import type { AppSliceCreator, WorkloadIdentitySlice } from "./types";
-import { callOptions } from "./utils";
 
 const workloadIdentityNamePrefix = "workloadIdentities/";
 
@@ -182,11 +181,10 @@ export const createWorkloadIdentitySlice: AppSliceCreator<
     return wi;
   },
 
-  deleteWorkloadIdentity: async (name, report) => {
+  deleteWorkloadIdentity: async (name) => {
     const validName = ensureWorkloadIdentityFullName(name);
     await workloadIdentityServiceClientConnect.deleteWorkloadIdentity(
-      createProto(DeleteWorkloadIdentityRequestSchema, { name: validName }),
-      callOptions(report)
+      createProto(DeleteWorkloadIdentityRequestSchema, { name: validName })
     );
     set((state) => {
       const cached = state.workloadIdentitiesByName[validName];

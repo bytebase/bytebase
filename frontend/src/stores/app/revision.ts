@@ -7,7 +7,6 @@ import {
   ListRevisionsRequestSchema,
 } from "@/types/proto-es/v1/revision_service_pb";
 import type { AppSliceCreator, RevisionSlice } from "./types";
-import { callOptions } from "./utils";
 
 export const createRevisionSlice: AppSliceCreator<RevisionSlice> = (
   set,
@@ -65,10 +64,9 @@ export const createRevisionSlice: AppSliceCreator<RevisionSlice> = (
 
   getRevisionByName: (name) => get().revisionsByName[name],
 
-  deleteRevision: async (name, report) => {
+  deleteRevision: async (name) => {
     await revisionServiceClientConnect.deleteRevision(
-      createProto(DeleteRevisionRequestSchema, { name }),
-      callOptions(report)
+      createProto(DeleteRevisionRequestSchema, { name })
     );
     set((state) => {
       const { [name]: _, ...revisionsByName } = state.revisionsByName;

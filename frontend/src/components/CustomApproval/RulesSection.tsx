@@ -382,7 +382,7 @@ export function RulesSection({
     }
     deletedRuleRef.current = rule.uid;
     try {
-      await store.deleteRule(rule.uid, { byCaller: true });
+      await store.deleteRule(rule.uid);
     } catch (error) {
       deletedRuleRef.current = null;
       throw error;
@@ -487,9 +487,9 @@ export function RulesSection({
           // Local chat persistence cannot turn a saved rule into a failed save.
         }
       } else if (dialogMode === "create") {
-        await store.addRule(ruleData, { byCaller: true });
+        await store.addRule(ruleData as Omit<LocalApprovalRule, "uid">);
       } else if (editingRule && ruleData.uid) {
-        await store.updateRule(ruleData.uid, ruleData, { byCaller: true });
+        await store.updateRule(ruleData.uid, ruleData);
       }
       handleOpenChange(false);
       pushNotification({

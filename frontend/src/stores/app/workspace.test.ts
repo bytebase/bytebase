@@ -1,6 +1,5 @@
 import { create } from "@bufbuild/protobuf";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { skipErrorNotificationContextKey } from "@/api/context-key";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
 import {
   AISettingSchema,
@@ -48,41 +47,6 @@ const aiSetting = (enabled: boolean, sqlReviewEnabled = false) =>
       },
     }),
   });
-
-test("only suppresses setting error toasts when the caller reports the failure", async () => {
-  const store = createStore();
-  const request = {
-    name: Setting_SettingName.SEMANTIC_TYPES,
-    value: create(SettingValueSchema),
-  };
-  mocks.updateSetting.mockResolvedValueOnce(create(SettingSchema));
-  mocks.updateSetting.mockResolvedValueOnce(create(SettingSchema));
-  await store.upsertSetting(request, { byCaller: true });
-  await store.upsertSetting(request);
-  const [reported, ordinary] = mocks.updateSetting.mock.calls;
-  expect(reported[1].contextValues.get(skipErrorNotificationContextKey)).toBe(
-    true
-  );
-  expect(
-    ordinary[1]?.contextValues.get(skipErrorNotificationContextKey)
-  ).not.toBe(true);
-});
-
-test.each([false, true])(
-  "delegates environment deletion errors only on request: %s",
-  async (byCaller) => {
-    const store = createStore();
-    const report = byCaller ? { byCaller } : undefined;
-    mocks.updateSetting.mockRejectedValueOnce(new Error("unavailable"));
-    await expect(
-      store.deleteEnvironment("environments/development", report)
-    ).rejects.toThrow("unavailable");
-    const options = mocks.updateSetting.mock.lastCall?.[1];
-    expect(options?.contextValues.get(skipErrorNotificationContextKey)).toBe(
-      report?.byCaller
-    );
-  }
-);
 
 describe("workspace AI setting cache", () => {
   beforeEach(() => vi.clearAllMocks());

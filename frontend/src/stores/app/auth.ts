@@ -24,7 +24,6 @@ import type { User } from "@/types/proto-es/v1/user_service_pb";
 import { UNKNOWN_USER_NAME } from "@/types/v1/user";
 import { storageKeyResetPassword } from "@/utils/storage-keys";
 import type { AppSliceCreator, AuthSlice } from "./types";
-import { callOptions } from "./utils";
 
 // `users/{email}` → `{email}`.
 function emailOf(currentUserName: string | undefined): string {
@@ -61,14 +60,11 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
     return request;
   },
 
-  fetchAuthenticationInfo: async (workspace, report) => {
+  fetchAuthenticationInfo: async (workspace) => {
     try {
-      const info = await authServiceClientConnect.getAuthenticationInfo(
-        {
-          workspace: workspace ?? get().currentUser?.workspace ?? "",
-        },
-        callOptions(report)
-      );
+      const info = await authServiceClientConnect.getAuthenticationInfo({
+        workspace: workspace ?? get().currentUser?.workspace ?? "",
+      });
       set({ authenticationInfo: info });
       return info;
     } catch {

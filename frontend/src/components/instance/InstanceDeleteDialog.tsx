@@ -75,10 +75,10 @@ export function InstanceDeleteDialog({
     try {
       const store = useAppStore.getState();
       if (!isArchived && archivedNameRef.current !== instance.name) {
-        await store.archiveInstance(instance, forceArchive, { byCaller: true });
+        await store.archiveInstance(instance, forceArchive);
         archivedNameRef.current = instance.name;
       }
-      await store.deleteInstance(instance.name, { byCaller: true });
+      await store.deleteInstance(instance.name);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
@@ -88,6 +88,12 @@ export function InstanceDeleteDialog({
       onDeleted?.();
     } catch (error: unknown) {
       setDeleteError(getErrorDetail(error) || t("common.failed"));
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("common.delete"),
+        description: (error as { message?: string }).message,
+      });
     } finally {
       deletingRef.current = false;
       setDeleting(false);

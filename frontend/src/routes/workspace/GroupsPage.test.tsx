@@ -604,7 +604,7 @@ describe("GroupsPage group table", () => {
     await act(async () => within(sheet).getByRole("button", { name: "common.delete" }).click());
     const dialog = screen.getByRole("dialog", { name: "settings.members.groups.delete-title" });
     await act(async () => within(dialog).getByRole("button", { name: "common.delete" }).click());
-    expect(mocks.deleteGroup).toHaveBeenCalledExactlyOnceWith("groups/first", { byCaller: true });
+    expect(mocks.deleteGroup).toHaveBeenCalledExactlyOnceWith("groups/first");
     return { sheet, finish };
   }
 

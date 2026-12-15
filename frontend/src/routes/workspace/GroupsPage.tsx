@@ -221,7 +221,7 @@ function GroupTable({
 
   const handleDelete = useCallback(
     async (group: Group) => {
-      await deleteGroup(group.name, { byCaller: true });
+      await deleteGroup(group.name);
       onGroupDeleted(group);
       pushNotification({
         module: "bytebase",
@@ -915,7 +915,7 @@ function GroupForm({
   const handleDelete = async () => {
     if (!group || !canDelete || !onRequestStart()) return false;
     try {
-      await deleteGroup(group.name, { byCaller: true });
+      await deleteGroup(group.name);
       onRemoved(group);
       pushNotification({
         module: "bytebase",

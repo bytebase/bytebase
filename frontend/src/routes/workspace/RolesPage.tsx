@@ -782,7 +782,7 @@ export function RolesPage() {
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await deleteRole(deleteTarget, { byCaller: true });
+      await deleteRole(deleteTarget);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",

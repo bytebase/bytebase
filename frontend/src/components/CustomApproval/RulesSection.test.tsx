@@ -2,7 +2,6 @@ import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { skipErrorNotificationContextKey } from "@/api/context-key";
 import { useAppStore } from "@/stores/app";
 import { useWorkspaceApprovalSettingStore } from "@/stores/workspaceApprovalSetting";
 import { ApprovalFlowSchema } from "@/types/proto-es/v1/issue_service_pb";
@@ -80,7 +79,6 @@ test("keeps the store-backed row and its confirmation through a failed delete an
 
   expect(within(dialog).getByRole("alert")).toHaveTextContent("common.failed");
   expect(within(dialog).getByRole("alert")).toHaveTextContent("delete failed");
-  expect(mocks.persist.mock.calls[0][1]?.contextValues?.get(skipErrorNotificationContextKey)).toBe(true);
   expect(mocks.notify).not.toHaveBeenCalled();
   fireEvent.click(confirm);
   await waitFor(() => expect(screen.queryByText(rule.title)).not.toBeInTheDocument());
@@ -96,7 +94,6 @@ test("requires a page reload after an ambiguous approval delete without readback
   fireEvent.click(confirm);
   const warning = await within(dialog).findByRole("alert");
   expect(warning).toHaveTextContent("common.action-outcome-unknown");
-  expect(mocks.persist.mock.calls[0][1]?.contextValues?.get(skipErrorNotificationContextKey)).toBe(true);
   expect(warning).toHaveClass("text-main");
   expect(dialog).toHaveAccessibleDescription("common.action-outcome-unknown");
   expect(dialog).not.toHaveTextContent("common.failed");
@@ -139,7 +136,6 @@ test("a delete blocked by an in-flight reorder can retry after the reorder settl
   let reordering!: Promise<void>;
   act(() => { reordering = useWorkspaceApprovalSettingStore.getState().reorderRules(Source.REQUEST_ACCESS, 0, 1); });
   await waitFor(() => expect(mocks.persist).toHaveBeenCalledTimes(1));
-  expect(mocks.persist.mock.calls[0][1]?.contextValues?.get(skipErrorNotificationContextKey)).not.toBe(true);
   fireEvent.click(confirm);
   try {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("common.failed");
@@ -226,7 +222,7 @@ test("manual native create retains the existing store path", async () => {
   fireEvent.click(screen.getByRole("button", { name: "common.create" }));
   const rule = { title: "Manual" };
   await act(async () => mocks.sheet?.onSave(rule));
-  expect(mocks.add).toHaveBeenCalledWith(rule, { byCaller: true });
+  expect(mocks.add).toHaveBeenCalledWith(rule);
   expect(mocks.save).not.toHaveBeenCalled();
   expect(mocks.recordReceipt).not.toHaveBeenCalled();
 });
@@ -241,10 +237,8 @@ test.each(["create", "edit"])("a failed manual %s reports one inline failure and
   await act(async () => {
     await expect(mocks.sheet!.onSave({ ...rule, title: "Edited" })).rejects.toBe(failure);
   });
-  expect(mocks.persist.mock.calls[0][1]?.contextValues?.get(skipErrorNotificationContextKey)).toBe(true);
   expect(store.getState().config.rules).toEqual([rule]);
   expect(mocks.sheet?.open).toBe(true);
-  expect(mocks.notify).not.toHaveBeenCalled();
 });
 
 test("a lost manual write response reports an uncertain outcome without a retry", async () => {
@@ -254,7 +248,6 @@ test("a lost manual write response reports an uncertain outcome without a retry"
   await expect(mocks.sheet!.onSave(rule)).rejects.toMatchObject({ reason: "uncertain" });
   expect(mocks.add).toHaveBeenCalledOnce();
   expect(mocks.sheet?.open).toBe(true);
-  expect(mocks.notify).not.toHaveBeenCalled();
 });
 
 test("agent native Create uses the guarded save path instead of cached mutators", async () => {

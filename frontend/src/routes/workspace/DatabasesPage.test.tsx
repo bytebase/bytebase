@@ -293,7 +293,7 @@ describe("DatabasesPage", () => {
 
     fireEvent.click(transfer);
 
-    await waitFor(() => expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith([first], "projects/destination", "workspaces/test", { byCaller: true }));
+    await waitFor(() => expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith([first], "projects/destination", "workspaces/test"));
     expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
     expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "false");
   });
@@ -307,7 +307,7 @@ describe("DatabasesPage", () => {
     expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "true");
     expect(screen.getByTestId("database-table")).toHaveAttribute("data-refresh-token", "0");
     expect(mocks.batchOperationDatabases).toEqual([first]);
-    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(mocks.pushNotification).not.toHaveBeenCalledWith(expect.objectContaining({ style: "SUCCESS" }));
     expect(transfer).toBeEnabled();
 
     act(() => mocks.onSelectionChange?.(new Set([second.name])));
@@ -315,8 +315,8 @@ describe("DatabasesPage", () => {
 
     await waitFor(() => expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "false"));
     expect(mocks.transferDatabasesToProject.mock.calls).toEqual([
-      [[first], "projects/destination", "workspaces/test", { byCaller: true }],
-      [[first], "projects/destination", "workspaces/test", { byCaller: true }],
+      [[first], "projects/destination", "workspaces/test"],
+      [[first], "projects/destination", "workspaces/test"],
     ]);
     expect(screen.getByTestId("database-table")).toHaveAttribute("data-refresh-token", "1");
     expect(mocks.pushNotification.mock.calls.filter(([notification]) => notification.style === "SUCCESS")).toHaveLength(1);

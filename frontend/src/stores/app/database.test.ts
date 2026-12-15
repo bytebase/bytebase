@@ -1,10 +1,8 @@
 // @vitest-environment node
 import { create } from "@bufbuild/protobuf";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { skipErrorNotificationContextKey } from "@/api/context-key";
 import {
   type BatchSyncDatabasesRequest,
-  BatchUpdateDatabasesRequestSchema,
   DatabaseSchema$,
 } from "@/types/proto-es/v1/database_service_pb";
 import { InstanceSchema } from "@/types/proto-es/v1/instance_service_pb";
@@ -12,7 +10,6 @@ import { createDatabaseSlice } from "./database";
 
 const mocks = vi.hoisted(() => ({
   batchSyncDatabases: vi.fn(),
-  batchUpdateDatabases: vi.fn(),
   batchFetchProjects: vi.fn(),
   removeDatabaseMetadataCache: vi.fn(),
 }));
@@ -20,7 +17,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api", () => ({
   databaseServiceClientConnect: {
     batchSyncDatabases: mocks.batchSyncDatabases,
-    batchUpdateDatabases: mocks.batchUpdateDatabases,
   },
 }));
 
@@ -61,25 +57,6 @@ describe("database store project instance scope", () => {
       .calls[0][0] as BatchSyncDatabasesRequest;
     expect(request.parent).toBe("-");
   });
-
-  test.each([false, true])(
-    "delegates batch update failure reporting only on request: %s",
-    async (byCaller) => {
-      const store = createStore();
-      const report = byCaller ? { byCaller } : undefined;
-      const request = create(BatchUpdateDatabasesRequestSchema, {
-        parent: "-",
-      });
-      mocks.batchUpdateDatabases.mockRejectedValue(new Error("unavailable"));
-      await expect(store.batchUpdateDatabases(request, report)).rejects.toThrow(
-        "unavailable"
-      );
-      const [, options] = mocks.batchUpdateDatabases.mock.calls[0];
-      expect(options?.contextValues.get(skipErrorNotificationContextKey)).toBe(
-        report?.byCaller
-      );
-    }
-  );
 
   test("updates only databases under the canonical project instance", () => {
     const store = createStore();

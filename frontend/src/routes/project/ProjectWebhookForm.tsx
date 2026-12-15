@@ -344,9 +344,7 @@ export function ProjectWebhookForm({
     )
       return false;
     const name = target.webhook.title;
-    const updatedProject = await deleteProjectWebhook(target.webhook, {
-      byCaller: true,
-    });
+    const updatedProject = await deleteProjectWebhook(target.webhook);
     useAppStore
       .getState()
       .updateProjectCache({ ...currentProject, ...updatedProject });

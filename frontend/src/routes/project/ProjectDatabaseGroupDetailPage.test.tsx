@@ -57,7 +57,7 @@ describe("ProjectDatabaseGroupDetailPage deletion", () => {
     render(<ProjectDatabaseGroupDetailPage projectId="a" databaseGroupName="one" />);
     fireEvent.click(screen.getByRole("button", { name: "common.delete" }));
     await act(async () => { await mocks.confirmation?.onConfirm(); });
-    expect(mocks.remove).toHaveBeenCalledWith("projects/a/databaseGroups/one", { byCaller: true });
+    expect(mocks.remove).toHaveBeenCalledWith("projects/a/databaseGroups/one");
     expect(mocks.push).toHaveBeenCalledTimes(1);
   });
 

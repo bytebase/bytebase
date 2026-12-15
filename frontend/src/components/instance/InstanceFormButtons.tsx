@@ -303,7 +303,7 @@ export function InstanceFormButtons({
     try {
       createdInstance = await useAppStore
         .getState()
-        .createInstance(payload, false, { parent, byCaller: true });
+        .createInstance(payload, false, parent ? { parent } : undefined);
     } catch (error) {
       setCreateFailure({
         message: extractGrpcErrorMessage(error),

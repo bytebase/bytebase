@@ -588,9 +588,7 @@ function EnvironmentDeleteDialog({
     lock(true);
     setDeleteError("");
     try {
-      await store.deleteEnvironment(target.environment.name, {
-        byCaller: true,
-      });
+      await store.deleteEnvironment(target.environment.name);
     } catch (error) {
       const { code, rawMessage } = ConnectError.from(error);
       if (

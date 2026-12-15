@@ -504,7 +504,6 @@ test.describe("Multi-statement and batch export access checks (C10)", () => {
   }
 
   async function checkVirtualScroll() {
-    await expect(page.getByText(/Grant lookup unavailable/)).toHaveCount(0);
     const grid = page.locator("[data-query-result-table-grid]:visible").first();
     const first = grid.getByText("row-1", { exact: true });
     const last = grid.getByText("row-1000", { exact: true });

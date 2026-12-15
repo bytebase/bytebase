@@ -72,23 +72,20 @@ export function SQLReviewVersionSwitch() {
     setSwitching(true);
     setSaveError("");
     try {
-      await useAppStore.getState().upsertPolicy(
-        {
-          parentPath: workspace,
+      await useAppStore.getState().upsertPolicy({
+        parentPath: workspace,
+        policy: {
+          type: PolicyType.REVIEW_RULE,
+          resourceType: PolicyResourceType.WORKSPACE,
+          enforce: true,
           policy: {
-            type: PolicyType.REVIEW_RULE,
-            resourceType: PolicyResourceType.WORKSPACE,
-            enforce: true,
-            policy: {
-              case: "reviewRulePolicy",
-              value: create(ReviewRulePolicySchema, {
-                rules: version === "v1" ? [] : [...STANDARD_RULE_TYPES],
-              }),
-            },
+            case: "reviewRulePolicy",
+            value: create(ReviewRulePolicySchema, {
+              rules: version === "v1" ? [] : [...STANDARD_RULE_TYPES],
+            }),
           },
         },
-        { byCaller: true }
-      );
+      });
     } catch (error) {
       switchingRef.current = false;
       setSwitching(false);

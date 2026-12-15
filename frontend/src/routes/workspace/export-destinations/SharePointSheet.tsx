@@ -21,7 +21,6 @@ import {
 } from "@/components/ui/sheet";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
-import type { ErrorReport } from "@/stores/app/types";
 import {
   ExportSettingSchema,
   Setting_SettingName,
@@ -61,22 +60,18 @@ export function buildSharePointUpdate(
 
 async function saveSharePointSetting(
   setting: SharePointSetting,
-  paths: string[],
-  report?: ErrorReport
+  paths: string[]
 ) {
-  await useAppStore.getState().upsertSetting(
-    {
-      name: Setting_SettingName.EXPORT,
-      value: create(SettingValueSchema, {
-        value: {
-          case: "export",
-          value: create(ExportSettingSchema, { sharepoint: setting }),
-        },
-      }),
-      updateMask: create(FieldMaskSchema, { paths }),
-    },
-    report
-  );
+  await useAppStore.getState().upsertSetting({
+    name: Setting_SettingName.EXPORT,
+    value: create(SettingValueSchema, {
+      value: {
+        case: "export",
+        value: create(ExportSettingSchema, { sharepoint: setting }),
+      },
+    }),
+    updateMask: create(FieldMaskSchema, { paths }),
+  });
 }
 
 interface Props {
@@ -216,11 +211,10 @@ function SharePointForm({
   const remove = () =>
     run(
       () =>
-        saveSharePointSetting(
-          create(SharePointSettingSchema, {}),
-          [`${MASK_PREFIX}.tenant_id`, `${MASK_PREFIX}.client_id`],
-          { byCaller: true }
-        ),
+        saveSharePointSetting(create(SharePointSettingSchema, {}), [
+          `${MASK_PREFIX}.tenant_id`,
+          `${MASK_PREFIX}.client_id`,
+        ]),
       t("common.removed")
     );
 

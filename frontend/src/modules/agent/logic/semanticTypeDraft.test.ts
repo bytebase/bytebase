@@ -136,17 +136,9 @@ describe("semanticTypeDraft", () => {
     const prepared = await prepareSemanticTypeDraft(proposal, context);
     const validated = await validateSemanticTypeDraftForSave(
       prepared.draft,
-      context,
-      { byCaller: true }
+      context
     );
 
-    expect(mocks.refreshSubscription).toHaveBeenLastCalledWith({
-      byCaller: true,
-    });
-    expect(mocks.getMaskingSetup).toHaveBeenLastCalledWith({
-      workspaceName: context.workspaceName,
-      report: { byCaller: true },
-    });
     expect(prepared.draft.title).toBe(proposal.title);
     expect(validated.draft).toEqual(prepared.draft);
     expect(validated.types).toEqual([]);

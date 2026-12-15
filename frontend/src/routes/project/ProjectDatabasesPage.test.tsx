@@ -343,10 +343,12 @@ describe("ProjectDatabasesPage", () => {
     expect(alert).toHaveClass("border-error/40", "bg-error/10", "mt-4");
     expect(alert.nextElementSibling).toHaveClass("mt-4");
     expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith(
-      [expect.objectContaining({ name })], "projects/default", undefined, { byCaller: true }
+      [expect.objectContaining({ name })], "projects/default"
     );
     const { pushNotification } = await import("@/stores");
-    expect(pushNotification).not.toHaveBeenCalled();
+    expect(pushNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ style: "CRITICAL", title: "common.failed" })
+    );
     expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
     act(() => root.unmount()); container.remove();
   });
@@ -1261,7 +1263,7 @@ describe("ProjectDatabasesPage", () => {
       await Promise.resolve();
     });
 
-    expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith([expect.objectContaining({ name: "instances/prod/databases/app" })], "projects/target", undefined, { byCaller: true });
+    expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith([expect.objectContaining({ name: "instances/prod/databases/app" })], "projects/target");
     if (fails) {
       expect(mocks.transferFailure).toHaveBeenCalledWith(expect.objectContaining({ message: "Transfer failed" }));
       expect(mocks.routerPush).not.toHaveBeenCalled();

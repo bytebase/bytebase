@@ -1174,7 +1174,7 @@ describe("ProjectDatabaseDetailPage", () => {
     });
 
     expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith(
-      [expect.objectContaining({ name: "instances/inst1/databases/db1", project: "projects/proj1" })], "projects/proj2", undefined, { byCaller: true }
+      [expect.objectContaining({ name: "instances/inst1/databases/db1", project: "projects/proj1" })], "projects/proj2"
     );
     expect(mocks.routerReplace).toHaveBeenCalledWith({
       name: mocks.routeNames.databaseDetail,

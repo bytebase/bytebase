@@ -298,19 +298,16 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
         })
     );
 
-    await useAppStore.getState().upsertPolicy(
-      {
-        parentPath: database.project,
+    await useAppStore.getState().upsertPolicy({
+      parentPath: database.project,
+      policy: {
+        ...policy,
         policy: {
-          ...policy,
-          policy: {
-            case: "maskingExemptionPolicy",
-            value: create(MaskingExemptionPolicySchema, { exemptions }),
-          },
+          case: "maskingExemptionPolicy",
+          value: create(MaskingExemptionPolicySchema, { exemptions }),
         },
       },
-      { byCaller: true }
-    );
+    });
   };
 
   const handleDelete = async (
@@ -329,9 +326,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
         item.classificationId = "";
       }
       try {
-        await useAppStore
-          .getState()
-          .updateDatabaseCatalog(catalog, { byCaller: true });
+        await useAppStore.getState().updateDatabaseCatalog(catalog);
       } catch (error) {
         if (hasSemanticType(item.target)) {
           item.target.semanticType = previousSemanticType;

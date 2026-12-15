@@ -1,5 +1,5 @@
-import { Code, ConnectError } from "@connectrpc/connect";
-import { callerErrorOptions } from "@/api/context-key";
+import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
+import { skipErrorNotificationContextKey } from "@/api/context-key";
 
 // The per-resource failures the all-or-nothing BatchGet contract introduces.
 // Only these are worth a per-name retry; anything else is a real error.
@@ -275,7 +275,14 @@ export function defaultProjectName(get: () => AppStoreState) {
 
 // Call options for a request the caller reports the failure of itself.
 export function callOptions(report: ErrorReport | undefined) {
-  return report?.byCaller ? callerErrorOptions() : undefined;
+  return report?.byCaller
+    ? {
+        contextValues: createContextValues().set(
+          skipErrorNotificationContextKey,
+          true
+        ),
+      }
+    : undefined;
 }
 
 export function isConnectAlreadyExists(error: unknown): error is ConnectError {

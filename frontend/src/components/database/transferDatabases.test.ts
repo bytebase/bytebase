@@ -1,7 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { skipErrorNotificationContextKey } from "@/api/context-key";
 import { DatabaseSchema$ as DatabaseSchema } from "@/types/proto-es/v1/database_service_pb";
 import { transferDatabasesToProject } from "./transferDatabases";
 
@@ -43,28 +42,11 @@ describe("transferDatabasesToProject", () => {
     mocks.batchUpdateDatabases.mockResolvedValue(undefined);
     await transferDatabasesToProject([first, second], destination);
     expect(mocks.getDatabase).toHaveBeenCalledTimes(2);
-    expect(mocks.getDatabase.mock.calls[0][1]).toBeUndefined();
-    expect(mocks.batchUpdateDatabases.mock.calls[0][1]).toBeUndefined();
     expect(
       mocks.batchUpdateDatabases.mock.calls[0][0].requests.map(
         (r: { database: { name: string } }) => r.database.name
       )
     ).toEqual([second.name]);
-  });
-
-  test("only delegates verification and update errors when the caller reports them", async () => {
-    mocks.getDatabase.mockResolvedValue(first);
-    await transferDatabasesToProject([first], destination, undefined, {
-      byCaller: true,
-    });
-    expect(
-      mocks.getDatabase.mock.calls[0][1].contextValues.get(
-        skipErrorNotificationContextKey
-      )
-    ).toBe(true);
-    expect(mocks.batchUpdateDatabases.mock.calls[0][1]).toEqual({
-      byCaller: true,
-    });
   });
 
   test("does not replay partial success after a failed batch", async () => {
@@ -138,8 +120,7 @@ describe("workspace transfer verification", () => {
       expect.objectContaining({
         parent: workspace,
         filter: 'instance == "instances/test" && name.contains("first")',
-      }),
-      undefined
+      })
     );
     expect(
       mocks.batchUpdateDatabases.mock.calls[0][0].requests.map(
@@ -307,8 +288,7 @@ describe("workspace transfer verification", () => {
       expect.objectContaining({
         filter:
           'instance == "instances/test" && name.contains("report\\\"\\\\draft\\n")',
-      }),
-      undefined
+      })
     );
     expect(
       mocks.batchUpdateDatabases.mock.calls[0][0].requests[0].database.name

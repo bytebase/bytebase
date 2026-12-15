@@ -914,7 +914,6 @@ function TableDetailSheetContent({
       columnCatalog: {
         classification: classificationId,
       },
-      report: classificationId ? undefined : { byCaller: true },
       notification: !classificationId
         ? t("common.removed")
         : t("common.update"),
@@ -937,7 +936,6 @@ function TableDetailSheetContent({
       columnCatalog: {
         semanticType: semanticTypeId,
       },
-      report: semanticTypeId ? undefined : { byCaller: true },
       notification: !semanticTypeId ? t("common.removed") : t("common.update"),
     });
   };

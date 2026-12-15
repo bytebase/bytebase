@@ -1093,9 +1093,7 @@ export function IDPDetailPage() {
 
   const canRemoveProvider = async (targetName: string) => {
     if (currentIdpNameRef.current !== targetName) return false;
-    const info = await useAppStore
-      .getState()
-      .fetchAuthenticationInfo(undefined, { byCaller: true });
+    const info = await useAppStore.getState().fetchAuthenticationInfo();
     if (
       currentIdpNameRef.current !== targetName ||
       !hasWorkspacePermissionV2("bb.identityProviders.delete")
@@ -1143,6 +1141,11 @@ export function IDPDetailPage() {
 
   const handleDelete = async () => {
     if (!hasWorkspacePermissionV2("bb.identityProviders.delete")) {
+      pushNotification({
+        module: "bytebase",
+        style: "WARN",
+        title: t("identity-provider.identity-provider-permission-denied"),
+      });
       throw new Error(
         t("identity-provider.identity-provider-permission-denied")
       );
@@ -1151,27 +1154,36 @@ export function IDPDetailPage() {
     const target = deleteTargetRef.current;
     if (!target || currentIdpNameRef.current !== target.name) return false;
 
-    if (
-      !(await canRemoveProvider(target.name)) ||
-      deleteTargetRef.current !== target
-    )
-      return false;
-    await deleteIdentityProvider(target.name, { byCaller: true });
-    if (
-      currentIdpNameRef.current !== target.name ||
-      deleteTargetRef.current !== target
-    )
-      return;
+    try {
+      if (
+        !(await canRemoveProvider(target.name)) ||
+        deleteTargetRef.current !== target
+      )
+        return false;
+      await deleteIdentityProvider(target.name);
+      if (
+        currentIdpNameRef.current !== target.name ||
+        deleteTargetRef.current !== target
+      )
+        return;
 
-    pushNotification({
-      module: "bytebase",
-      style: "SUCCESS",
-      title: t("identity-provider.identity-provider-deleted"),
-    });
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("identity-provider.identity-provider-deleted"),
+      });
 
-    router.replace({
-      name: WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
-    });
+      router.replace({
+        name: WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
+      });
+    } catch (error) {
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("identity-provider.identity-provider-delete-failed"),
+      });
+      throw error;
+    }
 
     setShowDeleteConfirm(false);
   };

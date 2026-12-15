@@ -422,9 +422,9 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
   const handleAction = useCallback(
     async (type: "activate" | "revoke", grant: AccessGrant) => {
       if (type === "activate") {
-        await activateAccessGrant(grant.name, { byCaller: true });
+        await activateAccessGrant(grant.name);
       } else {
-        await revokeAccessGrant(grant.name, { byCaller: true });
+        await revokeAccessGrant(grant.name);
       }
       pushNotification({
         module: "bytebase",

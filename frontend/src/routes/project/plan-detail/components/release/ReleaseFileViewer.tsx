@@ -106,7 +106,7 @@ function ReleaseFileViewerContent({
   useEffect(() => {
     if (!sheetName) return;
     let canceled = false;
-    void fetchSheet(sheetName, true, { byCaller: true })
+    void fetchSheet(sheetName, true)
       .catch(() => undefined)
       .then((value) => {
         if (!canceled) setSheet({ name: sheetName, value });

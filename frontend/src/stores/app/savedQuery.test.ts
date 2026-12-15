@@ -1,7 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { beforeEach, expect, test, vi } from "vitest";
 import { createStore } from "zustand/vanilla";
-import { skipErrorNotificationContextKey } from "@/api/context-key";
 import { SavedQuerySchema } from "@/types/proto-es/v1/saved_query_service_pb";
 import { createSavedQuerySlice } from "./savedQuery";
 import type { AppStoreState } from "./types";
@@ -9,8 +8,6 @@ import type { AppStoreState } from "./types";
 const api = vi.hoisted(() => ({
   getSavedQuery: vi.fn(),
   getSavedQueryPolicy: vi.fn(),
-  searchSavedQueries: vi.fn(),
-  searchSavedQueryFolders: vi.fn(),
 }));
 
 vi.mock("@/api", () => ({ savedQueryServiceClientConnect: api }));
@@ -60,26 +57,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.getSavedQuery.mockResolvedValue(query);
   api.getSavedQueryPolicy.mockResolvedValue({ bindings: [] });
-});
-
-test("verification refresh owns folder and root page errors without suppressing ordinary reads", async () => {
-  const { store } = setup();
-  const { searchSavedQueryFolders, fetchSavedQueryList } = store.getState();
-  api.searchSavedQueryFolders.mockResolvedValue({ folders: [] });
-  api.searchSavedQueries.mockResolvedValue({
-    savedQueries: [],
-    nextPageToken: "",
-  });
-  await searchSavedQueryFolders(query.project, "", { byCaller: true });
-  await fetchSavedQueryList(query.project, "", { report: { byCaller: true } });
-  await searchSavedQueryFolders(query.project, "");
-  await fetchSavedQueryList(query.project, "");
-  for (const read of [api.searchSavedQueryFolders, api.searchSavedQueries]) {
-    expect(
-      read.mock.calls[0][1].contextValues.get(skipErrorNotificationContextKey)
-    ).toBe(true);
-    expect(read.mock.calls[1][1]).toBeUndefined();
-  }
 });
 
 test("canceled worksheet reads do not start related reads or cache an unhydrated result", async () => {

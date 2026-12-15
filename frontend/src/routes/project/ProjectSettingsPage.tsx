@@ -678,27 +678,21 @@ export function ProjectSettingsPage() {
       setDangerError("");
       try {
         if (action === "archive") {
-          await useAppStore
-            .getState()
-            .archiveProject(project, { byCaller: true });
+          await useAppStore.getState().archiveProject(project);
           pushNotification({
             module: "bytebase",
             style: "SUCCESS",
             title: `${project.title || project.name} ${t("common.archived")}`,
           });
         } else if (action === "restore") {
-          await useAppStore
-            .getState()
-            .restoreProject(project, { byCaller: true });
+          await useAppStore.getState().restoreProject(project);
           pushNotification({
             module: "bytebase",
             style: "SUCCESS",
             title: `${project.title || project.name} ${t("common.restored")}`,
           });
         } else if (action === "delete") {
-          await useAppStore.getState().deleteProject(project.name, {
-            byCaller: true,
-          });
+          await useAppStore.getState().deleteProject(project.name);
           pushNotification({
             module: "bytebase",
             style: "SUCCESS",

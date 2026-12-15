@@ -358,7 +358,7 @@ export function SQLReviewPage() {
 
   const handleDelete = useCallback(
     async (policy: SQLReviewPolicy) => {
-      await sqlReviewStore.removeReviewPolicy(policy.id, { byCaller: true });
+      await sqlReviewStore.removeReviewPolicy(policy.id);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",

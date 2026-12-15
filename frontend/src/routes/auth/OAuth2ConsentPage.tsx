@@ -78,7 +78,7 @@ export function OAuth2ConsentPage() {
   // card this feeds says the same thing in words the person can act on.
   const readCeiling = useCallback(async (): Promise<MCPSetting | undefined> => {
     try {
-      const info = await refreshServerInfo({ byCaller: true });
+      const info = await refreshServerInfo();
       return info?.mcpSetting;
     } catch {
       return undefined;
@@ -166,7 +166,7 @@ export function OAuth2ConsentPage() {
     if (!workspaceName || workspaceName === currentWorkspace?.name) return;
     setSubmitting(true);
     try {
-      await switchWorkspace(workspaceName, false, true, { byCaller: true });
+      await switchWorkspace(workspaceName, false);
       globalThis.location.reload();
     } catch {
       setError(t("oauth2.consent.error-switch-failed"));

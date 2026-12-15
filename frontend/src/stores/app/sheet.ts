@@ -7,7 +7,7 @@ import {
 } from "@/types/proto-es/v1/sheet_service_pb";
 import { extractSheetUID, isSheetContentComplete } from "@/utils/v1/sheet";
 import type { AppSliceCreator, SheetSlice } from "./types";
-import { callOptions, toError } from "./utils";
+import { toError } from "./utils";
 
 function isValidSheetName(name: string): boolean {
   if (typeof name !== "string") return false;
@@ -20,7 +20,7 @@ export const createSheetSlice: AppSliceCreator<SheetSlice> = (set, get) => ({
   sheetRequests: {},
   sheetErrorsByName: {},
 
-  fetchSheet: async (name, raw = false, report) => {
+  fetchSheet: async (name, raw = false) => {
     if (!isValidSheetName(name)) return undefined;
     const existing = get().sheetsByName[name];
     // Sheets are immutable, so a complete cached copy satisfies raw consumers
@@ -28,9 +28,7 @@ export const createSheetSlice: AppSliceCreator<SheetSlice> = (set, get) => ({
     if (existing && (!raw || isSheetContentComplete(existing))) {
       return existing;
     }
-    // Only coalesce requests whose failures have the same notification owner.
-    const key = report?.byCaller ? `caller:${name}` : name;
-    const pending = get().sheetRequests[key];
+    const pending = get().sheetRequests[name];
     // A pending raw request satisfies everyone; a pending preview request may
     // resolve to truncated content, so a raw consumer can't join it.
     if (pending && (pending.raw || !raw)) return pending.request;
@@ -39,16 +37,13 @@ export const createSheetSlice: AppSliceCreator<SheetSlice> = (set, get) => ({
     // later raw request may have replaced a preview's entry, and that raw
     // request must keep coalescing until it resolves.
     const clearOwnRequest = (requests: SheetSlice["sheetRequests"]) => {
-      if (requests[key]?.request !== request) return requests;
-      const { [key]: _omit, ...rest } = requests;
+      if (requests[name]?.request !== request) return requests;
+      const { [name]: _omit, ...rest } = requests;
       return rest;
     };
 
     const request = sheetServiceClientConnect
-      .getSheet(
-        createProto(GetSheetRequestSchema, { name, raw }),
-        callOptions(report)
-      )
+      .getSheet(createProto(GetSheetRequestSchema, { name, raw }))
       .then((sheet: Sheet) => {
         set((state) => {
           const cached = state.sheetsByName[sheet.name];
@@ -87,7 +82,7 @@ export const createSheetSlice: AppSliceCreator<SheetSlice> = (set, get) => ({
     set((state) => ({
       sheetRequests: {
         ...state.sheetRequests,
-        [key]: { raw, request },
+        [name]: { raw, request },
       },
     }));
     return request;

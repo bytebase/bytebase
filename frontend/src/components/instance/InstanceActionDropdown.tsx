@@ -113,9 +113,7 @@ export function InstanceActionDropdown({
     archivingRef.current = true;
     setArchiving(true);
     try {
-      await useAppStore
-        .getState()
-        .archiveInstance(instance, force, { byCaller: true });
+      await useAppStore.getState().archiveInstance(instance, force);
     } catch (error) {
       const rejected =
         error instanceof ConnectError &&

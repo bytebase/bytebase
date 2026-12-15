@@ -14,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { useOptionalCurrentUser, useWorkspace } from "@/hooks/useAppState";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
-import { callOptions } from "@/stores/app/utils";
 import { PresetRoleType } from "@/types/iam/role";
 import { userBindingPrefix } from "@/types/v1/user";
 import { hasWorkspacePermissionV2 } from "@/utils";
@@ -90,12 +89,9 @@ export function DangerZoneSection() {
     try {
       // The backend removes the user from the workspace IAM, switches to
       // the next available workspace, and sets new auth cookies.
-      await workspaceServiceClientConnect.leaveWorkspace(
-        {
-          name: workspace.name,
-        },
-        callOptions({ byCaller: true })
-      );
+      await workspaceServiceClientConnect.leaveWorkspace({
+        name: workspace.name,
+      });
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
@@ -103,6 +99,11 @@ export function DangerZoneSection() {
       });
       window.location.href = "/";
     } catch (error) {
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("settings.general.workspace.danger-zone.exit-failed"),
+      });
       setExiting(false);
       throw error;
     }

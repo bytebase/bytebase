@@ -1,7 +1,6 @@
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { StrictMode, type MouseEvent, type ReactNode } from "react";
 import { describe, expect, test, vi } from "vitest";
-import { skipErrorNotificationContextKey } from "@/api/context-key";
 import { PROJECT_V1_ROUTE_DETAIL } from "@/app/router/handles";
 import type { SelectionAction } from "@/components/SelectionActionBar";
 import { pushNotification } from "@/stores";
@@ -242,12 +241,19 @@ describe("ProjectsPage", () => {
       expect(error).toHaveTextContent(`project.batch.${action}.error`);
       expect(error).toHaveClass("mt-4");
       expect(submit.parentElement).toHaveClass("mt-4");
-      expect(save).toHaveBeenCalledWith([project.name], { byCaller: true });
-      expect(pushNotification).not.toHaveBeenCalled();
+      expect(save).toHaveBeenCalledWith([project.name]);
+      expect(pushNotification).toHaveBeenCalledWith(expect.objectContaining({
+        style: "CRITICAL",
+        title: `project.batch.${action}.error`,
+        description: "Operation blocked by policy",
+      }));
       fireEvent.click(submit);
       await waitFor(() => expect(view.queryByRole(role)).toBeNull());
       expect(save).toHaveBeenCalledTimes(2);
-      expect(pushNotification).toHaveBeenCalledOnce();
+      expect(pushNotification).toHaveBeenLastCalledWith(expect.objectContaining({
+        style: "SUCCESS",
+        title: `project.batch.${action}.success`,
+      }));
     } finally {
       view.unmount();
       mocks.canManage.mockReturnValue(false);
@@ -268,8 +274,7 @@ describe("ProjectsPage", () => {
       const popover = within(await view.findByRole("dialog"));
       fireEvent.click(popover.getByRole("button", { name: "common.archive" }));
       expect(await popover.findByRole("alert")).toHaveTextContent("Operation blocked by policy");
-      expect(mocks.archiveProject).toHaveBeenCalledWith(project, { byCaller: true });
-      expect(pushNotification).not.toHaveBeenCalled();
+      expect(mocks.archiveProject).toHaveBeenCalledWith(project);
     } finally {
       view.unmount();
       mocks.canManage.mockReturnValue(false);
@@ -303,13 +308,6 @@ describe("ProjectsPage", () => {
     await waitFor(() => expect(mocks.restoreProject).toHaveBeenCalledTimes(3));
     await act(async () => finish());
     await waitFor(() => expect(view.getByLabelText("Selected projects")).toHaveTextContent(/^projects\/failed$/));
-    expect(pushNotification).toHaveBeenCalledOnce();
-    for (const [, report] of mocks.restoreProject.mock.calls) {
-      expect(report).toEqual({ byCaller: true });
-    }
-    for (const [, options] of mocks.getProject.mock.calls) {
-      expect(options?.contextValues?.get(skipErrorNotificationContextKey)).toBe(true);
-    }
     expect(mocks.fetchProjectList.mock.calls.length).toBeGreaterThan(1);
     restored.add(names[2]);
     fireEvent.click(view.getByRole("button", { name: "common.restore" }));

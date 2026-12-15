@@ -856,7 +856,6 @@ describe("GlobalMaskingPage", () => {
       expect(checkFailure.closest('[role="alert"]')).toContainElement(recheck);
       expect(screen.queryByText("agent.masking-rule-draft.queue.needs-recheck")).toBeNull();
       expect(screen.queryByText(prefix + "error.save-failed")).toBeNull();
-      expect(state.refreshSubscription).toHaveBeenLastCalledWith({ byCaller: true });
       expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue(
         agentDraft.title
       );
@@ -2134,7 +2133,6 @@ describe("GlobalMaskingPage", () => {
     expect(alert.parentElement).toHaveClass("gap-4");
     expect(alert).toContainElement(screen.getByText(prefix + "error.save-failed"));
     expect(alert).toHaveTextContent("write failed");
-    expect(state.upsertPolicy).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
     expect(name).toHaveValue("Retry title");
     expect(screen.getByRole("textbox", { name: prefix + "name" })).toBe(name);
     fireEvent.click(screen.getByRole("button", { name: prefix + "save-rule" }));
@@ -2244,7 +2242,6 @@ describe("GlobalMaskingPage", () => {
     expect(error).toHaveTextContent("common.failed");
     expect(screen.queryByText(prefix + "error.save-failed")).toBeNull();
     expect(error).toHaveTextContent("delete failed");
-    expect(state.upsertPolicy).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
     expect(screen.getAllByTestId("masking-rule-row")).toHaveLength(2);
     fireEvent.click(
       within(popup).getByRole("button", { name: "common.delete" })
@@ -2335,7 +2332,6 @@ describe("GlobalMaskingPage", () => {
     fireEvent.click(action);
     const error = await screen.findByText(prefix + "error.save-failed");
     expect(error.closest('[role="alert"]')).toHaveTextContent("Policy update failed");
-    expect(state.upsertPolicy).toHaveBeenCalledWith(expect.anything(), { byCaller: true });
     fireEvent.click(action);
     await waitFor(() => expect(error).not.toBeInTheDocument());
     expect(state.upsertPolicy).toHaveBeenCalledTimes(2);

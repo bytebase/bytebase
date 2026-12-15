@@ -49,7 +49,6 @@ test.each(deleteSurfaces)("$surface shows one failure alert and retries only fai
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Delete" })).toBeNull());
   expect(mocks.deleteRevision.mock.calls.map(([name]) => name)).toEqual([revisions[0].name, revisions[1].name, revisions[1].name]);
-  expect(mocks.deleteRevision.mock.calls.map(([, report]) => report)).toEqual(Array(3).fill({ byCaller: true }));
 });
 
 test("non-versioned revision removal is contextual and sends no request before confirmation", async () => {

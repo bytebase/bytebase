@@ -1,11 +1,7 @@
 import { create as createProto } from "@bufbuild/protobuf";
 import { Code, createContextValues } from "@connectrpc/connect";
 import { projectServiceClientConnect } from "@/api";
-import {
-  ignoredCodesContextKey,
-  silentContextKey,
-  skipErrorNotificationContextKey,
-} from "@/api/context-key";
+import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
 import { isValidProjectName } from "@/lib/resourceName";
 import { UNKNOWN_ID } from "@/types/const";
 import { State } from "@/types/proto-es/v1/common_pb";
@@ -189,7 +185,7 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       return request;
     },
 
-    batchFetchProjects: async (names, silent = false, report) => {
+    batchFetchProjects: async (names, silent = false) => {
       const validNames = [...new Set(names)].filter(
         (name) => isValidProjectName(name) && name !== defaultProjectName(get)
       );
@@ -209,8 +205,7 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
                 Code.NotFound,
                 Code.PermissionDenied,
               ])
-              .set(silentContextKey, silent)
-              .set(skipErrorNotificationContextKey, report?.byCaller ?? false),
+              .set(silentContextKey, silent),
           }
         );
         set((state) => ({
@@ -378,26 +373,23 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       return response;
     },
 
-    archiveProject: async (project, report) => {
+    archiveProject: async (project) => {
       await projectServiceClientConnect.deleteProject(
-        createProto(DeleteProjectRequestSchema, { name: project.name }),
-        callOptions(report)
+        createProto(DeleteProjectRequestSchema, { name: project.name })
       );
       upsertProjects([{ ...project, state: State.DELETED }]);
     },
 
-    restoreProject: async (project, report) => {
+    restoreProject: async (project) => {
       const response = await projectServiceClientConnect.undeleteProject(
-        createProto(UndeleteProjectRequestSchema, { name: project.name }),
-        callOptions(report)
+        createProto(UndeleteProjectRequestSchema, { name: project.name })
       );
       upsertProjects([response]);
     },
 
-    deleteProject: async (project, report) => {
+    deleteProject: async (project) => {
       await projectServiceClientConnect.deleteProject(
-        createProto(DeleteProjectRequestSchema, { name: project, purge: true }),
-        callOptions(report)
+        createProto(DeleteProjectRequestSchema, { name: project, purge: true })
       );
       set((state) => {
         const { [project]: _removed, ...projectsByName } = state.projectsByName;
@@ -405,10 +397,9 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       });
     },
 
-    batchDeleteProjects: async (projectNames, report) => {
+    batchDeleteProjects: async (projectNames) => {
       await projectServiceClientConnect.batchDeleteProjects(
-        createProto(BatchDeleteProjectsRequestSchema, { names: projectNames }),
-        callOptions(report)
+        createProto(BatchDeleteProjectsRequestSchema, { names: projectNames })
       );
       const deleted = projectNames
         .map((name) => get().projectsByName[name])
@@ -417,13 +408,12 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       upsertProjects(deleted);
     },
 
-    batchPurgeProjects: async (projectNames, report) => {
+    batchPurgeProjects: async (projectNames) => {
       await projectServiceClientConnect.batchDeleteProjects(
         createProto(BatchDeleteProjectsRequestSchema, {
           names: projectNames,
           purge: true,
-        }),
-        callOptions(report)
+        })
       );
       set((state) => {
         const next = { ...state.projectsByName };

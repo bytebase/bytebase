@@ -22,7 +22,6 @@ import { isValidDatabaseName } from "@/types/v1/database";
 import { extractSavedQueryID } from "@/utils/v1/savedQuery";
 import { setSavedQueryAccess } from "./savedQueryAccess";
 import type { AppSliceCreator, SavedQuerySlice, SavedQueryView } from "./types";
-import { callOptions } from "./utils";
 
 const cacheKey = (uid: string, view: SavedQueryView) => `${uid}:${view}`;
 
@@ -188,8 +187,7 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
           filter,
           pageSize: params.pageSize,
           pageToken: params.pageToken,
-        }),
-        callOptions(params.report)
+        })
       );
       await hydrateRelatedResources(response.savedQueries);
       for (const savedQuery of response.savedQueries) {
@@ -201,14 +199,13 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
       };
     },
 
-    searchSavedQueryFolders: async (parent, filter, report) => {
+    searchSavedQueryFolders: async (parent, filter) => {
       const response =
         await savedQueryServiceClientConnect.searchSavedQueryFolders(
           createProto(SearchSavedQueryFoldersRequestSchema, {
             parent,
             filter,
-          }),
-          callOptions(report)
+          })
         );
       return response.folders;
     },
@@ -241,10 +238,9 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
       return response;
     },
 
-    deleteSavedQueryByName: async (name, report) => {
+    deleteSavedQueryByName: async (name) => {
       await savedQueryServiceClientConnect.deleteSavedQuery(
-        createProto(DeleteSavedQueryRequestSchema, { name }),
-        callOptions(report)
+        createProto(DeleteSavedQueryRequestSchema, { name })
       );
       const uid = extractSavedQueryID(name);
       set((s) => {
@@ -272,14 +268,13 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
       }
     },
 
-    moveMySavedQueries: async (parent, params, report) => {
+    moveMySavedQueries: async (parent, params) => {
       const response = await savedQueryServiceClientConnect.moveMySavedQueries(
         createProto(MoveMySavedQueriesRequestSchema, {
           parent,
           sourceFolder: params.sourceFolder,
           targetFolder: params.targetFolder,
-        }),
-        callOptions(report)
+        })
       );
       return response.movedCount;
     },
@@ -296,19 +291,17 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
       }
     },
 
-    getSavedQueryPolicy: async (name, report) =>
+    getSavedQueryPolicy: async (name) =>
       await savedQueryServiceClientConnect.getSavedQueryPolicy(
-        createProto(GetSavedQueryPolicyRequestSchema, { resource: name }),
-        callOptions(report)
+        createProto(GetSavedQueryPolicyRequestSchema, { resource: name })
       ),
 
-    setSavedQueryPolicy: async (name, policy, report) => {
+    setSavedQueryPolicy: async (name, policy) => {
       const updated = await savedQueryServiceClientConnect.setSavedQueryPolicy(
         createProto(SetSavedQueryPolicyRequestSchema, {
           resource: name,
           policy,
-        }),
-        callOptions(report)
+        })
       );
       // The caller's own level can change with the policy they just wrote --
       // an admin can demote themselves -- so drop the cached value rather than

@@ -57,7 +57,8 @@ const mergeBinding = ({
 // than letting it overwrite the edit that got there first. The policy this
 // store holds is then the stale one that lost, so a retry would replay the same
 // conflict forever -- refetch it so the next attempt carries the etag it lost
-// to. The original write error still reaches its own reporter.
+// to. The error itself is reported by the notification interceptor, as every
+// other request failure is.
 const recoverFromIamPolicyConflict = async (
   error: unknown,
   refetch: () => Promise<unknown>
@@ -311,8 +312,7 @@ export const createIamSlice: AppSliceCreator<IamSlice> = (set, get) => ({
       return;
     }
     const current =
-      get().workspacePolicy ??
-      (await get().fetchWorkspaceIamPolicy(false, report));
+      get().workspacePolicy ?? (await get().fetchWorkspaceIamPolicy());
     let policy = cloneDeep(current);
     for (const patch of batchPatch) {
       policy = mergeBinding({ ...patch, policy });

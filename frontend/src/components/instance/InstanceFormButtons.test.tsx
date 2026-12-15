@@ -460,7 +460,6 @@ describe("InstanceFormButtons", () => {
       false,
       {
         parent: "projects/demo",
-        byCaller: true,
       }
     );
     expect(mocks.fetchDatabases).not.toHaveBeenCalled();
@@ -575,7 +574,7 @@ describe("InstanceFormButtons", () => {
         syncDatabases: create(SyncDatabasesSchema, { databases: [] }),
       }),
       false,
-      { parent: undefined, byCaller: true }
+      undefined
     );
 
     await act(async () => {

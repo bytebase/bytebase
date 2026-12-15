@@ -61,7 +61,9 @@ export function ConfirmationPopover({
   const submittingRef = useRef(false);
   const mountedRef = useRef(true);
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<{ title?: string; message: string }>();
+  const [failure, setFailure] = useState<
+    "keep-open" | { title?: string; message: string }
+  >();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -90,8 +92,9 @@ export function ConfirmationPopover({
     setFailure(undefined);
     try {
       const result = await onConfirm();
-      if (!mountedRef.current || result === "keep-open") return;
-      if (result === false) setFailure({ message: t("common.failed") });
+      if (!mountedRef.current) return;
+      if (result === "keep-open") setFailure(result);
+      else if (result === false) setFailure({ message: t("common.failed") });
       else onOpenChange(false);
     } catch (error) {
       if (!mountedRef.current) return;
@@ -113,7 +116,30 @@ export function ConfirmationPopover({
   };
 
   return (
-    <Popover open={open} onOpenChange={changeOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        // Dismissing an error notification must not also cancel the retry.
+        if (
+          !nextOpen &&
+          failure &&
+          (details.reason === "outside-press" || details.reason === "focus-out")
+        ) {
+          const target =
+            details.event instanceof FocusEvent
+              ? details.event.relatedTarget
+              : details.event.target;
+          if (
+            target instanceof Element &&
+            target.closest('[data-slot="toast-close"]')
+          ) {
+            details.cancel();
+            return;
+          }
+        }
+        changeOpen(nextOpen);
+      }}
+    >
       {trigger && <PopoverTrigger ref={triggerRef} render={trigger} />}
       <PopoverContent
         anchor={anchor}
@@ -139,7 +165,7 @@ export function ConfirmationPopover({
             </div>
           )}
           {children}
-          {failure && (
+          {failure && failure !== "keep-open" && (
             <Alert
               variant="error"
               title={failure.title}

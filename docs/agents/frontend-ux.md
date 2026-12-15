@@ -403,15 +403,11 @@ solely because that content appears inside a button.
   hide or replace the icon, indent the footer manually, or wrap a caption in a
   custom status panel. An action failure belongs outside the action row.
   Use `FormError` for field validation, not standalone operation failures.
-  Report a failed operation once, in the surface where it can be retried.
-  When the caller displays the error, use `{ byCaller: true }` on supporting
-  store methods to suppress the automatic notification. Pass that option
-  through prerequisite reads and recovery requests that surface in the same
-  alert. Do not use `silent` just to hide a toast: it also changes session
-  and permission handling. A `ConfirmationPopover` can display a safe error
-  detail under `failureTitle`;
-  if the caller renders its own alert instead, return `"keep-open"` to
-  suppress the generic failure.
+  A `ConfirmationPopover` can display a safe error detail under
+  `failureTitle`. If the caller renders its own alert instead, return
+  `"keep-open"` to avoid a second inline failure.
+  Preserve existing error notifications when changing inline alerts. Dismissing
+  a notification must not also dismiss a failed confirmation.
 - Let alerts grow with expanded details. Do not cap the message height or
   pin actions over the text. Keep the alert and its actions reachable
   without resizing the surrounding window.
@@ -930,7 +926,7 @@ arbitrary and off-scale gaps, unsupported radii, native feature controls, raw
 feature tables, fixed shared `Button` height/size overrides, arbitrary
 typography, and ad hoc sheet widths. It checks inline JSX for nested alerts,
 buttons in alert copy, and action rows missing `AlertActions`. Check forwarded
-content and runtime notification counts separately. Every reported violation fails the check;
+content separately. Every reported violation fails the check;
 there is no legacy-debt baseline or baseline-update workflow.
 
 For diagnostic output without a failing exit status, use:
