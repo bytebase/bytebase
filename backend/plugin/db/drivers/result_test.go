@@ -151,6 +151,9 @@ func TestRowValue(t *testing.T) {
 		{odriver.Value{Kind: odriver.Timestamp, Time: at.UTC(), Precision: 3}, &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampValue{TimestampValue: &v1pb.RowValue_Timestamp{GoogleTimestamp: timestamppb.New(at), Accuracy: 3}}}},
 		{odriver.Value{Kind: odriver.TimestampTZ, Time: at, Precision: 7}, &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampTzValue{TimestampTzValue: &v1pb.RowValue_TimestampTZ{GoogleTimestamp: timestamppb.New(at), Zone: "PDT", Offset: -7 * 60 * 60, Accuracy: 7}}}},
 	} {
-		require.Equal(t, tc.want, rowValue(tc.value), tc.value.Kind)
+		require.True(t, proto.Equal(tc.want, RowValue(tc.value)), "RowValue(%v)", tc.value.Kind)
+		var reused v1pb.RowValue
+		SetRowValue(&reused, tc.value)
+		require.True(t, proto.Equal(tc.want, &reused), "SetRowValue(%v)", tc.value.Kind)
 	}
 }

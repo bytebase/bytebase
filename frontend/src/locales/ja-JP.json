@@ -1539,6 +1539,7 @@
     "unexpected-error-description": "このページの表示中に予期しないエラーが発生しました。通常は更新すると解決します。問題が続く場合は、管理者にご報告ください。"
   },
   "export-data": {
+    "all-rows": "すべての行",
     "destination": {
       "download": "ダウンロード",
       "self": "エクスポート先",

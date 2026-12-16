@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"google.golang.org/protobuf/types/known/durationpb"
 
@@ -86,6 +87,8 @@ type Driver interface {
 	Execute(ctx context.Context, statement string, opts ExecuteOptions) (int64, error)
 	// Used for execute readonly SELECT statement
 	QueryConn(ctx context.Context, statement string, queryContext QueryContext) ([]*v1pb.QueryResult, error)
+	// QueryStream streams read-only query results in batches without materializing all rows.
+	QueryStream(ctx context.Context, statement string, queryContext QueryContext, stream odriver.ResultStream) error
 
 	// Sync schema
 	// SyncInstance syncs the instance metadata.

@@ -8,6 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
+	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
@@ -107,6 +108,14 @@ func (d blockingQueryDriver) QueryConn(ctx context.Context, _ string, _ db.Query
 	}
 	<-ctx.Done()
 	return nil, ctx.Err()
+}
+
+func (d blockingQueryDriver) QueryStream(ctx context.Context, _ string, _ db.QueryContext, _ odriver.ResultStream) error {
+	if d.started != nil {
+		d.started()
+	}
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func TestExecuteWithTimeoutTellsCancellationFromTimeout(t *testing.T) {
@@ -343,6 +352,18 @@ type recordingQueryDriver struct {
 func (d *recordingQueryDriver) QueryConn(_ context.Context, _ string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 	d.gotContext = queryContext
 	return []*v1pb.QueryResult{{ColumnNames: []string{"c"}}}, nil
+}
+
+func (d *recordingQueryDriver) QueryStream(_ context.Context, statement string, queryContext db.QueryContext, stream odriver.ResultStream) error {
+	d.gotContext = queryContext
+	if err := stream.OnResultStart(odriver.ResultHeader{
+		StatementIndex: 0,
+		Statement:      statement,
+		Columns:        []odriver.Column{{Name: "c"}},
+	}); err != nil {
+		return err
+	}
+	return stream.OnResultEnd(odriver.ResultEnd{})
 }
 
 func TestExecuteStatementsSkipsMaskingOnUnsupportedEngine(t *testing.T) {

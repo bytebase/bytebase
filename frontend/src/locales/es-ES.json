@@ -1539,6 +1539,7 @@
     "unexpected-error-description": "Se produjo un error inesperado al mostrar esta página. Actualizar suele solucionarlo; si persiste, informa el problema a tu administrador."
   },
   "export-data": {
+    "all-rows": "Todas las filas",
     "destination": {
       "download": "Descarga",
       "self": "Destino",

@@ -308,3 +308,241 @@ func TestRedisRunCommandsOn(t *testing.T) {
 
 	require.ErrorContains(t, query(&fakeSession{}, 99), "unknown RedisRunCommandOn enum")
 }
+
+type recordingResultStream struct {
+	headers []odriver.ResultHeader
+	rows    [][][]odriver.Value
+	ends    []odriver.ResultEnd
+}
+
+func (s *recordingResultStream) OnResultStart(header odriver.ResultHeader) error {
+	s.headers = append(s.headers, header)
+	s.rows = append(s.rows, nil)
+	return nil
+}
+
+func (s *recordingResultStream) OnRows(rows [][]odriver.Value) error {
+	cur := len(s.rows) - 1
+	for _, r := range rows {
+		cp := make([]odriver.Value, len(r))
+		copy(cp, r)
+		s.rows[cur] = append(s.rows[cur], cp)
+	}
+	return nil
+}
+
+func (s *recordingResultStream) OnResultEnd(end odriver.ResultEnd) error {
+	s.ends = append(s.ends, end)
+	return nil
+}
+
+type fakeStreamSession struct {
+	fakeSession
+	streamFn func(ctx context.Context, script string, opts odriver.QueryOptions, stream odriver.ResultStream) error
+	usableFn func(ctx context.Context, results []*odriver.Result, err error) bool
+}
+
+type plainStreamSession struct {
+	fakeSession
+	streamFn func(ctx context.Context, script string, opts odriver.QueryOptions, stream odriver.ResultStream) error
+}
+
+func (s *plainStreamSession) QueryStream(ctx context.Context, script string, opts odriver.QueryOptions, stream odriver.ResultStream) error {
+	return s.streamFn(ctx, script, opts, stream)
+}
+
+type callbackErrStream struct {
+	rowsErr error
+	endErr  error
+}
+
+func (*callbackErrStream) OnResultStart(odriver.ResultHeader) error { return nil }
+func (s *callbackErrStream) OnRows([][]odriver.Value) error         { return s.rowsErr }
+func (s *callbackErrStream) OnResultEnd(odriver.ResultEnd) error    { return s.endErr }
+
+func (s *fakeStreamSession) QueryStream(ctx context.Context, script string, opts odriver.QueryOptions, stream odriver.ResultStream) error {
+	s.statements = append(s.statements, script)
+	s.opts = opts
+	if s.streamFn != nil {
+		return s.streamFn(ctx, script, opts, stream)
+	}
+	return nil
+}
+
+func (s *fakeStreamSession) Usable(ctx context.Context, results []*odriver.Result, err error) bool {
+	if s.usableFn != nil {
+		return s.usableFn(ctx, results, err)
+	}
+	return err == nil
+}
+
+func TestQueryStream(t *testing.T) {
+	ctx := context.Background()
+	failed := errors.New("stream failed")
+
+	t.Run("reuses StreamSession and streams batches", func(t *testing.T) {
+		session := &fakeStreamSession{
+			streamFn: func(_ context.Context, script string, _ odriver.QueryOptions, stream odriver.ResultStream) error {
+				if err := stream.OnResultStart(odriver.ResultHeader{
+					StatementIndex: 0,
+					Statement:      script,
+					Columns:        []odriver.Column{{Name: "n"}},
+				}); err != nil {
+					return err
+				}
+				if err := stream.OnRows([][]odriver.Value{{{Kind: odriver.Int64, Int64: 1}}, {{Kind: odriver.Int64, Int64: 2}}}); err != nil {
+					return err
+				}
+				return stream.OnResultEnd(odriver.ResultEnd{})
+			},
+		}
+		d := fakeOmni(&fakeDriver{})
+		d.session = session
+
+		rec := &recordingResultStream{}
+		require.NoError(t, d.QueryStream(ctx, "SELECT 1", db.QueryContext{Limit: 10}, rec))
+		require.Same(t, session, d.session)
+		require.False(t, session.closed)
+		require.Len(t, rec.headers, 1)
+		require.Equal(t, "SELECT 1", rec.headers[0].Statement)
+		require.Len(t, rec.rows[0], 2)
+		require.Equal(t, int64(2), rec.rows[0][1][0].Int64)
+		require.Equal(t, 10, session.opts.Limit)
+	})
+
+	t.Run("SessionChecker sees zero-row stubs with End.Err and evicts broken session", func(t *testing.T) {
+		stmtErr := errors.New("broken statement")
+		var gotStubs []*odriver.Result
+		session := &fakeStreamSession{
+			streamFn: func(_ context.Context, script string, _ odriver.QueryOptions, stream odriver.ResultStream) error {
+				if err := stream.OnResultStart(odriver.ResultHeader{StatementIndex: 0, Statement: script, Columns: []odriver.Column{{Name: "c"}}}); err != nil {
+					return err
+				}
+				if err := stream.OnRows([][]odriver.Value{{{Kind: odriver.String, String: "row"}}}); err != nil {
+					return err
+				}
+				return stream.OnResultEnd(odriver.ResultEnd{Err: stmtErr})
+			},
+			usableFn: func(_ context.Context, results []*odriver.Result, _ error) bool {
+				gotStubs = results
+				return false
+			},
+		}
+		d := fakeOmni(&fakeDriver{})
+		d.session = session
+
+		rec := &recordingResultStream{}
+		require.NoError(t, d.QueryStream(ctx, "SELECT c FROM t", db.QueryContext{}, rec))
+		require.Len(t, gotStubs, 1)
+		require.ErrorIs(t, gotStubs[0].Err, stmtErr)
+		require.Nil(t, gotStubs[0].Rows, "tracker must not retain streamed rows")
+		require.True(t, session.closed)
+		require.Nil(t, d.session)
+	})
+
+	t.Run("falls back over plain Session", func(t *testing.T) {
+		session := &fakeSession{
+			results: []*odriver.Result{{
+				Statement: "SELECT 'ok'",
+				Columns:   []odriver.Column{{Name: "v"}},
+				Rows:      [][]odriver.Value{{{Kind: odriver.String, String: "ok"}}},
+			}},
+		}
+		fake := &fakeDriver{sessions: []*fakeSession{session}}
+		d := fakeOmni(fake)
+		rec := &recordingResultStream{}
+		require.NoError(t, d.QueryStream(ctx, "SELECT 'ok'", db.QueryContext{}, rec))
+		require.Equal(t, 1, fake.opened)
+		require.Same(t, session, d.session)
+		require.Len(t, rec.headers, 1)
+		require.Equal(t, "ok", rec.rows[0][0][0].String)
+	})
+
+	t.Run("validates RedisRunCommandsOn enum", func(t *testing.T) {
+		d := fakeOmni(&fakeDriver{})
+		err := d.QueryStream(ctx, "DBSIZE", db.QueryContext{
+			Option: &v1pb.QueryOption{RedisRunCommandsOn: 99},
+		}, &recordingResultStream{})
+		require.ErrorContains(t, err, "unknown RedisRunCommandOn enum")
+	})
+
+	t.Run("OnResultEnd callback error preserves healthy session and passes nil driverErr to SessionChecker", func(t *testing.T) {
+		stmtErr := errors.New("division by zero")
+		cbErr := errors.New("consumer aborted on statement error")
+		var gotDriverErr error
+		var gotStubs []*odriver.Result
+
+		// SessionChecker sees driverErr==nil and stubs with end.Err, keeping the session alive.
+		checked := &fakeStreamSession{
+			streamFn: func(_ context.Context, script string, _ odriver.QueryOptions, stream odriver.ResultStream) error {
+				if err := stream.OnResultStart(odriver.ResultHeader{StatementIndex: 0, Statement: script}); err != nil {
+					return err
+				}
+				return stream.OnResultEnd(odriver.ResultEnd{Err: stmtErr})
+			},
+			usableFn: func(_ context.Context, results []*odriver.Result, err error) bool {
+				gotStubs = results
+				gotDriverErr = err
+				return err == nil
+			},
+		}
+		d := fakeOmni(&fakeDriver{})
+		d.session = checked
+		endAbortStream := &callbackErrStream{endErr: cbErr}
+		err := d.QueryStream(ctx, "SELECT 1/0", db.QueryContext{}, endAbortStream)
+		require.ErrorIs(t, err, cbErr)
+		require.NoError(t, gotDriverErr)
+		require.Len(t, gotStubs, 1)
+		require.ErrorIs(t, gotStubs[0].Err, stmtErr)
+		require.False(t, checked.closed)
+		require.Same(t, checked, d.session)
+
+		// Plain StreamSession without SessionChecker also stays usable on an OnResultEnd callback error.
+		plain := &plainStreamSession{
+			streamFn: checked.streamFn,
+		}
+		d.session = plain
+		err = d.QueryStream(ctx, "SELECT 1/0", db.QueryContext{}, endAbortStream)
+		require.ErrorIs(t, err, cbErr)
+		require.False(t, plain.closed)
+		require.Same(t, plain, d.session)
+
+		// Mid-result OnRows callback error must still evict the session since row draining stopped early.
+		rowAbortErr := errors.New("row sink failed")
+		midSession := &plainStreamSession{
+			streamFn: func(_ context.Context, script string, _ odriver.QueryOptions, stream odriver.ResultStream) error {
+				if err := stream.OnResultStart(odriver.ResultHeader{StatementIndex: 0, Statement: script, Columns: []odriver.Column{{Name: "n"}}}); err != nil {
+					return err
+				}
+				return stream.OnRows([][]odriver.Value{{{Kind: odriver.Int64, Int64: 1}}})
+			},
+		}
+		d.session = midSession
+		err = d.QueryStream(ctx, "SELECT 1", db.QueryContext{}, &callbackErrStream{rowsErr: rowAbortErr})
+		require.ErrorIs(t, err, rowAbortErr)
+		require.True(t, midSession.closed)
+		require.Nil(t, d.session)
+	})
+
+	t.Run("drops session on stream error or canceled context", func(t *testing.T) {
+		session := &fakeStreamSession{
+			streamFn: func(context.Context, string, odriver.QueryOptions, odriver.ResultStream) error {
+				return failed
+			},
+		}
+		d := fakeOmni(&fakeDriver{})
+		d.session = session
+		err := d.QueryStream(ctx, "SELECT 1", db.QueryContext{}, &recordingResultStream{})
+		require.ErrorIs(t, err, failed)
+		require.True(t, session.closed)
+		require.Nil(t, d.session)
+
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		session2 := &fakeStreamSession{usableFn: func(context.Context, []*odriver.Result, error) bool { return true }}
+		d.session = session2
+		require.NoError(t, d.QueryStream(canceled, "SELECT 1", db.QueryContext{}, &recordingResultStream{}))
+		require.True(t, session2.closed)
+		require.Nil(t, d.session)
+	})
+}

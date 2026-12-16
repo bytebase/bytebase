@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
+	"github.com/bytebase/bytebase/backend/component/export"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/productmetrics"
 	"github.com/bytebase/bytebase/backend/component/review"
@@ -119,6 +121,12 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	slog.Info(fmt.Sprintf("dataDir=%s", profile.DataDir))
 	slog.Info(fmt.Sprintf("replicaID=%s", profile.ReplicaID))
 	slog.Info("-----Config END-------")
+
+	if profile.DataDir != "" {
+		if err := export.CleanupOrphanedSpools(filepath.Join(profile.DataDir, "tmp")); err != nil {
+			slog.Warn("failed to clean orphaned export spools", log.BBError(err))
+		}
+	}
 
 	serverStarted := false
 	defer func() {

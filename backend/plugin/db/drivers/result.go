@@ -80,7 +80,7 @@ func queryResult(result *odriver.Result, maxResultBytes int64) *v1pb.QueryResult
 	for _, row := range result.Rows {
 		values := make([]*v1pb.RowValue, len(row))
 		for i, value := range row {
-			values[i] = rowValue(value)
+			values[i] = RowValue(value)
 		}
 		out.Rows = append(out.Rows, &v1pb.QueryRow{Values: values})
 	}
@@ -145,50 +145,102 @@ func postgresErrorDetail(pgErr *pgconn.PgError) *v1pb.QueryResult_PostgresError_
 	}
 }
 
-// rowValue converts one cell of a contract result into the API's RowValue.
-func rowValue(value odriver.Value) *v1pb.RowValue {
+// RowValue converts one cell of a contract result into the API's RowValue.
+func RowValue(value odriver.Value) *v1pb.RowValue {
+	if value.Kind == odriver.Null {
+		return nullRowValue
+	}
+	var rv v1pb.RowValue
+	SetRowValue(&rv, value)
+	return &rv
+}
+
+// SetRowValue populates dst from one cell of a contract result, reusing scalar
+// oneof wrappers already stored in dst when their kind matches. Callers must
+// not pass the shared nullRowValue as dst.
+func SetRowValue(dst *v1pb.RowValue, value odriver.Value) {
 	switch value.Kind {
 	case odriver.Bool:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_BoolValue{BoolValue: value.Bool}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_BoolValue); ok {
+			v.BoolValue = value.Bool
+		} else {
+			dst.Kind = &v1pb.RowValue_BoolValue{BoolValue: value.Bool}
+		}
 	case odriver.Bytes:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_BytesValue{BytesValue: value.Bytes}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_BytesValue); ok {
+			v.BytesValue = value.Bytes
+		} else {
+			dst.Kind = &v1pb.RowValue_BytesValue{BytesValue: value.Bytes}
+		}
 	case odriver.Float32:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_FloatValue{FloatValue: float32(value.Float64)}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_FloatValue); ok {
+			v.FloatValue = float32(value.Float64)
+		} else {
+			dst.Kind = &v1pb.RowValue_FloatValue{FloatValue: float32(value.Float64)}
+		}
 	case odriver.Float64:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_DoubleValue{DoubleValue: value.Float64}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_DoubleValue); ok {
+			v.DoubleValue = value.Float64
+		} else {
+			dst.Kind = &v1pb.RowValue_DoubleValue{DoubleValue: value.Float64}
+		}
 	case odriver.Int32:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_Int32Value{Int32Value: int32(value.Int64)}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_Int32Value); ok {
+			v.Int32Value = int32(value.Int64)
+		} else {
+			dst.Kind = &v1pb.RowValue_Int32Value{Int32Value: int32(value.Int64)}
+		}
 	case odriver.Int64:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_Int64Value{Int64Value: value.Int64}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_Int64Value); ok {
+			v.Int64Value = value.Int64
+		} else {
+			dst.Kind = &v1pb.RowValue_Int64Value{Int64Value: value.Int64}
+		}
 	case odriver.Uint32:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_Uint32Value{Uint32Value: uint32(value.Uint64)}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_Uint32Value); ok {
+			v.Uint32Value = uint32(value.Uint64)
+		} else {
+			dst.Kind = &v1pb.RowValue_Uint32Value{Uint32Value: uint32(value.Uint64)}
+		}
 	case odriver.Uint64:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_Uint64Value{Uint64Value: value.Uint64}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_Uint64Value); ok {
+			v.Uint64Value = value.Uint64
+		} else {
+			dst.Kind = &v1pb.RowValue_Uint64Value{Uint64Value: value.Uint64}
+		}
 	case odriver.String:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: value.String}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_StringValue); ok {
+			v.StringValue = value.String
+		} else {
+			dst.Kind = &v1pb.RowValue_StringValue{StringValue: value.String}
+		}
 	case odriver.Structured:
 		structured, err := structpb.NewValue(value.Structured)
 		if err != nil {
 			// A value the JSON model cannot hold is reported rather than dropped.
-			return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: fmt.Sprintf("%v", value.Structured)}}
+			dst.Kind = &v1pb.RowValue_StringValue{StringValue: fmt.Sprintf("%v", value.Structured)}
+			return
 		}
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_ValueValue{ValueValue: structured}}
+		dst.Kind = &v1pb.RowValue_ValueValue{ValueValue: structured}
 	case odriver.Timestamp:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampValue{TimestampValue: &v1pb.RowValue_Timestamp{
+		dst.Kind = &v1pb.RowValue_TimestampValue{TimestampValue: &v1pb.RowValue_Timestamp{
 			GoogleTimestamp: timestamppb.New(value.Time),
 			Accuracy:        value.Precision,
-		}}}
+		}}
 	case odriver.TimestampTZ:
 		zone, offset := value.Time.Zone()
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampTzValue{TimestampTzValue: &v1pb.RowValue_TimestampTZ{
+		dst.Kind = &v1pb.RowValue_TimestampTzValue{TimestampTzValue: &v1pb.RowValue_TimestampTZ{
 			GoogleTimestamp: timestamppb.New(value.Time),
 			Zone:            zone,
 			Offset:          int32(offset),
 			Accuracy:        value.Precision,
-		}}}
+		}}
 	default:
-		return nullRowValue
+		dst.Kind = nullRowValueKind
 	}
 }
 
-var nullRowValue = &v1pb.RowValue{Kind: &v1pb.RowValue_NullValue{NullValue: structpb.NullValue_NULL_VALUE}}
+var (
+	nullRowValueKind = &v1pb.RowValue_NullValue{NullValue: structpb.NullValue_NULL_VALUE}
+	nullRowValue     = &v1pb.RowValue{Kind: nullRowValueKind}
+)

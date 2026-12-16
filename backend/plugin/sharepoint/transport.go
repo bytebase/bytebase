@@ -156,6 +156,9 @@ func (c *graphClient) send(ctx context.Context, method, target string, body []by
 		case err != nil:
 			var unknown *unknownOutcomeError
 			if !errors.As(err, &unknown) {
+				if outcomeUnknown {
+					return nil, &unknownOutcomeError{cause: err}
+				}
 				return nil, err
 			}
 			outcomeUnknown = true
@@ -179,7 +182,10 @@ func (c *graphClient) send(ctx context.Context, method, target string, body []by
 			return nil, lastErr
 		}
 		if err := c.wait(ctx, retryDelay(resp, attempt)); err != nil {
-			return nil, &unknownOutcomeError{cause: err}
+			if outcomeUnknown {
+				return nil, &unknownOutcomeError{cause: err}
+			}
+			return nil, err
 		}
 	}
 }
@@ -204,6 +210,9 @@ func (c *graphClient) sendOnce(ctx context.Context, method, target string, body 
 			return nil, err
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

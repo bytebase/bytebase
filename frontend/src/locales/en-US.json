@@ -1539,6 +1539,7 @@
     "unexpected-error-description": "An unexpected error occurred while displaying this page. Refreshing usually fixes it; if it keeps happening, please report the issue to your administrator."
   },
   "export-data": {
+    "all-rows": "All rows",
     "destination": {
       "download": "Download",
       "self": "Destination",

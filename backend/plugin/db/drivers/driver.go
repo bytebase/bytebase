@@ -129,6 +129,14 @@ func (d *Driver) QueryConn(ctx context.Context, statement string, queryContext d
 	return queryResults(results, queryContext.MaximumSQLResultSize), nil
 }
 
+// QueryStream runs a script and streams its results without materializing rows.
+func (d *Driver) QueryStream(ctx context.Context, statement string, queryContext db.QueryContext, stream odriver.ResultStream) error {
+	if runOn := queryContext.Option.GetRedisRunCommandsOn(); v1pb.QueryOption_RedisRunCommandsOn_name[int32(runOn)] == "" {
+		return errors.Errorf("unknown RedisRunCommandOn enum %v", runOn)
+	}
+	return d.querySessionStream(ctx, statement, queryOptions(queryContext), stream)
+}
+
 // SyncInstance reads the server's version, databases and roles.
 func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error) {
 	instance, err := d.Driver.SyncInstance(ctx)
@@ -170,4 +178,71 @@ func (d *Driver) querySession(ctx context.Context, statement string, opts odrive
 		d.session = nil
 	}
 	return results, err
+}
+
+// usableStreamTracker forwards callbacks to stream while retaining only
+// zero-row result error stubs so SessionChecker.Usable can inspect statement
+// failures without buffering row data.
+type usableStreamTracker struct {
+	stream           odriver.ResultStream
+	stubs            []*odriver.Result
+	abortedMidResult bool
+	endCallbackErr   error
+}
+
+func (t *usableStreamTracker) OnResultStart(header odriver.ResultHeader) error {
+	err := t.stream.OnResultStart(header)
+	if err != nil {
+		t.abortedMidResult = true
+	}
+	return err
+}
+
+func (t *usableStreamTracker) OnRows(rows [][]odriver.Value) error {
+	err := t.stream.OnRows(rows)
+	if err != nil {
+		t.abortedMidResult = true
+	}
+	return err
+}
+
+func (t *usableStreamTracker) OnResultEnd(end odriver.ResultEnd) error {
+	t.stubs = append(t.stubs, &odriver.Result{Err: end.Err})
+	err := t.stream.OnResultEnd(end)
+	if err != nil {
+		t.endCallbackErr = err
+	}
+	return err
+}
+
+// querySessionStream streams statement on the held session, opening one when
+// needed and dropping it when the stream leaves it unusable.
+func (d *Driver) querySessionStream(ctx context.Context, statement string, opts odriver.QueryOptions, stream odriver.ResultStream) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.session == nil {
+		session, err := d.openSession(ctx)
+		if err != nil {
+			return err
+		}
+		d.session = session
+	}
+	tracker := &usableStreamTracker{stream: stream}
+	err := odriver.QueryStream(ctx, d.session, statement, opts, tracker)
+	// A consumer error returned from OnResultEnd arrives after the statement
+	// completed, so SessionChecker.Usable inspects only the driver's result
+	// stubs rather than mistaking the consumer error for a broken session.
+	driverErr := err
+	if !tracker.abortedMidResult && tracker.endCallbackErr != nil && errors.Is(err, tracker.endCallbackErr) {
+		driverErr = nil
+	}
+	usable := driverErr == nil
+	if checker, ok := d.session.(odriver.SessionChecker); ok && ctx.Err() == nil {
+		usable = checker.Usable(ctx, tracker.stubs, driverErr)
+	}
+	if !usable || ctx.Err() != nil {
+		_ = d.session.Close()
+		d.session = nil
+	}
+	return err
 }
