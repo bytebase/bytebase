@@ -13447,7 +13447,7 @@ SheetService manages SQL scripts and saved queries.
 | ----- | ---- | ----- | ----------- |
 | plan | [PlanType](#bytebase-v1-PlanType) |  |  |
 | interval | [BillingInterval](#bytebase-v1-BillingInterval) |  |  |
-| seats | [int32](#int32) |  |  |
+| seats | [int32](#int32) |  | Total seats, including the plan&#39;s free allowance. CLOUD bills only the excess. |
 
 
 
@@ -13620,7 +13620,7 @@ Defaults for one plan before license overrides.
 | ----- | ---- | ----- | ----------- |
 | type | [PlanType](#bytebase-v1-PlanType) |  |  |
 | maximum_instance_count | [int32](#int32) |  | Default registration limit: a positive instance count or -1 for unlimited. |
-| maximum_seat_count | [int32](#int32) |  | Default seat limit: a positive seat count or -1 for unlimited. |
+| maximum_seat_count | [int32](#int32) |  | Seat limit: a positive seat count or -1 for unlimited. On CLOUD this caps the purchasable total; the base allowance is offer.free_seat_count. |
 | features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Additional grants specific to this plan, such as a support entitlement. |
 | groups | [string](#string) | repeated | Named groups to include. Each feature must occur only once across all referenced groups and the plan-specific features. |
 | audit_log_retention_days | [int32](#int32) |  | Audit log visibility in days. Zero or omitted grants no visibility, even if the profile includes audit logs. Use -1 for unlimited visibility. |
@@ -13758,14 +13758,14 @@ rather than inferring them from the plan or the license claims below.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | plan | [PlanType](#bytebase-v1-PlanType) |  | Effective plan after license validation. An expired license resolves to FREE. |
-| seats | [int32](#int32) |  | Seat limit from the license. Zero or negative values use the plan default. |
+| seats | [int32](#int32) |  | Effective total seats on CLOUD, otherwise the licensed seat limit. Zero or negative values use the plan default. |
 | instances | [int32](#int32) |  | Instance registration limit from the license. Only positive values override the plan default. |
 | active_instances | [int32](#int32) |  | Licensed activation limit, not the number of instances currently activated. Zero means no activation slots; a negative value means unlimited. |
 | expires_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | License expiration, retained even when the workspace falls back to FREE. |
 | trialing | [bool](#bool) |  |  |
 | org_name | [string](#string) |  |  |
 | ha | [bool](#bool) |  | Whether high availability (multiple replicas) is enabled. |
-| etag | [string](#string) |  | Etag for optimistic concurrency on purchase updates. Only set in SaaS mode. |
+| etag | [string](#string) |  | Etag for optimistic concurrency on SaaS purchases. On CLOUD a non-empty value identifies a manageable subscription, including a paused one. |
 | entitlements | [SubscriptionEntitlements](#bytebase-v1-SubscriptionEntitlements) |  | Plan defaults with license overrides applied. Older servers may omit this field. A present but empty policy grants no features. |
 
 
@@ -13806,7 +13806,7 @@ Each maximum is a capacity, not current usage; -1 means unlimited.
 | ----- | ---- | ----- | ----------- |
 | plan | [PlanType](#bytebase-v1-PlanType) |  |  |
 | interval | [BillingInterval](#bytebase-v1-BillingInterval) |  |  |
-| seats | [int32](#int32) |  |  |
+| seats | [int32](#int32) |  | New total seat count, not a delta. Cancel to return to the included allowance. |
 | etag | [string](#string) |  |  |
 
 
@@ -13969,7 +13969,7 @@ Identifies a subscription plan. Enum values do not define a feature hierarchy.
 | FREE | 1 | Free plan with basic features and no cost. |
 | TEAM | 2 | Existing Team licenses and legacy Cloud subscriptions. |
 | ENTERPRISE | 3 | Enterprise plan with advanced features and dedicated support. |
-| CLOUD | 4 | Cloud includes the same features at every capacity level. This is not a purchasable tier or a valid self-hosted license. |
+| CLOUD | 4 | Cloud seat purchases change capacity only. This plan has no feature upgrades and is not a valid self-hosted license. |
 
 
 

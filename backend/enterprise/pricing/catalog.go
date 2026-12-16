@@ -70,6 +70,9 @@ func loadCatalog(data []byte) (*catalog, error) {
 		if p.ActivateAllInstances && p.RequiresInstanceActivation {
 			return nil, errors.Errorf("%s: conflicting instance activation policies", p.Type)
 		}
+		if p.Type == v1pb.PlanType_CLOUD && (p.GetOffer().GetFreeSeatCount() <= 0 || p.MaximumInstanceCount <= 0 || !p.ActivateAllInstances) {
+			return nil, errors.New("CLOUD requires included seats and a fixed number of active instances")
+		}
 		var features []v1pb.PlanFeature
 		for _, name := range p.Groups {
 			group := conf.FeatureGroups[name]

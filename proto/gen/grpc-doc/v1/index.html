@@ -38912,7 +38912,7 @@ Required. </p></td>
                   <td>seats</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Total seats, including the plan&#39;s free allowance. CLOUD bills only the excess. </p></td>
                 </tr>
               
             </tbody>
@@ -39217,7 +39217,8 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                   <td>maximum_seat_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>Default seat limit: a positive seat count or -1 for unlimited. </p></td>
+                  <td><p>Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+caps the purchasable total; the base allowance is offer.free_seat_count. </p></td>
                 </tr>
               
                 <tr>
@@ -39552,7 +39553,8 @@ If empty, the update was applied directly using the existing payment method. </p
                   <td>seats</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>Seat limit from the license. Zero or negative values use the plan default. </p></td>
+                  <td><p>Effective total seats on CLOUD, otherwise the licensed seat limit.
+Zero or negative values use the plan default. </p></td>
                 </tr>
               
                 <tr>
@@ -39603,7 +39605,8 @@ Zero means no activation slots; a negative value means unlimited. </p></td>
                   <td>etag</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>Etag for optimistic concurrency on purchase updates. Only set in SaaS mode. </p></td>
+                  <td><p>Etag for optimistic concurrency on SaaS purchases. On CLOUD a non-empty
+value identifies a manageable subscription, including a paused one. </p></td>
                 </tr>
               
                 <tr>
@@ -39726,7 +39729,7 @@ False means the plan skips this check or every registrable instance is covered. 
                   <td>seats</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>New total seat count, not a delta. Cancel to return to the included allowance. </p></td>
                 </tr>
               
                 <tr>
@@ -40340,8 +40343,8 @@ the response that produced it was redacted. </p></td>
               <tr>
                 <td>CLOUD</td>
                 <td>4</td>
-                <td><p>Cloud includes the same features at every capacity level. This is not
-a purchasable tier or a valid self-hosted license.</p></td>
+                <td><p>Cloud seat purchases change capacity only. This plan has no feature
+upgrades and is not a valid self-hosted license.</p></td>
               </tr>
 
           </tbody>

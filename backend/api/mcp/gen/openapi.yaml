@@ -11967,6 +11967,7 @@ components:
           type: integer
           title: seats
           format: int32
+          description: Total seats, including the plan's free allowance. CLOUD bills only the excess.
       title: CreatePurchaseRequest
       additionalProperties: false
     bytebase.v1.CreateReleaseRequest:
@@ -19577,7 +19578,9 @@ components:
           type: integer
           title: maximum_seat_count
           format: int32
-          description: 'Default seat limit: a positive seat count or -1 for unlimited.'
+          description: |-
+            Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+             caps the purchasable total; the base allowance is offer.free_seat_count.
         features:
           type: array
           items:
@@ -23766,7 +23769,9 @@ components:
           type: integer
           title: seats
           format: int32
-          description: Seat limit from the license. Zero or negative values use the plan default.
+          description: |-
+            Effective total seats on CLOUD, otherwise the licensed seat limit.
+             Zero or negative values use the plan default.
           readOnly: true
         instances:
           type: integer
@@ -23806,7 +23811,9 @@ components:
         etag:
           type: string
           title: etag
-          description: Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
+          description: |-
+            Etag for optimistic concurrency on SaaS purchases. On CLOUD a non-empty
+             value identifies a manageable subscription, including a paused one.
           readOnly: true
         entitlements:
           allOf:
@@ -26078,6 +26085,7 @@ components:
           type: integer
           title: seats
           format: int32
+          description: New total seat count, not a delta. Cancel to return to the included allowance.
         etag:
           type: string
           title: etag

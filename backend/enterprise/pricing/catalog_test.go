@@ -150,9 +150,9 @@ func TestCloudLimits(t *testing.T) {
 		seats, instances, active int32
 		wantSeats, wantInstances int32
 	}{
-		{0, 0, 0, 20, 10},
-		{35, 15, 4, 35, 15},
-		{5, 3, -1, 5, 3},
+		{0, 0, 0, 10, 10},
+		{35, 15, 4, 35, 10},
+		{5, 3, -1, 10, 10},
 	} {
 		policy := Resolve(&v1pb.Subscription{
 			Plan:            v1pb.PlanType_CLOUD,
@@ -202,6 +202,8 @@ func TestCatalogRejectsInvalidConfiguration(t *testing.T) {
 		{"duplicate legacy upgrade", "[TEAM, ENTERPRISE]", "[TEAM, TEAM]", "duplicate upgrade target"},
 		{"conflicting activation", "activateAllInstances: true", "activateAllInstances: true\n    requiresInstanceActivation: true", "conflicting instance activation"},
 		{"invalid capacity", "maximumSeatCount: 20", "maximumSeatCount: -2", "invalid limit"},
+		{"missing Cloud allowance", "freeSeatCount: 10", "", "requires included seats"},
+		{"inactive Cloud instances", "activateAllInstances: true", "activateAllInstances: false", "active instances"},
 		{"missing retention", "auditLogRetentionDays: 7", "", "audit retention"},
 		{"invalid price", "pricePerSeatPerMonth: 2000", "pricePerSeatPerMonth: -1", "price"},
 		{"duplicate interval", "[MONTH, YEAR]", "[YEAR, YEAR]", "duplicate billing interval"},
@@ -215,7 +217,7 @@ func TestCatalogRejectsInvalidConfiguration(t *testing.T) {
 }
 
 func TestCatalogOffers(t *testing.T) {
-	require.Equal(t, []storepb.SubscriptionPayload_Plan{storepb.SubscriptionPayload_TEAM, storepb.SubscriptionPayload_ENTERPRISE}, Offers())
+	require.Equal(t, []storepb.SubscriptionPayload_Plan{storepb.SubscriptionPayload_TEAM, storepb.SubscriptionPayload_ENTERPRISE, storepb.SubscriptionPayload_CLOUD}, Offers())
 	team := GetPlanLimit(storepb.SubscriptionPayload_TEAM)
 	require.True(t, team.SelfServicePurchase)
 	require.Equal(t, int64(2000), team.PricePerSeatPerMonth)
@@ -226,5 +228,12 @@ func TestCatalogOffers(t *testing.T) {
 	require.False(t, enterprise.SelfServicePurchase)
 	require.Empty(t, enterprise.BillingMethods)
 	require.Zero(t, enterprise.InstanceCount)
+	cloud := GetPlanLimit(storepb.SubscriptionPayload_CLOUD)
+	require.True(t, cloud.SelfServicePurchase)
+	require.Equal(t, int64(5000), cloud.PricePerSeatPerMonth)
+	require.Equal(t, int32(10), cloud.FreeSeatCount)
+	require.Equal(t, int32(-1), cloud.MaximumSeatCount)
+	require.Equal(t, int32(10), cloud.InstanceCount)
+	require.Equal(t, []BillingMethodConfig{{Interval: storepb.SubscriptionPayload_MONTH}}, cloud.BillingMethods)
 	require.Nil(t, GetPlanLimit(storepb.SubscriptionPayload_PLAN_UNSPECIFIED))
 }

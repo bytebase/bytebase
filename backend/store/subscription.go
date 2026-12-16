@@ -72,7 +72,40 @@ func (s *Store) GetSubscriptionByWorkspace(ctx context.Context, workspace string
 		return nil, errors.Wrapf(err, "failed to unmarshal payload")
 	}
 	sub.Etag = generateEtag(sub.UpdatedAt)
+	if sub.Payload.Plan == storepb.SubscriptionPayload_CLOUD {
+		sub.Etag = fmt.Sprint(sub.UpdatedAt.UnixMicro())
+	}
 	return sub, nil
+}
+
+// CompareAndSwapCloudSubscription reserves a checkout or reconciles a Stripe
+// event only if the workspace and billing record are still the ones read.
+// A nil current record means insert only. No database lock spans a Stripe call.
+func (s *Store) CompareAndSwapCloudSubscription(ctx context.Context, workspace string, current *SubscriptionMessage, next *storepb.SubscriptionPayload) (bool, error) {
+	if next.GetPlan() != storepb.SubscriptionPayload_CLOUD ||
+		(current != nil && (current.Workspace != workspace || current.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD)) {
+		return false, errors.New("invalid Cloud subscription transition")
+	}
+	payload, err := protojson.Marshal(next)
+	if err != nil {
+		return false, errors.Wrap(err, "failed to marshal Cloud subscription")
+	}
+	var result sql.Result
+	if current == nil {
+		result, err = s.GetDB().ExecContext(ctx, `
+			INSERT INTO subscription (workspace, payload)
+			SELECT resource_id, $2 FROM (`+lockCloudWorkspaceSQL+`) AS eligible
+			ON CONFLICT (workspace) DO NOTHING`, workspace, payload)
+	} else {
+		result, err = s.GetDB().ExecContext(ctx, `
+			UPDATE subscription SET payload = $2, updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+			WHERE workspace = $1 AND updated_at = $3 AND EXISTS (`+lockCloudWorkspaceSQL+`)`, workspace, payload, current.UpdatedAt)
+	}
+	if err != nil {
+		return false, errors.Wrap(err, "failed to update Cloud subscription")
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
 }
 
 // CreateTrialLicense stores a trial license only when the workspace has no

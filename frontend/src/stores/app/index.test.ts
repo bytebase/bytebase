@@ -2847,14 +2847,14 @@ describe("useAppStore", () => {
           instanceFeatures: [feature],
           maximumInstanceCount: 10,
           maximumActiveInstanceCount: 10,
-          maximumSeatCount: 20,
+          maximumSeatCount: 10,
         },
       })
     );
     await store.getState().loadSubscription();
     const state = store.getState();
     expect(state.subscriptionUnavailable()).toBe(false);
-    expect(state.userCountLimit()).toBe(20);
+    expect(state.userCountLimit()).toBe(10);
     expect(state.hasSplitInstanceLicense()).toBe(false);
     expect(
       state.hasInstanceFeature(

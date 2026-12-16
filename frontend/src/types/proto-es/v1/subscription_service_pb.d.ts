@@ -82,6 +82,8 @@ export declare type CreatePurchaseRequest = Message<"bytebase.v1.CreatePurchaseR
   interval: BillingInterval;
 
   /**
+   * Total seats, including the plan's free allowance. CLOUD bills only the excess.
+   *
    * @generated from field: int32 seats = 3;
    */
   seats: number;
@@ -174,6 +176,8 @@ export declare type UpdatePurchaseRequest = Message<"bytebase.v1.UpdatePurchaseR
   interval: BillingInterval;
 
   /**
+   * New total seat count, not a delta. Cancel to return to the included allowance.
+   *
    * @generated from field: int32 seats = 3;
    */
   seats: number;
@@ -491,7 +495,8 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
   plan: PlanType;
 
   /**
-   * Seat limit from the license. Zero or negative values use the plan default.
+   * Effective total seats on CLOUD, otherwise the licensed seat limit.
+   * Zero or negative values use the plan default.
    *
    * @generated from field: int32 seats = 2;
    */
@@ -538,7 +543,8 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
   ha: boolean;
 
   /**
-   * Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
+   * Etag for optimistic concurrency on SaaS purchases. On CLOUD a non-empty
+   * value identifies a manageable subscription, including a paused one.
    *
    * @generated from field: string etag = 9;
    */
@@ -730,7 +736,8 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
   maximumInstanceCount: number;
 
   /**
-   * Default seat limit: a positive seat count or -1 for unlimited.
+   * Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+   * caps the purchasable total; the base allowance is offer.free_seat_count.
    *
    * @generated from field: int32 maximum_seat_count = 3;
    */
@@ -917,8 +924,8 @@ export enum PlanType {
   ENTERPRISE = 3,
 
   /**
-   * Cloud includes the same features at every capacity level. This is not
-   * a purchasable tier or a valid self-hosted license.
+   * Cloud seat purchases change capacity only. This plan has no feature
+   * upgrades and is not a valid self-hosted license.
    *
    * @generated from enum value: CLOUD = 4;
    */

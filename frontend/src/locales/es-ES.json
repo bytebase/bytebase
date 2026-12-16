@@ -5299,6 +5299,20 @@
       },
       "cancel-pending": "Su suscripción ha sido cancelada y finalizará el {{date}}.",
       "canceled": "Suscripción cancelada",
+      "cloud": {
+        "additional": "Usuarios adicionales",
+        "cancel": "¿Cancelar la facturación de todos los usuarios adicionales? El espacio de trabajo conservará los {{users}} usuarios incluidos y todas las funciones de Cloud.",
+        "checkout": "Continuar al pago",
+        "confirming": "Confirmando tu suscripción…",
+        "included": "Incluye {{users}} usuarios y {{instances}} instancias sin coste.",
+        "manage": "Gestionar plazas",
+        "monthly": "Total mensual",
+        "paused": "Los usuarios adicionales no están disponibles. Revisa los datos de facturación o cancela la suscripción.",
+        "proration": "Los cambios se prorratean y se facturan de inmediato. Si el pago falla, las plazas actuales no cambian.",
+        "refresh": "No se pudo confirmar tu solicitud. Actualiza la suscripción antes de volver a intentarlo.",
+        "total-users": "Total de usuarios",
+        "unconfirmed": "El cambio de suscripción aún no se ha confirmado. Vuelve a comprobarlo sin enviar otra solicitud."
+      },
       "custom": "Personalizado",
       "discount": {
         "month-off": "{{value}} mes gratis",

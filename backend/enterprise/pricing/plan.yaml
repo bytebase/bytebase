@@ -111,8 +111,13 @@ plans:
     groups: [core, collaboration, advanced]
     features: [FEATURE_EMAIL_SUPPORT]
     maximumInstanceCount: 10
-    maximumSeatCount: 20
+    maximumSeatCount: -1
     activateAllInstances: true
+    offer:
+      selfServicePurchase: true
+      freeSeatCount: 10
+      pricePerSeatPerMonth: 5000
+      intervals: [MONTH]
 
 instanceFeatures:
   - FEATURE_CUSTOM_INSTANCE_SYNC_TIME

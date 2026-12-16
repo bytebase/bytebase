@@ -37,5 +37,11 @@ func (x *SubscriptionPayload) Equal(y *SubscriptionPayload) bool {
 	if x.StripeCustomerId != y.StripeCustomerId {
 		return false
 	}
+	if x.CloudCheckoutId != y.CloudCheckoutId {
+		return false
+	}
+	if x.StripeCheckoutSessionId != y.StripeCheckoutSessionId {
+		return false
+	}
 	return true
 }
