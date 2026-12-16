@@ -291,6 +291,7 @@ type spoolStatementSink struct {
 	tempDir        string
 	spoolOptionsFn func(format v1pb.ExportFormat, tempDir string, remainingLogicalBytes int64) export.SpoolOptions
 
+	memoryBudget         *export.MemoryBudget
 	maxTotalLogicalBytes int64
 	usedLogicalBytes     int64
 	spools               []*export.FramedSpool
@@ -304,16 +305,32 @@ func newSpoolStatementSink(
 	spoolOptionsFn func(format v1pb.ExportFormat, tempDir string, remainingLogicalBytes int64) export.SpoolOptions,
 ) *spoolStatementSink {
 	maxTotal := int64(export.MaxSharePointExportBytes)
+	var memBudget *export.MemoryBudget
 	if spoolOptionsFn != nil {
-		if probe := spoolOptionsFn(format, tempDir, maxTotal); probe.MaxLogicalBytes > 0 {
+		probe := spoolOptionsFn(format, tempDir, maxTotal)
+		if probe.MaxLogicalBytes > 0 {
 			maxTotal = probe.MaxLogicalBytes
 		}
+		switch {
+		case probe.MemoryBudget != nil:
+			memBudget = probe.MemoryBudget
+		case probe.MaxMemoryBytes < 0:
+			memBudget = export.NewMemoryBudget(0)
+		case probe.MaxMemoryBytes > 0:
+			memBudget = export.NewMemoryBudget(probe.MaxMemoryBytes)
+		default:
+			memBudget = export.NewMemoryBudget(export.DefaultSpoolMemoryBytes)
+		}
+	}
+	if memBudget == nil {
+		memBudget = export.NewMemoryBudget(export.DefaultSpoolMemoryBytes)
 	}
 	return &spoolStatementSink{
 		encoders:             encoders,
 		format:               format,
 		tempDir:              tempDir,
 		spoolOptionsFn:       spoolOptionsFn,
+		memoryBudget:         memBudget,
 		maxTotalLogicalBytes: maxTotal,
 	}
 }
@@ -329,10 +346,14 @@ func (s *spoolStatementSink) BeginStatement(index int, statement string, columns
 		if opts.MaxLogicalBytes <= 0 || opts.MaxLogicalBytes > remaining {
 			opts.MaxLogicalBytes = remaining
 		}
+		if opts.MemoryBudget == nil {
+			opts.MemoryBudget = s.memoryBudget
+		}
 	} else {
 		opts = export.SpoolOptions{
 			TempDir:            s.tempDir,
 			DisableCompression: s.format == v1pb.ExportFormat_XLSX,
+			MemoryBudget:       s.memoryBudget,
 			MaxLogicalBytes:    remaining,
 		}
 	}

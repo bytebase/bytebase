@@ -639,3 +639,167 @@ func TestFramedSpoolTruncatedFileReturnsUnexpectedEOF(t *testing.T) {
 		})
 	}
 }
+
+func TestMemoryBudgetReserveReleaseConcurrent(t *testing.T) {
+	zero := NewMemoryBudget(-10)
+	require.Zero(t, zero.Limit())
+	require.False(t, zero.Reserve(1))
+	require.True(t, zero.Reserve(0))
+	require.True(t, zero.Reserve(-5))
+	zero.Release(0)
+	zero.Release(-5)
+	require.Zero(t, zero.Used())
+
+	budget := NewMemoryBudget(100)
+	require.Equal(t, int64(100), budget.Limit())
+	require.True(t, budget.Reserve(60))
+	require.False(t, budget.Reserve(41))
+	require.True(t, budget.Reserve(40))
+	require.Equal(t, int64(100), budget.Used())
+	budget.Release(100)
+	require.Zero(t, budget.Used())
+
+	const workers = 16
+	const iterations = 200
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for range iterations {
+				if budget.Reserve(17) {
+					require.LessOrEqual(t, budget.Used(), budget.Limit())
+					budget.Release(17)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	require.Zero(t, budget.Used())
+}
+
+func TestFramedSpoolSharedMemoryBudget(t *testing.T) {
+	tempDir := t.TempDir()
+	memBudget := NewMemoryBudget(160)
+	diskBudget := NewDiskBudget(1 << 20)
+
+	newSpool := func(frameSize int) *FramedSpool {
+		return NewFramedSpool(SpoolOptions{
+			TempDir:              tempDir,
+			DisableCompression:   true,
+			FrameSize:            frameSize,
+			MemoryBudget:         memBudget,
+			DiskBudget:           diskBudget,
+			FreeDiskReserveBytes: -1,
+		})
+	}
+
+	// Spool 1 fits inside the shared memory budget (100/160 B).
+	s1 := newSpool(64)
+	defer s1.Close()
+	data1 := bytes.Repeat([]byte("1"), 100)
+	_, err := s1.Write(data1)
+	require.NoError(t, err)
+	require.NoError(t, s1.Finish())
+	require.True(t, s1.InMemory())
+	require.Equal(t, int64(100), memBudget.Used())
+	require.Zero(t, diskBudget.Used())
+
+	// Spool 2's first 64 B frame exceeds the remaining 60 B and spills immediately.
+	s2 := newSpool(64)
+	defer s2.Close()
+	data2 := bytes.Repeat([]byte("2"), 128)
+	_, err = s2.Write(data2)
+	require.NoError(t, err)
+	require.NoError(t, s2.Finish())
+	require.False(t, s2.InMemory())
+	require.Equal(t, int64(100), memBudget.Used())
+	require.Equal(t, int64(128), diskBudget.Used())
+
+	// Spool 2b reserves one 40 B frame in RAM, then spills on the second 40 B frame
+	// and releases its 40 B RAM reservation back to the shared budget.
+	s2b := newSpool(40)
+	defer s2b.Close()
+	data2b := bytes.Repeat([]byte("b"), 80)
+	_, err = s2b.Write(data2b[:40])
+	require.NoError(t, err)
+	require.True(t, s2b.InMemory())
+	require.Equal(t, int64(140), memBudget.Used())
+	_, err = s2b.Write(data2b[40:])
+	require.NoError(t, err)
+	require.NoError(t, s2b.Finish())
+	require.False(t, s2b.InMemory())
+	require.Equal(t, int64(100), memBudget.Used())
+	require.Equal(t, int64(128+80), diskBudget.Used())
+
+	// Spool 3 fits in the remaining 60 B (50 B) and stays in RAM.
+	s3 := newSpool(64)
+	defer s3.Close()
+	data3 := bytes.Repeat([]byte("3"), 50)
+	_, err = s3.Write(data3)
+	require.NoError(t, err)
+	require.NoError(t, s3.Finish())
+	require.True(t, s3.InMemory())
+	require.Equal(t, int64(150), memBudget.Used())
+	require.Equal(t, int64(128+80), diskBudget.Used())
+
+	require.Equal(t, data1, readAllViaReadAt(t, s1, s1.Size(), 64))
+	require.Equal(t, data2, readAllViaReadAt(t, s2, s2.Size(), 64))
+	require.Equal(t, data2b, readAllViaReadAt(t, s2b, s2b.Size(), 40))
+	require.Equal(t, data3, readAllViaReadAt(t, s3, s3.Size(), 64))
+
+	for _, sp := range []*FramedSpool{s1, s2, s2b, s3} {
+		require.NoError(t, sp.Close())
+		require.NoError(t, sp.Close())
+		require.False(t, sp.InMemory())
+	}
+	require.Zero(t, memBudget.Used())
+	require.Zero(t, diskBudget.Used())
+	entries, err := os.ReadDir(tempDir)
+	require.NoError(t, err)
+	require.Empty(t, entries)
+}
+
+func TestFramedSpoolSharedMemoryBudgetRollbackOnSpillFailure(t *testing.T) {
+	tempDir := t.TempDir()
+	memBudget := NewMemoryBudget(64)
+	diskBudget := NewDiskBudget(32)
+
+	s1 := NewFramedSpool(SpoolOptions{
+		TempDir:              tempDir,
+		DisableCompression:   true,
+		FrameSize:            64,
+		MemoryBudget:         memBudget,
+		DiskBudget:           diskBudget,
+		FreeDiskReserveBytes: -1,
+	})
+	_, err := s1.Write(bytes.Repeat([]byte("A"), 64))
+	require.NoError(t, err)
+	require.True(t, s1.InMemory())
+	require.Equal(t, int64(64), memBudget.Used())
+
+	// Second frame cannot fit in RAM and fails disk reservation; existing RAM stays accounted until Close.
+	_, err = s1.Write(bytes.Repeat([]byte("B"), 64))
+	require.ErrorIs(t, err, ErrExportLimitExceeded)
+	require.True(t, s1.InMemory())
+	require.Equal(t, int64(64), memBudget.Used())
+	require.Zero(t, diskBudget.Used())
+
+	// A second spool sharing the exhausted budgets fails cleanly without corrupting memBudget.
+	s2 := NewFramedSpool(SpoolOptions{
+		TempDir:              tempDir,
+		DisableCompression:   true,
+		FrameSize:            64,
+		MemoryBudget:         memBudget,
+		DiskBudget:           diskBudget,
+		FreeDiskReserveBytes: -1,
+	})
+	_, err = s2.Write(bytes.Repeat([]byte("C"), 64))
+	require.ErrorIs(t, err, ErrExportLimitExceeded)
+	require.Equal(t, int64(64), memBudget.Used())
+	require.Zero(t, diskBudget.Used())
+
+	require.NoError(t, s2.Close())
+	require.Equal(t, int64(64), memBudget.Used())
+	require.NoError(t, s1.Close())
+	require.Zero(t, memBudget.Used())
+	require.Zero(t, diskBudget.Used())
+}

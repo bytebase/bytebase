@@ -849,6 +849,127 @@ func TestExportSpoolLimitReturnsResourceExhaustedAndCleansTempFiles(t *testing.T
 		require.Zero(t, budget.Used(), "disk budget reservation must be released")
 		requireNoOrphanSpoolFiles(t, f.dataDir)
 	})
+
+	t.Run("cumulative logical byte limit exceeded across multiple statements", func(t *testing.T) {
+		t.Parallel()
+		f := newPGExportFixture(t)
+		memBudget := export.NewMemoryBudget(16 << 10)
+		f.service.exportSpoolOptions = func(_ v1pb.ExportFormat, tempDir string, _ int64) export.SpoolOptions {
+			return export.SpoolOptions{
+				TempDir:              tempDir,
+				DisableCompression:   true,
+				FrameSize:            1024,
+				MemoryBudget:         memBudget,
+				MaxLogicalBytes:      3000,
+				FreeDiskReserveBytes: -1,
+			}
+		}
+
+		// Each statement produces ~2.1 KiB CSV (under 3000 B alone), exceeding 3000 B cumulatively on statement 2.
+		stmt := "SELECT g, repeat('a', 100) FROM generate_series(1, 20) g; SELECT g, repeat('b', 100) FROM generate_series(1, 20) g"
+		_, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+			Name:        f.exportRes,
+			Statement:   stmt,
+			Format:      v1pb.ExportFormat_CSV,
+			Destination: v1pb.ExportDestination_SHAREPOINT,
+		}))
+		require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+		require.Zero(t, f.spClient.uploadCalls.Load())
+		require.Zero(t, memBudget.Used(), "memory budget reservation must be released")
+		requireNoOrphanSpoolFiles(t, f.dataDir)
+	})
+}
+
+func TestExportSharePointMultiStatementSharesMemoryBudget(t *testing.T) {
+	t.Parallel()
+	f := newPGExportFixture(t)
+
+	const sharedMemLimit = 256 << 10
+	memBudget := export.NewMemoryBudget(sharedMemLimit)
+	diskBudget := export.NewDiskBudget(16 << 20)
+	f.service.exportSpoolOptions = func(_ v1pb.ExportFormat, tempDir string, remainingLogicalBytes int64) export.SpoolOptions {
+		return export.SpoolOptions{
+			TempDir:              tempDir,
+			DisableCompression:   true,
+			FrameSize:            64 << 10,
+			MemoryBudget:         memBudget,
+			MaxLogicalBytes:      remainingLogicalBytes,
+			DiskBudget:           diskBudget,
+			FreeDiskReserveBytes: -1,
+		}
+	}
+
+	// Four statements each produce ~150 KiB uncompressed CSV: each fits alone under the
+	// 256 KiB shared budget, so statement 1 stays in RAM while statements 2-4 spill to disk.
+	stmt := strings.Join([]string{
+		"SELECT g, repeat('a', 145) AS payload FROM generate_series(1, 1000) g",
+		"SELECT g, repeat('b', 145) AS payload FROM generate_series(1, 1000) g",
+		"SELECT g, repeat('c', 145) AS payload FROM generate_series(1, 1000) g",
+		"SELECT g, repeat('d', 145) AS payload FROM generate_series(1, 1000) g",
+	}, "; ")
+
+	wantTokens := []string{
+		strings.Repeat("a", 145),
+		strings.Repeat("b", 145),
+		strings.Repeat("c", 145),
+		strings.Repeat("d", 145),
+	}
+
+	var uploadedCount int
+	f.spClient.uploadFn = func(_ context.Context, loc *sharepoint.Location, folderName string, files []sharepoint.File) (*sharepoint.Folder, error) {
+		require.Len(t, files, 8)
+		require.Greater(t, memBudget.Used(), int64(0))
+		require.LessOrEqual(t, memBudget.Used(), int64(sharedMemLimit))
+		require.Greater(t, diskBudget.Used(), int64(0))
+
+		entries, err := os.ReadDir(filepath.Join(f.dataDir, "tmp"))
+		require.NoError(t, err)
+		spilledFiles := 0
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), "export-") {
+				spilledFiles++
+			}
+		}
+		require.Equal(t, 3, spilledFiles, "statements 2-4 must spill to disk")
+
+		for i := range 4 {
+			sqlFile := files[i*2]
+			resultFile := files[i*2+1]
+			require.Equal(t, fmt.Sprintf("statement-%d.sql", i+1), sqlFile.Name)
+			require.Equal(t, fmt.Sprintf("statement-%d.result.csv", i+1), resultFile.Name)
+
+			spool, ok := resultFile.Source.(*export.FramedSpool)
+			require.True(t, ok)
+			if i == 0 {
+				require.True(t, spool.InMemory(), "statement 1 must remain in RAM")
+				require.Equal(t, spool.Size(), memBudget.Used())
+			} else {
+				require.False(t, spool.InMemory(), "statement %d must spill to disk", i+1)
+			}
+
+			csvData := readSharePointFile(t, resultFile)
+			lines := strings.Split(strings.TrimSpace(string(csvData)), "\n")
+			require.Len(t, lines, 1001, "header plus 1000 rows for statement %d", i+1)
+			require.Equal(t, "g,payload", lines[0])
+			require.Equal(t, fmt.Sprintf("1,%q", wantTokens[i]), lines[1])
+			require.Equal(t, fmt.Sprintf("1000,%q", wantTokens[i]), lines[1000])
+			uploadedCount++
+		}
+		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
+	}
+
+	resp, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		Name:        f.exportRes,
+		Statement:   stmt,
+		Format:      v1pb.ExportFormat_CSV,
+		Destination: v1pb.ExportDestination_SHAREPOINT,
+	}))
+	require.NoError(t, err)
+	require.NotEmpty(t, resp.Msg.Uri)
+	require.Equal(t, 4, uploadedCount)
+	require.Zero(t, memBudget.Used(), "memory budget must be released after export")
+	require.Zero(t, diskBudget.Used(), "disk budget must be released after export")
+	requireNoOrphanSpoolFiles(t, f.dataDir)
 }
 
 func TestAcquireExportSlotCancellationAndDeadline(t *testing.T) {

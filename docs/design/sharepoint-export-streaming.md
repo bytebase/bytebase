@@ -230,10 +230,10 @@ Keeping `Content []byte` as an optional fallback field allows small files and ex
     - **Text formats (`CSV`, `JSON`, `SQL`)**: compresses `rawBuf` into an independent zstd frame via a pooled `zstd.Encoder` (`SpeedFastest`, concurrency 1). A typical 20 MiB CSV, JSON, or SQL block compresses to 1.5–3.2 MiB.
     - **Pre-compressed format (`XLSX`)**: stores `rawBuf` uncompressed (already Deflate-compressed; also supports `WriteAt` for ZIP64 LFH 2-byte patching by updating the target frame).
   - **Storage tiering**:
-    - **In-memory tier (`storedBytes ≤ 16 MiB`)**: appends compressed frame `[]byte` to `memFrames [][]byte`. Covers ~100–200 MiB of raw CSV, JSON, or SQL with zero disk I/O.
-    - **Disk spill tier (`storedBytes > 16 MiB`)**:
+    - **In-memory tier (shared 16 MiB `MemoryBudget` per export)**: appends compressed frame `[]byte` to `memFrames [][]byte` while the export's cumulative stored-frame bytes fit within its shared 16 MiB `MemoryBudget`. Covers ~100–200 MiB of raw CSV, JSON, or SQL with zero disk I/O across single- and multi-statement exports.
+    - **Disk spill tier (when the shared `MemoryBudget` is exceeded)**:
       1. Reserves `len(frame)` bytes from a global `SpoolDiskBudget` (default 4 GiB across concurrent exports) and checks `Statfs` on `<DataDir>/tmp` to ensure `availableFreeBytes - len(frame) ≥ 512 MiB` (protecting embedded PostgreSQL on default `2Gi` Helm PVCs; see [values.yaml](../../helm-charts/bytebase/values.yaml)). Fails with an actionable `CodeResourceExhausted` error if the disk reserve would be breached.
-      2. Opens `<DataDir>/tmp/export-*` (`0600`), flushes existing `memFrames`, sets `memFrames = nil`, and appends subsequent frames while recording `[]frameEntry{storedOffset, storedLen, rawLen, compressed}`.
+      2. Opens `<DataDir>/tmp/export-*` (`0600`), flushes existing `memFrames`, sets `memFrames = nil` (releasing those bytes back to `MemoryBudget`), and appends subsequent frames while recording `[]frameEntry{storedOffset, storedLen, rawLen, compressed}`.
       3. Server startup cleans `<DataDir>/tmp/export-*` leftovers from any prior unclean shutdown; `spool.Close()` closes, removes the temp file, and releases its `SpoolDiskBudget` reservation via `defer`.
 - **Read path (`ReadAt(p []byte, off int64)`)**:
   - Locates `frameIdx = int(off / 20MiB)` and `intraOff = int(off % 20MiB)` in `O(1)`.

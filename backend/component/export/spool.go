@@ -64,19 +64,12 @@ var (
 	}
 )
 
-// DiskBudget tracks and bounds temporary disk bytes across concurrent spools.
-type DiskBudget struct {
+type byteBudget struct {
 	limit int64
 	used  atomic.Int64
 }
 
-// NewDiskBudget creates a DiskBudget capped at limitBytes.
-func NewDiskBudget(limitBytes int64) *DiskBudget {
-	return &DiskBudget{limit: limitBytes}
-}
-
-// Reserve attempts to reserve n bytes from the budget.
-func (b *DiskBudget) Reserve(n int64) bool {
+func (b *byteBudget) reserve(n int64) bool {
 	if n <= 0 {
 		return true
 	}
@@ -91,22 +84,72 @@ func (b *DiskBudget) Reserve(n int64) bool {
 	}
 }
 
-// Release returns n previously reserved bytes to the budget.
-func (b *DiskBudget) Release(n int64) {
+func (b *byteBudget) release(n int64) {
 	if n <= 0 {
 		return
 	}
 	b.used.Add(-n)
 }
 
+// DiskBudget tracks and bounds temporary disk bytes across concurrent spools.
+type DiskBudget struct {
+	b byteBudget
+}
+
+// NewDiskBudget creates a DiskBudget capped at limitBytes.
+func NewDiskBudget(limitBytes int64) *DiskBudget {
+	return &DiskBudget{b: byteBudget{limit: max(limitBytes, 0)}}
+}
+
+// Reserve attempts to reserve n bytes from the budget.
+func (b *DiskBudget) Reserve(n int64) bool {
+	return b.b.reserve(n)
+}
+
+// Release returns n previously reserved bytes to the budget.
+func (b *DiskBudget) Release(n int64) {
+	b.b.release(n)
+}
+
 // Used returns the currently reserved byte count.
 func (b *DiskBudget) Used() int64 {
-	return b.used.Load()
+	return b.b.used.Load()
 }
 
 // Limit returns the maximum byte budget.
 func (b *DiskBudget) Limit() int64 {
-	return b.limit
+	return b.b.limit
+}
+
+// MemoryBudget tracks and bounds stored-frame RAM bytes across spools sharing
+// one export allowance.
+type MemoryBudget struct {
+	b byteBudget
+}
+
+// NewMemoryBudget creates a MemoryBudget capped at limitBytes.
+func NewMemoryBudget(limitBytes int64) *MemoryBudget {
+	return &MemoryBudget{b: byteBudget{limit: max(limitBytes, 0)}}
+}
+
+// Reserve attempts to reserve n bytes from the budget.
+func (b *MemoryBudget) Reserve(n int64) bool {
+	return b.b.reserve(n)
+}
+
+// Release returns n previously reserved bytes to the budget.
+func (b *MemoryBudget) Release(n int64) {
+	b.b.release(n)
+}
+
+// Used returns the currently reserved byte count.
+func (b *MemoryBudget) Used() int64 {
+	return b.b.used.Load()
+}
+
+// Limit returns the maximum byte budget.
+func (b *MemoryBudget) Limit() int64 {
+	return b.b.limit
 }
 
 // CleanupOrphanedSpools removes any leftover export-* regular files in tempDir.
@@ -146,9 +189,13 @@ type SpoolOptions struct {
 	// FrameSize is the uncompressed byte size of each full frame.
 	// Defaults to DefaultSpoolFrameSize (20 MiB).
 	FrameSize int
-	// MaxMemoryBytes is the stored-frame RAM limit before spilling to disk.
-	// Zero uses DefaultSpoolMemoryBytes (16 MiB); negative disables the RAM tier.
+	// MaxMemoryBytes is the per-spool stored-frame RAM limit before spilling to
+	// disk. Zero uses MemoryBudget.Limit() (or DefaultSpoolMemoryBytes when
+	// MemoryBudget is nil); negative disables the RAM tier.
 	MaxMemoryBytes int64
+	// MemoryBudget bounds stored-frame RAM bytes across spools sharing it.
+	// Nil creates a private budget sized from MaxMemoryBytes.
+	MemoryBudget *MemoryBudget
 	// MaxLogicalBytes caps total logical uncompressed bytes written.
 	// Zero uses MaxSharePointExportBytes (10 GiB).
 	MaxLogicalBytes int64
@@ -180,6 +227,7 @@ type FramedSpool struct {
 	compress             bool
 	frameSize            int
 	maxMemoryBytes       int64
+	memoryBudget         *MemoryBudget
 	maxLogicalBytes      int64
 	diskBudget           *DiskBudget
 	freeDiskReserveBytes int64
@@ -191,6 +239,7 @@ type FramedSpool struct {
 	storedBytes  int64
 	frames       []spoolFrame
 	memFrames    [][]byte
+	memReserved  int64
 	file         *os.File
 	filePath     string
 	fileSize     int64
@@ -216,11 +265,21 @@ func NewFramedSpool(opts SpoolOptions) *FramedSpool {
 	if frameSize <= 0 {
 		frameSize = DefaultSpoolFrameSize
 	}
+	memBudget := opts.MemoryBudget
 	maxMem := opts.MaxMemoryBytes
-	if maxMem == 0 {
-		maxMem = DefaultSpoolMemoryBytes
-	} else if maxMem < 0 {
-		maxMem = 0
+	if memBudget == nil {
+		if maxMem == 0 {
+			maxMem = DefaultSpoolMemoryBytes
+		} else if maxMem < 0 {
+			maxMem = 0
+		}
+		memBudget = NewMemoryBudget(maxMem)
+	} else {
+		if maxMem == 0 {
+			maxMem = memBudget.Limit()
+		} else if maxMem < 0 {
+			maxMem = 0
+		}
 	}
 	maxLogical := opts.MaxLogicalBytes
 	if maxLogical <= 0 {
@@ -246,6 +305,7 @@ func NewFramedSpool(opts SpoolOptions) *FramedSpool {
 		compress:             !opts.DisableCompression,
 		frameSize:            frameSize,
 		maxMemoryBytes:       maxMem,
+		memoryBudget:         memBudget,
 		maxLogicalBytes:      maxLogical,
 		diskBudget:           budget,
 		freeDiskReserveBytes: freeReserve,
@@ -327,7 +387,8 @@ func (s *FramedSpool) flushFrame() error {
 	}
 
 	if s.file == nil {
-		if s.storedBytes+int64(len(frameBytes)) <= s.maxMemoryBytes {
+		frameLen := int64(len(frameBytes))
+		if s.storedBytes+frameLen <= s.maxMemoryBytes && s.memoryBudget.Reserve(frameLen) {
 			stored := frameBytes
 			if !ownsBytes {
 				stored = make([]byte, len(frameBytes))
@@ -339,7 +400,8 @@ func (s *FramedSpool) flushFrame() error {
 				rawLen:     rawLen,
 				compressed: compressed,
 			})
-			s.storedBytes += int64(len(stored))
+			s.storedBytes += frameLen
+			s.memReserved += frameLen
 			s.rawBuf = s.rawBuf[:0]
 			return nil
 		}
@@ -428,6 +490,10 @@ func (s *FramedSpool) spillToDisk(newFrame []byte, newRawLen int, newCompressed 
 	s.fileSize = offset
 	s.storedBytes = offset
 	s.memFrames = nil
+	if s.memReserved > 0 {
+		s.memoryBudget.Release(s.memReserved)
+		s.memReserved = 0
+	}
 	return nil
 }
 
@@ -522,6 +588,12 @@ func (s *FramedSpool) Finish() error {
 // Size returns the exact total logical uncompressed bytes written.
 func (s *FramedSpool) Size() int64 {
 	return s.logicalSize
+}
+
+// InMemory reports whether the spool currently stores its frames in RAM rather
+// than a temporary file on disk.
+func (s *FramedSpool) InMemory() bool {
+	return s.file == nil && !s.closed
 }
 
 // ReadAt reads len(p) uncompressed bytes starting at logical offset off.
@@ -676,6 +748,10 @@ func (s *FramedSpool) Close() error {
 		if err := os.Remove(s.filePath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
+	}
+	if s.memReserved > 0 {
+		s.memoryBudget.Release(s.memReserved)
+		s.memReserved = 0
 	}
 	if s.diskReserved > 0 {
 		s.diskBudget.Release(s.diskReserved)
