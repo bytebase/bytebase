@@ -1543,6 +1543,11 @@ export enum AISetting_Provider {
    * @generated from enum value: AZURE_OPENAI = 4;
    */
   AZURE_OPENAI = 4,
+
+  /**
+   * @generated from enum value: GROQ = 5;
+   */
+  GROQ = 5,
 }
 
 /**

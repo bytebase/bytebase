@@ -3,9 +3,6 @@ import { describe, expect, test } from "vitest";
 import { AISetting_Provider } from "@/types/proto-es/v1/setting_service_pb";
 import {
   getModelEndpoint,
-  getProviderOption,
-  getStoredProvider,
-  GROQ,
   PROVIDER_DEFAULTS,
   PROVIDER_MODELS,
 } from "./aiProviderDefaults";
@@ -71,21 +68,16 @@ describe("PROVIDER_DEFAULTS", () => {
     );
   });
 
-  test("routes Groq models through OpenAI chat completions", () => {
-    const { endpoint, apiKeyDoc } = PROVIDER_DEFAULTS[GROQ];
-    expect(apiKeyDoc).toBe("https://console.groq.com/keys");
-    expect(endpoint).toBe("https://api.groq.com/openai/v1/chat/completions");
-    for (const model of PROVIDER_MODELS[GROQ]) {
-      expect(getModelEndpoint(GROQ, "", model)).toBe(endpoint);
+  test("uses Groq chat completions for all Groq presets", () => {
+    const provider = AISetting_Provider.GROQ;
+    expect(PROVIDER_DEFAULTS[provider].apiKeyDoc).toBe(
+      "https://console.groq.com/keys"
+    );
+    for (const model of PROVIDER_MODELS[provider]) {
+      expect(getModelEndpoint(provider, "", model)).toBe(
+        "https://api.groq.com/openai/v1/chat/completions"
+      );
     }
-    expect(getStoredProvider(GROQ)).toBe(AISetting_Provider.OPEN_AI);
-    expect(getProviderOption(getStoredProvider(GROQ), endpoint)).toBe(GROQ);
-    expect(getProviderOption(AISetting_Provider.CLAUDE, endpoint)).toBe(
-      AISetting_Provider.CLAUDE
-    );
-    expect(getProviderOption(AISetting_Provider.OPEN_AI, endpoint + "/")).toBe(
-      AISetting_Provider.OPEN_AI
-    );
   });
 
   test("uses the Responses API for every OpenAI model", () => {
@@ -105,7 +97,7 @@ describe("PROVIDER_DEFAULTS", () => {
       AISetting_Provider.AZURE_OPENAI,
       AISetting_Provider.GEMINI,
       AISetting_Provider.CLAUDE,
-      GROQ,
+      AISetting_Provider.GROQ,
     ]) {
       expect(PROVIDER_DEFAULTS[provider].model).toBe(
         PROVIDER_MODELS[provider][0].value

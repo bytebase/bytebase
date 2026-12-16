@@ -325,6 +325,7 @@ const (
 	AISetting_CLAUDE               AISetting_Provider = 2
 	AISetting_GEMINI               AISetting_Provider = 3
 	AISetting_AZURE_OPENAI         AISetting_Provider = 4
+	AISetting_GROQ                 AISetting_Provider = 5
 )
 
 // Enum value maps for AISetting_Provider.
@@ -335,6 +336,7 @@ var (
 		2: "CLAUDE",
 		3: "GEMINI",
 		4: "AZURE_OPENAI",
+		5: "GROQ",
 	}
 	AISetting_Provider_value = map[string]int32{
 		"PROVIDER_UNSPECIFIED": 0,
@@ -342,6 +344,7 @@ var (
 		"CLAUDE":               2,
 		"GEMINI":               3,
 		"AZURE_OPENAI":         4,
+		"GROQ":                 5,
 	}
 )
 
@@ -3952,7 +3955,7 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x05OUTER\x10\x02\x1a\f\n" +
 	"\n" +
 	"SHA256MaskB\x06\n" +
-	"\x04mask\"\xd8\x02\n" +
+	"\x04mask\"\xe2\x02\n" +
 	"\tAISetting\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12;\n" +
 	"\bprovider\x18\x02 \x01(\x0e2\x1f.bytebase.v1.AISetting.ProviderR\bprovider\x12\x1a\n" +
@@ -3960,7 +3963,7 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\aapi_key\x18\x04 \x01(\tB\x04\xd0\xea0\x01R\x06apiKey\x12\x14\n" +
 	"\x05model\x18\x05 \x01(\tR\x05model\x12\x18\n" +
 	"\aversion\x18\x06 \x01(\tR\aversion\x12,\n" +
-	"\x12sql_review_enabled\x18\a \x01(\bR\x10sqlReviewEnabled\"[\n" +
+	"\x12sql_review_enabled\x18\a \x01(\bR\x10sqlReviewEnabled\"e\n" +
 	"\bProvider\x12\x18\n" +
 	"\x14PROVIDER_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aOPEN_AI\x10\x01\x12\n" +
@@ -3968,7 +3971,8 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x06CLAUDE\x10\x02\x12\n" +
 	"\n" +
 	"\x06GEMINI\x10\x03\x12\x10\n" +
-	"\fAZURE_OPENAI\x10\x04\"\xe3\x02\n" +
+	"\fAZURE_OPENAI\x10\x04\x12\b\n" +
+	"\x04GROQ\x10\x05\"\xe3\x02\n" +
 	"\x12EnvironmentSetting\x12O\n" +
 	"\fenvironments\x18\x01 \x03(\v2+.bytebase.v1.EnvironmentSetting.EnvironmentR\fenvironments\x1a\xfb\x01\n" +
 	"\vEnvironment\x12\x18\n" +

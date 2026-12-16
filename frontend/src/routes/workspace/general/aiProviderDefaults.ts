@@ -5,29 +5,12 @@ export interface ProviderModel {
   value: string;
 }
 
-export const GROQ = "groq";
-export type ProviderOption = AISetting_Provider | typeof GROQ;
-
 const GROQ_CHAT_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
-
-export function getProviderOption(
-  provider: AISetting_Provider,
-  endpoint: string
-): ProviderOption {
-  return provider === AISetting_Provider.OPEN_AI && endpoint === GROQ_CHAT_ENDPOINT
-    ? GROQ
-    : provider;
-}
-
-export function getStoredProvider(provider: ProviderOption): AISetting_Provider {
-  return provider === GROQ ? AISetting_Provider.OPEN_AI : provider;
-}
-
 const OPENAI_RESPONSES_ENDPOINT = "https://api.openai.com/v1/responses";
 const AZURE_OPENAI_RESPONSES_ENDPOINT =
   "https://{resource name}.openai.azure.com/openai/v1/responses";
 
-export const PROVIDER_MODELS: Record<ProviderOption, ProviderModel[]> = {
+export const PROVIDER_MODELS: Record<AISetting_Provider, ProviderModel[]> = {
   [AISetting_Provider.OPEN_AI]: [
     { value: "gpt-6.1-sol", endpoint: OPENAI_RESPONSES_ENDPOINT },
     { value: "gpt-6-astra", endpoint: OPENAI_RESPONSES_ENDPOINT },
@@ -82,7 +65,7 @@ export const PROVIDER_MODELS: Record<ProviderOption, ProviderModel[]> = {
       endpoint: "https://api.anthropic.com/v1/messages",
     },
   ],
-  [GROQ]: [
+  [AISetting_Provider.GROQ]: [
     { value: "openai/gpt-oss-120b", endpoint: GROQ_CHAT_ENDPOINT },
     { value: "openai/gpt-oss-20b", endpoint: GROQ_CHAT_ENDPOINT },
   ],
@@ -90,7 +73,7 @@ export const PROVIDER_MODELS: Record<ProviderOption, ProviderModel[]> = {
 };
 
 export function getModelEndpoint(
-  provider: ProviderOption,
+  provider: AISetting_Provider,
   currentEndpoint: string,
   model: ProviderModel
 ): string {
@@ -117,7 +100,7 @@ export function getModelEndpoint(
 }
 
 export const PROVIDER_DEFAULTS: Record<
-  ProviderOption,
+  AISetting_Provider,
   { apiKeyDoc: string; endpoint: string; model: string }
 > = {
   [AISetting_Provider.OPEN_AI]: {
@@ -140,7 +123,7 @@ export const PROVIDER_DEFAULTS: Record<
     endpoint: "https://api.anthropic.com/v1/messages",
     model: "claude-sonnet-5-5",
   },
-  [GROQ]: {
+  [AISetting_Provider.GROQ]: {
     apiKeyDoc: "https://console.groq.com/keys",
     endpoint: GROQ_CHAT_ENDPOINT,
     model: "openai/gpt-oss-120b",

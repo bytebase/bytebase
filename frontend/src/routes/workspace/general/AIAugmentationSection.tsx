@@ -45,12 +45,8 @@ import {
 import { hasWorkspacePermissionV2 } from "@/utils";
 import {
   getModelEndpoint,
-  getProviderOption,
-  getStoredProvider,
-  GROQ,
   PROVIDER_DEFAULTS,
   PROVIDER_MODELS,
-  type ProviderOption,
 } from "./aiProviderDefaults";
 import type { SectionHandle } from "./useSettingSection";
 
@@ -64,7 +60,7 @@ interface AIState {
   apiKey: string;
   endpoint: string;
   model: string;
-  provider: ProviderOption;
+  provider: AISetting_Provider;
 }
 
 const PROVIDER_OPTIONS = [
@@ -72,7 +68,7 @@ const PROVIDER_OPTIONS = [
   AISetting_Provider.AZURE_OPENAI,
   AISetting_Provider.GEMINI,
   AISetting_Provider.CLAUDE,
-  GROQ,
+  AISetting_Provider.GROQ,
 ] as const;
 
 const CUSTOM_MODEL = "__custom__";
@@ -113,10 +109,7 @@ export const AIAugmentationSection = forwardRef<
       apiKey: "",
       endpoint: aiSetting?.endpoint ?? "",
       model: aiSetting?.model ?? "",
-      provider: getProviderOption(
-        aiSetting?.provider ?? AISetting_Provider.OPEN_AI,
-        aiSetting?.endpoint ?? ""
-      ),
+      provider: aiSetting?.provider ?? AISetting_Provider.OPEN_AI,
     };
   }, [aiSetting]);
 
@@ -192,7 +185,7 @@ export const AIAugmentationSection = forwardRef<
             apiKey: state.apiKey,
             endpoint: state.endpoint,
             model: state.model,
-            provider: getStoredProvider(state.provider),
+            provider: state.provider,
             version: aiSetting?.version ?? "",
           }),
         },
@@ -208,7 +201,7 @@ export const AIAugmentationSection = forwardRef<
     onDirtyChange();
   }, [state, onDirtyChange]);
 
-  const onProviderChange = (provider: ProviderOption) => {
+  const onProviderChange = (provider: AISetting_Provider) => {
     const defaults = PROVIDER_DEFAULTS[provider];
     setSelectedModel(defaults.model);
     setState((s) => ({
@@ -265,14 +258,13 @@ export const AIAugmentationSection = forwardRef<
 
   const isCustomModel = selectedModel === CUSTOM_MODEL;
   const isAzureOpenAI = state.provider === AISetting_Provider.AZURE_OPENAI;
-  const showEndpoint = isAzureOpenAI || (isCustomModel && state.provider !== GROQ);
   const isOpenAICompatible =
-    state.provider === AISetting_Provider.OPEN_AI || isAzureOpenAI;
+    state.provider === AISetting_Provider.OPEN_AI ||
+    state.provider === AISetting_Provider.GROQ ||
+    isAzureOpenAI;
 
-  const providerLabel = (provider: ProviderOption) => {
+  const providerLabel = (provider: AISetting_Provider) => {
     switch (provider) {
-      case GROQ:
-        return "Groq";
       case AISetting_Provider.OPEN_AI:
         return t("settings.general.workspace.ai-assistant.provider.open_ai");
       case AISetting_Provider.AZURE_OPENAI:
@@ -281,6 +273,8 @@ export const AIAugmentationSection = forwardRef<
         );
       case AISetting_Provider.GEMINI:
         return t("settings.general.workspace.ai-assistant.provider.gemini");
+      case AISetting_Provider.GROQ:
+        return t("settings.general.workspace.ai-assistant.provider.groq");
       case AISetting_Provider.CLAUDE:
         return t("settings.general.workspace.ai-assistant.provider.claude");
       default:
@@ -348,12 +342,9 @@ export const AIAugmentationSection = forwardRef<
                       <Select
                         value={String(state.provider)}
                         disabled={!canEdit}
-                        onValueChange={(value) => {
-                          const provider = PROVIDER_OPTIONS.find(
-                            (option) => String(option) === value
-                          );
-                          if (provider !== undefined) onProviderChange(provider);
-                        }}
+                        onValueChange={(value) =>
+                          onProviderChange(Number(value) as AISetting_Provider)
+                        }
                       >
                         <SelectTrigger className="w-48">
                           <SelectValue>
@@ -486,7 +477,7 @@ export const AIAugmentationSection = forwardRef<
                       </FormField>
                     )}
 
-                    {showEndpoint && (
+                    {(isCustomModel || isAzureOpenAI) && (
                       <FormField
                         title={t(
                           "settings.general.workspace.ai-assistant.endpoint.self"
