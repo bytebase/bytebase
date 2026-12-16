@@ -118,7 +118,7 @@ func (s *IssueService) checkAReviewerRuns(ctx context.Context) error {
 	}
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_AI_SQL_REVIEW); err != nil {
-		return connect.NewError(connect.CodePermissionDenied, err)
+		return featureAccessError(err)
 	}
 	aiSetting, err := s.store.GetAISettingUncached(ctx, workspaceID)
 	if err != nil {

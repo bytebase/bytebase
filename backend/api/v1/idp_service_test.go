@@ -71,6 +71,31 @@ func TestCloudIdentityProviders(t *testing.T) {
 		}
 	})
 
+	t.Run("built-in sign-in requires a verified workspace policy", func(t *testing.T) {
+		ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, "future")
+		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+			ResourceID: "future", Payload: &storepb.WorkspacePayload{PricingVersion: 999},
+		}, "admin@example.com")
+		require.NoError(t, err)
+		_, err = stores.CreateIdentityProvider(ctx, &store.IdentityProviderMessage{
+			Workspace: "future", ResourceID: "future-google", Type: storepb.IdentityProviderType_OAUTH2, Domain: "google.com",
+			Config: &storepb.IdentityProviderConfig{Config: &storepb.IdentityProviderConfig_Oauth2Config{
+				Oauth2Config: &storepb.OAuth2IdentityProviderConfig{
+					AuthUrl:      "https://accounts.google.com/o/oauth2/v2/auth",
+					TokenUrl:     "https://oauth2.googleapis.com/token",
+					UserInfoUrl:  "https://www.googleapis.com/oauth2/v2/userinfo",
+					FieldMapping: &storepb.FieldMapping{},
+				},
+			}},
+		})
+		require.NoError(t, err)
+		const name = "idps/future-google"
+		_, err = auth.getOrCreateUserWithIDP(t.Context(), &v1pb.LoginRequest{IdpName: name})
+		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+		_, err = service.GetIdentityProvider(ctx, connect.NewRequest(&v1pb.GetIdentityProviderRequest{Name: name}))
+		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+	})
+
 	t.Run("only the built-in OAuth providers are available", func(t *testing.T) {
 		for _, idp := range []*v1pb.IdentityProvider{
 			{Type: v1pb.IdentityProviderType_OIDC},

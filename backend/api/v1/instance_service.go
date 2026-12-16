@@ -771,7 +771,7 @@ func (s *InstanceService) checkDataSource(ctx context.Context, instance *store.I
 	}
 
 	if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, instance); err != nil {
-		missingFeatureError := connect.NewError(connect.CodePermissionDenied, err)
+		missingFeatureError := featureAccessError(err)
 		if dataSource.GetExternalSecret() != nil {
 			return missingFeatureError
 		}
@@ -990,7 +990,7 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *connect.Reque
 		patchedInstance := *instance
 		patchedInstance.Metadata = patch.Metadata
 		if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_CUSTOM_INSTANCE_SYNC_TIME, &patchedInstance); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied, err)
+			return nil, featureAccessError(err)
 		}
 	}
 
@@ -1284,7 +1284,7 @@ func (s *InstanceService) AddDataSource(ctx context.Context, req *connect.Reques
 	}
 
 	if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 
 	// Test connection.
@@ -1351,7 +1351,7 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *connect.Req
 
 	if dataSource.GetType() == storepb.DataSourceType_READ_ONLY {
 		if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied, err)
+			return nil, featureAccessError(err)
 		}
 	}
 

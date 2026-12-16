@@ -29,8 +29,10 @@ func TestStoredWorkspaceLogo(t *testing.T) {
 	service := NewWorkspaceService(stores, nil, profile, licenses, nil)
 	actuator := NewActuatorService(stores, profile, licenses, nil)
 	for id, version := range map[string]storepb.WorkspacePayload_PricingVersion{
-		"cloud":  storepb.WorkspacePayload_CLOUD,
-		"legacy": storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
+		"cloud":         storepb.WorkspacePayload_CLOUD,
+		"legacy":        storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
+		"future-name":   storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
+		"future-number": 999,
 	} {
 		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
 			ResourceID: id,
@@ -38,19 +40,29 @@ func TestStoredWorkspaceLogo(t *testing.T) {
 		}, user.Email)
 		require.NoError(t, err)
 	}
+	_, err = stores.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = payload || '{"pricingVersion":"FUTURE"}' WHERE resource_id = 'future-name'`)
+	require.NoError(t, err)
+	_, err = stores.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = payload || '{"futureField":true}' WHERE resource_id = 'legacy'`)
+	require.NoError(t, err)
+	_, err = stores.GetWorkspacePricingVersion(ctx, "future-name")
+	require.Error(t, err)
 
-	for name, want := range map[string]string{"workspaces/-": "", "workspaces/cloud": "", "workspaces/legacy": logo} {
+	wantLogos := map[string]string{"workspaces/cloud": "", "workspaces/legacy": logo, "workspaces/future-name": "", "workspaces/future-number": ""}
+	for name, want := range wantLogos {
 		ws, err := service.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: name}))
 		require.NoError(t, err)
 		require.Equal(t, want, ws.Msg.Logo, name)
 	}
+	current, err := service.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	require.NoError(t, err)
+	require.Empty(t, current.Msg.Logo)
 	list, err := service.ListWorkspaces(ctx, connect.NewRequest(&v1pb.ListWorkspacesRequest{}))
 	require.NoError(t, err)
 	logos := make(map[string]string)
 	for _, ws := range list.Msg.Workspaces {
 		logos[ws.Name] = ws.Logo
 	}
-	require.Equal(t, map[string]string{"workspaces/cloud": "", "workspaces/legacy": logo}, logos)
+	require.Equal(t, wantLogos, logos)
 
 	features, err := actuator.getUsedFeatures(ctx, "cloud")
 	require.NoError(t, err)
@@ -73,5 +85,5 @@ func TestStoredWorkspaceLogo(t *testing.T) {
 	stored, err := stores.GetWorkspaceByID(ctx, "cloud")
 	require.NoError(t, err)
 	require.Equal(t, logo, stored.Payload.GetLogo())
-	require.Equal(t, logo, workspaceLogo(stored.Payload, false))
+	require.Equal(t, logo, workspaceLogo(stored, false))
 }

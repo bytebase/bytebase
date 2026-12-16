@@ -192,8 +192,8 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
 
       const domainUpdatePaths: string[] = [];
       if (
-        showDomainRestriction &&
-        init.enableRestriction !== effectiveRestriction
+        init.enableRestriction !== effectiveRestriction &&
+        (!effectiveRestriction || showDomainRestriction)
       ) {
         domainUpdatePaths.push(
           "value.workspace_profile.enforce_identity_domain"

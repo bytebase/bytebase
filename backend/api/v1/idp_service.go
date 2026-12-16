@@ -267,14 +267,11 @@ func checkStoredSSO(ctx context.Context, licenses *enterprise.LicenseService, id
 }
 
 func checkSSOAccess(ctx context.Context, licenses *enterprise.LicenseService, workspaceID string, builtIn bool) error {
-	if builtIn {
-		return nil
-	}
 	custom, err := supportsCustomSSO(ctx, licenses, workspaceID)
 	if err != nil {
 		return err
 	}
-	if !custom {
+	if !custom && !builtIn {
 		return connect.NewError(connect.CodePermissionDenied, errors.New("custom identity providers are unavailable in this workspace"))
 	}
 	return nil
@@ -307,10 +304,7 @@ func listAvailableIdentityProviders(ctx context.Context, stores *store.Store, li
 func (s *IdentityProviderService) checkFeatureAvailable(ctx context.Context, kind storepb.IdentityProviderType, domain string, endpoints oauthEndpoints) error {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, identityProviderFeature(kind, domain)); err != nil {
-		if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-			return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
-		}
-		return connect.NewError(connect.CodePermissionDenied, err)
+		return featureAccessError(err)
 	}
 	return checkSSOAccess(ctx, s.licenseService, workspaceID, builtInSSO(kind, domain, endpoints))
 }

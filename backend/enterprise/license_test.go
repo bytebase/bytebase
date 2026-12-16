@@ -397,8 +397,8 @@ func TestPricingReadFailure(t *testing.T) {
 		require.Nil(t, sub)
 		require.ErrorIs(t, err, ErrPolicyUnavailable)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
-		require.ErrorIs(t, s.IsFeatureEnabled(deadline, "cloud", v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW), ErrPolicyUnavailable)
-		require.ErrorIs(t, s.IsFeatureEnabledForInstance(deadline, "cloud", v1pb.PlanFeature_FEATURE_DATA_MASKING, &store.InstanceMessage{}), ErrPolicyUnavailable)
+		require.Equal(t, ErrPolicyUnavailable, s.IsFeatureEnabled(deadline, "cloud", v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW))
+		require.Equal(t, ErrPolicyUnavailable, s.IsFeatureEnabledForInstance(deadline, "cloud", v1pb.PlanFeature_FEATURE_DATA_MASKING, &store.InstanceMessage{}))
 		require.False(t, s.IsUnifiedInstanceLicense(deadline, "cloud"))
 	}
 	verify()
@@ -525,9 +525,13 @@ func TestReplicaLimitBeforeWorkspaceCreation(t *testing.T) {
 
 func TestCheckReplicaLimit(t *testing.T) {
 	require.NoError(t, checkReplicaLimit(1))
+	err := checkReplicaLimit(3)
+	var limit *ReplicaLimitError
+	require.ErrorAs(t, err, &limit)
+	require.Equal(t, 3, limit.Count)
 	require.EqualError(
 		t,
-		checkReplicaLimit(3),
+		err,
 		"multiple Bytebase server replicas detected (3) sharing the metadata database, but HA is not enabled in license; scale Bytebase server down to 1 replica or upgrade to an HA license",
 	)
 }

@@ -45,6 +45,14 @@ func NewSubscriptionService(
 	}
 }
 
+// Only a verified feature denial should prompt an upgrade or a permissions redirect.
+func featureAccessError(err error) error {
+	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	return connect.NewError(connect.CodePermissionDenied, err)
+}
+
 // GetSubscription gets the subscription.
 func (s *SubscriptionService) GetSubscription(ctx context.Context, _ *connect.Request[v1pb.GetSubscriptionRequest]) (*connect.Response[v1pb.Subscription], error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)

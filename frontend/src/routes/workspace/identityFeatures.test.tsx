@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useAppStore } from "@/stores/app";
 import { WorkspaceProfileSettingSchema } from "@/types/proto-es/v1/setting_service_pb";
@@ -10,6 +11,7 @@ import {
 } from "@/types/proto-es/v1/subscription_service_pb";
 import { IDPsPage } from "./IDPsPage";
 import { SecuritySection } from "./general/SecuritySection";
+import type { SectionHandle } from "./general/useSettingSection";
 import { EmailInput } from "./profile/EmailInput";
 
 vi.mock("@/app/router", () => ({
@@ -67,10 +69,23 @@ test.each([PlanType.TEAM, PlanType.ENTERPRISE])(
   }
 );
 
-test("Cloud keeps workspace domains for groups without a member restriction", () => {
-  render(<SecuritySection title="Security" onDirtyChange={vi.fn()} />);
-  expect(screen.getByText("example.com")).toBeVisible();
+test("Cloud can remove the last group domain even with a hidden stale member restriction", async () => {
+  const updateWorkspaceProfile = vi.fn();
+  useAppStore.setState({ updateWorkspaceProfile, loadWorkspaceProfile: vi.fn() });
+  const section = createRef<SectionHandle>();
+  render(<SecuritySection ref={section} title="Security" onDirtyChange={vi.fn()} />);
   expect(screen.queryByText("Members restriction")).toBeNull();
+  fireEvent.click(within(screen.getByText("example.com")).getByRole("button"));
+  await section.current!.update();
+  expect(updateWorkspaceProfile).toHaveBeenCalledWith({
+    payload: { domains: [], enforceIdentityDomain: false },
+    updateMask: expect.objectContaining({
+      paths: expect.arrayContaining([
+        "value.workspace_profile.domains",
+        "value.workspace_profile.enforce_identity_domain",
+      ]),
+    }),
+  });
 });
 
 test("a stale member restriction doesn't constrain email outside group forms", () => {

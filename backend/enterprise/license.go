@@ -203,6 +203,7 @@ func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspac
 				return defaultFreeSubscription, nil
 			}
 			if err != nil {
+				slog.DebugContext(ctx, "failed to load subscription policy", slog.String("workspace", workspaceID), log.BBError(err))
 				return nil, err
 			}
 			if subscription == nil {
@@ -319,7 +320,8 @@ func (s *LicenseService) SubscriptionWithEntitlements(sub *v1pb.Subscription) *v
 func (s *LicenseService) Entitlements(ctx context.Context, workspaceID string) (pricing.Entitlements, error) {
 	sub, err := s.LoadEffectiveSubscription(ctx, workspaceID)
 	if err != nil {
-		return pricing.Entitlements{}, err
+		// Feature checks can reach clients outside the Connect API as well.
+		return pricing.Entitlements{}, ErrPolicyUnavailable
 	}
 	return s.resolve(sub), nil
 }
@@ -555,9 +557,19 @@ func (s *LicenseService) CountActiveReplicas(ctx context.Context) int {
 	return count
 }
 
-// CheckReplicaLimit returns an error when more than one Bytebase server replica
-// shares the metadata database without an HA license. SaaS skips the check
-// because the operator manages replicas there.
+// ReplicaLimitError identifies a confirmed violation, not a failed policy read.
+type ReplicaLimitError struct {
+	Count int
+}
+
+func (e *ReplicaLimitError) Error() string {
+	return fmt.Sprintf(
+		"multiple Bytebase server replicas detected (%d) sharing the metadata database, but HA is not enabled in license; scale Bytebase server down to 1 replica or upgrade to an HA license",
+		e.Count,
+	)
+}
+
+// CheckReplicaLimit checks whether the self-hosted license permits the replica count.
 func (s *LicenseService) CheckReplicaLimit(ctx context.Context) error {
 	if s.saas {
 		return nil
@@ -581,10 +593,7 @@ func (s *LicenseService) CheckReplicaLimit(ctx context.Context) error {
 
 func checkReplicaLimit(count int) error {
 	if count > 1 {
-		return errors.Errorf(
-			"multiple Bytebase server replicas detected (%d) sharing the metadata database, but HA is not enabled in license; scale Bytebase server down to 1 replica or upgrade to an HA license",
-			count,
-		)
+		return &ReplicaLimitError{Count: count}
 	}
 	return nil
 }

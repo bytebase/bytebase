@@ -1,6 +1,7 @@
-import { createClient } from "@connectrpc/connect";
+import { ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { AuthService } from "@/types/proto-es/v1/auth_service_pb";
+import type { RefreshWorkerMessage } from "./refreshTokenSharedWorker";
 
 const client = createClient(
   AuthService,
@@ -27,14 +28,16 @@ scope.onconnect = (event) => {
       .finally(() => {
         pending = undefined;
       });
-    let result: { error?: string } = {};
+    let result: RefreshWorkerMessage = {};
     try {
       await pending;
     } catch (error) {
-      result = {
-        error:
-          error instanceof Error ? error.message : "Session refresh failed",
-      };
+      if (error instanceof ConnectError) {
+        result = { error: error.rawMessage, code: error.code };
+      } else {
+        result.error =
+          error instanceof Error ? error.message : "Session refresh failed";
+      }
     }
     port.postMessage(result);
   };

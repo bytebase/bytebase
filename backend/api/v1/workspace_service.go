@@ -113,7 +113,7 @@ func (s *WorkspaceService) GetWorkspace(ctx context.Context, req *connect.Reques
 		}
 		result.Name = common.FormatWorkspace(ws.ResourceID)
 		result.Title = ws.Payload.GetTitle()
-		result.Logo = workspaceLogo(ws.Payload, s.profile.SaaS)
+		result.Logo = workspaceLogo(ws, s.profile.SaaS)
 	}
 
 	return connect.NewResponse(result), nil
@@ -138,7 +138,7 @@ func (s *WorkspaceService) ListWorkspaces(ctx context.Context, _ *connect.Reques
 		result = append(result, &v1pb.Workspace{
 			Name:  common.FormatWorkspace(ws.ResourceID),
 			Title: ws.Payload.GetTitle(),
-			Logo:  workspaceLogo(ws.Payload, s.profile.SaaS),
+			Logo:  workspaceLogo(ws, s.profile.SaaS),
 		})
 	}
 	return connect.NewResponse(&v1pb.ListWorkspacesResponse{Workspaces: result}), nil
@@ -169,10 +169,7 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *connect.Req
 			patch.Title = &ws.Title
 		case "logo":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO); err != nil {
-				if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-					return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
-				}
-				return nil, connect.NewError(connect.CodePermissionDenied, err)
+				return nil, featureAccessError(err)
 			}
 			patch.Logo = &ws.Logo
 		default:
@@ -192,17 +189,17 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *connect.Req
 	return connect.NewResponse(&v1pb.Workspace{
 		Name:  ws.Name,
 		Title: updated.Payload.GetTitle(),
-		Logo:  workspaceLogo(updated.Payload, s.profile.SaaS),
+		Logo:  workspaceLogo(updated, s.profile.SaaS),
 	}), nil
 }
 
 // A workspace list can mix pricing versions. Use each row's own policy, not
 // the active workspace's subscription, without clearing stored branding.
-func workspaceLogo(payload *storepb.WorkspacePayload, saas bool) string {
-	if saas && payload.GetPricingVersion() != storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED {
+func workspaceLogo(ws *store.WorkspaceMessage, saas bool) string {
+	if saas && !ws.HasLegacyPricing() {
 		return ""
 	}
-	return payload.GetLogo()
+	return ws.Payload.GetLogo()
 }
 
 // RotateDirectorySyncToken mints a new SCIM token and returns it once. Only the
@@ -229,7 +226,7 @@ func (s *WorkspaceService) RotateDirectorySyncToken(ctx context.Context, req *co
 	// unlicensed workspace can mint a token that reads as configured in the UI
 	// while the SCIM middleware rejects every request that uses it.
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 
 	token := uuid.New().String()

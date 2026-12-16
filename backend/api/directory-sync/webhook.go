@@ -21,6 +21,7 @@ import (
 	v1api "github.com/bytebase/bytebase/backend/api/v1"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -51,6 +52,9 @@ func (s *Service) scimAuthMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		workspaceID := c.Param("workspaceID")
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC); err != nil {
+			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+				return c.String(http.StatusServiceUnavailable, enterprise.ErrPolicyUnavailable.Error())
+			}
 			return c.String(http.StatusForbidden, err.Error())
 		}
 		return next(c)

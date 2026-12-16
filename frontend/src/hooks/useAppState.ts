@@ -49,27 +49,32 @@ export function useSwitchWorkspace() {
   return useAppStore((state) => state.switchWorkspace);
 }
 
+function useSubscriptionExpiry() {
+  const loadSubscription = useAppStore((state) => state.loadSubscription);
+  const isExpired = useAppStore((state) => state.isExpired());
+  useEffect(() => {
+    void loadSubscription();
+  }, [loadSubscription, isExpired]);
+  return isExpired;
+}
+
 export function useSubscription() {
   const subscription = useAppStore((state) => state.subscription);
   const isSaaSMode = useAppStore((state) => state.isSaaSMode());
-  const loadSubscription = useAppStore((state) => state.loadSubscription);
   const uploadLicense = useAppStore((state) => state.uploadLicense);
-  useEffect(() => {
-    void loadSubscription();
-  }, [loadSubscription]);
+  useSubscriptionExpiry();
   return { subscription, uploadLicense, isSaaSMode };
 }
 
 export function useSubscriptionState() {
   const subscription = useAppStore((state) => state.subscription);
-  const loadSubscription = useAppStore((state) => state.loadSubscription);
   const uploadLicense = useAppStore((state) => state.uploadLicense);
   const currentPlan = useAppStore((state) => state.currentPlan());
   const isFreePlan = useAppStore((state) => state.isFreePlan());
   const isTrialing = useAppStore((state) => state.isTrialing());
   const canStartTrial = useAppStore((state) => state.canStartTrial());
   const startTrial = useAppStore((state) => state.startTrial);
-  const isExpired = useAppStore((state) => state.isExpired());
+  const isExpired = useSubscriptionExpiry();
   const daysBeforeExpire = useAppStore((state) => state.daysBeforeExpire());
   const trialingDays = useAppStore((state) => state.trialingDays());
   const showTrial = useAppStore((state) => state.showTrial());
@@ -82,9 +87,6 @@ export function useSubscriptionState() {
   const hasUnifiedInstanceLicense = useAppStore((state) =>
     state.hasUnifiedInstanceLicense()
   );
-  useEffect(() => {
-    void loadSubscription();
-  }, [loadSubscription]);
   return {
     subscription,
     uploadLicense,
@@ -188,12 +190,8 @@ export function useEnvironment(name: string | undefined) {
 }
 
 export function usePlanFeature(feature: PlanFeature) {
-  const loadSubscription = useAppStore((state) => state.loadSubscription);
-  const hasFeature = useAppStore((state) => state.hasFeature(feature));
-  useEffect(() => {
-    void loadSubscription();
-  }, [loadSubscription]);
-  return hasFeature;
+  useSubscriptionExpiry();
+  return useAppStore((state) => state.hasFeature(feature));
 }
 
 export function useWorkspacePermission(permission: Permission) {

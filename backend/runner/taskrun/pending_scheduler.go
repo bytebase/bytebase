@@ -15,6 +15,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/productmetrics"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -26,34 +27,42 @@ func (s *Scheduler) runPendingTaskRunsScheduler(ctx context.Context, wg *sync.Wa
 	defer wg.Done()
 	slog.Debug(fmt.Sprintf("Pending task runs scheduler started and will run every %v", taskSchedulerInterval))
 	for {
+		tick := false
 		select {
 		case <-ticker.C:
-			if err := s.licenseService.CheckReplicaLimit(ctx); err != nil {
-				if s.haFailSince.IsZero() {
-					s.haFailSince = time.Now()
-				}
-				if time.Since(s.haFailSince) >= haFailGracePeriod {
-					s.failTaskRunsForHA(ctx, err)
-				}
-				continue
-			}
-			s.haFailSince = time.Time{}
-			if err := s.schedulePendingTaskRuns(ctx); err != nil {
-				slog.Error("failed to schedule pending task runs", log.BBError(err))
-			}
+			tick = true
 		case <-s.bus.TaskRunPendingTickleChan:
-			if err := s.licenseService.CheckReplicaLimit(ctx); err != nil {
-				// Grace period is tracked by the ticker branch; just skip here.
-				continue
-			}
-			s.haFailSince = time.Time{}
-			if err := s.schedulePendingTaskRuns(ctx); err != nil {
-				slog.Error("failed to schedule pending task runs", log.BBError(err))
-			}
 		case <-ctx.Done():
 			return
 		}
+		err := s.licenseService.CheckReplicaLimit(ctx)
+		if s.shouldFailTaskRunsForHA(err, tick, time.Now()) {
+			s.failTaskRunsForHA(ctx, err)
+		}
+		if err != nil {
+			continue
+		}
+		if err := s.schedulePendingTaskRuns(ctx); err != nil {
+			slog.Error("failed to schedule pending task runs", log.BBError(err))
+		}
 	}
+}
+
+// Only consecutive confirmed violations count toward the grace period.
+// An unreadable policy pauses scheduling but must not fail queued work.
+func (s *Scheduler) shouldFailTaskRunsForHA(err error, tick bool, now time.Time) bool {
+	var limit *enterprise.ReplicaLimitError
+	if !errors.As(err, &limit) {
+		s.haFailSince = time.Time{}
+		return false
+	}
+	if !tick {
+		return false
+	}
+	if s.haFailSince.IsZero() {
+		s.haFailSince = now
+	}
+	return now.Sub(s.haFailSince) >= haFailGracePeriod
 }
 
 func (s *Scheduler) schedulePendingTaskRuns(ctx context.Context) (err error) {

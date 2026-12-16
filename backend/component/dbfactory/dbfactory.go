@@ -95,7 +95,7 @@ func (d *DBFactory) resolvePassword(ctx context.Context, instance *store.Instanc
 	}
 	cloud, err := d.licenseService.IsCloudWorkspace(ctx, instance.Workspace)
 	if err != nil {
-		return "", errors.Join(enterprise.ErrPolicyUnavailable, err)
+		return "", enterprise.ErrPolicyUnavailable
 	}
 	if cloud {
 		return "", errors.New("external secrets are unavailable in this workspace")

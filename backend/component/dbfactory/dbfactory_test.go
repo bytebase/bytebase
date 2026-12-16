@@ -56,9 +56,9 @@ func TestStoredExternalSecret(t *testing.T) {
 
 	instance.Workspace = "missing"
 	_, err = factory.GetAdminDatabaseDriver(ctx, instance, nil, db.ConnectionContext{})
-	require.ErrorIs(t, err, enterprise.ErrPolicyUnavailable)
+	require.Equal(t, enterprise.ErrPolicyUnavailable, err)
 	_, err = factory.GetGhostAdminDataSource(ctx, instance)
-	require.ErrorIs(t, err, enterprise.ErrPolicyUnavailable)
+	require.Equal(t, enterprise.ErrPolicyUnavailable, err)
 	require.Empty(t, opened)
 
 	instance.Workspace = "legacy"

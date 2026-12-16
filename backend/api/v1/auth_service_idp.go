@@ -108,7 +108,7 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 
 			// Existing users retain sign-in after a license expires.
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, identityProviderFeature(idp.Type, idp.Domain)); err != nil {
-				return nil, connect.NewError(connect.CodePermissionDenied, err)
+				return nil, featureAccessError(err)
 			}
 
 			if err := userCountGuard(ctx, s.store, s.licenseService, workspaceID, nil, s.profile.SaaS); err != nil {

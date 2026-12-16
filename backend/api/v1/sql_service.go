@@ -78,17 +78,10 @@ func (s *SQLService) queryEnv() query.Env {
 	return query.Env{Store: s.store, License: s.licenseService, Syncer: s.schemaSyncer}
 }
 
-func sqlFeatureError(err error) error {
-	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
-	}
-	return connect.NewError(connect.CodePermissionDenied, err)
-}
-
 // AdminExecute executes the SQL statement.
 func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStream[v1pb.AdminExecuteRequest, v1pb.AdminExecuteResponse]) error {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_SQL_EDITOR_ADMIN_MODE); err != nil {
-		return sqlFeatureError(err)
+		return featureAccessError(err)
 	}
 	var driver db.Driver
 	var connectionName string
@@ -1805,7 +1798,7 @@ func checkAndGetDataSourceQueriable(
 
 	if dataSource.GetType() != storepb.DataSourceType_ADMIN {
 		if err := licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance); err != nil {
-			return nil, sqlFeatureError(err)
+			return nil, featureAccessError(err)
 		}
 		return dataSource, nil
 	}

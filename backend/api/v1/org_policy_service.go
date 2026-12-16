@@ -643,7 +643,7 @@ func (s *OrgPolicyService) checkPolicyFeatureGuard(ctx context.Context, policyTy
 		return nil
 	}
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), feature); err != nil {
-		return connect.NewError(connect.CodePermissionDenied, err)
+		return featureAccessError(err)
 	}
 	return nil
 }
@@ -802,11 +802,11 @@ func (s *OrgPolicyService) convertPolicyPayloadToString(ctx context.Context, pol
 		}
 		if policy.GetQueryDataPolicy() != nil && policy.GetQueryDataPolicy().DisableCopyData {
 			if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_RESTRICT_COPYING_DATA); err != nil {
-				return "", connect.NewError(connect.CodePermissionDenied, err)
+				return "", featureAccessError(err)
 			}
 		}
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_QUERY_POLICY); err != nil {
-			return "", connect.NewError(connect.CodePermissionDenied, err)
+			return "", featureAccessError(err)
 		}
 	case v1pb.PolicyType_REVIEW_RULE:
 		payload = convertToStorePBReviewRulePolicy(policy.GetReviewRulePolicy())
@@ -814,12 +814,12 @@ func (s *OrgPolicyService) convertPolicyPayloadToString(ctx context.Context, pol
 		payload = convertToStorePBReviewAIPolicy(policy.GetReviewAiPolicy())
 	case v1pb.PolicyType_MASKING_RULE:
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING); err != nil {
-			return "", connect.NewError(connect.CodePermissionDenied, err)
+			return "", featureAccessError(err)
 		}
 		payload = convertToStorePBMaskingRulePolicy(policy.GetMaskingRulePolicy())
 	case v1pb.PolicyType_MASKING_EXEMPTION:
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING); err != nil {
-			return "", connect.NewError(connect.CodePermissionDenied, err)
+			return "", featureAccessError(err)
 		}
 		var err error
 		payload, err = convertToStorePBMaskingExemptionPolicyPayload(policy.GetMaskingExemptionPolicy())

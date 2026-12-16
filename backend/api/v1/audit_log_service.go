@@ -34,11 +34,8 @@ func NewAuditLogService(store *store.Store, licenseService *enterprise.LicenseSe
 func (s *AuditLogService) SearchAuditLogs(ctx context.Context, request *connect.Request[v1pb.SearchAuditLogsRequest]) (*connect.Response[v1pb.SearchAuditLogsResponse], error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	retentionCutoff, err := s.licenseService.GetAuditLogRetentionCutoff(ctx, workspaceID)
-	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
-	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 	filterQ, err := store.GetSearchAuditLogsFilter(request.Msg.Filter)
 	if err != nil {

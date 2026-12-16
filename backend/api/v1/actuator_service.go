@@ -147,6 +147,9 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 		serverInfo.DefaultProject = common.FormatProject(defaultProjectID)
 
 		usedFeatures, err := s.getUsedFeatures(ctx, workspaceID)
+		if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+			return nil, featureAccessError(err)
+		}
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get used features"))
 		}
@@ -251,7 +254,7 @@ func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID strin
 		features = append(features, v1pb.PlanFeature_FEATURE_WATERMARK)
 	}
 	ws, err := s.store.GetWorkspaceByID(ctx, workspaceID)
-	if err == nil && ws != nil && workspaceLogo(ws.Payload, s.profile.SaaS) != "" {
+	if err == nil && ws != nil && workspaceLogo(ws, s.profile.SaaS) != "" {
 		features = append(features, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO)
 	}
 
@@ -298,6 +301,9 @@ func (s *ActuatorService) getUnlicensedFeatures(ctx context.Context, workspaceID
 	var unlicensedFeatures []v1pb.PlanFeature
 	for _, feature := range features {
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, feature); err != nil {
+			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+				return nil
+			}
 			unlicensedFeatures = append(unlicensedFeatures, feature)
 		}
 	}

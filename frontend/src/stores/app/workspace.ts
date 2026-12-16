@@ -95,6 +95,16 @@ function resetActivationCache(revision: number) {
   };
 }
 
+function isExpiredSubscription(subscription?: Subscription) {
+  // The effective Free plan retains the previous license's expiration.
+  if (!subscription?.expiresTime || subscription.plan === PlanType.FREE) {
+    return false;
+  }
+  return dayjs(getDateForPbTimestampProtoEs(subscription.expiresTime)).isBefore(
+    new Date()
+  );
+}
+
 function hasUnifiedLicense(policy?: SubscriptionEntitlements) {
   return (
     !!policy &&
@@ -105,10 +115,14 @@ function hasUnifiedLicense(policy?: SubscriptionEntitlements) {
 
 function refreshActivation(state: AppStoreState, subscription: Subscription) {
   if (!state.subscription) return;
+  const previous = subscriptionEntitlements(
+    state.subscription,
+    state.isSaaSMode()
+  );
   const unified = hasUnifiedLicense(
     subscriptionEntitlements(subscription, state.isSaaSMode())
   );
-  if (unified === state.hasUnifiedInstanceLicense()) return;
+  if (unified === hasUnifiedLicense(previous)) return;
 
   // Keep mounted resources and drafts. A unified license masks the stored
   // assignments, so on leaving it deny activation until each resource reloads.
@@ -261,6 +275,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     subscriptionServiceClientConnect
       .getSubscription(createProto(GetSubscriptionRequestSchema, {}))
       .then((subscription) =>
+        !isExpiredSubscription(subscription) &&
         subscriptionEntitlements(subscription, get().isSaaSMode())
           ? subscription
           : undefined
@@ -609,13 +624,18 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     },
 
     subscriptionUnavailable: () =>
-      !get().subscription && !!get().subscriptionReadFailed,
+      !!get().subscriptionReadFailed &&
+      (!get().subscription || get().isExpired()),
 
     loadSubscription: async () => {
       if (publishingLicense) return publishingLicense;
       const { subscription, subscriptionRequest, subscriptionReadFailed } =
         get();
-      if (subscription && !subscriptionReadFailed) return subscription;
+      // Paid policies omit upgrade targets for granted features. After expiry
+      // only a fresh read can tell us the effective policy and its targets.
+      if (subscription && !subscriptionReadFailed && !get().isExpired()) {
+        return subscription;
+      }
       return subscriptionRequest ?? get().refreshSubscription();
     },
 
@@ -689,15 +709,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       get().isFreePlan() &&
       !get().isTrialing(),
 
-    isExpired: () => {
-      const subscription = get().subscription;
-      if (!subscription?.expiresTime || get().isFreePlan()) {
-        return false;
-      }
-      return dayjs(
-        getDateForPbTimestampProtoEs(subscription.expiresTime)
-      ).isBefore(new Date());
-    },
+    isExpired: () => isExpiredSubscription(get().subscription),
 
     daysBeforeExpire: () => {
       const subscription = get().subscription;

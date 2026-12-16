@@ -241,6 +241,13 @@ func TestCloudIsNotASelfHostedLicense(t *testing.T) {
 
 func TestUnknownPricingVersion(t *testing.T) {
 	s, createWorkspace := newTestSubscriptionService(t, true)
+	roles := NewRoleService(s.store, nil, s.licenseService)
+	grants := &AccessGrantService{store: s.store, licenseService: s.licenseService}
+	actuator := NewActuatorService(s.store, s.profile, s.licenseService, nil)
+	_, err := roles.CreateRole(createWorkspace(t, "free"), connect.NewRequest(&v1pb.CreateRoleRequest{}))
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	require.ErrorContains(t, err, "FEATURE_CUSTOM_ROLES")
+
 	ctx := createWorkspace(t, "unknown")
 	for _, payload := range []string{`{"pricingVersion":"FUTURE"}`, `{"pricingVersion":99}`} {
 		_, err := s.store.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = $1 WHERE resource_id = 'unknown'`, payload)
@@ -255,6 +262,13 @@ func TestUnknownPricingVersion(t *testing.T) {
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		err = userCountGuard(ctx, s.store, s.licenseService, "unknown", &storepb.IamPolicy{}, true)
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+
+		_, roleErr := roles.CreateRole(ctx, connect.NewRequest(&v1pb.CreateRoleRequest{}))
+		_, grantErr := grants.CreateAccessGrant(ctx, connect.NewRequest(&v1pb.CreateAccessGrantRequest{}))
+		for _, err := range []error{roleErr, grantErr} {
+			require.EqualError(t, err, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable).Error())
+		}
+		require.Empty(t, actuator.getUnlicensedFeatures(ctx, "unknown", []v1pb.PlanFeature{v1pb.PlanFeature_FEATURE_CUSTOM_ROLES}))
 	}
 }
 

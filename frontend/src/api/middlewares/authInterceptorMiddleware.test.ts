@@ -232,6 +232,26 @@ describe("authInterceptor", () => {
     }
   );
 
+  test("propagates an unavailable refresh without expiring the session or replaying the request", async () => {
+    const next = vi
+      .fn()
+      .mockRejectedValue(new ConnectError("expired", Code.Unauthenticated));
+    const unavailable = new ConnectError(
+      "policy unavailable",
+      Code.Unavailable
+    );
+    mocks.refreshTokens.mockRejectedValueOnce(unavailable);
+
+    await expect(authInterceptor(next)(createRequest())).rejects.toBe(
+      unavailable
+    );
+
+    expect(next).toHaveBeenCalledOnce();
+    expect(mocks.refreshTokens).toHaveBeenCalledOnce();
+    expect(mocks.authStore.unauthenticatedOccurred).toBe(false);
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+  });
+
   test("keeps silent unauthenticated refresh failures notification-free", async () => {
     const next = vi
       .fn()

@@ -2994,6 +2994,58 @@ describe("useAppStore", () => {
     );
   });
 
+  test("recovers Free upgrade targets after failed and stale reads of an expired paid policy", async () => {
+    const store = createAppStore();
+    const feature = PlanFeature.FEATURE_TWO_FA;
+    const expiresTime = timestampSeconds(Math.floor(Date.now() / 1000) - 60);
+    const instance = createProto(InstanceSchema, {
+      name: "instances/example",
+      activation: true,
+    });
+    store.setState({ instancesByName: { [instance.name]: instance } });
+    store.getState().setSubscription(
+      createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        expiresTime,
+        entitlements: {
+          features: [feature],
+          maximumInstanceCount: -1,
+          maximumActiveInstanceCount: -1,
+        },
+      })
+    );
+    const free = createProto(SubscriptionSchema, {
+      plan: PlanType.FREE,
+      expiresTime,
+      entitlements: {
+        maximumInstanceCount: 10,
+        requirements: [{ feature, minimumPlan: PlanType.ENTERPRISE }],
+      },
+    });
+    mocks.getSubscription.mockRejectedValueOnce(new Error("offline"));
+    expect(await store.getState().loadSubscription()).toBeUndefined();
+    expect(store.getState().subscriptionUnavailable()).toBe(true);
+    expect(store.getState().hasFeature(feature)).toBe(false);
+
+    mocks.getSubscription.mockResolvedValueOnce(store.getState().subscription);
+    expect(await store.getState().loadSubscription()).toBeUndefined();
+    expect(store.getState().subscriptionUnavailable()).toBe(true);
+    expect(store.getState().hasFeature(feature)).toBe(false);
+
+    mocks.getSubscription.mockResolvedValueOnce(free);
+    const { loadSubscription } = store.getState();
+    await Promise.all([loadSubscription(), loadSubscription()]);
+    expect(store.getState().subscriptionUnavailable()).toBe(false);
+    expect(store.getState().getMinimumRequiredPlan(feature)).toBe(
+      PlanType.ENTERPRISE
+    );
+    expect(store.getState().instancesByName[instance.name].activation).toBe(
+      false
+    );
+    expect(await loadSubscription()).toBe(free);
+    expect(mocks.getSubscription).toHaveBeenCalledTimes(3);
+  });
+
   test("refreshes subscription state after external mutations", async () => {
     mocks.getSubscription.mockResolvedValue(
       createProto(SubscriptionSchema, {
