@@ -192,6 +192,63 @@ describe("MCPConnectSection", () => {
     unmount();
   });
 
+  // The Antigravity file usually starts out empty, so the entry is a whole
+  // file. A file that already lists servers takes only the bytebase entry,
+  // right after the brace of mcpServers and followed by a comma.
+  test.each([
+    ["is empty", "", ["bytebase"]],
+    [
+      "already lists servers",
+      '{\n  "mcpServers": {\n    "other": { "serverUrl": "https://other.example.com/mcp" }\n  }\n}',
+      ["bytebase", "other"],
+    ],
+  ])("the Antigravity entry, added to a file that %s, points serverUrl at this instance's endpoint", (_, file, servers) => {
+    const { container, unmount } = render(<MCPConnectSection />);
+    openTab(container, "Antigravity");
+    const block = stepOne(container).querySelector("pre")?.textContent ?? "";
+    const entry = JSON.parse(block).mcpServers.bytebase;
+    const saved =
+      file === ""
+        ? block
+        : file.replace(
+            '"mcpServers": {',
+            () => `"mcpServers": {"bytebase": ${JSON.stringify(entry)},`
+          );
+    const config = JSON.parse(saved);
+
+    expect(Object.keys(config.mcpServers).sort()).toEqual(servers);
+    expect(config.mcpServers.bytebase).toEqual({
+      serverUrl: "https://bb.example.com/mcp",
+    });
+    unmount();
+  });
+
+  // Antigravity reads its file only at start, so reopening it is a step, and
+  // the exception for a file with servers comes before the paste.
+  test("the Antigravity steps copy the file path, open the file, add the entry, then reopen the app", () => {
+    const { container, unmount } = render(<MCPConnectSection />);
+    openTab(container, "Antigravity");
+    const panel = stepOne(container);
+    const steps = [...panel.querySelectorAll("ol > li")];
+
+    expect(
+      steps.map((step) => step.firstChild?.textContent?.split(" ")[0])
+    ).toEqual([
+      "settings.mcp.connect.antigravity.copy-path",
+      "settings.mcp.connect.antigravity.open-file",
+      "settings.mcp.connect.antigravity.add",
+      "settings.mcp.connect.antigravity.restart",
+    ]);
+    expect(steps[0].textContent).toContain(
+      "Plugins Installed MCP Servers Copy Config File Path"
+    );
+    expect(steps[2].querySelector("pre")).not.toBeNull();
+    expect(
+      [...panel.querySelectorAll("a")].map((a) => a.href)
+    ).toContain(`${MCP_SETUP_GUIDE_URL}#antigravity`);
+    unmount();
+  });
+
   // The page cannot tell whether VS Code is installed, so the tab offers the
   // install link and points to the guide for the other way.
   test("the VS Code tab offers an install link and its setup guide", () => {
@@ -219,7 +276,7 @@ describe("MCPConnectSection", () => {
     ["Claude Desktop", "claude-desktop"],
     ["Codex", "codex"],
     ["Copilot CLI", "copilot-cli"],
-    ["Gemini CLI", "gemini-cli"],
+    ["Antigravity", "antigravity"],
     ["VS Code", "default"],
     ["settings.mcp.connect.other.tab", "default"],
   ])("the sign-in step for %s says how that tool starts sign-in", (title, key) => {

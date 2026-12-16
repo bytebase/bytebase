@@ -4243,6 +4243,13 @@
     },
     "mcp": {
       "connect": {
+        "antigravity": {
+          "add": "Si ya enumera servidores en <code>{{key}}</code>, coloque la entrada <code>{{name}}</code> justo después de la <code>{{brace}}</code> de <code>{{key}}</code>, seguida de una coma. Si no, pegue esto como el archivo completo. Guárdelo.",
+          "copy-path": "En Antigravity, haga clic en <ui>{{plugins}}</ui> y luego en <ui>{{installed}}</ui>. Junto a <ui>{{servers}}</ui>, haga clic en <ui>{{copy}}</ui>.",
+          "guide": "Guía de configuración de Antigravity",
+          "open-file": "Abra el archivo de esa ruta en un editor de texto.",
+          "restart": "Salga de Antigravity y vuelva a abrirlo."
+        },
         "copy-off": "Copiar está desactivado hasta que se configure la URL externa.",
         "copy-prompt": "Copiar el prompt",
         "copy-setup": "Copiar la configuración de {{tool}}",
@@ -4263,12 +4270,12 @@
         "prompt-title": "Pregunte a su herramienta de IA",
         "setup-guide": "Guía de configuración",
         "sign-in": {
+          "antigravity": "En Antigravity, abra {{path}} y haga clic en {{authenticate}} junto a bytebase. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}. Pegue en Antigravity el código que se muestra y haga clic en {{submit}}.",
           "claude-code": "En Claude Code, ejecute /mcp, seleccione bytebase y elija Authenticate. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}.",
           "claude-desktop": "Vuelva a abrir Claude Desktop. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}.",
           "codex": "El comando abre una ventana del navegador. Inicie sesión en Bytebase y haga clic en {{allow}}. Si no se abrió ninguna ventana, ejecute codex mcp login bytebase.",
           "copilot-cli": "Inicie Copilot CLI. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}. Si no se abre ninguna ventana, ejecute /mcp auth bytebase en Copilot CLI.",
-          "default": "La primera vez que su herramienta de IA usa Bytebase, se abre una ventana del navegador. Inicie sesión en Bytebase y haga clic en {{allow}}.",
-          "gemini-cli": "En Gemini CLI, ejecute /mcp auth bytebase. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}."
+          "default": "La primera vez que su herramienta de IA usa Bytebase, se abre una ventana del navegador. Inicie sesión en Bytebase y haga clic en {{allow}}."
         },
         "step": {
           "add": "Añada Bytebase a su herramienta de IA",

@@ -53,6 +53,21 @@ func TestIsAllowedDynamicClientRedirectURI(t *testing.T) {
 		// Antigravity.
 		{name: "antigravity callback", uri: "https://antigravity.google/oauth-callback", want: true},
 		{name: "antigravity wrong path", uri: "https://antigravity.google/evil", want: false},
+		{name: "antigravity remote path on app host", uri: "https://antigravity.google/oauth/callback", want: false},
+		// Antigravity Remote Agents.
+		{name: "antigravity remote callback", uri: "https://antigravity.google.com/oauth/callback", want: true},
+		{name: "antigravity remote explicit port 443", uri: "https://antigravity.google.com:443/oauth/callback", want: true},
+		{name: "antigravity remote uppercase host", uri: "https://ANTIGRAVITY.GOOGLE.COM/oauth/callback", want: true},
+		{name: "antigravity remote over http", uri: "http://antigravity.google.com/oauth/callback", want: false},
+		{name: "antigravity remote non-default port", uri: "https://antigravity.google.com:8443/oauth/callback", want: false},
+		{name: "antigravity remote app path", uri: "https://antigravity.google.com/oauth-callback", want: false},
+		{name: "antigravity remote path prefix", uri: "https://antigravity.google.com/oauth/callback/evil", want: false},
+		{name: "antigravity remote trailing slash", uri: "https://antigravity.google.com/oauth/callback/", want: false},
+		{name: "antigravity remote dot-segment traversal", uri: "https://antigravity.google.com/oauth/callback/../evil", want: false},
+		{name: "antigravity remote encoded traversal", uri: "https://antigravity.google.com/oauth/%2e%2e/oauth/callback", want: false},
+		{name: "antigravity remote subdomain spoof", uri: "https://antigravity.google.com.evil.com/oauth/callback", want: false},
+		{name: "antigravity remote userinfo spoof", uri: "https://antigravity.google.com@evil.com/oauth/callback", want: false},
+		{name: "antigravity remote other subdomain", uri: "https://evil.antigravity.google.com/oauth/callback", want: false},
 
 		// Cursor IDE / cursor-agent CLI — fixed cloud MCP OAuth callback.
 		{name: "cursor.com callback", uri: "https://www.cursor.com/agents/mcp/oauth/callback", want: true},
