@@ -53,6 +53,7 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **An admin picks which confirmations may be skipped** from a list of every action that asks. No
   action is fixed as always asking.
 - **A user sets skips per connection, in the connection's address.** The consent page shows the result.
+- **Serving protocol 2026-07-28 is P1.**
 - **Priority belongs to each enhancement,** not to a group of them.
 
 Everything else about the screens below is a recommendation and is not decided yet.
@@ -73,10 +74,10 @@ Everything else about the screens below is a recommendation and is not decided y
 | Consent page layout | Consent | P1 |
 | Connection choices | Consent | P1 |
 | Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Consent | P1 |
+| Serve protocol 2026-07-28 ([BYT-10734](https://linear.app/bytebase/issue/BYT-10734)) | Upkeep | P1 |
 | Require a read-only data source ([BYT-10622](https://linear.app/bytebase/issue/BYT-10622)) | Admin limits | P2 |
 | Record the data source that ran a query | Record | P2 |
 | MCP columns in the audit log export ([BYT-10787](https://linear.app/bytebase/issue/BYT-10787)) | Record | P2 |
-| Serve protocol 2026-07-28 ([BYT-10734](https://linear.app/bytebase/issue/BYT-10734)) | Upkeep | P2 |
 | Remove the `bb.oauth2.access` audience | Upkeep | P2 |
 | List and revoke single connections | Consent | P3 |
 
@@ -386,14 +387,35 @@ source is promoted together with requiring a read-only one, where it shows that 
 names 2026-07-28 as current and lets a server support several versions.
 [GitHub](https://github.com/github/github-mcp-server) serves both old and new clients.
 
-**Problem.** Bytebase is one protocol version behind, although the clients we know of fall back. The
-admin tools add code and tests to maintain with no evidence of use so far. One token audience is still
-accepted that no current release mints.
+**Problem.** Bytebase is one protocol version behind, so it depends on every client falling back. In a
+test on 2026-11-30, Claude Code tried 2026-07-28 first and fell back. Codex CLI 0.171.0 did not, with
+its support for that version turned on; it is off by default. The admin tools add code and tests to
+maintain with no evidence of use so far. One token audience is still accepted that no current release
+mints.
 
-**Plan.**
+### Serve protocol 2026-07-28 (P1)
 
-- **Serve protocol 2026-07-28** (P2). Promote if a supported client stops falling back, or if tools
-  must be listed before sign-in.
+`/mcp` serves both versions. A request for 2026-07-28 goes to a second, stateless handler, and every
+other request goes to today's handler, unchanged. Both use the same tools, sign-in check and limits.
+
+**Why not one stateless handler.** On it, an older client loses the capabilities it declared when it
+connected, and with them the confirmation forms. On 2026-07-28 each request declares them, and the
+tools' forms already run in tests on a stateless handler (`mrtrEndpoint` in
+`backend/api/mcp/tool_resolve_mrtr_test.go`).
+
+Its design doc settles:
+
+- **What older versions set up at connect.** The signed-in account in the instructions, and the audit
+  log's session correlation ID, have no session to live in.
+- **The switch on release day.** A client that tries the new version first, such as Claude Code, moves
+  to the new handler at once. The design doc says how that is tested and turned back.
+- **Connection choices.** The address has to work on both versions.
+
+Listing tools before sign-in ([BYT-10611](https://linear.app/bytebase/issue/BYT-10611)) is separate
+work that needs the same handler. Whichever lands first builds it.
+
+### Other upkeep
+
 - **Remove the `bb.oauth2.access` audience** (P2). First confirm that no supported upgrade path runs a
   release that mints it beside a new one.
 - **Freeze the admin tools.** `administer_workspace` and the masking exemption and just-in-time
@@ -415,9 +437,11 @@ estimate until each design doc has its own slice plan.
 | 7 | Connection choices: Connect section and consent page | P1 | 1, 5 and 6 |
 | 8 | Skipping confirmations: design doc, setting and enforcement | P1 | 6 |
 | 9 | Skipping confirmations: settings, Connect option and consent page | P1 | 7 and 8 |
+| 10 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 6 |
 
-The order is sequential because all four enhancements change `MCPSetting` or the gate that reads it,
-and the same pages. The Terraform provider and the docs site each need a change for allowed projects,
+Pull requests 2 to 9 are sequential because those enhancements change `MCPSetting` or the gate that
+reads it, and the same pages. The protocol is separate from them. Landing it before 6 lets connection
+choices be built and tested once for both versions. The Terraform provider and the docs site each need a change for allowed projects,
 Customized and skipping confirmations, and the npm package needs one for connection choices.
 
 ## Not planned
