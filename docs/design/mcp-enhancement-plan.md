@@ -2,12 +2,27 @@
 
 Status: proposal · 2026-12-16
 
-This plan covers what an admin may limit for AI tools connected over MCP, what a person agrees to
-when they connect one, what gets recorded, and upkeep. For each of those it gives the current state,
+This plan covers setting up an AI tool over MCP, what an admin may limit, what a person agrees to when
+they connect one, what gets recorded, and upkeep. For each of those it gives the current state,
 what comparable products do, the problem, and what we will build or leave out. Each enhancement gets
 its own design doc, which settles its details. **An MCP call may do only what the workspace's mode,
 its project list, the connection's choices and the user's own permissions all allow. Each limit can only
 narrow the others, and each is checked on every call.**
+
+## Why MCP
+
+People use MCP more and more, and it has become another user interface to Bytebase, beside the console.
+So setting it up and using it has to work as well as the console does. That journey sets the
+priorities.
+
+| Step | Works today | Blocks or hurts |
+|---|---|---|
+| Admin allows it | On by default, in Read-only | **Blocks:** an admin cannot leave a project out. **Hurts:** Read-only also refuses proposing a change, and the only other choice allows direct writes too |
+| Set up the AI tool | One command or a few steps for the main tools | **Hurts:** some tools people use have no steps on the page, and the registries do not list Bytebase |
+| Sign in and agree | Claude, Claude Code, Codex and ChatGPT connect | **Blocks:** on Bytebase Cloud, Google Antigravity starts to connect and never finishes. **Hurts:** the consent page is long, and its buttons can be off screen |
+| Read data | Works | **Hurts:** the database picker can open folded, so it looks empty |
+| Change data and approve | Works in a client that shows forms | **Blocks:** an unattended agent cannot approve. **Hurts:** Claude Desktop's Code tab shows no form, so approvals and admin changes are refused with a link to the console |
+| Keep using it | Sign-in renews itself | **May block later:** clients are moving to a protocol version that Bytebase refuses |
 
 ## Principle
 
@@ -54,6 +69,8 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
   action is fixed as always asking.
 - **A user sets skips per connection, in the connection's address.** The consent page shows the result.
 - **Serving protocol 2026-07-28 is P1.**
+- **Priority follows the user journey.** What blocks the journey, or blocks MCP use from growing, is P0.
+  What hurts the experience badly, or may come to block, is P1.
 - **Priority belongs to each enhancement,** not to a group of them.
 
 Everything else about the screens below is a recommendation and is not decided yet.
@@ -62,24 +79,32 @@ Everything else about the screens below is a recommendation and is not decided y
 
 | Priority | An enhancement gets it when |
 |---|---|
-| P0 | A customer's release is blocked with no workaround, or a security control does not do what it says |
-| P1 | A customer asked for it and has no workaround, or it is a decision above |
-| P2 | There is a workaround, or the need is only plausible. It waits for its trigger |
-| P3 | Nobody has asked, and something simpler covers the risk |
+| P0 | It blocks a step of the journey for someone today, or blocks MCP use from growing |
+| P1 | It does not block, but badly hurts the experience, or may come to block |
+| P2 | It improves something that works, or the need is only plausible. It waits for its trigger |
+| P3 | The journey does not need it, and something simpler covers the risk |
 
-| Enhancement | Area | Priority |
-|---|---|---|
-| Allowed projects ([BYT-10805](https://linear.app/bytebase/issue/BYT-10805)) | Admin limits | P0 |
-| Customized mode | Admin limits | P1 |
-| Consent page layout | Consent | P1 |
-| Connection choices | Consent | P1 |
-| Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Consent | P1 |
-| Serve protocol 2026-07-28 ([BYT-10734](https://linear.app/bytebase/issue/BYT-10734)) | Upkeep | P1 |
-| Require a read-only data source ([BYT-10622](https://linear.app/bytebase/issue/BYT-10622)) | Admin limits | P2 |
-| Record the data source that ran a query | Record | P2 |
-| MCP columns in the audit log export ([BYT-10787](https://linear.app/bytebase/issue/BYT-10787)) | Record | P2 |
-| Remove the `bb.oauth2.access` audience | Upkeep | P2 |
-| List and revoke single connections | Consent | P3 |
+One rule sits above these: a limit that does not hold is a security bug. It is fixed at once and is not
+ranked here.
+
+| Enhancement | Step | Priority | Why |
+|---|---|---|---|
+| Google Antigravity sign-in ([BYT-10613](https://linear.app/bytebase/issue/BYT-10613)) | Sign in | P0 | It registers and never finishes connecting. The cause is not known yet |
+| Allowed projects ([BYT-10805](https://linear.app/bytebase/issue/BYT-10805)) | Admin allows it | P0 | A customer cannot roll MCP out without it |
+| Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Change and approve | P0 | A customer's unattended agents stop at every approval |
+| Setup for each AI tool ([BYT-10593](https://linear.app/bytebase/issue/BYT-10593)) | Set up | P1 | Tools people use are missing from the page |
+| Customized mode | Admin allows it | P1 | Agents cannot propose changes unless the admin also allows direct writes |
+| Consent page layout | Sign in | P1 | The buttons can be off screen |
+| Connection choices | Sign in | P1 | Every connection gets all that the workspace allows |
+| Confirming in Claude Desktop ([BYT-10624](https://linear.app/bytebase/issue/BYT-10624)) | Change and approve | P1 | The user has to leave for the console |
+| Picker and form display ([BYT-10573](https://linear.app/bytebase/issue/BYT-10573)) | Read data | P1 | A folded picker looks as if it has no options |
+| Serve protocol 2026-07-28 ([BYT-10734](https://linear.app/bytebase/issue/BYT-10734)) | Keep using it | P1 | A client that stops falling back would lose access |
+| Registry listing ([BYT-10055](https://linear.app/bytebase/issue/BYT-10055)) | Set up | P1 | People looking for a database MCP server do not find Bytebase |
+| Require a read-only data source ([BYT-10622](https://linear.app/bytebase/issue/BYT-10622)) | Admin allows it | P2 | There is a workaround |
+| Record the data source that ran a query | Record | P2 | Nobody is stopped |
+| MCP columns in the audit log export ([BYT-10787](https://linear.app/bytebase/issue/BYT-10787)) | Record | P2 | Audit log search already returns them |
+| Remove the `bb.oauth2.access` audience | Upkeep | P2 | Nobody is stopped |
+| List and revoke single connections | Sign in | P3 | Disabled stops every connection |
 
 ## What an admin allows
 
@@ -186,6 +211,43 @@ Its design doc settles:
 The workaround is to give each instance a read-only data source and turn off "Allow querying the admin
 data source". Promote if that is not enough for a release.
 
+## Setting up and connecting
+
+**Today.** The MCP page gives a command, a button or a config entry for Claude Code, Claude Desktop,
+Codex, Copilot CLI, Gemini CLI and VS Code, and a generic entry for others
+([mcp-connect-ai-tool.md](mcp-connect-ai-tool.md)). Each client registers itself, then the user signs in
+and agrees.
+
+**Industry standard.** [Supabase](https://supabase.com/docs/guides/ai-tools/mcp) and
+[Neon](https://neon.com/docs/ai/neon-mcp-server) build the command or config for each client.
+
+**Problem.**
+
+- **Antigravity never finishes connecting.** On Bytebase Cloud its registrations succeed and its callback
+  is allowed, but none of them led to a sign-in that completed. The page has no steps for it either.
+- **The page leaves out connectors.** A connector is the simplest way into Claude when the instance is
+  reachable from the internet, as Bytebase Cloud is. Only the docs describe it.
+- **A tool can break without anyone noticing.** Nothing checks each tool end to end, and a sign-in that
+  stops halfway leaves only a registration.
+
+### Google Antigravity sign-in (P0)
+
+Connect the Antigravity app to a test instance and find where the sign-in stops. Fix it, or report it to
+Google if the fault is there. Then replace the Gemini CLI tab with an Antigravity tab.
+
+### Setup for each AI tool (P1)
+
+- **Test every tool on the page** from a clean machine, up to its first answer. Repeat before each
+  release.
+- **Offer the connector** beside the config entry when the instance is on Bytebase Cloud. Add a tab for
+  a tool only once it passes.
+- **Log a sign-in that fails,** with the client's name, so the next broken tool is found by us first.
+
+### Registry listing (P1)
+
+The npm package is published. What is left is the registry entries, and marking each tool as reading or
+changing data, which vendor directories require.
+
 ## What a user agrees to
 
 **Today.** The consent page shows the workspace's mode and every capability the session may and may not
@@ -228,7 +290,7 @@ Confirmations have no single standard.
 ### Consent page layout (P1)
 
 A layout already built on a branch keeps Deny and Allow on screen at phone sizes. It lands first,
-because the next two enhancements change the same page.
+because later enhancements change the same page.
 
 ### Connection choices (P1)
 
@@ -307,7 +369,12 @@ Its design doc settles:
 - **A connection whose chosen projects are no longer allowed.** Under rule 1 it reaches none. The same
   holds for an address that names only such projects, and the consent page has to show that.
 
-### Skipping confirmations (P1)
+### Confirming in Claude Desktop (P1)
+
+Its Code tab shows no forms. [BYT-10624](https://linear.app/bytebase/issue/BYT-10624) proposes a card that shows the exact change with Apply and
+Cancel. A short trial decides whether the card works there, before any design doc.
+
+### Skipping confirmations (P0)
 
 An admin lists the actions that may be skipped, none by default. A user then picks from that list for
 one connection, as an option in its address. An action is skipped only when the admin's list, the
@@ -428,21 +495,28 @@ estimate until each design doc has its own slice plan.
 
 | # | Pull request | Priority | Starts after |
 |---|---|---|---|
-| 1 | Consent page layout, already built on a branch | P1 | Any time, before 7 |
+| 1 | Antigravity: find and fix the sign-in, and its tab | P0 | Now |
 | 2 | Allowed projects: design doc, setting and enforcement | P0 | This plan is approved |
 | 3 | Allowed projects: settings page | P0 | 2 |
-| 4 | Customized: design doc, row table and enforcement | P1 | 2. The doc can be written alongside it |
-| 5 | Customized: settings and consent pages | P1 | 3 and 4 |
-| 6 | Connection choices: design doc, sign-in change and enforcement | P1 | 2 and 4 |
-| 7 | Connection choices: Connect section and consent page | P1 | 1, 5 and 6 |
-| 8 | Skipping confirmations: design doc, setting and enforcement | P1 | 6 |
-| 9 | Skipping confirmations: settings, Connect option and consent page | P1 | 7 and 8 |
-| 10 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 6 |
+| 4 | Skipping confirmations: design doc, address options in sign-in, setting and enforcement | P0 | 2 |
+| 5 | Skipping confirmations: settings, Connect option and consent page | P0 | 3, 4 and 6 |
+| 6 | Consent page layout, already built on a branch | P1 | Any time, before 5 |
+| 7 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 4 |
+| 8 | Setup: tool tests, connector and failed sign-in log | P1 | 1 |
+| 9 | Customized: design doc, row table and enforcement | P1 | 2 |
+| 10 | Customized: settings and consent pages | P1 | 3 and 9 |
+| 11 | Connection choices: design doc and enforcement | P1 | 4 and 9 |
+| 12 | Connection choices: Connect section and consent page | P1 | 5, 10 and 11 |
+| 13 | Tool labels for registries | P1 | Any time |
 
-Pull requests 2 to 9 are sequential because those enhancements change `MCPSetting` or the gate that
-reads it, and the same pages. The protocol is separate from them. Landing it before 6 lets connection
-choices be built and tested once for both versions. The Terraform provider and the docs site each need a change for allowed projects,
-Customized and skipping confirmations, and the npm package needs one for connection choices.
+The picker's display has an owner and its own issue. Confirming in Claude Desktop is counted after its
+trial.
+
+Skipping confirmations comes before connection choices, so it brings the sign-in change that lets an
+address carry options. Connection choices then reuses it. Pull requests 2 to 5 and 9 to 12 are mostly
+sequential, because they change `MCPSetting` or the gate that reads it, and the same pages. The
+Terraform provider and the docs site each need a change for allowed projects, Customized and skipping
+confirmations, and the npm package needs one for address options.
 
 ## Not planned
 
