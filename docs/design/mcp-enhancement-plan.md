@@ -19,7 +19,7 @@ priorities.
 |---|---|---|
 | Admin allows it | On by default, in Read-only | **Blocks:** an admin cannot leave a project out. **Hurts:** Read-only also refuses proposing a change, and the only other choice allows direct writes too |
 | Set up the AI tool | One command or a few steps for the main tools | **Hurts:** some tools people use have no steps on the page, and the registries do not list Bytebase |
-| Sign in and agree | Claude, Claude Code, Codex and ChatGPT connect | **Blocks:** on Bytebase Cloud, Google Antigravity starts to connect and never finishes. **Hurts:** the consent page is long, and its buttons can be off screen |
+| Sign in and agree | Claude, Claude Code, Codex, ChatGPT and the Google Antigravity app connect | **Blocks:** Antigravity's Remote Agents are refused. **Hurts:** the consent page is long, and its buttons can be off screen |
 | Read data | Works | **Hurts:** the database picker can open folded, so it looks empty |
 | Change data and approve | Works in a client that shows forms | **Blocks:** an unattended agent cannot approve. **Hurts:** Claude Desktop's Code tab shows no form, so approvals and admin changes are refused with a link to the console |
 | Keep using it | Sign-in renews itself | **May block later:** clients are moving to a protocol version that Bytebase refuses |
@@ -89,7 +89,7 @@ ranked here.
 
 | Enhancement | Step | Priority | Why |
 |---|---|---|---|
-| Google Antigravity sign-in ([BYT-10613](https://linear.app/bytebase/issue/BYT-10613)) | Sign in | P0 | It registers and never finishes connecting. The cause is not known yet |
+| Google Antigravity ([BYT-10613](https://linear.app/bytebase/issue/BYT-10613)) | Sign in | P0 | Its Remote Agents cannot sign in, and the app shows only an error until the user finds Authenticate |
 | Allowed projects ([BYT-10805](https://linear.app/bytebase/issue/BYT-10805)) | Admin allows it | P0 | A customer cannot roll MCP out without it |
 | Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Change and approve | P0 | A customer's unattended agents stop at every approval |
 | Setup for each AI tool ([BYT-10593](https://linear.app/bytebase/issue/BYT-10593)) | Set up | P1 | Tools people use are missing from the page |
@@ -223,17 +223,26 @@ and agrees.
 
 **Problem.**
 
-- **Antigravity never finishes connecting.** On Bytebase Cloud its registrations succeed and its callback
-  is allowed, but none of them led to a sign-in that completed. The page has no steps for it either.
+- **Antigravity's Remote Agents are refused.** They use a second callback address,
+  `https://antigravity.google.com/oauth/callback`
+  ([Antigravity docs](https://antigravity.google/docs/mcp)), which `isAllowedHostedRedirectURI` does not
+  allow.
+- **The Antigravity app connects, but nothing says how.** It shows a red "Unauthorized" until the user
+  finds Authenticate under Plugins, Installed, MCP Servers, then pastes a code back. The page has no
+  steps for it.
 - **The page leaves out connectors.** A connector is the simplest way into Claude when the instance is
   reachable from the internet, as Bytebase Cloud is. Only the docs describe it.
 - **A tool can break without anyone noticing.** Nothing checks each tool end to end, and a sign-in that
   stops halfway leaves only a registration.
 
-### Google Antigravity sign-in (P0)
+### Google Antigravity (P0)
 
-Connect the Antigravity app to a test instance and find where the sign-in stops. Fix it, or report it to
-Google if the fault is there. Then replace the Gemini CLI tab with an Antigravity tab.
+- Allow the Remote Agents callback.
+- Replace the Gemini CLI tab with an Antigravity tab that gives the config entry, where to find
+  Authenticate, and the code to paste back.
+
+A registration is not a sign-in attempt: the app registers a new client each time it starts, before
+anyone clicks Authenticate. Client registrations cannot be used to count failed sign-ins.
 
 ### Setup for each AI tool (P1)
 
@@ -495,7 +504,7 @@ estimate until each design doc has its own slice plan.
 
 | # | Pull request | Priority | Starts after |
 |---|---|---|---|
-| 1 | Antigravity: find and fix the sign-in, and its tab | P0 | Now |
+| 1 | Antigravity: allow the Remote Agents callback, and add its tab | P0 | Now |
 | 2 | Allowed projects: design doc, setting and enforcement | P0 | This plan is approved |
 | 3 | Allowed projects: settings page | P0 | 2 |
 | 4 | Skipping confirmations: design doc, address options in sign-in, setting and enforcement | P0 | 2 |
