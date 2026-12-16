@@ -251,9 +251,11 @@ every Customized setting:
 | The workspace allows | The page shows |
 |---|---|
 | Any write row | Both permissions, with Read only selected first |
-| Read rows only, whether all or some | No choice, and a line saying the workspace allows no changes |
+| Read rows only, whether all or some | No choice. The page says "Read only" |
 | Nothing (Disabled) | The page that says MCP is off, as today |
 
+- **The page shows the result, not the policy behind it.** It leaves out what the admin does not allow,
+  such as other projects or a skip the address asked for, and does not say why.
 - **The summary carries the difference.** The two labels never change. Below them, each category reads
   "Read only", "Read and write", or the names of the rows allowed when that is only some of them.
 - **Writes come with their reads.** Customized ticks the rows a row needs, so a set with writes and no
@@ -329,10 +331,9 @@ approve and roll out its own change. The admin's list says this beside each such
   exist, and that clients without forms run DML and DDL without one.
 - *Connect section:* an option that offers the actions the admin permits. It is hidden when the admin
   permits none.
-- *Consent page:* a "Skip confirmations" row folds like Projects, and is absent when the address asks
-  for no skips. It starts open and names the actions. The folded row and the Read and write choice
-  give their number. The row also names any action the address asks to skip and the
-  admin does not permit, and says it still asks. The page does not change the skips.
+- *Consent page:* a "Skip confirmations" row folds like Projects, and is absent when nothing is
+  skipped. It starts open and names the actions. The folded row and the Read and write choice give
+  their number. The page does not change the skips.
 - *Write caution on that page:* unchanged by skips. Whenever DML and DDL are allowed, it says that
   clients that can't ask for confirmation run write queries without asking.
 
