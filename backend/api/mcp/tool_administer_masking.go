@@ -74,6 +74,10 @@ func ruleInvalidErr(msg, hint string) error {
 	return &toolError{Code: "INVALID_REQUEST", Message: msg, Suggestion: hint}
 }
 
+func (*maskingRulesChange) requiredFeature() v1pb.PlanFeature {
+	return v1pb.PlanFeature_FEATURE_DATA_MASKING
+}
+
 func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRequest, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
 	link := s.consoleLink(ctx, "global-masking")
 	change, err := parseMaskingRulesChange(input.Body, getWorkspaceID(ctx), link)

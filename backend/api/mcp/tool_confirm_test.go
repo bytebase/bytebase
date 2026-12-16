@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,6 +39,7 @@ import (
 type ceilingStore struct {
 	*testServerStore
 	current atomic.Int32
+	reads   atomic.Int32
 }
 
 func newCeilingStore(capability storepb.MCPSetting_Capability) *ceilingStore {
@@ -51,6 +53,7 @@ func (s *ceilingStore) set(capability storepb.MCPSetting_Capability) {
 }
 
 func (s *ceilingStore) GetMCPSettingsUncached(context.Context, string) (*storepb.MCPSetting, error) {
+	s.reads.Add(1)
 	return &storepb.MCPSetting{Capability: storepb.MCPSetting_Capability(s.current.Load())}, nil
 }
 
@@ -145,6 +148,8 @@ type confirmedTool struct {
 	// notDone is what a refusal says stays unchanged.
 	notDone string
 	console string
+	// feature is the plan feature the write's handler requires, if any.
+	feature v1pb.PlanFeature
 }
 
 // confirmedTools lists a call of each tool that refuses a client without the
@@ -178,6 +183,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			procedure: v1connect.OrgPolicyServiceUpdatePolicyProcedure, resource: exemptionPolicyName,
 			notDone: "user:bob@example.com was not exempted and nothing changed",
 			console: "https://bb.example.com/projects/hr/masking-exemption",
+			feature: v1pb.PlanFeature_FEATURE_DATA_MASKING,
 		},
 		{
 			name: "revoke_masking_exemption", api: &policyMock{exemptions: []map[string]any{
@@ -189,6 +195,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			procedure: v1connect.OrgPolicyServiceUpdatePolicyProcedure, resource: exemptionPolicyName,
 			notDone: "user:bob@example.com's exemption was not removed and nothing changed",
 			console: "https://bb.example.com/projects/hr/masking-exemption",
+			feature: v1pb.PlanFeature_FEATURE_DATA_MASKING,
 		},
 		{
 			name: "administer_workspace approval rules", api: approvals,
@@ -197,6 +204,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			procedure: v1connect.SettingServiceUpdateSettingProcedure, resource: approvalSettingName,
 			notDone: "the approval rules were not changed",
 			console: "https://bb.example.com/custom-approval",
+			feature: v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW,
 		},
 		{
 			name: "administer_workspace masking rules", api: &maskingMock{},
@@ -205,6 +213,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			procedure: v1connect.OrgPolicyServiceUpdatePolicyProcedure, resource: maskingPolicyName,
 			notDone: "the masking rules were not changed",
 			console: "https://bb.example.com/global-masking",
+			feature: v1pb.PlanFeature_FEATURE_DATA_MASKING,
 		},
 		{
 			name: "administer_workspace instance", api: newInstanceMock(),
@@ -221,6 +230,34 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			console: "https://bb.example.com/projects/hr/workload-identities",
 		},
 	}
+}
+
+func licensedTools(t *testing.T) []confirmedTool {
+	t.Helper()
+	tools := slices.DeleteFunc(confirmedTools(t), func(tool confirmedTool) bool {
+		return tool.feature == v1pb.PlanFeature_FEATURE_UNSPECIFIED
+	})
+	require.Len(t, tools, 4)
+	return tools
+}
+
+type testLicense struct {
+	removed atomic.Bool
+	checks  atomic.Int32
+}
+
+func (l *testLicense) checkFeature(_ context.Context, workspace string, feature v1pb.PlanFeature) error {
+	l.checks.Add(1)
+	if l.removed.Load() {
+		return errors.Errorf("%s is not licensed in %s", feature, workspace)
+	}
+	return nil
+}
+
+func (l *testLicense) remove() { l.removed.Store(true) }
+
+func (tool confirmedTool) licenseRefusal() string {
+	return tool.feature.String() + " is not licensed in ws-test"
 }
 
 // readOnlyRefusal is the gate's sentence for a write under a READ_ONLY ceiling.
@@ -401,15 +438,19 @@ func TestGateRefusesAWriteWhoseCeilingWasLoweredWhileAsking(t *testing.T) {
 	}
 }
 
-func TestConfirmedToolsReportADeclineAfterTheCeilingWasLowered(t *testing.T) {
+func TestConfirmedToolsReportADeclineAfterTheWriteBecameRefused(t *testing.T) {
 	for _, tool := range confirmedTools(t) {
 		t.Run(tool.name, func(t *testing.T) {
-			stores := newCeilingStore(storepb.MCPSetting_READ_WRITE)
+			stores, license := newCeilingStore(storepb.MCPSetting_READ_WRITE), &testLicense{}
 			user := &asker{
-				answer:     &mcp.ElicitResult{Action: "decline"},
-				whileAsked: func() { stores.set(storepb.MCPSetting_READ_ONLY) },
+				answer: &mcp.ElicitResult{Action: "decline"},
+				whileAsked: func() {
+					stores.set(storepb.MCPSetting_READ_ONLY)
+					license.remove()
+				},
 			}
-			_, gated, session := connectToGatedServer(t, tool.api, stores, user)
+			s, gated, session := connectToGatedServer(t, tool.api, stores, user)
+			s.checkFeature = license.checkFeature
 
 			res := callConfirmedTool(t, session, tool.call)
 			require.False(t, res.IsError, resultText(t, res))
@@ -546,37 +587,158 @@ func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
 	}
 }
 
-func TestConfirmedToolsKeepTheirOwnAnswersUnderAReadOnlyCeiling(t *testing.T) {
-	for _, canShow := range []bool{true, false} {
-		for name, tc := range ceilingIndependentCalls(t) {
-			if !canShow && !tc.noFormToo {
-				continue
-			}
-			if canShow {
-				name += "/with the form"
-			} else {
-				name += "/without the form"
-			}
-			t.Run(name, func(t *testing.T) {
-				lines := auditLines(t)
-				stores := newCeilingStore(storepb.MCPSetting_READ_ONLY)
-				var client *asker
-				if canShow {
-					client = &asker{answer: confirmAnswer(confirmChoiceApply)}
+func TestConfirmedToolsKeepTheirOwnAnswersWhenTheWriteIsRefused(t *testing.T) {
+	for _, licensed := range []bool{true, false} {
+		for _, canShow := range []bool{true, false} {
+			for name, tc := range ceilingIndependentCalls(t) {
+				if !canShow && !tc.noFormToo {
+					continue
 				}
-				s, gated, session := connectToGatedServer(t, tc.api, stores, client)
-				s.profile.RuntimeEnableAuditLogStdout.Store(true)
+				if licensed {
+					name += "/licensed"
+				} else {
+					name += "/unlicensed"
+				}
+				if canShow {
+					name += "/with the form"
+				} else {
+					name += "/without the form"
+				}
+				t.Run(name, func(t *testing.T) {
+					lines := auditLines(t)
+					stores := newCeilingStore(storepb.MCPSetting_READ_ONLY)
+					license := &testLicense{}
+					license.removed.Store(!licensed)
+					var client *asker
+					if canShow {
+						client = &asker{answer: confirmAnswer(confirmChoiceApply)}
+					}
+					s, gated, session := connectToGatedServer(t, tc.api, stores, client)
+					s.checkFeature = license.checkFeature
+					s.profile.RuntimeEnableAuditLogStdout.Store(true)
 
-				res := callConfirmedTool(t, session, tc.call)
-				require.Equal(t, !tc.isDone, res.IsError)
-				require.Contains(t, resultText(t, res), tc.want)
-				require.NotContains(t, resultText(t, res), "READ_ONLY")
-				require.Zero(t, gated.attempted.Load())
-				require.Len(t, stores.auditRows, tc.stored)
-				require.Len(t, lines(), tc.stored, "the ceiling adds no line of its own")
-			})
+					res := callConfirmedTool(t, session, tc.call)
+					require.Equal(t, !tc.isDone, res.IsError)
+					require.Contains(t, resultText(t, res), tc.want)
+					require.NotContains(t, resultText(t, res), "READ_ONLY")
+					require.NotContains(t, resultText(t, res), "not licensed")
+					require.Zero(t, gated.attempted.Load())
+					require.Len(t, stores.auditRows, tc.stored)
+					require.Len(t, lines(), tc.stored, "neither check adds a line of its own")
+				})
+			}
 		}
 	}
+}
+
+func TestConfirmedToolsRefuseAnUnlicensedWriteBeforeTheCeilingAndTheForm(t *testing.T) {
+	for _, capability := range []storepb.MCPSetting_Capability{storepb.MCPSetting_READ_ONLY, storepb.MCPSetting_READ_WRITE} {
+		for _, canShow := range []bool{true, false} {
+			for _, tool := range licensedTools(t) {
+				name := tool.name + "/" + capability.String() + "/without the form"
+				if canShow {
+					name = tool.name + "/" + capability.String() + "/with the form"
+				}
+				t.Run(name, func(t *testing.T) {
+					lines := auditLines(t)
+					stores, license := newCeilingStore(capability), &testLicense{}
+					license.remove()
+					user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+					var client *asker
+					if canShow {
+						client = user
+					}
+					s, gated, session := connectToGatedServer(t, tool.api, stores, client)
+					s.checkFeature = license.checkFeature
+					s.profile.RuntimeEnableAuditLogStdout.Store(true)
+
+					res := callConfirmedTool(t, session, tool.call)
+					require.True(t, res.IsError)
+					require.Equal(t, &toolError{Code: "LICENSE_REQUIRED", Message: tool.notDone + ": " + tool.licenseRefusal()}, resultToolError(t, res))
+					require.Zero(t, user.asked.Load(), "no form is sent")
+					require.Zero(t, gated.attempted.Load(), "no write is attempted")
+					require.Empty(t, lines(), "a license refusal is not a permission denial")
+					require.Empty(t, stores.auditRows)
+				})
+			}
+		}
+	}
+}
+
+func TestConfirmedToolsWithNoFeatureIgnoreTheLicense(t *testing.T) {
+	for _, tool := range confirmedTools(t) {
+		if tool.feature != v1pb.PlanFeature_FEATURE_UNSPECIFIED {
+			continue
+		}
+		t.Run(tool.name, func(t *testing.T) {
+			license := &testLicense{}
+			license.remove()
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			s, gated, session := connectToGatedServer(t, tool.api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user)
+			s.checkFeature = license.checkFeature
+
+			res := callConfirmedTool(t, session, tool.call)
+			require.False(t, res.IsError, resultText(t, res))
+			require.Equal(t, int32(1), user.asked.Load())
+			require.Positive(t, gated.served.Load())
+			require.Zero(t, license.checks.Load())
+		})
+	}
+}
+
+func TestConfirmedToolsAskNothingWhenTheLicenseIsRemovedWhilePreparingTheForm(t *testing.T) {
+	for _, tool := range licensedTools(t) {
+		t.Run(tool.name, func(t *testing.T) {
+			license := &testLicense{}
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			s, gated, session := connectToGatedServer(t, tool.api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user)
+			s.checkFeature = license.checkFeature
+			gated.afterRead = license.remove
+
+			res := callConfirmedTool(t, session, tool.call)
+			require.Positive(t, gated.reads.Load())
+			require.True(t, res.IsError)
+			require.Equal(t, "LICENSE_REQUIRED", resultToolError(t, res).Code)
+			require.Zero(t, user.asked.Load())
+			require.Zero(t, gated.attempted.Load())
+		})
+	}
+}
+
+func TestConfirmedToolsRefuseAnUnaskedAnswerWithoutALicense(t *testing.T) {
+	for _, tool := range licensedTools(t) {
+		t.Run(tool.name, func(t *testing.T) {
+			license := &testLicense{}
+			license.remove()
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			s, gated, session := connectToGatedServer(t, tool.api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user)
+			s.checkFeature = license.checkFeature
+			tool.call.InputResponses = mcp.InputResponseMap{confirmDecisionRequestID: confirmAnswer(confirmChoiceApply)}
+			tool.call.RequestState = "AAAA.1.BBBB"
+
+			res := callConfirmedTool(t, session, tool.call)
+			require.True(t, res.IsError)
+			require.Equal(t, "LICENSE_REQUIRED", resultToolError(t, res).Code)
+			require.Zero(t, user.asked.Load())
+			require.Zero(t, gated.attempted.Load())
+		})
+	}
+}
+
+func TestUnlicensedWriteLeavesTheCeilingUnread(t *testing.T) {
+	stores, license := newCeilingStore(storepb.MCPSetting_READ_ONLY), &testLicense{}
+	license.remove()
+	s := newPolicyServer(t, &policyMock{})
+	s.store, s.checkFeature = stores, license.checkFeature
+	write := &exemptionWrite{policy: exemptionPolicyName}
+
+	err := s.checkBeforeAsking(withWorkspaceID(context.Background(), "ws-test"), write, unaskedWrite{})
+	require.ErrorContains(t, err, "LICENSE_REQUIRED")
+	require.Zero(t, stores.reads.Load())
+
+	err = s.checkBeforeAsking(context.Background(), write, unaskedWrite{})
+	require.ErrorContains(t, err, "no workspace on the session")
+	require.Equal(t, int32(1), license.checks.Load(), "a license belongs to a workspace")
 }
 
 func TestRefusedWriteNamesItsCallerAsTheAuditInterceptorDoes(t *testing.T) {
