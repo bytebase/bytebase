@@ -1,8 +1,10 @@
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ignoredCodesContextKey } from "@/api/context-key";
 import dynamic from "@/locales/dynamic/en-US.json";
 import enUS from "@/locales/en-US.json";
 import {
@@ -19,13 +21,13 @@ const api = vi.hoisted(() => ({
   listPurchasePlans: vi.fn(),
   getPaymentInfo: vi.fn(),
   cancelPurchase: vi.fn(),
+  verifyCheckoutSession: vi.fn(),
 }));
 const app = vi.hoisted(() => ({
   workspaceRevision: 1,
   createPurchase: vi.fn(),
   updatePurchase: vi.fn(),
   refreshSubscription: vi.fn(),
-  verifyCheckoutSession: vi.fn(),
   pollSubscriptionUntil: vi.fn(),
 }));
 vi.mock("@/api", () => ({ subscriptionServiceClientConnect: api }));
@@ -85,7 +87,7 @@ beforeEach(async () => {
     periodEnd: "2030-04-01",
     invoiceUrl: "https://example.com/invoices",
   });
-  app.verifyCheckoutSession.mockResolvedValue("complete");
+  api.verifyCheckoutSession.mockResolvedValue({ status: "complete" });
 });
 
 afterEach(() => {
@@ -125,7 +127,7 @@ test("non-managers see the allowance without billing details, mutations or check
   expect(await screen.findByText("12")).toBeVisible();
   expect(screen.queryByRole("button")).toBeNull();
   expect(api.getPaymentInfo).not.toHaveBeenCalled();
-  expect(app.verifyCheckoutSession).not.toHaveBeenCalled();
+  expect(api.verifyCheckoutSession).not.toHaveBeenCalled();
 });
 
 test("does not use legacy offers for Cloud and can retry a failed price lookup", async () => {
@@ -148,7 +150,49 @@ test("a completed checkout awaits confirmed paid capacity, preserving other URL 
   render(view());
   await waitFor(() => expect(window.location.search).toBe("?x=other"));
   expect(window.location.hash).toBe("#section");
-  expect(app.verifyCheckoutSession).toHaveBeenCalledExactlyOnceWith("checkout");
+  expect(api.verifyCheckoutSession).toHaveBeenCalledExactlyOnceWith({ sessionId: "checkout" }, expect.anything());
+  expect(app.createPurchase).not.toHaveBeenCalled();
+});
+
+test.each([Code.PermissionDenied, Code.FailedPrecondition, Code.NotFound])(
+  "a superseded checkout returns to the current subscription (code %s)",
+  async (code) => {
+    window.history.replaceState({}, "", "/?session_id=old&view=usage");
+    api.verifyCheckoutSession.mockRejectedValueOnce(new ConnectError("stale", code));
+    app.refreshSubscription.mockResolvedValueOnce(cloud());
+    render(view());
+    expect(await screen.findByRole("button", { name: "Continue to checkout" })).toBeDisabled();
+    expect(window.location.search).toBe("?view=usage");
+    const { contextValues } = api.verifyCheckoutSession.mock.calls[0][1];
+    expect(contextValues.get(ignoredCodesContextKey)).toContain(code);
+    expect(app.refreshSubscription).toHaveBeenCalledOnce();
+    expect(app.pollSubscriptionUntil).not.toHaveBeenCalled();
+    expect(app.createPurchase).not.toHaveBeenCalled();
+  }
+);
+
+test("a timed out checkout can return to current billing without replaying the request", async () => {
+  window.history.replaceState({}, "", "/?session_id=old");
+  app.pollSubscriptionUntil.mockResolvedValueOnce(undefined);
+  app.refreshSubscription.mockResolvedValueOnce(cloud(10, "paused"));
+  render(view(cloud(10, "paused")));
+  fireEvent.click(await screen.findByRole("button", { name: "View current subscription" }));
+  expect(await screen.findByRole("link", { name: "Manage Invoices" })).toBeVisible();
+  expect(window.location.search).toBe("");
+  expect(app.refreshSubscription).toHaveBeenCalledOnce();
+  expect(api.verifyCheckoutSession).toHaveBeenCalledOnce();
+  expect(app.createPurchase).not.toHaveBeenCalled();
+});
+
+test("a transient verification failure can retry the same checkout", async () => {
+  window.history.replaceState({}, "", "/?session_id=checkout");
+  api.verifyCheckoutSession.mockRejectedValueOnce(new ConnectError("retry", Code.Unavailable));
+  app.pollSubscriptionUntil.mockResolvedValueOnce(cloud(12, "v1"));
+  render(view());
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(window.location.search).toBe(""));
+  expect(api.verifyCheckoutSession).toHaveBeenCalledTimes(2);
+  expect(app.refreshSubscription).not.toHaveBeenCalled();
   expect(app.createPurchase).not.toHaveBeenCalled();
 });
 
@@ -199,21 +243,36 @@ test("a paused account can open billing or cancel, but cannot start another chec
   fireEvent.click(await screen.findByRole("radio", { name: "Not using it enough" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
   await waitFor(() => expect(app.pollSubscriptionUntil).toHaveBeenCalledOnce());
-  expect(api.cancelPurchase).toHaveBeenCalledExactlyOnceWith({ feedback: "unused", comment: "" });
+  expect(api.cancelPurchase).toHaveBeenCalledExactlyOnceWith({ feedback: "unused", comment: "", etag: "paused" });
   const ready = app.pollSubscriptionUntil.mock.calls[0][0];
   expect(ready(cloud(10, "paused"))).toBe(false);
   expect(ready(cloud())).toBe(true);
   expect(ready(create(SubscriptionSchema, { plan: PlanType.FREE }))).toBe(false);
 });
 
+test("a stale cancellation refreshes the subscription without canceling its replacement", async () => {
+  api.cancelPurchase.mockRejectedValueOnce(new ConnectError("stale", Code.Aborted));
+  app.refreshSubscription.mockResolvedValueOnce(cloud(14, "v2"));
+  const { rerender } = render(view(cloud(12, "v1")));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel Subscription" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Not using it enough" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+  rerender(view(cloud(14, "v2")));
+  expect(await screen.findByText("14")).toBeVisible();
+  expect(api.cancelPurchase).toHaveBeenCalledExactlyOnceWith({ feedback: "unused", comment: "", etag: "v1" });
+  expect(app.refreshSubscription).toHaveBeenCalledOnce();
+  expect(app.pollSubscriptionUntil).not.toHaveBeenCalled();
+});
+
 test("a late verification cannot start polling in a different workspace", async () => {
-  const pending = Promise.withResolvers<string>();
-  app.verifyCheckoutSession.mockReturnValue(pending.promise);
+  const pending = Promise.withResolvers<{ status: string }>();
+  api.verifyCheckoutSession.mockReturnValue(pending.promise);
   window.history.replaceState({}, "", "/?session_id=checkout");
   render(view());
-  await waitFor(() => expect(app.verifyCheckoutSession).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.verifyCheckoutSession).toHaveBeenCalledOnce());
   app.workspaceRevision++;
-  await act(async () => pending.resolve("complete"));
+  await act(async () => pending.resolve({ status: "complete" }));
   expect(app.pollSubscriptionUntil).not.toHaveBeenCalled();
   expect(window.location.search).toBe("?session_id=checkout");
 });

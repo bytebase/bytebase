@@ -120,7 +120,16 @@ func paidCloudInvoice(current *storepb.SubscriptionPayload, sub *stripego.Subscr
 			return false
 		}
 	case stripego.InvoiceBillingReasonSubscriptionCycle:
-		if current.StartedAt == nil || (!sameTerm && startSec < current.ExpiresAt.GetSeconds()) || seats != current.Seat {
+		// A renewal can overtake the previous term's seat edit. Only a new
+		// paid term can replace stale seats from its immutable invoice snapshot.
+		if !sameTerm && startSec < current.ExpiresAt.GetSeconds() {
+			return false
+		}
+		if (sameTerm || current.StartedAt == nil) && seats != current.Seat {
+			return false
+		}
+		if parent.Metadata["user_count"] != sub.Metadata["user_count"] ||
+			parent.Metadata["interval"] != sub.Metadata["interval"] || parent.Metadata["instance_count"] != sub.Metadata["instance_count"] {
 			return false
 		}
 	case stripego.InvoiceBillingReasonSubscriptionUpdate:

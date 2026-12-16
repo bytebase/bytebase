@@ -949,7 +949,9 @@ type CancelPurchaseRequest struct {
 	// Required.
 	Feedback string `protobuf:"bytes,1,opt,name=feedback,proto3" json:"feedback,omitempty"`
 	// Optional free-form comment. Max 500 chars (Stripe limit).
-	Comment       string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	Comment string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	// Required for CLOUD. Cancel only the subscription the caller reviewed.
+	Etag          string `protobuf:"bytes,3,opt,name=etag,proto3" json:"etag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -994,6 +996,13 @@ func (x *CancelPurchaseRequest) GetFeedback() string {
 func (x *CancelPurchaseRequest) GetComment() string {
 	if x != nil {
 		return x.Comment
+	}
+	return ""
+}
+
+func (x *CancelPurchaseRequest) GetEtag() string {
+	if x != nil {
+		return x.Etag
 	}
 	return ""
 }
@@ -2149,10 +2158,11 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\x04plan\x18\x01 \x01(\x0e2\x15.bytebase.v1.PlanTypeR\x04plan\x128\n" +
 	"\binterval\x18\x02 \x01(\x0e2\x1c.bytebase.v1.BillingIntervalR\binterval\x12\x14\n" +
 	"\x05seats\x18\x03 \x01(\x05R\x05seats\x12\x12\n" +
-	"\x04etag\x18\x04 \x01(\tR\x04etag\"M\n" +
+	"\x04etag\x18\x04 \x01(\tR\x04etag\"a\n" +
 	"\x15CancelPurchaseRequest\x12\x1a\n" +
 	"\bfeedback\x18\x01 \x01(\tR\bfeedback\x12\x18\n" +
-	"\acomment\x18\x02 \x01(\tR\acomment\"\x17\n" +
+	"\acomment\x18\x02 \x01(\tR\acomment\x12\x12\n" +
+	"\x04etag\x18\x03 \x01(\tR\x04etag\"\x17\n" +
 	"\x15GetPaymentInfoRequest\"\x8a\x02\n" +
 	"\vPaymentInfo\x12\x1f\n" +
 	"\vtotal_price\x18\x01 \x01(\tR\n" +

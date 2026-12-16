@@ -185,6 +185,9 @@ message CancelPurchaseRequest {
 
   // Optional free-form comment. Max 500 chars (Stripe limit).
   string comment = 2;
+
+  // Required for CLOUD. Cancel only the subscription the caller reviewed.
+  string etag = 3;
 }
 
 message GetPaymentInfoRequest {}

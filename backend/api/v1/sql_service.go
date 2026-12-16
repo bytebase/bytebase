@@ -463,7 +463,7 @@ func getEffectiveQueryDataPolicy(
 		MaximumResultSize: common.DefaultMaximumSQLResultSize,
 		MaximumResultRows: math.MaxInt32,
 	}
-	entitlements, err := licenseService.Entitlements(ctx, common.GetWorkspaceIDFromContext(ctx))
+	entitlements, err := licenseService.FeaturePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 	}
@@ -1803,7 +1803,7 @@ func checkAndGetDataSourceQueriable(
 		return dataSource, nil
 	}
 
-	entitlements, err := licenseService.Entitlements(ctx, common.GetWorkspaceIDFromContext(ctx))
+	entitlements, err := licenseService.FeaturePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 	}

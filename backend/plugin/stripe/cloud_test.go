@@ -130,7 +130,7 @@ func TestUpdateCloudSeats(t *testing.T) {
 				}
 				assert.NoError(t, json.NewEncoder(w).Encode(sub))
 			})
-			err := UpdateCloudSeats("test", row, model)
+			err := UpdateCloudSeats("test", row, model, "revision")
 			switch payment {
 			case "paid":
 				require.NoError(t, err)
@@ -146,4 +146,19 @@ func TestUpdateCloudSeats(t *testing.T) {
 			require.Equal(t, before.Seats, row.Seat)
 		})
 	}
+}
+
+func TestCancelCloudSubscription(t *testing.T) {
+	sub := &stripego.Subscription{ID: "sub_test", Status: stripego.SubscriptionStatusPastDue}
+	useStripeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodDelete, r.Method)
+		assert.Equal(t, "/v1/subscriptions/sub_test", r.URL.Path)
+		assert.Equal(t, "false", r.FormValue("invoice_now"))
+		assert.Equal(t, "false", r.FormValue("prorate"))
+		assert.Equal(t, "unused", r.FormValue("cancellation_details[feedback]"))
+		_, _ = w.Write([]byte(`{"id":"sub_test","status":"canceled"}`))
+	})
+	require.ErrorIs(t, CancelCloudSubscription(sub, "test", "unused", ""), ErrCloudSubscriptionChanged)
+	sub.LatestInvoice = &stripego.Invoice{ID: "in_unpaid", Status: stripego.InvoiceStatusOpen}
+	require.NoError(t, CancelCloudSubscription(sub, "test", "unused", ""))
 }

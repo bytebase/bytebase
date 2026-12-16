@@ -2,6 +2,7 @@ package stripe
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -206,4 +207,35 @@ func TestCloudRenewal(t *testing.T) {
 	renewed := cloudBillingState(paused, sub)
 	require.Equal(t, storepb.SubscriptionPayload_ACTIVE, renewed.Status)
 	require.Equal(t, endSec, renewed.ExpiresAt.Seconds)
+
+	t.Run("renewal after missed initial payment webhook", func(t *testing.T) {
+		pending := &storepb.SubscriptionPayload{
+			Plan: storepb.SubscriptionPayload_CLOUD, Seat: 12, CloudCheckoutId: "checkout",
+			ExpiresAt: timestamppb.New(now.AddDate(0, -1, 0)),
+		}
+		recovered := cloudBillingState(pending, sub)
+		require.NotNil(t, recovered)
+		require.Equal(t, storepb.SubscriptionPayload_ACTIVE, recovered.Status)
+		require.Equal(t, sub.ID, recovered.StripeSubscriptionId)
+		pending.Seat = 11
+		require.Nil(t, cloudBillingState(pending, sub))
+	})
+
+	t.Run("renewal overtakes a paid seat edit", func(t *testing.T) {
+		for _, seats := range []int32{11, 14} {
+			cycle := paidSubscription(t, seats, startSec, endSec, stripego.InvoiceBillingReasonSubscriptionCycle)
+			next := cloudBillingState(current, cycle)
+			require.NotNil(t, next)
+			require.Equal(t, seats, next.Seat)
+			require.Equal(t, endSec, next.ExpiresAt.Seconds)
+			require.Nil(t, cloudBillingState(next, sub), "a replay cannot change seats within the same term")
+
+			parent := cycle.LatestInvoice.Parent.SubscriptionDetails
+			parent.Metadata = maps.Clone(cycle.Metadata)
+			parent.Metadata["user_count"] = "12"
+			require.Nil(t, cloudBillingState(current, cycle), "the invoice must confirm the new quantity")
+		}
+		overlap := paidSubscription(t, 14, startSec-1, endSec, stripego.InvoiceBillingReasonSubscriptionCycle)
+		require.Nil(t, cloudBillingState(current, overlap))
+	})
 }

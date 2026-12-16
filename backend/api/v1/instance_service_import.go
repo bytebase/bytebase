@@ -87,7 +87,7 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *connect.Requ
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	policy, err := s.licenseService.Entitlements(ctx, workspaceID)
+	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 	}

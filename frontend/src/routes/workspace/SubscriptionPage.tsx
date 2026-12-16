@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormLabel } from "@/components/ui/form";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
@@ -314,7 +315,7 @@ export function SubscriptionPage({
       </div>
 
       {/* Divider */}
-      {!isCloud && <hr className="my-6 border-t border-block-border" />}
+      {!isCloud && <Separator className="my-6" />}
 
       {/* Workspace ID (self-hosted only) */}
       {isSelfHosted && (
@@ -358,7 +359,7 @@ export function SubscriptionPage({
               </span>
             </div>
           </FormField>
-          <hr className="my-6 border-t border-block-border" />
+          <Separator className="my-6" />
         </>
       )}
 

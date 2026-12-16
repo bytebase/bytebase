@@ -11117,6 +11117,10 @@ components:
           type: string
           title: comment
           description: Optional free-form comment. Max 500 chars (Stripe limit).
+        etag:
+          type: string
+          title: etag
+          description: Required for CLOUD. Cancel only the subscription the caller reviewed.
       title: CancelPurchaseRequest
       additionalProperties: false
     bytebase.v1.ChangePasswordRequest:

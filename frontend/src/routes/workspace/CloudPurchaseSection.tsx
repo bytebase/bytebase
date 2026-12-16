@@ -1,9 +1,9 @@
-import { createContextValues } from "@connectrpc/connect";
+import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import { Check, Cloud, ExternalLink, Loader2, Minus, Plus } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { subscriptionServiceClientConnect } from "@/api";
-import { silentContextKey } from "@/api/context-key";
+import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,6 +20,14 @@ import {
   type Subscription,
 } from "@/types/proto-es/v1/subscription_service_pb";
 import { CancelSubscriptionDialog } from "./CancelSubscriptionDialog";
+
+// A rejected checkout link is not a denial of access to the subscription page.
+const staleCheckoutCodes = [
+  Code.FailedPrecondition,
+  Code.PermissionDenied,
+  Code.NotFound,
+  Code.InvalidArgument,
+];
 
 const highlights = [
   PlanFeature.FEATURE_APPROVAL_WORKFLOW,
@@ -69,18 +77,32 @@ export function CloudPurchaseSection({
   const { etag, entitlements } = subscription;
   const freeCount = billing?.additional.freeCount;
 
-  const retry = async () => {
-    if (!confirmation) {
-      setRefreshing(true);
-      const fresh = await useAppStore.getState().refreshSubscription();
-      setRefreshing(false);
-      if (!fresh || revision !== useAppStore.getState().workspaceRevision)
-        return;
-    }
-    setFailed(false);
-    setBilling(undefined);
-    setAttempt((v) => v + 1);
-  };
+  const reload = useCallback(
+    async (target: "current" | "confirmation", signal?: AbortSignal) => {
+      if (target === "current") {
+        setRefreshing(true);
+        const fresh = await useAppStore.getState().refreshSubscription();
+        if (
+          signal?.aborted ||
+          revision !== useAppStore.getState().workspaceRevision
+        )
+          return;
+        setRefreshing(false);
+        if (confirmation && "sessionId" in confirmation) {
+          clearCheckoutSession(confirmation.sessionId);
+        }
+        setConfirmation(undefined);
+        if (!fresh) {
+          setFailed(true);
+          return;
+        }
+      }
+      setFailed(false);
+      setBilling(undefined);
+      setAttempt((v) => v + 1);
+    },
+    [confirmation, revision]
+  );
 
   // Keep private billing data local to the workspace and subscription revision.
   useEffect(() => {
@@ -139,7 +161,17 @@ export function CloudPurchaseSection({
       const sessionId =
         "sessionId" in confirmation ? confirmation.sessionId : undefined;
       if (sessionId) {
-        const status = await app.verifyCheckoutSession(sessionId);
+        const { status } =
+          await subscriptionServiceClientConnect.verifyCheckoutSession(
+            { sessionId },
+            {
+              signal,
+              contextValues: createContextValues().set(
+                ignoredCodesContextKey,
+                staleCheckoutCodes
+              ),
+            }
+          );
         if (
           signal.aborted ||
           useAppStore.getState().workspaceRevision !== revision
@@ -179,14 +211,26 @@ export function CloudPurchaseSection({
       if (sessionId) clearCheckoutSession(sessionId);
       setConfirmation(undefined);
     };
-    void check().catch(() => {
-      if (!signal.aborted) setFailed(true);
+    void check().catch((error) => {
+      if (
+        signal.aborted ||
+        revision !== useAppStore.getState().workspaceRevision
+      )
+        return;
+      if (
+        "sessionId" in confirmation &&
+        staleCheckoutCodes.includes(ConnectError.from(error).code)
+      ) {
+        return reload("current", signal);
+      }
+      setFailed(true);
     });
     return () => controller.abort();
   }, [
     allowManage,
     confirmation,
     freeCount,
+    reload,
     revision,
     workspaceRevision,
     attempt,
@@ -233,10 +277,22 @@ export function CloudPurchaseSection({
                 <AlertRetryButton
                   disabled={refreshing}
                   aria-busy={refreshing}
-                  onClick={retry}
+                  onClick={() =>
+                    reload(confirmation ? "confirmation" : "current")
+                  }
                 >
                   {t("common.retry")}
                 </AlertRetryButton>
+                {confirmation && (
+                  <Button
+                    size="sm"
+                    appearance="outline"
+                    disabled={refreshing}
+                    onClick={() => reload("current")}
+                  >
+                    {t("subscription.purchase.cloud.view-current")}
+                  </Button>
+                )}
               </AlertActions>
             }
           />
@@ -331,7 +387,10 @@ function CloudSeatEditor({
     let redirecting = false;
     try {
       if (cancel) {
-        await subscriptionServiceClientConnect.cancelPurchase(cancel);
+        await subscriptionServiceClientConnect.cancelPurchase({
+          ...cancel,
+          etag,
+        });
         if (current()) onConfirm({ seats: freeCount });
       } else if (managed) {
         await app.updatePurchase(

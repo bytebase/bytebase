@@ -5311,7 +5311,8 @@
         "proration": "Changes are prorated and invoiced immediately. If payment fails, your current seats stay unchanged.",
         "refresh": "We couldn't confirm your request. Refresh your subscription before trying again.",
         "total-users": "Total users",
-        "unconfirmed": "Your subscription change is not confirmed yet. Check again without submitting another request."
+        "unconfirmed": "Your subscription change is not confirmed yet. Check again without submitting another request.",
+        "view-current": "View current subscription"
       },
       "custom": "Custom",
       "discount": {

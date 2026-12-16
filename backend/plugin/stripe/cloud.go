@@ -79,13 +79,13 @@ func CloudPriceModel(sub *stripego.Subscription) (*pricing.PriceModel, error) {
 
 // UpdateCloudSeats edits the existing subscription item. Stripe rejects the
 // entire change on payment failure; only a verified paid invoice grants seats.
-func UpdateCloudSeats(workspace string, current *storepb.SubscriptionPayload, model *pricing.PriceModel) error {
-	if current.GetStatus() != storepb.SubscriptionPayload_ACTIVE || current.Plan != storepb.SubscriptionPayload_CLOUD ||
+func UpdateCloudSeats(workspace string, current *storepb.SubscriptionPayload, model *pricing.PriceModel, etag string) error {
+	if etag == "" || current.GetStatus() != storepb.SubscriptionPayload_ACTIVE || current.Plan != storepb.SubscriptionPayload_CLOUD ||
 		current.StripeSubscriptionId == "" || !current.ExpiresAt.AsTime().After(time.Now()) ||
 		model.Plan.Plan != current.Plan || model.Interval != storepb.SubscriptionPayload_MONTH || model.GetPrice() <= 0 {
 		return ErrCloudSubscriptionChanged
 	}
-	sub, err := GetSubscription(current.StripeSubscriptionId, []string{"latest_invoice", "customer"})
+	sub, err := GetSubscription(current.StripeSubscriptionId, []string{"latest_invoice"})
 	if err != nil {
 		return err
 	}
@@ -112,16 +112,18 @@ func UpdateCloudSeats(workspace string, current *storepb.SubscriptionPayload, mo
 		ProrationBehavior: stripego.String("always_invoice"),
 	}
 	params.Metadata[CloudCheckoutKey] = current.CloudCheckoutId
-	// Concurrent requests based on the same paid invoice must not both charge.
-	method := sub.DefaultPaymentMethod
-	if method == nil && sub.Customer.InvoiceSettings != nil {
-		method = sub.Customer.InvoiceSettings.DefaultPaymentMethod
-	}
-	var methodID string
-	if method != nil {
-		methodID = method.ID
-	}
-	params.SetIdempotencyKey(fmt.Sprintf("cloud-seats:%s:%s:%d:%s", sub.ID, sub.LatestInvoice.ID, before.Seats, methodID))
+	// Competing edits from one billing revision must share a key, even for different quantities.
+	params.SetIdempotencyKey(fmt.Sprintf("cloud-seats:%s:%s:%s", sub.ID, sub.LatestInvoice.ID, etag))
 	_, err = stripesubscription.Update(sub.ID, params)
 	return errors.Wrap(err, "failed to update Cloud seats")
+}
+
+// CancelCloudSubscription ends service immediately. Prorating an unpaid
+// renewal would create a refund for time the customer never purchased.
+func CancelCloudSubscription(sub *stripego.Subscription, workspace, feedback, comment string) error {
+	if sub.LatestInvoice == nil || sub.LatestInvoice.Status == "" {
+		return ErrCloudSubscriptionChanged
+	}
+	_, err := cancelImmediately(sub.ID, workspace, sub.LatestInvoice.Status == stripego.InvoiceStatusPaid, feedback, comment)
+	return err
 }

@@ -350,7 +350,7 @@ func (s *LicenseService) SubscriptionWithEntitlements(sub *v1pb.Subscription) *v
 	return response
 }
 
-// Entitlements returns a single verified policy snapshot for related checks.
+// Entitlements returns a verified policy snapshot including paid Cloud seats.
 func (s *LicenseService) Entitlements(ctx context.Context, workspaceID string) (pricing.Entitlements, error) {
 	sub, err := s.LoadEffectiveSubscription(ctx, workspaceID)
 	if err != nil {
@@ -359,9 +359,9 @@ func (s *LicenseService) Entitlements(ctx context.Context, workspaceID string) (
 	return s.resolve(sub), nil
 }
 
-// Feature and instance checks do not depend on paid seats. Avoid a billing
-// query per instance when listing or synchronizing a workspace.
-func (s *LicenseService) featurePolicy(ctx context.Context, workspaceID string) (pricing.Entitlements, error) {
+// FeaturePolicy resolves features and instance limits without reading Cloud
+// billing. Use Entitlements for seat limits.
+func (s *LicenseService) FeaturePolicy(ctx context.Context, workspaceID string) (pricing.Entitlements, error) {
 	sub, err := s.loadProfile(ctx, workspaceID)
 	if err != nil {
 		// Feature checks can reach clients outside the Connect API as well.
@@ -372,7 +372,7 @@ func (s *LicenseService) featurePolicy(ctx context.Context, workspaceID string) 
 
 // IsFeatureEnabled returns whether a feature is enabled.
 func (s *LicenseService) IsFeatureEnabled(ctx context.Context, workspaceID string, f v1pb.PlanFeature) error {
-	policy, err := s.featurePolicy(ctx, workspaceID)
+	policy, err := s.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
@@ -395,7 +395,7 @@ func checkFeature(policy pricing.Entitlements, f v1pb.PlanFeature) error {
 
 // IsFeatureEnabledForInstance returns whether a feature is enabled for the instance.
 func (s *LicenseService) IsFeatureEnabledForInstance(ctx context.Context, workspaceID string, f v1pb.PlanFeature, instance *store.InstanceMessage) error {
-	policy, err := s.featurePolicy(ctx, workspaceID)
+	policy, err := s.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
@@ -479,7 +479,7 @@ func verifiedState(subscription *v1pb.Subscription) *VerifiedState {
 
 // IsUnifiedInstanceLicense returns whether every registrable instance is effectively activated.
 func (s *LicenseService) IsUnifiedInstanceLicense(ctx context.Context, workspaceID string) bool {
-	policy, err := s.featurePolicy(ctx, workspaceID)
+	policy, err := s.FeaturePolicy(ctx, workspaceID)
 	return err == nil && policy.Unified()
 }
 
@@ -567,7 +567,7 @@ func (s *LicenseService) InvalidateCache(workspaceID string) {
 // GetAuditLogRetentionCutoff checks access and visibility against one snapshot.
 // Only a verified unlimited window may return a nil cutoff without an error.
 func (s *LicenseService) GetAuditLogRetentionCutoff(ctx context.Context, workspaceID string) (*time.Time, error) {
-	policy, err := s.featurePolicy(ctx, workspaceID)
+	policy, err := s.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}

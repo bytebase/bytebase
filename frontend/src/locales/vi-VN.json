@@ -5311,7 +5311,8 @@
         "proration": "Phần thay đổi được tính theo thời gian còn lại và xuất hóa đơn ngay. Nếu thanh toán thất bại, số chỗ sẽ giữ nguyên.",
         "refresh": "Không thể xác nhận yêu cầu. Hãy làm mới thông tin đăng ký trước khi thử lại.",
         "total-users": "Tổng số người dùng",
-        "unconfirmed": "Thay đổi gói đăng ký chưa được xác nhận. Hãy kiểm tra lại mà không gửi yêu cầu mới."
+        "unconfirmed": "Thay đổi gói đăng ký chưa được xác nhận. Hãy kiểm tra lại mà không gửi yêu cầu mới.",
+        "view-current": "Xem gói đăng ký hiện tại"
       },
       "custom": "Tùy chỉnh",
       "discount": {

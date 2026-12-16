@@ -33,6 +33,8 @@ func TestCloudSeatPurchase(t *testing.T) {
 	var mu sync.Mutex
 	var key, sessionID, status string
 	var purchases, expirations int
+	end := time.Now().AddDate(0, 1, 0)
+	var editKeys []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -40,6 +42,11 @@ func TestCloudSeatPurchase(t *testing.T) {
 		reply := func(v any) { assert.NoError(t, json.NewEncoder(w).Encode(v)) }
 		switch r.Method + " " + r.URL.Path {
 		case "POST /v1/checkout/sessions":
+			if r.FormValue("line_items[0][quantity]") == "1000000" {
+				w.WriteHeader(http.StatusBadRequest)
+				reply(map[string]any{"error": map[string]string{"type": "invalid_request_error", "param": "line_items[0][quantity]"}})
+				return
+			}
 			purchases++
 			assert.Equal(t, min(purchases-1, 1), expirations)
 			assert.NotEqual(t, key, r.Header.Get("Idempotency-Key"))
@@ -58,10 +65,32 @@ func TestCloudSeatPurchase(t *testing.T) {
 			status = "expired"
 			reply(stripego.CheckoutSession{ID: sessionID, Status: stripego.CheckoutSessionStatusExpired})
 		case "GET /v1/subscriptions/sub_test", "DELETE /v1/subscriptions/sub_test":
+			if r.Method == http.MethodDelete {
+				assert.Equal(t, "true", r.FormValue("prorate"))
+			}
 			reply(stripego.Subscription{
 				ID: "sub_test", Customer: &stripego.Customer{ID: "cus_test"},
-				Metadata: map[string]string{"workspace": workspace, "plan": "CLOUD", "source": "bytebase", "cloud_checkout_id": key},
+				Status: stripego.SubscriptionStatusActive, CollectionMethod: stripego.SubscriptionCollectionMethodChargeAutomatically,
+				Metadata: map[string]string{
+					"workspace": workspace, "plan": "CLOUD", "source": "bytebase", "cloud_checkout_id": key,
+					"interval": "MONTH", "user_count": "13", "instance_count": "10",
+				},
+				LatestInvoice: &stripego.Invoice{ID: "in_paid", Status: stripego.InvoiceStatusPaid},
+				Items: &stripego.SubscriptionItemList{Data: []*stripego.SubscriptionItem{{
+					ID: "si_test", CurrentPeriodEnd: end.Unix(), Quantity: 3,
+					Price: &stripego.Price{ID: "price_test", Currency: stripego.CurrencyUSD, UnitAmount: 5000,
+						Recurring: &stripego.PriceRecurring{Interval: stripego.PriceRecurringIntervalMonth, IntervalCount: 1}},
+				}}},
 			})
+		case "POST /v1/subscriptions/sub_test":
+			editKeys = append(editKeys, r.Header.Get("Idempotency-Key"))
+			if len(editKeys) == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				reply(map[string]any{"error": map[string]string{"type": "api_error"}})
+				return
+			}
+			w.WriteHeader(http.StatusPaymentRequired)
+			reply(map[string]any{"error": map[string]string{"type": "card_error", "code": "card_declined"}})
 		case "GET /v1/invoices":
 			reply(stripego.InvoiceList{})
 		case "POST /v1/invoices/create_preview":
@@ -95,6 +124,8 @@ func TestCloudSeatPurchase(t *testing.T) {
 		require.Contains(t, current.Msg.Entitlements.Features, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW)
 		return current.Msg.Etag
 	}
+	_, err = purchase(1000010)
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	first, err := purchase(12)
 	require.NoError(t, err)
 	require.Equal(t, "cs_1", first.Msg.SessionId)
@@ -121,21 +152,44 @@ func TestCloudSeatPurchase(t *testing.T) {
 	payload.Status = storepb.SubscriptionPayload_ACTIVE
 	payload.StripeSubscriptionId, payload.StripeCustomerId = "sub_test", "cus_test"
 	payload.StripeCheckoutSessionId = ""
-	payload.ExpiresAt = timestamppb.New(time.Now().AddDate(0, 1, 0))
+	payload.ExpiresAt = timestamppb.New(end)
 	_, err = s.store.UpsertSubscription(ctx, workspace, payload)
 	require.NoError(t, err)
-	require.NotEmpty(t, checkSeats(13))
+	etag := checkSeats(13)
+	require.NotEmpty(t, etag)
 	_, err = purchase(14)
 	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
-	_, err = s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
-		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 14, Etag: "stale",
-	}))
-	require.Equal(t, connect.CodeAborted, connect.CodeOf(err))
+	edit := func(etag string) connect.Code {
+		_, err := s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
+			Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 14, Etag: etag,
+		}))
+		return connect.CodeOf(err)
+	}
+	require.Equal(t, connect.CodeAborted, edit("stale"))
+	require.Equal(t, connect.CodeUnavailable, edit(etag))
+	require.Equal(t, etag, checkSeats(13))
+	require.Equal(t, connect.CodeFailedPrecondition, edit(etag))
+	refreshed := checkSeats(13)
+	require.NotEqual(t, etag, refreshed)
+	require.Equal(t, connect.CodeAborted, edit(etag))
+	require.Equal(t, connect.CodeFailedPrecondition, edit(refreshed))
+	mu.Lock()
+	keys := append([]string(nil), editKeys...)
+	mu.Unlock()
+	require.Len(t, keys, 3)
+	require.NotEmpty(t, keys[0])
+	require.Equal(t, keys[0], keys[1], "uncertain retries must not charge twice")
+	require.NotEqual(t, keys[1], keys[2], "a confirmed decline must not be replayed after refresh")
 	payment, err := s.GetPaymentInfo(ctx, connect.NewRequest(&v1pb.GetPaymentInfoRequest{}))
 	require.NoError(t, err)
 	require.Equal(t, "https://example.com/invoices", payment.Msg.InvoiceUrl)
-	_, err = s.CancelPurchase(ctx, connect.NewRequest(&v1pb.CancelPurchaseRequest{Feedback: "unused"}))
-	require.NoError(t, err)
+	cancel := func(etag string) error {
+		_, err := s.CancelPurchase(ctx, connect.NewRequest(&v1pb.CancelPurchaseRequest{Feedback: "unused", Etag: etag}))
+		return err
+	}
+	require.Equal(t, connect.CodeAborted, connect.CodeOf(cancel("")))
+	require.Equal(t, connect.CodeAborted, connect.CodeOf(cancel(etag)))
+	require.NoError(t, cancel(checkSeats(13)))
 	require.Empty(t, checkSeats(10))
 	again, err := purchase(11)
 	require.NoError(t, err)

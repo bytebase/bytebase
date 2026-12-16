@@ -31,12 +31,16 @@ func cloudSubscriptionChanged() error {
 	return connect.NewError(connect.CodeAborted, stripeplugin.ErrCloudSubscriptionChanged)
 }
 
+func paymentDeclined(err error) bool {
+	var stripeErr *stripego.Error
+	return errors.As(err, &stripeErr) && stripeErr.HTTPStatusCode == http.StatusPaymentRequired
+}
+
 func cloudBillingError(err error) error {
 	if errors.Is(err, stripeplugin.ErrCloudSubscriptionChanged) {
 		return cloudSubscriptionChanged()
 	}
-	var stripeErr *stripego.Error
-	if errors.As(err, &stripeErr) && stripeErr.HTTPStatusCode == http.StatusPaymentRequired {
+	if paymentDeclined(err) {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("payment failed; check the payment method before retrying"))
 	}
 	slog.Error("Cloud billing request failed", log.BBError(err))
@@ -151,6 +155,18 @@ func (s *SubscriptionService) createCloudCheckout(ctx context.Context, workspace
 		IdempotencyKey: pending.CloudCheckoutId, ExpiresAt: pending.ExpiresAt.Seconds,
 	})
 	if err != nil {
+		// A rejected quantity created no session. Keep the reservation on
+		// ambiguous failures so a retry cannot create a second checkout.
+		var invalid *stripego.Error
+		if errors.As(err, &invalid) && invalid.HTTPStatusCode == http.StatusBadRequest && invalid.Type == stripego.ErrorTypeInvalidRequest &&
+			(invalid.Param == "line_items[0][quantity]" || invalid.Code == stripego.ErrorCodeAmountTooLarge) {
+			next := proto.CloneOf(pending)
+			next.Status = storepb.SubscriptionPayload_CANCELED
+			if saveErr := saveCloudBilling(ctx, s.store, workspace, existing, next); saveErr != nil {
+				return nil, saveErr
+			}
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("checkout rejected the seat count"))
+		}
 		return nil, cloudBillingError(err)
 	}
 	if session.SessionID == "" || session.URL == "" {
@@ -164,7 +180,7 @@ func (s *SubscriptionService) createCloudCheckout(ctx context.Context, workspace
 	return connect.NewResponse(&v1pb.PurchaseResponse{SessionId: session.SessionID, PaymentUrl: session.URL}), nil
 }
 
-func updateCloudSeats(workspace string, existing *store.SubscriptionMessage, req *v1pb.UpdatePurchaseRequest) (*connect.Response[v1pb.PurchaseResponse], error) {
+func (s *SubscriptionService) updateCloudSeats(ctx context.Context, existing *store.SubscriptionMessage, req *v1pb.UpdatePurchaseRequest) (*connect.Response[v1pb.PurchaseResponse], error) {
 	if !managedCloudPurchase(existing) || existing.Payload.Status != storepb.SubscriptionPayload_ACTIVE {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no active Cloud subscription to update"))
 	}
@@ -175,7 +191,14 @@ func updateCloudSeats(workspace string, existing *store.SubscriptionMessage, req
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	if err := stripeplugin.UpdateCloudSeats(workspace, existing.Payload, model); err != nil {
+	if err := stripeplugin.UpdateCloudSeats(existing.Workspace, existing.Payload, model, existing.Etag); err != nil {
+		// Stripe replays a declined request under its original key. Only a
+		// definitive decline permits a fresh attempt against the same invoice.
+		if paymentDeclined(err) {
+			if saveErr := saveCloudBilling(ctx, s.store, existing.Workspace, existing, existing.Payload); saveErr != nil {
+				return nil, saveErr
+			}
+		}
 		return nil, cloudBillingError(err)
 	}
 	return connect.NewResponse(&v1pb.PurchaseResponse{}), nil
@@ -183,13 +206,13 @@ func updateCloudSeats(workspace string, existing *store.SubscriptionMessage, req
 
 func (s *SubscriptionService) cancelCloudPurchase(ctx context.Context, existing *store.SubscriptionMessage, feedback, comment string) (*connect.Response[v1pb.PurchaseResponse], error) {
 	p := existing.Payload
-	sub, err := stripeplugin.GetSubscription(p.StripeSubscriptionId, nil)
+	sub, err := stripeplugin.GetSubscription(p.StripeSubscriptionId, []string{"latest_invoice"})
 	if err == nil {
 		if !stripeplugin.MatchesCloudSubscription(sub, existing.Workspace, p) {
 			return nil, cloudSubscriptionChanged()
 		}
 		if sub.Status != stripego.SubscriptionStatusCanceled {
-			_, err = stripeplugin.CancelSubscription(p.StripeSubscriptionId, existing.Workspace, true, feedback, comment)
+			err = stripeplugin.CancelCloudSubscription(sub, existing.Workspace, feedback, comment)
 		}
 	}
 	if err != nil && !stripeplugin.IsResourceMissingError(err) {

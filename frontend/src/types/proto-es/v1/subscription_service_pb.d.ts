@@ -214,6 +214,13 @@ export declare type CancelPurchaseRequest = Message<"bytebase.v1.CancelPurchaseR
    * @generated from field: string comment = 2;
    */
   comment: string;
+
+  /**
+   * Required for CLOUD. Cancel only the subscription the caller reviewed.
+   *
+   * @generated from field: string etag = 3;
+   */
+  etag: string;
 };
 
 /**

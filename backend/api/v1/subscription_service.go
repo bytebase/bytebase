@@ -243,7 +243,7 @@ func (s *SubscriptionService) UpdatePurchase(ctx context.Context, req *connect.R
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if cloud {
-		return updateCloudSeats(workspaceID, existing, req.Msg)
+		return s.updateCloudSeats(ctx, existing, req.Msg)
 	}
 
 	// No subscription or canceled — create a new checkout session.
@@ -347,8 +347,13 @@ func (s *SubscriptionService) CancelPurchase(ctx context.Context, req *connect.R
 	if err != nil {
 		return nil, err
 	}
-	if cloud && !managedCloudPurchase(existing) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no Cloud subscription to cancel"))
+	if cloud {
+		if !managedCloudPurchase(existing) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no Cloud subscription to cancel"))
+		}
+		if req.Msg.Etag == "" || req.Msg.Etag != existing.Etag {
+			return nil, cloudSubscriptionChanged()
+		}
 	}
 
 	feedback := req.Msg.Feedback

@@ -178,10 +178,13 @@ func CancelSubscription(stripeSubID string, workspace string, prorate bool, feed
 		return sub, nil
 	}
 
-	// Immediate cancellation with proration.
+	return cancelImmediately(stripeSubID, workspace, true, feedback, comment)
+}
+
+func cancelImmediately(stripeSubID, workspace string, prorate bool, feedback, comment string) (*stripego.Subscription, error) {
 	cancelParams := &stripego.SubscriptionCancelParams{
-		InvoiceNow: stripego.Bool(true),
-		Prorate:    stripego.Bool(true),
+		InvoiceNow: stripego.Bool(prorate),
+		Prorate:    stripego.Bool(prorate),
 		Expand:     []*string{stripego.String("customer")},
 	}
 	if feedback != "" {
@@ -192,6 +195,9 @@ func CancelSubscription(stripeSubID string, workspace string, prorate bool, feed
 		return nil, errors.Wrapf(err, "failed to cancel stripe subscription %s", stripeSubID)
 	}
 
+	if !prorate {
+		return sub, nil
+	}
 	if err := RefundFromSubscription(sub, workspace); err != nil {
 		slog.Error("failed to refund after cancellation",
 			log.BBError(err),

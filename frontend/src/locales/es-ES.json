@@ -5311,7 +5311,8 @@
         "proration": "Los cambios se prorratean y se facturan de inmediato. Si el pago falla, las plazas actuales no cambian.",
         "refresh": "No se pudo confirmar tu solicitud. Actualiza la suscripción antes de volver a intentarlo.",
         "total-users": "Total de usuarios",
-        "unconfirmed": "El cambio de suscripción aún no se ha confirmado. Vuelve a comprobarlo sin enviar otra solicitud."
+        "unconfirmed": "El cambio de suscripción aún no se ha confirmado. Vuelve a comprobarlo sin enviar otra solicitud.",
+        "view-current": "Ver suscripción actual"
       },
       "custom": "Personalizado",
       "discount": {

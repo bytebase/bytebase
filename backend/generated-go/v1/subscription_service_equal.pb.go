@@ -145,6 +145,9 @@ func (x *CancelPurchaseRequest) Equal(y *CancelPurchaseRequest) bool {
 	if x.Comment != y.Comment {
 		return false
 	}
+	if x.Etag != y.Etag {
+		return false
+	}
 	return true
 }
 
