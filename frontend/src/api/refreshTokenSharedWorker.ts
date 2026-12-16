@@ -1,3 +1,11 @@
+import { type Code, ConnectError } from "@connectrpc/connect";
+
+export type RefreshWorkerMessage = {
+  ready?: boolean;
+  error?: string;
+  code?: Code;
+};
+
 let worker: SharedWorker | undefined;
 let workerError: Error | undefined;
 let workerReady = false;
@@ -91,9 +99,7 @@ async function refreshInWorker(): Promise<void> {
         onFailure();
       }
     };
-    const onMessage = (
-      event: MessageEvent<{ ready?: boolean; error?: string }>
-    ) => {
+    const onMessage = (event: MessageEvent<RefreshWorkerMessage>) => {
       if (event.data.ready) {
         if (!workerReady) {
           workerReady = true;
@@ -102,8 +108,14 @@ async function refreshInWorker(): Promise<void> {
         return;
       }
       cleanup();
-      if (event.data.error) reject(new Error(event.data.error));
-      else resolve();
+      const { error, code } = event.data;
+      if (error === undefined) {
+        resolve();
+      } else {
+        reject(
+          code === undefined ? new Error(error) : new ConnectError(error, code)
+        );
+      }
     };
     // After readiness, a timed-out worker may still be rotating cookies.
     // Retrying could reuse the consumed token.

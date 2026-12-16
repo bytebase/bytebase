@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"embed"
 	"encoding/base64"
+	stderrors "errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -23,6 +24,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/enterprise/pricing"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -89,12 +91,13 @@ type replicaCacheState struct {
 
 // LicenseService is the service for enterprise license.
 type LicenseService struct {
-	store        *store.Store
-	config       *Config
-	saas         bool
-	sfGroup      singleflight.Group
-	cache        *expirable.LRU[string, *v1pb.Subscription]
-	replicaCache atomic.Pointer[replicaCacheState]
+	store            *store.Store
+	config           *Config
+	saas             bool
+	sfGroup          singleflight.Group
+	cache            *expirable.LRU[string, *v1pb.Subscription]
+	legacyWorkspaces *expirable.LRU[string, struct{}]
+	replicaCache     atomic.Pointer[replicaCacheState]
 }
 
 // Claims creates a struct that will be encoded to a JWT.
@@ -139,6 +142,9 @@ func NewLicenseService(mode common.ReleaseMode, store *store.Store, saas bool, p
 		saas:   saas,
 		cache:  expirable.NewLRU[string, *v1pb.Subscription](128, nil, 1*time.Minute),
 	}
+	if saas {
+		service.legacyWorkspaces = expirable.NewLRU[string, struct{}](128, nil, time.Minute)
+	}
 	service.replicaCache.Store(&replicaCacheState{
 		replicaCount: 1,
 		loadedAt:     time.Now(),
@@ -151,12 +157,36 @@ func licenseCacheKey(workspaceID string) string {
 	return "license/" + workspaceID
 }
 
-// LoadEffectiveSubscription returns the subscription used for entitlement
-// checks. Missing, invalid, and unreadable licenses fall back to Free; expired
-// licenses retain their expiration time but no paid-plan entitlement.
-func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspaceID string) *v1pb.Subscription {
+// ErrPolicyUnavailable distinguishes a failed read from a verified denial.
+var ErrPolicyUnavailable = errors.New("workspace subscription policy unavailable")
+
+var errInvalidLicense = errors.New("invalid configured license")
+
+// IsCloudWorkspace selects the non-tiered Cloud model independently of licenses
+// and billing records. A missing workspace must not authorize legacy checkout.
+func (s *LicenseService) IsCloudWorkspace(ctx context.Context, workspaceID string) (bool, error) {
+	if !s.saas {
+		return false, nil
+	}
+	version, err := s.store.GetWorkspacePricingVersion(ctx, workspaceID)
+	if err != nil {
+		return false, errors.Wrap(err, "failed to read workspace pricing version")
+	}
+	switch version {
+	case storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED:
+		return false, nil
+	case storepb.WorkspacePayload_CLOUD:
+		return true, nil
+	default:
+		return false, errors.Errorf("unknown workspace pricing version %d", version)
+	}
+}
+
+// LoadEffectiveSubscription applies the Free fallback only after verifying
+// the workspace policy. Failed reads must never turn off governance.
+func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspaceID string) (*v1pb.Subscription, error) {
 	if workspaceID == "" {
-		return defaultFreeSubscription
+		return nil, ErrPolicyUnavailable
 	}
 	key := licenseCacheKey(workspaceID)
 
@@ -169,23 +199,26 @@ func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspac
 			}
 
 			subscription, err := s.LoadSubscriptionFromDB(ctx, workspaceID)
+			if errors.Is(err, errInvalidLicense) {
+				return defaultFreeSubscription, nil
+			}
 			if err != nil {
+				slog.DebugContext(ctx, "failed to load subscription policy", slog.String("workspace", workspaceID), log.BBError(err))
 				return nil, err
 			}
 			if subscription == nil {
-				return nil, nil
+				return defaultFreeSubscription, nil
 			}
 			s.cache.Add(key, subscription)
 			return subscription, nil
 		})
 		if err != nil {
-			slog.Debug("failed to load subscription", log.BBError(err))
-			return defaultFreeSubscription
+			return nil, stderrors.Join(ErrPolicyUnavailable, err)
 		}
 		var valid bool
 		subscription, valid = v.(*v1pb.Subscription)
 		if !valid {
-			return defaultFreeSubscription
+			return nil, ErrPolicyUnavailable
 		}
 	}
 
@@ -194,7 +227,7 @@ func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspac
 		return &v1pb.Subscription{
 			Plan:        v1pb.PlanType_FREE,
 			ExpiresTime: subscription.ExpiresTime,
-		}
+		}, nil
 	}
 
 	slog.Debug(
@@ -207,23 +240,56 @@ func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspac
 		slog.Int("seats", int(subscription.Seats)),
 	)
 
-	return subscription
+	return subscription, nil
 }
 
-// LoadSubscriptionFromDB reads and verifies the workspace license without
-// applying expiration or Free-plan fallback behavior. No license returns nil.
+// LoadSubscriptionFromDB reads the workspace policy without applying expiry or
+// a Free fallback. Only legacy and self-hosted workspaces use signed licenses.
 func (s *LicenseService) LoadSubscriptionFromDB(ctx context.Context, workspaceID string) (*v1pb.Subscription, error) {
-	setting, err := s.store.GetSystemSetting(ctx, workspaceID)
+	return s.readSubscription(ctx, workspaceID, false)
+}
+
+func (s *LicenseService) readSubscription(ctx context.Context, workspaceID string, uncached bool) (*v1pb.Subscription, error) {
+	// Cache only the legacy version, not the absence of a license. Another
+	// replica may start a trial or complete checkout between requests.
+	legacy := false
+	if s.saas && !uncached {
+		_, legacy = s.legacyWorkspaces.Get(workspaceID)
+	}
+	if s.saas && !legacy {
+		cloud, err := s.IsCloudWorkspace(ctx, workspaceID)
+		if err != nil {
+			return nil, err
+		}
+		if cloud {
+			return &v1pb.Subscription{Plan: v1pb.PlanType_CLOUD}, nil
+		}
+		if !uncached {
+			s.legacyWorkspaces.Add(workspaceID, struct{}{})
+		}
+	}
+	getSetting := s.store.GetSetting
+	if uncached {
+		getSetting = s.store.GetSettingUncached
+	}
+	setting, err := getSetting(ctx, workspaceID, storepb.SettingName_SYSTEM)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get system setting")
 	}
-	if setting == nil || setting.License == "" {
+	if setting == nil {
+		return nil, nil
+	}
+	system, ok := setting.Value.(*storepb.SystemSetting)
+	if !ok || system == nil {
+		return nil, errors.New("invalid system setting")
+	}
+	if system.License == "" {
 		return nil, nil
 	}
 
-	subscription, err := s.parseLicenseUncheckedExpiry(setting.License, workspaceID)
+	subscription, err := s.parseLicenseUncheckedExpiry(system.License, workspaceID)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to parse enterprise license")
+		return nil, stderrors.Join(errInvalidLicense, err)
 	}
 	return subscription, nil
 }
@@ -235,43 +301,60 @@ func isExpired(sub *v1pb.Subscription) bool {
 	return sub.ExpiresTime != nil && sub.ExpiresTime.AsTime().Before(time.Now())
 }
 
-// GetEffectivePlan gets the effective plan.
-func (s *LicenseService) GetEffectivePlan(ctx context.Context, workspaceID string) v1pb.PlanType {
-	return s.LoadEffectiveSubscription(ctx, workspaceID).Plan
+func (s *LicenseService) resolve(sub *v1pb.Subscription) pricing.Entitlements {
+	if s.saas && sub.GetPlan() != v1pb.PlanType_CLOUD {
+		return pricing.ResolveLegacyCloud(sub)
+	}
+	return pricing.Resolve(sub)
 }
 
 // SubscriptionWithEntitlements creates an API response without modifying the
 // cached subscription or the shared Free fallback.
-func (*LicenseService) SubscriptionWithEntitlements(sub *v1pb.Subscription) *v1pb.Subscription {
+func (s *LicenseService) SubscriptionWithEntitlements(sub *v1pb.Subscription) *v1pb.Subscription {
 	response := proto.CloneOf(sub)
-	response.Entitlements = pricing.Resolve(sub).Proto()
+	response.Entitlements = s.resolve(sub).Proto()
 	return response
 }
 
-func (s *LicenseService) entitlements(ctx context.Context, workspaceID string) pricing.Entitlements {
-	return pricing.Resolve(s.LoadEffectiveSubscription(ctx, workspaceID))
+// Entitlements returns a single verified policy snapshot for related checks.
+func (s *LicenseService) Entitlements(ctx context.Context, workspaceID string) (pricing.Entitlements, error) {
+	sub, err := s.LoadEffectiveSubscription(ctx, workspaceID)
+	if err != nil {
+		// Feature checks can reach clients outside the Connect API as well.
+		return pricing.Entitlements{}, ErrPolicyUnavailable
+	}
+	return s.resolve(sub), nil
 }
 
 // IsFeatureEnabled returns whether a feature is enabled.
 func (s *LicenseService) IsFeatureEnabled(ctx context.Context, workspaceID string, f v1pb.PlanFeature) error {
-	return checkFeature(s.entitlements(ctx, workspaceID), f)
+	policy, err := s.Entitlements(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	return checkFeature(policy, f)
 }
 
 func checkFeature(policy pricing.Entitlements, f v1pb.PlanFeature) error {
 	if policy.HasFeature(f) {
+		if f == v1pb.PlanFeature_FEATURE_AUDIT_LOG && policy.AuditLogRetentionDays() == 0 {
+			return ErrPolicyUnavailable
+		}
 		return nil
 	}
-	target := pricing.MinimumPlan(f)
-	// Preserve the legacy denial for uncatalogued and Free-only features.
-	if target == v1pb.PlanType_PLAN_TYPE_UNSPECIFIED || target == v1pb.PlanType_FREE {
-		target = v1pb.PlanType_ENTERPRISE
+	target := policy.MinimumPlan(f)
+	if target == v1pb.PlanType_PLAN_TYPE_UNSPECIFIED {
+		return errors.Errorf("feature %s is unavailable in this workspace", f.String())
 	}
 	return errors.Errorf("feature %s is a %s feature, please upgrade to access it", f.String(), target.String())
 }
 
 // IsFeatureEnabledForInstance returns whether a feature is enabled for the instance.
 func (s *LicenseService) IsFeatureEnabledForInstance(ctx context.Context, workspaceID string, f v1pb.PlanFeature, instance *store.InstanceMessage) error {
-	policy := s.entitlements(ctx, workspaceID)
+	policy, err := s.Entitlements(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
 	if err := checkFeature(policy, f); err != nil {
 		return err
 	}
@@ -283,11 +366,6 @@ func (s *LicenseService) IsFeatureEnabledForInstance(ctx context.Context, worksp
 		return errors.Errorf(`feature "%s" requires an activated instance under the current license: %s`, f.String(), instanceID)
 	}
 	return nil
-}
-
-// GetUserLimit gets the user limit value for the plan.
-func (s *LicenseService) GetUserLimit(ctx context.Context, workspaceID string) int {
-	return s.entitlements(ctx, workspaceID).UserLimit
 }
 
 // GetUserLimitUncached returns the effective user limit read directly from the
@@ -303,11 +381,6 @@ func (s *LicenseService) GetUserLimitUncached(ctx context.Context, workspaceID s
 	return state.UserLimit, nil
 }
 
-// GetInstanceLimit gets the instance limit value for the plan.
-func (s *LicenseService) GetInstanceLimit(ctx context.Context, workspaceID string) int {
-	return s.entitlements(ctx, workspaceID).InstanceLimit
-}
-
 // VerifiedState is the effective license state read directly from shared
 // metadata. Expired, correctly signed licenses use Free limits while retaining
 // their expiration timestamp; a malformed configured license is an error.
@@ -321,16 +394,16 @@ type VerifiedState struct {
 // used by state-metric collection so every replica observes the same verified
 // license state for a scrape.
 func (s *LicenseService) GetVerifiedStateUncached(ctx context.Context, workspaceID string) (*VerifiedState, error) {
-	setting, err := s.store.GetSystemSettingUncached(ctx, workspaceID)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to get system setting")
-	}
-	if setting == nil || setting.License == "" {
+	// An installation with no workspace reports zero usage against Free limits.
+	if workspaceID == "" {
 		return verifiedState(defaultFreeSubscription), nil
 	}
-	subscription, err := s.parseLicenseUncheckedExpiry(setting.License, workspaceID)
+	subscription, err := s.readSubscription(ctx, workspaceID, true)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to verify configured license")
+		return nil, err
+	}
+	if subscription == nil {
+		return verifiedState(defaultFreeSubscription), nil
 	}
 	state := verifiedState(subscription)
 	if isExpired(subscription) {
@@ -354,14 +427,10 @@ func verifiedState(subscription *v1pb.Subscription) *VerifiedState {
 	return state
 }
 
-// GetActivatedInstanceLimit returns the activated instance limit for the current subscription.
-func (s *LicenseService) GetActivatedInstanceLimit(ctx context.Context, workspaceID string) int {
-	return s.entitlements(ctx, workspaceID).ActivatedInstanceLimit
-}
-
 // IsUnifiedInstanceLicense returns whether every registrable instance is effectively activated.
 func (s *LicenseService) IsUnifiedInstanceLicense(ctx context.Context, workspaceID string) bool {
-	return s.entitlements(ctx, workspaceID).Unified()
+	policy, err := s.Entitlements(ctx, workspaceID)
+	return err == nil && policy.Unified()
 }
 
 // IsInstanceEffectivelyActivated returns whether the instance can use instance-gated features.
@@ -440,22 +509,27 @@ func (s *LicenseService) CreateLicense(params *LicenseParams) (string, error) {
 // forcing the next LoadSubscription call to reload from the database.
 func (s *LicenseService) InvalidateCache(workspaceID string) {
 	s.cache.Remove(licenseCacheKey(workspaceID))
+	if s.legacyWorkspaces != nil {
+		s.legacyWorkspaces.Remove(workspaceID)
+	}
 }
 
-// GetAuditLogRetentionDays returns the audit log retention period in days for the current plan.
-func (s *LicenseService) GetAuditLogRetentionDays(ctx context.Context, workspaceID string) int {
-	return s.entitlements(ctx, workspaceID).AuditLogRetentionDays()
-}
-
-// GetAuditLogRetentionCutoff returns the earliest timestamp for accessible audit logs.
-// Returns nil for unlimited retention (ENTERPRISE plan) or no access (FREE plan).
-func (s *LicenseService) GetAuditLogRetentionCutoff(ctx context.Context, workspaceID string) *time.Time {
-	days := s.GetAuditLogRetentionDays(ctx, workspaceID)
-	if days <= 0 {
-		return nil // Either no access (0) or unlimited (-1)
+// GetAuditLogRetentionCutoff checks access and visibility against one snapshot.
+// Only a verified unlimited window may return a nil cutoff without an error.
+func (s *LicenseService) GetAuditLogRetentionCutoff(ctx context.Context, workspaceID string) (*time.Time, error) {
+	policy, err := s.Entitlements(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkFeature(policy, v1pb.PlanFeature_FEATURE_AUDIT_LOG); err != nil {
+		return nil, err
+	}
+	days := policy.AuditLogRetentionDays()
+	if days == -1 {
+		return nil, nil
 	}
 	cutoff := time.Now().AddDate(0, 0, -days)
-	return &cutoff
+	return &cutoff, nil
 }
 
 // CountActiveReplicas returns the count of active replicas.
@@ -483,15 +557,35 @@ func (s *LicenseService) CountActiveReplicas(ctx context.Context) int {
 	return count
 }
 
-// CheckReplicaLimit returns an error when more than one Bytebase server replica
-// shares the metadata database without an HA license. SaaS skips the check
-// because the operator manages replicas there.
+// ReplicaLimitError identifies a confirmed violation, not a failed policy read.
+type ReplicaLimitError struct {
+	Count int
+}
+
+func (e *ReplicaLimitError) Error() string {
+	return fmt.Sprintf(
+		"multiple Bytebase server replicas detected (%d) sharing the metadata database, but HA is not enabled in license; scale Bytebase server down to 1 replica or upgrade to an HA license",
+		e.Count,
+	)
+}
+
+// CheckReplicaLimit checks whether the self-hosted license permits the replica count.
 func (s *LicenseService) CheckReplicaLimit(ctx context.Context) error {
 	if s.saas {
 		return nil
 	}
-	workspaceID, _ := s.store.GetWorkspaceID(ctx)
-	if s.LoadEffectiveSubscription(ctx, workspaceID).Ha {
+	workspaceID, err := s.store.GetWorkspaceID(ctx)
+	if err != nil {
+		return err
+	}
+	if workspaceID == "" {
+		return checkReplicaLimit(s.CountActiveReplicas(ctx))
+	}
+	sub, err := s.LoadEffectiveSubscription(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if sub.Ha {
 		return nil
 	}
 	return checkReplicaLimit(s.CountActiveReplicas(ctx))
@@ -499,10 +593,7 @@ func (s *LicenseService) CheckReplicaLimit(ctx context.Context) error {
 
 func checkReplicaLimit(count int) error {
 	if count > 1 {
-		return errors.Errorf(
-			"multiple Bytebase server replicas detected (%d) sharing the metadata database, but HA is not enabled in license; scale Bytebase server down to 1 replica or upgrade to an HA license",
-			count,
-		)
+		return &ReplicaLimitError{Count: count}
 	}
 	return nil
 }
@@ -568,7 +659,7 @@ func (s *LicenseService) parseLicenseUncheckedExpiry(license, workspaceID string
 	switch planType {
 	case v1pb.PlanType_FREE, v1pb.PlanType_TEAM, v1pb.PlanType_ENTERPRISE:
 	default:
-		return nil, errors.Errorf("plan %q is not valid, expect %s or %s",
+		return nil, common.Errorf(common.Invalid, "plan %q is not valid, expect %s or %s",
 			planType.String(),
 			v1pb.PlanType_TEAM.String(),
 			v1pb.PlanType_ENTERPRISE.String(),

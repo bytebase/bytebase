@@ -37,8 +37,7 @@ type Scheduler struct {
 	productMetrics *productmetrics.ProductMetrics
 	executorMap    map[storepb.Task_Type]Executor
 	profile        *config.Profile
-	// haFailSince is when CheckReplicaLimit first started failing.
-	// Zero means the check is currently passing.
+	// haFailSince is the first tick of a confirmed replica-limit violation.
 	haFailSince time.Time
 
 	// runs tracks the task goroutines; the scheduler that spawns them waits for

@@ -37,15 +37,15 @@ const (
 //
 // SubscriptionService manages enterprise subscriptions and licensing.
 type SubscriptionServiceClient interface {
-	// GetSubscription returns the current subscription.
-	// If there is no license, we will return a free plan subscription without expiration time.
-	// If there is expired license, we will return a free plan subscription with the expiration time of the expired license.
+	// Returns the workspace policy. License-based workspaces fall back to FREE
+	// for missing or expired licenses and retain the original expiration time.
+	// CLOUD does not require a license or a billing record.
 	GetSubscription(ctx context.Context, in *GetSubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// Exports active VCS users as CSV.
 	ExportVCSProviderUsers(ctx context.Context, in *ExportVCSProviderUsersRequest, opts ...grpc.CallOption) (*ExportVCSProviderUsersResponse, error)
 	// Uploads an enterprise license (self-hosted only).
 	UploadLicense(ctx context.Context, in *UploadLicenseRequest, opts ...grpc.CallOption) (*Subscription, error)
-	// StartTrial starts a free trial for an eligible SaaS workspace.
+	// Starts a free trial for an eligible workspace on legacy Cloud billing.
 	StartTrial(ctx context.Context, in *StartTrialRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.
@@ -177,15 +177,15 @@ func (c *subscriptionServiceClient) ListPurchasePlans(ctx context.Context, in *L
 //
 // SubscriptionService manages enterprise subscriptions and licensing.
 type SubscriptionServiceServer interface {
-	// GetSubscription returns the current subscription.
-	// If there is no license, we will return a free plan subscription without expiration time.
-	// If there is expired license, we will return a free plan subscription with the expiration time of the expired license.
+	// Returns the workspace policy. License-based workspaces fall back to FREE
+	// for missing or expired licenses and retain the original expiration time.
+	// CLOUD does not require a license or a billing record.
 	GetSubscription(context.Context, *GetSubscriptionRequest) (*Subscription, error)
 	// Exports active VCS users as CSV.
 	ExportVCSProviderUsers(context.Context, *ExportVCSProviderUsersRequest) (*ExportVCSProviderUsersResponse, error)
 	// Uploads an enterprise license (self-hosted only).
 	UploadLicense(context.Context, *UploadLicenseRequest) (*Subscription, error)
-	// StartTrial starts a free trial for an eligible SaaS workspace.
+	// Starts a free trial for an eligible workspace on legacy Cloud billing.
 	StartTrial(context.Context, *StartTrialRequest) (*Subscription, error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.

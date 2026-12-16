@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/neon"
 )
@@ -86,7 +87,11 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *connect.Requ
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	activation := importActivation(s.licenseService.IsUnifiedInstanceLicense(ctx, workspaceID), s.licenseService.GetActivatedInstanceLimit(ctx, workspaceID))
+	policy, err := s.licenseService.Entitlements(ctx, workspaceID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	activation := importActivation(policy.Unified(), policy.ActivatedInstanceLimit)
 	results := runImport(ctx, req.Msg, activation, importOperations{
 		resolve: resolve,
 		create: func(ctx context.Context, request *connect.Request[v1pb.CreateInstanceRequest]) (*connect.Response[v1pb.Instance], error) {

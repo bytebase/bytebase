@@ -18,7 +18,6 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common/engines"
-	secretcomp "github.com/bytebase/bytebase/backend/component/secret"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
@@ -153,17 +152,15 @@ func parseFlags(flags map[string]string) ([]apply, error) {
 
 // NewMigrationContext is the context for gh-ost migration.
 func NewMigrationContext(ctx context.Context, taskID int64, database *store.DatabaseMessage, dataSource *storepb.DataSource, tableName string, tmpTableNameSuffix string, statement string, noop bool, flags map[string]string, serverIDOffset uint) (*ghostbase.MigrationContext, func(), error) { // NOSONAR(go:S107) This existing internal API wires gh-ost configuration fields explicitly.
+	if dataSource.GetExternalSecret() != nil {
+		return nil, nil, errors.New("gh-ost requires a resolved data source")
+	}
 	resolvedDataSource, err := db.ResolveTLSMaterial(dataSource)
 	if err != nil {
 		return nil, nil, err
 	}
 	if resolvedDataSource != nil {
 		dataSource = resolvedDataSource
-	}
-
-	password, err := secretcomp.ReplaceExternalSecret(ctx, dataSource.GetPassword(), dataSource.GetExternalSecret())
-	if err != nil {
-		return nil, nil, err
 	}
 
 	migrationContext := ghostbase.NewMigrationContext()
@@ -193,7 +190,7 @@ func NewMigrationContext(ctx context.Context, taskID int64, database *store.Data
 	}
 	migrationContext.InspectorConnectionConfig.Key.Port = port
 	migrationContext.CliUser = dataSource.GetUsername()
-	migrationContext.CliPassword = password
+	migrationContext.CliPassword = dataSource.GetPassword()
 	// GhostDatabaseName is our homemade parameter to allow creating temporary tables under another database.
 	// Use MySQL/TiDB backup database name for gh-ost
 	migrationContext.GhostDatabaseName = engines.BackupDatabaseName(storepb.Engine_MYSQL)

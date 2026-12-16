@@ -53,11 +53,13 @@ import {
   OAuth2IdentityProviderConfigSchema,
   OIDCIdentityProviderConfigSchema,
 } from "@/types/proto-es/v1/idp_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   hasWorkspacePermissionV2,
   identityProviderTypeToString,
 } from "@/utils";
 import { TestConnectionButton } from "./IdpTestConnection";
+import { useIdentityFeatureVisible } from "./identityFeatures";
 import { wouldRemoveLastSignInPath } from "./identityProviderDeletion";
 
 // ============================================================
@@ -109,6 +111,7 @@ function DeleteConfirmDialog({
 
 function ProviderConfigForm({
   providerType,
+  fixedOAuthEndpoints,
   configForOAuth2,
   configForOIDC,
   configForLDAP,
@@ -120,6 +123,7 @@ function ProviderConfigForm({
   onUpdateScopes,
 }: {
   providerType: IdentityProviderType;
+  fixedOAuthEndpoints: boolean;
   configForOAuth2: OAuth2IdentityProviderConfig;
   configForOIDC: OIDCIdentityProviderConfig;
   configForLDAP: LDAPIdentityProviderConfig;
@@ -181,6 +185,7 @@ function ProviderConfigForm({
           </label>
           <Input
             value={configForOAuth2.authUrl}
+            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({ ...configForOAuth2, authUrl: e.target.value })
             }
@@ -198,6 +203,7 @@ function ProviderConfigForm({
           </label>
           <Input
             value={configForOAuth2.tokenUrl}
+            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({ ...configForOAuth2, tokenUrl: e.target.value })
             }
@@ -215,6 +221,7 @@ function ProviderConfigForm({
           </label>
           <Input
             value={configForOAuth2.userInfoUrl}
+            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({
                 ...configForOAuth2,
@@ -825,6 +832,9 @@ function extractConfigState(idp: IdentityProvider) {
 export function IDPDetailPage() {
   const { t } = useTranslation();
   const { isSaaSMode } = useServerState();
+  const showEnterpriseSSO = useIdentityFeatureVisible(
+    PlanFeature.FEATURE_ENTERPRISE_SSO
+  );
   const fetchIdentityProvider = useAppStore(
     (state) => state.fetchIdentityProvider
   );
@@ -1311,7 +1321,7 @@ export function IDPDetailPage() {
             >
               <Input
                 value={localIdp.domain}
-                disabled={!allowEdit}
+                disabled={!allowEdit || !showEnterpriseSSO}
                 onChange={(e) =>
                   setLocalIdp({ ...localIdp, domain: e.target.value })
                 }
@@ -1328,6 +1338,7 @@ export function IDPDetailPage() {
         >
           <ProviderConfigForm
             providerType={localIdp.type}
+            fixedOAuthEndpoints={!showEnterpriseSSO}
             configForOAuth2={configForOAuth2}
             configForOIDC={configForOIDC}
             configForLDAP={configForLDAP}

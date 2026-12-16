@@ -5236,7 +5236,7 @@
     "contact-to-upgrade": "Contacta al administrador de tu espacio de trabajo para actualizar el plan.",
     "contact-us": "Contáctenos",
     "current": "Plan actual",
-    "description": "Puedes subir tu licencia Bytebase para desbloquear funciones de edición/empresa.",
+    "description": "Sube tu licencia de Bytebase para activar las funciones y los límites correspondientes.",
     "disabled-feature": "Función deshabilitada",
     "enterprise-free-trial": "{{days}}-días de prueba gratuita para la empresa",
     "expired": "expirado",
@@ -5261,11 +5261,17 @@
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> puede estar restringido en {{currentPlan}}, actualice ahora para asegurar un uso adecuado.",
     "plan": {
+      "cloud": {
+        "title": "Cloud"
+      },
       "enterprise": {
         "title": "Empresarial"
       },
       "free": {
         "title": "Comunitario"
+      },
+      "legacy-team": {
+        "title": "Team (anterior)"
       },
       "team": {
         "title": "Pro"

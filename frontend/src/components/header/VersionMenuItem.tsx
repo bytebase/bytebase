@@ -12,14 +12,15 @@ import { planTitleKey } from "@/types/plan";
 export function VersionMenuItem({ onCloseMenu }: { onCloseMenu: () => void }) {
   const { t } = useTranslation();
   const serverInfo = useServerInfo();
-  const { subscription } = useSubscription();
+  const { subscription, isSaaSMode } = useSubscription();
   const canManageSettings = useWorkspacePermission("bb.settings.set");
 
   const version = serverInfo?.version ?? "";
   const gitCommitBE = serverInfo?.gitCommit || "unknown";
   const gitCommitFE = import.meta.env.GIT_COMMIT || "unknown";
   const planLabel = t(
-    planTitleKey(subscription?.plan) ?? "settings.sidebar.subscription"
+    planTitleKey(subscription?.plan, isSaaSMode) ??
+      "settings.sidebar.subscription"
   );
 
   const formattedVersion = useMemo(() => {

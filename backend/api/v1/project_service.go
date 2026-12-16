@@ -413,7 +413,7 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *connect.Request
 
 func (s *ProjectService) resolveSharePointDestination(ctx context.Context, workspaceID, rawURL string) (string, error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT); err != nil {
-		return "", connect.NewError(connect.CodePermissionDenied, err)
+		return "", featureAccessError(err)
 	}
 	setting, err := s.store.GetExportSetting(ctx, workspaceID)
 	if err != nil {

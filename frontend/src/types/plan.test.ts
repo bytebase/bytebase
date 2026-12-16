@@ -50,3 +50,65 @@ test("legacy Free seats use the plan default, but zero activation slots stay zer
   expect(policy?.maximumSeatCount).toBe(20);
   expect(policy?.maximumActiveInstanceCount).toBe(0);
 });
+
+test("legacy recommendations follow the deployment without changing grants", () => {
+  const subscription = create(SubscriptionSchema, { plan: PlanType.FREE });
+  const selfHosted = subscriptionEntitlements(subscription, false);
+  const legacyCloud = subscriptionEntitlements(subscription, true);
+  expect(selfHosted?.features).toEqual(legacyCloud?.features);
+  expect(minimumPlan(selfHosted, PlanFeature.FEATURE_BATCH_QUERY)).toBe(
+    PlanType.ENTERPRISE
+  );
+  expect(minimumPlan(legacyCloud, PlanFeature.FEATURE_BATCH_QUERY)).toBe(
+    PlanType.TEAM
+  );
+  expect(minimumPlan(legacyCloud, PlanFeature.FEATURE_DATA_MASKING)).toBe(
+    PlanType.ENTERPRISE
+  );
+  expect(minimumPlan(selfHosted, PlanFeature.FEATURE_IAM)).toBe(
+    PlanType.PLAN_TYPE_UNSPECIFIED
+  );
+});
+
+test("old Team-only targets without a self-hosted upgrade stay unavailable", () => {
+  const feature = PlanFeature.FEATURE_EMAIL_SUPPORT;
+  const subscription = create(SubscriptionSchema, {
+    plan: PlanType.FREE,
+    entitlements: {
+      requirements: [{ feature, minimumPlan: PlanType.TEAM }],
+    },
+  });
+  const policy = subscriptionEntitlements(subscription, false);
+  expect(minimumPlan(policy, feature)).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
+  expect(featureDecision(policy, feature)).toBe("UNAVAILABLE");
+  expect(
+    minimumPlan(subscriptionEntitlements(subscription, true), feature)
+  ).toBe(PlanType.TEAM);
+});
+
+test("Cloud is a subscription label, never a legacy fallback or upgrade target", () => {
+  expect(planTitleKey(PlanType.CLOUD)).toBe("subscription.plan.cloud.title");
+  const subscription = create(SubscriptionSchema, { plan: PlanType.CLOUD });
+  expect(subscriptionEntitlements(subscription, true)).toBeUndefined();
+  const feature = PlanFeature.FEATURE_DIRECTORY_SYNC;
+  const policy = create(SubscriptionEntitlementsSchema, {
+    requirements: [{ feature, minimumPlan: PlanType.CLOUD }],
+  });
+  expect(featureDecision(policy, feature)).toBe("UNAVAILABLE");
+});
+
+test.each([
+  [0, "UNAVAILABLE"],
+  [7, "AVAILABLE"],
+  [-1, "AVAILABLE"],
+])(
+  "requires an audit visibility window when retention is %s",
+  (days, decision) => {
+    const feature = PlanFeature.FEATURE_AUDIT_LOG;
+    const policy = create(SubscriptionEntitlementsSchema, {
+      features: [feature],
+      auditLogRetentionDays: days,
+    });
+    expect(featureDecision(policy, feature)).toBe(decision);
+  }
+);

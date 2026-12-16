@@ -111,13 +111,13 @@ function BannerExternalUrl() {
   );
 }
 
-function BannerSubscription() {
+function BannerSubscription({ isSaaSMode }: { isSaaSMode: boolean }) {
   const { t } = useTranslation();
   const { currentPlan, daysBeforeExpire, expireAt, isExpired, isTrialing } =
     useSubscriptionState();
 
   const content = useMemo(() => {
-    const key = planTitleKey(currentPlan);
+    const key = planTitleKey(currentPlan, isSaaSMode);
     if (!key || currentPlan === PlanType.FREE) return "";
 
     const plan = t(key);
@@ -139,7 +139,15 @@ function BannerSubscription() {
       });
     }
     return "";
-  }, [currentPlan, daysBeforeExpire, expireAt, isExpired, isTrialing, t]);
+  }, [
+    currentPlan,
+    daysBeforeExpire,
+    expireAt,
+    isExpired,
+    isTrialing,
+    isSaaSMode,
+    t,
+  ]);
 
   if (!content) return null;
 
@@ -193,7 +201,7 @@ function BannerAnnouncement() {
 
 function BannerUpgradeSubscription() {
   const { t } = useTranslation();
-  const { serverInfo } = useServerState();
+  const { serverInfo, isSaaSMode } = useServerState();
   const { currentPlan } = useSubscriptionState();
   const getMinimumRequiredPlan = useAppStore(
     (state) => state.getMinimumRequiredPlan
@@ -212,7 +220,7 @@ function BannerUpgradeSubscription() {
       ...unlicensedFeatures.map(({ feature }) => feature)
     )
   );
-  const currentKey = planTitleKey(currentPlan);
+  const currentKey = planTitleKey(currentPlan, isSaaSMode);
   const neededKey = planTitleKey(neededPlan);
   if (
     !unlicensedFeatures.length ||
@@ -316,7 +324,7 @@ function BannerUpgradeSubscription() {
 }
 
 export function BannersWrapper() {
-  const { needConfigureExternalUrl } = useServerState();
+  const { needConfigureExternalUrl, isSaaSMode } = useServerState();
   const { currentPlan, daysBeforeExpire, isExpired, isTrialing } =
     useSubscriptionState();
 
@@ -329,8 +337,14 @@ export function BannersWrapper() {
 
   return (
     <>
-      <BannerUpgradeSubscription />
-      {shouldShowSubscriptionBanner ? <BannerSubscription /> : null}
+      {currentPlan !== PlanType.CLOUD && (
+        <>
+          <BannerUpgradeSubscription />
+          {shouldShowSubscriptionBanner && (
+            <BannerSubscription isSaaSMode={isSaaSMode} />
+          )}
+        </>
+      )}
       {shouldShowExternalUrlBanner ? <BannerExternalUrl /> : null}
       <BannerAnnouncement />
     </>

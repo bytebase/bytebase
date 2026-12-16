@@ -633,8 +633,7 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 
 		// Check if role grant workflow feature is enabled.
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_REQUEST_ROLE_WORKFLOW); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied,
-				errors.Errorf("role request requires approval workflow feature (available in Enterprise plan)"))
+			return nil, featureAccessError(err)
 		}
 
 		// Validate role grant fields.

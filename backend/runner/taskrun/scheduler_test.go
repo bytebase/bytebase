@@ -3,6 +3,7 @@ package taskrun
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -12,9 +13,43 @@ import (
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/productmetrics"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
+
+func TestReplicaLimitGracePeriod(t *testing.T) {
+	start := time.Now()
+	limit := &enterprise.ReplicaLimitError{Count: 2}
+	unavailable := enterprise.ErrPolicyUnavailable
+	t.Run("continuous outage", func(t *testing.T) {
+		var s Scheduler
+		require.False(t, s.shouldFailTaskRunsForHA(unavailable, true, start))
+		require.False(t, s.shouldFailTaskRunsForHA(unavailable, true, start.Add(haFailGracePeriod)))
+	})
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		tick bool
+	}{
+		{"policy unavailable", unavailable, true},
+		{"workspace lookup failed on tickle", context.DeadlineExceeded, false},
+		{"license recovered", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var s Scheduler
+			require.False(t, s.shouldFailTaskRunsForHA(limit, true, start))
+			reset := start.Add(haFailGracePeriod)
+			require.False(t, s.shouldFailTaskRunsForHA(tc.err, tc.tick, reset))
+			require.False(t, s.shouldFailTaskRunsForHA(limit, true, reset))
+			deadline := reset.Add(haFailGracePeriod)
+			require.False(t, s.shouldFailTaskRunsForHA(limit, true, deadline.Add(-time.Second)))
+			require.False(t, s.shouldFailTaskRunsForHA(limit, false, deadline))
+			require.True(t, s.shouldFailTaskRunsForHA(limit, true, deadline))
+		})
+	}
+}
 
 func TestTaskCyclesRecordEmptySuccess(t *testing.T) {
 	ctx := context.Background()

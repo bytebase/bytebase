@@ -86,7 +86,8 @@ func TestSubscriptionServiceEntitlements(t *testing.T) {
 			const workspace = "entitlements"
 			ctx := createWorkspace(t, workspace)
 			licenses := service.licenseService
-			free := licenses.LoadEffectiveSubscription(ctx, workspace)
+			free, err := licenses.LoadEffectiveSubscription(ctx, workspace)
+			require.NoError(t, err)
 			initial, err := service.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
 			require.NoError(t, err)
 			require.Equal(t, v1pb.PlanType_FREE, initial.Msg.Plan)
@@ -113,10 +114,13 @@ func TestSubscriptionServiceEntitlements(t *testing.T) {
 				upload, err := service.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{License: license}))
 				require.NoError(t, err)
 				require.Equal(t, int32(12), upload.Msg.GetEntitlements().GetMaximumSeatCount())
-				require.NotSame(t, licenses.LoadEffectiveSubscription(ctx, workspace), upload.Msg)
+				active, err := licenses.LoadEffectiveSubscription(ctx, workspace)
+				require.NoError(t, err)
+				require.NotSame(t, active, upload.Msg)
 			}
 
-			cached := licenses.LoadEffectiveSubscription(ctx, workspace)
+			cached, err := licenses.LoadEffectiveSubscription(ctx, workspace)
+			require.NoError(t, err)
 			current, err := service.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
 			require.NoError(t, err)
 			require.Equal(t, v1pb.PlanType_TEAM, current.Msg.Plan)
@@ -126,6 +130,177 @@ func TestSubscriptionServiceEntitlements(t *testing.T) {
 			require.Empty(t, cached.Etag)
 		})
 	}
+}
+
+func TestWorkspacePricingVersion(t *testing.T) {
+	s, createWorkspace := newTestSubscriptionService(t, true)
+	legacy := createWorkspace(t, "legacy")
+	const workspace = "cloud"
+	ctx := createWorkspace(t, workspace)
+	_, err := s.store.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = '{"pricingVersion":"CLOUD"}' WHERE resource_id = $1`, workspace)
+	require.NoError(t, err)
+
+	initial, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+	require.NoError(t, err)
+	require.Equal(t, v1pb.PlanType_CLOUD, initial.Msg.Plan)
+	require.False(t, initial.Msg.Trialing)
+	require.Nil(t, initial.Msg.ExpiresTime)
+	policy := initial.Msg.Entitlements
+	require.NotNil(t, policy)
+	require.Empty(t, policy.Requirements)
+	require.Equal(t, int32(10), policy.MaximumSeatCount)
+	require.Equal(t, int32(10), policy.MaximumInstanceCount)
+	require.Equal(t, policy.MaximumInstanceCount, policy.MaximumActiveInstanceCount)
+	require.False(t, policy.RequiresInstanceActivation)
+	licenses := s.licenseService
+	state, err := licenses.GetVerifiedStateUncached(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, int(policy.MaximumSeatCount), state.UserLimit)
+	require.Equal(t, int(policy.MaximumInstanceCount), state.InstanceLimit)
+
+	for _, f := range []v1pb.PlanFeature{
+		v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW, v1pb.PlanFeature_FEATURE_CUSTOM_ROLES,
+		v1pb.PlanFeature_FEATURE_JIT, v1pb.PlanFeature_FEATURE_DATA_CLASSIFICATION,
+		v1pb.PlanFeature_FEATURE_GOOGLE_AND_GITHUB_SSO,
+	} {
+		require.NoError(t, licenses.IsFeatureEnabled(ctx, workspace, f))
+	}
+	for _, f := range []v1pb.PlanFeature{
+		v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO, v1pb.PlanFeature_FEATURE_USER_EMAIL_DOMAIN_RESTRICTION,
+		v1pb.PlanFeature_FEATURE_SCIM, v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC,
+		v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO,
+		v1pb.PlanFeature_FEATURE_CUSTOM_MSA, v1pb.PlanFeature_FEATURE_DEDICATED_SUPPORT_WITH_SLA,
+	} {
+		err := licenses.IsFeatureEnabled(ctx, workspace, f)
+		require.ErrorContains(t, err, "unavailable")
+		require.NotContains(t, err.Error(), "upgrade")
+	}
+	instance := &store.InstanceMessage{Workspace: workspace, Metadata: &storepb.Instance{Activation: false}}
+	require.True(t, licenses.IsInstanceEffectivelyActivated(ctx, workspace, instance))
+	require.NoError(t, licenses.IsFeatureEnabledForInstance(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING, instance))
+	require.NoError(t, licenses.IsFeatureEnabledForInstance(ctx, workspace, v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance))
+
+	legacyPlans, err := s.ListPurchasePlans(legacy, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
+	require.NoError(t, err)
+	require.Len(t, legacyPlans.Msg.Plans, 2)
+	team := legacyPlans.Msg.Plans[0]
+	require.Equal(t, v1pb.PlanType_TEAM, team.Type)
+	require.True(t, team.SelfServicePurchase)
+	require.Len(t, team.Additionals, 1)
+	require.Equal(t, int32(2000), team.Additionals[0].UnitPrice)
+	require.Zero(t, team.Additionals[0].FreeCount)
+	require.Equal(t, v1pb.PlanType_ENTERPRISE, legacyPlans.Msg.Plans[1].Type)
+	plans, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
+	require.NoError(t, err)
+	require.Empty(t, plans.Msg.Plans)
+	_, err = s.StartTrial(ctx, connect.NewRequest(&v1pb.StartTrialRequest{}))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	_, err = s.CreatePurchase(ctx, connect.NewRequest(&v1pb.CreatePurchaseRequest{Plan: v1pb.PlanType_TEAM}))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	_, err = s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{}))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	_, err = s.CancelPurchase(ctx, connect.NewRequest(&v1pb.CancelPurchaseRequest{}))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	_, err = s.GetPaymentInfo(ctx, connect.NewRequest(&v1pb.GetPaymentInfoRequest{}))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	_, err = s.VerifyCheckoutSession(ctx, connect.NewRequest(&v1pb.VerifyCheckoutSessionRequest{}))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	billing, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
+	require.NoError(t, err)
+	require.Nil(t, billing)
+
+	// A stale tier record or license must not change the workspace's policy.
+	require.NoError(t, s.store.UpdateLicense(ctx, workspace, "invalid"))
+	for _, status := range []storepb.SubscriptionPayload_Status{
+		storepb.SubscriptionPayload_ACTIVE, storepb.SubscriptionPayload_PAUSED, storepb.SubscriptionPayload_CANCELED,
+	} {
+		_, err := s.store.UpsertSubscription(ctx, workspace, &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_TEAM, Status: status})
+		require.NoError(t, err)
+		licenses.InvalidateCache(workspace)
+		current, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+		require.NoError(t, err)
+		require.True(t, proto.Equal(initial.Msg, current.Msg))
+	}
+
+	audit := NewAuditLogService(s.store, licenses)
+	_, err = audit.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{}))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err), "an undecided audit window must not mean unlimited visibility")
+	_, err = audit.ExportAuditLogs(ctx, connect.NewRequest(&v1pb.ExportAuditLogsRequest{Filter: `method == "GetProject"`}))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+}
+
+func TestCloudIsNotASelfHostedLicense(t *testing.T) {
+	s, createWorkspace := newTestSubscriptionService(t, false)
+	ctx := createWorkspace(t, "self-hosted")
+	_, err := s.store.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = '{"pricingVersion":"CLOUD"}' WHERE resource_id = 'self-hosted'`)
+	require.NoError(t, err)
+	license, err := s.licenseService.CreateLicense(&enterprise.LicenseParams{Plan: "CLOUD", WorkspaceID: "self-hosted"})
+	require.NoError(t, err)
+	_, err = s.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{License: license}))
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	resp, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+	require.NoError(t, err)
+	require.Equal(t, v1pb.PlanType_FREE, resp.Msg.Plan)
+	plans, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
+	require.NoError(t, err)
+	require.Empty(t, plans.Msg.Plans)
+}
+
+func TestUnknownPricingVersion(t *testing.T) {
+	s, createWorkspace := newTestSubscriptionService(t, true)
+	roles := NewRoleService(s.store, nil, s.licenseService)
+	grants := &AccessGrantService{store: s.store, licenseService: s.licenseService}
+	actuator := NewActuatorService(s.store, s.profile, s.licenseService, nil)
+	_, err := roles.CreateRole(createWorkspace(t, "free"), connect.NewRequest(&v1pb.CreateRoleRequest{}))
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	require.ErrorContains(t, err, "FEATURE_CUSTOM_ROLES")
+
+	ctx := createWorkspace(t, "unknown")
+	for _, payload := range []string{`{"pricingVersion":"FUTURE"}`, `{"pricingVersion":99}`} {
+		_, err := s.store.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = $1 WHERE resource_id = 'unknown'`, payload)
+		require.NoError(t, err)
+		_, err = s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+		_, err = s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
+		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+		_, err = s.StartTrial(ctx, connect.NewRequest(&v1pb.StartTrialRequest{}))
+		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+		_, err = getEffectiveQueryDataPolicy(ctx, s.store, s.licenseService, 0, "project")
+		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+		err = userCountGuard(ctx, s.store, s.licenseService, "unknown", &storepb.IamPolicy{}, true)
+		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+
+		_, roleErr := roles.CreateRole(ctx, connect.NewRequest(&v1pb.CreateRoleRequest{}))
+		_, grantErr := grants.CreateAccessGrant(ctx, connect.NewRequest(&v1pb.CreateAccessGrantRequest{}))
+		for _, err := range []error{roleErr, grantErr} {
+			require.EqualError(t, err, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable).Error())
+		}
+		require.Empty(t, actuator.getUnlicensedFeatures(ctx, "unknown", []v1pb.PlanFeature{v1pb.PlanFeature_FEATURE_CUSTOM_ROLES}))
+	}
+}
+
+func TestLegacyCloudTrialVisibleAcrossReplicas(t *testing.T) {
+	writer, createWorkspace := newTestSubscriptionService(t, true)
+	const workspace = "legacy"
+	ctx := createWorkspace(t, workspace)
+	reader, err := enterprise.NewLicenseService(common.ReleaseModeProd, writer.store, true, "")
+	require.NoError(t, err)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	writer.licenseService, err = enterprise.NewLicenseService(common.ReleaseModeProd, writer.store, true, string(pemKey))
+	require.NoError(t, err)
+	setLicenseServicePublicKey(t, reader, &key.PublicKey)
+	setLicenseServicePublicKey(t, writer.licenseService, &key.PublicKey)
+	before, err := reader.LoadEffectiveSubscription(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, v1pb.PlanType_FREE, before.Plan)
+	_, err = writer.StartTrial(ctx, connect.NewRequest(&v1pb.StartTrialRequest{}))
+	require.NoError(t, err)
+	after, err := reader.LoadEffectiveSubscription(ctx, workspace)
+	require.NoError(t, err)
+	require.True(t, after.Trialing)
+	require.Equal(t, v1pb.PlanType_ENTERPRISE, after.Plan)
 }
 
 func TestSubscriptionServiceStartTrial(t *testing.T) {

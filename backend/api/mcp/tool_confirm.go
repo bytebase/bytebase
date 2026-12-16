@@ -21,6 +21,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/audit"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -102,7 +103,11 @@ func (s *Server) checkBeforeAsking(ctx context.Context, w confirmableWrite, unas
 	}
 	if licensed, ok := w.(licensedWrite); ok {
 		if err := s.checkFeature(ctx, workspace, licensed.requiredFeature()); err != nil {
-			return &toolError{Code: "LICENSE_REQUIRED", Message: fmt.Sprintf("%s: %s", unasked.notDone, err)}
+			code := "LICENSE_REQUIRED"
+			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+				code = "LICENSE_UNAVAILABLE"
+			}
+			return &toolError{Code: code, Message: fmt.Sprintf("%s: %s", unasked.notDone, err)}
 		}
 	}
 	return s.checkWriteCeiling(ctx, w, workspace, unasked)

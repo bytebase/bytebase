@@ -611,8 +611,8 @@ export declare type SubscriptionEntitlements = Message<"bytebase.v1.Subscription
   auditLogRetentionDays: number;
 
   /**
-   * Plan suggestions for catalog features, including those already granted.
-   * Entries follow catalog order. A missing entry means there is no suggested plan.
+   * Suggested upgrades for features missing from this workspace. A missing
+   * entry means there is no upgrade to suggest, not that access was granted.
    *
    * @generated from field: repeated bytebase.v1.FeatureRequirement requirements = 7;
    */
@@ -645,7 +645,7 @@ export declare type FeatureRequirement = Message<"bytebase.v1.FeatureRequirement
   feature: PlanFeature;
 
   /**
-   * First plan in catalog order that includes this feature.
+   * First eligible upgrade target that includes this feature.
    *
    * @generated from field: bytebase.v1.PlanType minimum_plan = 2;
    */
@@ -666,7 +666,7 @@ export declare const FeatureRequirementSchema: GenMessage<FeatureRequirement>;
  */
 export declare type PlanConfig = Message<"bytebase.v1.PlanConfig"> & {
   /**
-   * Declaration order determines the minimum plan displayed for each feature.
+   * Declaration order controls the order of purchase offers only.
    *
    * @generated from field: repeated bytebase.v1.PlanLimitConfig plans = 1;
    */
@@ -752,8 +752,8 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
   groups: string[];
 
   /**
-   * Audit log visibility in days. Use 0 without audit access, -1 for unlimited
-   * access, or a positive window when the plan includes audit logs.
+   * Audit log visibility in days. Zero or omitted grants no visibility, even
+   * if the profile includes audit logs. Use -1 for unlimited visibility.
    *
    * @generated from field: int32 audit_log_retention_days = 6;
    */
@@ -774,6 +774,27 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
    * @generated from field: bytebase.v1.PlanOffer offer = 8;
    */
   offer?: PlanOffer | undefined;
+
+  /**
+   * Eligible feature upgrades in preference order, independent of checkout.
+   *
+   * @generated from field: repeated bytebase.v1.PlanType upgrade_targets = 9;
+   */
+  upgradeTargets: PlanType[];
+
+  /**
+   * Replaces upgrade_targets for workspaces on legacy Cloud billing.
+   *
+   * @generated from field: repeated bytebase.v1.PlanType legacy_cloud_upgrade_targets = 10;
+   */
+  legacyCloudUpgradeTargets: PlanType[];
+
+  /**
+   * Every registration is active, regardless of the stored activation bit.
+   *
+   * @generated from field: bool activate_all_instances = 11;
+   */
+  activateAllInstances: boolean;
 };
 
 /**
@@ -882,7 +903,7 @@ export enum PlanType {
   FREE = 1,
 
   /**
-   * Team plan with collaboration features for small to medium teams.
+   * Existing Team licenses and legacy Cloud subscriptions.
    *
    * @generated from enum value: TEAM = 2;
    */
@@ -894,6 +915,14 @@ export enum PlanType {
    * @generated from enum value: ENTERPRISE = 3;
    */
   ENTERPRISE = 3,
+
+  /**
+   * Cloud includes the same features at every capacity level. This is not
+   * a purchasable tier or a valid self-hosted license.
+   *
+   * @generated from enum value: CLOUD = 4;
+   */
+  CLOUD = 4,
 }
 
 /**
@@ -1303,9 +1332,9 @@ export declare const PlanFeatureSchema: GenEnum<PlanFeature>;
  */
 export declare const SubscriptionService: GenService<{
   /**
-   * GetSubscription returns the current subscription.
-   * If there is no license, we will return a free plan subscription without expiration time.
-   * If there is expired license, we will return a free plan subscription with the expiration time of the expired license.
+   * Returns the workspace policy. License-based workspaces fall back to FREE
+   * for missing or expired licenses and retain the original expiration time.
+   * CLOUD does not require a license or a billing record.
    *
    * @generated from rpc bytebase.v1.SubscriptionService.GetSubscription
    */
@@ -1335,7 +1364,7 @@ export declare const SubscriptionService: GenService<{
     output: typeof SubscriptionSchema;
   },
   /**
-   * StartTrial starts a free trial for an eligible SaaS workspace.
+   * Starts a free trial for an eligible workspace on legacy Cloud billing.
    *
    * @generated from rpc bytebase.v1.SubscriptionService.StartTrial
    */

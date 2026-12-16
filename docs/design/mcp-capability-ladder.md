@@ -273,9 +273,8 @@ and the gate would, in their words: `LicenseService.IsFeatureEnabled` and
 - A call that carries an answer to a form this server signed shows no form, so nothing is checked
   early: a decline is reported as a decline, and a write it sends meets the gate and the handler.
 - A ceiling that cannot be read refuses the call as a retryable outage, never as a policy refusal.
-- A license that cannot be read counts as Free (`LoadEffectiveSubscription`), so the call gets the
-  license refusal and not an outage, as a write in the handler does. The fallback is not cached, so
-  a later call reads the license again. A license refusal leaves the ceiling unread.
+- A failed subscription policy read returns `LICENSE_UNAVAILABLE`, not a request to upgrade.
+  A verified plan without the required feature returns `LICENSE_REQUIRED`. Neither checks the ceiling.
 - The early ceiling refusal is streamed as the gate's is, and not stored
   ([audit-what-produces-a-row.md](audit-what-produces-a-row.md)). An outage is not streamed, and
   neither is a license refusal.

@@ -14,7 +14,6 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
@@ -87,17 +86,15 @@ func (e Env) streamStatements(
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
 
-	engine := instance.Metadata.GetEngine()
-	supportsColumn := engines.Supports(engine, engines.ColumnMasking)
-	supportsDocument := engines.Supports(engine, engines.DocumentMasking)
-	var qm *queryMasker
-	var docPlan *documentMaskingPlan
-	maskingEnabled := (supportsColumn || supportsDocument) && !queryContext.Explain && !queryContext.SkipMasking &&
-		e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance) == nil
-	columnMasking := maskingEnabled && supportsColumn
-	documentMasking := maskingEnabled && supportsDocument
+	columnMasking, documentMasking, err := e.maskingModes(ctx, instance, queryContext)
+	if err != nil {
+		return 0, preExecErr(err)
+	}
+	maskingEnabled := columnMasking || documentMasking
 	queryContext.MaskingEnabled = columnMasking
 
+	var qm *queryMasker
+	var docPlan *documentMaskingPlan
 	if maskingEnabled {
 		if qm, err = newQueryMasker(ctx, e.Store); err != nil {
 			return 0, preExecErr(connect.NewError(connect.CodeInternal, errors.New(err.Error())))

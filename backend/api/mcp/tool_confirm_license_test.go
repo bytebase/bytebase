@@ -90,9 +90,7 @@ func TestConfirmedToolsRefuseAnUnlicensedWriteAsItsHandlerDoes(t *testing.T) {
 			}
 			refusal := licenses.IsFeatureEnabled(ctx, "ws-test", tool.feature)
 			require.ErrorContains(t, refusal, tool.feature.String())
-			_, err := licenses.LoadSubscriptionFromDB(ctx, "ws-unreadable")
-			require.Error(t, err)
-			require.EqualError(t, production.checkFeature(ctx, "ws-unreadable", tool.feature), refusal.Error(), "a license that cannot be read counts as Free")
+			require.EqualError(t, production.checkFeature(ctx, "ws-without-settings", tool.feature), refusal.Error())
 
 			res := callConfirmedTool(t, session, tool.call)
 			require.True(t, res.IsError)
@@ -105,6 +103,17 @@ func TestConfirmedToolsRefuseAnUnlicensedWriteAsItsHandlerDoes(t *testing.T) {
 			require.Equal(t, &toolError{Code: "LICENSE_REQUIRED", Message: tool.notDone + ": " + refusal.Error()}, resultToolError(t, res))
 			require.Equal(t, int32(1), user.asked.Load(), "the second call asks nothing")
 			require.Equal(t, int32(1), gated.attempted.Load(), "and attempts no write")
+
+			s.checkFeature = func(ctx context.Context, _ string, feature v1pb.PlanFeature) error {
+				ctx, cancel := context.WithCancel(ctx)
+				cancel()
+				return production.checkFeature(ctx, "ws-unreadable", feature)
+			}
+			res = callConfirmedTool(t, session, tool.call)
+			require.True(t, res.IsError)
+			require.Equal(t, "LICENSE_UNAVAILABLE", resultToolError(t, res).Code)
+			require.Equal(t, int32(1), user.asked.Load())
+			require.Equal(t, int32(1), gated.attempted.Load())
 		})
 	}
 }

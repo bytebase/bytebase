@@ -53,7 +53,7 @@ func TestValidateGhostEngine(t *testing.T) {
 }
 
 func TestExecuteGhostMigrationUsesContextLogger(t *testing.T) {
-	requireExecuteGhostMigrationContextSignature(t, executeGhostMigration)
+	requireExecuteGhostMigrationContextSignature(t, (&DatabaseMigrateExecutor{}).executeGhostMigration)
 }
 
 func TestRunExecutorOnceUsesContextLogger(t *testing.T) {

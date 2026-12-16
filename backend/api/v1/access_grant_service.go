@@ -127,7 +127,7 @@ func (s *AccessGrantService) ListAccessGrants(ctx context.Context, request *conn
 // CreateAccessGrant creates an access grant.
 func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *connect.Request[v1pb.CreateAccessGrantRequest]) (*connect.Response[v1pb.AccessGrant], error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_JIT); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 	req := request.Msg
 	projectID, err := common.GetProjectID(req.Parent)
@@ -361,7 +361,7 @@ func (s *AccessGrantService) validateAccessGrantTargets(ctx context.Context, pro
 // ActivateAccessGrant activates a pending access grant.
 func (s *AccessGrantService) ActivateAccessGrant(ctx context.Context, request *connect.Request[v1pb.ActivateAccessGrantRequest]) (*connect.Response[v1pb.AccessGrant], error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_JIT); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 
 	grant, err := activateAccessGrant(ctx, s.store, request.Msg.Name, false /* do not refresh expire time */)
@@ -410,7 +410,7 @@ func activateAccessGrant(ctx context.Context, stores *store.Store, accessGrantNa
 // RevokeAccessGrant revokes an active access grant.
 func (s *AccessGrantService) RevokeAccessGrant(ctx context.Context, request *connect.Request[v1pb.RevokeAccessGrantRequest]) (*connect.Response[v1pb.AccessGrant], error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_JIT); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 	req := request.Msg
 	projectID, accessGrantID, err := common.GetProjectIDAccessGrantID(req.Name)

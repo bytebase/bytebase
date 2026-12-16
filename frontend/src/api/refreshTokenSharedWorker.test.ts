@@ -1,4 +1,6 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { RefreshWorkerMessage } from "./refreshTokenSharedWorker";
 
 class TestWorker extends EventTarget {
   port = Object.assign(new EventTarget(), {
@@ -25,7 +27,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function respond(data: { ready?: boolean; error?: string } = {}) {
+function respond(data: RefreshWorkerMessage = {}) {
   worker.port.dispatchEvent(new MessageEvent("message", { data }));
 }
 
@@ -44,6 +46,21 @@ test("shares one request within a tab without Web Locks and reuses the worker", 
   await c;
   expect(construct).toHaveBeenCalledTimes(1);
   expect(worker.port.postMessage).toHaveBeenCalledTimes(2);
+});
+
+test("preserves an unavailable refresh and lets a later request recover", async () => {
+  const pending = refreshTokensInWorker();
+  respond({ ready: true });
+  respond({ code: Code.Unavailable, error: "policy unavailable" });
+  await expect(pending).rejects.toBeInstanceOf(ConnectError);
+  await expect(pending).rejects.toMatchObject({
+    code: Code.Unavailable,
+    rawMessage: "policy unavailable",
+  });
+  expect(worker.port.postMessage).toHaveBeenCalledOnce();
+  const next = refreshTokensInWorker();
+  respond();
+  await next;
 });
 
 test("propagates authentication errors and can refresh after signing in again", async () => {

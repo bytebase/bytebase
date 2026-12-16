@@ -83,9 +83,9 @@ export function WorkspaceSegment({
   const workspace = useWorkspace();
   const workspaceList = useWorkspaceList();
   const currentWorkspaceName = workspace?.name ?? "";
-  const { subscription } = useSubscription();
+  const { subscription, isSaaSMode } = useSubscription();
   const currentPlan = subscription?.plan ?? PlanType.PLAN_TYPE_UNSPECIFIED;
-  const labelKey = planTitleKey(currentPlan);
+  const labelKey = planTitleKey(currentPlan, isSaaSMode);
   const label = labelKey && t(labelKey);
   const hasMultiple = workspaceList.length > 1;
   const switchWorkspace = useSwitchWorkspace();

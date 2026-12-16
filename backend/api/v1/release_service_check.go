@@ -21,6 +21,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/review"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
@@ -254,6 +255,8 @@ func (s *ReleaseService) touchVCSProviderUser(ctx context.Context, workspaceID s
 	}
 	userName := truncateVCSProviderUserMetadata(vcsUser.GetUserName())
 	displayName := truncateVCSProviderUserMetadata(vcsUser.GetDisplayName())
+	// A zero limit still lets the store refresh previously active authors.
+	policy, policyErr := s.license.Entitlements(ctx, workspaceID)
 	ok, err := s.store.TouchVCSProviderUser(ctx, workspaceID, &store.VCSProviderUserMessage{
 		VCSType: vcsUser.GetVcsType(),
 		UserID:  vcsUser.GetUserId(),
@@ -261,11 +264,14 @@ func (s *ReleaseService) touchVCSProviderUser(ctx context.Context, workspaceID s
 			UserName:    userName,
 			DisplayName: displayName,
 		},
-	}, vcsProviderUserActiveWindow, s.license.GetUserLimit(ctx, workspaceID))
+	}, vcsProviderUserActiveWindow, policy.UserLimit)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to touch VCS provider user"))
 	}
 	if !ok {
+		if policyErr != nil {
+			return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		}
 		return connect.NewError(connect.CodeResourceExhausted, errors.Errorf("new VCS user would exceed the license user limit; increase the license user limit or wait for inactive VCS users to age out of the %d-day window", vcsProviderUserActiveWindowDays))
 	}
 	return nil

@@ -14,6 +14,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/query"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
@@ -217,6 +218,59 @@ func TestBuildExportQueryContextOmitsTimeoutWhenZero(t *testing.T) {
 	qc := buildQueryContext(restriction, storepb.Engine_POSTGRES, nil, "", false)
 	require.Nil(t, qc.Timeout)
 	require.Equal(t, "", qc.Schema)
+}
+
+func TestReadOnlyDataSourcePricingPolicy(t *testing.T) {
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	require.NoError(t, err)
+	service := &SQLService{store: stores, licenseService: licenses}
+	user := &store.UserMessage{Email: "reader@example.com"}
+	for _, tc := range []struct {
+		workspace string
+		version   storepb.WorkspacePayload_PricingVersion
+		want      connect.Code
+	}{
+		{"unknown", 999, connect.CodeUnavailable},
+		{"free", storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, connect.CodePermissionDenied},
+	} {
+		t.Run(tc.workspace, func(t *testing.T) {
+			ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, tc.workspace)
+			ctx = context.WithValue(ctx, common.UserContextKey, user)
+			_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+				ResourceID: tc.workspace, Payload: &storepb.WorkspacePayload{PricingVersion: tc.version},
+			}, user.Email)
+			require.NoError(t, err)
+			instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
+				ResourceID: tc.workspace + "-instance", Workspace: tc.workspace,
+				Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES, DataSources: []*storepb.DataSource{
+					{Id: "admin", Type: storepb.DataSourceType_ADMIN},
+					{Id: "reader", Type: storepb.DataSourceType_READ_ONLY},
+				}},
+			})
+			require.NoError(t, err)
+			db, err := stores.UpsertDatabase(ctx, &store.DatabaseMessage{
+				InstanceID: instance.ResourceID, DatabaseName: "db", ProjectID: common.DefaultProjectID(tc.workspace), Metadata: &storepb.DatabaseMetadata{},
+			})
+			require.NoError(t, err)
+			name := formatDatabaseResourceName(instance, db)
+			_, exportErr := service.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{Name: name, Statement: "SELECT 1"}))
+			_, queryErr := service.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{Name: name, Statement: "SELECT 1", DataSourceId: "reader"}))
+			results := []error{exportErr, queryErr}
+			if tc.want == connect.CodeUnavailable {
+				// Admin mode must reject an unverified policy before reading the stream.
+				results = append(results, service.AdminExecute(ctx, nil))
+			}
+			for _, err := range results {
+				require.Equal(t, tc.want, connect.CodeOf(err), "%v", err)
+				if tc.want == connect.CodeUnavailable {
+					require.EqualError(t, err, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable).Error())
+				} else {
+					require.ErrorContains(t, err, v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION.String())
+				}
+			}
+		})
+	}
 }
 
 func TestResolveDataSourceIDUsesAdminForNonReadOnlyAutomaticQueryWhenAllowed(t *testing.T) {

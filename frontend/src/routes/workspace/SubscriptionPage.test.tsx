@@ -1,8 +1,9 @@
+import { create } from "@bufbuild/protobuf";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { useSubscriptionState } from "@/hooks/useAppState";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
+import { PlanType, SubscriptionSchema } from "@/types/proto-es/v1/subscription_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   exportVCSProviderUsers: vi.fn(),
   hasWorkspacePermissionV2: vi.fn(),
   subscriptionUnavailable: false,
+  isSaaSMode: false,
   subscription: {} as Partial<ReturnType<typeof useSubscriptionState>>,
   loadSubscription: vi.fn(),
   notify: vi.fn(),
@@ -80,7 +82,7 @@ vi.mock("@/hooks/useAppState", () => ({
   useServerState: () => ({
     activeVcsUserCount: 2,
     activatedInstanceCount: 2,
-    isSaaSMode: false,
+    isSaaSMode: mocks.isSaaSMode,
     totalInstanceCount: 3,
     userCountInIam: 4,
     workspaceResourceName: "workspaces/workspace-id",
@@ -112,7 +114,7 @@ vi.mock("@/utils", () => ({
 }));
 
 vi.mock("./PurchaseSection", () => ({
-  PurchaseSection: () => null,
+  PurchaseSection: () => <div>purchase offers</div>,
 }));
 
 let SubscriptionPage: typeof import("./SubscriptionPage").SubscriptionPage;
@@ -133,6 +135,7 @@ describe("SubscriptionPage", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mocks.subscriptionUnavailable = false;
+    mocks.isSaaSMode = false;
     mocks.subscription = {};
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 4, 28, 17, 10, 11));
@@ -202,6 +205,46 @@ describe("SubscriptionPage", () => {
     } else {
       expect(edit).toBeNull();
     }
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("keeps a legacy Team license identifiable and replaceable on self-hosted", () => {
+    mocks.subscription = { currentPlan: PlanType.TEAM, expireAt: "2030-01-01" };
+    act(() => root.render(<SubscriptionPage />));
+    expect(container).toHaveTextContent("subscription.plan.legacy-team.title");
+    expect(container).toHaveTextContent("2030-01-01");
+    expect(container).toHaveTextContent("subscription.upload-license");
+    expect(container).not.toHaveTextContent("purchase offers");
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("only mounts purchase offers for a confirmed legacy SaaS subscription", () => {
+    mocks.isSaaSMode = true;
+    act(() => root.render(<SubscriptionPage />));
+    expect(container).not.toHaveTextContent("purchase offers");
+
+    mocks.subscription = {
+      currentPlan: PlanType.CLOUD,
+      subscription: create(SubscriptionSchema, { plan: PlanType.CLOUD, entitlements: {} }),
+    };
+    act(() => root.render(<SubscriptionPage />));
+    expect(container).toHaveTextContent("subscription.plan.cloud.title");
+    expect(container).toHaveTextContent("3/10");
+    expect(container).not.toHaveTextContent("subscription.expires-at");
+    expect(container).not.toHaveTextContent("subscription.upload-license");
+    expect(container).not.toHaveTextContent("subscription.try-for-free");
+    expect(container).not.toHaveTextContent("purchase offers");
+    expect(container.querySelector("dt")?.parentElement?.querySelector("button")).toBeNull();
+
+    mocks.subscription = {
+      currentPlan: PlanType.TEAM,
+      subscription: create(SubscriptionSchema, { plan: PlanType.TEAM }),
+    };
+    act(() => root.render(<SubscriptionPage />));
+    expect(container).toHaveTextContent("subscription.plan.team.title");
+    expect(container).toHaveTextContent("purchase offers");
     act(() => root.unmount());
     container.remove();
   });

@@ -554,7 +554,8 @@ export async function validateApprovalRuleDraft(
     subscription = undefined;
   }
   assertAccess(context, false);
-  if (!subscription)
+  const policy = subscriptionEntitlements(subscription);
+  if (!subscription || !policy)
     throw new Error(
       "The approval workflow feature is unverified because its subscription could not be refreshed."
     );
@@ -562,10 +563,8 @@ export async function validateApprovalRuleDraft(
     ? timestampDate(subscription.expiresTime).getTime()
     : undefined;
   if (
-    featureDecision(
-      subscriptionEntitlements(subscription),
-      PlanFeature.FEATURE_APPROVAL_WORKFLOW
-    ) !== "AVAILABLE" ||
+    featureDecision(policy, PlanFeature.FEATURE_APPROVAL_WORKFLOW) !==
+      "AVAILABLE" ||
     (expiresAt !== undefined &&
       (!Number.isFinite(expiresAt) || expiresAt < Date.now()))
   )

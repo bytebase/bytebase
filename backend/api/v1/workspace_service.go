@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -112,7 +113,7 @@ func (s *WorkspaceService) GetWorkspace(ctx context.Context, req *connect.Reques
 		}
 		result.Name = common.FormatWorkspace(ws.ResourceID)
 		result.Title = ws.Payload.GetTitle()
-		result.Logo = ws.Payload.GetLogo()
+		result.Logo = workspaceLogo(ws, s.profile.SaaS)
 	}
 
 	return connect.NewResponse(result), nil
@@ -137,7 +138,7 @@ func (s *WorkspaceService) ListWorkspaces(ctx context.Context, _ *connect.Reques
 		result = append(result, &v1pb.Workspace{
 			Name:  common.FormatWorkspace(ws.ResourceID),
 			Title: ws.Payload.GetTitle(),
-			Logo:  ws.Payload.GetLogo(),
+			Logo:  workspaceLogo(ws, s.profile.SaaS),
 		})
 	}
 	return connect.NewResponse(&v1pb.ListWorkspacesResponse{Workspaces: result}), nil
@@ -168,7 +169,7 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *connect.Req
 			patch.Title = &ws.Title
 		case "logo":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO); err != nil {
-				return nil, connect.NewError(connect.CodePermissionDenied, err)
+				return nil, featureAccessError(err)
 			}
 			patch.Logo = &ws.Logo
 		default:
@@ -188,8 +189,17 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *connect.Req
 	return connect.NewResponse(&v1pb.Workspace{
 		Name:  ws.Name,
 		Title: updated.Payload.GetTitle(),
-		Logo:  updated.Payload.GetLogo(),
+		Logo:  workspaceLogo(updated, s.profile.SaaS),
 	}), nil
+}
+
+// A workspace list can mix pricing versions. Use each row's own policy, not
+// the active workspace's subscription, without clearing stored branding.
+func workspaceLogo(ws *store.WorkspaceMessage, saas bool) string {
+	if saas && !ws.HasLegacyPricing() {
+		return ""
+	}
+	return ws.Payload.GetLogo()
 }
 
 // RotateDirectorySyncToken mints a new SCIM token and returns it once. Only the
@@ -216,7 +226,7 @@ func (s *WorkspaceService) RotateDirectorySyncToken(ctx context.Context, req *co
 	// unlicensed workspace can mint a token that reads as configured in the UI
 	// while the SCIM middleware rejects every request that uses it.
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 
 	token := uuid.New().String()
@@ -286,6 +296,13 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check subscription"))
 	}
 	if sub != nil && sub.Payload != nil && sub.Payload.StripeSubscriptionId != "" {
+		cloud, err := s.licenseService.IsCloudWorkspace(ctx, workspaceID)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		}
+		if cloud {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("resolve the existing tiered subscription before deleting this workspace"))
+		}
 		if _, err := stripeplugin.CancelSubscription(sub.Payload.StripeSubscriptionId, workspaceID, true, "other", "Delete workspace"); err != nil {
 			slog.Warn("failed to cancel Stripe subscription during workspace deletion",
 				slog.String("workspace", workspaceID),
@@ -298,23 +315,7 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete workspace"))
 	}
 
-	// Find the next workspace and switch to it.
-	nextWS, err := s.store.FindWorkspace(ctx, &store.FindWorkspaceMessage{
-		Email: user.Email,
-	})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to find next workspace"))
-	}
-	if nextWS == nil {
-		// No remaining workspace — clear auth cookies and return empty response.
-		// Frontend redirects to login which will provision a new workspace.
-		resp := connect.NewResponse(&v1pb.LoginResponse{})
-		s.authService.clearSessionAndSetCookies(ctx, req.Header(), resp.Header(), workspaceID)
-		return resp, nil
-	}
-
-	isWeb := auth.GetRefreshTokenFromCookie(req.Header()) != ""
-	return s.authService.switchWorkspaceInternal(ctx, user, nextWS.ResourceID, isWeb, req.Header())
+	return s.switchAfterWorkspaceExit(ctx, user, workspaceID, req.Header())
 }
 
 // LeaveWorkspace removes the calling user from a workspace's IAM bindings,
@@ -409,21 +410,29 @@ func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, req *connect.Requ
 		return connect.NewResponse(&v1pb.LoginResponse{}), nil
 	}
 
-	// Find the next workspace to switch to.
+	return s.switchAfterWorkspaceExit(ctx, user, workspaceID, req.Header())
+}
+
+func (s *WorkspaceService) switchAfterWorkspaceExit(ctx context.Context, user *store.UserMessage, workspaceID string, headers http.Header) (*connect.Response[v1pb.LoginResponse], error) {
 	nextWS, err := s.store.FindWorkspace(ctx, &store.FindWorkspaceMessage{
 		Email: user.Email,
 	})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to find next workspace"))
 	}
-	if nextWS == nil {
-		resp := connect.NewResponse(&v1pb.LoginResponse{})
-		s.authService.clearSessionAndSetCookies(ctx, req.Header(), resp.Header(), workspaceID)
-		return resp, nil
+	if nextWS != nil {
+		isWeb := auth.GetRefreshTokenFromCookie(headers) != ""
+		resp, err := s.authService.switchWorkspaceInternal(ctx, user, nextWS.ResourceID, isWeb, headers)
+		if !errors.Is(err, enterprise.ErrPolicyUnavailable) {
+			return resp, err
+		}
 	}
 
-	isWeb := auth.GetRefreshTokenFromCookie(req.Header()) != ""
-	return s.authService.switchWorkspaceInternal(ctx, user, nextWS.ResourceID, isWeb, req.Header())
+	// Leaving or deleting already succeeded. If no next workspace can issue
+	// a verified session, send the user back to sign-in.
+	resp := connect.NewResponse(&v1pb.LoginResponse{})
+	s.authService.clearSessionAndSetCookies(ctx, headers, resp.Header(), workspaceID)
+	return resp, nil
 }
 
 // workspaceResourceMatches reports whether the resource a caller named is the
@@ -484,7 +493,8 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 	// after a license downgrade) may still hold steady or reduce seats, and seat-neutral
 	// edits such as adding a service account or workload identity are always allowed
 	// because those members do not occupy a seat.
-	userLimit := s.licenseService.GetUserLimit(ctx, workspaceID)
+	entitlements, policyErr := s.licenseService.Entitlements(ctx, workspaceID)
+	userLimit := entitlements.UserLimit
 	newCount, err := countUsersInIamPolicy(ctx, s.store, workspaceID, iamPolicy, s.profile.SaaS)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count users in IAM policy"))
@@ -505,7 +515,7 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 			if err := validateReplaced(previous); err != nil {
 				return err
 			}
-			if newCount <= userLimit {
+			if policyErr == nil && newCount <= userLimit {
 				return nil
 			}
 			oldCount, err := countUsersInIamPolicy(ctx, s.store, workspaceID, previous, s.profile.SaaS)
@@ -513,6 +523,9 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 				return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count users in current IAM policy"))
 			}
 			if newCount > oldCount {
+				if policyErr != nil {
+					return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+				}
 				return connect.NewError(connect.CodeResourceExhausted, errors.Errorf("workspace has %d users, exceeding the limit of %d", newCount, userLimit))
 			}
 			return nil

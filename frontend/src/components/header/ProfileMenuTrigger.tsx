@@ -39,6 +39,7 @@ import {
   readSelectedGuideScenarioId,
 } from "@/modules/workspace-setup-guide/selection";
 import { useAppStore } from "@/stores/app";
+import { planTitleKey } from "@/types/plan";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { isDev } from "@/utils/util";
 import { HEADER_LANGUAGE_OPTIONS, setAppLocale } from "./common";
@@ -57,7 +58,7 @@ export function ProfileMenuTrigger({
 }: ProfileMenuProps) {
   const { t, i18n } = useTranslation();
   const currentUser = useOptionalCurrentUser();
-  const { subscription, uploadLicense } = useSubscription();
+  const { subscription, uploadLicense, isSaaSMode } = useSubscription();
   const workspace = useWorkspace();
   const route = useCurrentRoute();
   const navigate = useNavigate();
@@ -81,7 +82,7 @@ export function ProfileMenuTrigger({
       plan: PlanType.FREE,
     },
     {
-      label: t("subscription.plan.team.title"),
+      label: t(planTitleKey(PlanType.TEAM, isSaaSMode) ?? "common.unknown"),
       value: import.meta.env.BB_DEV_TEAM_LICENSE as string,
       plan: PlanType.TEAM,
     },

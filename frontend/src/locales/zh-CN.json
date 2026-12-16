@@ -5236,7 +5236,7 @@
     "contact-to-upgrade": "请联系工作空间所有者来升级到试用版。",
     "contact-us": "联系我们",
     "current": "当前版本",
-    "description": "您可以在这里上传您购买的 Bytebase 证书来解锁专业版/企业版功能。",
+    "description": "上传 Bytebase 许可证以启用对应的功能和额度。",
     "disabled-feature": "禁用功能",
     "enterprise-free-trial": "企业版 {{days}} 天免费试用",
     "expired": "已过期",
@@ -5261,11 +5261,17 @@
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan>在{{currentPlan}}将会受限，请尽快升级以确保正常使用。",
     "plan": {
+      "cloud": {
+        "title": "Cloud"
+      },
       "enterprise": {
         "title": "企业版"
       },
       "free": {
         "title": "社区版"
+      },
+      "legacy-team": {
+        "title": "Team（旧版）"
       },
       "team": {
         "title": "专业版"

@@ -38,6 +38,7 @@ const translations: Record<string, string> = {
   "subscription.plan-features": "{{plan}} Features",
   "subscription.plan.free.title": "Free",
   "subscription.plan.team.title": "Pro",
+  "subscription.plan.legacy-team.title": "Team (legacy)",
   "subscription.purchase.subscribe": "Subscribe now",
   "subscription.purchase.update": "Update Subscription",
   "subscription.upgrade": "Upgrade",
@@ -167,6 +168,7 @@ beforeEach(async () => {
 
 describe("BannersWrapper", () => {
   test("renders trialing subscription banner with subscription action", () => {
+    mocks.useServerState.mockReturnValue({ isSaaSMode: true });
     mocks.useSubscriptionState.mockReturnValue({
       ...defaultSubscriptionState,
       currentPlan: PlanType.TEAM,
@@ -180,6 +182,36 @@ describe("BannersWrapper", () => {
       "Pro trial expires in 3 days on 2030-01-01"
     );
     expect(container.textContent).toContain("Subscribe now");
+    unmount();
+  });
+
+  test("shows legacy Team expiry and only the suggested Enterprise upgrade on self-hosted", () => {
+    mocks.useServerState.mockReturnValue({
+      isSaaSMode: false,
+      serverInfo: { unlicensedFeatures: ["FEATURE_DATA_MASKING"] },
+    });
+    mocks.useSubscriptionState.mockReturnValue({
+      ...defaultSubscriptionState,
+      currentPlan: PlanType.TEAM,
+      daysBeforeExpire: 5,
+      expireAt: "2030-01-01",
+    });
+    mocks.getMinimumRequiredPlan.mockReturnValue(PlanType.ENTERPRISE);
+    const { container, unmount } = renderIntoContainer(<BannersWrapper />);
+    expect(container).toHaveTextContent("Team (legacy) expires in 5 days on 2030-01-01");
+    expect(container).toHaveTextContent("Enterprise Features on Team (legacy)");
+    expect(container).not.toHaveTextContent("Pro");
+    unmount();
+  });
+
+  test("does not treat a Cloud subscription without an expiry date as expiring", () => {
+    mocks.useServerState.mockReturnValue({ isSaaSMode: true });
+    mocks.useSubscriptionState.mockReturnValue({
+      ...defaultSubscriptionState,
+      currentPlan: PlanType.CLOUD,
+    });
+    const { container, unmount } = renderIntoContainer(<BannersWrapper />);
+    expect(container.textContent).toBe("");
     unmount();
   });
 

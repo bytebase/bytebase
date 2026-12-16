@@ -237,7 +237,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		return s.updateWorkspaceProfileSetting(ctx, request, workspaceID)
 	case storepb.SettingName_WORKSPACE_APPROVAL:
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied, err)
+			return nil, featureAccessError(err)
 		}
 
 		payload := &storepb.WorkspaceApprovalSetting{}
@@ -274,7 +274,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		return s.updateAppIMSetting(ctx, request, workspaceID, user)
 	case storepb.SettingName_DATA_CLASSIFICATION:
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DATA_CLASSIFICATION); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied, err)
+			return nil, featureAccessError(err)
 		}
 		payload := convertDataClassificationSetting(request.Msg.Setting.Value.GetDataClassification())
 		// it's a temporary solution to limit only 1 classification config before we support manage it in the UX.
@@ -517,7 +517,7 @@ func (s *SettingService) updateAISetting(ctx context.Context, request *connect.R
 	}
 	if turnsOnAIReview(payload, paths) {
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_AI_SQL_REVIEW); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied, err)
+			return nil, featureAccessError(err)
 		}
 	}
 
@@ -626,7 +626,7 @@ func (s *SettingService) updateExportSetting(ctx context.Context, request *conne
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("SharePoint export is not available in Bytebase Cloud"))
 	}
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 	if request.Msg.UpdateMask == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
@@ -1081,7 +1081,7 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			}
 			if payload.DisallowSignup {
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DISALLOW_SELF_SERVICE_SIGNUP); err != nil {
-					return connect.NewError(connect.CodePermissionDenied, err)
+					return featureAccessError(err)
 				}
 			}
 		case "value.workspace_profile.external_url":
@@ -1101,29 +1101,29 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			}
 		case "value.workspace_profile.require_mfa":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TWO_FA); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 		case "value.workspace_profile.access_token_duration":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 			if payload.AccessTokenDuration != nil && payload.AccessTokenDuration.Seconds > 0 && payload.AccessTokenDuration.AsDuration() < time.Minute {
 				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("access token duration should be at least one minute"))
 			}
 		case "value.workspace_profile.refresh_token_duration":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 			if payload.RefreshTokenDuration != nil && payload.RefreshTokenDuration.Seconds > 0 && payload.RefreshTokenDuration.AsDuration() < time.Hour {
 				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("refresh token duration should be at least one hour"))
 			}
 		case "value.workspace_profile.inactive_session_timeout":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 		case "value.workspace_profile.announcement":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DASHBOARD_ANNOUNCEMENT); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 			if payload.Announcement != nil {
 				if err := validateAnnouncementTheme(payload.Announcement.Theme); err != nil {
@@ -1133,7 +1133,7 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 		case "value.workspace_profile.enforce_identity_domain":
 			if payload.EnforceIdentityDomain {
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_USER_EMAIL_DOMAIN_RESTRICTION); err != nil {
-					return connect.NewError(connect.CodePermissionDenied, err)
+					return featureAccessError(err)
 				}
 			}
 		case "value.workspace_profile.allow_email_code_signin":
@@ -1156,7 +1156,7 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			if payload.DisallowPasswordSignin {
 				// We should still allow users to turn it off.
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DISALLOW_PASSWORD_SIGNIN); err != nil {
-					return connect.NewError(connect.CodePermissionDenied, err)
+					return featureAccessError(err)
 				}
 
 				settingWsID := common.GetWorkspaceIDFromContext(ctx)
@@ -1177,22 +1177,22 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			if payload.EnableAuditLogStdout {
 				// Require TEAM or ENTERPRISE license
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_AUDIT_LOG); err != nil {
-					return connect.NewError(connect.CodePermissionDenied, err)
+					return featureAccessError(err)
 				}
 			}
 		case "value.workspace_profile.watermark":
 			if payload.Watermark {
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_WATERMARK); err != nil {
-					return connect.NewError(connect.CodePermissionDenied, err)
+					return featureAccessError(err)
 				}
 			}
 		case "value.workspace_profile.directory_sync_token":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 		case "value.workspace_profile.password_restriction":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_PASSWORD_RESTRICTIONS); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 			if payload.PasswordRestriction != nil && payload.PasswordRestriction.MinLength < 8 {
 				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid password minimum length: must be at least 8"))
@@ -1492,7 +1492,7 @@ func (s *SettingService) validateEnvironments(ctx context.Context, workspaceID s
 		}
 		if v, ok := env.Tags["protected"]; ok && v == "protected" {
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_ENVIRONMENT_TIERS); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 		}
 		used[env.Id] = true

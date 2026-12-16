@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormLabel } from "@/components/ui/form";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
@@ -48,6 +49,7 @@ export function SubscriptionPage({
     allowManage && hasWorkspacePermissionV2("bb.instances.list");
 
   const {
+    subscription,
     uploadLicense,
     currentPlan,
     isFreePlan,
@@ -98,7 +100,11 @@ export function SubscriptionPage({
     onManageInstanceLicensesProp ??
     (() => setShowInstanceAssignmentSheet(true));
 
-  const planLabel = t(planTitleKey(currentPlan) ?? "common.unknown");
+  const planLabel = t(
+    planTitleKey(currentPlan, isSaaSMode) ?? "common.unknown"
+  );
+  const isCloud = currentPlan === PlanType.CLOUD;
+  const isSelfHosted = !isSaaSMode && !isCloud;
 
   const showAssignments =
     !hasUnifiedInstanceLicense &&
@@ -194,7 +200,7 @@ export function SubscriptionPage({
         </div>
 
         {/* Expires at */}
-        {!isFreePlan && (
+        {!isFreePlan && !isCloud && (
           <div className="flex flex-col text-left">
             <div className="text-main">{t("subscription.expires-at")}</div>
             <dd className="mt-1 text-3xl lg:text-4xl">{expireAt || "N/A"}</dd>
@@ -301,10 +307,10 @@ export function SubscriptionPage({
       </div>
 
       {/* Divider */}
-      <hr className="my-6 border-t border-block-border" />
+      {!isCloud && <Separator className="my-6" />}
 
       {/* Workspace ID (self-hosted only) */}
-      {!isSaaSMode && (
+      {isSelfHosted && (
         <>
           <FormField
             title={t("settings.general.workspace.id")}
@@ -345,17 +351,17 @@ export function SubscriptionPage({
               </span>
             </div>
           </FormField>
-          <hr className="my-6 border-t border-block-border" />
+          <Separator className="my-6" />
         </>
       )}
 
       {/* SaaS: Purchase UI */}
-      {isSaaSMode && (
+      {isSaaSMode && subscription && !isCloud && (
         <PurchaseSection onRequireEnterprise={onRequireEnterprise} />
       )}
 
       {/* Self-hosted: Upload license */}
-      {!isSaaSMode && isSelfHostLicense && (
+      {isSelfHosted && isSelfHostLicense && (
         <FormFieldGroup className="mt-4">
           <FormField
             title={t("subscription.upload-license")}
@@ -400,7 +406,7 @@ export function SubscriptionPage({
           </FormField>
         </FormFieldGroup>
       )}
-      {!hasUnifiedInstanceLicense && (
+      {showAssignments && (
         <InstanceAssignmentSheet
           open={showInstanceAssignmentSheet}
           onOpenChange={setShowInstanceAssignmentSheet}

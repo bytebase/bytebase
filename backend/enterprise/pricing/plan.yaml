@@ -53,7 +53,6 @@ featureGroups:
       - FEATURE_SHAREPOINT_EXPORT
       - FEATURE_RISK_ASSESSMENT
       - FEATURE_APPROVAL_WORKFLOW
-      - FEATURE_ENTERPRISE_SSO
       - FEATURE_TWO_FA
       - FEATURE_PASSWORD_RESTRICTIONS
       - FEATURE_CUSTOM_ROLES
@@ -63,7 +62,6 @@ featureGroups:
       - FEATURE_DATA_CLASSIFICATION
       - FEATURE_TOKEN_DURATION_CONTROL
       - FEATURE_DISALLOW_PASSWORD_SIGNIN
-      - FEATURE_USER_EMAIL_DOMAIN_RESTRICTION
       - FEATURE_ENVIRONMENT_TIERS
       - FEATURE_DASHBOARD_ANNOUNCEMENT
       - FEATURE_API_INTEGRATION_GUIDANCE
@@ -71,6 +69,8 @@ featureGroups:
       - FEATURE_ROADMAP_PRIORITIZATION
   orgScale:
     features:
+      - FEATURE_ENTERPRISE_SSO
+      - FEATURE_USER_EMAIL_DOMAIN_RESTRICTION
       - FEATURE_SCIM
       - FEATURE_DIRECTORY_SYNC
       - FEATURE_EXTERNAL_SECRET_MANAGER
@@ -78,16 +78,20 @@ featureGroups:
       - FEATURE_CUSTOM_MSA
       - FEATURE_CUSTOM_LOGO
 
-# The first plan offering a feature is its display target.
+# Upgrade targets are listed in priority order, independently of purchase offers.
 plans:
   - type: FREE
     groups: [core]
     features: [FEATURE_COMMUNITY_SUPPORT]
+    upgradeTargets: [ENTERPRISE]
+    legacyCloudUpgradeTargets: [TEAM, ENTERPRISE]
     maximumInstanceCount: 10
     maximumSeatCount: 20
   - type: TEAM
     groups: [core, collaboration]
     features: [FEATURE_EMAIL_SUPPORT]
+    upgradeTargets: [ENTERPRISE]
+    legacyCloudUpgradeTargets: [ENTERPRISE]
     maximumInstanceCount: 10
     maximumSeatCount: -1
     auditLogRetentionDays: 7
@@ -103,6 +107,14 @@ plans:
     auditLogRetentionDays: -1
     requiresInstanceActivation: true
     offer: {}
+  - type: CLOUD
+    groups: [core, collaboration, advanced]
+    features: [FEATURE_EMAIL_SUPPORT]
+    maximumInstanceCount: 10
+    maximumSeatCount: 10
+    activateAllInstances: true
+    offer:
+      pricePerSeatPerMonth: 5000
 
 instanceFeatures:
   - FEATURE_CUSTOM_INSTANCE_SYNC_TIME

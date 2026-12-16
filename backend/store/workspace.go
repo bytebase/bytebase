@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -22,11 +23,43 @@ import (
 
 // WorkspaceMessage is the message for a workspace.
 type WorkspaceMessage struct {
-	ResourceID string
-	Payload    *storepb.WorkspacePayload
+	ResourceID         string
+	Payload            *storepb.WorkspacePayload
+	unknownPricingName bool
 	// AdditionalSettings are extra settings to inject during workspace creation.
 	// These are applied after the default settings.
 	AdditionalSettings []AdditionalSetting
+}
+
+// HasLegacyPricing is for display only. Authorization uses GetWorkspacePricingVersion.
+func (w *WorkspaceMessage) HasLegacyPricing() bool {
+	return !w.unknownPricingName && w.Payload.GetPricingVersion() == storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED
+}
+
+func (w *WorkspaceMessage) decodePayload(data []byte) error {
+	w.Payload = &storepb.WorkspacePayload{}
+	//nolint:forbidigo // Only inspect the raw pricing marker if strict decoding fails.
+	if err := protojson.Unmarshal(data, w.Payload); err == nil {
+		return nil
+	}
+	if err := common.ProtojsonUnmarshaler.Unmarshal(data, w.Payload); err != nil {
+		return errors.Wrap(err, "failed to unmarshal workspace payload")
+	}
+	// DiscardUnknown preserves unknown enum numbers but drops unknown names.
+	// A newer pricing version must not look like a missing legacy marker.
+	if w.Payload.GetPricingVersion() == storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED {
+		var raw struct {
+			PricingVersion any `json:"pricingVersion"`
+		}
+		if err := json.Unmarshal(data, &raw); err != nil {
+			return errors.Wrap(err, "failed to read workspace pricing version")
+		}
+		if name, ok := raw.PricingVersion.(string); ok {
+			_, known := storepb.WorkspacePayload_PricingVersion_value[name]
+			w.unknownPricingName = !known
+		}
+	}
+	return nil
 }
 
 // AdditionalSetting is an extra setting to inject during workspace creation.
@@ -47,11 +80,9 @@ func (s *Store) getWorkspace(ctx context.Context) (*WorkspaceMessage, error) {
 		}
 		return nil, errors.Wrap(err, "failed to get workspace")
 	}
-	payload := &storepb.WorkspacePayload{}
-	if err := common.ProtojsonUnmarshaler.Unmarshal(payloadBytes, payload); err != nil {
-		return nil, errors.Wrap(err, "failed to unmarshal workspace payload")
+	if err := workspace.decodePayload(payloadBytes); err != nil {
+		return nil, err
 	}
-	workspace.Payload = payload
 	return &workspace, nil
 }
 
@@ -69,12 +100,27 @@ func (s *Store) GetWorkspaceByID(ctx context.Context, resourceID string) (*Works
 		}
 		return nil, errors.Wrap(err, "failed to get workspace")
 	}
-	payload := &storepb.WorkspacePayload{}
-	if err := common.ProtojsonUnmarshaler.Unmarshal(payloadBytes, payload); err != nil {
-		return nil, errors.Wrap(err, "failed to unmarshal workspace payload")
+	if err := workspace.decodePayload(payloadBytes); err != nil {
+		return nil, err
 	}
-	workspace.Payload = payload
 	return &workspace, nil
+}
+
+// GetWorkspacePricingVersion decodes the version strictly: discarding an unknown
+// enum here would incorrectly re-enable legacy billing on an older replica.
+func (s *Store) GetWorkspacePricingVersion(ctx context.Context, workspaceID string) (storepb.WorkspacePayload_PricingVersion, error) {
+	var data []byte
+	if err := s.GetDB().QueryRowContext(ctx, `
+		SELECT jsonb_build_object('pricingVersion', payload->'pricingVersion')
+		FROM workspace WHERE resource_id = $1 AND deleted = FALSE`, workspaceID).Scan(&data); err != nil {
+		return 0, err
+	}
+	var payload storepb.WorkspacePayload
+	//nolint:forbidigo // Unknown versions must not decode as legacy billing.
+	if err := protojson.Unmarshal(data, &payload); err != nil {
+		return 0, err
+	}
+	return payload.PricingVersion, nil
 }
 
 // GetWorkspaceID returns the workspace resource ID.
@@ -362,11 +408,9 @@ func (s *Store) ListWorkspacesByEmail(ctx context.Context, find *FindWorkspaceMe
 		if !valid || seen[ws.ResourceID] {
 			continue
 		}
-		payload := &storepb.WorkspacePayload{}
-		if err := common.ProtojsonUnmarshaler.Unmarshal(payloadBytes, payload); err != nil {
-			return nil, errors.Wrap(err, "failed to unmarshal workspace payload")
+		if err := ws.decodePayload(payloadBytes); err != nil {
+			return nil, err
 		}
-		ws.Payload = payload
 		seen[ws.ResourceID] = true
 		workspaces = append(workspaces, &ws)
 	}

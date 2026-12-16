@@ -28,7 +28,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/utils"
 )
 
 // NewDatabaseMigrateExecutor creates a database migration task executor.
@@ -329,7 +328,7 @@ func validateGhostEngine(instance *store.InstanceMessage) error {
 	return nil
 }
 
-func executeGhostMigration(ctx context.Context, driverCtx context.Context, task *store.TaskMessage, sheet *store.SheetMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, opts *db.ExecuteOptions) error {
+func (exec *DatabaseMigrateExecutor) executeGhostMigration(ctx context.Context, driverCtx context.Context, task *store.TaskMessage, sheet *store.SheetMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, opts *db.ExecuteOptions) error {
 	if err := validateGhostEngine(instance); err != nil {
 		return err
 	}
@@ -359,9 +358,9 @@ func executeGhostMigration(ctx context.Context, driverCtx context.Context, task 
 		return err
 	}
 
-	adminDataSource := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN)
-	if adminDataSource == nil {
-		return common.Errorf(common.Internal, "admin data source not found for instance %s", instance.ResourceID)
+	adminDataSource, err := exec.dbFactory.GetGhostAdminDataSource(ctx, instance)
+	if err != nil {
+		return err
 	}
 
 	migrationContext, cleanup, err := ghost.NewMigrationContext(ctx, task.ID, database, adminDataSource, tableName, fmt.Sprintf("_%d", time.Now().Unix()), statement, false, flags, 10000000)
@@ -438,7 +437,7 @@ func (exec *DatabaseMigrateExecutor) runGhostMigration(ctx context.Context, driv
 		return nil, err
 	}
 
-	migrationErr := executeGhostMigration(ctx, driverCtx, task, sheet, instance, database, driver, &opts)
+	migrationErr := exec.executeGhostMigration(ctx, driverCtx, task, sheet, instance, database, driver, &opts)
 
 	// Dump after migration and update changelog
 	exec.finishChangelog(ctx, database, changelogID, migrationErr, true, &opts)
@@ -521,7 +520,7 @@ func (exec *DatabaseMigrateExecutor) runVersionedRelease(ctx context.Context, dr
 
 		// Execute the SQL.
 		if ghost.IsGhostEnabled(sheet.Statement) {
-			err = executeGhostMigration(ctx, driverCtx, task, sheet, instance, database, driver, &opts)
+			err = exec.executeGhostMigration(ctx, driverCtx, task, sheet, instance, database, driver, &opts)
 		} else {
 			slog.DebugContext(ctx, "Start migration...",
 				slog.String("instance", database.InstanceID),

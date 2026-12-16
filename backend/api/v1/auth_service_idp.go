@@ -47,6 +47,9 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	// For workspace-scoped IDPs, use the IDP's workspace.
 	// For global IDPs (SaaS), workspace is resolved after authentication from user membership.
 	workspaceID := idp.Workspace
+	if err := checkStoredSSO(ctx, s.licenseService, idp); err != nil {
+		return nil, err
+	}
 	externalURL, err := utils.GetEffectiveExternalURL(ctx, s.store, s.profile, workspaceID)
 	if err != nil {
 		return nil, err
@@ -103,13 +106,9 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 				return nil, err
 			}
 
-			// We will only block new create creation and still allow SSO login from existing users.
-			featurePlan := v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO
-			if idp.Type == storepb.IdentityProviderType_OAUTH2 && googleGitHubDomains[idp.Domain] {
-				featurePlan = v1pb.PlanFeature_FEATURE_GOOGLE_AND_GITHUB_SSO
-			}
-			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, featurePlan); err != nil {
-				return nil, connect.NewError(connect.CodePermissionDenied, err)
+			// Existing users retain sign-in after a license expires.
+			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, identityProviderFeature(idp.Type, idp.Domain)); err != nil {
+				return nil, featureAccessError(err)
 			}
 
 			if err := userCountGuard(ctx, s.store, s.licenseService, workspaceID, nil, s.profile.SaaS); err != nil {
@@ -142,20 +141,20 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	}
 
 	if workspaceID == "" {
-		// Global IDP: create a new workspace for the user (same as Signup flow).
-		wsID, err := common.RandomString(16)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to generate workspace ID"))
+		// An invitation can predate the principal created by a first global SSO login.
+		if s.cloudPricingSignup() {
+			preferredWS, _ := parseOptionalWorkspace(request.Workspace)
+			workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, preferredWS)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
+			}
 		}
-		ws, err := s.store.CreateWorkspace(ctx, &store.WorkspaceMessage{
-			ResourceID:         wsID,
-			Payload:            &storepb.WorkspacePayload{Title: "Default Workspace"},
-			AdditionalSettings: s.getAdditionalWorkspaceSettings(),
-		}, email)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create workspace"))
+		if workspaceID == "" {
+			workspaceID, err = s.createSignupWorkspace(ctx, email, "Default Workspace")
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, err)
+			}
 		}
-		workspaceID = ws.ResourceID
 	} else {
 		// Workspace-scoped IDP: add user as member only if not already in the workspace.
 		ws, err := s.store.FindWorkspace(ctx, &store.FindWorkspaceMessage{

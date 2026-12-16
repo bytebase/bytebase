@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -146,6 +147,9 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 		serverInfo.DefaultProject = common.FormatProject(defaultProjectID)
 
 		usedFeatures, err := s.getUsedFeatures(ctx, workspaceID)
+		if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+			return nil, featureAccessError(err)
+		}
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get used features"))
 		}
@@ -219,14 +223,15 @@ func (s *ActuatorService) getActiveVCSUserCount(ctx context.Context, workspaceID
 func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID string) ([]v1pb.PlanFeature, error) {
 	var features []v1pb.PlanFeature
 
-	// idp
-	idps, err := s.store.ListIdentityProviders(ctx, &store.FindIdentityProviderMessage{Workspace: &workspaceID})
+	idps, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, workspaceID)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to list identity providers")
 	}
-	// TODO(d): use fine-grained feature control for SSO.
-	if len(idps) > 0 {
-		features = append(features, v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO)
+	for _, idp := range idps {
+		feature := identityProviderFeature(idp.Type, idp.Domain)
+		if !slices.Contains(features, feature) {
+			features = append(features, feature)
+		}
 	}
 
 	setting, err := s.store.GetWorkspaceProfileSetting(ctx, workspaceID)
@@ -249,7 +254,7 @@ func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID strin
 		features = append(features, v1pb.PlanFeature_FEATURE_WATERMARK)
 	}
 	ws, err := s.store.GetWorkspaceByID(ctx, workspaceID)
-	if err == nil && ws != nil && ws.Payload.GetLogo() != "" {
+	if err == nil && ws != nil && workspaceLogo(ws, s.profile.SaaS) != "" {
 		features = append(features, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO)
 	}
 
@@ -296,6 +301,9 @@ func (s *ActuatorService) getUnlicensedFeatures(ctx context.Context, workspaceID
 	var unlicensedFeatures []v1pb.PlanFeature
 	for _, feature := range features {
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, feature); err != nil {
+			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+				return nil
+			}
 			unlicensedFeatures = append(unlicensedFeatures, feature)
 		}
 	}

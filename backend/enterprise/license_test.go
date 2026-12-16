@@ -75,7 +75,9 @@ func TestSubscriptionEntitlementParity(t *testing.T) {
 				ctx := t.Context()
 				s := newTestLicenseService(tt.sub)
 				s.saas = deployment == "cloud"
-				got := s.SubscriptionWithEntitlements(s.LoadEffectiveSubscription(ctx, workspace))
+				sub, err := s.LoadEffectiveSubscription(ctx, workspace)
+				require.NoError(t, err)
+				got := s.SubscriptionWithEntitlements(sub)
 				policy := got.GetEntitlements()
 				require.NotNil(t, policy)
 				require.Equal(t, tt.seats, policy.MaximumSeatCount)
@@ -83,10 +85,11 @@ func TestSubscriptionEntitlementParity(t *testing.T) {
 				require.Equal(t, tt.active, policy.MaximumActiveInstanceCount)
 				require.Equal(t, tt.auditDays, policy.AuditLogRetentionDays)
 				require.Equal(t, tt.requiresActivation, policy.RequiresInstanceActivation)
-				require.Equal(t, limit(tt.seats), s.GetUserLimit(ctx, workspace))
-				require.Equal(t, limit(tt.instances), s.GetInstanceLimit(ctx, workspace))
-				require.Equal(t, limit(tt.active), s.GetActivatedInstanceLimit(ctx, workspace))
-				require.Equal(t, int(tt.auditDays), s.GetAuditLogRetentionDays(ctx, workspace))
+				resolved, err := s.Entitlements(ctx, workspace)
+				require.NoError(t, err)
+				require.Equal(t, limit(tt.seats), resolved.UserLimit)
+				require.Equal(t, limit(tt.instances), resolved.InstanceLimit)
+				require.Equal(t, limit(tt.active), resolved.ActivatedInstanceLimit)
 
 				require.ElementsMatch(t, []v1pb.PlanFeature{
 					v1pb.PlanFeature_FEATURE_CUSTOM_INSTANCE_SYNC_TIME,
@@ -115,15 +118,23 @@ func TestSubscriptionEntitlementParity(t *testing.T) {
 				for _, r := range policy.Requirements {
 					minimum[r.Feature] = r.MinimumPlan
 				}
-				require.Equal(t, v1pb.PlanType_TEAM, minimum[v1pb.PlanFeature_FEATURE_AUDIT_LOG])
-				require.Equal(t, v1pb.PlanType_ENTERPRISE, minimum[v1pb.PlanFeature_FEATURE_DATA_MASKING])
 				if tt.sub.Plan == v1pb.PlanType_FREE {
+					target := v1pb.PlanType_ENTERPRISE
+					if s.saas {
+						target = v1pb.PlanType_TEAM
+					}
+					require.Equal(t, target, minimum[v1pb.PlanFeature_FEATURE_AUDIT_LOG])
 					require.NotContains(t, policy.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG)
-					require.ErrorContains(t, s.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_AUDIT_LOG), "TEAM feature")
+					require.ErrorContains(t, s.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_AUDIT_LOG), target.String()+" feature")
+				} else {
+					require.NotContains(t, minimum, v1pb.PlanFeature_FEATURE_AUDIT_LOG)
 				}
 				if tt.sub.Plan != v1pb.PlanType_ENTERPRISE {
+					require.Equal(t, v1pb.PlanType_ENTERPRISE, minimum[v1pb.PlanFeature_FEATURE_DATA_MASKING])
 					require.NotContains(t, policy.Features, v1pb.PlanFeature_FEATURE_DATA_MASKING)
 					require.ErrorContains(t, s.IsFeatureEnabledForInstance(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING, instance), "ENTERPRISE feature")
+				} else {
+					require.Empty(t, minimum)
 				}
 			})
 		}
@@ -132,7 +143,7 @@ func TestSubscriptionEntitlementParity(t *testing.T) {
 
 func TestSubscriptionWithEntitlementsIsolatedResponses(t *testing.T) {
 	sub := &v1pb.Subscription{
-		Plan:        v1pb.PlanType_ENTERPRISE,
+		Plan:        v1pb.PlanType_TEAM,
 		ExpiresTime: timestamppb.New(time.Now().Add(time.Hour)),
 		Trialing:    true,
 		Etag:        "original",
@@ -332,7 +343,9 @@ func TestLoadSubscriptionFromDB(t *testing.T) {
 	stored, err := service.LoadSubscriptionFromDB(ctx, "default")
 	require.NoError(t, err)
 	require.Nil(t, stored)
-	require.Equal(t, v1pb.PlanType_FREE, service.LoadEffectiveSubscription(ctx, "default").Plan)
+	effective, err := service.LoadEffectiveSubscription(ctx, "default")
+	require.NoError(t, err)
+	require.Equal(t, v1pb.PlanType_FREE, effective.Plan)
 
 	expiresAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 	license, err := service.CreateLicense(&LicenseParams{
@@ -351,7 +364,8 @@ func TestLoadSubscriptionFromDB(t *testing.T) {
 	require.True(t, stored.Trialing)
 	require.Equal(t, expiresAt, stored.ExpiresTime.AsTime())
 
-	effective := service.LoadEffectiveSubscription(ctx, "default")
+	effective, err = service.LoadEffectiveSubscription(ctx, "default")
+	require.NoError(t, err)
 	require.Equal(t, v1pb.PlanType_FREE, effective.Plan)
 	require.Equal(t, expiresAt, effective.ExpiresTime.AsTime())
 	response := service.SubscriptionWithEntitlements(effective)
@@ -363,7 +377,57 @@ func TestLoadSubscriptionFromDB(t *testing.T) {
 	service.InvalidateCache("default")
 	_, err = service.LoadSubscriptionFromDB(ctx, "default")
 	require.Error(t, err)
-	require.Equal(t, v1pb.PlanType_FREE, service.LoadEffectiveSubscription(ctx, "default").Plan)
+	effective, err = service.LoadEffectiveSubscription(ctx, "default")
+	require.NoError(t, err)
+	require.Equal(t, v1pb.PlanType_FREE, effective.Plan)
+}
+
+func TestPricingReadFailure(t *testing.T) {
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(t.Context(), `INSERT INTO workspace(resource_id,payload) VALUES ('cloud','{"pricingVersion":"CLOUD"}')`)
+	require.NoError(t, err)
+	s, err := NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	require.NoError(t, err)
+	s.cache = expirable.NewLRU[string, *v1pb.Subscription](8, nil, 5*time.Millisecond)
+	deadline, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	verify := func() {
+		t.Helper()
+		sub, err := s.LoadEffectiveSubscription(deadline, "cloud")
+		require.Nil(t, sub)
+		require.ErrorIs(t, err, ErrPolicyUnavailable)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Equal(t, ErrPolicyUnavailable, s.IsFeatureEnabled(deadline, "cloud", v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW))
+		require.Equal(t, ErrPolicyUnavailable, s.IsFeatureEnabledForInstance(deadline, "cloud", v1pb.PlanFeature_FEATURE_DATA_MASKING, &store.InstanceMessage{}))
+		require.False(t, s.IsUnifiedInstanceLicense(deadline, "cloud"))
+	}
+	verify()
+	sub, err := s.LoadEffectiveSubscription(t.Context(), "cloud")
+	require.NoError(t, err)
+	require.Equal(t, v1pb.PlanType_CLOUD, sub.Plan)
+	require.Eventually(t, func() bool {
+		_, ok := s.cache.Get(licenseCacheKey("cloud"))
+		return !ok
+	}, time.Second, time.Millisecond)
+	verify()
+}
+
+func TestVerifiedStateBeforeWorkspaceCreation(t *testing.T) {
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	s, err := NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	require.NoError(t, err)
+	workspaceID, err := stores.GetWorkspaceID(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, workspaceID)
+
+	state, err := s.GetVerifiedStateUncached(t.Context(), workspaceID)
+	require.NoError(t, err)
+	require.Equal(t, &VerifiedState{UserLimit: 20, InstanceLimit: 10}, state)
+
+	_, err = s.GetVerifiedStateUncached(t.Context(), "missing")
+	require.Error(t, err)
+	_, err = s.LoadEffectiveSubscription(t.Context(), workspaceID)
+	require.ErrorIs(t, err, ErrPolicyUnavailable)
 }
 
 func TestGetUserLimitUncached(t *testing.T) {
@@ -452,11 +516,22 @@ func TestGetUserLimitUncached(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestReplicaLimitBeforeWorkspaceCreation(t *testing.T) {
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	s, err := NewLicenseService(common.ReleaseModeDev, stores, false, "")
+	require.NoError(t, err)
+	require.NoError(t, s.CheckReplicaLimit(t.Context()))
+}
+
 func TestCheckReplicaLimit(t *testing.T) {
 	require.NoError(t, checkReplicaLimit(1))
+	err := checkReplicaLimit(3)
+	var limit *ReplicaLimitError
+	require.ErrorAs(t, err, &limit)
+	require.Equal(t, 3, limit.Count)
 	require.EqualError(
 		t,
-		checkReplicaLimit(3),
+		err,
 		"multiple Bytebase server replicas detected (3) sharing the metadata database, but HA is not enabled in license; scale Bytebase server down to 1 replica or upgrade to an HA license",
 	)
 }

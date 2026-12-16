@@ -40,24 +40,24 @@ func GetTokenCookie(ctx context.Context, stores *store.Store, licenseService *en
 	}
 }
 
-func GetAccessTokenDuration(ctx context.Context, store *store.Store, licenseService *enterprise.LicenseService, workspaceID string) time.Duration {
-	accessTokenDuration := DefaultAccessTokenDuration
-
-	// If the sign-in frequency control feature is not enabled, return default duration
-	if err := licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
-		return accessTokenDuration
+// A failed policy read must not extend a workspace's shorter token lifetime.
+func GetAccessTokenDuration(ctx context.Context, store *store.Store, licenseService *enterprise.LicenseService, workspaceID string) (time.Duration, error) {
+	policy, err := licenseService.Entitlements(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	if !policy.HasFeature(v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL) {
+		return DefaultAccessTokenDuration, nil
 	}
 
 	workspaceProfile, err := store.GetWorkspaceProfileSetting(ctx, workspaceID)
 	if err != nil {
-		return accessTokenDuration
+		return 0, err
 	}
-
-	if workspaceProfile.GetAccessTokenDuration().GetSeconds() > 0 {
-		accessTokenDuration = workspaceProfile.GetAccessTokenDuration().AsDuration()
+	if d := workspaceProfile.GetAccessTokenDuration(); d.GetSeconds() > 0 {
+		return d.AsDuration(), nil
 	}
-
-	return accessTokenDuration
+	return DefaultAccessTokenDuration, nil
 }
 
 func GetRefreshTokenDuration(ctx context.Context, store *store.Store, licenseService *enterprise.LicenseService, workspaceID string) time.Duration {

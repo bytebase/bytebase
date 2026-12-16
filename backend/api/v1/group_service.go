@@ -126,7 +126,7 @@ func (s *GroupService) ListGroups(ctx context.Context, request *connect.Request[
 // CreateGroup creates a group.
 func (s *GroupService) CreateGroup(ctx context.Context, req *connect.Request[v1pb.CreateGroupRequest]) (*connect.Response[v1pb.Group], error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_USER_GROUPS); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 	groupMessage, err := convertToGroupMessage(req.Msg)
 	if err != nil {
@@ -158,7 +158,7 @@ func (s *GroupService) CreateGroup(ctx context.Context, req *connect.Request[v1p
 // UpdateGroup updates a group.
 func (s *GroupService) UpdateGroup(ctx context.Context, req *connect.Request[v1pb.UpdateGroupRequest]) (*connect.Response[v1pb.Group], error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_USER_GROUPS); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 
 	group, err := s.store.GetGroupByName(ctx, common.GetWorkspaceIDFromContext(ctx), req.Msg.Group.Name)
