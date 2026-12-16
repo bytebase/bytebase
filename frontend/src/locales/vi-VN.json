@@ -4607,13 +4607,17 @@
       "semantic-type-description": "Loại ngữ nghĩa phân loại các cột biểu thị cùng một loại dữ liệu để Quy tắc che giấu toàn cục khớp nhất quán.",
       "semantic-types": {
         "built-in": "Tích hợp sẵn",
-        "edit-fallback-algorithm": "Chỉnh sửa thuật toán dự phòng",
+        "copy-id": "Sao chép ID loại ngữ nghĩa",
+        "create-title": "Tạo loại ngữ nghĩa",
+        "description-placeholder": "Mô tả tùy chọn về loại dữ liệu này",
+        "edit-title": "Chỉnh sửa loại ngữ nghĩa",
         "error": {
           "icon-too-large": "Tệp biểu tượng phải có dung lượng tối đa 2 MiB.",
-          "no-changes-to-save": "Không có thay đổi để lưu",
           "save-failed": "Không thể lưu thay đổi. Bản nháp được giữ lại; hãy thử lại.",
           "title-required": "Tiêu đề là bắt buộc"
         },
+        "icon-hint": "PNG, JPG, WebP hoặc SVG tối đa 2 MiB.",
+        "keep-fallback-algorithm": "Giữ thuật toán dự phòng",
         "label": "Loại ngữ nghĩa gắn thẻ các cột theo danh mục dữ liệu (như email hoặc số điện thoại) để phân loại và khớp điều kiện trong Quy tắc che giấu toàn cục.",
         "legacy-fallback-algorithm": "Thuật toán dự phòng cũ",
         "managed-by-rules": "Quản lý bởi Quy tắc che giấu toàn cục",
@@ -4621,6 +4625,7 @@
         "remove-fallback-algorithm": "Xóa thuật toán dự phòng",
         "select": "Chọn loại ngữ nghĩa",
         "self": "Loại ngữ nghĩa",
+        "summary": "{{custom}} tùy chỉnh · {{builtin}} tích hợp sẵn",
         "table": {
           "delete": "Xóa loại ngữ nghĩa này?",
           "description": "Mô tả",
@@ -4628,7 +4633,8 @@
           "masking-algorithm": "Thuật toán che",
           "semantic-type": "Loại ngữ nghĩa",
           "title": "Tiêu đề"
-        }
+        },
+        "title-placeholder": "VD: Mã nhân viên"
       },
       "unmasked-semantic-type-warning": "Loại ngữ nghĩa này không có thuật toán che giấu tích hợp và hiện chưa có Quy tắc che giấu toàn cục nào khớp với loại ngữ nghĩa. Các cột được đánh dấu sẽ chưa được che giấu cho đến khi có Quy tắc che giấu toàn cục áp dụng.",
       "unset-catalog-field-description": "Chỉ trường danh mục này bị xóa. Không xóa đối tượng cơ sở dữ liệu hay miễn trừ che dữ liệu.",

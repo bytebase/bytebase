@@ -4607,13 +4607,17 @@
       "semantic-type-description": "Los tipos semánticos categorizan las columnas que representan el mismo tipo de datos para que las reglas globales de enmascaramiento las identifiquen de forma coherente.",
       "semantic-types": {
         "built-in": "Integrado",
-        "edit-fallback-algorithm": "Editar algoritmo de respaldo",
+        "copy-id": "Copiar ID del tipo semántico",
+        "create-title": "Crear tipo semántico",
+        "description-placeholder": "Descripción opcional de lo que identifica este tipo",
+        "edit-title": "Editar tipo semántico",
         "error": {
           "icon-too-large": "El archivo de icono debe pesar 2 MiB o menos.",
-          "no-changes-to-save": "No hay cambios para guardar",
           "save-failed": "No se pudieron guardar los cambios. El borrador se conserva; inténtelo de nuevo.",
           "title-required": "El título es obligatorio"
         },
+        "icon-hint": "PNG, JPG, WebP o SVG de hasta 2 MiB.",
+        "keep-fallback-algorithm": "Mantener algoritmo de respaldo",
         "label": "Los tipos semánticos etiquetan columnas por categoría de datos (como correo electrónico o teléfono) para su clasificación y para coincidir con reglas globales de enmascaramiento.",
         "legacy-fallback-algorithm": "Algoritmo de respaldo heredado",
         "managed-by-rules": "Gestionado por reglas globales de enmascaramiento",
@@ -4621,6 +4625,7 @@
         "remove-fallback-algorithm": "Eliminar algoritmo de respaldo",
         "select": "Seleccionar tipo semántico",
         "self": "Tipos Semánticos",
+        "summary": "{{custom}} personalizados · {{builtin}} integrados",
         "table": {
           "delete": "¿Eliminar este tipo semántico?",
           "description": "Descripción",
@@ -4628,7 +4633,8 @@
           "masking-algorithm": "Algoritmo de enmascaramiento",
           "semantic-type": "Tipo Semántico",
           "title": "Título"
-        }
+        },
+        "title-placeholder": "p. ej. ID de empleado"
       },
       "unmasked-semantic-type-warning": "Este tipo semántico no tiene un algoritmo de enmascaramiento integrado y ninguna regla de enmascaramiento global coincide actualmente con los tipos semánticos. Las columnas marcadas permanecerán sin enmascarar hasta que una regla de enmascaramiento global las cubra.",
       "unset-catalog-field-description": "Solo se borra este campo del catálogo. No se eliminan objetos de base de datos ni exenciones de enmascaramiento.",

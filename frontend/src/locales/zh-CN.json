@@ -4607,13 +4607,17 @@
       "semantic-type-description": "语义类型对同一类数据进行归类标记，以便全局脱敏规则进行一致匹配。",
       "semantic-types": {
         "built-in": "内置",
-        "edit-fallback-algorithm": "编辑回退算法",
+        "copy-id": "复制语义类型 ID",
+        "create-title": "创建语义类型",
+        "description-placeholder": "可选，说明该类型标识的数据类别",
+        "edit-title": "编辑语义类型",
         "error": {
           "icon-too-large": "图标文件大小不能超过 2 MiB。",
-          "no-changes-to-save": "没有需要保存的更改",
           "save-failed": "无法保存更改。草稿已保留，请重试。",
           "title-required": "标题为必填项"
         },
+        "icon-hint": "支持 PNG、JPG、WebP 或 SVG，最大 2 MiB。",
+        "keep-fallback-algorithm": "保留回退算法",
         "label": "语义类型按数据类别（例如邮箱或手机号）标记列，用于数据分类并在全局脱敏规则中按条件匹配。",
         "legacy-fallback-algorithm": "旧版回退算法",
         "managed-by-rules": "由全局脱敏规则管理",
@@ -4621,6 +4625,7 @@
         "remove-fallback-algorithm": "移除回退算法",
         "select": "选择语义类型",
         "self": "语义类型",
+        "summary": "{{custom}} 个自定义 · {{builtin}} 个内置",
         "table": {
           "delete": "删除这个语义类型？",
           "description": "描述",
@@ -4628,7 +4633,8 @@
           "masking-algorithm": "脱敏算法",
           "semantic-type": "语义类型",
           "title": "标题"
-        }
+        },
+        "title-placeholder": "例如：员工编号"
       },
       "unmasked-semantic-type-warning": "该语义类型未内置脱敏算法，且当前没有匹配语义类型的全局脱敏规则。在配置相应的全局脱敏规则前，标记的列将保持未脱敏状态。",
       "unset-catalog-field-description": "仅清除此目录字段，不会删除数据库对象或脱敏豁免。",
