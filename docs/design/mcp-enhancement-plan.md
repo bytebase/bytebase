@@ -332,8 +332,8 @@ approve and roll out its own change. The admin's list says this beside each such
 - *Connect section:* an option that offers the actions the admin permits. It is hidden when the admin
   permits none.
 - *Consent page:* a "Skip confirmations" row folds like Projects, and is absent when nothing is
-  skipped. It starts open and names the actions. The folded row and the Read and write choice give
-  their number. The page does not change the skips.
+  skipped. It starts open and names the actions, and gives their number when folded. The page does
+  not change the skips.
 - *Write caution on that page:* unchanged by skips. Whenever DML and DDL are allowed, it says that
   clients that can't ask for confirmation run write queries without asking.
 
