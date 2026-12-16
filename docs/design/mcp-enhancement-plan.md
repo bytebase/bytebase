@@ -46,8 +46,10 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **Customized is a fourth mode card** on the MCP settings page.
 - **Plain category names:** Database access, Changes and approvals, Workspace administration.
 - **The project list shows only what is allowed,** under a switch for all projects.
-- **The consent page is short,** with a permission choice, a summary, and folded rows for projects and
-  the full capability list.
+- **The consent page is short,** with a permission choice, a summary, and rows that fold for skipped
+  confirmations, projects and the full capability list.
+- **The consent page shows the result only.** It does not say what the address set, or what the admin
+  ruled out.
 - **An admin picks which confirmations may be skipped** from a list of every action that asks. No
   action is fixed as always asking.
 - **A user sets skips per connection, in the connection's address.** The consent page shows the result.
@@ -233,7 +235,7 @@ The user picks one of two permissions, and can limit the connection to some of t
 allows and they can access. The grant stores both, and each call enforces them.
 
 They can choose in the Connect section, which puts the choice in the connection's address, or on the
-consent page. The consent page shows what the address sets as fixed, so nothing is asked twice.
+consent page. What the address sets appears there without a control, so nothing is asked twice.
 
 **The stricter of the approved choice and the address applies, on every call.** The address often sits
 in a file the agent can edit. Narrowing it takes effect on the next call. Widening it does nothing
@@ -254,8 +256,9 @@ every Customized setting:
 | Read rows only, whether all or some | No choice. The page says "Read only" |
 | Nothing (Disabled) | The page that says MCP is off, as today |
 
-- **The page shows the result, not the policy behind it.** It leaves out what the admin does not allow,
-  such as other projects or a skip the address asked for, and does not say why.
+- **The page shows the result, not the policy behind it.** A project or a skip the admin does not allow
+  is left out, with no note. The full list does mark the capabilities this connection lacks, without
+  saying why.
 - **The summary carries the difference.** The two labels never change. Below them, each category reads
   "Read only", "Read and write", or the names of the rows allowed when that is only some of them.
 - **Writes come with their reads.** Customized ticks the rows a row needs, so a set with writes and no
@@ -267,10 +270,10 @@ Choosing projects has no customer request of its own. It is included because com
 it, and it reuses the check built for the admin's list.
 
 **Screen.** From top to bottom: the workspace and signed-in account; the two permissions; the summary;
-and two folded rows, Projects and the full capability list, each showing its current value. Skipped
-confirmations add a third row, which starts open. The write
-caution and the buttons stay in view. This changes decision D10 in the ladder, which shows every row
-on this page. The summary and the caution are what stays visible in its place.
+and the rows that fold, each showing its current value. Those are skipped confirmations when there are
+any, projects, and the full capability list. The write caution and the buttons stay in view. This
+changes decision D10 in the ladder, which shows every capability row on this page. The summary and the
+caution are what stays visible in its place.
 
 **Connect section, recommended.** Options come first, then the AI tool, then its command. The options
 are a Read only switch, the projects, and the confirmations to skip. All are optional.
@@ -300,7 +303,8 @@ Its design doc settles:
   string, so the package needs a release.
 - **A scope the client asks for,** and what it does to the choices shown.
 - **How a user sees a connection's choices** after consent.
-- **A connection whose chosen projects are no longer allowed.** Under rule 1 it reaches none.
+- **A connection whose chosen projects are no longer allowed.** Under rule 1 it reaches none. The same
+  holds for an address that names only such projects, and the consent page has to show that.
 
 ### Skipping confirmations (P1)
 
@@ -331,11 +335,11 @@ approve and roll out its own change. The admin's list says this beside each such
   exist, and that clients without forms run DML and DDL without one.
 - *Connect section:* an option that offers the actions the admin permits. It is hidden when the admin
   permits none.
-- *Consent page:* a "Skip confirmations" row folds like Projects, and is absent when nothing is
-  skipped. It starts open and names the actions, and gives their number when folded. The page does
-  not change the skips.
-- *Write caution on that page:* unchanged by skips. Whenever DML and DDL are allowed, it says that
-  clients that can't ask for confirmation run write queries without asking.
+- *Consent page:* a "Skip confirmations" row above Projects. Unlike the other rows it starts open, so
+  the actions are named without a click. It gives their number when folded, and is absent when nothing
+  is skipped. Nothing else on the page mentions skips, and the page cannot change them.
+- *Write caution on that page:* the same with or without skips. Whenever DML and DDL are allowed, it
+  says that clients that can't ask for confirmation run write queries without asking.
 
 Alternatives:
 
