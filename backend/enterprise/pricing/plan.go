@@ -27,6 +27,9 @@ type BillingMethodConfig struct {
 //
 // Returns empty string if not set.
 func GetPromotionCode(plan storepb.SubscriptionPayload_Plan, interval storepb.SubscriptionPayload_BillingInterval) string {
+	if plan == storepb.SubscriptionPayload_CLOUD {
+		return ""
+	}
 	planName := strings.TrimPrefix(plan.String(), "PLAN_")
 	intervalName := strings.TrimPrefix(interval.String(), "BILLING_INTERVAL_")
 	key := fmt.Sprintf("STRIPE_PROMOTION_CODE_%s_%s", planName, intervalName)

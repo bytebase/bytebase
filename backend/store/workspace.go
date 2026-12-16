@@ -31,7 +31,7 @@ type WorkspaceMessage struct {
 	AdditionalSettings []AdditionalSetting
 }
 
-// HasLegacyPricing is for display only. Authorization uses GetWorkspacePricingVersion.
+// HasLegacyPricing only checks the persisted marker, not preview eligibility.
 func (w *WorkspaceMessage) HasLegacyPricing() bool {
 	return !w.unknownPricingName && w.Payload.GetPricingVersion() == storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED
 }
@@ -109,8 +109,12 @@ func (s *Store) GetWorkspaceByID(ctx context.Context, resourceID string) (*Works
 // GetWorkspacePricingVersion decodes the version strictly: discarding an unknown
 // enum here would incorrectly re-enable legacy billing on an older replica.
 func (s *Store) GetWorkspacePricingVersion(ctx context.Context, workspaceID string) (storepb.WorkspacePayload_PricingVersion, error) {
+	return getWorkspacePricingVersion(ctx, s.GetDB(), workspaceID)
+}
+
+func getWorkspacePricingVersion(ctx context.Context, db rowQuerier, workspaceID string) (storepb.WorkspacePayload_PricingVersion, error) {
 	var data []byte
-	if err := s.GetDB().QueryRowContext(ctx, `
+	if err := db.QueryRowContext(ctx, `
 		SELECT jsonb_build_object('pricingVersion', payload->'pricingVersion')
 		FROM workspace WHERE resource_id = $1 AND deleted = FALSE`, workspaceID).Scan(&data); err != nil {
 		return 0, err
@@ -120,7 +124,57 @@ func (s *Store) GetWorkspacePricingVersion(ctx context.Context, workspaceID stri
 	if err := protojson.Unmarshal(data, &payload); err != nil {
 		return 0, err
 	}
-	return payload.PricingVersion, nil
+	switch payload.PricingVersion {
+	case storepb.WorkspacePayload_CLOUD, storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED:
+		return payload.PricingVersion, nil
+	default:
+		return 0, errors.Errorf("unknown workspace pricing version %d", payload.PricingVersion)
+	}
+}
+
+// CloudPricingPreview verifies that an unmarked workspace has no active license.
+// A nil preview leaves unmarked workspaces on tiered pricing.
+type CloudPricingPreview func(workspace, license string) bool
+
+// SetCloudPricingPreview installs the same policy for transactional quota and billing writes.
+func (s *Store) SetCloudPricingPreview(preview CloudPricingPreview) {
+	s.cloudPricingPreview = preview
+}
+
+func (s *Store) UsesCloudPricing(ctx context.Context, workspace string, preview CloudPricingPreview) (bool, error) {
+	return usesCloudPricing(ctx, s.GetDB(), workspace, preview)
+}
+
+func usesCloudPricing(ctx context.Context, db rowQuerier, workspace string, preview CloudPricingPreview) (bool, error) {
+	version, err := getWorkspacePricingVersion(ctx, db, workspace)
+	if err != nil {
+		return false, err
+	}
+	if version == storepb.WorkspacePayload_CLOUD || preview == nil {
+		return version == storepb.WorkspacePayload_CLOUD, nil
+	}
+
+	// Keep active and paused tier subscriptions even when a license is missing
+	// or expired. Feature checks must not depend on decoding paid seat counts.
+	var license sql.NullString
+	var billing []byte
+	if err := db.QueryRowContext(ctx, `
+		SELECT (SELECT value->>'license' FROM setting WHERE workspace = $1 AND name = $2),
+		       (SELECT jsonb_build_object('plan', payload->'plan', 'status', payload->'status')
+		        FROM subscription WHERE workspace = $1)`, workspace, storepb.SettingName_SYSTEM.String()).Scan(&license, &billing); err != nil {
+		return false, err
+	}
+	if billing != nil {
+		var sub storepb.SubscriptionPayload
+		//nolint:forbidigo // Unknown billing models must not be treated as Free.
+		if err := protojson.Unmarshal(billing, &sub); err != nil {
+			return false, err
+		}
+		if sub.Plan != storepb.SubscriptionPayload_CLOUD && !canceledTier(&sub) {
+			return false, nil
+		}
+	}
+	return preview(workspace, license.String), nil
 }
 
 // GetWorkspaceID returns the workspace resource ID.
@@ -287,6 +341,58 @@ func (s *Store) UpdateWorkspace(ctx context.Context, patch *UpdateWorkspaceMessa
 	return nil
 }
 
+// Checkout and deletion serialize on the workspace even before a subscription
+// row exists. Recheck eligibility after waiting for any concurrent changes.
+func (s *Store) lockBillingWorkspace(ctx context.Context, tx *sql.Tx, workspace string, cloud bool) (bool, error) {
+	var id string
+	if err := tx.QueryRowContext(ctx, `SELECT resource_id FROM workspace WHERE resource_id = $1 AND NOT deleted FOR UPDATE`, workspace).Scan(&id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	if cloud {
+		return usesCloudPricing(ctx, tx, id, s.cloudPricingPreview)
+	}
+	// A tier replacement can arrive between cancellation and a new Cloud checkout.
+	version, err := getWorkspacePricingVersion(ctx, tx, id)
+	return version == storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, err
+}
+
+// ErrCloudBillingUnresolved prevents deleting a workspace with outstanding billing.
+var ErrCloudBillingUnresolved = errors.New("workspace billing has not been canceled")
+
+// DeleteCloudWorkspace soft-deletes a Cloud workspace only after billing is settled.
+func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) error {
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := lockSeatQuota(ctx, tx, resourceID); err != nil {
+		return err
+	}
+	eligible, err := s.lockBillingWorkspace(ctx, tx, resourceID, true)
+	if err != nil {
+		return errors.Wrap(err, "failed to lock Cloud workspace")
+	}
+	if !eligible {
+		return ErrCloudBillingUnresolved
+	}
+
+	sub, err := getSubscriptionByWorkspace(ctx, tx, resourceID)
+	if err != nil {
+		return errors.Wrap(err, "failed to check Cloud subscription")
+	}
+	if sub != nil && (!s.MatchesBilling(sub, true) || sub.Payload.Status != storepb.SubscriptionPayload_CANCELED) {
+		return ErrCloudBillingUnresolved
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE workspace SET deleted = TRUE WHERE resource_id = $1`, resourceID); err != nil {
+		return errors.Wrap(err, "failed to delete Cloud workspace")
+	}
+	return tx.Commit()
+}
+
 // DeleteWorkspace soft-deletes a workspace by setting deleted = TRUE.
 func (s *Store) DeleteWorkspace(ctx context.Context, resourceID string) error {
 	q := qb.Q().Space("UPDATE workspace SET deleted = TRUE WHERE resource_id = ? AND deleted = FALSE", resourceID)
@@ -335,6 +441,14 @@ func (s *Store) FindWorkspace(ctx context.Context, find *FindWorkspaceMessage) (
 // in a currently valid workspace IAM policy binding, directly or via a group.
 // Returns workspaces sorted by name.
 func (s *Store) ListWorkspacesByEmail(ctx context.Context, find *FindWorkspaceMessage) ([]*WorkspaceMessage, error) {
+	return listWorkspacesByEmail(ctx, s.GetDB(), find)
+}
+
+type workspaceQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func listWorkspacesByEmail(ctx context.Context, db workspaceQuerier, find *FindWorkspaceMessage) ([]*WorkspaceMessage, error) {
 	memberName := common.FormatUserEmail(find.Email)
 
 	// Check direct membership OR group membership:
@@ -379,7 +493,7 @@ func (s *Store) ListWorkspacesByEmail(ctx context.Context, find *FindWorkspaceMe
 		return nil, errors.Wrapf(err, "failed to build sql")
 	}
 
-	rows, err := s.GetDB().QueryContext(ctx, query, args...)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to find workspaces by member")
 	}

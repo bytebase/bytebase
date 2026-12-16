@@ -21,8 +21,9 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Set by the server at creation. Existing workspaces keep their legacy
-// license and trial rules regardless of the current signup configuration.
+// CLOUD pins the Cloud model. Unmarked workspaces keep tiered pricing in
+// production. Development SaaS previews Cloud for Free workspaces without
+// persisting that choice.
 type WorkspacePayload_PricingVersion int32
 
 const (

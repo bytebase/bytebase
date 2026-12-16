@@ -145,6 +145,9 @@ func (x *CancelPurchaseRequest) Equal(y *CancelPurchaseRequest) bool {
 	if x.Comment != y.Comment {
 		return false
 	}
+	if x.Etag != y.Etag {
+		return false
+	}
 	return true
 }
 
@@ -184,6 +187,21 @@ func (x *PaymentInfo) Equal(y *PaymentInfo) bool {
 		return false
 	}
 	if x.NextPeriodPrice != y.NextPeriodPrice {
+		return false
+	}
+	if x.Status != y.Status {
+		return false
+	}
+	if x.Seats != y.Seats {
+		return false
+	}
+	if x.PendingSeats != y.PendingSeats {
+		return false
+	}
+	if x.Etag != y.Etag {
+		return false
+	}
+	if p, q := x.EffectiveTime, y.EffectiveTime; (p == nil && q != nil) || (p != nil && (q == nil || p.Seconds != q.Seconds || p.Nanos != q.Nanos)) {
 		return false
 	}
 	return true

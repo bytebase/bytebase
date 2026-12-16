@@ -511,8 +511,14 @@ func scanPrincipalRow(ctx context.Context, tx *sql.Tx, sqlStr string, args []any
 	return &user, nil
 }
 
-// CreateUser creates an user.
+// CreateUser creates a principal without adding any new workspace grants.
 func (s *Store) CreateUser(ctx context.Context, create *UserMessage) (*UserMessage, error) {
+	return s.CreateUserWithMembership(ctx, create, "")
+}
+
+// CreateUserWithMembership can grant membership on first workspace SSO login.
+// If the grant exceeds capacity, the new principal must not survive either.
+func (s *Store) CreateUserWithMembership(ctx context.Context, create *UserMessage, workspace string) (*UserMessage, error) {
 	// Double check the passing-in emails.
 	// We use lower-case for emails.
 	if create.Email != strings.ToLower(create.Email) {
@@ -533,11 +539,12 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage) (*UserMessa
 			name,
 			password_hash,
 			phone,
-			profile
+			profile,
+			deleted
 		)
-		VALUES (?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?)
 		RETURNING id, created_at
-	`, create.Email, create.Name, create.PasswordHash, create.Phone, profileBytes)
+	`, create.Email, create.Name, create.PasswordHash, create.Phone, profileBytes, create.MemberDeleted)
 
 	sqlStr, args, err := q.ToSQL()
 	if err != nil {
@@ -545,26 +552,112 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage) (*UserMessa
 	}
 
 	user := &UserMessage{
-		Email:        create.Email,
-		Name:         create.Name,
-		Type:         storepb.PrincipalType_END_USER,
-		PasswordHash: create.PasswordHash,
-		Phone:        create.Phone,
-		CreatedAt:    create.CreatedAt,
-		Profile:      create.Profile,
-		MFAConfig:    &storepb.MFAConfig{},
+		Email:         create.Email,
+		MemberDeleted: create.MemberDeleted,
+		Name:          create.Name,
+		Type:          storepb.PrincipalType_END_USER,
+		PasswordHash:  create.PasswordHash,
+		Phone:         create.Phone,
+		CreatedAt:     create.CreatedAt,
+		Profile:       create.Profile,
+		MFAConfig:     &storepb.MFAConfig{},
 	}
 
-	if err := s.GetDB().QueryRowContext(ctx, sqlStr, args...).Scan(&user.ID, &user.CreatedAt); err != nil {
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
 		return nil, err
+	}
+	defer tx.Rollback()
+	seats, err := s.preparePrincipalMembership(ctx, tx, create.Email, workspace, true)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.QueryRowContext(ctx, sqlStr, args...).Scan(&user.ID, &user.CreatedAt); err != nil {
+		return nil, err
+	}
+	if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	if workspace != "" {
+		s.evictIamPolicyCache(workspace, storepb.Policy_WORKSPACE, common.FormatWorkspace(workspace))
 	}
 
 	s.userEmailCache.Add(user.Email, user)
 	return user, nil
 }
 
+// EnsureSSOMembership admits an existing principal without replacing an invitation.
+func (s *Store) EnsureSSOMembership(ctx context.Context, email, workspace string) error {
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	seats, err := s.preparePrincipalMembership(ctx, tx, email, workspace, true)
+	if err != nil {
+		return err
+	}
+	if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.evictIamPolicyCache(workspace, storepb.Policy_WORKSPACE, common.FormatWorkspace(workspace))
+	return nil
+}
+
+// Lock the optional SSO grant and all affected seat counts before changing
+// either the principal or the IAM policy.
+func (s *Store) preparePrincipalMembership(ctx context.Context, tx *sql.Tx, email, workspace string, newPrincipalOrGrant bool) ([]seatUsage, error) {
+	if workspace == "" {
+		return s.lockPrincipalSeats(ctx, tx, email, "", newPrincipalOrGrant)
+	}
+	resource := common.FormatWorkspace(workspace)
+	if err := acquireIamPolicyLock(ctx, tx, workspace, storepb.Policy_WORKSPACE, resource); err != nil {
+		return nil, err
+	}
+	seats, err := s.lockPrincipalSeats(ctx, tx, email, workspace, newPrincipalOrGrant)
+	if err != nil {
+		return nil, err
+	}
+	// The invitation may have arrived while SSO waited for the IAM or seat
+	// lock. A group grant must not become a permanent direct grant either.
+	memberships, err := listWorkspacesByEmail(ctx, tx, &FindWorkspaceMessage{
+		WorkspaceID: &workspace, Email: email, IncludeAllUser: !s.capacitySaaS,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(memberships) > 0 {
+		return seats, nil
+	}
+	iam, err := lockIamPolicyImpl(ctx, tx, workspace, storepb.Policy_WORKSPACE, resource)
+	if err != nil {
+		return nil, err
+	}
+	applyIamPolicyMemberPatch(iam.Policy, common.FormatUserEmail(email), []string{common.FormatRole(WorkspaceMemberRole)})
+	if _, err := writeIamPolicyImpl(ctx, tx, workspace, storepb.Policy_WORKSPACE, resource, iam.Policy); err != nil {
+		return nil, err
+	}
+	return seats, nil
+}
+
+// RestoreUserWithMembership reactivates an SSO principal and its optional
+// workspace grant atomically.
+func (s *Store) RestoreUserWithMembership(ctx context.Context, user *UserMessage, workspace string) (*UserMessage, error) {
+	return s.updateUserWithMembership(ctx, user, &UpdateUserMessage{Delete: new(false)}, workspace)
+}
+
 // UpdateUser updates a user.
 func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
+	return s.updateUserWithMembership(ctx, currentUser, patch, "")
+}
+
+func (s *Store) updateUserWithMembership(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage, workspace string) (*UserMessage, error) {
 	set := qb.Q()
 	if v := patch.Delete; v != nil {
 		set.Comma("deleted = ?", *v)
@@ -601,28 +694,55 @@ func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch 
 		return currentUser, nil
 	}
 
-	sql, args, err := qb.Q().Space(`UPDATE principal SET ? WHERE id = ?
-		RETURNING id, deleted, email, name, password_hash, mfa_config, phone, profile, created_at`,
-		set, currentUser.ID).ToSQL()
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to build sql")
+	write := func(requireSameStatus bool) (*UserMessage, error) {
+		q := qb.Q().Space("UPDATE principal SET ? WHERE id = ?", set, currentUser.ID)
+		if requireSameStatus {
+			q.And("deleted = ?", *patch.Delete)
+		}
+		query, args, err := q.Space("RETURNING id, deleted, email, name, password_hash, mfa_config, phone, profile, created_at").ToSQL()
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to build sql")
+		}
+
+		tx, err := s.GetDB().BeginTx(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		defer tx.Rollback()
+		var seats []seatUsage
+		if patch.Delete != nil && !requireSameStatus {
+			seats, err = s.preparePrincipalMembership(ctx, tx, currentUser.Email, workspace, false)
+			if err != nil {
+				return nil, err
+			}
+		}
+		updated, err := scanPrincipalRow(ctx, tx, query, args)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		return updated, nil
 	}
 
-	tx, err := s.GetDB().BeginTx(ctx, nil)
+	// SCIM sends the active flag even on profile-only updates. Verify it in
+	// the UPDATE; a concurrent status change requires a fresh, locked transaction.
+	sameStatus := workspace == "" && patch.Delete != nil && *patch.Delete == currentUser.MemberDeleted
+	updatedUser, err := write(sameStatus)
+	if sameStatus && errors.Is(err, sql.ErrNoRows) {
+		updatedUser, err = write(false)
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
 
-	updatedUser, err := scanPrincipalRow(ctx, tx, sql, args)
-	if err != nil {
-		return nil, err
+	if workspace != "" {
+		s.evictIamPolicyCache(workspace, storepb.Policy_WORKSPACE, common.FormatWorkspace(workspace))
 	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-
 	s.userEmailCache.Remove(currentUser.Email)
 	s.userEmailCache.Add(updatedUser.Email, updatedUser)
 	return updatedUser, nil
@@ -637,6 +757,11 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 		return nil, err
 	}
 	defer tx.Rollback()
+
+	seats, err := s.lockPrincipalSeats(ctx, tx, user.Email, "", false)
+	if err != nil {
+		return nil, err
+	}
 
 	// 1. Update Principal table
 	query := qb.Q().Space(`UPDATE principal SET email = ? WHERE id = ?
@@ -1022,6 +1147,9 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 		return nil, errors.Wrapf(err, "failed to update audit_log user references")
 	}
 
+	if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}

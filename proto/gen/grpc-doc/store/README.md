@@ -294,6 +294,7 @@
   
 - [store/subscription.proto](#store_subscription-proto)
     - [SubscriptionPayload](#bytebase-store-SubscriptionPayload)
+    - [SubscriptionPayload.CloudOrder](#bytebase-store-SubscriptionPayload-CloudOrder)
   
     - [SubscriptionPayload.BillingInterval](#bytebase-store-SubscriptionPayload-BillingInterval)
     - [SubscriptionPayload.Plan](#bytebase-store-SubscriptionPayload-Plan)
@@ -4650,6 +4651,32 @@ Serialized as JSONB in the subscription table&#39;s payload column.
 | instance_count | [int32](#int32) |  |  |
 | stripe_subscription_id | [string](#string) |  | Stripe integration |
 | stripe_customer_id | [string](#string) |  |  |
+| cloud_checkout_id | [string](#string) |  | A Cloud checkout reserves the row before contacting Stripe. Its ID binds retries and payment events to a single checkout, even across replicas. |
+| stripe_checkout_session_id | [string](#string) |  | Only present during checkout. While pending, status is unspecified, seat is the requested total and expires_at is the session deadline. |
+| pending_seat | [int32](#int32) |  | Requested total for an edit, including the allowance. The confirmed seat count stays in seat until payment, or the end of the paid term for a reduction. |
+| cloud_order | [SubscriptionPayload.CloudOrder](#bytebase-store-SubscriptionPayload-CloudOrder) |  |  |
+| previous_cloud_order | [SubscriptionPayload.CloudOrder](#bytebase-store-SubscriptionPayload-CloudOrder) |  | Keep the confirmed order intact until the provider settles a seat edit. |
+| cloud_seat_price | [int64](#int64) |  | Price per additional seat in USD cents per month at the time of purchase. |
+| cloud_cancel_pending | [bool](#bool) |  | Blocks competing edits while cancellation is awaiting a provider response. |
+| cloud_cancel_at_period_end | [bool](#bool) |  | Scheduling cancellation must not erase a seat change if cancellation is reversed. |
+
+
+
+
+
+
+<a name="bytebase-store-SubscriptionPayload-CloudOrder"></a>
+
+### SubscriptionPayload.CloudOrder
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  | Retry key linking an invoice to the checkout or a particular seat edit. |
+| buyer | [string](#string) |  |  |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| effective_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | A pending reduction has no effective time until Stripe accepts the change. |
 
 
 
@@ -4681,6 +4708,7 @@ Serialized as JSONB in the subscription table&#39;s payload column.
 | PLAN_UNSPECIFIED | 0 |  |
 | TEAM | 1 |  |
 | ENTERPRISE | 2 |  |
+| CLOUD | 3 | Paid seat capacity, not a license or a change of feature tier. |
 
 
 
@@ -5424,8 +5452,9 @@ WorkspacePayload stores workspace-level metadata.
 <a name="bytebase-store-WorkspacePayload-PricingVersion"></a>
 
 ### WorkspacePayload.PricingVersion
-Set by the server at creation. Existing workspaces keep their legacy
-license and trial rules regardless of the current signup configuration.
+CLOUD pins the Cloud model. Unmarked workspaces keep tiered pricing in
+production. Development SaaS previews Cloud for Free workspaces without
+persisting that choice.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |

@@ -437,7 +437,7 @@ func TestVCSProviderUserActuatorAndExport(t *testing.T) {
 			UserName:    "alice",
 			DisplayName: "Alice",
 		},
-	}, 90*24*time.Hour, 20)
+	}, store.VCSProviderUserActiveWindow)
 	a.NoError(err)
 	a.True(ok)
 
@@ -486,7 +486,7 @@ func TestVCSProviderUserExportEscapesSpreadsheetFormulas(t *testing.T) {
 			UserName:    "+alice",
 			DisplayName: "-Alice",
 		},
-	}, 90*24*time.Hour, 20)
+	}, store.VCSProviderUserActiveWindow)
 	a.NoError(err)
 	a.True(ok)
 

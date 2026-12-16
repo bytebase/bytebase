@@ -1,13 +1,14 @@
 import { createContextValues } from "@connectrpc/connect";
 import dayjs from "dayjs";
-import { Copy, Download, Pencil } from "lucide-react";
-import { type ChangeEvent, useState } from "react";
+import { Check, Cloud, Copy, Download, Pencil } from "lucide-react";
+import { type ChangeEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { subscriptionServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { InstanceAssignmentSheet } from "@/components/InstanceAssignmentSheet";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormLabel } from "@/components/ui/form";
@@ -28,7 +29,13 @@ import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
 import { planTitleKey } from "@/types/plan";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
+import {
+  BillingInterval,
+  PlanFeature,
+  PlanType,
+  type PurchasePlanAdditional,
+  PurchasePlanAdditional_Type,
+} from "@/types/proto-es/v1/subscription_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
 import { PurchaseSection } from "./PurchaseSection";
 
@@ -105,6 +112,12 @@ export function SubscriptionPage({
   );
   const isCloud = currentPlan === PlanType.CLOUD;
   const isSelfHosted = !isSaaSMode && !isCloud;
+  const statLayout = isCloud
+    ? "row-span-2 grid grid-rows-subgrid items-center gap-y-1"
+    : "flex flex-col";
+  const statValue = isCloud
+    ? "flex items-baseline gap-1.5 text-2xl font-bold tabular-nums"
+    : "mt-1 text-4xl flex items-center gap-2";
 
   const showAssignments =
     !hasUnifiedInstanceLicense &&
@@ -176,11 +189,20 @@ export function SubscriptionPage({
   };
 
   return (
-    <WorkspacePageLayout>
+    <WorkspacePageLayout className={isCloud ? "@container" : undefined}>
       {/* Plan stats grid */}
-      <div className="w-full grid grid-cols-2 gap-6 lg:grid-cols-3 3xl:grid-cols-4 mb-4">
+      <div
+        className={cn(
+          "grid w-full grid-cols-2 gap-6 mb-4",
+          isCloud
+            ? allowManageInstanceLicenses
+              ? "@3xl:grid-cols-4"
+              : "@lg:grid-cols-3"
+            : "lg:grid-cols-3 3xl:grid-cols-4"
+        )}
+      >
         {/* Current plan */}
-        <div className="flex flex-col text-left">
+        <div className={statLayout}>
           <div className="flex items-center text-main">
             {t("subscription.current")}
             {isExpired && (
@@ -194,7 +216,12 @@ export function SubscriptionPage({
               </Badge>
             )}
           </div>
-          <div className="text-accent mt-1 text-3xl lg:text-4xl">
+          <div
+            className={cn(
+              "text-accent",
+              isCloud ? statValue : "mt-1 text-3xl lg:text-4xl"
+            )}
+          >
             {planLabel}
           </div>
         </div>
@@ -222,7 +249,7 @@ export function SubscriptionPage({
         )}
 
         {/* Inquire enterprise */}
-        {isTrialing && currentPlan === PlanType.ENTERPRISE && (
+        {!isExpired && isTrialing && currentPlan === PlanType.ENTERPRISE && (
           <div className="flex flex-col text-left">
             <div className="text-main">
               {t("subscription.inquire-enterprise-plan")}
@@ -237,13 +264,17 @@ export function SubscriptionPage({
 
         {/* Instance license stats */}
         {allowManageInstanceLicenses && (
-          <div className="flex flex-col text-left">
+          <div className={statLayout}>
             <dt className="text-main">
-              {showAssignments
-                ? t("subscription.instance-assignment.used-and-total-license")
-                : t("subscription.instance-assignment.used-and-total-instance")}
+              {isCloud
+                ? t("common.instances")
+                : showAssignments
+                  ? t("subscription.instance-assignment.used-and-total-license")
+                  : t(
+                      "subscription.instance-assignment.used-and-total-instance"
+                    )}
             </dt>
-            <div className="mt-1 text-4xl flex items-center gap-2">
+            <div className={statValue}>
               {showAssignments ? (
                 <>
                   <span>
@@ -271,11 +302,13 @@ export function SubscriptionPage({
         )}
 
         {/* User count */}
-        <div className="flex flex-col text-left">
+        <div className={statLayout}>
           <div className="text-main">
-            {t("subscription.instance-assignment.used-and-total-user")}
+            {isCloud
+              ? t("common.users")
+              : t("subscription.instance-assignment.used-and-total-user")}
           </div>
-          <div className="mt-1 text-4xl flex items-center gap-2">
+          <div className={statValue}>
             {userCountInIam}
             <span className="font-mono text-control-light">/</span>
             {formatLimit(userCountLimit)}
@@ -283,22 +316,21 @@ export function SubscriptionPage({
         </div>
 
         {/* Active VCS user count */}
-        <div className="flex flex-col text-left">
+        <div className={statLayout}>
           <div className="flex items-center gap-x-2 text-main">
             {t("subscription.vcs-users.active")}
             {allowManage && (
-              <Button
+              <IconButton
+                icon={Download}
                 appearance="secondary"
-                size="sm"
+                size={isCloud ? "xs" : "sm"}
                 onClick={() => void handleDownloadVCSUsers()}
                 title={t("subscription.vcs-users.download")}
                 aria-label={t("subscription.vcs-users.download")}
-              >
-                <Download className="h-4 w-4" />
-              </Button>
+              />
             )}
           </div>
-          <div className="mt-1 text-4xl flex items-center gap-2">
+          <div className={statValue}>
             {activeVcsUserCount}
             <span className="font-mono text-control-light">/</span>
             {formatLimit(userCountLimit)}
@@ -306,7 +338,16 @@ export function SubscriptionPage({
         </div>
       </div>
 
-      {/* Divider */}
+      {isSaaSMode &&
+        isCloud &&
+        subscription?.entitlements &&
+        workspaceResourceName && (
+          <CloudPlanCard
+            key={workspaceResourceName}
+            instanceLimit={formatLimit(instanceCountLimit)}
+            features={subscription.entitlements.features}
+          />
+        )}
       {!isCloud && <Separator className="my-6" />}
 
       {/* Workspace ID (self-hosted only) */}
@@ -356,7 +397,7 @@ export function SubscriptionPage({
       )}
 
       {/* SaaS: Purchase UI */}
-      {isSaaSMode && subscription && !isCloud && (
+      {isSaaSMode && subscription && !isCloud && !isExpired && (
         <PurchaseSection onRequireEnterprise={onRequireEnterprise} />
       )}
 
@@ -413,5 +454,149 @@ export function SubscriptionPage({
         />
       )}
     </WorkspacePageLayout>
+  );
+}
+
+const cloudHighlights = [
+  PlanFeature.FEATURE_PRE_DEPLOYMENT_SQL_REVIEW,
+  PlanFeature.FEATURE_WEB_BASED_SQL_EDITOR,
+  PlanFeature.FEATURE_APPROVAL_WORKFLOW,
+  PlanFeature.FEATURE_DATA_MASKING,
+  PlanFeature.FEATURE_RISK_ASSESSMENT,
+  PlanFeature.FEATURE_CUSTOM_ROLES,
+  PlanFeature.FEATURE_ONE_CLICK_DATA_ROLLBACK,
+  PlanFeature.FEATURE_GOOGLE_AND_GITHUB_SSO,
+];
+
+function CloudPlanCard({
+  instanceLimit,
+  features,
+}: {
+  instanceLimit: string;
+  features: PlanFeature[];
+}) {
+  const { t } = useTranslation();
+  const included = cloudHighlights.filter((feature) =>
+    features.includes(feature)
+  );
+  return (
+    <section className="grid gap-6 rounded-sm border border-block-border bg-background p-4 @lg:p-6 @3xl:grid-cols-5 @3xl:gap-8">
+      <div className="flex flex-col gap-4 @3xl:col-span-2">
+        <div className="flex flex-col gap-2">
+          <h2 className="flex items-center gap-2 text-2xl font-bold text-main">
+            <Cloud className="size-6 text-accent" aria-hidden="true" />
+            {t("subscription.plan.cloud.title")}
+          </h2>
+          <p className="text-sm text-control-light">
+            {t("subscription.plan.cloud.description")}
+          </p>
+        </div>
+        <CloudPricing instanceLimit={instanceLimit} />
+      </div>
+      {included.length > 0 && (
+        <div className="flex flex-col gap-4 @3xl:col-span-3">
+          <h3 className="text-base font-semibold text-main">
+            {t("subscription.plan.cloud.features")}
+          </h3>
+          <ul className="grid gap-x-4 gap-y-3 text-sm text-main @lg:grid-cols-2">
+            {included.map((feature) => (
+              <li key={feature} className="flex items-start gap-1.5">
+                <Check
+                  className="mt-0.5 size-4 shrink-0 text-accent"
+                  aria-hidden="true"
+                />
+                {t(
+                  `dynamic.subscription.features.${PlanFeature[feature]}.title`
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CloudPricing({ instanceLimit }: { instanceLimit: string }) {
+  const { t } = useTranslation();
+  const [offer, setOffer] = useState<
+    PurchasePlanAdditional | "loading" | "failed" | undefined
+  >("loading");
+
+  useEffect(() => {
+    if (offer !== "loading") return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    subscriptionServiceClientConnect
+      .listPurchasePlans(
+        {},
+        {
+          signal,
+          contextValues: createContextValues().set(silentContextKey, true),
+        }
+      )
+      .then(({ plans }) => {
+        if (signal.aborted) return;
+        const cloud = plans.find(
+          (plan) =>
+            plan.type === PlanType.CLOUD &&
+            plan.billingMethods.some(
+              (method) => method.interval === BillingInterval.MONTH
+            )
+        );
+        setOffer(
+          cloud?.additionals.find(
+            (item) => item.type === PurchasePlanAdditional_Type.USER
+          )
+        );
+      })
+      .catch(() => {
+        if (!signal.aborted) setOffer("failed");
+      });
+    return () => controller.abort();
+  }, [offer]);
+
+  if (offer === "loading") {
+    return (
+      <p role="status" className="text-sm text-control-light">
+        {t("common.loading")}
+      </p>
+    );
+  }
+  if (offer === "failed") {
+    return (
+      <Alert
+        variant="error"
+        title={t("subscription.plan.cloud.price-unavailable")}
+        actions={
+          <AlertActions>
+            <Button
+              size="sm"
+              appearance="outline"
+              onClick={() => setOffer("loading")}
+            >
+              {t("common.retry")}
+            </Button>
+          </AlertActions>
+        }
+      />
+    );
+  }
+  if (!offer || offer.unitPrice <= 0 || offer.freeCount <= 0) return null;
+
+  const price = (offer.unitPrice / 100).toFixed(offer.unitPrice % 100 ? 2 : 0);
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-control-light">
+        <span className="text-2xl font-bold text-main">${price}</span>{" "}
+        {t("subscription.plan.cloud.price")}
+      </p>
+      <p className="text-sm text-main">
+        {t("subscription.plan.cloud.included", {
+          users: offer.freeCount,
+          instances: instanceLimit,
+        })}
+      </p>
+    </div>
   );
 }

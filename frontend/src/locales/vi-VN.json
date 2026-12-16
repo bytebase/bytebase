@@ -5262,6 +5262,11 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> trên {{currentPlan}} sẽ bị hạn chế. Nâng cấp ngay để đảm bảo quyền truy cập liên tục.",
     "plan": {
       "cloud": {
+        "description": "Xem xét các thay đổi cơ sở dữ liệu và kiểm soát quyền truy cập dữ liệu nhạy cảm trong không gian làm việc do Bytebase lưu trữ.",
+        "features": "Tính năng đi kèm",
+        "included": "Bao gồm {{users}} người dùng. Tối đa {{instances}} phiên bản.",
+        "price": "mỗi tháng cho mỗi người dùng bổ sung",
+        "price-unavailable": "Không thể tải giá Cloud.",
         "title": "Cloud"
       },
       "enterprise": {

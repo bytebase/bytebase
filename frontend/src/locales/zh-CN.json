@@ -5262,6 +5262,11 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan>在{{currentPlan}}将会受限，请尽快升级以确保正常使用。",
     "plan": {
       "cloud": {
+        "description": "在 Bytebase 托管的工作空间中审核数据库变更，管控敏感数据访问。",
+        "features": "包含的功能",
+        "included": "含 {{users}} 个用户，最多可接入 {{instances}} 个实例。",
+        "price": "/ 月 / 额外用户",
+        "price-unavailable": "无法加载 Cloud 价格。",
         "title": "Cloud"
       },
       "enterprise": {

@@ -6,21 +6,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/enterprise"
 )
 
 func TestCloudPricingPreviewIsDevSaaSOnly(t *testing.T) {
 	originalFlags := flags
 	t.Cleanup(func() { flags = originalFlags })
-	dir := t.TempDir()
-	flags.saas = true
-	t.Setenv("STRIPE_API_SECRET", "test")
-	t.Setenv("STRIPE_WEBHOOK_SECRET", "test")
-	require.False(t, getBaseProfile(dir).CloudPricingSignup)
-	profile := activeProfile(dir)
-	require.Equal(t, profile.Mode == common.ReleaseModeDev, profile.CloudPricingSignup)
-
-	flags.saas = false
-	require.False(t, activeProfile(dir).CloudPricingSignup)
+	for _, saas := range []bool{false, true} {
+		flags.saas = saas
+		profile := activeProfile(t.TempDir())
+		licenses, err := enterprise.NewLicenseService(profile.Mode, nil, profile.SaaS, "")
+		require.NoError(t, err)
+		require.Equal(t, saas && profile.Mode == common.ReleaseModeDev, licenses.CloudPricingPreview())
+	}
 }
 
 func TestBaseProfileTurnsOnSQLReviewV2OnlyForCloud(t *testing.T) {

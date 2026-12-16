@@ -274,7 +274,7 @@ func (s *AuthService) authenticateEmailCodeLogin(ctx context.Context, request *v
 	// without a workspace, and subsequent retries would early-return via GetUserByEmail and
 	// never re-run provisioning — permanently stuck. Matches the Signup RPC's ordering.
 	if _, err := s.provisionResolvedWorkspace(ctx, email, targetWorkspaceID, targetIsMember); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to provision workspace"))
+		return nil, membershipWriteError(errors.Wrap(err, "failed to provision workspace"))
 	}
 
 	// Create principal with random bcrypt password.
@@ -301,7 +301,7 @@ func (s *AuthService) authenticateEmailCodeLogin(ctx context.Context, request *v
 		Profile:      &storepb.UserProfile{},
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create user"))
+		return nil, membershipWriteError(errors.Wrap(err, "failed to create user"))
 	}
 
 	return newUser, nil

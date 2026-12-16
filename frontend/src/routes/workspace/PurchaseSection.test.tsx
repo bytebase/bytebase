@@ -1,6 +1,19 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { create } from "@bufbuild/protobuf";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
+import {
+  BillingInterval,
+  PlanType,
+  type PurchasePlan,
+  PurchasePlanAdditional_Type,
+  PurchasePlanSchema,
+} from "@/types/proto-es/v1/subscription_service_pb";
 import { PurchaseSection } from "./PurchaseSection";
 
 const mocks = vi.hoisted(() => ({
@@ -10,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   fetchPaymentInfo: vi.fn(),
   fetchPurchasePlans: vi.fn(),
   refreshSubscription: vi.fn(),
+  cancelPurchase: vi.fn(),
+  pollSubscriptionUntil: vi.fn(),
+  purchasePlans: [] as PurchasePlan[],
 }));
 
 vi.mock("react-i18next", () => ({
@@ -17,7 +33,7 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@/hooks/useAppState", () => ({
   useSubscriptionState: () => ({
-    currentPlan: PlanType.ENTERPRISE,
+    currentPlan: PlanType.TEAM,
     isFreePlan: false,
     isExpired: mocks.isExpired,
     isTrialing: mocks.isTrialing,
@@ -27,7 +43,7 @@ vi.mock("@/hooks/useAppState", () => ({
 vi.mock("@/stores/app", () => ({
   useAppStore: Object.assign(
     (selector: (state: unknown) => unknown) =>
-      selector({ ...mocks, paymentInfo: null, purchasePlans: [] }),
+      selector({ ...mocks, paymentInfo: null }),
     { getState: () => mocks }
   ),
 }));
@@ -36,7 +52,18 @@ vi.mock("@/utils", () => ({
   hasWorkspacePermissionV2: () => mocks.allowManage,
 }));
 vi.mock("./CancelSubscriptionDialog", () => ({
-  CancelSubscriptionDialog: () => null,
+  CancelSubscriptionDialog: ({
+    open,
+    onConfirm,
+  }: {
+    open: boolean;
+    onConfirm: (feedback: string, comment: string) => void;
+  }) =>
+    open && (
+      <button type="button" onClick={() => onConfirm("other", "")}>
+        confirm
+      </button>
+    ),
 }));
 
 beforeEach(() => {
@@ -44,6 +71,7 @@ beforeEach(() => {
   mocks.isTrialing = false;
   mocks.isExpired = false;
   mocks.allowManage = true;
+  mocks.purchasePlans = [];
 });
 afterEach(cleanup);
 
@@ -70,4 +98,59 @@ test("hides cancellation when the paid subscription has expired", () => {
   expect(
     screen.queryByRole("button", { name: "subscription.purchase.cancel" })
   ).toBeNull();
+});
+
+test.each([PlanType.FREE, PlanType.CLOUD])(
+  "stops polling a canceled tier when the workspace returns to plan %s",
+  async (plan) => {
+    render(<PurchaseSection onRequireEnterprise={vi.fn()} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "subscription.purchase.cancel" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "confirm" }));
+    await waitFor(() =>
+      expect(mocks.pollSubscriptionUntil).toHaveBeenCalledOnce()
+    );
+    const [settled] = mocks.pollSubscriptionUntil.mock.calls[0];
+    expect(settled({ plan: PlanType.TEAM })).toBe(false);
+    expect(settled({ plan: PlanType.ENTERPRISE })).toBe(false);
+    expect(settled({ plan })).toBe(true);
+  }
+);
+
+test("refreshes a stale tier instead of exposing Cloud checkout or cancellation", () => {
+  mocks.purchasePlans = [
+    create(PurchasePlanSchema, {
+      type: PlanType.CLOUD,
+      selfServicePurchase: true,
+    }),
+  ];
+  const { rerender } = render(
+    <PurchaseSection onRequireEnterprise={vi.fn()} />
+  );
+  rerender(<PurchaseSection onRequireEnterprise={vi.fn()} />);
+  expect(mocks.refreshSubscription).toHaveBeenCalledOnce();
+  expect(mocks.fetchPaymentInfo).not.toHaveBeenCalled();
+  expect(screen.queryByText("subscription.plan.free.title")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("keeps the legacy monthly Team offer and management controls", () => {
+  mocks.purchasePlans = [
+    create(PurchasePlanSchema, {
+      type: PlanType.TEAM,
+      selfServicePurchase: true,
+      billingMethods: [{ interval: BillingInterval.MONTH }],
+      additionals: [
+        { type: PurchasePlanAdditional_Type.USER, unitPrice: 2000 },
+      ],
+    }),
+  ];
+  render(<PurchaseSection onRequireEnterprise={vi.fn()} />);
+  expect(screen.getByText("subscription.plan.team.title")).toBeVisible();
+  expect(screen.getByText("$20")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "subscription.purchase.cancel" })
+  ).toBeEnabled();
+  expect(mocks.refreshSubscription).not.toHaveBeenCalled();
 });

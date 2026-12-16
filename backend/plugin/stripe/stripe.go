@@ -20,6 +20,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/enterprise/pricing"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
@@ -33,11 +34,13 @@ func Init(apiKey string) {
 
 // CheckoutParams contains the parameters for creating a Stripe Checkout Session.
 type CheckoutParams struct {
-	Workspace     string
-	PriceModel    *pricing.PriceModel
-	SuccessURL    string
-	CancelURL     string
-	PromotionCode string // optional promotion code string
+	Workspace      string
+	PriceModel     *pricing.PriceModel
+	SuccessURL     string
+	CancelURL      string
+	PromotionCode  string // optional promotion code string
+	IdempotencyKey string
+	ExpiresAt      int64
 }
 
 // CheckoutResult contains the result of creating a checkout session.
@@ -85,7 +88,11 @@ func CreateCheckoutSession(params *CheckoutParams) (*CheckoutResult, error) {
 		PaymentMethodCollection: stripego.String(stripego.CheckoutSessionPaymentMethodCollectionAlways),
 	}
 
-	if params.PromotionCode != "" {
+	if params.PriceModel.Plan.Plan == storepb.SubscriptionPayload_CLOUD {
+		if err := configureCloudCheckout(params, checkoutParams); err != nil {
+			return nil, err
+		}
+	} else if params.PromotionCode != "" {
 		promo := GetPromotionByCode(params.PromotionCode, priceInCents)
 		if promo != nil {
 			checkoutParams.Discounts = []*stripego.CheckoutSessionDiscountParams{
@@ -107,8 +114,10 @@ func CreateCheckoutSession(params *CheckoutParams) (*CheckoutResult, error) {
 
 // CheckoutSessionInfo contains the status and workspace of a checkout session.
 type CheckoutSessionInfo struct {
-	Status    string
-	Workspace string
+	Status          string
+	Workspace       string
+	CloudCheckoutID string
+	URL             string
 }
 
 // GetCheckoutSessionInfo returns the status and workspace of a Stripe Checkout Session.
@@ -119,14 +128,28 @@ func GetCheckoutSessionInfo(sessionID string) (*CheckoutSessionInfo, error) {
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get checkout session %s", sessionID)
 	}
-	var workspace string
+	metadata := s.Metadata
 	if s.Subscription != nil {
-		workspace = s.Subscription.Metadata["workspace"]
+		metadata = s.Subscription.Metadata
 	}
 	return &CheckoutSessionInfo{
-		Status:    string(s.Status),
-		Workspace: workspace,
+		Status:          string(s.Status),
+		Workspace:       metadata["workspace"],
+		CloudCheckoutID: metadata[CloudCheckoutKey],
+		URL:             s.URL,
 	}, nil
+}
+
+// ExpireCheckoutSession prevents completion of a superseded Cloud checkout.
+func ExpireCheckoutSession(sessionID string) error {
+	session, err := checkoutsession.Expire(sessionID, nil)
+	if err != nil {
+		return err
+	}
+	if session.ID != sessionID || session.Status != stripego.CheckoutSessionStatusExpired {
+		return ErrCloudSubscriptionChanged
+	}
+	return nil
 }
 
 // IsResourceMissingError reports whether err is a Stripe "resource_missing"
@@ -161,10 +184,13 @@ func CancelSubscription(stripeSubID string, workspace string, prorate bool, feed
 		return sub, nil
 	}
 
-	// Immediate cancellation with proration.
+	return cancelImmediately(stripeSubID, workspace, true, feedback, comment)
+}
+
+func cancelImmediately(stripeSubID, workspace string, prorate bool, feedback, comment string) (*stripego.Subscription, error) {
 	cancelParams := &stripego.SubscriptionCancelParams{
-		InvoiceNow: stripego.Bool(true),
-		Prorate:    stripego.Bool(true),
+		InvoiceNow: stripego.Bool(prorate),
+		Prorate:    stripego.Bool(prorate),
 		Expand:     []*string{stripego.String("customer")},
 	}
 	if feedback != "" {
@@ -175,6 +201,9 @@ func CancelSubscription(stripeSubID string, workspace string, prorate bool, feed
 		return nil, errors.Wrapf(err, "failed to cancel stripe subscription %s", stripeSubID)
 	}
 
+	if !prorate {
+		return sub, nil
+	}
 	if err := RefundFromSubscription(sub, workspace); err != nil {
 		slog.Error("failed to refund after cancellation",
 			log.BBError(err),
@@ -326,7 +355,7 @@ func findLastInvoiceByStatus(sub *stripego.Subscription, status stripego.Invoice
 	}
 
 	inv := invoices.Invoice()
-	if len(inv.Lines.Data) == 0 {
+	if inv == nil || inv.Lines == nil || len(inv.Lines.Data) == 0 || inv.Lines.Data[0] == nil {
 		return nil, errors.Errorf("no line items in invoice for subscription %s", sub.ID)
 	}
 	if inv.Lines.Data[0].Period == nil {

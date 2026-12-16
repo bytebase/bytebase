@@ -160,13 +160,24 @@ func (s *Store) ListGroups(ctx context.Context, find *FindGroupMessage) ([]*Grou
 		return nil, errors.Wrapf(err, "failed to build sql")
 	}
 
-	var groups []*GroupMessage
 	rows, err := s.GetDB().QueryContext(ctx, query, args...) // NOSONAR: query is parameterized via qb.Query
 	if err != nil {
 		return nil, err
 	}
+	groups, err := scanGroups(rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, group := range groups {
+		s.groupCache.Add(getGroupCacheKey(group.Workspace, group), group)
+	}
+	return groups, nil
+}
+
+func scanGroups(rows *sql.Rows) ([]*GroupMessage, error) {
 	defer rows.Close()
 
+	var groups []*GroupMessage
 	for rows.Next() {
 		var group GroupMessage
 		var email sql.NullString
@@ -191,14 +202,7 @@ func (s *Store) ListGroups(ctx context.Context, find *FindGroupMessage) ([]*Grou
 		group.Payload = &groupPayload
 		groups = append(groups, &group)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	for _, group := range groups {
-		s.groupCache.Add(getGroupCacheKey(group.Workspace, group), group)
-	}
-	return groups, nil
+	return groups, rows.Err()
 }
 
 func projectMembersGroupJoinCondition() *qb.Query {
@@ -241,12 +245,71 @@ func (s *Store) CreateGroup(ctx context.Context, create *GroupMessage) (*GroupMe
 		return nil, errors.Wrapf(err, "failed to build sql")
 	}
 
-	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(&create.ID); err != nil { // NOSONAR: query is parameterized via qb.Query
+	err = s.writeGroupMembership(ctx, create.Workspace, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, query, args...).Scan(&create.ID) // NOSONAR: query is parameterized via qb.Query
+	})
+	if err != nil {
 		return nil, err
 	}
 
 	s.groupCache.Add(getGroupCacheKey(create.Workspace, create), create)
 	return create, nil
+}
+
+func (s *Store) writeGroupMembership(ctx context.Context, workspace string, write func(*sql.Tx) error) error {
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	seats, err := s.lockWorkspaceSeats(ctx, tx, workspace)
+	if err != nil {
+		return err
+	}
+	if err := write(tx); err != nil {
+		return err
+	}
+	if err := s.checkSeatGrowth(ctx, tx, seats); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// PatchGroupMemberships computes a claim's changes from locked group payloads.
+// A move between groups must be measured as one seat change.
+func (s *Store) PatchGroupMemberships(ctx context.Context, workspace string, patches func([]*GroupMessage) []*UpdateGroupMessage) (bool, error) {
+	var changed bool
+	err := s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT id, workspace, email, name, description, payload
+			FROM user_group
+			WHERE workspace = $1
+			ORDER BY id
+			FOR UPDATE
+		`, workspace)
+		if err != nil {
+			return err
+		}
+		groups, err := scanGroups(rows)
+		if err != nil {
+			return err
+		}
+		for _, patch := range patches(groups) {
+			payload, err := protojson.Marshal(patch.Payload)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE user_group SET payload = $1 WHERE workspace = $2 AND id = $3`, payload, workspace, patch.ID); err != nil {
+				return err
+			}
+			changed = true
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return changed, nil
 }
 
 // UpdateGroup updates a group.
@@ -296,61 +359,56 @@ func (s *Store) UpdateGroup(ctx context.Context, patch *UpdateGroupMessage) (*Gr
 		return nil, errors.Wrapf(err, "failed to build sql")
 	}
 
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to begin transaction")
-	}
-	defer tx.Rollback()
-
-	// Saved-query grants name a group by email, so a rename has to rewrite them
-	// in the same transaction or every saved query shared with this group
-	// becomes unreachable to its members. Read the old token under the row lock
-	// the UPDATE below takes anyway.
-	var oldEmail sql.NullString
-	if err := tx.QueryRowContext(ctx,
-		`SELECT email FROM user_group WHERE id = $1 AND workspace = $2 FOR UPDATE`,
-		patch.ID, patch.Workspace).Scan(&oldEmail); err != nil {
-		return nil, err
-	}
-
 	var group GroupMessage
 	var payload []byte
 	var email sql.NullString
+	err = s.writeGroupMembership(ctx, patch.Workspace, func(tx *sql.Tx) error {
+		// Saved-query grants name a group by email, so a rename has to rewrite them
+		// in the same transaction or every saved query shared with this group
+		// becomes unreachable to its members. Read the old token under the row lock
+		// the UPDATE below takes anyway.
+		var oldEmail sql.NullString
+		if err := tx.QueryRowContext(ctx,
+			`SELECT email FROM user_group WHERE id = $1 AND workspace = $2 FOR UPDATE`,
+			patch.ID, patch.Workspace).Scan(&oldEmail); err != nil {
+			return err
+		}
 
-	if err := tx.QueryRowContext(ctx, query, args...).Scan( // NOSONAR: query is parameterized via qb.Query
-		&group.ID,
-		&email,
-		&group.Title,
-		&group.Description,
-		&payload,
-	); err != nil {
-		return nil, err
-	}
+		if err := tx.QueryRowContext(ctx, query, args...).Scan( // NOSONAR: query is parameterized via qb.Query
+			&group.ID,
+			&email,
+			&group.Title,
+			&group.Description,
+			&payload,
+		); err != nil {
+			return err
+		}
 
-	oldToken := groupPrincipalToken(patch.ID, oldEmail.String)
-	newToken := groupPrincipalToken(patch.ID, email.String)
-	if oldToken != newToken {
-		// Both needles are whole JSON strings built here rather than assembled
-		// in SQL, so they reach the query as plain bound values: no LIKE, and
-		// therefore no chance of an email's own % or _ acting as a wildcard.
-		// The quotes keep the match exact -- "group:eng@x" cannot match inside
-		// "group:xeng@x". Scoped to this workspace's projects, since group
-		// tokens are workspace-local and an identical email elsewhere belongs
-		// to a different group.
-		oldMember := fmt.Sprintf("%q", common.FormatGroupEmail(oldToken))
-		newMember := fmt.Sprintf("%q", common.FormatGroupEmail(newToken))
-		if _, err := tx.ExecContext(ctx, `
+		oldToken := groupPrincipalToken(patch.ID, oldEmail.String)
+		newToken := groupPrincipalToken(patch.ID, email.String)
+		if oldToken != newToken {
+			// Both needles are whole JSON strings built here rather than assembled
+			// in SQL, so they reach the query as plain bound values: no LIKE, and
+			// therefore no chance of an email's own % or _ acting as a wildcard.
+			// The quotes keep the match exact -- "group:eng@x" cannot match inside
+			// "group:xeng@x". Scoped to this workspace's projects, since group
+			// tokens are workspace-local and an identical email elsewhere belongs
+			// to a different group.
+			oldMember := fmt.Sprintf("%q", common.FormatGroupEmail(oldToken))
+			newMember := fmt.Sprintf("%q", common.FormatGroupEmail(newToken))
+			if _, err := tx.ExecContext(ctx, `
 			UPDATE saved_query
 			SET bindings = replace(bindings::text, $1, $2)::jsonb
 			WHERE project IN (SELECT resource_id FROM project WHERE workspace = $3)
 				AND strpos(bindings::text, $1) > 0
 		`, oldMember, newMember, patch.Workspace); err != nil {
-			return nil, errors.Wrapf(err, "failed to rewrite saved query grants for group %s", patch.ID)
+				return errors.Wrapf(err, "failed to rewrite saved query grants for group %s", patch.ID)
+			}
 		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, errors.Wrap(err, "failed to commit transaction")
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	groupPayload := storepb.GroupPayload{}
@@ -377,7 +435,10 @@ func (s *Store) DeleteGroup(ctx context.Context, workspace string, id string) er
 	}
 
 	var email sql.NullString
-	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(&email); err != nil {
+	err = s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, query, args...).Scan(&email)
+	})
+	if err != nil {
 		return err
 	}
 
@@ -405,7 +466,10 @@ func (s *Store) RemoveMemberFromAllGroups(ctx context.Context, workspaceID strin
 		)
 		WHERE workspace = $2
 		AND EXISTS (SELECT 1 FROM jsonb_array_elements(payload->'members') m WHERE m->>'member' = $1)`
-	if _, err := s.GetDB().ExecContext(ctx, query, member, workspaceID); err != nil {
+	if err := s.writeGroupMembership(ctx, workspaceID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, query, member, workspaceID)
+		return err
+	}); err != nil {
 		return errors.Wrapf(err, "failed to remove member %q from groups in workspace %q", member, workspaceID)
 	}
 	// Purge caches since we can't know which groups were affected.

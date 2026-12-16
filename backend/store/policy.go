@@ -70,7 +70,8 @@ func (s *Store) SetIamPolicy(ctx context.Context, set *SetIamPolicyMessage) (*Ia
 	}
 	defer tx.Rollback()
 
-	if err := acquireIamPolicyLock(ctx, tx, set.Workspace, set.ResourceType, set.Resource); err != nil {
+	seats, err := s.lockIamPolicyWrite(ctx, tx, set.Workspace, set.ResourceType, set.Resource)
+	if err != nil {
 		return nil, nil, err
 	}
 	previous, err := lockIamPolicyImpl(ctx, tx, set.Workspace, set.ResourceType, set.Resource)
@@ -95,6 +96,9 @@ func (s *Store) SetIamPolicy(ctx context.Context, set *SetIamPolicyMessage) (*Ia
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := s.checkSeatGrowth(ctx, tx, seats); err != nil {
+		return nil, nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, nil, errors.Wrap(err, "failed to commit transaction")
 	}
@@ -115,7 +119,8 @@ func (s *Store) PatchIamPolicy(ctx context.Context, workspace string, resourceTy
 	}
 	defer tx.Rollback()
 
-	if err := acquireIamPolicyLock(ctx, tx, workspace, resourceType, resource); err != nil {
+	seats, err := s.lockIamPolicyWrite(ctx, tx, workspace, resourceType, resource)
+	if err != nil {
 		return nil, err
 	}
 	current, err := lockIamPolicyImpl(ctx, tx, workspace, resourceType, resource)
@@ -130,12 +135,25 @@ func (s *Store) PatchIamPolicy(ctx context.Context, workspace string, resourceTy
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkSeatGrowth(ctx, tx, seats); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, errors.Wrap(err, "failed to commit transaction")
 	}
 	s.evictIamPolicyCache(workspace, resourceType, resource)
 
 	return &IamPolicyMessage{Policy: current.Policy, Etag: generateEtag(policy.UpdatedAt)}, nil
+}
+
+func (s *Store) lockIamPolicyWrite(ctx context.Context, tx *sql.Tx, workspace string, resourceType storepb.Policy_Resource, resource string) (seatUsage, error) {
+	if err := acquireIamPolicyLock(ctx, tx, workspace, resourceType, resource); err != nil {
+		return seatUsage{}, err
+	}
+	if resourceType == storepb.Policy_WORKSPACE {
+		return s.lockWorkspaceSeats(ctx, tx, workspace)
+	}
+	return seatUsage{}, nil
 }
 
 // acquireIamPolicyLock serializes writers of one resource's IAM policy before

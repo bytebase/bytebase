@@ -1355,6 +1355,10 @@
                   <a href="#bytebase.store.SubscriptionPayload"><span class="badge">M</span>SubscriptionPayload</a>
                 </li>
               
+                <li>
+                  <a href="#bytebase.store.SubscriptionPayload.CloudOrder"><span class="badge">M</span>SubscriptionPayload.CloudOrder</a>
+                </li>
+
               
                 <li>
                   <a href="#bytebase.store.SubscriptionPayload.BillingInterval"><span class="badge">E</span>SubscriptionPayload.BillingInterval</a>
@@ -12154,6 +12158,110 @@ is deleted or transferred, degrading to &#34;no database&#34; in the UI. </p></t
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>cloud_checkout_id</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A Cloud checkout reserves the row before contacting Stripe. Its ID binds
+retries and payment events to a single checkout, even across replicas. </p></td>
+                </tr>
+
+                <tr>
+                  <td>stripe_checkout_session_id</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Only present during checkout. While pending, status is unspecified,
+seat is the requested total and expires_at is the session deadline. </p></td>
+                </tr>
+
+                <tr>
+                  <td>pending_seat</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Requested total for an edit, including the allowance. The confirmed seat
+count stays in seat until payment, or the end of the paid term for a reduction. </p></td>
+                </tr>
+
+                <tr>
+                  <td>cloud_order</td>
+                  <td><a href="#bytebase.store.SubscriptionPayload.CloudOrder">SubscriptionPayload.CloudOrder</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>previous_cloud_order</td>
+                  <td><a href="#bytebase.store.SubscriptionPayload.CloudOrder">SubscriptionPayload.CloudOrder</a></td>
+                  <td></td>
+                  <td><p>Keep the confirmed order intact until the provider settles a seat edit. </p></td>
+                </tr>
+
+                <tr>
+                  <td>cloud_seat_price</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>Price per additional seat in USD cents per month at the time of purchase. </p></td>
+                </tr>
+
+                <tr>
+                  <td>cloud_cancel_pending</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Blocks competing edits while cancellation is awaiting a provider response. </p></td>
+                </tr>
+
+                <tr>
+                  <td>cloud_cancel_at_period_end</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Scheduling cancellation must not erase a seat change if cancellation is reversed. </p></td>
+                </tr>
+
+            </tbody>
+          </table>
+
+
+
+
+
+        <h3 id="bytebase.store.SubscriptionPayload.CloudOrder">SubscriptionPayload.CloudOrder</h3>
+        <p></p>
+
+
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+
+                <tr>
+                  <td>id</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Retry key linking an invoice to the checkout or a particular seat edit. </p></td>
+                </tr>
+
+                <tr>
+                  <td>buyer</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>create_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>effective_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>A pending reduction has no effective time until Stripe accepts the change. </p></td>
+                </tr>
+
             </tbody>
           </table>
 
@@ -12218,6 +12326,12 @@ is deleted or transferred, degrading to &#34;no database&#34; in the UI. </p></t
                 <td><p></p></td>
               </tr>
             
+              <tr>
+                <td>CLOUD</td>
+                <td>3</td>
+                <td><p>Paid seat capacity, not a license or a change of feature tier.</p></td>
+              </tr>
+
           </tbody>
         </table>
       
@@ -13771,7 +13885,7 @@ Used to auto-select workspace on next login instead of requiring a workspace pic
 
       
         <h3 id="bytebase.store.WorkspacePayload.PricingVersion">WorkspacePayload.PricingVersion</h3>
-        <p>Set by the server at creation. Existing workspaces keep their legacy</p><p>license and trial rules regardless of the current signup configuration.</p>
+        <p>CLOUD pins the Cloud model. Unmarked workspaces keep tiered pricing in</p><p>production. Development SaaS previews Cloud for Free workspaces without</p><p>persisting that choice.</p>
         <table class="enum-table">
           <thead>
             <tr><td>Name</td><td>Number</td><td>Description</td></tr>

@@ -1,6 +1,7 @@
 import { Check, Loader2, Minus, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -87,9 +88,14 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
 
   const { currentPlan, isFreePlan, isExpired, isTrialing, subscription } =
     useSubscriptionState();
-  const hasPaidSubscription = !isFreePlan && !isExpired && !isTrialing;
   const paymentInfo = useAppStore((s) => s.paymentInfo);
   const purchasePlans = useAppStore((s) => s.purchasePlans);
+  const hasCloudOffer = purchasePlans.some(
+    (plan) => plan.type === PlanType.CLOUD
+  );
+  const refreshFailed = useAppStore((s) => s.subscriptionReadFailed);
+  const hasPaidSubscription =
+    !hasCloudOffer && !isFreePlan && !isExpired && !isTrialing;
 
   const allowManage = hasWorkspacePermissionV2("bb.subscription.manage");
 
@@ -113,11 +119,16 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
     useAppStore.getState().fetchPurchasePlans();
   }, []);
 
+  // The last tier may have been canceled in another tab since the profile loaded.
+  useEffect(() => {
+    if (hasCloudOffer) void refreshSubscription();
+  }, [hasCloudOffer, refreshSubscription]);
+
   // Handle session_id polling on mount (covers both new purchase and plan update fallback).
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const sessionId = params.get("session_id");
-    if (!sessionId || !allowManage) return;
+    if (!sessionId || !allowManage || hasCloudOffer) return;
 
     const controller = new AbortController();
     (async () => {
@@ -147,7 +158,7 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
     return () => {
       controller.abort();
     };
-  }, [allowManage, refreshSubscription]);
+  }, [allowManage, hasCloudOffer, refreshSubscription]);
 
   // Fetch payment info for active subscriptions.
   useEffect(() => {
@@ -196,7 +207,7 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
     }));
 
   const planCards = useMemo((): PlanCardData[] => {
-    if (purchasePlans.length === 0) return [];
+    if (hasCloudOffer || purchasePlans.length === 0) return [];
 
     const cards: PlanCardData[] = [
       {
@@ -257,7 +268,7 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
     }
 
     return cards;
-  }, [purchasePlans, t]);
+  }, [hasCloudOffer, purchasePlans, t]);
 
   const isPlanConfigChanged = (card: PlanCardData): boolean => {
     if (!isCurrentPlan(card.type)) return false;
@@ -324,7 +335,9 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
       // so the cached subscription/license reflects the new state.
       await useAppStore
         .getState()
-        .pollSubscriptionUntil((sub) => sub.plan === PlanType.FREE);
+        .pollSubscriptionUntil(
+          (sub) => sub.plan === PlanType.FREE || sub.plan === PlanType.CLOUD
+        );
       await refreshSubscription();
       pushNotification({
         module: "bytebase",
@@ -338,6 +351,8 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
       setCanceling(false);
     }
   };
+
+  if (hasCloudOffer) return refreshFailed ? <SubscriptionLoadError /> : null;
 
   // Pending payment overlay.
   if (pendingPayment) {

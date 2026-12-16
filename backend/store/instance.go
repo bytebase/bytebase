@@ -30,19 +30,6 @@ type InstanceLimits struct {
 	Unavailable error
 }
 
-// InstanceLimitError indicates that a write would increase usage beyond a limit.
-type InstanceLimitError struct {
-	Activated bool
-	Limit     int
-}
-
-func (e *InstanceLimitError) Error() string {
-	if e.Activated {
-		return fmt.Sprintf("reached the maximum activated instance count %d", e.Limit)
-	}
-	return fmt.Sprintf("reached the maximum instance count %d", e.Limit)
-}
-
 type instanceQuotaUsage struct{ count, activated int }
 
 func instanceQuotaCount(ctx context.Context, tx *sql.Tx, workspace string) (instanceQuotaUsage, error) {
@@ -60,22 +47,35 @@ func lockInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string) (insta
 	return instanceQuotaCount(ctx, tx, workspace)
 }
 
-func checkInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string, before instanceQuotaUsage, limits *InstanceLimits) error {
-	if limits == nil {
+func (s *Store) checkInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string, before instanceQuotaUsage, limits *InstanceLimits) error {
+	if s.capacityResolver == nil && limits == nil {
 		return nil
 	}
 	after, err := instanceQuotaCount(ctx, tx, workspace)
 	if err != nil {
 		return err
 	}
-	if limits.Unavailable != nil && (after.count > before.count || after.activated > before.activated) {
+	if after.count <= before.count && after.activated <= before.activated {
+		return nil
+	}
+	// A preflight can be stale by the time a writer acquires the workspace lock.
+	if s.capacityResolver != nil {
+		resolved, err := s.capacityResolver(ctx, tx, workspace, CapacityInstances)
+		if err != nil {
+			return err
+		}
+		limits = &resolved.Instances
+	}
+	if limits.Unavailable != nil {
 		return limits.Unavailable
 	}
-	if limits.Count != nil && after.count > before.count && after.count > *limits.Count {
-		return &InstanceLimitError{Limit: *limits.Count}
+	if limits.Count != nil {
+		if err := checkCapacity(CapacityInstances, before.count, after.count, *limits.Count); err != nil {
+			return err
+		}
 	}
-	if limits.Activated != nil && after.activated > before.activated && after.activated > *limits.Activated {
-		return &InstanceLimitError{Activated: true, Limit: *limits.Activated}
+	if limits.Activated != nil {
+		return checkCapacity(CapacityActivatedInstances, before.activated, after.activated, *limits.Activated)
 	}
 	return nil
 }
@@ -269,8 +269,7 @@ func (s *Store) ListInstances(ctx context.Context, find *FindInstanceMessage) ([
 	return instanceMessages, nil
 }
 
-// CreateInstance creates an instance and optionally enforces workspace limits.
-// Existing unlimited callers still serialize with quota-enforced writes.
+// CreateInstance enforces the workspace policy, or explicit limits if no resolver is installed.
 func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMessage, limits ...*InstanceLimits) (*InstanceMessage, error) {
 	if err := ValidateDataSources(instanceCreate.Metadata.GetDataSources()); err != nil {
 		return nil, err
@@ -334,10 +333,12 @@ func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMess
 	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 		return nil, err
 	}
+	var fallback *InstanceLimits
 	if len(limits) > 0 {
-		if err := checkInstanceQuota(ctx, tx, instanceCreate.Workspace, before, limits[0]); err != nil {
-			return nil, err
-		}
+		fallback = limits[0]
+	}
+	if err := s.checkInstanceQuota(ctx, tx, instanceCreate.Workspace, before, fallback); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -450,6 +451,9 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
+	// A new matching instance in another workspace must not enter the update
+	// while we wait for the locks of the discovered workspaces.
+	where.And("workspace = ANY(?)", workspaces)
 	before := make(map[string]instanceQuotaUsage)
 	for _, workspace := range workspaces {
 		usage, err := lockInstanceQuota(ctx, tx, workspace)
@@ -459,9 +463,11 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 		before[workspace] = usage
 	}
 	commit := func() error {
-		for _, workspace := range workspaces {
-			if err := checkInstanceQuota(ctx, tx, workspace, before[workspace], patch.Limits); err != nil {
-				return err
+		if (patch.Deleted != nil && !*patch.Deleted) || patch.Metadata.GetActivation() {
+			for _, workspace := range workspaces {
+				if err := s.checkInstanceQuota(ctx, tx, workspace, before[workspace], patch.Limits); err != nil {
+					return err
+				}
 			}
 		}
 		return tx.Commit()

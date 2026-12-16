@@ -3,7 +3,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { useSubscriptionState } from "@/hooks/useAppState";
-import { PlanType, SubscriptionSchema } from "@/types/proto-es/v1/subscription_service_pb";
+import {
+  BillingInterval,
+  PlanFeature,
+  PlanType,
+  PurchasePlanAdditional_Type,
+  SubscriptionSchema,
+} from "@/types/proto-es/v1/subscription_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -11,6 +17,8 @@ import { PlanType, SubscriptionSchema } from "@/types/proto-es/v1/subscription_s
 
 const mocks = vi.hoisted(() => ({
   exportVCSProviderUsers: vi.fn(),
+  listPurchasePlans: vi.fn(),
+  workspaceResourceName: "workspaces/workspace-id",
   hasWorkspacePermissionV2: vi.fn(),
   subscriptionUnavailable: false,
   isSaaSMode: false,
@@ -35,12 +43,14 @@ vi.mock("@/stores/app", () => ({
 vi.mock("@/api", () => ({
   subscriptionServiceClientConnect: {
     exportVCSProviderUsers: mocks.exportVCSProviderUsers,
+    listPurchasePlans: mocks.listPurchasePlans,
   },
 }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, values?: Record<string, unknown>) =>
+      values ? `${key} ${Object.values(values).join(" ")}` : key,
   }),
 }));
 
@@ -85,7 +95,7 @@ vi.mock("@/hooks/useAppState", () => ({
     isSaaSMode: mocks.isSaaSMode,
     totalInstanceCount: 3,
     userCountInIam: 4,
-    workspaceResourceName: "workspaces/workspace-id",
+    workspaceResourceName: mocks.workspaceResourceName,
   }),
   useSubscriptionState: () => ({
     currentPlan: PlanType.ENTERPRISE,
@@ -119,6 +129,20 @@ vi.mock("./PurchaseSection", () => ({
 
 let SubscriptionPage: typeof import("./SubscriptionPage").SubscriptionPage;
 
+function cloudOffer(unitPrice: number, freeCount: number) {
+  return {
+    plans: [
+      {
+        type: PlanType.CLOUD,
+        billingMethods: [{ interval: BillingInterval.MONTH }],
+        additionals: [
+          { type: PurchasePlanAdditional_Type.USER, unitPrice, freeCount },
+        ],
+      },
+    ],
+  };
+}
+
 describe("SubscriptionPage", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -136,6 +160,8 @@ describe("SubscriptionPage", () => {
     vi.clearAllMocks();
     mocks.subscriptionUnavailable = false;
     mocks.isSaaSMode = false;
+    mocks.workspaceResourceName = "workspaces/workspace-id";
+    mocks.listPurchasePlans.mockResolvedValue({ plans: [] });
     mocks.subscription = {};
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 4, 28, 17, 10, 11));
@@ -216,21 +242,24 @@ describe("SubscriptionPage", () => {
     expect(container).toHaveTextContent("2030-01-01");
     expect(container).toHaveTextContent("subscription.upload-license");
     expect(container).not.toHaveTextContent("purchase offers");
+    expect(mocks.listPurchasePlans).not.toHaveBeenCalled();
     act(() => root.unmount());
     container.remove();
   });
 
-  test("only mounts purchase offers for a confirmed legacy SaaS subscription", () => {
+  test("only mounts purchase offers for a confirmed legacy SaaS subscription", async () => {
     mocks.isSaaSMode = true;
     act(() => root.render(<SubscriptionPage />));
     expect(container).not.toHaveTextContent("purchase offers");
+    expect(mocks.listPurchasePlans).not.toHaveBeenCalled();
 
     mocks.subscription = {
       currentPlan: PlanType.CLOUD,
       subscription: create(SubscriptionSchema, { plan: PlanType.CLOUD, entitlements: {} }),
     };
-    act(() => root.render(<SubscriptionPage />));
+    await act(async () => root.render(<SubscriptionPage />));
     expect(container).toHaveTextContent("subscription.plan.cloud.title");
+    expect(container).not.toHaveTextContent("subscription.plan.cloud.price");
     expect(container).toHaveTextContent("3/10");
     expect(container).not.toHaveTextContent("subscription.expires-at");
     expect(container).not.toHaveTextContent("subscription.upload-license");
@@ -245,6 +274,114 @@ describe("SubscriptionPage", () => {
     act(() => root.render(<SubscriptionPage />));
     expect(container).toHaveTextContent("subscription.plan.team.title");
     expect(container).toHaveTextContent("purchase offers");
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("shows the monthly Cloud rate and included seats independently of paid capacity for non-managers", async () => {
+    mocks.isSaaSMode = true;
+    mocks.hasWorkspacePermissionV2.mockReturnValue(false);
+    mocks.subscription = {
+      currentPlan: PlanType.CLOUD,
+      subscription: create(SubscriptionSchema, {
+        plan: PlanType.CLOUD,
+        entitlements: {
+          features: [
+            PlanFeature.FEATURE_DATA_MASKING,
+            PlanFeature.FEATURE_APPROVAL_WORKFLOW,
+            PlanFeature.FEATURE_AUDIT_LOG,
+          ],
+        },
+      }),
+      userCountLimit: 18,
+    };
+    const team = { ...cloudOffer(2000, 0).plans[0], type: PlanType.TEAM };
+    mocks.listPurchasePlans.mockResolvedValueOnce({
+      plans: [team, ...cloudOffer(5000, 10).plans],
+    });
+    await act(async () => root.render(<SubscriptionPage />));
+    expect(container).toHaveTextContent("$50 subscription.plan.cloud.price");
+    expect(container).toHaveTextContent(
+      "subscription.plan.cloud.included 10 10"
+    );
+    expect(container).toHaveTextContent("subscription.plan.cloud.description");
+    expect(container).toHaveTextContent("subscription.plan.cloud.features");
+    expect(
+      Array.from(container.querySelectorAll("li"), (node) => node.textContent)
+    ).toEqual([
+      "dynamic.subscription.features.FEATURE_APPROVAL_WORKFLOW.title",
+      "dynamic.subscription.features.FEATURE_DATA_MASKING.title",
+    ]);
+    expect(container).toHaveTextContent("4/18");
+    expect(container).not.toHaveTextContent("purchase offers");
+    expect(container.querySelector("button")).toBeNull();
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("retries Cloud pricing without accepting a stale workspace response", async () => {
+    mocks.isSaaSMode = true;
+    mocks.subscription = {
+      currentPlan: PlanType.CLOUD,
+      subscription: create(SubscriptionSchema, {
+        plan: PlanType.CLOUD,
+        entitlements: {},
+      }),
+    };
+    const first = Promise.withResolvers<ReturnType<typeof cloudOffer>>();
+    mocks.listPurchasePlans
+      .mockReturnValueOnce(first.promise)
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce(cloudOffer(6250, 12));
+    await act(async () => root.render(<SubscriptionPage />));
+    mocks.workspaceResourceName = "workspaces/other";
+    await act(async () => root.render(<SubscriptionPage />));
+    expect(mocks.listPurchasePlans.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(container).toHaveTextContent(
+      "subscription.plan.cloud.price-unavailable"
+    );
+    const retry = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "common.retry"
+    );
+    await act(async () => retry!.click());
+    await act(async () => first.resolve(cloudOffer(5000, 10)));
+    expect(container).toHaveTextContent("$62.50 subscription.plan.cloud.price");
+    expect(container).toHaveTextContent(
+      "subscription.plan.cloud.included 12 10"
+    );
+    expect(container).not.toHaveTextContent("$50");
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("waits for an expired trial to resolve before showing Cloud or tiered offers", async () => {
+    mocks.isSaaSMode = true;
+    mocks.subscription = {
+      currentPlan: PlanType.ENTERPRISE,
+      isTrialing: true,
+      isExpired: true,
+      subscription: create(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        trialing: true,
+      }),
+    };
+    act(() => root.render(<SubscriptionPage />));
+    expect(container).not.toHaveTextContent(
+      "subscription.inquire-enterprise-plan"
+    );
+    expect(container).not.toHaveTextContent("purchase offers");
+    expect(mocks.listPurchasePlans).not.toHaveBeenCalled();
+    mocks.subscription = {
+      currentPlan: PlanType.CLOUD,
+      subscription: create(SubscriptionSchema, {
+        plan: PlanType.CLOUD,
+        entitlements: {},
+      }),
+    };
+    mocks.listPurchasePlans.mockResolvedValueOnce(cloudOffer(5000, 10));
+    await act(async () => root.render(<SubscriptionPage />));
+    expect(container).toHaveTextContent("$50");
+    expect(container).not.toHaveTextContent("purchase offers");
     act(() => root.unmount());
     container.remove();
   });

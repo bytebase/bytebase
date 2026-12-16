@@ -18,6 +18,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/neon"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 const (
@@ -87,7 +88,7 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *connect.Requ
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	policy, err := s.licenseService.Entitlements(ctx, workspaceID)
+	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 	}
@@ -245,8 +246,10 @@ func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImp
 	create.Msg.ValidateOnly = false
 	instance, err := operations.create(ctx, create)
 	if err != nil {
-		// These codes are returned only by checks that run before the instance
-		// row is written. Any other failure may follow a committed write.
+		// These checks fail before commit. Other failures may follow a committed write.
+		if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+			return notCreated(instanceCreateError(err))
+		}
 		switch connect.CodeOf(err) {
 		case connect.CodeAlreadyExists, connect.CodeInvalidArgument, connect.CodeResourceExhausted, connect.CodePermissionDenied, connect.CodeNotFound:
 			return notCreated(instanceCreateError(err))
@@ -285,7 +288,12 @@ func instanceCreateError(err error) *connect.Error {
 	}
 	switch code := connect.CodeOf(err); code {
 	case connect.CodeResourceExhausted:
-		return newReasonError(code, reasonInstanceLimitExceeded, "The workspace instance or activated-instance limit has been reached. Remove instances that are no longer needed or raise the limit, then retry.", nil)
+		var metadata map[string]string
+		var limit *store.CapacityError
+		if errors.As(err, &limit) {
+			metadata = capacityMetadata(limit)
+		}
+		return newReasonError(code, reasonInstanceLimitExceeded, "The workspace instance or activated-instance limit has been reached. Free up capacity, then retry.", metadata)
 	case connect.CodeAlreadyExists:
 		return newReasonError(code, reasonInstanceIDExists, "This instance ID already exists. Check the existing instance or choose a different ID.", nil)
 	case connect.CodeNotFound:

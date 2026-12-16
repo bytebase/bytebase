@@ -261,7 +261,7 @@ func (s *AuthService) Login(ctx context.Context, req *connect.Request[v1pb.Login
 		}
 		workspaceID, err = s.provisionResolvedWorkspace(ctx, loginUser.Email, targetWorkspaceID, isMember)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to provision workspace"))
+			return nil, membershipWriteError(errors.Wrap(err, "failed to provision workspace"))
 		}
 	}
 	setAuditWorkspaceID(ctx, workspaceID)
@@ -313,12 +313,7 @@ func (s *AuthService) needResetPassword(ctx context.Context, user *store.UserMes
 		if !restriction.PasswordRestriction.GetRequireResetPasswordForFirstLogin() {
 			return false
 		}
-		iamPolicy, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
-		if err != nil {
-			slog.Error("failed to get workspace IAM policy", log.BBError(err), slog.String("workspace", workspaceID))
-			return false
-		}
-		count, err := countUsersInIamPolicy(ctx, s.store, workspaceID, iamPolicy.Policy, s.profile.SaaS)
+		count, err := s.store.CountSeatOccupyingUsers(ctx, workspaceID)
 		if err != nil {
 			slog.Error("failed to count users in workspace IAM policy", log.BBError(err), slog.String("workspace", workspaceID))
 			return false
@@ -414,7 +409,7 @@ func (s *AuthService) Signup(ctx context.Context, req *connect.Request[v1pb.Sign
 
 	workspaceID, err = s.provisionResolvedWorkspace(ctx, email, targetWorkspaceID, targetIsMember)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to provision workspace"))
+		return nil, membershipWriteError(errors.Wrap(err, "failed to provision workspace"))
 	}
 
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(request.Password), bcrypt.DefaultCost)
@@ -430,7 +425,7 @@ func (s *AuthService) Signup(ctx context.Context, req *connect.Request[v1pb.Sign
 		Profile:      &storepb.UserProfile{},
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create user"))
+		return nil, membershipWriteError(errors.Wrap(err, "failed to create user"))
 	}
 
 	// Step 3: Generate token and finalize login. Signup is always web-based —
@@ -514,22 +509,14 @@ func (s *AuthService) provisionResolvedWorkspace(ctx context.Context, email, wor
 	return s.createSignupWorkspace(ctx, email, "Default workspace")
 }
 
-func (s *AuthService) cloudPricingSignup() bool {
-	return s.profile.SaaS && s.profile.CloudPricingSignup
-}
-
 func (s *AuthService) createSignupWorkspace(ctx context.Context, email, title string) (string, error) {
 	wsID, err := common.RandomString(16)
 	if err != nil {
 		return "", errors.Wrap(err, "failed to generate workspace ID")
 	}
-	payload := &storepb.WorkspacePayload{Title: title}
-	if s.cloudPricingSignup() {
-		payload.PricingVersion = storepb.WorkspacePayload_CLOUD
-	}
 	ws, err := s.store.CreateWorkspace(ctx, &store.WorkspaceMessage{
 		ResourceID:         wsID,
-		Payload:            payload,
+		Payload:            &storepb.WorkspacePayload{Title: title},
 		AdditionalSettings: s.getAdditionalWorkspaceSettings(),
 	}, email)
 	if err != nil {
@@ -827,7 +814,7 @@ func (s *AuthService) checkMFARequired(ctx context.Context, user *store.UserMess
 	if user.MFAConfig.GetOtpSecret() == "" {
 		return nil, nil
 	}
-	policy, err := s.licenseService.Entitlements(ctx, workspaceID)
+	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 	}
@@ -1293,7 +1280,7 @@ func getAccountRestriction(
 			AllowEmailCodeSignin:   setting.AllowEmailCodeSignin,
 		}
 
-		policy, err := licenseService.Entitlements(ctx, workspaceID)
+		policy, err := licenseService.FeaturePolicy(ctx, workspaceID)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 		}
