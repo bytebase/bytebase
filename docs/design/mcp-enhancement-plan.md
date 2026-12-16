@@ -6,7 +6,7 @@ This plan covers what an admin may limit for AI tools connected over MCP, what a
 when they connect one, what gets recorded, and upkeep. For each of those it gives the current state,
 what comparable products do, the problem, and what we will build or leave out. Each enhancement gets
 its own design doc, which settles its details. **An MCP call may do only what the workspace's mode,
-its project list, the connection's mode and the user's own permissions all allow. Each limit can only
+its project list, the connection's choices and the user's own permissions all allow. Each limit can only
 narrow the others, and each is checked on every call.**
 
 ## Principle
@@ -17,7 +17,7 @@ MCP access has four limits:
 |---|---|---|---|
 | Workspace mode | Admin | Disabled, Read-only, Read-write, Customized | Customized is new |
 | Allowed projects | Admin | All projects, or selected projects | New |
-| Connection mode | User, at consent | Read-only, or everything the workspace allows | New |
+| Connection choices | User, at consent | Read-only or everything the workspace allows, in all projects or some | New |
 | User permissions | IAM | The user's own roles | Exists |
 
 Every enhancement keeps these rules:
@@ -34,6 +34,8 @@ Every enhancement keeps these rules:
 6. **An upgrade changes nothing by itself.** With no new setting saved, existing workspaces and
    connections work as before.
 
+A confirmation is not a limit. It checks that a person meant an action, and it never adds access.
+
 ## Decisions
 
 - **Four modes.** Disabled, Read-only, Read-write and Customized. Customized allows at most what
@@ -41,9 +43,11 @@ Every enhancement keeps these rules:
 - **No "Propose changes" preset.**
 - **Query policy and auditing is P2 at most.** Revoking single connections ranks below it.
 - **The project list ranks above P2.**
+- **Customized is a fourth mode card** on the MCP settings page.
+- **The project list shows only what is allowed.**
 - **Priority belongs to each enhancement,** not to a group of them.
 
-The screen designs below are recommendations and are not decided yet.
+Everything else about the screens below is a recommendation and is not decided yet.
 
 ## Priorities
 
@@ -58,8 +62,9 @@ The screen designs below are recommendations and are not decided yet.
 |---|---|---|
 | Allowed projects ([BYT-10805](https://linear.app/bytebase/issue/BYT-10805)) | Admin limits | P0 |
 | Customized mode | Admin limits | P1 |
-| Clearer consent page | Consent | P1 |
-| Connection mode | Consent | P1 |
+| Consent page layout | Consent | P1 |
+| Connection choices | Consent | P1 |
+| Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Consent | P1 |
 | Require a read-only data source ([BYT-10622](https://linear.app/bytebase/issue/BYT-10622)) | Admin limits | P2 |
 | Record the data source that ran a query | Record | P2 |
 | MCP columns in the audit log export ([BYT-10787](https://linear.app/bytebase/issue/BYT-10787)) | Record | P2 |
@@ -101,20 +106,26 @@ Project limits are usually set by the person who connects, as in
 ### Allowed projects (P0)
 
 `MCPSetting` gains a choice of all projects, the default, or selected projects. Under selected
-projects, a new project is excluded until an admin adds it, and an empty list means no project. The
-list limits discovery, schemas, queries and every other call that names a project or something in one.
+projects, a new project is excluded until an admin adds it. The list limits discovery, schemas,
+queries and every other call that names a project or something in one. A list whose projects are all
+deleted means no project, never all of them.
 
-**Screen, recommended.** The MCP settings page offers "All projects" and "Selected projects". Under
-the second, it lists only the allowed projects, each removable, with their count. "Add projects" opens
-a searchable list with checkboxes. An admin reviewing access sees the whole answer at any workspace
-size. The cost is an extra click to add a project.
+**Screen.** The page lists only the allowed projects, each removable, with their count. "Add projects"
+opens a searchable list with checkboxes. An admin reviewing access sees the whole answer at any
+workspace size.
+
+**Control, recommended.** A switch, "Allow all projects", with the list below it when off. The
+instance page asks the same kind of question with a switch, "Sync all databases". The label stays
+fixed, and the line under it says what happens to new projects, since that is the part with a security
+effect. An empty list cannot be saved; Disabled is the way to block every project.
 
 Alternatives:
 
-- *Every project in one checklist.* Faster in a small workspace. In a large one, the few allowed
-  projects are hard to see.
-- *A switch in each project's settings.* It suits project owners who decide for themselves. The
-  request is for a workspace admin to decide, and that would take one page visit per project.
+- *Two radio buttons.* Both meanings are visible, and the [UX contract](../agents/frontend-ux.md)
+  names access scope among the uses of a radio group. It takes more room and differs from the instance
+  page.
+- *The instance page's control as it is,* with every project in one checklist. Allowed and excluded
+  projects are mixed, so the page does not show at a glance what is allowed.
 
 Its design doc settles:
 
@@ -133,17 +144,22 @@ the server gets a table from each row to its methods, which the gate reads. Toda
 only in the document. This replaces the ladder's earlier idea of showing the modes as presets with a
 Custom chip.
 
-**Screen, recommended.** Customized is a fourth mode card. Choosing it opens the capability rows as
-checkboxes, starting from the previous mode's rows. Ticking a row also ticks the rows it needs, and
-the page says which. The floor row stays text, since no mode serves it. Read-only and Read-write stay
-one click away. The cost is a long form while Customized is selected.
+**Screen.** Choosing the Customized card opens the capability rows as checkboxes, starting from the
+previous mode's rows. Ticking a row also ticks the rows it needs, and the page says which. The floor
+row stays text, since no mode serves it.
 
-Alternatives:
+**Categories, recommended.** The rows are grouped under three names, each with a one-line description,
+and the consent page uses the same names:
 
-- *One list with no modes,* and shortcuts that fill it. One stray tick changes the mode, and nothing
-  says whether a list that matches Read-only gains the read rows we add later.
-- *Checkboxes in a side sheet.* The page stays short, but confirming the sheet does not save the
-  policy, so an admin can leave without saving.
+| Today | Recommended | Why |
+|---|---|---|
+| Databases | Database access | The rows work inside a database. "Database management" would suggest adding databases, which is a workspace row |
+| Changes and access | Changes and approvals | "Access" does not say to what. These rows go through review, or decide who may see data |
+| Workspace; Policies | Workspace administration | Both hold settings that affect everyone, and an admin weighs them alike |
+
+Merging the last two changes decision D16 in the ladder, which keeps them apart and does not show
+categories. Alternatives are the same three groups named Database management, Changes and access, and
+Workspace and policies; or the four groups as they are.
 
 Its design doc settles:
 
@@ -164,47 +180,68 @@ data source". Promote if that is not enough for a release.
 
 ## What a user agrees to
 
-**Today.** The consent page shows the workspace's mode and what the session may and may not do. The
-user allows or denies. The OAuth grant stores `mcp:read-only` or `mcp:read-write` when a client asks
-for it, and nothing enforces it (`DelegatedGrant` in `backend/common/context.go`). No page lists a
-user's connections.
+**Today.** The consent page shows the workspace's mode and every capability the session may and may not
+use. The user allows or denies. The OAuth grant stores `mcp:read-only` or `mcp:read-write` when a
+client asks for it, and nothing enforces it (`DelegatedGrant` in `backend/common/context.go`). No page
+lists a user's connections.
 
-**Industry standard.** Choosing read-only while connecting is normal. Listing and revoking connections
-is becoming normal.
+Some actions also ask the user to confirm, in a form the client shows. No setting changes this.
 
-| Product | What the person connecting can choose |
-|---|---|
-| [Linear](https://linear.app/docs/mcp) | Read-only, and all teams or some |
-| [Neon](https://neon.com/docs/ai/neon-mcp-server) | Read-only, one project or all, and tool categories |
-| [Stripe](https://docs.stripe.com/mcp) | Accounts, with separate permissions for each. Users and admins can revoke sessions |
-| [PlanetScale](https://planetscale.com/docs/connect/mcp) | Access per organization or database. What the admin does not allow shows as unavailable, with the reason |
-| [Notion](https://www.notion.com/help/notion-mcp) | No narrower choice found. Admins see who connected each client and can disconnect them |
+| Action | Asks | When the client cannot show a form |
+|---|---|---|
+| A write in `query_database` | Yes | Runs without asking |
+| Approve or reject an issue | Yes | Refused |
+| Grant or revoke a masking exemption, or switch just-in-time access | Yes | Refused |
+| Change approval or masking rules, add an instance, create a workload identity | Yes | Refused |
+| Propose a change or roll one out | No | Works, under the project's approval rules |
 
-**Problem.** The workspace mode is the only control, and every connection shares it. To let one agent
-write, an admin has to let every agent write, and the user cannot ask for less.
+**Industry standard.** A short page with one or two choices, usually read-only and which projects.
+Confirmations have no single standard.
 
-### Clearer consent page (P1)
+| Product | When connecting | While working |
+|---|---|---|
+| [Linear](https://linear.app/docs/mcp) | Read-only or read and write, and all teams or some | – |
+| [Neon](https://neon.com/docs/ai/neon-mcp-server) | Read-only, one project or all, and tool categories | – |
+| [Supabase](https://supabase.com/docs/guides/ai-tools/mcp) | A short read and write summary. Project and read-only are URL parameters | Asks before destructive SQL, and runs it when the client has no forms. `skip_elicitations` in the user's URL skips named tools. No admin setting found |
+| [Stripe](https://docs.stripe.com/mcp) | Accounts, with separate permissions for each. Users and admins can revoke sessions | [Refunds and payouts](https://stripe.dev/blog/your-ai-agent-can-move-money-in-stripe) wait for approval in Stripe |
+| [PlanetScale](https://planetscale.com/docs/connect/mcp) | Access per organization or database. What the admin does not allow shows as unavailable, with the reason | – |
+| [Notion](https://www.notion.com/help/notion-mcp) | No narrower choice found. Admins see who connected each client and can disconnect them | – |
+
+**Problem.**
+
+- **Every connection shares the workspace mode.** To let one agent write, an admin has to let every
+  agent write, and the user cannot ask for less.
+- **The consent page is long and offers no choice,** so the part that matters is easy to miss.
+- **Unattended agents get stuck.** A customer has one agent review and approve what another proposes,
+  and each approval waits for a person to answer a form. In a client without forms, approving is not
+  possible. The way around it is an approval rule that needs no approver, which also removes the
+  agent's review.
+
+### Consent page layout (P1)
 
 A layout already built on a branch keeps Deny and Allow on screen at phone sizes. It lands first,
-because the connection mode changes the same page.
+because the next two enhancements change the same page.
 
-### Connection mode (P1)
+### Connection choices (P1)
 
-When the workspace allows more than reading, the consent page offers Read-only or everything the
-workspace allows. The choice is stored in the grant's existing scope and enforced on each call.
-Widening it takes a new consent.
+When the workspace allows more than reading, the user picks Read-only or everything the workspace
+allows. The user can also limit the connection to some of the projects the admin allows and they can
+access. The grant stores both, and each call enforces them. Widening either takes a new consent.
 
-**Screen, recommended.** Two choices sit side by side above the capability list, with Read-only
-selected first. The list follows the choice, and the write caution shows only when the session could
-write. There is one Allow button. If the project list is in use, the page names the allowed projects.
-Under a Read-only workspace there is nothing to choose. The cost is space: fewer capabilities fit on a
-phone before scrolling.
+Choosing projects has no customer request of its own. It is included because comparable products offer
+it, and it reuses the check built for the admin's list.
+
+**Screen, recommended.** From top to bottom: the workspace and signed-in account; Read-only, selected
+first, and the wider mode; a summary that says for each category whether the session reads or also
+writes; and two folded rows, Projects and the full capability list, each showing its current value.
+The write caution and the buttons stay in view. This changes decision D10 in the ladder, which shows
+every row on this page. The summary and the caution are what stays visible in its place.
 
 Alternatives:
 
-- *Two allow buttons over a comparison table.* One click fewer, but write access is one mistaken click
-  away, and everyone sees the write caution.
-- *A "Limit to read-only" switch.* The smallest change, but it does not say what turning it off gives.
+- *The mode only, with no project choice.* The shortest page, if we would rather wait for a request.
+- *The mode above the full capability list.* Nothing is hidden, but the page stays long, and few rows
+  fit on a phone.
 
 Its design doc settles:
 
@@ -212,8 +249,48 @@ Its design doc settles:
   `DelegatedGrant` says to resolve them most restrictively, which would turn every connection that
   stored no scope read-only on upgrade, against rule 6.
 - **A scope the client asks for,** and what it does to the choices shown.
-- **How a user sees a connection's mode** after consent, and a long list of allowed projects during
-  it.
+- **How a user sees a connection's choices** after consent.
+- **A connection whose chosen projects are no longer allowed.** Under rule 1 it reaches none.
+
+### Skipping confirmations (P1)
+
+Two people decide. An admin permits skipping, which is off by default, and then a user turns it on for
+their own connection at consent. Without both, Bytebase asks as it does now. Both are read live, so
+when the admin withdraws the permission, the next call asks again.
+
+Two actions can be skipped: approving or rejecting an issue, which is the customer's request, and a
+write in a query, which clients without forms already run without asking. The others always ask. They
+change rules for everyone, are rare, and nobody has asked to skip them.
+
+Skipping removes the question and nothing else. The user's permissions, the project's approval rules
+and its self-approval setting still apply, and the audit log says that nobody was asked. Where a
+project allows self-approval, one agent could propose, approve and roll out its own change, and the
+admin's setting says so.
+
+- **Why an admin decides.** An approval affects the team, so one user should not waive it alone.
+- **Why a user decides too.** The admin's setting alone would stop asking everyone, when one unattended
+  agent needs it.
+- **Why consent and not a URL parameter.** The URL often sits in a file the agent can edit. Consent is
+  given by a person and stored by the server.
+
+**Screen, recommended.** MCP settings get one switch for each of the two actions. The consent page gets
+a folded Confirmations row, only when the admin permits skipping, and the write caution names what
+will run without asking.
+
+Alternatives:
+
+- *One switch for the workspace.* Simplest, but it stops every confirmation for everyone, including
+  changes to approval rules.
+- *Ask or don't ask beside each capability.* The finest control, but only Customized shows the rows, so
+  a Read-write workspace would have to change modes.
+
+Its design doc settles:
+
+- **Who the agents sign in as.** If the proposing and approving agents share a user, the project must
+  allow self-approval.
+- **An issue that changes** between the agent's review and its approval. Today the form's answer is
+  tied to the issue the user saw (`MCPConfirmedDecision` in `backend/api/auth/mcp_confirmation.go`).
+- **The audit field** that marks an action nobody was asked about.
 
 ### List and revoke single connections (P3)
 
@@ -239,17 +316,11 @@ source is promoted together with requiring a read-only one, where it shows that 
 
 ## Clients and upkeep
 
-**Today.** The server answers with protocol 2025-11-25 at most and refuses 2026-07-28. Where a client
-can show a form, some writes ask for confirmation. Where it cannot, a write query runs without asking,
-and the consent page says so.
+**Today.** The server answers with protocol 2025-11-25 at most and refuses 2026-07-28.
 
 **Industry standard.** [The specification](https://modelcontextprotocol.io/specification/versioning)
 names 2026-07-28 as current and lets a server support several versions.
-[GitHub](https://github.com/github/github-mcp-server) serves both old and new clients. Confirmations
-have no single standard: [Supabase](https://supabase.com/docs/guides/ai-tools/mcp) asks when the
-client can show a form and otherwise proceeds, while
-[Stripe](https://stripe.dev/blog/your-ai-agent-can-move-money-in-stripe) holds refunds and payouts
-until someone approves them in Stripe.
+[GitHub](https://github.com/github/github-mcp-server) serves both old and new clients.
 
 **Problem.** Bytebase is one protocol version behind, although the clients we know of fall back. The
 admin tools add code and tests to maintain with no evidence of use so far. One token audience is still
@@ -271,24 +342,23 @@ estimate until each design doc has its own slice plan.
 
 | # | Pull request | Priority | Starts after |
 |---|---|---|---|
-| 1 | Consent page layout, already built on a branch | P1 | Any time, before 6 |
+| 1 | Consent page layout, already built on a branch | P1 | Any time, before 7 |
 | 2 | Allowed projects: design doc, setting and enforcement | P0 | This plan is approved |
 | 3 | Allowed projects: settings page | P0 | 2 |
 | 4 | Customized: design doc, row table and enforcement | P1 | 2. The doc can be written alongside it |
 | 5 | Customized: settings and consent pages | P1 | 3 and 4 |
-| 6 | Connection mode: design doc, consent page and enforcement | P1 | 1 and 5 |
+| 6 | Connection choices: design doc and enforcement | P1 | 2 and 4 |
+| 7 | Connection choices: consent page | P1 | 1, 5 and 6 |
+| 8 | Skipping confirmations: design doc, setting, consent page and enforcement | P1 | 7 |
 
-The order is sequential because all three enhancements change `MCPSetting` or the gate that reads it,
-and the same pages. The Terraform provider and the docs site each need a change for allowed projects
-and for Customized.
+The order is sequential because all four enhancements change `MCPSetting` or the gate that reads it,
+and the same pages. The Terraform provider and the docs site each need a change for allowed projects,
+Customized and skipping confirmations.
 
 ## Not planned
 
 - **A Metadata-only preset.** Customized covers it.
-- **Choosing projects at consent.** Others offer it, but the request is for admin control, which the
-  project list gives.
 - **Making existing users consent again.** It would interrupt them without narrowing anything they
   chose.
-- **Refusing writes when a client cannot show a confirmation form.** A customer asked for fewer
-  confirmations, not more ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)). With
-  Customized, an admin can turn direct writes off for every client.
+- **Refusing writes when a client cannot show a confirmation form.** With Customized, an admin can turn
+  direct writes off for every client.
