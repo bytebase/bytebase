@@ -4608,13 +4608,17 @@
       "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムを分類し、グローバルマスキングルールで一貫して一致させられるようにします。",
       "semantic-types": {
         "built-in": "組み込み",
-        "edit-fallback-algorithm": "フォールバックアルゴリズムを編集",
+        "copy-id": "セマンティックタイプ ID をコピー",
+        "create-title": "セマンティックタイプを作成",
+        "description-placeholder": "このタイプが識別するデータの説明（任意）",
+        "edit-title": "セマンティックタイプを編集",
         "error": {
           "icon-too-large": "アイコンファイルは 2 MiB 以下にしてください。",
-          "no-changes-to-save": "保存する変更はありません",
           "save-failed": "変更を保存できませんでした。下書きは保持されています。再試行してください。",
           "title-required": "タイトルは必須です"
         },
+        "icon-hint": "PNG、JPG、WebP、または SVG（最大 2 MiB）。",
+        "keep-fallback-algorithm": "フォールバックアルゴリズムを保持",
         "label": "セマンティックタイプは、データ分類やグローバルマスキングルールでの条件一致のために、カラムにデータ種別（メールや電話番号など）のタグを付けます。",
         "legacy-fallback-algorithm": "レガシーフォールバックアルゴリズム",
         "managed-by-rules": "グローバルマスキングルールで管理",
@@ -4622,6 +4626,7 @@
         "remove-fallback-algorithm": "フォールバックアルゴリズムを削除",
         "select": "セマンティックタイプの選択",
         "self": "セマンティックタイプ",
+        "summary": "カスタム {{custom}} 件 · 組み込み {{builtin}} 件",
         "table": {
           "delete": "このセマンティック タイプを削除しますか?",
           "description": "説明",
@@ -4629,7 +4634,8 @@
           "masking-algorithm": "マスキングアルゴリズム",
           "semantic-type": "セマンティックタイプ",
           "title": "タイトル"
-        }
+        },
+        "title-placeholder": "例: 社員番号"
       },
       "unmasked-semantic-type-warning": "このセマンティックタイプには組み込みのマスキングアルゴリズムがなく、現在セマンティックタイプに一致するグローバルマスキングルールもありません。グローバルマスキングルールが設定されるまで、マークされた列はマスクされません。",
       "unset-catalog-field-description": "このカタログ項目のみをクリアします。データベースオブジェクトやマスキング除外は削除されません。",

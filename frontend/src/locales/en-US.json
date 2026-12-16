@@ -4608,13 +4608,17 @@
       "semantic-type-description": "Semantic types categorize columns representing the same kind of data so Global Masking Rules can match them consistently.",
       "semantic-types": {
         "built-in": "Built-in",
-        "edit-fallback-algorithm": "Edit fallback algorithm",
+        "copy-id": "Copy semantic type ID",
+        "create-title": "Create semantic type",
+        "description-placeholder": "Optional description of what this type identifies",
+        "edit-title": "Edit semantic type",
         "error": {
           "icon-too-large": "Icon file must be 2 MiB or smaller.",
-          "no-changes-to-save": "No changes to save",
           "save-failed": "Couldn't save changes. Your draft is kept; try again.",
           "title-required": "Title is required"
         },
+        "icon-hint": "PNG, JPG, WebP, or SVG up to 2 MiB.",
+        "keep-fallback-algorithm": "Keep fallback algorithm",
         "label": "Semantic types tag columns by data category (such as email or phone) for classification and for matching in Global Masking Rules.",
         "legacy-fallback-algorithm": "Legacy fallback algorithm",
         "managed-by-rules": "Managed by Global Masking Rules",
@@ -4622,6 +4626,7 @@
         "remove-fallback-algorithm": "Remove fallback algorithm",
         "select": "Select semantic type",
         "self": "Semantic Types",
+        "summary": "{{custom}} custom · {{builtin}} built-in",
         "table": {
           "delete": "Delete this semantic type?",
           "description": "Description",
@@ -4629,7 +4634,8 @@
           "masking-algorithm": "Masking Algorithm",
           "semantic-type": "Semantic Type",
           "title": "Title"
-        }
+        },
+        "title-placeholder": "e.g. Employee ID"
       },
       "unmasked-semantic-type-warning": "This semantic type has no embedded masking algorithm, and no Global Masking Rule currently matches semantic types. Marked columns will remain unmasked until a Global Masking Rule covers them.",
       "unset-catalog-field-description": "Only this catalog field is cleared. No database objects or masking exemptions are deleted.",
