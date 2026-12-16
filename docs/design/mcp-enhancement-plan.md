@@ -265,7 +265,8 @@ Choosing projects has no customer request of its own. It is included because com
 it, and it reuses the check built for the admin's list.
 
 **Screen.** From top to bottom: the workspace and signed-in account; the two permissions; the summary;
-and two folded rows, Projects and the full capability list, each showing its current value. The write
+and two folded rows, Projects and the full capability list, each showing its current value. Skipped
+confirmations add a third row, which starts open. The write
 caution and the buttons stay in view. This changes decision D10 in the ladder, which shows every row
 on this page. The summary and the caution are what stays visible in its place.
 
@@ -328,8 +329,9 @@ approve and roll out its own change. The admin's list says this beside each such
   exist, and that clients without forms run DML and DDL without one.
 - *Connect section:* an option that offers the actions the admin permits. It is hidden when the admin
   permits none.
-- *Consent page:* a "Skips confirmation for" row in the summary names the actions, and the Read and
-  write choice gives their number. The row also names any action the address asks to skip and the
+- *Consent page:* a "Skip confirmations" row folds like Projects, and is absent when the address asks
+  for no skips. It starts open and names the actions. The folded row and the Read and write choice
+  give their number. The row also names any action the address asks to skip and the
   admin does not permit, and says it still asks. The page does not change the skips.
 - *Write caution on that page:* unchanged by skips. Whenever DML and DDL are allowed, it says that
   clients that can't ask for confirmation run write queries without asking.
