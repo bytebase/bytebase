@@ -35,17 +35,12 @@ import {
   ProjectPageToolbar,
 } from "@/components/ProjectPageLayout";
 import { RoleSelect } from "@/components/RoleSelect";
-import { RouterLink } from "@/components/RouterLink";
 import { DirectExecutionCallout } from "@/components/role-grant/DirectExecutionCallout";
 import { DirectExecutionField } from "@/components/role-grant/DirectExecutionField";
 import { RoleDescription } from "@/components/role-grant/RoleDescription";
 import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { UserCell } from "@/components/UserCell";
-import {
-  Alert,
-  AlertActions,
-  alertActionLinkClassName,
-} from "@/components/ui/alert";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -141,7 +136,6 @@ import {
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import type { GroupBinding, MemberBinding } from "@/types/v1/member";
 import {
-  autoSubscriptionRoute,
   batchConvertParsedExprToCELString,
   formatAbsoluteDateTime,
   getDatabaseNameOptionConfig,
@@ -2386,19 +2380,6 @@ export function MembersPage({ projectId }: { projectId?: string }) {
         <Alert
           variant="warning"
           title={t("subscription.usage.user-count.title")}
-          actions={
-            isCloud &&
-            hasWorkspacePermissionV2("bb.subscription.manage") && (
-              <AlertActions>
-                <RouterLink
-                  to={autoSubscriptionRoute()}
-                  className={alertActionLinkClassName()}
-                >
-                  {t("subscription.purchase.cloud.manage")}
-                </RouterLink>
-              </AlertActions>
-            )
-          }
           description={
             <>
               {remainingUserCount > 0

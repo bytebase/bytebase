@@ -5299,21 +5299,6 @@
       },
       "cancel-pending": "您的订阅已取消，将于 {{date}} 到期。",
       "canceled": "订阅已取消",
-      "cloud": {
-        "additional": "额外用户数",
-        "cancel": "确定取消所有额外用户的订阅吗？工作区将保留 {{users}} 个免费用户名额和所有 Cloud 功能。",
-        "checkout": "前往结账",
-        "confirming": "正在确认订阅…",
-        "included": "免费包含 {{users}} 个用户名额和 {{instances}} 个实例。",
-        "manage": "管理用户名额",
-        "monthly": "每月合计",
-        "paused": "额外用户名额暂不可用。请检查账单信息或取消订阅。",
-        "proration": "变更费用将按剩余时间折算并立即结算。如果付款失败，当前用户名额将保持不变。",
-        "refresh": "无法确认请求。请先刷新订阅信息再重试。",
-        "total-users": "用户总数",
-        "unconfirmed": "尚未确认订阅变更。请重新检查，无需再次提交请求。",
-        "view-current": "查看当前订阅"
-      },
       "custom": "自定义",
       "discount": {
         "month-off": "{{value}} 个月免费",

@@ -291,7 +291,6 @@ var auditRecordedFields = []string{
 	"bytebase.v1.BindingDelta.role",
 	"bytebase.v1.CancelPlanCheckRunRequest.name",
 	"bytebase.v1.CancelPurchaseRequest.comment",
-	"bytebase.v1.CancelPurchaseRequest.etag",
 	"bytebase.v1.CancelPurchaseRequest.feedback",
 	"bytebase.v1.ChangePasswordRequest.name",
 	"bytebase.v1.Changelog.name",

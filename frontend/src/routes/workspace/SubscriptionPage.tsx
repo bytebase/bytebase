@@ -30,7 +30,6 @@ import { ENTERPRISE_INQUIRE_LINK } from "@/types";
 import { planTitleKey } from "@/types/plan";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
-import { CloudPurchaseSection } from "./CloudPurchaseSection";
 import { PurchaseSection } from "./PurchaseSection";
 
 interface SubscriptionPageProps {
@@ -179,14 +178,7 @@ export function SubscriptionPage({
   return (
     <WorkspacePageLayout>
       {/* Plan stats grid */}
-      <div
-        className={cn(
-          "grid w-full grid-cols-2 gap-6",
-          isCloud
-            ? "max-w-5xl xl:grid-cols-4"
-            : "mb-4 lg:grid-cols-3 3xl:grid-cols-4"
-        )}
-      >
+      <div className="w-full grid grid-cols-2 gap-6 lg:grid-cols-3 3xl:grid-cols-4 mb-4">
         {/* Current plan */}
         <div className="flex flex-col text-left">
           <div className="flex items-center text-main">
@@ -364,17 +356,9 @@ export function SubscriptionPage({
       )}
 
       {/* SaaS: Purchase UI */}
-      {isSaaSMode &&
-        subscription &&
-        (isCloud ? (
-          <CloudPurchaseSection
-            key={`${workspaceResourceName}:${allowManage}`}
-            subscription={subscription}
-            allowManage={allowManage}
-          />
-        ) : (
-          <PurchaseSection onRequireEnterprise={onRequireEnterprise} />
-        ))}
+      {isSaaSMode && subscription && !isCloud && (
+        <PurchaseSection onRequireEnterprise={onRequireEnterprise} />
+      )}
 
       {/* Self-hosted: Upload license */}
       {isSelfHosted && isSelfHostLicense && (

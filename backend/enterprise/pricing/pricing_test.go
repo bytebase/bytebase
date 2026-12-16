@@ -77,26 +77,6 @@ func TestNewPriceModel(t *testing.T) {
 	}
 }
 
-func TestCloudPrice(t *testing.T) {
-	const cloud = storepb.SubscriptionPayload_CLOUD
-	const month = storepb.SubscriptionPayload_MONTH
-	t.Setenv("STRIPE_PROMOTION_CODE_CLOUD_MONTH", "test-promotion")
-	require.Empty(t, GetPromotionCode(cloud, month))
-	for _, total := range []int32{0, 9, 10} {
-		_, err := NewPriceModel(cloud, month, total)
-		require.Error(t, err)
-	}
-	_, err := NewPriceModel(cloud, storepb.SubscriptionPayload_YEAR, 11)
-	require.Error(t, err)
-	for total, cents := range map[int32]int64{11: 5000, 15: 25000} {
-		model, err := NewPriceModel(cloud, month, total)
-		require.NoError(t, err)
-		require.Equal(t, total, model.Seats)
-		require.Equal(t, cents, model.GetPrice())
-		require.Equal(t, "Cloud", model.GetPlanText())
-	}
-}
-
 func TestGetPrice(t *testing.T) {
 	tests := []struct {
 		name      string

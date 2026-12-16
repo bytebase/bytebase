@@ -265,7 +265,9 @@ func (s *WorkspaceService) GetIamPolicy(ctx context.Context, _ *connect.Request[
 	return connect.NewResponse(v1Policy), nil
 }
 
-// DeleteWorkspace soft-deletes a SaaS workspace and switches to the next available one.
+// DeleteWorkspace soft-deletes a workspace. SaaS only.
+// Cancels any active Stripe subscription before deleting, then switches
+// to the next available workspace and returns new auth tokens.
 func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Request[v1pb.DeleteWorkspaceRequest]) (*connect.Response[v1pb.LoginResponse], error) {
 	if err := s.authService.rejectMCPOriginatedTokenMint(ctx, req.Header(), "delete workspaces"); err != nil {
 		return nil, err
@@ -288,36 +290,28 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 		return nil, permissionDeniedError(ctx, errors.Errorf("cannot delete workspace %q from workspace %q", workspaceID, contextWorkspaceID))
 	}
 
-	cloud, err := s.licenseService.IsCloudWorkspace(ctx, workspaceID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
-	}
+	// Cancel active Stripe subscription if any.
 	sub, err := s.store.GetSubscriptionByWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check subscription"))
 	}
-	if cloud {
-		if sub != nil && sub.Payload.GetPlan() == storepb.SubscriptionPayload_CLOUD && sub.Payload.Status == storepb.SubscriptionPayload_STATUS_UNSPECIFIED {
-			if err := expirePendingCloudCheckout(ctx, s.store, sub); err != nil {
-				return nil, err
-			}
+	if sub != nil && sub.Payload != nil && sub.Payload.StripeSubscriptionId != "" {
+		cloud, err := s.licenseService.IsCloudWorkspace(ctx, workspaceID)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 		}
-		err = s.store.DeleteCloudWorkspace(ctx, workspaceID)
-		if errors.Is(err, store.ErrCloudBillingUnresolved) {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cancel the subscription and wait for cancellation to complete before deleting this workspace"))
+		if cloud {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("resolve the existing tiered subscription before deleting this workspace"))
 		}
-	} else {
-		if sub != nil && sub.Payload.GetStripeSubscriptionId() != "" {
-			if _, err := stripeplugin.CancelSubscription(sub.Payload.StripeSubscriptionId, workspaceID, true, "other", "Delete workspace"); err != nil {
-				slog.Warn("failed to cancel Stripe subscription during workspace deletion",
-					slog.String("workspace", workspaceID),
-					log.BBError(err),
-				)
-			}
+		if _, err := stripeplugin.CancelSubscription(sub.Payload.StripeSubscriptionId, workspaceID, true, "other", "Delete workspace"); err != nil {
+			slog.Warn("failed to cancel Stripe subscription during workspace deletion",
+				slog.String("workspace", workspaceID),
+				log.BBError(err),
+			)
 		}
-		err = s.store.DeleteWorkspace(ctx, workspaceID)
 	}
-	if err != nil {
+
+	if err := s.store.DeleteWorkspace(ctx, workspaceID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete workspace"))
 	}
 

@@ -12154,22 +12154,6 @@ is deleted or transferred, degrading to &#34;no database&#34; in the UI. </p></t
                   <td><p> </p></td>
                 </tr>
               
-                <tr>
-                  <td>cloud_checkout_id</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>A Cloud checkout reserves the row before contacting Stripe. Its ID binds
-retries and payment events to a single checkout, even across replicas. </p></td>
-                </tr>
-
-                <tr>
-                  <td>stripe_checkout_session_id</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>Only present during checkout. While pending, status is unspecified,
-seat is the requested total and expires_at is the session deadline. </p></td>
-                </tr>
-
             </tbody>
           </table>
 
@@ -12234,12 +12218,6 @@ seat is the requested total and expires_at is the session deadline. </p></td>
                 <td><p></p></td>
               </tr>
             
-              <tr>
-                <td>CLOUD</td>
-                <td>3</td>
-                <td><p>Paid seat capacity, not a license or a change of feature tier.</p></td>
-              </tr>
-
           </tbody>
         </table>
       

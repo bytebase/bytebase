@@ -148,24 +148,16 @@ vi.mock("@/components/UserCell", () => ({
 }));
 
 vi.mock("@/components/ui/alert", () => ({
-  alertActionLinkClassName: () => "",
-  AlertActions: ({ children }: { children?: ReactNode }) => children,
+  AlertActions: () => null,
   Alert: ({
-    actions,
     children,
     description,
     title,
   }: {
-    actions?: ReactNode;
     children?: ReactNode;
     description?: ReactNode;
     title?: ReactNode;
-  }) => createElement("div", {}, title, description, children, actions),
-}));
-
-vi.mock("@/components/RouterLink", () => ({
-  RouterLink: ({ children, to }: { children: ReactNode; to: string }) =>
-    createElement("a", { href: to }, children),
+  }) => createElement("div", {}, title, description, children),
 }));
 
 vi.mock("@/components/ui/badge", () => ({
@@ -321,7 +313,6 @@ vi.mock("@/types/v1/user", () => ({
 }));
 
 vi.mock("@/utils", () => ({
-  autoSubscriptionRoute: () => "/setting/subscription",
   batchConvertParsedExprToCELString: vi.fn(),
   displayRoleTitle: (role: string) => role,
   formatAbsoluteDateTime: () => "",
@@ -516,13 +507,11 @@ it("does not recommend an upgrade when the workspace seat limit is unknown", asy
   expect(container.textContent).not.toContain("subscription.usage.user-count");
 });
 
-it.each([true, false])("only links Cloud seat usage to billing for managers (%s)", async (manager) => {
+it("shows Cloud seat usage without an upgrade prompt", async () => {
   owner.plan = PlanType.CLOUD;
-  owner.workspacePermission = manager;
   await renderWorkspacePage();
   expect(container).toHaveTextContent("subscription.usage.user-count.runoutof");
   expect(container).not.toHaveTextContent("subscription.usage.user-count.upgrade");
-  expect(!!container.querySelector('a[href="/setting/subscription"]')).toBe(manager);
 });
 
 describe("MembersPage bulk revocation confirmation", () => {

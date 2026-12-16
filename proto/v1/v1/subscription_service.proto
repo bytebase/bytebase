@@ -142,7 +142,6 @@ message UploadLicenseRequest {
 message CreatePurchaseRequest {
   PlanType plan = 1;
   BillingInterval interval = 2;
-  // Total seats, including the plan's free allowance. CLOUD bills only the excess.
   int32 seats = 3;
 }
 
@@ -171,7 +170,6 @@ message VerifyCheckoutSessionResponse {
 message UpdatePurchaseRequest {
   PlanType plan = 1;
   BillingInterval interval = 2;
-  // New total seat count, not a delta. Cancel to return to the included allowance.
   int32 seats = 3;
   string etag = 4;
 }
@@ -185,9 +183,6 @@ message CancelPurchaseRequest {
 
   // Optional free-form comment. Max 500 chars (Stripe limit).
   string comment = 2;
-
-  // Required for CLOUD. Cancel only the subscription the caller reviewed.
-  string etag = 3;
 }
 
 message GetPaymentInfoRequest {}
@@ -270,8 +265,8 @@ enum PlanType {
   // Enterprise plan with advanced features and dedicated support.
   ENTERPRISE = 3;
 
-  // Cloud seat purchases change capacity only. This plan has no feature
-  // upgrades and is not a valid self-hosted license.
+  // Cloud includes the same features at every capacity level. This is not
+  // a purchasable tier or a valid self-hosted license.
   CLOUD = 4;
 }
 
@@ -281,8 +276,7 @@ message Subscription {
   // Effective plan after license validation. An expired license resolves to FREE.
   PlanType plan = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // Effective total seats on CLOUD, otherwise the licensed seat limit.
-  // Zero or negative values use the plan default.
+  // Seat limit from the license. Zero or negative values use the plan default.
   int32 seats = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Instance registration limit from the license. Only positive values override
@@ -303,8 +297,7 @@ message Subscription {
   // Whether high availability (multiple replicas) is enabled.
   bool ha = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // Etag for optimistic concurrency on SaaS purchases. On CLOUD a non-empty
-  // value identifies a manageable subscription, including a paused one.
+  // Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
   string etag = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Plan defaults with license overrides applied. Older servers may omit this
@@ -465,8 +458,7 @@ message PlanLimitConfig {
   // Default registration limit: a positive instance count or -1 for unlimited.
   int32 maximum_instance_count = 2;
 
-  // Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
-  // caps the purchasable total; the base allowance is offer.free_seat_count.
+  // Default seat limit: a positive seat count or -1 for unlimited.
   int32 maximum_seat_count = 3;
 
   // Additional grants specific to this plan, such as a support entitlement.

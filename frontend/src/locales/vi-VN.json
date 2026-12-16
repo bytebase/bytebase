@@ -5299,21 +5299,6 @@
       },
       "cancel-pending": "Đăng ký đã bị hủy và sẽ kết thúc vào {{date}}.",
       "canceled": "Đã hủy đăng ký",
-      "cloud": {
-        "additional": "Người dùng bổ sung",
-        "cancel": "Hủy tính phí cho tất cả người dùng bổ sung? Không gian làm việc vẫn giữ {{users}} người dùng miễn phí và mọi tính năng Cloud.",
-        "checkout": "Tiếp tục thanh toán",
-        "confirming": "Đang xác nhận gói đăng ký…",
-        "included": "Bao gồm miễn phí {{users}} người dùng và {{instances}} phiên bản cơ sở dữ liệu.",
-        "manage": "Quản lý số chỗ",
-        "monthly": "Tổng phí hằng tháng",
-        "paused": "Không thể sử dụng chỗ bổ sung. Hãy kiểm tra thông tin thanh toán hoặc hủy đăng ký.",
-        "proration": "Phần thay đổi được tính theo thời gian còn lại và xuất hóa đơn ngay. Nếu thanh toán thất bại, số chỗ sẽ giữ nguyên.",
-        "refresh": "Không thể xác nhận yêu cầu. Hãy làm mới thông tin đăng ký trước khi thử lại.",
-        "total-users": "Tổng số người dùng",
-        "unconfirmed": "Thay đổi gói đăng ký chưa được xác nhận. Hãy kiểm tra lại mà không gửi yêu cầu mới.",
-        "view-current": "Xem gói đăng ký hiện tại"
-      },
       "custom": "Tùy chỉnh",
       "discount": {
         "month-off": "{{value}} tháng miễn phí",

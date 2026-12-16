@@ -89,8 +89,8 @@ func (h *WebhookHandler) processEvent(ctx context.Context, event *stripego.Event
 		"customer.subscription.paused",
 		"customer.subscription.resumed":
 		return h.handleSubscriptionStatusChange(ctx, event)
-	case "invoice.paid", "invoice.payment_failed":
-		return h.handleInvoice(ctx, event)
+	case "invoice.paid":
+		return h.handleInvoicePaid(ctx, event)
 	default:
 		return nil
 	}
@@ -130,9 +130,6 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 		return nil
 	}
 
-	if isCloudMetadata(sub.Metadata) {
-		return h.reconcileCloud(ctx, &sub, "")
-	}
 	if accept, err := h.acceptsTierEvents(ctx, workspace); err != nil || !accept {
 		return err
 	}
@@ -174,9 +171,6 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 			slog.String("stripe_subscription_id", sub.ID),
 		)
 		return errors.Wrapf(err, "failed to get subscription for workspace %s", workspace)
-	}
-	if existing != nil && existing.Payload.GetPlan() == storepb.SubscriptionPayload_CLOUD {
-		return nil
 	}
 
 	// Ignore stale destructive events from an old Stripe subscription.
@@ -247,7 +241,7 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 	return nil
 }
 
-func (h *WebhookHandler) handleInvoice(ctx context.Context, event *stripego.Event) error {
+func (h *WebhookHandler) handleInvoicePaid(ctx context.Context, event *stripego.Event) error {
 	var inv stripego.Invoice
 	if err := json.Unmarshal(event.Data.Raw, &inv); err != nil {
 		slog.Error("failed to unmarshal stripe invoice from webhook",
@@ -257,24 +251,7 @@ func (h *WebhookHandler) handleInvoice(ctx context.Context, event *stripego.Even
 		return errors.Wrap(err, "failed to unmarshal invoice")
 	}
 
-	// The invoice parent holds a snapshot; a proration's first line can be
-	// a credit for the old quantity and reflect different metadata.
-	if inv.Parent != nil && inv.Parent.SubscriptionDetails != nil {
-		parent := inv.Parent.SubscriptionDetails
-		if isCloudMetadata(parent.Metadata) {
-			if parent.Subscription == nil || inv.ID == "" ||
-				(event.Type == stripego.EventTypeInvoicePaid && inv.Status != stripego.InvoiceStatusPaid) {
-				return nil
-			}
-			return h.reconcileCloud(ctx, &stripego.Subscription{
-				ID: parent.Subscription.ID, Customer: inv.Customer, Metadata: parent.Metadata,
-			}, inv.ID)
-		}
-	}
-	if event.Type != stripego.EventTypeInvoicePaid {
-		return nil
-	}
-	if inv.Lines == nil || len(inv.Lines.Data) == 0 || inv.Lines.Data[0] == nil {
+	if len(inv.Lines.Data) == 0 {
 		slog.Error("stripe invoice has no line items",
 			slog.String("invoice_id", inv.ID),
 			slog.String("event_id", event.ID),
@@ -283,7 +260,7 @@ func (h *WebhookHandler) handleInvoice(ctx context.Context, event *stripego.Even
 	}
 
 	metadata := inv.Lines.Data[0].Metadata
-	if metadata["source"] != stripeplugin.WebhookSource || isCloudMetadata(metadata) {
+	if metadata["source"] != stripeplugin.WebhookSource {
 		return nil
 	}
 

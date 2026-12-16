@@ -30,14 +30,12 @@ const COMMENT_MAX_LENGTH = 500;
 
 interface CancelSubscriptionDialogProps {
   readonly open: boolean;
-  readonly description?: string;
   readonly onOpenChange: (open: boolean) => void;
   readonly onConfirm: (feedback: string, comment: string) => Promise<void>;
 }
 
 export function CancelSubscriptionDialog({
   open,
-  description,
   onOpenChange,
   onConfirm,
 }: CancelSubscriptionDialogProps) {
@@ -87,7 +85,7 @@ export function CancelSubscriptionDialog({
           {t("subscription.purchase.cancel-dialog.title")}
         </DialogTitle>
         <DialogDescription>
-          {description ?? t("subscription.purchase.cancel-dialog.description")}
+          {t("subscription.purchase.cancel-dialog.description")}
         </DialogDescription>
 
         <div className="mt-4 flex flex-col gap-y-4">

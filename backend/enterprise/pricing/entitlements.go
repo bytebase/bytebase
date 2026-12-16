@@ -33,10 +33,7 @@ func ResolveLegacyCloud(sub *v1pb.Subscription) Entitlements {
 
 func resolveProfile(sub *v1pb.Subscription, p *v1pb.PlanLimitConfig, requirements []*v1pb.FeatureRequirement) Entitlements {
 	seats, instances := p.GetMaximumSeatCount(), p.GetMaximumInstanceCount()
-	if p.GetType() == v1pb.PlanType_CLOUD {
-		// The Cloud seat maximum is a purchase cap, not the included allowance.
-		seats = max(p.GetOffer().GetFreeSeatCount(), sub.GetSeats())
-	} else {
+	if p.GetType() != v1pb.PlanType_CLOUD {
 		if sub.GetSeats() > 0 {
 			seats = sub.Seats
 		}

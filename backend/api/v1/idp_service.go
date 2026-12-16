@@ -254,7 +254,7 @@ func supportsCustomSSO(ctx context.Context, licenses *enterprise.LicenseService,
 	if workspaceID == "" {
 		return true, nil // Global sign-in providers are deployment-owned.
 	}
-	policy, err := licenses.FeaturePolicy(ctx, workspaceID)
+	policy, err := licenses.Entitlements(ctx, workspaceID)
 	if err != nil {
 		return false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 	}

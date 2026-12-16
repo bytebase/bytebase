@@ -70,9 +70,6 @@ func loadCatalog(data []byte) (*catalog, error) {
 		if p.ActivateAllInstances && p.RequiresInstanceActivation {
 			return nil, errors.Errorf("%s: conflicting instance activation policies", p.Type)
 		}
-		if p.Type == v1pb.PlanType_CLOUD && (p.GetOffer().GetFreeSeatCount() <= 0 || p.MaximumInstanceCount <= 0 || !p.ActivateAllInstances) {
-			return nil, errors.New("CLOUD requires included seats and a fixed number of active instances")
-		}
 		var features []v1pb.PlanFeature
 		for _, name := range p.Groups {
 			group := conf.FeatureGroups[name]
@@ -94,7 +91,13 @@ func loadCatalog(data []byte) (*catalog, error) {
 			available[f] = true
 		}
 		c.profiles[p.Type] = profile{config: p}
-		if p.Offer != nil {
+		if p.Type == v1pb.PlanType_CLOUD {
+			// Preview terms must never appear in the legacy checkout catalog.
+			offer := p.GetOffer()
+			if offer.GetPricePerSeatPerMonth() <= 0 || offer.GetSelfServicePurchase() || len(offer.GetIntervals()) != 0 {
+				return nil, errors.New("CLOUD preview requires a seat price without checkout")
+			}
+		} else if p.Offer != nil {
 			if err := c.addOffer(p); err != nil {
 				return nil, err
 			}

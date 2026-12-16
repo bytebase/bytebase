@@ -117,11 +117,6 @@ vi.mock("./PurchaseSection", () => ({
   PurchaseSection: () => <div>purchase offers</div>,
 }));
 
-vi.mock("./CloudPurchaseSection", () => ({
-  CloudPurchaseSection: ({ allowManage }: { allowManage: boolean }) =>
-    <div>{allowManage ? "Cloud billing" : "Cloud overview"}</div>,
-}));
-
 let SubscriptionPage: typeof import("./SubscriptionPage").SubscriptionPage;
 
 describe("SubscriptionPage", () => {
@@ -229,7 +224,6 @@ describe("SubscriptionPage", () => {
     mocks.isSaaSMode = true;
     act(() => root.render(<SubscriptionPage />));
     expect(container).not.toHaveTextContent("purchase offers");
-    expect(container).not.toHaveTextContent("Cloud billing");
 
     mocks.subscription = {
       currentPlan: PlanType.CLOUD,
@@ -242,13 +236,7 @@ describe("SubscriptionPage", () => {
     expect(container).not.toHaveTextContent("subscription.upload-license");
     expect(container).not.toHaveTextContent("subscription.try-for-free");
     expect(container).not.toHaveTextContent("purchase offers");
-    expect(container).toHaveTextContent("Cloud billing");
     expect(container.querySelector("dt")?.parentElement?.querySelector("button")).toBeNull();
-
-    mocks.hasWorkspacePermissionV2.mockReturnValue(false);
-    act(() => root.render(<SubscriptionPage />));
-    expect(container).toHaveTextContent("Cloud overview");
-    expect(container).not.toHaveTextContent("Cloud billing");
 
     mocks.subscription = {
       currentPlan: PlanType.TEAM,
@@ -257,7 +245,6 @@ describe("SubscriptionPage", () => {
     act(() => root.render(<SubscriptionPage />));
     expect(container).toHaveTextContent("subscription.plan.team.title");
     expect(container).toHaveTextContent("purchase offers");
-    expect(container).not.toHaveTextContent("Cloud overview");
     act(() => root.unmount());
     container.remove();
   });

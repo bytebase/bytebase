@@ -4650,8 +4650,6 @@ Serialized as JSONB in the subscription table&#39;s payload column.
 | instance_count | [int32](#int32) |  |  |
 | stripe_subscription_id | [string](#string) |  | Stripe integration |
 | stripe_customer_id | [string](#string) |  |  |
-| cloud_checkout_id | [string](#string) |  | A Cloud checkout reserves the row before contacting Stripe. Its ID binds retries and payment events to a single checkout, even across replicas. |
-| stripe_checkout_session_id | [string](#string) |  | Only present during checkout. While pending, status is unspecified, seat is the requested total and expires_at is the session deadline. |
 
 
 
@@ -4683,7 +4681,6 @@ Serialized as JSONB in the subscription table&#39;s payload column.
 | PLAN_UNSPECIFIED | 0 |  |
 | TEAM | 1 |  |
 | ENTERPRISE | 2 |  |
-| CLOUD | 3 | Paid seat capacity, not a license or a change of feature tier. |
 
 
 

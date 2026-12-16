@@ -20,8 +20,6 @@ message SubscriptionPayload {
     PLAN_UNSPECIFIED = 0;
     TEAM = 1;
     ENTERPRISE = 2;
-    // Paid seat capacity, not a license or a change of feature tier.
-    CLOUD = 3;
   }
 
   enum BillingInterval {
@@ -44,11 +42,4 @@ message SubscriptionPayload {
   // Stripe integration
   string stripe_subscription_id = 8;
   string stripe_customer_id = 9;
-
-  // A Cloud checkout reserves the row before contacting Stripe. Its ID binds
-  // retries and payment events to a single checkout, even across replicas.
-  string cloud_checkout_id = 10;
-  // Only present during checkout. While pending, status is unspecified,
-  // seat is the requested total and expires_at is the session deadline.
-  string stripe_checkout_session_id = 11;
 }

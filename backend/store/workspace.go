@@ -287,47 +287,6 @@ func (s *Store) UpdateWorkspace(ctx context.Context, patch *UpdateWorkspaceMessa
 	return nil
 }
 
-// Checkout and deletion serialize on the workspace even before a subscription
-// row exists. Accept both enum forms supported by GetWorkspacePricingVersion.
-const lockCloudWorkspaceSQL = `SELECT resource_id FROM workspace WHERE resource_id = $1 AND NOT deleted
-	AND payload->'pricingVersion' IN ('"CLOUD"'::jsonb, '1'::jsonb) FOR UPDATE`
-
-// ErrCloudBillingUnresolved prevents deleting a workspace with outstanding billing.
-var ErrCloudBillingUnresolved = errors.New("workspace billing has not been canceled")
-
-// DeleteCloudWorkspace soft-deletes a Cloud workspace only after billing is settled.
-func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) error {
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var lockedID string
-	if err := tx.QueryRowContext(ctx, lockCloudWorkspaceSQL, resourceID).Scan(&lockedID); err != nil {
-		return errors.Wrap(err, "failed to lock Cloud workspace")
-	}
-
-	// A separate statement sees any reservation committed while waiting for the lock.
-	var payload []byte
-	err = tx.QueryRowContext(ctx, `SELECT payload FROM subscription WHERE workspace = $1`, lockedID).Scan(&payload)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return errors.Wrap(err, "failed to check Cloud subscription")
-	}
-	if err == nil {
-		var sub storepb.SubscriptionPayload
-		if err := common.ProtojsonUnmarshaler.Unmarshal(payload, &sub); err != nil {
-			return errors.Wrap(err, "failed to read Cloud subscription")
-		}
-		if sub.Plan != storepb.SubscriptionPayload_CLOUD || sub.Status != storepb.SubscriptionPayload_CANCELED {
-			return ErrCloudBillingUnresolved
-		}
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE workspace SET deleted = TRUE WHERE resource_id = $1`, lockedID); err != nil {
-		return errors.Wrap(err, "failed to delete Cloud workspace")
-	}
-	return tx.Commit()
-}
-
 // DeleteWorkspace soft-deletes a workspace by setting deleted = TRUE.
 func (s *Store) DeleteWorkspace(ctx context.Context, resourceID string) error {
 	q := qb.Q().Space("UPDATE workspace SET deleted = TRUE WHERE resource_id = ? AND deleted = FALSE", resourceID)

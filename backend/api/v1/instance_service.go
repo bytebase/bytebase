@@ -1768,7 +1768,7 @@ func validateExtraConnectionParameters(engine storepb.Engine, params map[string]
 }
 
 func (s *InstanceService) instanceLimits(ctx context.Context, workspaceID string) *store.InstanceLimits {
-	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
+	policy, err := s.licenseService.Entitlements(ctx, workspaceID)
 	if err != nil {
 		return &store.InstanceLimits{Unavailable: enterprise.ErrPolicyUnavailable}
 	}

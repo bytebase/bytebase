@@ -84,8 +84,8 @@ const (
 	PlanType_TEAM PlanType = 2
 	// Enterprise plan with advanced features and dedicated support.
 	PlanType_ENTERPRISE PlanType = 3
-	// Cloud seat purchases change capacity only. This plan has no feature
-	// upgrades and is not a valid self-hosted license.
+	// Cloud includes the same features at every capacity level. This is not
+	// a purchasable tier or a valid self-hosted license.
 	PlanType_CLOUD PlanType = 4
 )
 
@@ -663,11 +663,10 @@ func (x *UploadLicenseRequest) GetLicense() string {
 }
 
 type CreatePurchaseRequest struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Plan     PlanType               `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
-	Interval BillingInterval        `protobuf:"varint,2,opt,name=interval,proto3,enum=bytebase.v1.BillingInterval" json:"interval,omitempty"`
-	// Total seats, including the plan's free allowance. CLOUD bills only the excess.
-	Seats         int32 `protobuf:"varint,3,opt,name=seats,proto3" json:"seats,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Plan          PlanType               `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
+	Interval      BillingInterval        `protobuf:"varint,2,opt,name=interval,proto3,enum=bytebase.v1.BillingInterval" json:"interval,omitempty"`
+	Seats         int32                  `protobuf:"varint,3,opt,name=seats,proto3" json:"seats,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -873,12 +872,11 @@ func (x *VerifyCheckoutSessionResponse) GetStatus() string {
 }
 
 type UpdatePurchaseRequest struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Plan     PlanType               `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
-	Interval BillingInterval        `protobuf:"varint,2,opt,name=interval,proto3,enum=bytebase.v1.BillingInterval" json:"interval,omitempty"`
-	// New total seat count, not a delta. Cancel to return to the included allowance.
-	Seats         int32  `protobuf:"varint,3,opt,name=seats,proto3" json:"seats,omitempty"`
-	Etag          string `protobuf:"bytes,4,opt,name=etag,proto3" json:"etag,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Plan          PlanType               `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
+	Interval      BillingInterval        `protobuf:"varint,2,opt,name=interval,proto3,enum=bytebase.v1.BillingInterval" json:"interval,omitempty"`
+	Seats         int32                  `protobuf:"varint,3,opt,name=seats,proto3" json:"seats,omitempty"`
+	Etag          string                 `protobuf:"bytes,4,opt,name=etag,proto3" json:"etag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -949,9 +947,7 @@ type CancelPurchaseRequest struct {
 	// Required.
 	Feedback string `protobuf:"bytes,1,opt,name=feedback,proto3" json:"feedback,omitempty"`
 	// Optional free-form comment. Max 500 chars (Stripe limit).
-	Comment string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
-	// Required for CLOUD. Cancel only the subscription the caller reviewed.
-	Etag          string `protobuf:"bytes,3,opt,name=etag,proto3" json:"etag,omitempty"`
+	Comment       string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -996,13 +992,6 @@ func (x *CancelPurchaseRequest) GetFeedback() string {
 func (x *CancelPurchaseRequest) GetComment() string {
 	if x != nil {
 		return x.Comment
-	}
-	return ""
-}
-
-func (x *CancelPurchaseRequest) GetEtag() string {
-	if x != nil {
-		return x.Etag
 	}
 	return ""
 }
@@ -1476,8 +1465,7 @@ type Subscription struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Effective plan after license validation. An expired license resolves to FREE.
 	Plan PlanType `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
-	// Effective total seats on CLOUD, otherwise the licensed seat limit.
-	// Zero or negative values use the plan default.
+	// Seat limit from the license. Zero or negative values use the plan default.
 	Seats int32 `protobuf:"varint,2,opt,name=seats,proto3" json:"seats,omitempty"`
 	// Instance registration limit from the license. Only positive values override
 	// the plan default.
@@ -1491,8 +1479,7 @@ type Subscription struct {
 	OrgName     string                 `protobuf:"bytes,7,opt,name=org_name,json=orgName,proto3" json:"org_name,omitempty"`
 	// Whether high availability (multiple replicas) is enabled.
 	Ha bool `protobuf:"varint,8,opt,name=ha,proto3" json:"ha,omitempty"`
-	// Etag for optimistic concurrency on SaaS purchases. On CLOUD a non-empty
-	// value identifies a manageable subscription, including a paused one.
+	// Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
 	Etag string `protobuf:"bytes,9,opt,name=etag,proto3" json:"etag,omitempty"`
 	// Plan defaults with license overrides applied. Older servers may omit this
 	// field. A present but empty policy grants no features.
@@ -1885,8 +1872,7 @@ type PlanLimitConfig struct {
 	Type  PlanType               `protobuf:"varint,1,opt,name=type,proto3,enum=bytebase.v1.PlanType" json:"type,omitempty"`
 	// Default registration limit: a positive instance count or -1 for unlimited.
 	MaximumInstanceCount int32 `protobuf:"varint,2,opt,name=maximum_instance_count,json=maximumInstanceCount,proto3" json:"maximum_instance_count,omitempty"`
-	// Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
-	// caps the purchasable total; the base allowance is offer.free_seat_count.
+	// Default seat limit: a positive seat count or -1 for unlimited.
 	MaximumSeatCount int32 `protobuf:"varint,3,opt,name=maximum_seat_count,json=maximumSeatCount,proto3" json:"maximum_seat_count,omitempty"`
 	// Additional grants specific to this plan, such as a support entitlement.
 	Features []PlanFeature `protobuf:"varint,4,rep,packed,name=features,proto3,enum=bytebase.v1.PlanFeature" json:"features,omitempty"`
@@ -2158,11 +2144,10 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\x04plan\x18\x01 \x01(\x0e2\x15.bytebase.v1.PlanTypeR\x04plan\x128\n" +
 	"\binterval\x18\x02 \x01(\x0e2\x1c.bytebase.v1.BillingIntervalR\binterval\x12\x14\n" +
 	"\x05seats\x18\x03 \x01(\x05R\x05seats\x12\x12\n" +
-	"\x04etag\x18\x04 \x01(\tR\x04etag\"a\n" +
+	"\x04etag\x18\x04 \x01(\tR\x04etag\"M\n" +
 	"\x15CancelPurchaseRequest\x12\x1a\n" +
 	"\bfeedback\x18\x01 \x01(\tR\bfeedback\x12\x18\n" +
-	"\acomment\x18\x02 \x01(\tR\acomment\x12\x12\n" +
-	"\x04etag\x18\x03 \x01(\tR\x04etag\"\x17\n" +
+	"\acomment\x18\x02 \x01(\tR\acomment\"\x17\n" +
 	"\x15GetPaymentInfoRequest\"\x8a\x02\n" +
 	"\vPaymentInfo\x12\x1f\n" +
 	"\vtotal_price\x18\x01 \x01(\tR\n" +

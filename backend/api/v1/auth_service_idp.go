@@ -142,7 +142,7 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 
 	if workspaceID == "" {
 		// An invitation can predate the principal created by a first global SSO login.
-		if s.profile.SaaS {
+		if s.cloudPricingSignup() {
 			preferredWS, _ := parseOptionalWorkspace(request.Workspace)
 			workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, preferredWS)
 			if err != nil {

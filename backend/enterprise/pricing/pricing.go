@@ -30,8 +30,8 @@ func NewPriceModel(plan storepb.SubscriptionPayload_Plan, interval storepb.Subsc
 	if !slices.Contains(limit.BillingMethods, BillingMethodConfig{Interval: interval}) {
 		return nil, errors.Errorf("billing interval %v is not offered for plan %v", interval, plan)
 	}
-	if seats <= limit.FreeSeatCount {
-		return nil, errors.Errorf("seats must be at least %d, got %d", limit.FreeSeatCount+1, seats)
+	if seats < 1 {
+		return nil, errors.Errorf("seats must be at least 1, got %d", seats)
 	}
 	if limit.MaximumSeatCount >= 0 && seats > limit.MaximumSeatCount {
 		return nil, errors.Errorf("seats %d exceeds maximum %d for plan %v", seats, limit.MaximumSeatCount, plan)
@@ -74,8 +74,6 @@ func (m *PriceModel) GetPlanText() string {
 		return "Pro Plan"
 	case storepb.SubscriptionPayload_ENTERPRISE:
 		return "Enterprise Plan"
-	case storepb.SubscriptionPayload_CLOUD:
-		return "Cloud"
 	default:
 		return "Free Plan"
 	}

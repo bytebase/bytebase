@@ -6,7 +6,6 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
-	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -159,17 +158,6 @@ func TestWorkspacePricingVersion(t *testing.T) {
 	require.Equal(t, int(policy.MaximumSeatCount), state.UserLimit)
 	require.Equal(t, int(policy.MaximumInstanceCount), state.InstanceLimit)
 
-	members := &storepb.Binding{Role: common.FormatRole(store.WorkspaceMemberRole)}
-	for i := range 9 {
-		members.Members = append(members.Members, fmt.Sprintf("users/member%d@example.com", i))
-	}
-	iam := &storepb.IamPolicy{Bindings: []*storepb.Binding{members}}
-	require.NoError(t, userCountGuard(ctx, s.store, licenses, workspace, iam, true))
-	members.Members = append(members.Members, "users/tenth@example.com")
-	err = userCountGuard(ctx, s.store, licenses, workspace, iam, true)
-	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
-	require.NoError(t, userCountGuard(legacy, s.store, licenses, "legacy", iam, true))
-
 	for _, f := range []v1pb.PlanFeature{
 		v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW, v1pb.PlanFeature_FEATURE_CUSTOM_ROLES,
 		v1pb.PlanFeature_FEATURE_JIT, v1pb.PlanFeature_FEATURE_DATA_CLASSIFICATION,
@@ -195,33 +183,20 @@ func TestWorkspacePricingVersion(t *testing.T) {
 	legacyPlans, err := s.ListPurchasePlans(legacy, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
 	require.NoError(t, err)
 	require.Len(t, legacyPlans.Msg.Plans, 2)
-	require.Equal(t, v1pb.PlanType_TEAM, legacyPlans.Msg.Plans[0].Type)
-	require.Equal(t, int32(2000), legacyPlans.Msg.Plans[0].Additionals[0].UnitPrice)
+	team := legacyPlans.Msg.Plans[0]
+	require.Equal(t, v1pb.PlanType_TEAM, team.Type)
+	require.True(t, team.SelfServicePurchase)
+	require.Len(t, team.Additionals, 1)
+	require.Equal(t, int32(2000), team.Additionals[0].UnitPrice)
+	require.Zero(t, team.Additionals[0].FreeCount)
 	require.Equal(t, v1pb.PlanType_ENTERPRISE, legacyPlans.Msg.Plans[1].Type)
 	plans, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
 	require.NoError(t, err)
-	require.Len(t, plans.Msg.Plans, 1)
-	cloud := plans.Msg.Plans[0]
-	require.Equal(t, v1pb.PlanType_CLOUD, cloud.Type)
-	require.True(t, cloud.SelfServicePurchase)
-	require.Len(t, cloud.BillingMethods, 1)
-	require.Equal(t, v1pb.BillingInterval_MONTH, cloud.BillingMethods[0].Interval)
-	require.Len(t, cloud.Additionals, 1)
-	require.True(t, proto.Equal(&v1pb.PurchasePlanAdditional{
-		Type: v1pb.PurchasePlanAdditional_USER, UnitPrice: 5000, FreeCount: 10, MinimumCount: 11, MaximumCount: -1,
-	}, cloud.Additionals[0]))
-	_, err = s.CreatePurchase(legacy, connect.NewRequest(&v1pb.CreatePurchaseRequest{Plan: v1pb.PlanType_CLOUD}))
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = s.UpdatePurchase(legacy, connect.NewRequest(&v1pb.UpdatePurchaseRequest{Plan: v1pb.PlanType_CLOUD}))
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	require.Empty(t, plans.Msg.Plans)
 	_, err = s.StartTrial(ctx, connect.NewRequest(&v1pb.StartTrialRequest{}))
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	_, err = s.CreatePurchase(ctx, connect.NewRequest(&v1pb.CreatePurchaseRequest{Plan: v1pb.PlanType_TEAM}))
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = s.CreatePurchase(ctx, connect.NewRequest(&v1pb.CreatePurchaseRequest{
-		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 10,
-	}))
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	_, err = s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{}))
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	_, err = s.CancelPurchase(ctx, connect.NewRequest(&v1pb.CancelPurchaseRequest{}))

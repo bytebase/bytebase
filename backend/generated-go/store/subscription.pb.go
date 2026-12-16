@@ -80,8 +80,6 @@ const (
 	SubscriptionPayload_PLAN_UNSPECIFIED SubscriptionPayload_Plan = 0
 	SubscriptionPayload_TEAM             SubscriptionPayload_Plan = 1
 	SubscriptionPayload_ENTERPRISE       SubscriptionPayload_Plan = 2
-	// Paid seat capacity, not a license or a change of feature tier.
-	SubscriptionPayload_CLOUD SubscriptionPayload_Plan = 3
 )
 
 // Enum value maps for SubscriptionPayload_Plan.
@@ -90,13 +88,11 @@ var (
 		0: "PLAN_UNSPECIFIED",
 		1: "TEAM",
 		2: "ENTERPRISE",
-		3: "CLOUD",
 	}
 	SubscriptionPayload_Plan_value = map[string]int32{
 		"PLAN_UNSPECIFIED": 0,
 		"TEAM":             1,
 		"ENTERPRISE":       2,
-		"CLOUD":            3,
 	}
 )
 
@@ -192,14 +188,8 @@ type SubscriptionPayload struct {
 	// Stripe integration
 	StripeSubscriptionId string `protobuf:"bytes,8,opt,name=stripe_subscription_id,json=stripeSubscriptionId,proto3" json:"stripe_subscription_id,omitempty"`
 	StripeCustomerId     string `protobuf:"bytes,9,opt,name=stripe_customer_id,json=stripeCustomerId,proto3" json:"stripe_customer_id,omitempty"`
-	// A Cloud checkout reserves the row before contacting Stripe. Its ID binds
-	// retries and payment events to a single checkout, even across replicas.
-	CloudCheckoutId string `protobuf:"bytes,10,opt,name=cloud_checkout_id,json=cloudCheckoutId,proto3" json:"cloud_checkout_id,omitempty"`
-	// Only present during checkout. While pending, status is unspecified,
-	// seat is the requested total and expires_at is the session deadline.
-	StripeCheckoutSessionId string `protobuf:"bytes,11,opt,name=stripe_checkout_session_id,json=stripeCheckoutSessionId,proto3" json:"stripe_checkout_session_id,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *SubscriptionPayload) Reset() {
@@ -295,25 +285,11 @@ func (x *SubscriptionPayload) GetStripeCustomerId() string {
 	return ""
 }
 
-func (x *SubscriptionPayload) GetCloudCheckoutId() string {
-	if x != nil {
-		return x.CloudCheckoutId
-	}
-	return ""
-}
-
-func (x *SubscriptionPayload) GetStripeCheckoutSessionId() string {
-	if x != nil {
-		return x.StripeCheckoutSessionId
-	}
-	return ""
-}
-
 var File_store_subscription_proto protoreflect.FileDescriptor
 
 const file_store_subscription_proto_rawDesc = "" +
 	"\n" +
-	"\x18store/subscription.proto\x12\x0ebytebase.store\x1a\x1fgoogle/protobuf/timestamp.proto\"\xbb\x06\n" +
+	"\x18store/subscription.proto\x12\x0ebytebase.store\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc7\x05\n" +
 	"\x13SubscriptionPayload\x12B\n" +
 	"\x06status\x18\x01 \x01(\x0e2*.bytebase.store.SubscriptionPayload.StatusR\x06status\x129\n" +
 	"\n" +
@@ -325,23 +301,19 @@ const file_store_subscription_proto_rawDesc = "" +
 	"\x04seat\x18\x06 \x01(\x05R\x04seat\x12%\n" +
 	"\x0einstance_count\x18\a \x01(\x05R\rinstanceCount\x124\n" +
 	"\x16stripe_subscription_id\x18\b \x01(\tR\x14stripeSubscriptionId\x12,\n" +
-	"\x12stripe_customer_id\x18\t \x01(\tR\x10stripeCustomerId\x12*\n" +
-	"\x11cloud_checkout_id\x18\n" +
-	" \x01(\tR\x0fcloudCheckoutId\x12;\n" +
-	"\x1astripe_checkout_session_id\x18\v \x01(\tR\x17stripeCheckoutSessionId\"F\n" +
+	"\x12stripe_customer_id\x18\t \x01(\tR\x10stripeCustomerId\"F\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
 	"\x06ACTIVE\x10\x01\x12\n" +
 	"\n" +
 	"\x06PAUSED\x10\x02\x12\f\n" +
-	"\bCANCELED\x10\x03\"A\n" +
+	"\bCANCELED\x10\x03\"6\n" +
 	"\x04Plan\x12\x14\n" +
 	"\x10PLAN_UNSPECIFIED\x10\x00\x12\b\n" +
 	"\x04TEAM\x10\x01\x12\x0e\n" +
 	"\n" +
-	"ENTERPRISE\x10\x02\x12\t\n" +
-	"\x05CLOUD\x10\x03\"H\n" +
+	"ENTERPRISE\x10\x02\"H\n" +
 	"\x0fBillingInterval\x12 \n" +
 	"\x1cBILLING_INTERVAL_UNSPECIFIED\x10\x00\x12\t\n" +
 	"\x05MONTH\x10\x01\x12\b\n" +
