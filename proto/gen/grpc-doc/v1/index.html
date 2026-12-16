@@ -2396,6 +2396,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.NotNullConstraintMetadata"><span class="badge">M</span>NotNullConstraintMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.PackageBodyMetadata"><span class="badge">M</span>PackageBodyMetadata</a>
                 </li>
               
@@ -25565,6 +25569,13 @@ later. </p></td>
 table it inherits from does. PostgreSQL 18 and later. </p></td>
                 </tr>
               
+                <tr>
+                  <td>not_null_constraint_comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment on the column&#39;s NOT NULL constraint. PostgreSQL 18 and later. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -27998,6 +28009,58 @@ as TableMetadata states a table&#39;s. PostgreSQL specific field. </p></td>
 
         
       
+        <h3 id="bytebase.v1.NotNullConstraintMetadata">NotNullConstraintMetadata</h3>
+        <p>NotNullConstraintMetadata is a NOT NULL constraint of a PostgreSQL 18 and</p><p>later partition.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>column</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The column the constraint holds. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name of the constraint. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>no_inherit</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the constraint is NO INHERIT. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_validated</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the constraint is NOT VALID. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment on the constraint. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="bytebase.v1.PackageBodyMetadata">PackageBodyMetadata</h3>
         <p>PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the</p><p>session it was created under, which may differ from the specification's.</p>
 
@@ -29876,6 +29939,15 @@ table&#39;s. PostgreSQL specific field. </p></td>
                   <td></td>
                   <td><p>The placement_policy is the name of the partition&#39;s PLACEMENT POLICY,
 empty when the partition follows its table&#39;s. TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_null_constraints</td>
+                  <td><a href="#bytebase.v1.NotNullConstraintMetadata">NotNullConstraintMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The NOT NULL constraints of a partition. On a column the list leaves out,
+the partition holds its parent&#39;s NOT NULL constraint, if any, under the
+parent&#39;s name. PostgreSQL 18 and later. </p></td>
                 </tr>
               
             </tbody>

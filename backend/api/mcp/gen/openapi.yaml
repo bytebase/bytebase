@@ -11630,6 +11630,10 @@ components:
           description: |-
             Whether the table has the column's NOT NULL constraint only because a
              table it inherits from does. PostgreSQL 18 and later.
+        notNullConstraintComment:
+          type: string
+          title: not_null_constraint_comment
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
       title: ColumnMetadata
       additionalProperties: false
       description: ColumnMetadata is the metadata for columns.
@@ -18713,6 +18717,34 @@ components:
           title: status
       title: NeonProjectDiscoveryFailure
       additionalProperties: false
+    bytebase.v1.NotNullConstraintMetadata:
+      type: object
+      properties:
+        column:
+          type: string
+          title: column
+          description: The column the constraint holds.
+        name:
+          type: string
+          title: name
+          description: The name of the constraint.
+        noInherit:
+          type: boolean
+          title: no_inherit
+          description: Whether the constraint is NO INHERIT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: Whether the constraint is NOT VALID.
+        comment:
+          type: string
+          title: comment
+          description: The comment on the constraint.
+      title: NotNullConstraintMetadata
+      additionalProperties: false
+      description: |-
+        NotNullConstraintMetadata is a NOT NULL constraint of a PostgreSQL 18 and
+         later partition.
     bytebase.v1.OAuth2AuthStyle:
       type: string
       title: OAuth2AuthStyle
@@ -24503,6 +24535,15 @@ components:
           description: |-
             The placement_policy is the name of the partition's PLACEMENT POLICY,
              empty when the partition follows its table's. TiDB specific field.
+        notNullConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.NotNullConstraintMetadata'
+          title: not_null_constraints
+          description: |-
+            The NOT NULL constraints of a partition. On a column the list leaves out,
+             the partition holds its parent's NOT NULL constraint, if any, under the
+             parent's name. PostgreSQL 18 and later.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.

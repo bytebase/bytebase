@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   getSettingByName: vi.fn<() => unknown>(() => undefined),
   upsertSetting: vi.fn(async (_request: unknown): Promise<void> => undefined),
   pushNotification: vi.fn(),
+  notify: vi.fn(),
   useUnsavedChangesGuard: vi.fn(),
   getSetting: vi.fn(async () => undefined as unknown),
   setSettingByName: vi.fn(),
@@ -104,14 +105,16 @@ vi.mock("@/components/ui/tooltip", () => ({
   Tooltip: ({
     children,
     content,
+    render,
   }: {
-    children: ReactNode;
+    children?: ReactNode;
     content: ReactNode;
+    render?: ReactNode;
   }) => (
     <span
       data-tooltip-content={typeof content === "string" ? content : undefined}
     >
-      {children}
+      {render ?? children}
     </span>
   ),
 }));
@@ -154,6 +157,7 @@ vi.mock("@/stores/app", () => {
         getSettingByName: mocks.getSettingByName,
         upsertSetting: mocks.upsertSetting,
         setSettingByName: mocks.setSettingByName,
+        notify: mocks.notify,
       }),
     }
   );
@@ -211,6 +215,7 @@ afterEach(() => {
   mocks.getSettingByName.mockClear();
   mocks.upsertSetting.mockClear();
   mocks.pushNotification.mockClear();
+  mocks.notify.mockClear();
   mocks.useUnsavedChangesGuard.mockClear();
   mocks.validateDraft.mockClear();
   mocks.validateDraftForSave.mockClear();
@@ -268,32 +273,82 @@ function changeInput(input: HTMLInputElement | null, value: string) {
   input?.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+function getSheetDialog() {
+  return document.querySelector<HTMLElement>('[role="dialog"]');
+}
+
+function getSheetTitleInput() {
+  return getSheetDialog()?.querySelector<HTMLInputElement>(
+    'input[placeholder="settings.sensitive-data.semantic-types.title-placeholder"]'
+  ) ?? null;
+}
+
+function getSheetSubmitButton() {
+  return getSheetDialog()?.querySelector<HTMLButtonElement>(
+    'button[type="submit"]'
+  ) ?? null;
+}
+
+function getSheetCancelButton() {
+  return (
+    Array.from(
+      getSheetDialog()?.querySelectorAll<HTMLButtonElement>("button") ?? []
+    ).find((button) => button.textContent === "common.cancel") ?? null
+  );
+}
+
+function getCreateButton(container: HTMLElement) {
+  return (
+    Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => button.textContent === "common.create"
+    ) ?? null
+  );
+}
+
+function getRowById(container: HTMLElement, id: string) {
+  return (
+    Array.from(container.querySelectorAll("tbody tr")).find(
+      (row) => row.querySelector("code")?.textContent === id
+    ) ?? null
+  );
+}
+
+function getRowIds(container: HTMLElement) {
+  return Array.from(container.querySelectorAll("tbody tr")).map(
+    (row) => row.querySelector("code")?.textContent ?? null
+  );
+}
+
 describe("SemanticTypesPage", () => {
   test("retains a semantic type until its confirmed deletion is persisted", async () => {
     mocks.getSettingByName.mockReturnValue({
-      value: { value: { case: "semanticType", value: {
-        types: [{ id: "custom-email", title: "Custom email" }],
-      } } },
+      value: {
+        value: {
+          case: "semanticType",
+          value: {
+            types: [{ id: "custom-email", title: "Custom email" }],
+          },
+        },
+      },
     });
     let finish!: () => void;
-    mocks.upsertSetting.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    mocks.upsertSetting.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
     const { container } = await renderPage();
-    const row = Array.from(container.querySelectorAll("tbody tr")).find(
-      (entry) => entry.textContent?.includes("custom-email")
-    );
-    const edit = Array.from(row?.querySelectorAll<HTMLButtonElement>("button") ?? []).at(-1);
-    act(() => edit?.click());
+    const row = getRowById(container, "custom-email");
     const deleteTrigger = row?.querySelector<HTMLButtonElement>(
-      "button:has(svg.lucide-trash-2)"
+      'button[aria-label="common.delete"]'
     );
-    expect(deleteTrigger).toHaveClass("h-6", "p-1");
-    expect(deleteTrigger).toHaveClass("relative", "after:-inset-1.5");
-    expect(deleteTrigger).not.toHaveClass("h-7", "px-2");
-    expect(deleteTrigger?.querySelector("svg")).toHaveClass("size-4");
+    expect(deleteTrigger).not.toBeNull();
     act(() => deleteTrigger?.click());
     await act(async () => {
       Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
-        .find((button) => button.textContent === "common.delete")?.click();
+        .find((button) => button.textContent === "common.delete")
+        ?.click();
     });
     expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain("custom-email");
@@ -319,23 +374,22 @@ describe("SemanticTypesPage", () => {
         },
       });
       const { container } = await renderPage();
-      const row = Array.from(container.querySelectorAll("tbody tr")).find(
-        (entry) => entry.textContent?.includes("custom-email")
-      );
+      const row = getRowById(container, "custom-email");
       act(() =>
-        row?.querySelector<HTMLButtonElement>('button[aria-label="common.edit"]')?.click()
-      );
-      act(() =>
-        row?.querySelector<HTMLButtonElement>('button[aria-label="common.delete"]')?.click()
+        row
+          ?.querySelector<HTMLButtonElement>(
+            'button[aria-label="common.delete"]'
+          )
+          ?.click()
       );
       if (change === "user") mocks.userName = "users/another@example.com";
       if (change === "workspace") mocks.workspaceName = "workspaces/another";
       if (change === "permission") mocks.hasPermission = false;
       if (change === "feature") mocks.hasFeature = false;
       await act(async () => {
-        document.querySelector<HTMLButtonElement>(
-          '[role="dialog"] button:last-child'
-        )?.click();
+        document
+          .querySelector<HTMLButtonElement>('[role="dialog"] button:last-child')
+          ?.click();
       });
       expect(mocks.upsertSetting).not.toHaveBeenCalled();
       expect(container.textContent).toContain("custom-email");
@@ -346,60 +400,93 @@ describe("SemanticTypesPage", () => {
   );
 
   test("retains a semantic type and its confirmation when deletion fails", async () => {
-    mocks.getSettingByName.mockReturnValue({ value: { value: { case: "semanticType", value: {
-      types: [{ id: "custom-email", title: "Custom email" }],
-    } } } });
+    mocks.getSettingByName.mockReturnValue({
+      value: {
+        value: {
+          case: "semanticType",
+          value: {
+            types: [{ id: "custom-email", title: "Custom email" }],
+          },
+        },
+      },
+    });
     mocks.upsertSetting.mockRejectedValueOnce(new Error("Unavailable"));
     const { container } = await renderPage();
-    const row = Array.from(container.querySelectorAll("tbody tr")).find((entry) => entry.textContent?.includes("custom-email"));
-    act(() => Array.from(row?.querySelectorAll<HTMLButtonElement>("button") ?? []).at(-1)?.click());
-    act(() => row?.querySelector<HTMLButtonElement>("button:has(svg.lucide-trash-2)")?.click());
+    const row = getRowById(container, "custom-email");
+    act(() =>
+      row
+        ?.querySelector<HTMLButtonElement>('button[aria-label="common.delete"]')
+        ?.click()
+    );
     await act(async () => {
       Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
-        .find((button) => button.textContent === "common.delete")?.click();
+        .find((button) => button.textContent === "common.delete")
+        ?.click();
     });
     expect(container.textContent).toContain("custom-email");
     const error = document.querySelector('[role="dialog"] [role="alert"]');
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(error).toHaveTextContent("common.failed");
-    expect(error).not.toHaveTextContent("settings.sensitive-data.semantic-types.error.save-failed");
+    expect(error).not.toHaveTextContent(
+      "settings.sensitive-data.semantic-types.error.save-failed"
+    );
     expect(error).toHaveTextContent("Unavailable");
     expect(mocks.pushNotification).toHaveBeenCalledWith(
       expect.objectContaining({ style: "CRITICAL", description: "Unavailable" })
     );
 
     await act(async () => {
-      document.querySelector<HTMLButtonElement>('[role="dialog"] button:last-child')?.click();
+      document
+        .querySelector<HTMLButtonElement>('[role="dialog"] button:last-child')
+        ?.click();
     });
     expect(mocks.upsertSetting).toHaveBeenCalledTimes(2);
     expect(container.textContent).not.toContain("custom-email");
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
-  test("deletes only the confirmed persisted type while preserving another type's local edits", async () => {
-    mocks.getSettingByName.mockReturnValue({ value: { value: { case: "semanticType", value: {
-      types: [{ id: "type-a", title: "Type A" }, { id: "type-b", title: "Type B" }],
-    } } } });
+  test("deletes only the confirmed custom semantic type while keeping other custom types intact", async () => {
+    mocks.getSettingByName.mockReturnValue({
+      value: {
+        value: {
+          case: "semanticType",
+          value: {
+            types: [
+              { id: "type-a", title: "Type A" },
+              { id: "type-b", title: "Type B" },
+            ],
+          },
+        },
+      },
+    });
     const { container } = await renderPage();
-    const rowFor = (id: string) => Array.from(container.querySelectorAll("tbody tr")).find((row) => row.querySelector("td:nth-child(2)")?.textContent === id)!;
-    for (const id of ["type-a", "type-b"]) {
-      act(() => Array.from(rowFor(id).querySelectorAll<HTMLButtonElement>("button")).at(-1)?.click());
-    }
-    const draftTitle = rowFor("type-b").querySelector<HTMLInputElement>('input[placeholder="settings.sensitive-data.semantic-types.table.title"]')!;
-    act(() => changeInput(draftTitle, "Unsaved Type B"));
-    act(() => rowFor("type-a").querySelector<HTMLButtonElement>('button[aria-label="common.delete"]')?.click());
+    act(() =>
+      getRowById(container, "type-a")
+        ?.querySelector<HTMLButtonElement>('button[aria-label="common.delete"]')
+        ?.click()
+    );
     await act(async () => {
-      Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "common.delete")?.click();
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
+        .find((button) => button.textContent === "common.delete")
+        ?.click();
     });
     expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
-    const savedTypes = (mocks.upsertSetting.mock.calls[0][0] as { value: { value: { value: { types: Array<{ id: string; title: string }> } } } }).value.value.value.types;
-    expect(savedTypes).toEqual([expect.objectContaining({ id: "type-b", title: "Type B" })]);
+    const savedTypes = (
+      mocks.upsertSetting.mock.calls[0][0] as {
+        value: {
+          value: { value: { types: Array<{ id: string; title: string }> } };
+        };
+      }
+    ).value.value.value.types;
+    expect(savedTypes).toEqual([
+      expect.objectContaining({ id: "type-b", title: "Type B" }),
+    ]);
     expect(container.textContent).not.toContain("type-a");
-    expect(rowFor("type-b").querySelector<HTMLInputElement>('input[placeholder="settings.sensitive-data.semantic-types.table.title"]')?.value).toBe("Unsaved Type B");
+    expect(container.textContent).toContain("type-b");
   });
 
   test("keeps the MD5 salt editable by the member but hidden from Agent DOM inspection", async () => {
-    const { container } = await renderPage();
+    await renderPage();
     const secret = "PRIVATE_MD5_SALT";
     const draft = {
       ...draftFixture(),
@@ -414,13 +501,7 @@ describe("SemanticTypesPage", () => {
     await act(async () => {
       await mocks.target?.open(draft, "chat-test", originFixture());
     });
-    const row = Array.from(container.querySelectorAll("tbody tr")).find(
-      (item) => item.textContent?.includes(draft.id)
-    );
-    await act(async () =>
-      row?.querySelector<HTMLButtonElement>("td:nth-child(5) button")?.click()
-    );
-    const saltInput = document.querySelector<HTMLInputElement>(
+    const saltInput = getSheetDialog()?.querySelector<HTMLInputElement>(
       'input[placeholder="settings.sensitive-data.algorithms.md5-mask.salt"]'
     );
     expect(saltInput?.value).toBe(secret);
@@ -430,13 +511,13 @@ describe("SemanticTypesPage", () => {
     expect(JSON.stringify(await lazyExtractDomRefSuggestions())).not.toContain(
       secret
     );
-    act(() => changeInput(saltInput, "member-updated-private-salt"));
+    act(() => changeInput(saltInput ?? null, "member-updated-private-salt"));
     expect(saltInput?.value).toBe("member-updated-private-salt");
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
   });
 
   test("rejects an Agent draft when its selected chat changes during validation", async () => {
-    const { container } = await renderPage();
+    await renderPage();
     let finish!: (value: unknown) => void;
     mocks.validateDraft.mockImplementationOnce(
       () =>
@@ -452,11 +533,7 @@ describe("SemanticTypesPage", () => {
     mocks.currentChatId = "another-chat";
     finish(draftFixture());
     await expect(opening).rejects.toThrow();
-    expect(
-      container.querySelector(
-        'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-      )
-    ).toBeNull();
+    expect(getSheetDialog()).toBeNull();
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
   });
 
@@ -476,16 +553,10 @@ describe("SemanticTypesPage", () => {
   );
 
   test("preserves a member-edited icon when saving an Agent semantic type", async () => {
-    const { container } = await renderPage();
+    await renderPage();
     await act(async () => {
       await mocks.target?.open(draftFixture(), "chat-test", originFixture());
     });
-    const row = Array.from(container.querySelectorAll("tbody tr")).find(
-      (item) => item.textContent?.includes(draftFixture().id)
-    );
-    await act(async () =>
-      row?.querySelector<HTMLButtonElement>("td:first-child button")?.click()
-    );
     const icon = "data:image/png;base64,eA==";
     vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(
       function (this: FileReader) {
@@ -496,27 +567,18 @@ describe("SemanticTypesPage", () => {
         );
       }
     );
-    const input =
-      document.querySelector<HTMLInputElement>('input[type="file"]');
-    expect(input).not.toBeNull();
-    Object.defineProperty(input, "files", {
+    const fileInput =
+      getSheetDialog()?.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(fileInput).not.toBeNull();
+    Object.defineProperty(fileInput, "files", {
       configurable: true,
       value: [new File(["x"], "icon.png", { type: "image/png" })],
     });
     await act(async () => {
-      input?.dispatchEvent(new Event("change", { bubbles: true }));
+      fileInput?.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    const popover = input?.parentElement?.parentElement;
-    expect(popover).not.toBeNull();
-    await act(async () =>
-      Array.from(popover?.querySelectorAll("button") ?? [])
-        .find((button) => button.textContent === "common.update")
-        ?.click()
-    );
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
     const request = mocks.upsertSetting.mock.calls.at(-1)?.[0] as
@@ -525,7 +587,7 @@ describe("SemanticTypesPage", () => {
     expect(request?.value.value.value.types.at(-1)?.icon).toBe(icon);
   });
 
-  test("opens an Agent type as an unsaved prefilled row and saves only after native confirmation", async () => {
+  test("opens an Agent type as a prefilled sheet and saves only after native confirmation", async () => {
     const { container } = await renderPage();
     expect(mocks.target).toBeDefined();
     const before = await mocks.target?.getSnapshot();
@@ -535,17 +597,11 @@ describe("SemanticTypesPage", () => {
       await mocks.target?.open(draftFixture(), "chat-test", originFixture());
     });
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
-    expect(
-      container.querySelector<HTMLInputElement>(
-        'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-      )?.value
-    ).toBe("Custom email");
+    expect(getSheetTitleInput()?.value).toBe("Custom email");
     expect((await mocks.target?.getSnapshot())?.busy).toBe(true);
 
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
     expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
@@ -555,23 +611,18 @@ describe("SemanticTypesPage", () => {
       "draft-test",
       "created"
     );
-    expect(
-      container.querySelector(
-        'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-      )
-    ).toBeNull();
+    expect(getSheetTitleInput()).toBeNull();
+    expect(getRowIds(container)[0]).toBe(draftFixture().id);
   });
 
   test("allows native form confirmation after the member switches Agent chats", async () => {
-    const { container } = await renderPage();
+    await renderPage();
     await act(async () => {
       await mocks.target?.open(draftFixture(), "chat-test", originFixture());
     });
     mocks.currentChatId = "another-chat";
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
     expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
@@ -583,72 +634,38 @@ describe("SemanticTypesPage", () => {
     );
   });
 
-  test.each([false, true])(
-    "finishes a saved Agent type despite receipt persistence failure (other unsaved row: %s)",
-    async (hasOtherUnsavedRow) => {
-      const { container } = await renderPage();
-      await act(async () => {
-        await mocks.target?.open(draftFixture(), "chat-test", originFixture());
-      });
-      if (hasOtherUnsavedRow) {
-        act(() =>
-          Array.from(container.querySelectorAll("button"))
-            .find((button) => button.textContent === "common.create")
-            ?.click()
-        );
-        act(() =>
-          changeInput(
-            Array.from(
-              container.querySelectorAll<HTMLInputElement>(
-                'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-              )
-            ).at(-1) ?? null,
-            "Other local type"
-          )
-        );
-      }
-      mocks.recordHandoff.mockImplementationOnce(() => {
-        throw new DOMException("Storage quota exhausted", "QuotaExceededError");
-      });
+  test("finishes a saved Agent type despite receipt persistence failure", async () => {
+    const { container } = await renderPage();
+    await act(async () => {
+      await mocks.target?.open(draftFixture(), "chat-test", originFixture());
+    });
+    mocks.recordHandoff.mockImplementationOnce(() => {
+      throw new DOMException("Storage quota exhausted", "QuotaExceededError");
+    });
 
-      await act(async () => {
-        container
-          .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-          ?.click();
-        await Promise.resolve();
-      });
+    await act(async () => {
+      getSheetSubmitButton()?.click();
+      await Promise.resolve();
+    });
 
-      expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
-      const request = mocks.upsertSetting.mock.calls[0][0] as {
-        value: { value: { value: { types: Array<{ id: string }> } } };
-      };
-      expect(request.value.value.value.types.map(({ id }) => id)).toEqual([
-        "329ea6d8-86f1-4c50-9541-c73b61403816",
-      ]);
-      expect(container.textContent).not.toContain(
-        "agent.semantic-type-draft.save-failed"
-      );
-      const savedRow = Array.from(container.querySelectorAll("tbody tr")).find(
-        (row) => row.textContent?.includes(draftFixture().id)
-      );
-      expect(savedRow?.textContent).toContain("Custom email");
-      expect(savedRow?.querySelector("input")).toBeNull();
-      expect(
-        Array.from(
-          container.querySelectorAll<HTMLInputElement>(
-            'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-          )
-        ).map(({ value }) => value)
-      ).toEqual(hasOtherUnsavedRow ? ["Other local type"] : []);
-      expect((await mocks.target?.getSnapshot())?.busy).toBe(hasOtherUnsavedRow);
-      expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(
-        hasOtherUnsavedRow
-      );
-    }
-  );
+    expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
+    const request = mocks.upsertSetting.mock.calls[0][0] as {
+      value: { value: { value: { types: Array<{ id: string }> } } };
+    };
+    expect(request.value.value.value.types.map(({ id }) => id)).toEqual([
+      "329ea6d8-86f1-4c50-9541-c73b61403816",
+    ]);
+    expect(container.textContent).not.toContain(
+      "agent.semantic-type-draft.save-failed"
+    );
+    const savedRow = getRowById(container, draftFixture().id);
+    expect(savedRow?.textContent).toContain("Custom email");
+    expect((await mocks.target?.getSnapshot())?.busy).toBe(false);
+    expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
+  });
 
   test("reads semantic types once at save and preserves fresh types with duplicate titles and algorithms", async () => {
-    const { container } = await renderPage();
+    await renderPage();
     await act(async () => {
       await mocks.target?.open(draftFixture(), "chat-test", originFixture());
     });
@@ -658,9 +675,7 @@ describe("SemanticTypesPage", () => {
     });
     mocks.getSetting.mockClear();
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
     expect(mocks.getSetting).toHaveBeenCalledTimes(1);
@@ -682,7 +697,7 @@ describe("SemanticTypesPage", () => {
   });
 
   test.each(["create", "edit"])(
-    "refuses Agent opening while a manual %s is active",
+    "refuses Agent opening while a manual %s sheet is open",
     async (mode) => {
       if (mode === "edit") {
         mocks.getSettingByName.mockReturnValue({
@@ -699,31 +714,26 @@ describe("SemanticTypesPage", () => {
       const { container } = await renderPage();
       act(() => {
         if (mode === "create") {
-          Array.from(container.querySelectorAll("button"))
-            .find((button) => button.textContent === "common.create")
-            ?.click();
+          getCreateButton(container)?.click();
         } else {
-          const row = Array.from(container.querySelectorAll("tbody tr")).find(
-            (row) => row.textContent?.includes("existing-custom")
-          );
-          Array.from(row?.querySelectorAll<HTMLButtonElement>("button") ?? [])
-            .at(-1)
+          getRowById(container, "existing-custom")
+            ?.querySelector<HTMLButtonElement>(
+              'button[aria-label="common.edit"]'
+            )
             ?.click();
         }
       });
       await expect(
         mocks.target?.open(draftFixture(), "chat-test", originFixture())
       ).rejects.toThrow();
-      expect(
-        container.querySelectorAll(
-          'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-        )
-      ).toHaveLength(1);
+      expect(getSheetTitleInput()?.value).toBe(
+        mode === "create" ? "" : "Existing type"
+      );
       expect(mocks.upsertSetting).not.toHaveBeenCalled();
     }
   );
 
-  test("rejects a stale source identity before prefilling any row", async () => {
+  test("rejects a stale source identity before opening any sheet", async () => {
     await renderPage();
     await expect(
       mocks.target?.open(draftFixture(), "chat-test", {
@@ -746,7 +756,7 @@ describe("SemanticTypesPage", () => {
     expect(mocks.validateDraft).not.toHaveBeenCalled();
   });
 
-  test("refuses to replace edits made while an Agent draft is being validated", async () => {
+  test("refuses to replace a sheet opened while an Agent draft is being validated", async () => {
     const { container } = await renderPage();
     let resolve!: (value: unknown) => void;
     mocks.validateDraft.mockImplementationOnce(
@@ -760,18 +770,12 @@ describe("SemanticTypesPage", () => {
       "chat-test",
       originFixture()
     );
-    act(() =>
-      Array.from(container.querySelectorAll("button"))
-        .find((button) => button.textContent === "common.create")
-        ?.click()
-    );
+    act(() => getCreateButton(container)?.click());
     resolve(draftFixture());
-    await expect(opening).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
-    expect(
-      container.querySelectorAll(
-        'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-      )
-    ).toHaveLength(1);
+    await expect(opening).rejects.toMatchObject({
+      name: "DraftHandoffBlockedError",
+    });
+    expect(getSheetTitleInput()?.value).toBe("");
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
   });
 
@@ -784,71 +788,29 @@ describe("SemanticTypesPage", () => {
       new Error("Permission revoked")
     );
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
-    const alert = container.querySelector('[role="alert"]');
+    const alert = getSheetDialog()?.querySelector('[role="alert"]');
     expect(alert).toHaveTextContent("agent.semantic-type-draft.save-failed");
     expect(alert).toHaveClass("border-error/40", "bg-error/10");
-    expect(
-      container.querySelector(
-        'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-      )
-    ).not.toBeNull();
-    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="common.cancel"]')!.click());
     expect(container.querySelector('[role="alert"]')).toBeNull();
-  });
+    expect(getSheetTitleInput()).not.toBeNull();
 
-  test("preserves other unsaved rows when the Agent type is saved", async () => {
-    const { container } = await renderPage();
-    await act(async () => {
-      await mocks.target?.open(draftFixture(), "chat-test", originFixture());
-    });
-    act(() =>
-      Array.from(container.querySelectorAll("button"))
-        .find((button) => button.textContent === "common.create")
-        ?.click()
-    );
-    act(() =>
-      changeInput(
-        Array.from(
-          container.querySelectorAll<HTMLInputElement>(
-            'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-          )
-        ).at(-1) ?? null,
-        "Other local type"
-      )
-    );
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
-      await Promise.resolve();
-    });
-    expect(
-      Array.from(
-        container.querySelectorAll<HTMLInputElement>(
-          'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-        )
-      ).map(({ value }) => value)
-    ).toEqual(["Other local type"]);
-    expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
+    act(() => getSheetCancelButton()?.click());
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
   test("does not overwrite settings when the fresh semantic-type read is unavailable", async () => {
-    const { container } = await renderPage();
+    await renderPage();
     await act(async () => {
       await mocks.target?.open(draftFixture(), "chat-test", originFixture());
     });
     mocks.getSetting.mockResolvedValue(undefined);
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
@@ -856,7 +818,7 @@ describe("SemanticTypesPage", () => {
   });
 
   test("rejects a fresh type ID collision without saving", async () => {
-    const { container } = await renderPage();
+    await renderPage();
     await act(async () => {
       await mocks.target?.open(draftFixture(), "chat-test", originFixture());
     });
@@ -866,9 +828,7 @@ describe("SemanticTypesPage", () => {
       },
     });
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
@@ -876,7 +836,7 @@ describe("SemanticTypesPage", () => {
   });
 
   test("rechecks the owner after the final settings read before saving", async () => {
-    const { container } = await renderPage();
+    await renderPage();
     await act(async () => {
       await mocks.target?.open(draftFixture(), "chat-test", originFixture());
     });
@@ -888,9 +848,7 @@ describe("SemanticTypesPage", () => {
         })
     );
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
     mocks.userName = "users/another@example.com";
@@ -905,63 +863,39 @@ describe("SemanticTypesPage", () => {
   });
 
   test("keeps an Agent draft editable when the server rejects its save", async () => {
-    const { container } = await renderPage();
+    await renderPage();
     await act(async () => {
       await mocks.target?.open(draftFixture(), "chat-test", originFixture());
     });
     mocks.upsertSetting.mockRejectedValueOnce(new Error("Request failed"));
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
-    expect(
-      container.querySelector<HTMLInputElement>(
-        'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-      )?.disabled
-    ).toBe(false);
+    expect(getSheetTitleInput()?.disabled).toBe(false);
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(
+    expect(getSheetDialog()?.textContent).toContain(
       "agent.semantic-type-draft.save-failed"
     );
     expect(mocks.pushNotification).not.toHaveBeenCalled();
   });
 
-  test("editing the Agent draft algorithm does not save its type", async () => {
-    const { container } = await renderPage();
+  test("editing the Agent draft algorithm inline does not save its type until Create is clicked", async () => {
+    await renderPage();
     await act(async () => {
       await mocks.target?.open(draftFixture(), "chat-test", originFixture());
     });
-    const row = Array.from(container.querySelectorAll("tbody tr")).find(
-      (item) => item.textContent?.includes(draftFixture().id)
-    );
-    await act(async () => {
-      row?.querySelector<HTMLButtonElement>("td:nth-child(5) button")?.click();
-    });
-    const drawer = document.querySelector('[role="dialog"]');
-    expect(drawer).not.toBeNull();
     act(() =>
       changeInput(
-        drawer?.querySelector<HTMLInputElement>(
+        getSheetDialog()?.querySelector<HTMLInputElement>(
           'input[placeholder="settings.sensitive-data.algorithms.full-mask.substitution"]'
         ) ?? null,
         "redacted"
       )
     );
-    await act(async () => {
-      Array.from(drawer?.querySelectorAll("button") ?? [])
-        .find((button) => button.textContent === "common.update")
-        ?.click();
-    });
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
-    expect(
-      container.querySelector('button[aria-label="common.confirm"]')
-    ).not.toBeNull();
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
     expect(mocks.validateDraftForSave).toHaveBeenLastCalledWith(
@@ -978,7 +912,7 @@ describe("SemanticTypesPage", () => {
   });
 
   test("leaves notification to the RPC when access changes after the draft write starts", async () => {
-    const { container } = await renderPage();
+    await renderPage();
     await act(async () => {
       await mocks.target?.open(draftFixture(), "chat-test", originFixture());
     });
@@ -987,65 +921,67 @@ describe("SemanticTypesPage", () => {
       throw new Error("Request failed");
     });
     await act(async () => {
-      container.querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')?.click();
+      getSheetSubmitButton()?.click();
     });
     expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[role="alert"]')).toHaveTextContent("agent.semantic-type-draft.save-failed");
+    expect(getSheetDialog()?.querySelector('[role="alert"]')).toHaveTextContent(
+      "agent.semantic-type-draft.save-failed"
+    );
     expect(mocks.pushNotification).not.toHaveBeenCalled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
   });
 
-  test.each(["user", "workspace", "permission", "feature", "subscription refresh"])(
-    "blocks saving after %s eligibility changes",
-    async (change) => {
-      const { container } = await renderPage();
-      await act(async () => {
-        await mocks.target?.open(draftFixture(), "chat-test", originFixture());
+  test.each([
+    "user",
+    "workspace",
+    "permission",
+    "feature",
+    "subscription refresh",
+  ])("blocks saving after %s eligibility changes", async (change) => {
+    await renderPage();
+    await act(async () => {
+      await mocks.target?.open(draftFixture(), "chat-test", originFixture());
+    });
+    if (change === "user") mocks.userName = "users/another@example.com";
+    if (change === "workspace") mocks.workspaceName = "workspaces/another";
+    if (change === "permission") mocks.hasPermission = false;
+    if (change === "feature") mocks.hasFeature = false;
+    if (change === "subscription refresh") {
+      mocks.validateDraftForSave.mockImplementationOnce(async () => {
+        mocks.hasFeature = false;
+        throw new Error("Masking is unavailable");
       });
-      if (change === "user") mocks.userName = "users/another@example.com";
-      if (change === "workspace") mocks.workspaceName = "workspaces/another";
-      if (change === "permission") mocks.hasPermission = false;
-      if (change === "feature") mocks.hasFeature = false;
-      if (change === "subscription refresh") {
-        mocks.validateDraftForSave.mockImplementationOnce(async () => {
-          mocks.hasFeature = false;
-          throw new Error("Masking is unavailable");
-        });
-      }
-      await act(async () => {
-        container
-          .querySelector<HTMLButtonElement>(
-            'button[aria-label="common.confirm"]'
-          )
-          ?.click();
-        await Promise.resolve();
-      });
-      expect(mocks.upsertSetting).not.toHaveBeenCalled();
-      expect(mocks.recordHandoff).not.toHaveBeenCalled();
-      const alert = container.querySelector('[role="alert"]');
-      if (change === "user" || change === "workspace") {
-        expect(alert).toBeNull();
-        expect(mocks.pushNotification).not.toHaveBeenCalled();
-      } else {
-        const detail = change === "permission"
+    }
+    await act(async () => {
+      getSheetSubmitButton()?.click();
+      await Promise.resolve();
+    });
+    expect(mocks.upsertSetting).not.toHaveBeenCalled();
+    expect(mocks.recordHandoff).not.toHaveBeenCalled();
+    const alert = getSheetDialog()?.querySelector('[role="alert"]');
+    if (change === "user" || change === "workspace") {
+      expect(alert).toBeNull();
+      expect(mocks.pushNotification).not.toHaveBeenCalled();
+    } else {
+      const detail =
+        change === "permission"
           ? "common.missing-required-permission"
           : "agent.masking.unmask-method.exemption-feature-unavailable";
-        expect(alert).toHaveTextContent("agent.semantic-type-draft.save-failed");
-        expect(alert).toHaveTextContent(detail);
-        expect(mocks.pushNotification).toHaveBeenCalledTimes(1);
-        expect(mocks.pushNotification).toHaveBeenCalledWith(
-          expect.objectContaining({
-            style: "CRITICAL",
-            title: "agent.semantic-type-draft.save-failed",
-            description: detail,
-          })
-        );
-      }
+      expect(alert).toHaveTextContent("agent.semantic-type-draft.save-failed");
+      expect(alert).toHaveTextContent(detail);
+      expect(mocks.pushNotification).toHaveBeenCalledTimes(1);
+      expect(mocks.pushNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          style: "CRITICAL",
+          title: "agent.semantic-type-draft.save-failed",
+          description: detail,
+        })
+      );
     }
-  );
+  });
 
   test("prevents duplicate saves and keeps the draft while the request is pending", async () => {
-    const { container } = await renderPage();
+    await renderPage();
     await act(async () => {
       await mocks.target?.open(draftFixture(), "chat-test", originFixture());
     });
@@ -1057,20 +993,14 @@ describe("SemanticTypesPage", () => {
         })
     );
     await act(async () => {
-      const button = container.querySelector<HTMLButtonElement>(
-        'button[aria-label="common.confirm"]'
-      );
+      const button = getSheetSubmitButton();
       button?.click();
       button?.click();
       await Promise.resolve();
     });
     expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
-    expect(
-      container.querySelector(
-        'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-      )
-    ).not.toBeNull();
+    expect(getSheetTitleInput()).not.toBeNull();
     await act(async () => {
       finish();
       await Promise.resolve();
@@ -1078,46 +1008,27 @@ describe("SemanticTypesPage", () => {
     expect(mocks.recordHandoff).toHaveBeenCalledTimes(1);
   });
 
-  test("preserves the normal manual Create workflow", async () => {
+  test("creates a manual semantic type in the sheet and places it above built-in types", async () => {
     const { container } = await renderPage();
-    act(() =>
-      Array.from(container.querySelectorAll("button"))
-        .find((button) => button.textContent === "common.create")
-        ?.click()
-    );
-    act(() =>
-      changeInput(
-        container.querySelector(
-          'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-        ),
-        "Manual type"
-      )
-    );
+    act(() => getCreateButton(container)?.click());
+    act(() => changeInput(getSheetTitleInput(), "Manual type"));
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
     expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
     expect(mocks.validateDraft).not.toHaveBeenCalled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
+    const firstRow = container.querySelector("tbody tr");
+    expect(firstRow?.textContent).toContain("Manual type");
+    expect(getRowIds(container)[1]).toBe("bb.email");
   });
 
   test("lets the toolbar actions wrap within the available width", async () => {
     mocks.getSettingByName.mockReturnValue(undefined);
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    roots.push(root);
+    const { container } = await renderPage();
 
-    await act(async () => {
-      root.render(<SemanticTypesPage />);
-      await Promise.resolve();
-    });
-
-    const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "common.create"
-    );
+    const createButton = getCreateButton(container);
     const group = createButton?.parentElement;
     expect(group?.classList.contains("flex-wrap")).toBe(true);
     expect(group?.classList.contains("gap-2")).toBe(true);
@@ -1127,17 +1038,10 @@ describe("SemanticTypesPage", () => {
 
   test("keeps the semantic type table horizontally scrollable on narrow screens", async () => {
     mocks.getOrFetchSettingByName.mockReturnValueOnce(new Promise(() => {}));
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    roots.push(root);
-
-    await act(async () => {
-      root.render(<SemanticTypesPage />);
-      await Promise.resolve();
-    });
+    const { container } = await renderPage();
 
     const table = container.querySelector("table");
-    expect(table?.classList.contains("min-w-5xl")).toBe(true);
+    expect(table?.classList.contains("min-w-2xl")).toBe(true);
     expect(table?.parentElement?.classList.contains("overflow-x-auto")).toBe(
       true
     );
@@ -1145,14 +1049,7 @@ describe("SemanticTypesPage", () => {
 
   test("shows built-in semantic types without installing templates", async () => {
     mocks.getOrFetchSettingByName.mockReturnValueOnce(new Promise(() => {}));
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    roots.push(root);
-
-    await act(async () => {
-      root.render(<SemanticTypesPage />);
-      await Promise.resolve();
-    });
+    const { container } = await renderPage();
 
     const text = container.textContent ?? "";
     expect(text).toContain("bb.email");
@@ -1165,7 +1062,7 @@ describe("SemanticTypesPage", () => {
     );
   });
 
-  test("does not duplicate built-in semantic types already stored in the workspace setting", async () => {
+  test("does not duplicate built-in semantic types already stored in the workspace setting and places custom types first", async () => {
     mocks.getSettingByName.mockReturnValue({
       value: {
         value: {
@@ -1181,19 +1078,10 @@ describe("SemanticTypesPage", () => {
         },
       },
     });
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    roots.push(root);
+    const { container } = await renderPage();
 
-    await act(async () => {
-      root.render(<SemanticTypesPage />);
-      await Promise.resolve();
-    });
-
-    const renderedIds = Array.from(
-      container.querySelectorAll("tbody tr td:nth-child(2)")
-    ).map((cell) => cell.textContent);
-    expect(renderedIds).toEqual([
+    expect(getRowIds(container)).toEqual([
+      "email",
       "bb.email",
       "bb.phone",
       "bb.person_name",
@@ -1205,39 +1093,25 @@ describe("SemanticTypesPage", () => {
       "bb.ip_address",
       "bb.secret",
       "bb.sensitive",
-      "email",
     ]);
   });
 
-  test("explains why a new semantic type cannot be submitted", async () => {
-    mocks.getSettingByName.mockReturnValue(undefined);
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    roots.push(root);
+  test("shows an inline validation error beside Title when submitting an empty semantic type", async () => {
+    const { container } = await renderPage();
+    act(() => getCreateButton(container)?.click());
 
     await act(async () => {
-      root.render(<SemanticTypesPage />);
-      await Promise.resolve();
+      getSheetSubmitButton()?.click();
     });
-
-    const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "common.create"
+    const error = getSheetDialog()?.querySelector('[role="alert"]');
+    expect(error).toHaveTextContent(
+      "settings.sensitive-data.semantic-types.error.title-required"
     );
-    expect(createButton).toBeDefined();
-    act(() => createButton?.click());
-
-    const confirmButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="common.confirm"]'
-    );
-    expect(confirmButton?.disabled).toBe(true);
-    expect(
-      confirmButton
-        ?.closest("[data-tooltip-content]")
-        ?.getAttribute("data-tooltip-content")
-    ).toBe("settings.sensitive-data.semantic-types.error.title-required");
-    expect(container.textContent).toContain(
-      "settings.sensitive-data.semantic-types.table.title"
-    );
+    const titleInput = getSheetTitleInput();
+    expect(titleInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(titleInput?.getAttribute("aria-describedby")).toBe(error?.id);
+    expect(getSheetSubmitButton()?.disabled).toBe(true);
+    expect(mocks.upsertSetting).not.toHaveBeenCalled();
   });
 
   test("guards navigation while a semantic type is being created or edited", async () => {
@@ -1249,49 +1123,24 @@ describe("SemanticTypesPage", () => {
         },
       },
     });
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    roots.push(root);
-
-    await act(async () => {
-      root.render(<SemanticTypesPage />);
-      await Promise.resolve();
-    });
+    const { container } = await renderPage();
 
     expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
 
-    const createButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "common.create"
-    );
-    act(() => createButton?.click());
+    act(() => getCreateButton(container)?.click());
     expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
 
-    const cancelButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.querySelector("svg.lucide-undo-2")
-    );
-    act(() => cancelButton?.click());
+    act(() => getSheetCancelButton()?.click());
     expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
 
-    const emailRow = Array.from(container.querySelectorAll("tbody tr")).find(
-      (row) => row.querySelector("td:nth-child(2)")?.textContent === "email"
+    act(() =>
+      getRowById(container, "email")
+        ?.querySelector<HTMLButtonElement>('button[aria-label="common.edit"]')
+        ?.click()
     );
-    const editButton = Array.from(
-      emailRow?.querySelectorAll<HTMLButtonElement>("button") ?? []
-    ).at(-1);
-    act(() => editButton?.click());
     expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
 
-    const titleInput = emailRow?.querySelector<HTMLInputElement>(
-      'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-    );
-    act(() => {
-      const descriptor = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value"
-      );
-      descriptor?.set?.call(titleInput, "Email address");
-      titleInput?.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    act(() => changeInput(getSheetTitleInput(), "Email address"));
     expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
   });
 
@@ -1309,44 +1158,17 @@ describe("SemanticTypesPage", () => {
         },
       },
     });
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    roots.push(root);
+    const { container } = await renderPage();
 
+    act(() =>
+      getRowById(container, "email")
+        ?.querySelector<HTMLButtonElement>('button[aria-label="common.edit"]')
+        ?.click()
+    );
+    act(() => changeInput(getSheetTitleInput(), "Email address"));
+    expect(getSheetSubmitButton()?.disabled).toBe(false);
     await act(async () => {
-      root.render(<SemanticTypesPage />);
-      await Promise.resolve();
-    });
-
-    const emailRow = Array.from(container.querySelectorAll("tbody tr")).find(
-      (row) => row.querySelector("td:nth-child(2)")?.textContent === "email"
-    );
-    expect(emailRow).toBeDefined();
-    const editButton = Array.from(
-      emailRow?.querySelectorAll<HTMLButtonElement>("button") ?? []
-    ).at(-1);
-    expect(editButton).toBeDefined();
-    act(() => editButton?.click());
-
-    const titleInput = emailRow?.querySelector<HTMLInputElement>(
-      'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-    );
-    expect(titleInput).toBeDefined();
-    act(() => {
-      const descriptor = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value"
-      );
-      descriptor?.set?.call(titleInput, "Email address");
-      titleInput?.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-
-    const confirmButton = emailRow?.querySelector<HTMLButtonElement>(
-      'button[aria-label="common.confirm"]'
-    );
-    expect(confirmButton?.disabled).toBe(false);
-    act(() => confirmButton?.click());
-    await act(async () => {
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
 
@@ -1365,12 +1187,9 @@ describe("SemanticTypesPage", () => {
     ]);
   });
 
-  test("displays the 11 new built-in entity types with Built-in badges and hides legacy bb.default/bb.default-partial", async () => {
+  test("displays the 11 new built-in entity types with Built-in badges, hides legacy defaults, and omits algorithm column when unused", async () => {
     const { container } = await renderPage();
-    const rowIds = Array.from(container.querySelectorAll("tbody tr")).map(
-      (row) => row.querySelector("td:nth-child(2)")?.textContent
-    );
-    expect(rowIds).toEqual([
+    expect(getRowIds(container)).toEqual([
       "bb.email",
       "bb.phone",
       "bb.person_name",
@@ -1383,14 +1202,15 @@ describe("SemanticTypesPage", () => {
       "bb.secret",
       "bb.sensitive",
     ]);
-    expect(rowIds).not.toContain("bb.default");
-    expect(rowIds).not.toContain("bb.default-partial");
     expect(container.textContent).toContain(
       "settings.sensitive-data.semantic-types.built-in"
     );
+    expect(container.textContent).not.toContain(
+      "settings.sensitive-data.semantic-types.table.masking-algorithm"
+    );
   });
 
-  test("creates a new custom semantic type without an algorithm and clears legacy fallback algorithm on existing custom type", async () => {
+  test("creates a new custom semantic type without an algorithm and removes legacy fallback algorithm via edit sheet", async () => {
     mocks.getSettingByName.mockReturnValue({
       value: {
         value: {
@@ -1418,38 +1238,51 @@ describe("SemanticTypesPage", () => {
     });
     const { container } = await renderPage();
 
-    // Existing custom type shows the legacy fallback badge and can clear it.
+    // Existing legacy custom type shows the legacy fallback badge in the table.
     expect(container.textContent).toContain(
       "settings.sensitive-data.semantic-types.legacy-fallback-algorithm"
     );
-    const removeFallbackBtn = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="settings.sensitive-data.semantic-types.remove-fallback-algorithm"]'
+    act(() =>
+      getRowById(container, "legacy-custom")
+        ?.querySelector<HTMLButtonElement>('button[aria-label="common.edit"]')
+        ?.click()
     );
-    expect(removeFallbackBtn).not.toBeNull();
+    const removeFallbackBtn = Array.from(
+      getSheetDialog()?.querySelectorAll<HTMLButtonElement>("button") ?? []
+    ).find(
+      (button) =>
+        button.textContent ===
+        "settings.sensitive-data.semantic-types.remove-fallback-algorithm"
+    );
+    expect(removeFallbackBtn).toBeDefined();
+    act(() => removeFallbackBtn?.click());
     await act(async () => {
-      removeFallbackBtn?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
+
     const afterRemove = mocks.upsertSetting.mock.calls.at(-1)?.[0] as {
       value?: {
-        value?: { value?: { types?: Array<{ id: string; algorithm?: unknown }> } };
+        value?: {
+          value?: { types?: Array<{ id: string; algorithm?: unknown }> };
+        };
       };
     };
-    expect(afterRemove?.value?.value?.value?.types?.[0]?.algorithm).toBeUndefined();
+    expect(
+      afterRemove?.value?.value?.value?.types?.[0]?.algorithm
+    ).toBeUndefined();
+    expect(container.textContent).not.toContain(
+      "settings.sensitive-data.semantic-types.legacy-fallback-algorithm"
+    );
 
     // Creating a new custom semantic type does not ask for an algorithm and saves algorithm: undefined.
-    const createBtn = Array.from(container.querySelectorAll("button")).find(
-      (b) => b.textContent?.includes("common.create")
+    act(() => getCreateButton(container)?.click());
+    expect(getSheetDialog()?.textContent).not.toContain(
+      "settings.sensitive-data.semantic-types.table.masking-algorithm"
     );
-    act(() => createBtn?.click());
-    const titleInput = container.querySelector<HTMLInputElement>(
-      'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-    );
-    act(() => changeInput(titleInput, "Employee ID"));
+    act(() => changeInput(getSheetTitleInput(), "Employee ID"));
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="common.confirm"]')
-        ?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
     const afterCreate = mocks.upsertSetting.mock.calls.at(-1)?.[0] as {
@@ -1464,111 +1297,22 @@ describe("SemanticTypesPage", () => {
     expect(created?.algorithm).toBeUndefined();
   });
 
-  test("shows an algorithm update failure only in the open drawer and preserves the value for retry", async () => {
-    mocks.getSettingByName.mockReturnValue({
-      value: { value: { case: "semanticType", value: { types: [draftFixture()] } } },
-    });
-    mocks.upsertSetting.mockRejectedValueOnce(new Error("Algorithm update failed"));
-    const { container } = await renderPage();
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>(
-        'button[aria-label="settings.sensitive-data.semantic-types.edit-fallback-algorithm"]'
-      )?.click();
-    });
-    const drawer = document.querySelector('[role="dialog"]');
-    const mask = drawer?.querySelector<HTMLInputElement>(
-      'input[placeholder="settings.sensitive-data.algorithms.full-mask.substitution"]'
-    ) ?? null;
-    act(() => changeInput(mask, "updated"));
-    const save = drawer?.querySelector<HTMLButtonElement>('button[type="submit"]');
-    await act(async () => save?.click());
-    expect(drawer?.querySelector('[role="alert"]')).toHaveTextContent("Algorithm update failed");
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(mocks.pushNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ style: "CRITICAL", description: "Algorithm update failed" })
-    );
-    expect(mask?.value).toBe("updated");
-    await act(async () => save?.click());
-    expect(mocks.upsertSetting).toHaveBeenCalledTimes(2);
-    expect(document.querySelector('[role="alert"]')).toBeNull();
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-  });
-
-  test("preserves draft, surfaces error, and prevents double-submit when upsertSetting fails or is in-flight", async () => {
+  test("shows a save failure only in the open sheet, preserves draft, and prevents double-submit while in-flight", async () => {
     let resolvePending: (() => void) | undefined;
-    mocks.getSettingByName.mockReturnValue({
-      value: {
-        value: {
-          case: "semanticType",
-          value: {
-            types: [
-              {
-                id: "legacy-custom",
-                title: "Legacy Custom",
-                algorithm: {
-                  $typeName: "bytebase.v1.Algorithm",
-                  mask: {
-                    case: "fullMask",
-                    value: {
-                      $typeName: "bytebase.v1.Algorithm.FullMask",
-                      substitution: "******",
-                    },
-                  },
-                },
-              },
-            ],
-          },
-        },
-      },
-    });
     const { container } = await renderPage();
 
-    // Rejecting onClearFallbackAlgorithm keeps the fallback badge visible and notifies CRITICAL.
-    mocks.upsertSetting.mockRejectedValueOnce(new Error("Server unavailable"));
-    const removeFallbackBtn = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="settings.sensitive-data.semantic-types.remove-fallback-algorithm"]'
-    );
-    await act(async () => {
-      removeFallbackBtn?.click();
-      await Promise.resolve();
-    });
-    expect(container.textContent).toContain(
-      "settings.sensitive-data.semantic-types.legacy-fallback-algorithm"
-    );
-    expect(container.textContent).toContain(
-      "settings.sensitive-data.semantic-types.error.save-failed"
-    );
-    expect(container.querySelector('[role="alert"]')).toHaveTextContent("Server unavailable");
-    expect(mocks.pushNotification).toHaveBeenCalledWith(
-      expect.objectContaining({
-        style: "CRITICAL",
-        title: "settings.sensitive-data.semantic-types.error.save-failed",
-      })
-    );
-
-    // Rejecting onConfirm keeps the new row in CREATE mode with user input intact.
     mocks.upsertSetting.mockRejectedValueOnce(new Error("Write failed"));
-    const createBtn = Array.from(container.querySelectorAll("button")).find(
-      (b) => b.textContent?.includes("common.create")
-    );
-    act(() => createBtn?.click());
-    const titleInput = container.querySelector<HTMLInputElement>(
-      'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-    );
-    act(() => changeInput(titleInput, "Tax ID"));
-    const confirmBtn = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="common.confirm"]'
-    );
+    act(() => getCreateButton(container)?.click());
+    act(() => changeInput(getSheetTitleInput(), "Tax ID"));
     await act(async () => {
-      confirmBtn?.click();
+      getSheetSubmitButton()?.click();
       await Promise.resolve();
     });
-    expect(
-      container.querySelector<HTMLInputElement>(
-        'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-      )?.value
-    ).toBe("Tax ID");
-    expect(container.querySelector('[role="alert"]')).toHaveTextContent("Write failed");
+    expect(getSheetTitleInput()?.value).toBe("Tax ID");
+    expect(getSheetDialog()?.querySelector('[role="alert"]')).toHaveTextContent(
+      "Write failed"
+    );
+    expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(mocks.pushNotification).toHaveBeenCalledWith(
       expect.objectContaining({ style: "CRITICAL", description: "Write failed" })
     );
@@ -1581,43 +1325,26 @@ describe("SemanticTypesPage", () => {
           resolvePending = resolve;
         })
     );
-    const confirmBtnRetry = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="common.confirm"]'
-    );
+    const submitBtn = getSheetSubmitButton();
     act(() => {
-      confirmBtnRetry?.click();
-      confirmBtnRetry?.click();
+      submitBtn?.click();
+      submitBtn?.click();
     });
     expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
-    expect(confirmBtnRetry?.disabled).toBe(true);
+    expect(submitBtn?.disabled).toBe(true);
     await act(async () => {
       resolvePending?.();
       await Promise.resolve();
     });
     expect(container.textContent).toContain("Tax ID");
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
-  test("shows a validation error in IconPicker when an uploaded file exceeds 2 MiB", async () => {
+  test("shows a validation error in the sheet when an uploaded icon file exceeds 2 MiB", async () => {
     const { container } = await renderPage();
-    document.body.appendChild(container);
-    const createBtn = Array.from(container.querySelectorAll("button")).find(
-      (b) => b.textContent?.includes("common.create")
-    );
-    act(() => createBtn?.click());
+    act(() => getCreateButton(container)?.click());
 
-    const iconTrigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="settings.sensitive-data.semantic-types.table.icon"]'
-    );
-    expect(iconTrigger).not.toBeNull();
-    expect(iconTrigger?.className).toContain("after:-inset-1.5");
-
-    await act(async () => {
-      iconTrigger?.click();
-      await Promise.resolve();
-    });
-
-    const fileInput = document.body.querySelector<HTMLInputElement>(
+    const fileInput = getSheetDialog()?.querySelector<HTMLInputElement>(
       'input[type="file"][aria-label="common.upload"]'
     );
     expect(fileInput).not.toBeNull();
@@ -1635,126 +1362,13 @@ describe("SemanticTypesPage", () => {
       await Promise.resolve();
     });
 
-    const errorEl = document.body.querySelector<HTMLElement>('[role="alert"]');
+    const errorEl = getSheetDialog()?.querySelector<HTMLElement>(
+      '[role="alert"]'
+    );
     expect(errorEl?.textContent).toContain(
       "settings.sensitive-data.semantic-types.error.icon-too-large"
     );
     expect(fileInput?.getAttribute("aria-invalid")).toBe("true");
     expect(fileInput?.getAttribute("aria-describedby")).toBe(errorEl?.id);
-    container.remove();
-  });
-
-  test("preserves the persisted baseline of another custom semantic type in EDIT mode when saving a sibling row", async () => {
-    mocks.getSettingByName.mockReturnValue({
-      value: {
-        value: {
-          case: "semanticType",
-          value: {
-            types: [
-              {
-                id: "custom-a",
-                title: "Custom A",
-                description: "Desc A",
-                icon: "",
-              },
-              {
-                id: "custom-b",
-                title: "Custom B",
-                description: "Desc B",
-                icon: "",
-                algorithm: {
-                  $typeName: "bytebase.v1.Algorithm",
-                  mask: {
-                    case: "fullMask",
-                    value: {
-                      $typeName: "bytebase.v1.Algorithm.FullMask",
-                      substitution: "******",
-                    },
-                  },
-                },
-              },
-            ],
-          },
-        },
-      },
-    });
-    const { container } = await renderPage();
-
-    const rowOf = (id: string) =>
-      Array.from(container.querySelectorAll("tbody tr")).find((tr) =>
-        tr.textContent?.includes(id)
-      );
-
-    // Put Custom A into EDIT mode and modify its title without confirming.
-    act(() => {
-      rowOf("custom-a")
-        ?.querySelector<HTMLButtonElement>('button[aria-label="common.edit"]')
-        ?.click();
-    });
-    const rowATitleInput = rowOf("custom-a")?.querySelector<HTMLInputElement>(
-      'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-    );
-    act(() => changeInput(rowATitleInput ?? null, "Custom A Draft"));
-
-    // Mutate Custom B (remove fallback algorithm) while Custom A is still in EDIT mode.
-    await act(async () => {
-      rowOf("custom-b")
-        ?.querySelector<HTMLButtonElement>(
-          'button[aria-label="settings.sensitive-data.semantic-types.remove-fallback-algorithm"]'
-        )
-        ?.click();
-      await Promise.resolve();
-    });
-
-    // Server payload must preserve Custom A's persisted baseline (neither deleted nor leaking draft edits).
-    expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
-    const saved = mocks.upsertSetting.mock.calls[0]?.[0] as {
-      value: {
-        value: {
-          value: {
-            types: Array<{ id: string; title: string; algorithm?: unknown }>;
-          };
-        };
-      };
-    };
-    expect(saved.value.value.value.types).toEqual([
-      expect.objectContaining({ id: "custom-a", title: "Custom A" }),
-      expect.objectContaining({ id: "custom-b", title: "Custom B" }),
-    ]);
-    expect(saved.value.value.value.types[1]?.algorithm).toBeUndefined();
-
-    // Custom A stays in EDIT mode locally with its uncommitted draft intact.
-    expect(
-      rowOf("custom-a")?.querySelector<HTMLInputElement>(
-        'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-      )?.value
-    ).toBe("Custom A Draft");
-
-    // Creating and confirming a third row also preserves Custom A's persisted baseline.
-    mocks.upsertSetting.mockClear();
-    const createBtn = Array.from(container.querySelectorAll("button")).find(
-      (b) => b.textContent?.includes("common.create")
-    );
-    act(() => createBtn?.click());
-    const allTitleInputs = container.querySelectorAll<HTMLInputElement>(
-      'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'
-    );
-    act(() => changeInput(allTitleInputs[allTitleInputs.length - 1] ?? null, "Custom C"));
-    const confirmBtns = container.querySelectorAll<HTMLButtonElement>(
-      'button[aria-label="common.confirm"]'
-    );
-    await act(async () => {
-      confirmBtns[confirmBtns.length - 1]?.click();
-      await Promise.resolve();
-    });
-    expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
-    const savedAfterCreate = mocks.upsertSetting.mock.calls[0]?.[0] as {
-      value: {
-        value: { value: { types: Array<{ id: string; title: string }> } };
-      };
-    };
-    expect(
-      savedAfterCreate.value.value.value.types.map(({ title }) => title)
-    ).toEqual(["Custom A", "Custom B", "Custom C"]);
   });
 });

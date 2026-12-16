@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"log/slog"
@@ -23,6 +26,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
+	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/export"
 	"github.com/bytebase/bytebase/backend/component/iam"
@@ -40,6 +44,8 @@ import (
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
+const defaultMaxConcurrentExports = 4
+
 // SQLService is the service for SQL.
 type SQLService struct {
 	v1connect.UnimplementedSQLServiceHandler
@@ -48,11 +54,18 @@ type SQLService struct {
 	dbFactory      *dbfactory.DBFactory
 	licenseService *enterprise.LicenseService
 	iamManager     *iam.Manager
+	profile        *config.Profile
 	// queryHistoryService backs the deprecated query history aliases until
 	// they are removed.
 	queryHistoryService *QueryHistoryService
 	// newSharePointClient defaults to sharepoint.NewClient when nil.
 	newSharePointClient func(sharepoint.Config) (sharepoint.Client, error)
+
+	exportSemOnce        sync.Once
+	exportSem            chan struct{}
+	maxConcurrentExports int
+	// exportSpoolOptions overrides default FramedSpool options in tests when non-nil.
+	exportSpoolOptions func(format v1pb.ExportFormat, tempDir string, maxLogicalBytes int64) export.SpoolOptions
 }
 
 // NewSQLService creates a SQLService.
@@ -63,6 +76,7 @@ func NewSQLService(
 	licenseService *enterprise.LicenseService,
 	iamManager *iam.Manager,
 	queryHistoryService *QueryHistoryService,
+	profile *config.Profile,
 ) *SQLService {
 	return &SQLService{
 		store:               store,
@@ -70,7 +84,34 @@ func NewSQLService(
 		dbFactory:           dbFactory,
 		licenseService:      licenseService,
 		iamManager:          iamManager,
+		profile:             profile,
 		queryHistoryService: queryHistoryService,
+	}
+}
+
+func (s *SQLService) exportTempDir() string {
+	if s.profile != nil && s.profile.DataDir != "" {
+		return filepath.Join(s.profile.DataDir, "tmp")
+	}
+	return os.TempDir()
+}
+
+func (s *SQLService) acquireExportSlot(ctx context.Context) (func(), error) {
+	s.exportSemOnce.Do(func() {
+		capacity := s.maxConcurrentExports
+		if capacity <= 0 {
+			capacity = defaultMaxConcurrentExports
+		}
+		s.exportSem = make(chan struct{}, capacity)
+	})
+	select {
+	case s.exportSem <- struct{}{}:
+		return func() { <-s.exportSem }, nil
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, connect.NewError(connect.CodeDeadlineExceeded, ctx.Err())
+		}
+		return nil, connect.NewError(connect.CodeCanceled, ctx.Err())
 	}
 }
 
@@ -611,6 +652,12 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 		return nil, err
 	}
 
+	releaseSlot, err := s.acquireExportSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseSlot()
+
 	// The JIT grant satisfies bb.sql.export only on its target databases, so
 	// span-level ACL still runs for every other database.
 	optionalAccessCheck := s.accessCheckWithGrant(accessGrant, true /* export */)
@@ -618,11 +665,7 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 	if accessGrant != nil {
 		skipMasking = accessGrant.Payload.Unmask
 	}
-	files, duration, exportErr := doExport(ctx, s.store, s.dbFactory, s.licenseService, request, user, instance, database, optionalAccessCheck, s.schemaSyncer, dataSource, skipMasking)
-	var exportResponse *v1pb.ExportResponse
-	if exportErr == nil {
-		exportResponse, exportErr = sendExport(ctx, sharePointTarget, user, database, files, request, exportTime)
-	}
+	exportResponse, duration, exportErr := s.doExport(ctx, request, user, instance, database, optionalAccessCheck, dataSource, skipMasking, sharePointTarget, exportTime)
 
 	s.createQueryHistory(instance, database, store.QueryHistoryTypeExport, statement, user.Email, duration, exportErr)
 
@@ -650,29 +693,34 @@ func exportConnectError(err error) *connect.Error {
 	if errors.As(err, &connectErr) {
 		return connectErr
 	}
+	if errors.Is(err, export.ErrExportLimitExceeded) {
+		return connect.NewError(connect.CodeResourceExhausted, err)
+	}
+	if errors.Is(err, context.Canceled) {
+		return connect.NewError(connect.CodeCanceled, err)
+	}
 	return connect.NewError(connect.CodeInternal, err)
 }
 
-// doExport runs an SQL Editor export with masking applied and returns its
-// statement and result files.
-func doExport(
+// doExport streams an SQL Editor export with masking applied directly into a
+// download zip or SharePoint spools, closing the database driver before any
+// SharePoint upload begins.
+func (s *SQLService) doExport(
 	ctx context.Context,
-	stores *store.Store,
-	dbFactory *dbfactory.DBFactory,
-	licenseService *enterprise.LicenseService,
 	request *v1pb.ExportRequest,
 	user *store.UserMessage,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
 	optionalAccessCheck query.AccessCheck,
-	schemaSyncer *schemasync.Syncer,
 	dataSource *storepb.DataSource,
 	skipMasking bool,
-) ([]sharepoint.File, time.Duration, error) {
+	sharePointTarget *sharePointExportTarget,
+	exportTime time.Time,
+) (*v1pb.ExportResponse, time.Duration, error) {
 	if dataSource == nil {
 		return nil, 0, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot found valid data source"))
 	}
-	driver, err := dbFactory.GetDataSourceDriver(ctx, instance, dataSource, db.ConnectionContext{
+	driver, err := s.dbFactory.GetDataSourceDriver(ctx, instance, dataSource, db.ConnectionContext{
 		DatabaseName: database.DatabaseName,
 		DataShare:    database.Metadata.GetDatashare(),
 		ReadOnly:     true,
@@ -680,12 +728,19 @@ func doExport(
 	if err != nil {
 		return nil, 0, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database driver: %v", err))
 	}
-	defer driver.Close(ctx)
+	driverClosed := false
+	closeDriver := func() {
+		if !driverClosed {
+			driverClosed = true
+			_ = driver.Close(ctx)
+		}
+	}
+	defer closeDriver()
 
 	queryRestriction, err := getEffectiveQueryDataPolicy(
 		ctx,
-		stores,
-		licenseService,
+		s.store,
+		s.licenseService,
 		request.Limit,
 		database.ProjectID,
 	)
@@ -694,66 +749,56 @@ func doExport(
 	}
 	queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), skipMasking)
 	queryContext.DataSourceType = dataSource.GetType()
+	if sharePointTarget != nil {
+		queryContext.MaximumSQLResultSize = 0
+	}
 
 	statements := splitStatements(instance.Metadata.GetEngine(), request.Statement)
+	encoders := &exportEncoderFactory{
+		ctx:      ctx,
+		stores:   s.store,
+		instance: instance,
+		database: database,
+		request:  request,
+	}
 
-	// RunStatements masks the results.
-	env := query.Env{Store: stores, License: licenseService, Syncer: schemaSyncer}
-	results, _, duration, queryErr := env.RunStatements(ctx, user, instance, database, driver, statements, request.Statement, queryContext, optionalAccessCheck, len(statements) > 1)
+	var (
+		sink      query.StatementSink
+		spoolSink *spoolStatementSink
+		zipSink   *zipStatementSink
+	)
+	if sharePointTarget != nil {
+		spoolSink = newSpoolStatementSink(encoders, request.Format, s.exportTempDir(), s.exportSpoolOptions)
+		defer spoolSink.closeAll()
+		sink = spoolSink
+	} else {
+		zipSink = newZipStatementSink(encoders, database, request.Format, request.GetPassword())
+		sink = zipSink
+	}
+
+	duration, queryErr := s.queryEnv().StreamExport(ctx, user, instance, database, driver, statements, request.Statement, queryContext, optionalAccessCheck, len(statements) > 1, sink)
+	// Release the database session and snapshot before uploading to SharePoint.
+	closeDriver()
 	if queryErr != nil {
 		return nil, duration, queryErr
 	}
 
-	files, err := buildExportFiles(ctx, stores, instance, database, results, request)
-	if err != nil {
-		return nil, duration, err
+	if sharePointTarget != nil {
+		if len(spoolSink.files) == 0 {
+			return nil, duration, errors.Errorf("empty export data for database %s", database.DatabaseName)
+		}
+		resp, err := sendExport(ctx, sharePointTarget, user, database, spoolSink.files, exportTime)
+		return resp, duration, err
 	}
-	return files, duration, nil
-}
 
-// formatExportResult writes a query result in the requested format.
-func formatExportResult(
-	ctx context.Context,
-	writer io.Writer,
-	stores *store.Store,
-	instance *store.InstanceMessage,
-	database *store.DatabaseMessage,
-	result *v1pb.QueryResult,
-	request *v1pb.ExportRequest,
-) error {
-	switch request.Format {
-	case v1pb.ExportFormat_CSV:
-		return export.CSVToWriter(writer, result)
-	case v1pb.ExportFormat_JSON:
-		return export.JSONToWriter(writer, result)
-	case v1pb.ExportFormat_SQL:
-		return exportSQLWithContext(ctx, writer, stores, instance, database, result, request)
-	case v1pb.ExportFormat_XLSX:
-		return export.XLSXToWriter(writer, result)
-	default:
-		return errors.Errorf("unsupported export format: %s", request.Format.String())
+	if zipSink.statementCount == 0 {
+		return nil, duration, errors.Errorf("empty export data for database %s", database.DatabaseName)
 	}
-}
-
-// exportSQLWithContext exports SQL INSERT statements with proper context.
-func exportSQLWithContext(
-	ctx context.Context,
-	w io.Writer,
-	stores *store.Store,
-	instance *store.InstanceMessage,
-	database *store.DatabaseMessage,
-	result *v1pb.QueryResult,
-	request *v1pb.ExportRequest,
-) error {
-	resourceList, err := export.GetResources(ctx, stores, instance, database.DatabaseName, request.Statement)
+	content, err := zipSink.finish()
 	if err != nil {
-		return errors.Wrapf(err, "failed to extract resource list")
+		return nil, duration, connect.NewError(connect.CodeInternal, err)
 	}
-	statementPrefix, err := export.SQLStatementPrefix(instance.Metadata.GetEngine(), database.DatabaseName, resourceList, result.ColumnNames)
-	if err != nil {
-		return err
-	}
-	return export.SQLToWriter(w, instance.Metadata.GetEngine(), statementPrefix, result)
+	return &v1pb.ExportResponse{Content: content}, duration, nil
 }
 
 func (s *SQLService) createQueryHistory(instance *store.InstanceMessage, database *store.DatabaseMessage, queryType store.QueryHistoryType, statement string, userEmail string, duration time.Duration, queryErr error) {

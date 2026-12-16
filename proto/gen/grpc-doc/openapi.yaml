@@ -2462,6 +2462,12 @@ paths:
           schema:
             type: boolean
             title: not_null_inherited
+        - name: metadata.schemas.tables.columns.notNullConstraintComment
+          in: query
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_comment
         - name: metadata.schemas.tables.indexes.name
           in: query
           description: The name is the name of an index.
@@ -3753,6 +3759,36 @@ paths:
           schema:
             type: string
             title: placement_policy
+        - name: metadata.schemas.tables.partitions.notNullConstraints.column
+          in: query
+          description: The column the constraint holds.
+          schema:
+            type: string
+            title: column
+        - name: metadata.schemas.tables.partitions.notNullConstraints.name
+          in: query
+          description: The name of the constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.tables.partitions.notNullConstraints.noInherit
+          in: query
+          description: Whether the constraint is NO INHERIT.
+          schema:
+            type: boolean
+            title: no_inherit
+        - name: metadata.schemas.tables.partitions.notNullConstraints.notValidated
+          in: query
+          description: Whether the constraint is NOT VALID.
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.tables.partitions.notNullConstraints.comment
+          in: query
+          description: The comment on the constraint.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.tables.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -4523,6 +4559,12 @@ paths:
           schema:
             type: boolean
             title: not_null_inherited
+        - name: metadata.schemas.externalTables.columns.notNullConstraintComment
+          in: query
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_comment
         - name: metadata.schemas.externalTables.options
           in: query
           description: |-
@@ -4999,6 +5041,12 @@ paths:
           schema:
             type: boolean
             title: not_null_inherited
+        - name: metadata.schemas.views.columns.notNullConstraintComment
+          in: query
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_comment
         - name: metadata.schemas.views.triggers.name
           in: query
           description: The name is the name of the trigger.
@@ -6681,6 +6729,12 @@ paths:
           schema:
             type: boolean
             title: not_null_inherited
+        - name: metadata.schemas.materializedViews.columns.notNullConstraintComment
+          in: query
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_comment
         - name: metadata.schemas.materializedViews.tablespace
           in: query
           description: |-
@@ -7351,6 +7405,36 @@ paths:
           schema:
             type: string
             title: placement_policy
+        - name: metadata.schemas.materializedViews.partitions.notNullConstraints.column
+          in: query
+          description: The column the constraint holds.
+          schema:
+            type: string
+            title: column
+        - name: metadata.schemas.materializedViews.partitions.notNullConstraints.name
+          in: query
+          description: The name of the constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.materializedViews.partitions.notNullConstraints.noInherit
+          in: query
+          description: Whether the constraint is NO INHERIT.
+          schema:
+            type: boolean
+            title: no_inherit
+        - name: metadata.schemas.materializedViews.partitions.notNullConstraints.notValidated
+          in: query
+          description: Whether the constraint is NOT VALID.
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.materializedViews.partitions.notNullConstraints.comment
+          in: query
+          description: The comment on the constraint.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.materializedViews.storageParameters
           in: query
           description: |-
@@ -8714,6 +8798,12 @@ paths:
           schema:
             type: boolean
             title: not_null_inherited
+        - name: metadata.schemas.userDefinedTypes.columns.notNullConstraintComment
+          in: query
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_comment
         - name: metadata.schemas.userDefinedTypes.indexes.name
           in: query
           description: The name is the name of an index.
@@ -12704,6 +12794,12 @@ paths:
           schema:
             type: boolean
             title: not_null_inherited
+        - name: metadata.schemas.tables.columns.notNullConstraintComment
+          in: query
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_comment
         - name: metadata.schemas.tables.indexes.name
           in: query
           description: The name is the name of an index.
@@ -13995,6 +14091,36 @@ paths:
           schema:
             type: string
             title: placement_policy
+        - name: metadata.schemas.tables.partitions.notNullConstraints.column
+          in: query
+          description: The column the constraint holds.
+          schema:
+            type: string
+            title: column
+        - name: metadata.schemas.tables.partitions.notNullConstraints.name
+          in: query
+          description: The name of the constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.tables.partitions.notNullConstraints.noInherit
+          in: query
+          description: Whether the constraint is NO INHERIT.
+          schema:
+            type: boolean
+            title: no_inherit
+        - name: metadata.schemas.tables.partitions.notNullConstraints.notValidated
+          in: query
+          description: Whether the constraint is NOT VALID.
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.tables.partitions.notNullConstraints.comment
+          in: query
+          description: The comment on the constraint.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.tables.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -14765,6 +14891,12 @@ paths:
           schema:
             type: boolean
             title: not_null_inherited
+        - name: metadata.schemas.externalTables.columns.notNullConstraintComment
+          in: query
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_comment
         - name: metadata.schemas.externalTables.options
           in: query
           description: |-
@@ -15241,6 +15373,12 @@ paths:
           schema:
             type: boolean
             title: not_null_inherited
+        - name: metadata.schemas.views.columns.notNullConstraintComment
+          in: query
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_comment
         - name: metadata.schemas.views.triggers.name
           in: query
           description: The name is the name of the trigger.
@@ -16923,6 +17061,12 @@ paths:
           schema:
             type: boolean
             title: not_null_inherited
+        - name: metadata.schemas.materializedViews.columns.notNullConstraintComment
+          in: query
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_comment
         - name: metadata.schemas.materializedViews.tablespace
           in: query
           description: |-
@@ -17593,6 +17737,36 @@ paths:
           schema:
             type: string
             title: placement_policy
+        - name: metadata.schemas.materializedViews.partitions.notNullConstraints.column
+          in: query
+          description: The column the constraint holds.
+          schema:
+            type: string
+            title: column
+        - name: metadata.schemas.materializedViews.partitions.notNullConstraints.name
+          in: query
+          description: The name of the constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.materializedViews.partitions.notNullConstraints.noInherit
+          in: query
+          description: Whether the constraint is NO INHERIT.
+          schema:
+            type: boolean
+            title: no_inherit
+        - name: metadata.schemas.materializedViews.partitions.notNullConstraints.notValidated
+          in: query
+          description: Whether the constraint is NOT VALID.
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.materializedViews.partitions.notNullConstraints.comment
+          in: query
+          description: The comment on the constraint.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.materializedViews.storageParameters
           in: query
           description: |-
@@ -18956,6 +19130,12 @@ paths:
           schema:
             type: boolean
             title: not_null_inherited
+        - name: metadata.schemas.userDefinedTypes.columns.notNullConstraintComment
+          in: query
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+          schema:
+            type: string
+            title: not_null_constraint_comment
         - name: metadata.schemas.userDefinedTypes.indexes.name
           in: query
           description: The name is the name of an index.
@@ -28957,6 +29137,10 @@ components:
           description: |-
             Whether the table has the column's NOT NULL constraint only because a
              table it inherits from does. PostgreSQL 18 and later.
+        notNullConstraintComment:
+          type: string
+          title: not_null_constraint_comment
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
       title: ColumnMetadata
       additionalProperties: false
       description: ColumnMetadata is the metadata for columns.
@@ -36040,6 +36224,34 @@ components:
           title: status
       title: NeonProjectDiscoveryFailure
       additionalProperties: false
+    bytebase.v1.NotNullConstraintMetadata:
+      type: object
+      properties:
+        column:
+          type: string
+          title: column
+          description: The column the constraint holds.
+        name:
+          type: string
+          title: name
+          description: The name of the constraint.
+        noInherit:
+          type: boolean
+          title: no_inherit
+          description: Whether the constraint is NO INHERIT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: Whether the constraint is NOT VALID.
+        comment:
+          type: string
+          title: comment
+          description: The comment on the constraint.
+      title: NotNullConstraintMetadata
+      additionalProperties: false
+      description: |-
+        NotNullConstraintMetadata is a NOT NULL constraint of a PostgreSQL 18 and
+         later partition.
     bytebase.v1.OAuth2AuthStyle:
       type: string
       title: OAuth2AuthStyle
@@ -41830,6 +42042,15 @@ components:
           description: |-
             The placement_policy is the name of the partition's PLACEMENT POLICY,
              empty when the partition follows its table's. TiDB specific field.
+        notNullConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.NotNullConstraintMetadata'
+          title: not_null_constraints
+          description: |-
+            The NOT NULL constraints of a partition. On a column the list leaves out,
+             the partition holds its parent's NOT NULL constraint, if any, under the
+             parent's name. PostgreSQL 18 and later.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.

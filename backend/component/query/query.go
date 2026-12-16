@@ -207,6 +207,20 @@ func (s *scriptSpans) load(ctx context.Context) {
 	_, s.err = s.resolve(ctx, s.statements[:failing+1])
 }
 
+func (e Env) maskingModes(ctx context.Context, instance *store.InstanceMessage, queryContext db.QueryContext) (columns, documents bool, err error) {
+	engine := instance.Metadata.GetEngine()
+	columns = engines.Supports(engine, engines.ColumnMasking)
+	documents = engines.Supports(engine, engines.DocumentMasking)
+	if (!columns && !documents) || queryContext.Explain || queryContext.SkipMasking {
+		return false, false, nil
+	}
+	err = e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance)
+	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+		return false, false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	return columns && err == nil, documents && err == nil, nil
+}
+
 func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, resolveSpans spanResolver, originalStatement string, queryContext db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
 	// An explain request carries the bare statements the driver will wrap, so
 	// their spans name the databases the plan describes.
@@ -222,22 +236,14 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		}
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
-	engine := instance.Metadata.GetEngine()
-	supportsColumn := engines.Supports(engine, engines.ColumnMasking)
-	supportsDocument := engines.Supports(engine, engines.DocumentMasking)
-	var docPlan *documentMaskingPlan
-	maskingEnabled := false
-	if (supportsColumn || supportsDocument) && !queryContext.Explain && !queryContext.SkipMasking {
-		err := e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance)
-		if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-			return nil, nil, 0, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
-		}
-		maskingEnabled = err == nil
+	columnMasking, documentMasking, err := e.maskingModes(ctx, instance, queryContext)
+	if err != nil {
+		return nil, nil, 0, err
 	}
-	columnMasking := maskingEnabled && supportsColumn
-	documentMasking := maskingEnabled && supportsDocument
+	maskingEnabled := columnMasking || documentMasking
 	queryContext.MaskingEnabled = columnMasking
 
+	var docPlan *documentMaskingPlan
 	if maskingEnabled {
 		if *qm == nil {
 			if *qm, err = newQueryMasker(ctx, e.Store); err != nil {

@@ -24,4 +24,7 @@ func TestUnknownMaskingPolicyStopsBeforeExecution(t *testing.T) {
 	results, _, _, err := environment.executeStatements(t.Context(), nil, instance, nil, nil, nil, resolve, "SELECT 1", db.QueryContext{}, nil, false, nil)
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	require.Nil(t, results)
+
+	_, err = environment.streamStatements(t.Context(), nil, instance, nil, nil, nil, resolve, "SELECT 1", db.QueryContext{}, nil, false, nil)
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 }

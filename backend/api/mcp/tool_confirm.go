@@ -21,7 +21,9 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/audit"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
 // confirmDecisionRequestID is the ID a confirmation is filed under, and
@@ -59,6 +61,11 @@ type auditedWrite interface {
 	auditedResource() string
 }
 
+// licensedWrite is a write whose handler refuses it without a plan feature.
+type licensedWrite interface {
+	requiredFeature() v1pb.PlanFeature
+}
+
 // unaskedWrite is what a tool says when it does not ask the user about its
 // write: the tool, what stays unchanged, and how to make the change in the
 // console.
@@ -69,13 +76,13 @@ type unaskedWrite struct {
 }
 
 // refuseWithoutForm returns the refusal for a client that cannot show the
-// confirmation form, or nil for one that can. While the ceiling refuses the
-// write, another client would not help, so the ceiling is the answer then.
+// confirmation form, or nil for one that can. While the license or the ceiling
+// refuses the write, another client would not help, so that is the answer then.
 func (s *Server) refuseWithoutForm(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, unasked unaskedWrite) *mcp.CallToolResult {
 	if canShowConfirmation(req) {
 		return nil
 	}
-	if err := s.checkWriteCeiling(ctx, w, unasked); err != nil {
+	if err := s.checkBeforeAsking(ctx, w, unasked); err != nil {
 		return formatToolError(err)
 	}
 	return formatToolError(&toolError{
@@ -85,18 +92,35 @@ func (s *Server) refuseWithoutForm(ctx context.Context, req *mcp.CallToolRequest
 	})
 }
 
+// checkBeforeAsking holds w against the license and then the ceiling. It only
+// spares the user a question, since the handler and the gate decide the write.
+// The license goes first because the console is subject to it too, so the
+// ceiling refusal's advice would be wrong without it.
+func (s *Server) checkBeforeAsking(ctx context.Context, w confirmableWrite, unasked unaskedWrite) error {
+	workspace := getWorkspaceID(ctx)
+	if workspace == "" {
+		return errors.Errorf("cannot check %s against the license and the MCP capability ceiling, so %s: no workspace on the session", w.confirmedProcedure(), unasked.notDone)
+	}
+	if licensed, ok := w.(licensedWrite); ok {
+		if err := s.checkFeature(ctx, workspace, licensed.requiredFeature()); err != nil {
+			code := "LICENSE_REQUIRED"
+			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+				code = "LICENSE_UNAVAILABLE"
+			}
+			return &toolError{Code: code, Message: fmt.Sprintf("%s: %s", unasked.notDone, err)}
+		}
+	}
+	return s.checkWriteCeiling(ctx, w, workspace, unasked)
+}
+
 // checkWriteCeiling holds w against the workspace's live ceiling, in the gate's
-// words. It only spares the user a question, since the gate decides the write.
-// No interceptor sees a call refused here, so a policy refusal is streamed as
-// the gate's is.
-func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, unasked unaskedWrite) error {
-	procedure, workspace := w.confirmedProcedure(), getWorkspaceID(ctx)
+// words. No interceptor sees a call refused here, so a policy refusal is
+// streamed as the gate's is.
+func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, workspace string, unasked unaskedWrite) error {
+	procedure := w.confirmedProcedure()
 	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
 	if err != nil {
 		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling, so %s", procedure, unasked.notDone)
-	}
-	if workspace == "" {
-		return errors.Errorf("cannot check %s against the MCP capability ceiling, so %s: no workspace on the session", procedure, unasked.notDone)
 	}
 	settings, readErr := s.store.GetMCPSettingsUncached(ctx, workspace)
 	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, procedure, class)
@@ -206,10 +230,10 @@ func (c confirmChoice) schema() map[string]any {
 // elicitDatabaseChoice. A client on the 2026-07-28 protocol answers and echoes
 // the state itself.
 //
-// It reads the ceiling last, so a call that needs no write, or whose request is
-// refused, keeps its own answer.
+// It checks the license and the ceiling last, so a call that needs no write, or
+// whose request is refused, keeps its own answer.
 func (s *Server) askToConfirm(ctx context.Context, w confirmableWrite, digest []byte, message string, choice confirmChoice, unasked unaskedWrite) *mcp.CallToolResult {
-	if err := s.checkWriteCeiling(ctx, w, unasked); err != nil {
+	if err := s.checkBeforeAsking(ctx, w, unasked); err != nil {
 		return formatToolError(err)
 	}
 	return s.askWithForm(ctx, w, digest, message, choice.schema())

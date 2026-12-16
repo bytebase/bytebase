@@ -2914,6 +2914,55 @@ export declare type ExcludeConstraintMetadata = Message<"bytebase.v1.ExcludeCons
 export declare const ExcludeConstraintMetadataSchema: GenMessage<ExcludeConstraintMetadata>;
 
 /**
+ * NotNullConstraintMetadata is a NOT NULL constraint of a PostgreSQL 18 and
+ * later partition.
+ *
+ * @generated from message bytebase.v1.NotNullConstraintMetadata
+ */
+export declare type NotNullConstraintMetadata = Message<"bytebase.v1.NotNullConstraintMetadata"> & {
+  /**
+   * The column the constraint holds.
+   *
+   * @generated from field: string column = 1;
+   */
+  column: string;
+
+  /**
+   * The name of the constraint.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * Whether the constraint is NO INHERIT.
+   *
+   * @generated from field: bool no_inherit = 3;
+   */
+  noInherit: boolean;
+
+  /**
+   * Whether the constraint is NOT VALID.
+   *
+   * @generated from field: bool not_validated = 4;
+   */
+  notValidated: boolean;
+
+  /**
+   * The comment on the constraint.
+   *
+   * @generated from field: string comment = 5;
+   */
+  comment: string;
+};
+
+/**
+ * Describes the message bytebase.v1.NotNullConstraintMetadata.
+ * Use `create(NotNullConstraintMetadataSchema)` to create a new message.
+ */
+export declare const NotNullConstraintMetadataSchema: GenMessage<NotNullConstraintMetadata>;
+
+/**
  * TablePartitionMetadata is the metadata for table partitions.
  *
  * @generated from message bytebase.v1.TablePartitionMetadata
@@ -3072,6 +3121,15 @@ export declare type TablePartitionMetadata = Message<"bytebase.v1.TablePartition
    * @generated from field: string placement_policy = 19;
    */
   placementPolicy: string;
+
+  /**
+   * The NOT NULL constraints of a partition. On a column the list leaves out,
+   * the partition holds its parent's NOT NULL constraint, if any, under the
+   * parent's name. PostgreSQL 18 and later.
+   *
+   * @generated from field: repeated bytebase.v1.NotNullConstraintMetadata not_null_constraints = 20;
+   */
+  notNullConstraints: NotNullConstraintMetadata[];
 };
 
 /**
@@ -3430,6 +3488,13 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
    * @generated from field: bool not_null_inherited = 34;
    */
   notNullInherited: boolean;
+
+  /**
+   * The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+   *
+   * @generated from field: string not_null_constraint_comment = 35;
+   */
+  notNullConstraintComment: string;
 };
 
 /**

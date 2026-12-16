@@ -19,6 +19,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -91,6 +92,10 @@ func (*exemptionWrite) confirmedProcedure() string {
 	return v1connect.OrgPolicyServiceUpdatePolicyProcedure
 }
 func (w *exemptionWrite) confirmedResource() string { return w.policy }
+func (*exemptionWrite) requiredFeature() v1pb.PlanFeature {
+	return v1pb.PlanFeature_FEATURE_DATA_MASKING
+}
+
 func invalidArgument(msg, hint string) error {
 	return &toolError{Code: "INVALID_ARGUMENT", Message: msg, Suggestion: hint}
 }
