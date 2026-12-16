@@ -1522,6 +1522,25 @@ message ExcludeConstraintMetadata {
   string comment = 3;
 }
 
+// NotNullConstraintMetadata is a NOT NULL constraint of a PostgreSQL 18 and
+// later partition.
+message NotNullConstraintMetadata {
+  // The column the constraint holds.
+  string column = 1;
+
+  // The name of the constraint.
+  string name = 2;
+
+  // Whether the constraint is NO INHERIT.
+  bool no_inherit = 3;
+
+  // Whether the constraint is NOT VALID.
+  bool not_validated = 4;
+
+  // The comment on the constraint.
+  string comment = 5;
+}
+
 // TablePartitionMetadata is the metadata for table partitions.
 message TablePartitionMetadata {
   // The name is the name of a table partition.
@@ -1625,6 +1644,11 @@ message TablePartitionMetadata {
   // The placement_policy is the name of the partition's PLACEMENT POLICY,
   // empty when the partition follows its table's. TiDB specific field.
   string placement_policy = 19;
+
+  // The NOT NULL constraints of a partition. On a column the list leaves out,
+  // the partition holds its parent's NOT NULL constraint, if any, under the
+  // parent's name. PostgreSQL 18 and later.
+  repeated NotNullConstraintMetadata not_null_constraints = 20;
 }
 
 // ColumnMetadata is the metadata for columns.
@@ -1774,6 +1798,9 @@ message ColumnMetadata {
   // Whether the table has the column's NOT NULL constraint only because a
   // table it inherits from does. PostgreSQL 18 and later.
   bool not_null_inherited = 34;
+
+  // The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+  string not_null_constraint_comment = 35;
 }
 
 message GenerationMetadata {

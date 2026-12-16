@@ -577,6 +577,7 @@
     - [ListDatabasesRequest](#bytebase-v1-ListDatabasesRequest)
     - [ListDatabasesResponse](#bytebase-v1-ListDatabasesResponse)
     - [MaterializedViewMetadata](#bytebase-v1-MaterializedViewMetadata)
+    - [NotNullConstraintMetadata](#bytebase-v1-NotNullConstraintMetadata)
     - [PackageBodyMetadata](#bytebase-v1-PackageBodyMetadata)
     - [PackageMetadata](#bytebase-v1-PackageMetadata)
     - [PeriodMetadata](#bytebase-v1-PeriodMetadata)
@@ -8975,6 +8976,7 @@ This field is populated when syncing from the database. When empty (e.g., when p
 | not_null_no_inherit | [bool](#bool) |  | Whether the column&#39;s NOT NULL constraint is NO INHERIT. PostgreSQL 18 and later. |
 | not_null_not_validated | [bool](#bool) |  | Whether the column&#39;s NOT NULL constraint is NOT VALID. PostgreSQL 18 and later. |
 | not_null_inherited | [bool](#bool) |  | Whether the table has the column&#39;s NOT NULL constraint only because a table it inherits from does. PostgreSQL 18 and later. |
+| not_null_constraint_comment | [string](#string) |  | The comment on the column&#39;s NOT NULL constraint. PostgreSQL 18 and later. |
 
 
 
@@ -9792,6 +9794,26 @@ MaterializedViewMetadata is the metadata for materialized views.
 
 
 
+<a name="bytebase-v1-NotNullConstraintMetadata"></a>
+
+### NotNullConstraintMetadata
+NotNullConstraintMetadata is a NOT NULL constraint of a PostgreSQL 18 and
+later partition.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| column | [string](#string) |  | The column the constraint holds. |
+| name | [string](#string) |  | The name of the constraint. |
+| no_inherit | [bool](#bool) |  | Whether the constraint is NO INHERIT. |
+| not_validated | [bool](#bool) |  | Whether the constraint is NOT VALID. |
+| comment | [string](#string) |  | The comment on the constraint. |
+
+
+
+
+
+
 <a name="bytebase-v1-PackageBodyMetadata"></a>
 
 ### PackageBodyMetadata
@@ -10303,6 +10325,7 @@ TablePartitionMetadata is the metadata for table partitions.
 | tablespace | [string](#string) | optional | The tablespace is the tablespace a partition is explicitly assigned to. |
 | storage_parameters | [string](#string) | repeated | The storage_parameters are the partition&#39;s storage parameters, as a table&#39;s. PostgreSQL specific field. |
 | placement_policy | [string](#string) |  | The placement_policy is the name of the partition&#39;s PLACEMENT POLICY, empty when the partition follows its table&#39;s. TiDB specific field. |
+| not_null_constraints | [NotNullConstraintMetadata](#bytebase-v1-NotNullConstraintMetadata) | repeated | The NOT NULL constraints of a partition. On a column the list leaves out, the partition holds its parent&#39;s NOT NULL constraint, if any, under the parent&#39;s name. PostgreSQL 18 and later. |
 
 
 

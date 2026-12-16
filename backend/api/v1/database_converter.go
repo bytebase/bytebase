@@ -848,6 +848,7 @@ func convertStoreTablePartitionMetadata(partition *metadatapb.TablePartitionMeta
 		Tablespace:         partition.Tablespace,
 		StorageParameters:  partition.StorageParameters,
 		PlacementPolicy:    partition.PlacementPolicy,
+		NotNullConstraints: convertStoreNotNullConstraints(partition.NotNullConstraints),
 	}
 	switch partition.Type {
 	case metadatapb.TablePartitionMetadata_RANGE:
@@ -926,6 +927,23 @@ func convertStoreExcludeConstraints(excludes []*metadatapb.ExcludeConstraintMeta
 	return result
 }
 
+func convertStoreNotNullConstraints(constraints []*metadatapb.NotNullConstraintMetadata) []*v1pb.NotNullConstraintMetadata {
+	var result []*v1pb.NotNullConstraintMetadata
+	for _, c := range constraints {
+		if c == nil {
+			continue
+		}
+		result = append(result, &v1pb.NotNullConstraintMetadata{
+			Column:       c.Column,
+			Name:         c.Name,
+			NoInherit:    c.NoInherit,
+			NotValidated: c.NotValidated,
+			Comment:      c.Comment,
+		})
+	}
+	return result
+}
+
 func convertStoreColumnMetadata(column *metadatapb.ColumnMetadata) *v1pb.ColumnMetadata {
 	metadata := &v1pb.ColumnMetadata{
 		Name:                  column.Name,
@@ -963,6 +981,7 @@ func convertStoreColumnMetadata(column *metadatapb.ColumnMetadata) *v1pb.ColumnM
 		NotNullNoInherit:             column.NotNullNoInherit,
 		NotNullNotValidated:          column.NotNullNotValidated,
 		NotNullInherited:             column.NotNullInherited,
+		NotNullConstraintComment:     column.NotNullConstraintComment,
 	}
 	switch column.IdentityGeneration {
 	case metadatapb.ColumnMetadata_ALWAYS:
@@ -1836,6 +1855,7 @@ func convertV1TablePartitionMetadata(tablePartition *v1pb.TablePartitionMetadata
 		Tablespace:         tablePartition.Tablespace,
 		StorageParameters:  tablePartition.StorageParameters,
 		PlacementPolicy:    tablePartition.PlacementPolicy,
+		NotNullConstraints: convertV1NotNullConstraints(tablePartition.NotNullConstraints),
 	}
 	switch tablePartition.Type {
 	case v1pb.TablePartitionMetadata_RANGE:
@@ -1914,6 +1934,23 @@ func convertV1ExcludeConstraints(excludes []*v1pb.ExcludeConstraintMetadata) []*
 	return result
 }
 
+func convertV1NotNullConstraints(constraints []*v1pb.NotNullConstraintMetadata) []*metadatapb.NotNullConstraintMetadata {
+	var result []*metadatapb.NotNullConstraintMetadata
+	for _, c := range constraints {
+		if c == nil {
+			continue
+		}
+		result = append(result, &metadatapb.NotNullConstraintMetadata{
+			Column:       c.Column,
+			Name:         c.Name,
+			NoInherit:    c.NoInherit,
+			NotValidated: c.NotValidated,
+			Comment:      c.Comment,
+		})
+	}
+	return result
+}
+
 func convertV1ColumnMetadata(column *v1pb.ColumnMetadata) *metadatapb.ColumnMetadata {
 	metadata := &metadatapb.ColumnMetadata{
 		Name:                  column.Name,
@@ -1950,6 +1987,7 @@ func convertV1ColumnMetadata(column *v1pb.ColumnMetadata) *metadatapb.ColumnMeta
 		NotNullNoInherit:               column.NotNullNoInherit,
 		NotNullNotValidated:            column.NotNullNotValidated,
 		NotNullInherited:               column.NotNullInherited,
+		NotNullConstraintComment:       column.NotNullConstraintComment,
 	}
 
 	switch column.IdentityGeneration {
