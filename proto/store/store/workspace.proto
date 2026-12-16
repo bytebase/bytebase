@@ -8,4 +8,12 @@ option go_package = "generated-go/store";
 message WorkspacePayload {
   string title = 1;
   string logo = 2;
+
+  // Set by the server at creation. Existing workspaces keep their legacy
+  // license and trial rules regardless of the current signup configuration.
+  enum PricingVersion {
+    PRICING_VERSION_UNSPECIFIED = 0;
+    CLOUD = 1;
+  }
+  PricingVersion pricing_version = 3;
 }

@@ -2702,6 +2702,7 @@ describe("useAppStore", () => {
     const store = createAppStore();
     const feature = PlanFeature.FEATURE_DATA_MASKING;
     store.setState({
+      serverInfo: createProto(ActuatorInfoSchema, { saas: true }),
       subscription: createProto(SubscriptionSchema, {
         plan: PlanType.FREE,
         seats: 12,
@@ -2756,6 +2757,31 @@ describe("useAppStore", () => {
     expect(state.hasSplitInstanceLicense()).toBe(true);
   });
 
+  test("only self-hosted replaces older Team upgrade recommendations, not grants or licenses", () => {
+    const store = createAppStore();
+    const feature = PlanFeature.FEATURE_BATCH_QUERY;
+    const subscription = createProto(SubscriptionSchema, {
+      plan: PlanType.FREE,
+      entitlements: {
+        requirements: [{ feature, minimumPlan: PlanType.TEAM }],
+      },
+    });
+    store.setState({ subscription });
+    const state = store.getState();
+    expect(state.getMinimumRequiredPlan(feature)).toBe(PlanType.ENTERPRISE);
+    expect(state.hasFeature(feature)).toBe(false);
+    expect(state.currentPlan()).toBe(PlanType.FREE);
+    expect(subscription.entitlements?.requirements[0].minimumPlan).toBe(
+      PlanType.TEAM
+    );
+    store.setState({
+      serverInfo: createProto(ActuatorInfoSchema, { saas: true }),
+    });
+    expect(store.getState().getMinimumRequiredPlan(feature)).toBe(
+      PlanType.TEAM
+    );
+  });
+
   test("does not infer activation requirements from a paid plan or raw counts", () => {
     const store = createAppStore();
     const feature = PlanFeature.FEATURE_DATA_MASKING;
@@ -2798,6 +2824,54 @@ describe("useAppStore", () => {
     expect(store.getState().subscriptionUnavailable()).toBe(false);
     expect(store.getState().hasFeature(feature)).toBe(true);
     expect(store.getState().userCountLimit()).toBe(20);
+  });
+
+  test("requires a resolved Cloud policy and retries a missing policy without guessing offers", async () => {
+    const store = createAppStore();
+    store.setState({
+      serverInfo: createProto(ActuatorInfoSchema, { saas: true }),
+    });
+    const feature = PlanFeature.FEATURE_DATA_MASKING;
+    mocks.getSubscription.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, { plan: PlanType.CLOUD })
+    );
+    await store.getState().loadSubscription();
+    expect(store.getState().subscriptionUnavailable()).toBe(true);
+    expect(store.getState().hasFeature(feature)).toBe(false);
+    expect(store.getState().canStartTrial()).toBe(false);
+    mocks.getSubscription.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, {
+        plan: PlanType.CLOUD,
+        entitlements: {
+          features: [feature],
+          instanceFeatures: [feature],
+          maximumInstanceCount: 10,
+          maximumActiveInstanceCount: 10,
+          maximumSeatCount: 20,
+        },
+      })
+    );
+    await store.getState().loadSubscription();
+    const state = store.getState();
+    expect(state.subscriptionUnavailable()).toBe(false);
+    expect(state.userCountLimit()).toBe(20);
+    expect(state.hasSplitInstanceLicense()).toBe(false);
+    expect(
+      state.hasInstanceFeature(
+        feature,
+        createProto(InstanceSchema, { activation: false })
+      )
+    ).toBe(true);
+    expect(
+      state.getMinimumRequiredPlan(PlanFeature.FEATURE_DIRECTORY_SYNC)
+    ).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
+    expect(state.showTrial()).toBe(false);
+    expect(state.canStartTrial()).toBe(false);
+    mocks.getSubscription.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, { plan: PlanType.CLOUD })
+    );
+    expect(await state.refreshSubscription()).toBeUndefined();
+    expect(store.getState().hasFeature(feature)).toBe(true);
   });
 
   test("preserves the current policy for display but fails fresh verification when a refresh fails", async () => {

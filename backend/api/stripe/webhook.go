@@ -3,6 +3,7 @@ package stripe
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -95,6 +96,15 @@ func (h *WebhookHandler) processEvent(ctx context.Context, event *stripego.Event
 	}
 }
 
+func (h *WebhookHandler) acceptsTierEvents(ctx context.Context, workspace string) (bool, error) {
+	cloud, err := h.licenseService.IsCloudWorkspace(ctx, workspace)
+	// A cancellation callback may arrive after the workspace was deleted.
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return !cloud && err == nil, err
+}
+
 func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, event *stripego.Event) error {
 	var sub stripego.Subscription
 	if err := json.Unmarshal(event.Data.Raw, &sub); err != nil {
@@ -118,6 +128,10 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 			slog.String("event_id", event.ID),
 		)
 		return nil
+	}
+
+	if accept, err := h.acceptsTierEvents(ctx, workspace); err != nil || !accept {
+		return err
 	}
 
 	status, err := mapStripeStatus(sub.Status)
@@ -257,6 +271,10 @@ func (h *WebhookHandler) handleInvoicePaid(ctx context.Context, event *stripego.
 			slog.String("event_id", event.ID),
 		)
 		return nil
+	}
+
+	if accept, err := h.acceptsTierEvents(ctx, workspace); err != nil || !accept {
+		return err
 	}
 
 	stripeCustomer, err := getStripeCustomer(inv.Customer)

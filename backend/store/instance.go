@@ -26,6 +26,8 @@ import (
 type InstanceLimits struct {
 	Count     *int
 	Activated *int
+	// Defer policy read failures until the locked counts prove actual growth.
+	Unavailable error
 }
 
 // InstanceLimitError indicates that a write would increase usage beyond a limit.
@@ -65,6 +67,9 @@ func checkInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string, befor
 	after, err := instanceQuotaCount(ctx, tx, workspace)
 	if err != nil {
 		return err
+	}
+	if limits.Unavailable != nil && (after.count > before.count || after.activated > before.activated) {
+		return limits.Unavailable
 	}
 	if limits.Count != nil && after.count > before.count && after.count > *limits.Count {
 		return &InstanceLimitError{Limit: *limits.Count}

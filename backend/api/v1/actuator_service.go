@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -219,14 +220,15 @@ func (s *ActuatorService) getActiveVCSUserCount(ctx context.Context, workspaceID
 func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID string) ([]v1pb.PlanFeature, error) {
 	var features []v1pb.PlanFeature
 
-	// idp
-	idps, err := s.store.ListIdentityProviders(ctx, &store.FindIdentityProviderMessage{Workspace: &workspaceID})
+	idps, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, workspaceID)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to list identity providers")
 	}
-	// TODO(d): use fine-grained feature control for SSO.
-	if len(idps) > 0 {
-		features = append(features, v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO)
+	for _, idp := range idps {
+		feature := identityProviderFeature(idp.Type, idp.Domain)
+		if !slices.Contains(features, feature) {
+			features = append(features, feature)
+		}
 	}
 
 	setting, err := s.store.GetWorkspaceProfileSetting(ctx, workspaceID)
@@ -249,7 +251,7 @@ func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID strin
 		features = append(features, v1pb.PlanFeature_FEATURE_WATERMARK)
 	}
 	ws, err := s.store.GetWorkspaceByID(ctx, workspaceID)
-	if err == nil && ws != nil && ws.Payload.GetLogo() != "" {
+	if err == nil && ws != nil && workspaceLogo(ws.Payload, s.profile.SaaS) != "" {
 		features = append(features, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO)
 	}
 

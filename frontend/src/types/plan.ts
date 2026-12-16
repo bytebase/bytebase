@@ -1,38 +1,76 @@
 import {
-  type PlanFeature,
+  PlanFeature,
   PlanType,
   type Subscription,
   type SubscriptionEntitlements,
 } from "@/types/proto-es/v1/subscription_service_pb";
 import { legacyEntitlements } from "./legacyEntitlements";
 
-export function planTitleKey(plan?: PlanType) {
+export function planTitleKey(plan?: PlanType, isSaaSMode = true) {
   switch (plan) {
     case PlanType.FREE:
       return "subscription.plan.free.title";
     case PlanType.TEAM:
-      return "subscription.plan.team.title";
+      return isSaaSMode
+        ? "subscription.plan.team.title"
+        : "subscription.plan.legacy-team.title";
     case PlanType.ENTERPRISE:
       return "subscription.plan.enterprise.title";
+    case PlanType.CLOUD:
+      return "subscription.plan.cloud.title";
   }
 }
 
-export function subscriptionEntitlements(subscription?: Subscription) {
+const cache = new WeakMap<
+  Subscription,
+  { isSaaSMode: boolean; policy: SubscriptionEntitlements }
+>();
+
+export function subscriptionEntitlements(
+  subscription?: Subscription,
+  isSaaSMode = false
+) {
   if (!subscription) return undefined;
-  return subscription.entitlements ?? legacyEntitlements(subscription);
+  let policy = subscription.entitlements;
+  if (subscription.plan === PlanType.CLOUD || (policy && isSaaSMode)) {
+    return policy;
+  }
+
+  const cached = cache.get(subscription);
+  if (cached?.isSaaSMode === isSaaSMode) return cached.policy;
+  if (!policy) {
+    policy = legacyEntitlements(subscription, isSaaSMode);
+  } else if (policy.requirements.some((r) => r.minimumPlan === PlanType.TEAM)) {
+    // Older servers recommended Team on self-hosted deployments. Not every
+    // Team feature has a replacement upgrade target.
+    const targets = legacyEntitlements(subscription, false);
+    policy = {
+      ...policy,
+      requirements: policy.requirements.map((r) =>
+        r.minimumPlan === PlanType.TEAM
+          ? { ...r, minimumPlan: minimumPlan(targets, r.feature) }
+          : r
+      ),
+    };
+  }
+  if (policy) cache.set(subscription, { isSaaSMode, policy });
+  return policy;
 }
 
-// Requirements are grouped in catalog order, independent of enum numbers.
+// The server groups recommendations by upgrade preference, not enum value.
 export function minimumPlan(
   policy: SubscriptionEntitlements | undefined,
   ...features: PlanFeature[]
 ) {
-  const target = policy?.requirements.findLast((r) =>
-    features.includes(r.feature)
-  )?.minimumPlan;
-  return target !== undefined && PlanType[target] !== undefined
-    ? target
-    : PlanType.PLAN_TYPE_UNSPECIFIED;
+  return (
+    policy?.requirements.findLast(
+      (r) =>
+        features.includes(r.feature) &&
+        r.minimumPlan !== PlanType.PLAN_TYPE_UNSPECIFIED &&
+        r.minimumPlan !== PlanType.CLOUD &&
+        PlanType[r.minimumPlan] !== undefined
+    )?.minimumPlan ?? PlanType.PLAN_TYPE_UNSPECIFIED
+  );
 }
 
 export function featureDecision(
@@ -42,6 +80,12 @@ export function featureDecision(
 ) {
   if (!policy?.features.includes(feature)) {
     return minimumPlan(policy, feature) ? "UPGRADE_REQUIRED" : "UNAVAILABLE";
+  }
+  if (
+    feature === PlanFeature.FEATURE_AUDIT_LOG &&
+    policy.auditLogRetentionDays === 0
+  ) {
+    return "UNAVAILABLE";
   }
   if (
     !activated &&

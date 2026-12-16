@@ -3,6 +3,9 @@ package dbfactory
 
 import (
 	"context"
+	"errors"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
 	secretlib "github.com/bytebase/bytebase/backend/component/secret"
@@ -47,13 +50,9 @@ func (d *DBFactory) GetAdminDatabaseDriver(ctx context.Context, instance *store.
 
 // GetDataSourceDriver returns the database driver for a data source.
 func (d *DBFactory) GetDataSourceDriver(ctx context.Context, instance *store.InstanceMessage, dataSource *storepb.DataSource, connectionContext db.ConnectionContext) (db.Driver, error) {
-	password := dataSource.GetPassword()
-	if err := d.licenseService.IsFeatureEnabledForInstance(ctx, instance.Workspace, v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, instance); err == nil {
-		p, err := secretlib.ReplaceExternalSecret(ctx, dataSource.GetPassword(), dataSource.GetExternalSecret())
-		if err != nil {
-			return nil, err
-		}
-		password = p
+	password, err := d.resolvePassword(ctx, instance, dataSource, false)
+	if err != nil {
+		return nil, err
 	}
 	connectionContext.InstanceID = instance.ResourceID
 	connectionContext.EngineVersion = instance.Metadata.GetVersion()
@@ -69,4 +68,47 @@ func (d *DBFactory) GetDataSourceDriver(ctx context.Context, instance *store.Ins
 		ConnectionContext: connectionContext,
 		Password:          password,
 	})
+}
+
+// GetGhostAdminDataSource resolves credentials for gh-ost's independent connection.
+func (d *DBFactory) GetGhostAdminDataSource(ctx context.Context, instance *store.InstanceMessage) (*storepb.DataSource, error) {
+	source := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN)
+	if source == nil {
+		return nil, common.Errorf(common.Internal, "admin data source not found for instance %q", instance.ResourceID)
+	}
+	if source.GetExternalSecret() == nil {
+		return source, nil
+	}
+	password, err := d.resolvePassword(ctx, instance, source, true)
+	if err != nil {
+		return nil, err
+	}
+	resolved := proto.CloneOf(source)
+	resolved.Password = password
+	resolved.ExternalSecret = nil
+	return resolved, nil
+}
+
+func (d *DBFactory) resolvePassword(ctx context.Context, instance *store.InstanceMessage, source *storepb.DataSource, forGhost bool) (string, error) {
+	if source.GetExternalSecret() == nil {
+		return source.GetPassword(), nil
+	}
+	cloud, err := d.licenseService.IsCloudWorkspace(ctx, instance.Workspace)
+	if err != nil {
+		return "", errors.Join(enterprise.ErrPolicyUnavailable, err)
+	}
+	if cloud {
+		return "", errors.New("external secrets are unavailable in this workspace")
+	}
+	// On legacy plans gh-ost resolves configured secrets directly, while ordinary
+	// drivers fall back to the stored password when the instance lacks access.
+	if !forGhost {
+		if err := d.licenseService.IsFeatureEnabledForInstance(ctx, instance.Workspace, v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, instance); err != nil {
+			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+				return "", err
+			}
+			return source.GetPassword(), nil
+		}
+	}
+	return secretlib.ReplaceExternalSecret(ctx, source.GetPassword(), source.GetExternalSecret())
 }

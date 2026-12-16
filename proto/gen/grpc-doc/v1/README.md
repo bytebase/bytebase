@@ -13503,7 +13503,7 @@ A display hint, not an access check. Plans need not inherit each other&#39;s fea
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | feature | [PlanFeature](#bytebase-v1-PlanFeature) |  |  |
-| minimum_plan | [PlanType](#bytebase-v1-PlanType) |  | First plan in catalog order that includes this feature. |
+| minimum_plan | [PlanType](#bytebase-v1-PlanType) |  | First eligible upgrade target that includes this feature. |
 
 
 
@@ -13585,7 +13585,7 @@ the resolved entitlements returned for an individual workspace.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| plans | [PlanLimitConfig](#bytebase-v1-PlanLimitConfig) | repeated | Declaration order determines the minimum plan displayed for each feature. |
+| plans | [PlanLimitConfig](#bytebase-v1-PlanLimitConfig) | repeated | Declaration order controls the order of purchase offers only. |
 | instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Features that can require activation of the target instance. |
 | feature_groups | [PlanConfig.FeatureGroupsEntry](#bytebase-v1-PlanConfig-FeatureGroupsEntry) | repeated | Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups. |
 
@@ -13623,9 +13623,12 @@ Defaults for one plan before license overrides.
 | maximum_seat_count | [int32](#int32) |  | Default seat limit: a positive seat count or -1 for unlimited. |
 | features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Additional grants specific to this plan, such as a support entitlement. |
 | groups | [string](#string) | repeated | Named groups to include. Each feature must occur only once across all referenced groups and the plan-specific features. |
-| audit_log_retention_days | [int32](#int32) |  | Audit log visibility in days. Use 0 without audit access, -1 for unlimited access, or a positive window when the plan includes audit logs. |
+| audit_log_retention_days | [int32](#int32) |  | Audit log visibility in days. Zero or omitted grants no visibility, even if the profile includes audit logs. Use -1 for unlimited visibility. |
 | requires_instance_activation | [bool](#bool) |  | Whether instance features require assignment when activation capacity is lower than registration capacity. |
 | offer | [PlanOffer](#bytebase-v1-PlanOffer) |  | Omit to exclude the plan from the purchase catalog. An empty offer lists the plan without enabling self-service purchase. |
+| upgrade_targets | [PlanType](#bytebase-v1-PlanType) | repeated | Eligible feature upgrades in preference order, independent of checkout. |
+| legacy_cloud_upgrade_targets | [PlanType](#bytebase-v1-PlanType) | repeated | Replaces upgrade_targets for workspaces on legacy Cloud billing. |
+| activate_all_instances | [bool](#bool) |  | Every registration is active, regardless of the stored activation bit. |
 
 
 
@@ -13785,7 +13788,7 @@ Each maximum is a capacity, not current usage; -1 means unlimited.
 | maximum_instance_count | [int32](#int32) |  | Maximum number of instances the workspace can register. |
 | maximum_active_instance_count | [int32](#int32) |  | Maximum number of activated instances. This can be lower than the registration limit when licenses are assigned to individual instances. |
 | audit_log_retention_days | [int32](#int32) |  | How far back audit logs are visible: 0 for no access, -1 for all history. |
-| requirements | [FeatureRequirement](#bytebase-v1-FeatureRequirement) | repeated | Plan suggestions for catalog features, including those already granted. Entries follow catalog order. A missing entry means there is no suggested plan. |
+| requirements | [FeatureRequirement](#bytebase-v1-FeatureRequirement) | repeated | Suggested upgrades for features missing from this workspace. A missing entry means there is no upgrade to suggest, not that access was granted. |
 | requires_instance_activation | [bool](#bool) |  | When true, an included instance feature also requires an activated target. False means the plan skips this check or every registrable instance is covered. |
 
 
@@ -13964,8 +13967,9 @@ Identifies a subscription plan. Enum values do not define a feature hierarchy.
 | ---- | ------ | ----------- |
 | PLAN_TYPE_UNSPECIFIED | 0 | Unspecified plan type. |
 | FREE | 1 | Free plan with basic features and no cost. |
-| TEAM | 2 | Team plan with collaboration features for small to medium teams. |
+| TEAM | 2 | Existing Team licenses and legacy Cloud subscriptions. |
 | ENTERPRISE | 3 | Enterprise plan with advanced features and dedicated support. |
+| CLOUD | 4 | Cloud includes the same features at every capacity level. This is not a purchasable tier or a valid self-hosted license. |
 
 
 
@@ -14006,10 +14010,10 @@ SubscriptionService manages enterprise subscriptions and licensing.
 
 | Method Name | Request Type | Response Type | Description |
 | ----------- | ------------ | ------------- | ------------|
-| GetSubscription | [GetSubscriptionRequest](#bytebase-v1-GetSubscriptionRequest) | [Subscription](#bytebase-v1-Subscription) | GetSubscription returns the current subscription. If there is no license, we will return a free plan subscription without expiration time. If there is expired license, we will return a free plan subscription with the expiration time of the expired license. |
+| GetSubscription | [GetSubscriptionRequest](#bytebase-v1-GetSubscriptionRequest) | [Subscription](#bytebase-v1-Subscription) | Returns the workspace policy. License-based workspaces fall back to FREE for missing or expired licenses and retain the original expiration time. CLOUD does not require a license or a billing record. |
 | ExportVCSProviderUsers | [ExportVCSProviderUsersRequest](#bytebase-v1-ExportVCSProviderUsersRequest) | [ExportVCSProviderUsersResponse](#bytebase-v1-ExportVCSProviderUsersResponse) | Exports active VCS users as CSV. |
 | UploadLicense | [UploadLicenseRequest](#bytebase-v1-UploadLicenseRequest) | [Subscription](#bytebase-v1-Subscription) | Uploads an enterprise license (self-hosted only). |
-| StartTrial | [StartTrialRequest](#bytebase-v1-StartTrialRequest) | [Subscription](#bytebase-v1-Subscription) | StartTrial starts a free trial for an eligible SaaS workspace. |
+| StartTrial | [StartTrialRequest](#bytebase-v1-StartTrialRequest) | [Subscription](#bytebase-v1-Subscription) | Starts a free trial for an eligible workspace on legacy Cloud billing. |
 | CreatePurchase | [CreatePurchaseRequest](#bytebase-v1-CreatePurchaseRequest) | [PurchaseResponse](#bytebase-v1-PurchaseResponse) | CreatePurchase creates a new subscription purchase (SaaS only). Returns a Stripe Checkout URL for the user to complete payment. |
 | UpdatePurchase | [UpdatePurchaseRequest](#bytebase-v1-UpdatePurchaseRequest) | [PurchaseResponse](#bytebase-v1-PurchaseResponse) | UpdatePurchase updates an existing subscription (SaaS only). May return a Stripe Checkout URL if payment method change is needed. |
 | CancelPurchase | [CancelPurchaseRequest](#bytebase-v1-CancelPurchaseRequest) | [PurchaseResponse](#bytebase-v1-PurchaseResponse) | CancelPurchase cancels an active subscription (SaaS only). |

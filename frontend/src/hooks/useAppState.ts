@@ -51,12 +51,13 @@ export function useSwitchWorkspace() {
 
 export function useSubscription() {
   const subscription = useAppStore((state) => state.subscription);
+  const isSaaSMode = useAppStore((state) => state.isSaaSMode());
   const loadSubscription = useAppStore((state) => state.loadSubscription);
   const uploadLicense = useAppStore((state) => state.uploadLicense);
   useEffect(() => {
     void loadSubscription();
   }, [loadSubscription]);
-  return { subscription, uploadLicense };
+  return { subscription, uploadLicense, isSaaSMode };
 }
 
 export function useSubscriptionState() {

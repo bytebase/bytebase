@@ -48,10 +48,13 @@ func NewSubscriptionService(
 // GetSubscription gets the subscription.
 func (s *SubscriptionService) GetSubscription(ctx context.Context, _ *connect.Request[v1pb.GetSubscriptionRequest]) (*connect.Response[v1pb.Subscription], error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	effective := s.licenseService.LoadEffectiveSubscription(ctx, workspaceID)
+	effective, err := s.licenseService.LoadEffectiveSubscription(ctx, workspaceID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
 	subscription := s.licenseService.SubscriptionWithEntitlements(effective)
 	// Attach etag from subscription table for optimistic concurrency.
-	if subscription.Plan != v1pb.PlanType_FREE {
+	if s.profile.SaaS && subscription.Plan != v1pb.PlanType_FREE && subscription.Plan != v1pb.PlanType_CLOUD {
 		if existing, err := s.store.GetSubscriptionByWorkspace(ctx, workspaceID); err == nil && existing != nil {
 			subscription.Etag = existing.Etag
 		}
@@ -118,14 +121,27 @@ func (s *SubscriptionService) UploadLicense(ctx context.Context, req *connect.Re
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to store license"))
 	}
 
-	effective := s.licenseService.LoadEffectiveSubscription(ctx, common.GetWorkspaceIDFromContext(ctx))
-	return connect.NewResponse(s.licenseService.SubscriptionWithEntitlements(effective)), nil
+	return s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+}
+
+func (s *SubscriptionService) requireLegacyBilling(ctx context.Context) error {
+	if !s.profile.SaaS {
+		return connect.NewError(connect.CodeUnimplemented, errors.New("subscription billing is only available in SaaS mode"))
+	}
+	cloud, err := s.licenseService.IsCloudWorkspace(ctx, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	if cloud {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("this workspace does not support tiered subscriptions"))
+	}
+	return nil
 }
 
 // StartTrial starts a free trial for an eligible SaaS workspace.
 func (s *SubscriptionService) StartTrial(ctx context.Context, _ *connect.Request[v1pb.StartTrialRequest]) (*connect.Response[v1pb.Subscription], error) {
-	if !s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("trial is only available in SaaS mode"))
+	if err := s.requireLegacyBilling(ctx); err != nil {
+		return nil, err
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
@@ -166,8 +182,8 @@ func (s *SubscriptionService) StartTrial(ctx context.Context, _ *connect.Request
 // Stateless — no subscription record is created. The subscription is only
 // created when the Stripe webhook confirms payment.
 func (s *SubscriptionService) CreatePurchase(ctx context.Context, req *connect.Request[v1pb.CreatePurchaseRequest]) (*connect.Response[v1pb.PurchaseResponse], error) {
-	if !s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("purchase is only available in SaaS mode"))
+	if err := s.requireLegacyBilling(ctx); err != nil {
+		return nil, err
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
@@ -191,8 +207,8 @@ func (s *SubscriptionService) CreatePurchase(ctx context.Context, req *connect.R
 
 // UpdatePurchase updates an existing subscription (SaaS only).
 func (s *SubscriptionService) UpdatePurchase(ctx context.Context, req *connect.Request[v1pb.UpdatePurchaseRequest]) (*connect.Response[v1pb.PurchaseResponse], error) {
-	if !s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("purchase is only available in SaaS mode"))
+	if err := s.requireLegacyBilling(ctx); err != nil {
+		return nil, err
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
@@ -299,8 +315,8 @@ func (s *SubscriptionService) createCheckout(workspaceID string, v1Plan v1pb.Pla
 
 // CancelPurchase cancels an active subscription (SaaS only).
 func (s *SubscriptionService) CancelPurchase(ctx context.Context, req *connect.Request[v1pb.CancelPurchaseRequest]) (*connect.Response[v1pb.PurchaseResponse], error) {
-	if !s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("purchase is only available in SaaS mode"))
+	if err := s.requireLegacyBilling(ctx); err != nil {
+		return nil, err
 	}
 
 	feedback := req.Msg.Feedback
@@ -360,8 +376,8 @@ func (s *SubscriptionService) CancelPurchase(ctx context.Context, req *connect.R
 
 // GetPaymentInfo returns payment details (SaaS only).
 func (s *SubscriptionService) GetPaymentInfo(ctx context.Context, _ *connect.Request[v1pb.GetPaymentInfoRequest]) (*connect.Response[v1pb.PaymentInfo], error) {
-	if !s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("purchase is only available in SaaS mode"))
+	if err := s.requireLegacyBilling(ctx); err != nil {
+		return nil, err
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
@@ -423,8 +439,8 @@ func (s *SubscriptionService) GetPaymentInfo(ctx context.Context, _ *connect.Req
 
 // VerifyCheckoutSession verifies a Stripe Checkout Session status (SaaS only).
 func (s *SubscriptionService) VerifyCheckoutSession(ctx context.Context, req *connect.Request[v1pb.VerifyCheckoutSessionRequest]) (*connect.Response[v1pb.VerifyCheckoutSessionResponse], error) {
-	if !s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("purchase is only available in SaaS mode"))
+	if err := s.requireLegacyBilling(ctx); err != nil {
+		return nil, err
 	}
 
 	if req.Msg.SessionId == "" {
@@ -447,9 +463,15 @@ func (s *SubscriptionService) VerifyCheckoutSession(ctx context.Context, req *co
 }
 
 // ListPurchasePlans returns available plans for self-service purchase.
-func (s *SubscriptionService) ListPurchasePlans(_ context.Context, _ *connect.Request[v1pb.ListPurchasePlansRequest]) (*connect.Response[v1pb.ListPurchasePlansResponse], error) {
-	// Non-SaaS: no purchase plans available.
+func (s *SubscriptionService) ListPurchasePlans(ctx context.Context, _ *connect.Request[v1pb.ListPurchasePlansRequest]) (*connect.Response[v1pb.ListPurchasePlansResponse], error) {
 	if !s.profile.SaaS {
+		return connect.NewResponse(&v1pb.ListPurchasePlansResponse{}), nil
+	}
+	cloud, err := s.licenseService.IsCloudWorkspace(ctx, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	if cloud {
 		return connect.NewResponse(&v1pb.ListPurchasePlansResponse{}), nil
 	}
 

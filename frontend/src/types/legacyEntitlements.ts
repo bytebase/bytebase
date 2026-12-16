@@ -4,7 +4,6 @@ import {
   type PlanFeature,
   type PlanType,
   type Subscription,
-  type SubscriptionEntitlements,
   SubscriptionEntitlementsSchema,
 } from "@/types/proto-es/v1/subscription_service_pb";
 import planData from "./plan.yaml";
@@ -14,36 +13,36 @@ function buildLegacyCatalog() {
     PlanConfigSchema,
     planData as JsonValue
   );
-  const minimum = new Map<PlanFeature, PlanType>();
   for (const plan of plans) {
     plan.features.unshift(
       ...plan.groups.flatMap((name) => featureGroups[name].features)
     );
-    for (const feature of plan.features) {
-      if (!minimum.has(feature)) minimum.set(feature, plan.type);
-    }
   }
-  return {
-    plans,
-    instanceFeatures,
-    requirements: Array.from(minimum, ([feature, minimumPlan]) => ({
-      feature,
-      minimumPlan,
-    })),
-  };
+  return { plans, instanceFeatures };
 }
 
 let catalog: ReturnType<typeof buildLegacyCatalog> | undefined;
-const cache = new WeakMap<Subscription, SubscriptionEntitlements>();
 
-// Older servers supply only license claims. Workspaces on the same plan
-// share the catalog but can have different signed limits.
-export function legacyEntitlements(subscription: Subscription) {
-  const cached = cache.get(subscription);
-  if (cached) return cached;
+export function legacyEntitlements(
+  subscription: Subscription,
+  isSaaSMode: boolean
+) {
   catalog ??= buildLegacyCatalog();
   const plan = catalog.plans.find((p) => p.type === subscription.plan);
   if (!plan) return undefined;
+
+  const targets = isSaaSMode
+    ? plan.legacyCloudUpgradeTargets
+    : plan.upgradeTargets;
+  const minimum = new Map<PlanFeature, PlanType>();
+  for (const type of targets) {
+    const target = catalog.plans.find((p) => p.type === type);
+    for (const feature of target?.features ?? []) {
+      if (!plan.features.includes(feature) && !minimum.has(feature)) {
+        minimum.set(feature, type);
+      }
+    }
+  }
 
   const maximumInstanceCount =
     subscription.instances > 0
@@ -51,10 +50,13 @@ export function legacyEntitlements(subscription: Subscription) {
       : plan.maximumInstanceCount;
   const active =
     subscription.activeInstances < 0 ? -1 : subscription.activeInstances;
-  const policy = create(SubscriptionEntitlementsSchema, {
+  return create(SubscriptionEntitlementsSchema, {
     features: plan.features,
     instanceFeatures: catalog.instanceFeatures,
-    requirements: catalog.requirements,
+    requirements: Array.from(minimum, ([feature, minimumPlan]) => ({
+      feature,
+      minimumPlan,
+    })),
     maximumInstanceCount,
     maximumSeatCount:
       subscription.seats > 0 ? subscription.seats : plan.maximumSeatCount,
@@ -65,6 +67,4 @@ export function legacyEntitlements(subscription: Subscription) {
       active >= 0 &&
       (maximumInstanceCount < 0 || active < maximumInstanceCount),
   });
-  cache.set(subscription, policy);
-  return policy;
 }

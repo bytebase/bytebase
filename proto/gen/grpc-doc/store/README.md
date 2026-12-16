@@ -354,6 +354,8 @@
 - [store/workspace.proto](#store_workspace-proto)
     - [WorkspacePayload](#bytebase-store-WorkspacePayload)
   
+    - [WorkspacePayload.PricingVersion](#bytebase-store-WorkspacePayload-PricingVersion)
+
 - [Scalar Value Types](#scalar-value-types)
 
 
@@ -5410,12 +5412,26 @@ WorkspacePayload stores workspace-level metadata.
 | ----- | ---- | ----- | ----------- |
 | title | [string](#string) |  |  |
 | logo | [string](#string) |  |  |
+| pricing_version | [WorkspacePayload.PricingVersion](#bytebase-store-WorkspacePayload-PricingVersion) |  |  |
 
 
 
 
 
  
+
+
+<a name="bytebase-store-WorkspacePayload-PricingVersion"></a>
+
+### WorkspacePayload.PricingVersion
+Set by the server at creation. Existing workspaces keep their legacy
+license and trial rules regardless of the current signup configuration.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| PRICING_VERSION_UNSPECIFIED | 0 |  |
+| CLOUD | 1 |  |
+
 
  
 

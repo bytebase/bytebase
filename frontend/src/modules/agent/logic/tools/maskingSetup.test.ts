@@ -368,12 +368,14 @@ describe("getMaskingSetup", () => {
   });
 
   test.each([
-    [PlanType.FREE, "Community"],
-    [PlanType.TEAM, "Pro"],
+    [PlanType.FREE, false, "Community"],
+    [PlanType.TEAM, false, "Team (legacy)"],
+    [PlanType.TEAM, true, "Pro"],
   ])(
     "names the current plan and required plan for unavailable masking on %s",
-    async (plan, title) => {
+    async (plan, isSaaSMode, title) => {
       await i18n.changeLanguage("en-US");
+      mocks.state.isSaaSMode = () => isSaaSMode;
       mocks.state.subscription = create(SubscriptionSchema, { plan });
 
       const result = await getMaskingSetup({ workspaceName });
@@ -396,9 +398,40 @@ describe("getMaskingSetup", () => {
     }
   );
 
-  test("reports the server's feature set and supplied plan requirements", async () => {
+  test("does not infer an upgrade or subscription evidence from the Cloud label", async () => {
+    await i18n.changeLanguage("en-US");
+    mocks.state.isSaaSMode = () => true;
     mocks.state.subscription = create(SubscriptionSchema, {
-      plan: PlanType.ENTERPRISE,
+      plan: PlanType.CLOUD,
+    });
+    const missing = await getMaskingSetup({ workspaceName });
+    expect(missing.subscription.status).toBe("unknown");
+    expect(missing.featureRequirements.masking.reason).toBe(
+      "subscription-unverified"
+    );
+
+    mocks.state.subscription = create(SubscriptionSchema, {
+      plan: PlanType.CLOUD,
+      entitlements: { features: [PlanFeature.FEATURE_DATA_MASKING] },
+    });
+    const result = await getMaskingSetup({ workspaceName });
+    expect(result.subscription).toMatchObject({
+      plan: "CLOUD",
+      planTitle: "Cloud",
+    });
+    expect(result.features.masking).toBe("available");
+    expect(result.featureRequirements.classification.reason).toBe(
+      "feature-unavailable"
+    );
+    expect(
+      result.featureRequirements.classification.minimumPlan
+    ).toBeUndefined();
+  });
+
+  test("keeps server grants but replaces old self-hosted Team upgrade targets", async () => {
+    await i18n.changeLanguage("en-US");
+    mocks.state.subscription = create(SubscriptionSchema, {
+      plan: PlanType.FREE,
       entitlements: {
         features: [PlanFeature.FEATURE_DATA_CLASSIFICATION],
         requirements: [
@@ -414,8 +447,15 @@ describe("getMaskingSetup", () => {
     expect(result.features.classification).toBe("available");
     expect(result.features.masking).toBe("unavailable");
     expect(result.featureRequirements.masking).toMatchObject({
-      minimumPlan: "TEAM",
+      minimumPlan: "ENTERPRISE",
+      minimumPlanTitle: "Enterprise",
       reason: "plan-does-not-include-feature",
+    });
+    mocks.state.isSaaSMode = () => true;
+    const legacyCloud = await getMaskingSetup({ workspaceName });
+    expect(legacyCloud.featureRequirements.masking).toMatchObject({
+      minimumPlan: "TEAM",
+      minimumPlanTitle: "Pro",
     });
   });
 

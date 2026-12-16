@@ -226,8 +226,14 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 	supportsColumn := engines.Supports(engine, engines.ColumnMasking)
 	supportsDocument := engines.Supports(engine, engines.DocumentMasking)
 	var docPlan *documentMaskingPlan
-	maskingEnabled := (supportsColumn || supportsDocument) && !queryContext.Explain && !queryContext.SkipMasking &&
-		e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance) == nil
+	maskingEnabled := false
+	if (supportsColumn || supportsDocument) && !queryContext.Explain && !queryContext.SkipMasking {
+		err := e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance)
+		if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+			return nil, nil, 0, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		}
+		maskingEnabled = err == nil
+	}
 	columnMasking := maskingEnabled && supportsColumn
 	documentMasking := maskingEnabled && supportsDocument
 	queryContext.MaskingEnabled = columnMasking

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   deleteIdentityProvider: vi.fn(),
   notify: vi.fn(),
   replace: vi.fn(),
+  hasFeature: vi.fn(() => true),
   saas: false,
   idpId: "example",
 }));
@@ -39,6 +40,8 @@ vi.mock("@/stores/app", () => {
     fetchAuthenticationInfo: mocks.fetchAuthenticationInfo,
     deleteIdentityProvider: mocks.deleteIdentityProvider,
     updateIdentityProvider: vi.fn(),
+    hasFeature: mocks.hasFeature,
+    getMinimumRequiredPlan: () => 0,
   };
   return { useAppStore: Object.assign((select: (value: typeof state) => unknown) => select(state), { getState: () => state }) };
 });
@@ -55,12 +58,32 @@ const authenticationInfo = (blocked = false) => create(AuthenticationInfoSchema,
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.saas = false;
+  mocks.hasFeature.mockReturnValue(true);
   mocks.idpId = "example";
   mocks.fetchIdentityProvider.mockResolvedValue(create(IdentityProviderSchema, {
     name: "idps/example", title: "Example provider", type: IdentityProviderType.OAUTH2,
   }));
   mocks.fetchAuthenticationInfo.mockResolvedValue(authenticationInfo());
   mocks.deleteIdentityProvider.mockResolvedValue(undefined);
+});
+
+test("a built-in-only provider keeps its credentials editable but fixes its domain and URLs", async () => {
+  mocks.hasFeature.mockReturnValue(false);
+  const endpoints = {
+    authUrl: "https://github.com/login/oauth/authorize",
+    tokenUrl: "https://github.com/login/oauth/access_token",
+    userInfoUrl: "https://api.github.com/user",
+  };
+  mocks.fetchIdentityProvider.mockResolvedValue(create(IdentityProviderSchema, {
+    name: "idps/example", title: "GitHub", type: IdentityProviderType.OAUTH2,
+    domain: "github.com",
+    config: { config: { case: "oauth2Config", value: { clientId: "example-client", ...endpoints } } },
+  }));
+  render(<IDPDetailPage />);
+  expect(await screen.findByDisplayValue("example-client")).toBeEnabled();
+  for (const value of ["github.com", ...Object.values(endpoints)]) {
+    expect(screen.getByDisplayValue(value)).toBeDisabled();
+  }
 });
 
 describe("IDPDetailPage deletion", () => {

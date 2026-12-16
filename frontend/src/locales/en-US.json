@@ -5229,7 +5229,7 @@
     "contact-to-upgrade": "Contact your Workspace admin to upgrade the plan.",
     "contact-us": "Contact us",
     "current": "Current plan",
-    "description": "You can upload your Bytebase license to unlock pro/enterprise features.",
+    "description": "Upload your Bytebase license to activate its features and limits.",
     "disabled-feature": "Disabled Feature",
     "enterprise-free-trial": "{{days}}-day free Enterprise trial",
     "expired": "expired",
@@ -5254,11 +5254,17 @@
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> on {{currentPlan}} will be restricted. Upgrade now to ensure continued access.",
     "plan": {
+      "cloud": {
+        "title": "Cloud"
+      },
       "enterprise": {
         "title": "Enterprise"
       },
       "free": {
         "title": "Community"
+      },
+      "legacy-team": {
+        "title": "Team (legacy)"
       },
       "team": {
         "title": "Pro"

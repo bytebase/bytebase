@@ -13,10 +13,12 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -386,4 +388,45 @@ func TestCreateInstanceRejectsMissingEnvironment(t *testing.T) {
 func TestSampleQuotaFailureStatus(t *testing.T) {
 	err := sampleProjectInstanceConnectError(errors.Join(errors.New("sample preparation failed"), &store.InstanceLimitError{Limit: 1}))
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+}
+
+func TestInstanceGrowthPolicyUnavailable(t *testing.T) {
+	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, "unknown")
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: "unknown",
+		Payload:    &storepb.WorkspacePayload{PricingVersion: 99},
+	}, "admin@example.com")
+	require.NoError(t, err)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	require.NoError(t, err)
+	service := &InstanceService{store: stores, profile: &config.Profile{SaaS: true}, licenseService: licenses}
+	_, err = service.ImportInstances(ctx, connect.NewRequest(neonImportRequest(neonImportEntry("one", "branch"))))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+	request := &v1pb.CreateInstanceRequest{InstanceId: "test", Instance: &v1pb.Instance{
+		Title:       "Test",
+		Engine:      v1pb.Engine_POSTGRES,
+		DataSources: []*v1pb.DataSource{{Id: "admin", Type: v1pb.DataSourceType_ADMIN, Host: "db.example.com"}},
+	}}
+	_, err = service.CreateInstance(ctx, connect.NewRequest(request))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+
+	instance, err := convertToStoreInstance(request.InstanceId, request.Instance)
+	require.NoError(t, err)
+	instance.Workspace = "unknown"
+	instance.Metadata.Activation = true
+	_, err = stores.CreateInstance(ctx, instance)
+	require.NoError(t, err)
+	patch := &v1pb.UpdateInstanceRequest{
+		Instance:   &v1pb.Instance{Name: "instances/test", Title: "Updated"},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+	}
+	_, err = service.UpdateInstance(ctx, connect.NewRequest(patch))
+	require.NoError(t, err)
+	patch.UpdateMask.Paths = []string{"activation"}
+	_, err = service.UpdateInstance(ctx, connect.NewRequest(patch))
+	require.NoError(t, err)
+	patch.Instance.Activation = true
+	_, err = service.UpdateInstance(ctx, connect.NewRequest(patch))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 }

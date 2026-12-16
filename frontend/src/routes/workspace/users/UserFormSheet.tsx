@@ -23,6 +23,7 @@ import { PresetRoleType } from "@/types/iam";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { useEnforceIdentityDomain } from "../identityFeatures";
 
 function extractUserTitle(email: string): string {
   const atIndex = email.indexOf("@");
@@ -58,9 +59,7 @@ function UserForm({ onClose, onCreated }: Omit<UserFormSheetProps, "open">) {
   const passwordRestriction = useAppStore(
     (s) => s.getWorkspaceProfile().passwordRestriction
   );
-  const enforceIdentityDomain = useAppStore(
-    (s) => s.getWorkspaceProfile().enforceIdentityDomain
-  );
+  const enforceIdentityDomain = useEnforceIdentityDomain();
   const workspaceDomains = useAppStore((s) => s.getWorkspaceProfile().domains);
 
   const [title, setTitle] = useState("");

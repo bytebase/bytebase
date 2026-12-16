@@ -1,0 +1,77 @@
+package v1
+
+import (
+	"context"
+	"testing"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/enterprise"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
+)
+
+func TestStoredWorkspaceLogo(t *testing.T) {
+	const logo = "https://example.com/logo.png"
+	user := &store.UserMessage{Email: "admin@example.com"}
+	ctx := context.WithValue(t.Context(), common.UserContextKey, user)
+	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, "cloud")
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	profile := &config.Profile{SaaS: true}
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	require.NoError(t, err)
+	service := NewWorkspaceService(stores, nil, profile, licenses, nil)
+	actuator := NewActuatorService(stores, profile, licenses, nil)
+	for id, version := range map[string]storepb.WorkspacePayload_PricingVersion{
+		"cloud":  storepb.WorkspacePayload_CLOUD,
+		"legacy": storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
+	} {
+		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+			ResourceID: id,
+			Payload:    &storepb.WorkspacePayload{PricingVersion: version, Logo: logo},
+		}, user.Email)
+		require.NoError(t, err)
+	}
+
+	for name, want := range map[string]string{"workspaces/-": "", "workspaces/cloud": "", "workspaces/legacy": logo} {
+		ws, err := service.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: name}))
+		require.NoError(t, err)
+		require.Equal(t, want, ws.Msg.Logo, name)
+	}
+	list, err := service.ListWorkspaces(ctx, connect.NewRequest(&v1pb.ListWorkspacesRequest{}))
+	require.NoError(t, err)
+	logos := make(map[string]string)
+	for _, ws := range list.Msg.Workspaces {
+		logos[ws.Name] = ws.Logo
+	}
+	require.Equal(t, map[string]string{"workspaces/cloud": "", "workspaces/legacy": logo}, logos)
+
+	features, err := actuator.getUsedFeatures(ctx, "cloud")
+	require.NoError(t, err)
+	require.NotContains(t, features, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO)
+	features, err = actuator.getUsedFeatures(ctx, "legacy")
+	require.NoError(t, err)
+	require.Contains(t, features, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO)
+
+	patch := &v1pb.UpdateWorkspaceRequest{
+		Workspace:  &v1pb.Workspace{Name: "workspaces/cloud", Title: "Updated"},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+	}
+	updated, err := service.UpdateWorkspace(ctx, connect.NewRequest(patch))
+	require.NoError(t, err)
+	require.Equal(t, "Updated", updated.Msg.Title)
+	require.Empty(t, updated.Msg.Logo)
+	patch.UpdateMask.Paths = []string{"logo"}
+	_, err = service.UpdateWorkspace(ctx, connect.NewRequest(patch))
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	stored, err := stores.GetWorkspaceByID(ctx, "cloud")
+	require.NoError(t, err)
+	require.Equal(t, logo, stored.Payload.GetLogo())
+	require.Equal(t, logo, workspaceLogo(stored.Payload, false))
+}

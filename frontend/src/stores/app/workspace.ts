@@ -105,7 +105,9 @@ function hasUnifiedLicense(policy?: SubscriptionEntitlements) {
 
 function refreshActivation(state: AppStoreState, subscription: Subscription) {
   if (!state.subscription) return;
-  const unified = hasUnifiedLicense(subscriptionEntitlements(subscription));
+  const unified = hasUnifiedLicense(
+    subscriptionEntitlements(subscription, state.isSaaSMode())
+  );
   if (unified === state.hasUnifiedInstanceLicense()) return;
 
   // Keep mounted resources and drafts. A unified license masks the stored
@@ -224,7 +226,10 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
   const bootstrap = createProto(SubscriptionSchema, { plan: PlanType.FREE });
   const policy = () => {
     if (get().subscriptionUnavailable()) return undefined;
-    return subscriptionEntitlements(get().subscription ?? bootstrap);
+    return subscriptionEntitlements(
+      get().subscription ?? bootstrap,
+      get().isSaaSMode()
+    );
   };
 
   const unknownEnvironment = createUnknownEnvironment();
@@ -255,6 +260,11 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
   const readSubscription = () =>
     subscriptionServiceClientConnect
       .getSubscription(createProto(GetSubscriptionRequestSchema, {}))
+      .then((subscription) =>
+        subscriptionEntitlements(subscription, get().isSaaSMode())
+          ? subscription
+          : undefined
+      )
       .catch(() => undefined);
 
   const refreshServerInfo = afterLicenseUpload(async () => {

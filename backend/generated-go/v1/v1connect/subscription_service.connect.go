@@ -67,15 +67,15 @@ const (
 
 // SubscriptionServiceClient is a client for the bytebase.v1.SubscriptionService service.
 type SubscriptionServiceClient interface {
-	// GetSubscription returns the current subscription.
-	// If there is no license, we will return a free plan subscription without expiration time.
-	// If there is expired license, we will return a free plan subscription with the expiration time of the expired license.
+	// Returns the workspace policy. License-based workspaces fall back to FREE
+	// for missing or expired licenses and retain the original expiration time.
+	// CLOUD does not require a license or a billing record.
 	GetSubscription(context.Context, *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.Subscription], error)
 	// Exports active VCS users as CSV.
 	ExportVCSProviderUsers(context.Context, *connect.Request[v1.ExportVCSProviderUsersRequest]) (*connect.Response[v1.ExportVCSProviderUsersResponse], error)
 	// Uploads an enterprise license (self-hosted only).
 	UploadLicense(context.Context, *connect.Request[v1.UploadLicenseRequest]) (*connect.Response[v1.Subscription], error)
-	// StartTrial starts a free trial for an eligible SaaS workspace.
+	// Starts a free trial for an eligible workspace on legacy Cloud billing.
 	StartTrial(context.Context, *connect.Request[v1.StartTrialRequest]) (*connect.Response[v1.Subscription], error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.
@@ -233,15 +233,15 @@ func (c *subscriptionServiceClient) ListPurchasePlans(ctx context.Context, req *
 
 // SubscriptionServiceHandler is an implementation of the bytebase.v1.SubscriptionService service.
 type SubscriptionServiceHandler interface {
-	// GetSubscription returns the current subscription.
-	// If there is no license, we will return a free plan subscription without expiration time.
-	// If there is expired license, we will return a free plan subscription with the expiration time of the expired license.
+	// Returns the workspace policy. License-based workspaces fall back to FREE
+	// for missing or expired licenses and retain the original expiration time.
+	// CLOUD does not require a license or a billing record.
 	GetSubscription(context.Context, *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.Subscription], error)
 	// Exports active VCS users as CSV.
 	ExportVCSProviderUsers(context.Context, *connect.Request[v1.ExportVCSProviderUsersRequest]) (*connect.Response[v1.ExportVCSProviderUsersResponse], error)
 	// Uploads an enterprise license (self-hosted only).
 	UploadLicense(context.Context, *connect.Request[v1.UploadLicenseRequest]) (*connect.Response[v1.Subscription], error)
-	// StartTrial starts a free trial for an eligible SaaS workspace.
+	// Starts a free trial for an eligible workspace on legacy Cloud billing.
 	StartTrial(context.Context, *connect.Request[v1.StartTrialRequest]) (*connect.Response[v1.Subscription], error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.

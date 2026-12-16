@@ -5229,7 +5229,7 @@
     "contact-to-upgrade": "試用版にアップグレードするには、ワークスペースの所有者に問い合わせてください。",
     "contact-us": "お問い合わせ",
     "current": "現在のプラン",
-    "description": "ここで購入した Bytebase ライセンスをアップロードして、プロフェッショナル/エンタープライズ機能のロックを解除できます。",
+    "description": "Bytebase ライセンスをアップロードすると、契約に応じた機能と利用上限が適用されます。",
     "disabled-feature": "無効な機能",
     "enterprise-free-trial": "Enterprise の {{days}} 日間の無料トライアル",
     "expired": "期限切れ",
@@ -5254,11 +5254,17 @@
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> は {{currentPlan}} で制限されます。通常どおり使用できるように、できるだけ早くアップグレードしてください。",
     "plan": {
+      "cloud": {
+        "title": "Cloud"
+      },
       "enterprise": {
         "title": "エンタープライズ"
       },
       "free": {
         "title": "コミュニティ"
+      },
+      "legacy-team": {
+        "title": "Team（旧プラン）"
       },
       "team": {
         "title": "プロ"

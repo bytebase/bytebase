@@ -115,6 +115,8 @@ vi.mock("@/stores/app", () => {
     listInstanceDatabases: mocks.listInstanceDatabases,
     updateDataSource: vi.fn(),
     hasUnifiedInstanceLicense: () => false,
+    hasFeature: () => true,
+    getMinimumRequiredPlan: () => 0,
     getEnvironmentByName: (name: string) => ({ name }),
     hasInstanceFeature: (
       feature: PlanFeature,

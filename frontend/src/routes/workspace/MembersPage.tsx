@@ -129,7 +129,10 @@ import { ExprSchema as ConditionExprSchema } from "@/types/proto-es/google/type/
 import { State } from "@/types/proto-es/v1/common_pb";
 import { type Binding, BindingSchema } from "@/types/proto-es/v1/iam_policy_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
+import {
+  PlanFeature,
+  PlanType,
+} from "@/types/proto-es/v1/subscription_service_pb";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import type { GroupBinding, MemberBinding } from "@/types/v1/member";
 import {
@@ -2125,6 +2128,7 @@ export function MembersPage({ projectId }: { projectId?: string }) {
     s.subscriptionUnavailable()
   );
   const userCountLimit = useAppStore((s) => s.userCountLimit());
+  const isCloud = useAppStore((s) => s.subscription?.plan === PlanType.CLOUD);
   const remainingUserCount = useMemo(
     () => Math.max(0, userCountLimit - userCountInIam),
     [userCountLimit, userCountInIam]
@@ -2386,7 +2390,7 @@ export function MembersPage({ projectId }: { projectId?: string }) {
                 : t("subscription.usage.user-count.runoutof", {
                     total: userCountLimit,
                   })}{" "}
-              {t("subscription.usage.user-count.upgrade")}
+              {!isCloud && t("subscription.usage.user-count.upgrade")}
             </>
           }
         />

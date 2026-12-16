@@ -428,15 +428,16 @@ func (s *InstanceService) createInstanceWithSync(ctx context.Context, req *conne
 		result := s.convertToV1Instance(ctx, instanceMessage)
 		return connect.NewResponse(result), nil
 	}
-	if err := s.instanceCountGuard(ctx); err != nil {
+	limits, err := s.instanceCountGuard(ctx, workspaceID)
+	if err != nil {
 		return nil, err
 	}
 
-	if err := s.checkActivationLimit(ctx, workspaceID, instanceMessage.Metadata.GetActivation()); err != nil {
+	if err := s.checkActivationLimit(ctx, workspaceID, instanceMessage.Metadata.GetActivation(), limits); err != nil {
 		return nil, err
 	}
 
-	instance, err := s.store.CreateInstance(ctx, instanceMessage, s.instanceLimits(ctx, workspaceID))
+	instance, err := s.store.CreateInstance(ctx, instanceMessage, limits)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("instance ID %q already exists", req.Msg.InstanceId))
@@ -489,13 +490,14 @@ func (s *InstanceService) PrepareSampleProjectInstance(ctx context.Context, req 
 		return nil, sampleProjectInstanceConnectError(err)
 	}
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	if err := s.instanceCountGuard(ctx); err != nil {
+	limits, err := s.instanceCountGuard(ctx, workspaceID)
+	if err != nil {
 		return nil, err
 	}
 	instance, err := s.sampleManager.PrepareSampleProjectInstance(ctx, sample.PrepareRequest{
 		WorkspaceID: workspaceID,
 		ProjectID:   *projectID,
-		Limits:      s.instanceLimits(ctx, workspaceID),
+		Limits:      limits,
 	})
 	if err != nil {
 		return nil, sampleProjectInstanceConnectError(err)
@@ -733,17 +735,22 @@ func parseInlinePrivateKey(der []byte) (any, error) {
 
 const instanceExceededError = "activation instance count has reached the limit (%v)"
 
-func (s *InstanceService) checkActivationLimit(ctx context.Context, workspaceID string, activating bool) error {
-	if !activating || s.licenseService.IsUnifiedInstanceLicense(ctx, workspaceID) {
+func (s *InstanceService) checkActivationLimit(ctx context.Context, workspaceID string, activating bool, limits *store.InstanceLimits) error {
+	if !activating {
 		return nil
 	}
-	activatedInstanceLimit := s.licenseService.GetActivatedInstanceLimit(ctx, workspaceID)
+	if limits.Unavailable != nil {
+		return instanceWriteError(limits.Unavailable)
+	}
+	if limits.Activated == nil {
+		return nil
+	}
 	count, err := s.store.GetActivatedInstanceCount(ctx, workspaceID)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}
-	if count >= activatedInstanceLimit {
-		return connect.NewError(connect.CodeResourceExhausted, errors.Errorf(instanceExceededError, activatedInstanceLimit))
+	if count >= *limits.Activated {
+		return connect.NewError(connect.CodeResourceExhausted, errors.Errorf(instanceExceededError, *limits.Activated))
 	}
 	return nil
 }
@@ -988,11 +995,11 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *connect.Reque
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	if err := s.checkActivationLimit(ctx, workspaceID, updateActivation); err != nil {
+	patch.Limits = s.instanceLimits(ctx, workspaceID)
+	if err := s.checkActivationLimit(ctx, workspaceID, updateActivation, patch.Limits); err != nil {
 		return nil, err
 	}
 
-	patch.Limits = s.instanceLimits(ctx, workspaceID)
 	ins, err := s.store.UpdateInstance(ctx, patch)
 	if err != nil {
 		return nil, instanceWriteError(err)
@@ -1105,10 +1112,11 @@ func (s *InstanceService) UndeleteInstance(ctx context.Context, req *connect.Req
 	if activeTaskRunCount > 0 {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("instance %s has %d active task run(s); cancel them or wait for them to finish before restoring", instance.ResourceID, activeTaskRunCount))
 	}
-	if err := s.instanceCountGuard(ctx); err != nil {
+	limits, err := s.instanceCountGuard(ctx, instance.Workspace)
+	if err != nil {
 		return nil, err
 	}
-	if err := s.checkActivationLimit(ctx, instance.Workspace, instance.Metadata.GetActivation()); err != nil {
+	if err := s.checkActivationLimit(ctx, instance.Workspace, instance.Metadata.GetActivation(), limits); err != nil {
 		return nil, err
 	}
 
@@ -1116,7 +1124,7 @@ func (s *InstanceService) UndeleteInstance(ctx context.Context, req *connect.Req
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
 		Deleted:    &undeletePatch,
-		Limits:     s.instanceLimits(ctx, instance.Workspace),
+		Limits:     limits,
 	})
 	if err != nil {
 		if common.ErrorCode(err) == common.Conflict {
@@ -1734,19 +1742,20 @@ func buildEnvironmentName(environmentID *string) *string {
 	return new(common.FormatEnvironment(*environmentID))
 }
 
-func (s *InstanceService) instanceCountGuard(ctx context.Context) error {
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	instanceLimit := s.licenseService.GetInstanceLimit(ctx, workspaceID)
-
+func (s *InstanceService) instanceCountGuard(ctx context.Context, workspaceID string) (*store.InstanceLimits, error) {
+	limits := s.instanceLimits(ctx, workspaceID)
+	if limits.Unavailable != nil {
+		return nil, instanceWriteError(limits.Unavailable)
+	}
 	count, err := s.store.CountActiveInstances(ctx, workspaceID)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if count >= instanceLimit {
-		return connect.NewError(connect.CodeResourceExhausted, errors.Errorf("reached the maximum instance count %d", instanceLimit))
+	if count >= *limits.Count {
+		return nil, connect.NewError(connect.CodeResourceExhausted, errors.Errorf("reached the maximum instance count %d", *limits.Count))
 	}
 
-	return nil
+	return limits, nil
 }
 
 // validateExtraConnectionParameters refuses a parameter the engine's driver
@@ -1759,14 +1768,21 @@ func validateExtraConnectionParameters(engine storepb.Engine, params map[string]
 }
 
 func (s *InstanceService) instanceLimits(ctx context.Context, workspaceID string) *store.InstanceLimits {
-	limits := &store.InstanceLimits{Count: new(s.licenseService.GetInstanceLimit(ctx, workspaceID))}
-	if !s.licenseService.IsUnifiedInstanceLicense(ctx, workspaceID) {
-		limits.Activated = new(s.licenseService.GetActivatedInstanceLimit(ctx, workspaceID))
+	policy, err := s.licenseService.Entitlements(ctx, workspaceID)
+	if err != nil {
+		return &store.InstanceLimits{Unavailable: enterprise.ErrPolicyUnavailable}
+	}
+	limits := &store.InstanceLimits{Count: new(policy.InstanceLimit)}
+	if !policy.Unified() {
+		limits.Activated = new(policy.ActivatedInstanceLimit)
 	}
 	return limits
 }
 
 func instanceWriteError(err error) error {
+	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
 	var limit *store.InstanceLimitError
 	if errors.As(err, &limit) {
 		return connect.NewError(connect.CodeResourceExhausted, err)

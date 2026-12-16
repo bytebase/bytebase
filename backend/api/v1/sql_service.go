@@ -78,10 +78,17 @@ func (s *SQLService) queryEnv() query.Env {
 	return query.Env{Store: s.store, License: s.licenseService, Syncer: s.schemaSyncer}
 }
 
+func sqlFeatureError(err error) error {
+	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	return connect.NewError(connect.CodePermissionDenied, err)
+}
+
 // AdminExecute executes the SQL statement.
 func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStream[v1pb.AdminExecuteRequest, v1pb.AdminExecuteResponse]) error {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_SQL_EDITOR_ADMIN_MODE); err != nil {
-		return connect.NewError(connect.CodePermissionDenied, err)
+		return sqlFeatureError(err)
 	}
 	var driver db.Driver
 	var connectionName string
@@ -119,13 +126,16 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 			}
 		}
 
-		queryRestriction := getEffectiveQueryDataPolicy(
+		queryRestriction, err := getEffectiveQueryDataPolicy(
 			ctx,
 			s.store,
 			s.licenseService,
 			request.Limit,
 			database.ProjectID,
 		)
+		if err != nil {
+			return err
+		}
 		queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), false)
 
 		result, duration, queryErr := query.ExecuteWithTimeout(
@@ -330,13 +340,16 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		return nil, permissionDeniedError(ctx, errors.Errorf("an MCP session explains only statements Bytebase can show are reads. %s", mcpConsoleWayOut))
 	}
 
-	queryRestriction := getEffectiveQueryDataPolicy(
+	queryRestriction, err := getEffectiveQueryDataPolicy(
 		ctx,
 		s.store,
 		s.licenseService,
 		request.Limit,
 		database.ProjectID,
 	)
+	if err != nil {
+		return nil, err
+	}
 	var resolvedDataSourceID string
 	if mcpWrite {
 		resolvedDataSourceID, err = mcpWriteDataSourceID(instance, request.DataSourceId, queryRestriction.AllowAdminDataSource)
@@ -452,16 +465,19 @@ func getEffectiveQueryDataPolicy(
 	licenseService *enterprise.LicenseService,
 	limit int32,
 	projectID string,
-) *store.EffectiveQueryDataPolicy {
+) (*store.EffectiveQueryDataPolicy, error) {
 	value := &store.EffectiveQueryDataPolicy{
 		MaximumResultSize: common.DefaultMaximumSQLResultSize,
 		MaximumResultRows: math.MaxInt32,
 	}
-	if err := licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_QUERY_POLICY); err == nil {
+	entitlements, err := licenseService.Entitlements(ctx, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	if entitlements.HasFeature(v1pb.PlanFeature_FEATURE_QUERY_POLICY) {
 		policy, err := stores.GetEffectiveQueryDataPolicy(ctx, common.GetWorkspaceIDFromContext(ctx), common.FormatProject(projectID))
 		if err != nil {
-			slog.Error("failed to get the query data policy", log.BBError(err))
-			return value
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get the query data policy"))
 		}
 		value = policy
 	}
@@ -471,7 +487,7 @@ func getEffectiveQueryDataPolicy(
 	if value.MaximumResultRows == math.MaxInt32 {
 		value.MaximumResultRows = 0
 	}
-	return value
+	return value, nil
 }
 
 // refuseLinkedTargetsOutsideProject mirrors authorizeWriteTargets: the access check
@@ -673,13 +689,16 @@ func doExport(
 	}
 	defer driver.Close(ctx)
 
-	queryRestriction := getEffectiveQueryDataPolicy(
+	queryRestriction, err := getEffectiveQueryDataPolicy(
 		ctx,
 		stores,
 		licenseService,
 		request.Limit,
 		database.ProjectID,
 	)
+	if err != nil {
+		return nil, 0, err
+	}
 	queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), skipMasking)
 	queryContext.DataSourceType = dataSource.GetType()
 
@@ -1784,16 +1803,18 @@ func checkAndGetDataSourceQueriable(
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("data source %q not found", dataSourceID))
 	}
 
-	// Always allow non-admin data source.
 	if dataSource.GetType() != storepb.DataSourceType_ADMIN {
 		if err := licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New(err.Error()))
+			return nil, sqlFeatureError(err)
 		}
 		return dataSource, nil
 	}
 
-	//nolint:nilerr
-	if err := licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_QUERY_POLICY); err != nil {
+	entitlements, err := licenseService.Entitlements(ctx, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	if !entitlements.HasFeature(v1pb.PlanFeature_FEATURE_QUERY_POLICY) {
 		return dataSource, nil
 	}
 

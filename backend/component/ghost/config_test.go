@@ -97,6 +97,12 @@ func TestNewMigrationContextTrimsTrailingSemicolon(t *testing.T) {
 	}
 }
 
+func TestNewMigrationContextRejectsUnresolvedSecret(t *testing.T) {
+	source := &storepb.DataSource{ExternalSecret: &storepb.DataSourceExternalSecret{}}
+	_, _, err := NewMigrationContext(t.Context(), 1, &store.DatabaseMessage{}, source, "t", "_suffix", "ALTER TABLE t ADD COLUMN c INT", false, nil, 0)
+	require.ErrorContains(t, err, "requires a resolved data source")
+}
+
 func TestNewMigrationContextSkipMetadataLockCheck(t *testing.T) {
 	ctx := context.Background()
 	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}

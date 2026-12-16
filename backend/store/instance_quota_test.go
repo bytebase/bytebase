@@ -114,3 +114,29 @@ func TestInstanceQuotaWorkspaceIsolation(t *testing.T) {
 		require.Equal(t, 1, count)
 	}
 }
+
+func TestInstanceQuotaUnavailable(t *testing.T) {
+	t.Parallel()
+	ctx, _, s := newInstanceProjectFixture(t)
+	limits := &store.InstanceLimits{Unavailable: errors.New("missing quota")}
+	instance := &store.InstanceMessage{ResourceID: "test", Workspace: "default", Metadata: testInstanceMetadata()}
+	_, err := s.CreateInstance(ctx, instance, limits)
+	require.ErrorIs(t, err, limits.Unavailable)
+
+	instance.Metadata.Activation = true
+	_, err = s.CreateInstance(ctx, instance)
+	require.NoError(t, err)
+	patch := &store.UpdateInstanceMessage{ResourceID: &instance.ResourceID, Workspace: instance.Workspace, Limits: limits, Metadata: instance.Metadata}
+	patch.Metadata.Title = "Renamed"
+	_, err = s.UpdateInstance(ctx, patch)
+	require.NoError(t, err)
+	patch.Metadata.Activation = false
+	_, err = s.UpdateInstance(ctx, patch)
+	require.NoError(t, err)
+	patch.Metadata.Activation = true
+	_, err = s.UpdateInstance(ctx, patch)
+	require.ErrorIs(t, err, limits.Unavailable)
+	count, err := s.GetActivatedInstanceCount(ctx, instance.Workspace)
+	require.NoError(t, err)
+	require.Zero(t, count)
+}

@@ -77,6 +77,23 @@ func (s *Store) GetWorkspaceByID(ctx context.Context, resourceID string) (*Works
 	return &workspace, nil
 }
 
+// GetWorkspacePricingVersion decodes the version strictly: discarding an unknown
+// enum here would incorrectly re-enable legacy billing on an older replica.
+func (s *Store) GetWorkspacePricingVersion(ctx context.Context, workspaceID string) (storepb.WorkspacePayload_PricingVersion, error) {
+	var data []byte
+	if err := s.GetDB().QueryRowContext(ctx, `
+		SELECT jsonb_build_object('pricingVersion', payload->'pricingVersion')
+		FROM workspace WHERE resource_id = $1 AND deleted = FALSE`, workspaceID).Scan(&data); err != nil {
+		return 0, err
+	}
+	var payload storepb.WorkspacePayload
+	//nolint:forbidigo // Unknown versions must not decode as legacy billing.
+	if err := protojson.Unmarshal(data, &payload); err != nil {
+		return 0, err
+	}
+	return payload.PricingVersion, nil
+}
+
 // GetWorkspaceID returns the workspace resource ID.
 // Returns ("", nil) if no workspace exists.
 func (s *Store) GetWorkspaceID(ctx context.Context) (string, error) {

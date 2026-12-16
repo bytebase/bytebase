@@ -12,7 +12,7 @@ import (
 )
 
 func TestCatalogFeatures(t *testing.T) {
-	all := []v1pb.PlanFeature{
+	core := []v1pb.PlanFeature{
 		v1pb.PlanFeature_FEATURE_DATABASE_CHANGE,
 		v1pb.PlanFeature_FEATURE_GIT_BASED_SCHEMA_VERSION_CONTROL,
 		v1pb.PlanFeature_FEATURE_DECLARATIVE_SCHEMA_MIGRATION,
@@ -47,7 +47,7 @@ func TestCatalogFeatures(t *testing.T) {
 		v1pb.PlanFeature_FEATURE_IM_NOTIFICATIONS,
 		v1pb.PlanFeature_FEATURE_TERRAFORM_PROVIDER,
 	}
-	paid := slices.Concat(all, []v1pb.PlanFeature{
+	collaboration := []v1pb.PlanFeature{
 		v1pb.PlanFeature_FEATURE_BATCH_QUERY,
 		v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION,
 		v1pb.PlanFeature_FEATURE_QUERY_POLICY,
@@ -56,14 +56,13 @@ func TestCatalogFeatures(t *testing.T) {
 		v1pb.PlanFeature_FEATURE_DISALLOW_SELF_SERVICE_SIGNUP,
 		v1pb.PlanFeature_FEATURE_AUDIT_LOG,
 		v1pb.PlanFeature_FEATURE_DATABASE_GROUPS,
-	})
-	enterprise := slices.Concat(paid, []v1pb.PlanFeature{
+	}
+	advanced := []v1pb.PlanFeature{
 		v1pb.PlanFeature_FEATURE_AI_SQL_REVIEW,
 		v1pb.PlanFeature_FEATURE_RESTRICT_COPYING_DATA,
 		v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT,
 		v1pb.PlanFeature_FEATURE_RISK_ASSESSMENT,
 		v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW,
-		v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO,
 		v1pb.PlanFeature_FEATURE_TWO_FA,
 		v1pb.PlanFeature_FEATURE_PASSWORD_RESTRICTIONS,
 		v1pb.PlanFeature_FEATURE_DISALLOW_PASSWORD_SIGNIN,
@@ -72,44 +71,124 @@ func TestCatalogFeatures(t *testing.T) {
 		v1pb.PlanFeature_FEATURE_JIT,
 		v1pb.PlanFeature_FEATURE_DATA_MASKING,
 		v1pb.PlanFeature_FEATURE_DATA_CLASSIFICATION,
-		v1pb.PlanFeature_FEATURE_SCIM,
-		v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC,
 		v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL,
-		v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER,
-		v1pb.PlanFeature_FEATURE_USER_EMAIL_DOMAIN_RESTRICTION,
 		v1pb.PlanFeature_FEATURE_ENVIRONMENT_TIERS,
 		v1pb.PlanFeature_FEATURE_DASHBOARD_ANNOUNCEMENT,
 		v1pb.PlanFeature_FEATURE_API_INTEGRATION_GUIDANCE,
-		v1pb.PlanFeature_FEATURE_CUSTOM_LOGO,
 		v1pb.PlanFeature_FEATURE_WATERMARK,
 		v1pb.PlanFeature_FEATURE_ROADMAP_PRIORITIZATION,
+	}
+	orgScale := []v1pb.PlanFeature{
+		v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO,
+		v1pb.PlanFeature_FEATURE_USER_EMAIL_DOMAIN_RESTRICTION,
+		v1pb.PlanFeature_FEATURE_SCIM,
+		v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC,
+		v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER,
+		v1pb.PlanFeature_FEATURE_CUSTOM_LOGO,
 		v1pb.PlanFeature_FEATURE_CUSTOM_MSA,
 		v1pb.PlanFeature_FEATURE_DEDICATED_SUPPORT_WITH_SLA,
-	})
-	wantMinimum := make(map[v1pb.PlanFeature]v1pb.PlanType)
+	}
+	email := []v1pb.PlanFeature{v1pb.PlanFeature_FEATURE_EMAIL_SUPPORT}
+	type targets map[v1pb.PlanType][]v1pb.PlanFeature
+	teamTargets := targets{v1pb.PlanType_ENTERPRISE: slices.Concat(advanced, orgScale)}
 	for _, tc := range []struct {
-		plan     v1pb.PlanType
-		features []v1pb.PlanFeature
+		plan        v1pb.PlanType
+		features    []v1pb.PlanFeature
+		upgrades    targets
+		legacyCloud targets
 	}{
-		{v1pb.PlanType_FREE, append(all, v1pb.PlanFeature_FEATURE_COMMUNITY_SUPPORT)},
-		{v1pb.PlanType_TEAM, append(paid, v1pb.PlanFeature_FEATURE_EMAIL_SUPPORT)},
-		{v1pb.PlanType_ENTERPRISE, enterprise},
+		{
+			plan:     v1pb.PlanType_FREE,
+			features: append(core, v1pb.PlanFeature_FEATURE_COMMUNITY_SUPPORT),
+			upgrades: targets{v1pb.PlanType_ENTERPRISE: slices.Concat(collaboration, advanced, orgScale)},
+			legacyCloud: targets{
+				v1pb.PlanType_TEAM:       slices.Concat(collaboration, email),
+				v1pb.PlanType_ENTERPRISE: slices.Concat(advanced, orgScale),
+			},
+		},
+		{
+			plan:        v1pb.PlanType_TEAM,
+			features:    slices.Concat(core, collaboration, email),
+			upgrades:    teamTargets,
+			legacyCloud: teamTargets,
+		},
+		{plan: v1pb.PlanType_ENTERPRISE, features: slices.Concat(core, collaboration, advanced, orgScale)},
+		{plan: v1pb.PlanType_CLOUD, features: slices.Concat(core, collaboration, advanced, email)},
 	} {
-		policy := Resolve(&v1pb.Subscription{Plan: tc.plan})
-		require.ElementsMatch(t, tc.features, policy.Proto().Features, tc.plan)
-		for id, name := range v1pb.PlanFeature_name {
-			f := v1pb.PlanFeature(id)
-			want := slices.Contains(tc.features, f)
-			require.Equal(t, want, policy.HasFeature(f), "%s: %s", tc.plan, name)
-			if want && wantMinimum[f] == v1pb.PlanType_PLAN_TYPE_UNSPECIFIED {
-				wantMinimum[f] = tc.plan
+		t.Run(tc.plan.String(), func(t *testing.T) {
+			sub := &v1pb.Subscription{Plan: tc.plan}
+			check := func(policy Entitlements, upgrades targets) {
+				t.Helper()
+				want := make(map[v1pb.PlanFeature]v1pb.PlanType)
+				for target, features := range upgrades {
+					for _, f := range features {
+						want[f] = target
+					}
+				}
+				response := policy.Proto()
+				require.ElementsMatch(t, tc.features, response.Features)
+				require.Len(t, response.Requirements, len(want))
+				got := make(map[v1pb.PlanFeature]v1pb.PlanType)
+				for _, r := range response.Requirements {
+					got[r.Feature] = r.MinimumPlan
+				}
+				require.Equal(t, want, got)
+				for id, name := range v1pb.PlanFeature_name {
+					f := v1pb.PlanFeature(id)
+					require.Equal(t, slices.Contains(tc.features, f), policy.HasFeature(f), name)
+					require.Equal(t, want[f], policy.MinimumPlan(f), name)
+				}
 			}
-		}
+			check(Resolve(sub), tc.upgrades)
+			check(ResolveLegacyCloud(sub), tc.legacyCloud)
+		})
 	}
-	for id, name := range v1pb.PlanFeature_name {
-		f := v1pb.PlanFeature(id)
-		require.Equal(t, wantMinimum[f], MinimumPlan(f), name)
+}
+
+func TestCloudLimits(t *testing.T) {
+	for _, tc := range []struct {
+		seats, instances, active int32
+		wantSeats, wantInstances int32
+	}{
+		{0, 0, 0, 20, 10},
+		{35, 15, 4, 35, 15},
+		{5, 3, -1, 5, 3},
+	} {
+		policy := Resolve(&v1pb.Subscription{
+			Plan:            v1pb.PlanType_CLOUD,
+			Seats:           tc.seats,
+			Instances:       tc.instances,
+			ActiveInstances: tc.active,
+		})
+		require.Equal(t, int(tc.wantSeats), policy.UserLimit)
+		require.Equal(t, int(tc.wantInstances), policy.InstanceLimit)
+		require.Equal(t, policy.InstanceLimit, policy.ActivatedInstanceLimit)
+		require.True(t, policy.Unified())
+		require.False(t, policy.ChecksActivation())
+		response := policy.Proto()
+		require.Equal(t, tc.wantSeats, response.MaximumSeatCount)
+		require.Equal(t, tc.wantInstances, response.MaximumInstanceCount)
+		require.Equal(t, tc.wantInstances, response.MaximumActiveInstanceCount)
+		require.False(t, response.RequiresInstanceActivation)
 	}
+}
+
+func TestCloudAuditWindowPending(t *testing.T) {
+	policy := Resolve(&v1pb.Subscription{Plan: v1pb.PlanType_CLOUD})
+	require.True(t, policy.HasFeature(v1pb.PlanFeature_FEATURE_AUDIT_LOG))
+	require.Zero(t, policy.AuditLogRetentionDays())
+	require.Zero(t, policy.Proto().AuditLogRetentionDays)
+}
+
+func TestUpgradePriorityIndependentOfCatalogOrderAndOffers(t *testing.T) {
+	data := strings.Replace(string(catalogYAML), "[TEAM, ENTERPRISE]", "[ENTERPRISE, TEAM]", 1)
+	data = strings.Replace(data, "offer: {}", "", 1)
+	c, err := loadCatalog([]byte(data))
+	require.NoError(t, err)
+	p := c.profiles[v1pb.PlanType_FREE]
+	policy := resolveProfile(&v1pb.Subscription{Plan: v1pb.PlanType_FREE}, p.config, p.legacyCloudRequirements)
+	require.Equal(t, v1pb.PlanType_ENTERPRISE, policy.MinimumPlan(v1pb.PlanFeature_FEATURE_DATABASE_GROUPS))
+	require.Equal(t, v1pb.PlanType_TEAM, policy.MinimumPlan(v1pb.PlanFeature_FEATURE_EMAIL_SUPPORT))
 }
 
 func TestCatalogRejectsInvalidConfiguration(t *testing.T) {
@@ -118,6 +197,10 @@ func TestCatalogRejectsInvalidConfiguration(t *testing.T) {
 		{"duplicate membership", "[core]", "[core, core]", "duplicate feature"},
 		{"unknown feature", "FEATURE_IAM", "FEATURE_UNKNOWN", "FEATURE_UNKNOWN"},
 		{"invalid plan", "type: TEAM", "type: 99", "invalid or duplicate plan"},
+		{"unknown upgrade", "upgradeTargets: [ENTERPRISE]", "upgradeTargets: [99]", "invalid or duplicate upgrade target"},
+		{"self upgrade", "upgradeTargets: [ENTERPRISE]", "upgradeTargets: [FREE]", "invalid or duplicate upgrade target"},
+		{"duplicate legacy upgrade", "[TEAM, ENTERPRISE]", "[TEAM, TEAM]", "duplicate upgrade target"},
+		{"conflicting activation", "activateAllInstances: true", "activateAllInstances: true\n    requiresInstanceActivation: true", "conflicting instance activation"},
 		{"invalid capacity", "maximumSeatCount: 20", "maximumSeatCount: -2", "invalid limit"},
 		{"missing retention", "auditLogRetentionDays: 7", "", "audit retention"},
 		{"invalid price", "pricePerSeatPerMonth: 2000", "pricePerSeatPerMonth: -1", "price"},

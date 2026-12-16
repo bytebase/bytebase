@@ -5229,7 +5229,7 @@
     "contact-to-upgrade": "Liên hệ với quản trị viên Không gian làm việc của bạn để nâng cấp gói.",
     "contact-us": "Liên hệ chúng tôi",
     "current": "Gói hiện tại",
-    "description": "Bạn có thể tải lên giấy phép Bytebase của mình để mở khóa các tính năng chuyên nghiệp/doanh nghiệp.",
+    "description": "Tải giấy phép Bytebase lên để kích hoạt các tính năng và hạn mức tương ứng.",
     "disabled-feature": "Tính năng bị vô hiệu hóa",
     "enterprise-free-trial": "Dùng thử Doanh nghiệp miễn phí {{days}} ngày",
     "expired": "đã hết hạn",
@@ -5254,11 +5254,17 @@
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> trên {{currentPlan}} sẽ bị hạn chế. Nâng cấp ngay để đảm bảo quyền truy cập liên tục.",
     "plan": {
+      "cloud": {
+        "title": "Cloud"
+      },
       "enterprise": {
         "title": "Doanh nghiệp"
       },
       "free": {
         "title": "Cộng đồng"
+      },
+      "legacy-team": {
+        "title": "Team (gói cũ)"
       },
       "team": {
         "title": "Pro"

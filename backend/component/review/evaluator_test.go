@@ -603,6 +603,18 @@ func TestFindApprovalTemplateForIssueCompletesAfterRolloutWhenApprovalNotRequire
 	require.Nil(t, got.Payload.GetApproval().GetApprovalTemplate())
 }
 
+func TestApprovalFindingRequiresVerifiedPolicy(t *testing.T) {
+	s := setupApprovalRunnerStore(t.Context(), t)
+	license, err := enterprise.NewLicenseService(common.ReleaseModeDev, s, true, "")
+	require.NoError(t, err)
+	issue := &store.IssueMessage{Type: storepb.Issue_ROLE_GRANT, Payload: &storepb.Issue{}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err = evaluateApprovalTemplateForIssue(ctx, s, license, issue, &store.ProjectMessage{Workspace: "default"}, &storepb.WorkspaceApprovalSetting{})
+	require.ErrorIs(t, err, enterprise.ErrPolicyUnavailable)
+	require.Nil(t, issue.Payload.Approval)
+}
+
 func TestProcessIssueSkipsDraft(t *testing.T) {
 	ctx := context.Background()
 	s := setupApprovalRunnerStore(ctx, t)

@@ -7715,9 +7715,9 @@ paths:
         - bytebase.v1.SubscriptionService
       summary: GetSubscription
       description: |-
-        GetSubscription returns the current subscription.
-         If there is no license, we will return a free plan subscription without expiration time.
-         If there is expired license, we will return a free plan subscription with the expiration time of the expired license.
+        Returns the workspace policy. License-based workspaces fall back to FREE
+         for missing or expired licenses and retain the original expiration time.
+         CLOUD does not require a license or a billing record.
       operationId: bytebase.v1.SubscriptionService.GetSubscription
       parameters:
         - name: Connect-Protocol-Version
@@ -7795,7 +7795,7 @@ paths:
       tags:
         - bytebase.v1.SubscriptionService
       summary: StartTrial
-      description: StartTrial starts a free trial for an eligible SaaS workspace.
+      description: Starts a free trial for an eligible workspace on legacy Cloud billing.
       operationId: bytebase.v1.SubscriptionService.StartTrial
       parameters:
         - name: Connect-Protocol-Version
@@ -14344,7 +14344,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PlanType'
           title: minimum_plan
-          description: First plan in catalog order that includes this feature.
+          description: First eligible upgrade target that includes this feature.
       title: FeatureRequirement
       additionalProperties: false
       description: A display hint, not an access check. Plans need not inherit each other's features.
@@ -19462,7 +19462,7 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanLimitConfig'
           title: plans
-          description: Declaration order determines the minimum plan displayed for each feature.
+          description: Declaration order controls the order of purchase offers only.
         instanceFeatures:
           type: array
           items:
@@ -19597,8 +19597,8 @@ components:
           title: audit_log_retention_days
           format: int32
           description: |-
-            Audit log visibility in days. Use 0 without audit access, -1 for unlimited
-             access, or a positive window when the plan includes audit logs.
+            Audit log visibility in days. Zero or omitted grants no visibility, even
+             if the profile includes audit logs. Use -1 for unlimited visibility.
         requiresInstanceActivation:
           type: boolean
           title: requires_instance_activation
@@ -19612,6 +19612,22 @@ components:
           description: |-
             Omit to exclude the plan from the purchase catalog. An empty offer lists
              the plan without enabling self-service purchase.
+        upgradeTargets:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanType'
+          title: upgrade_targets
+          description: Eligible feature upgrades in preference order, independent of checkout.
+        legacyCloudUpgradeTargets:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanType'
+          title: legacy_cloud_upgrade_targets
+          description: Replaces upgrade_targets for workspaces on legacy Cloud billing.
+        activateAllInstances:
+          type: boolean
+          title: activate_all_instances
+          description: Every registration is active, regardless of the stored activation bit.
       title: PlanLimitConfig
       additionalProperties: false
       description: Defaults for one plan before license overrides.
@@ -19651,6 +19667,7 @@ components:
         - FREE
         - TEAM
         - ENTERPRISE
+        - CLOUD
       description: Identifies a subscription plan. Enum values do not define a feature hierarchy.
     bytebase.v1.Policy:
       type: object
@@ -23849,8 +23866,8 @@ components:
             $ref: '#/components/schemas/bytebase.v1.FeatureRequirement'
           title: requirements
           description: |-
-            Plan suggestions for catalog features, including those already granted.
-             Entries follow catalog order. A missing entry means there is no suggested plan.
+            Suggested upgrades for features missing from this workspace. A missing
+             entry means there is no upgrade to suggest, not that access was granted.
         requiresInstanceActivation:
           type: boolean
           title: requires_instance_activation

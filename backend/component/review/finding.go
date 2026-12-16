@@ -77,7 +77,10 @@ func evaluateApprovalTemplateForIssue(
 	}
 
 	approvalTemplate, celVarsList, approvalInputVersion, done, err := func() (*storepb.ApprovalTemplate, []map[string]any, int64, bool, error) {
-		if licenseService.IsFeatureEnabled(ctx, project.Workspace, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW) != nil {
+		if err := licenseService.IsFeatureEnabled(ctx, project.Workspace, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW); err != nil {
+			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+				return nil, nil, approvalInputVersion, false, err
+			}
 			// An unavailable approval-workflow feature intentionally falls back to no approval template.
 			return nil, nil, approvalInputVersion, true, nil //nolint:nilerr
 		}

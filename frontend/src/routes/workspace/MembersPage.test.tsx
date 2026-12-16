@@ -7,6 +7,7 @@ import { fireEvent } from "@testing-library/react";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -34,6 +35,7 @@ const {
     email: "me@example.com",
     workspaceName: "workspaces/default",
     subscriptionUnavailable: false,
+    plan: undefined as PlanType | undefined,
     projectPermission: true,
     workspacePermission: true,
     projectState: 1,
@@ -305,10 +307,6 @@ vi.mock("@/types/proto-es/v1/setting_service_pb", () => ({
   Setting_SettingName: { EMAIL: 1 },
 }));
 
-vi.mock("@/types/proto-es/v1/subscription_service_pb", () => ({
-  PlanFeature: { FEATURE_REQUEST_ROLE_WORKFLOW: 1 },
-}));
-
 vi.mock("@/types/v1/user", () => ({
   AccountType: { USER: "USER" },
   getAccountTypeByEmail: () => "USER",
@@ -397,7 +395,8 @@ vi.mock("@/stores/app", () => {
     isSaaSMode: () => false,
     workspaceResourceName: () => owner.workspaceName,
     userCountInIam: () => 1,
-    userCountLimit: () => owner.subscriptionUnavailable ? 0 : 10,
+    subscription: { plan: owner.plan },
+    userCountLimit: () => owner.subscriptionUnavailable ? 0 : owner.plan ? 1 : 10,
     subscriptionUnavailable: () => owner.subscriptionUnavailable,
     hasFeature: () => true,
     settingsByName: {},
@@ -451,6 +450,7 @@ beforeEach(() => {
   mockPatchWorkspaceIamPolicy.mockReset().mockResolvedValue(undefined);
   Object.assign(owner, {
     subscriptionUnavailable: false,
+    plan: undefined,
     userName: "users/me@example.com",
     email: "me@example.com",
     workspaceName: "workspaces/default",
@@ -505,6 +505,13 @@ it("does not recommend an upgrade when the workspace seat limit is unknown", asy
   await renderWorkspacePage();
   expect(container.textContent).toContain("subscription.load-failed");
   expect(container.textContent).not.toContain("subscription.usage.user-count");
+});
+
+it("shows Cloud seat usage without an upgrade prompt", async () => {
+  owner.plan = PlanType.CLOUD;
+  await renderWorkspacePage();
+  expect(container).toHaveTextContent("subscription.usage.user-count.runoutof");
+  expect(container).not.toHaveTextContent("subscription.usage.user-count.upgrade");
 });
 
 describe("MembersPage bulk revocation confirmation", () => {

@@ -10,6 +10,7 @@ import type { Permission } from "@/types/iam/permission";
 import {
   featureDecision,
   minimumPlan,
+  planTitleKey,
   subscriptionEntitlements,
 } from "@/types/plan";
 import { State } from "@/types/proto-es/v1/common_pb";
@@ -212,16 +213,15 @@ export async function getMaskingSetup({
   }
 
   const state = useAppStore.getState();
-  const subscriptionKnown = Boolean(
+  const policy =
     verifiedSubscription &&
-      state.subscription === verifiedSubscription &&
-      verifiedSubscription.plan !== PlanType.PLAN_TYPE_UNSPECIFIED &&
-      PlanType[verifiedSubscription.plan] !== undefined &&
-      sameContext()
-  );
-  const policy = subscriptionKnown
-    ? subscriptionEntitlements(verifiedSubscription)
-    : undefined;
+    state.subscription === verifiedSubscription &&
+    verifiedSubscription.plan !== PlanType.PLAN_TYPE_UNSPECIFIED &&
+    PlanType[verifiedSubscription.plan] !== undefined &&
+    sameContext()
+      ? subscriptionEntitlements(verifiedSubscription, state.isSaaSMode())
+      : undefined;
+  const subscriptionKnown = !!policy;
   const currentPlan = subscriptionKnown
     ? verifiedSubscription?.plan
     : undefined;
@@ -232,7 +232,7 @@ export async function getMaskingSetup({
   const expired =
     subscriptionKnown && expiresAt !== undefined && expiresAt < Date.now();
   const planTitle = (plan: PlanType) =>
-    i18n.t(`subscription.plan.${PlanType[plan].toLowerCase()}.title`);
+    i18n.t(planTitleKey(plan, state.isSaaSMode()) ?? "common.unknown");
   workspaceReady &&= sameContext();
   projectReady &&= workspaceReady;
   const rolesByName = new Map(state.roles.map((role) => [role.name, role]));

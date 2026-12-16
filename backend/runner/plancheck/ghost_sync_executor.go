@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bytebase/bytebase/backend/utils"
-
 	"github.com/github/gh-ost/go/logic"
 	gomysql "github.com/go-sql-driver/mysql"
 	"github.com/pkg/errors"
@@ -72,11 +70,6 @@ func (e *GhostSyncExecutor) RunForTarget(ctx context.Context, target *CheckTarge
 		}, nil
 	}
 
-	adminDataSource := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN)
-	if adminDataSource == nil {
-		return nil, common.Errorf(common.Internal, "admin data source not found for instance %s", instance.ResourceID)
-	}
-
 	sheet, err := e.store.GetSheetFull(ctx, target.SheetSha256)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get sheet %s", target.SheetSha256)
@@ -127,6 +120,10 @@ func (e *GhostSyncExecutor) RunForTarget(ctx context.Context, target *CheckTarge
 	randomInt, err := rand.Int(rand.Reader, big.NewInt(10000000))
 	if err != nil {
 		return nil, common.Wrapf(err, common.Internal, "failed to generate secure random number")
+	}
+	adminDataSource, err := e.dbFactory.GetGhostAdminDataSource(ctx, instance)
+	if err != nil {
+		return nil, err
 	}
 	migrationContext, cleanup, err := ghost.NewMigrationContext(ctx, randomInt.Int64(), database, adminDataSource, tableName, fmt.Sprintf("_dryrun_%d", time.Now().Unix()), statement, true, target.GhostFlags, 20000000)
 	if err != nil {

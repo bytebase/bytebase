@@ -1456,8 +1456,11 @@ func validateEmailWithDomains(ctx context.Context, licenseService *enterprise.Li
 	if err := validateEndUserEmail(email); err != nil {
 		return err
 	}
-	if licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_USER_EMAIL_DOMAIN_RESTRICTION) != nil {
-		// nolint:nilerr
+	policy, err := licenseService.Entitlements(ctx, workspaceID)
+	if err != nil {
+		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	if !policy.HasFeature(v1pb.PlanFeature_FEATURE_USER_EMAIL_DOMAIN_RESTRICTION) {
 		return nil
 	}
 	setting, err := stores.GetWorkspaceProfileSetting(ctx, workspaceID)
@@ -1614,7 +1617,11 @@ func userCountGuard(ctx context.Context, s *store.Store, licenseService *enterpr
 		}
 		policy = p.Policy
 	}
-	userLimit := licenseService.GetUserLimit(ctx, workspaceID)
+	entitlements, err := licenseService.Entitlements(ctx, workspaceID)
+	if err != nil {
+		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	userLimit := entitlements.UserLimit
 	count, err := countUsersInIamPolicy(ctx, s, workspaceID, policy, saas)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count users in IAM policy"))
