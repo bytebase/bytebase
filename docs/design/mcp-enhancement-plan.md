@@ -230,8 +230,15 @@ because the next two enhancements change the same page.
 ### Connection choices (P1)
 
 The user picks one of two permissions, and can limit the connection to some of the projects the admin
-allows and they can access. The grant stores both, and each call enforces them. Widening either takes
-a new consent.
+allows and they can access. The grant stores both, and each call enforces them.
+
+They can choose in the Connect section, which puts the choice in the connection's address, or on the
+consent page. The consent page shows what the address sets as fixed, so nothing is asked twice.
+
+**The stricter of the approved choice and the address applies, on every call.** The address often sits
+in a file the agent can edit. Narrowing it takes effect on the next call. Widening it does nothing
+until the user signs in again and approves it. The rule covers permission, projects and skipped
+confirmations.
 
 The two permissions are filters on what the workspace allows, not workspace modes, so they hold for
 every Customized setting:
@@ -262,11 +269,32 @@ and two folded rows, Projects and the full capability list, each showing its cur
 caution and the buttons stay in view. This changes decision D10 in the ladder, which shows every row
 on this page. The summary and the caution are what stays visible in its place.
 
+**Connect section, recommended.** Options come first, then the AI tool, then its command. The options
+are a Read only switch, the projects, and the confirmations to skip. All are optional.
+
+- **An unset option adds nothing to the address.** The consent page asks for it, as it does for a
+  plain address. Skips are the exception: unset means every action asks.
+- **An option that makes another pointless disables it and says why.** Read only disables skips.
+- **No option for single capabilities.** Customized covers that for the workspace, and a connection
+  that leaves one out would have to list all the others in its address.
+
+Alternatives:
+
+- *Options under the command.* A user may copy the command before seeing them.
+- *Options beside the command.* It needs a wide window and differs from the other settings pages.
+
 Its design doc settles:
 
 - **Grants with no scope.** Proposed: they follow the workspace mode, as they do now. The comment on
   `DelegatedGrant` says to resolve them most restrictively, which would turn every connection that
   stored no scope read-only on upgrade, against rule 6.
+- **How the address reaches consent.** It does not today: the 401 reply names one fixed metadata
+  address (`buildResourceMetadataURL` in `backend/api/mcp/server.go`), and sign-in refuses a resource
+  with a query string (`validateResource` in `backend/api/oauth2/resource.go`). The token's audience
+  must stay the plain `/mcp` address. Each supported client needs a test. With one that drops the
+  parameters, the consent page asks as usual and no confirmation is skipped.
+- **Claude Desktop.** It connects through the `@bytebase/bytebase-mcp` package, which drops the query
+  string, so the package needs a release.
 - **A scope the client asks for,** and what it does to the choices shown.
 - **How a user sees a connection's choices** after consent.
 - **A connection whose chosen projects are no longer allowed.** Under rule 1 it reaches none.
@@ -274,22 +302,14 @@ Its design doc settles:
 ### Skipping confirmations (P1)
 
 An admin lists the actions that may be skipped, none by default. A user then picks from that list for
-one connection, through a parameter in its address. An action is skipped only when all three hold:
-
-| Condition | Where it is read | When it changes |
-|---|---|---|
-| The admin's list names the action | The setting, on every call | Taking the action out makes the next call ask |
-| The connection's address names it | The request, on every call | Taking it out makes the next call ask |
-| The user approved it on the consent page | The grant | Adding one takes a new consent |
-
-Otherwise Bytebase asks as it does now.
+one connection, as an option in its address. An action is skipped only when the admin's list, the
+address and the user's consent all name it. The list and the address are read on every call, so taking
+an action out of either makes the next call ask. Otherwise Bytebase asks as it does now.
 
 The admin's list holds every action that asks today: running DML and DDL, approving or rejecting an
 issue, granting or revoking a masking exemption, adding an instance, creating a workload identity,
 switching just-in-time access, changing approval rules, and changing masking rules.
 
-- **The address proposes and consent decides.** The address often sits in a file the agent can edit. A
-  skip added there does nothing until a person approves it.
 - **The address names actions, and no value means all.** An action added later keeps asking.
 - **An agent cannot change the admin's list.** No mode lets MCP change its own policy.
 - **Only the question goes away.** The user's permissions, the project's approval rules and its
@@ -302,32 +322,25 @@ approve and roll out its own change. The admin's list says this beside each such
 
 **Screens, recommended.**
 
-- *MCP settings:* a switch, "Always ask to confirm", on by default. When off, a checklist of the
-  actions under the three category names. Actions the mode does not allow are disabled.
-- *Connect section:* a folded row under the command offers the actions the admin permits, and ticking
-  one adds it to the address. The row is hidden when the admin permits none.
-- *Consent page:* a "Without asking you" line in the summary names the skipped actions, and so does the
-  write caution. Anything the address asks for and the admin does not permit is named as still asking.
-  The page does not change the skips. The line is absent under Read only.
+- *MCP settings:* a switch, "Allow skipping confirmations", off by default. When on, a checklist of the
+  actions under the three category names, and a sentence that counts what people can skip and what
+  still asks. Actions the mode does not allow are disabled. The description says why confirmations
+  exist, and that clients without forms run DML and DDL without one.
+- *Connect section:* an option that offers the actions the admin permits. It is hidden when the admin
+  permits none.
+- *Consent page:* the write caution says "Skips your confirmation for 2 risky actions" and lists them.
+  It stays in view above the buttons. The page names any action the address asks to skip and the admin
+  does not permit, and says it still asks. The page does not change the skips.
 
 Alternatives:
 
 - *An add button and a table for the admin,* like allowed projects. Eight actions fit on the page
   without a pop-up.
-- *A choice beside each capability.* Only Customized shows the rows, and one row covers both approval
-  and masking rules.
-- *Mode and projects in the address too.* The consent page already asks for both, so a user would
-  choose them twice.
+- *A menu beside each action,* "Always ask" or "Person can skip". It needs no switch, but shows all
+  eight rows to admins who never allow skipping.
 
 Its design doc settles:
 
-- **How the address reaches consent.** It does not today: the 401 reply names one fixed metadata
-  address (`buildResourceMetadataURL` in `backend/api/mcp/server.go`), and sign-in refuses a resource
-  with a query string (`validateResource` in `backend/api/oauth2/resource.go`). The token's audience
-  must stay the plain `/mcp` address. Each supported client needs a test. One that drops the parameter
-  keeps asking.
-- **Claude Desktop.** It connects through the `@bytebase/bytebase-mcp` package, which drops the query
-  string, so the package needs a release.
 - **Who the agents sign in as.** If the proposing and approving agents share a user, the project must
   allow self-approval.
 - **An issue that changes** between the agent's review and its approval. Today the form's answer is
@@ -389,14 +402,14 @@ estimate until each design doc has its own slice plan.
 | 3 | Allowed projects: settings page | P0 | 2 |
 | 4 | Customized: design doc, row table and enforcement | P1 | 2. The doc can be written alongside it |
 | 5 | Customized: settings and consent pages | P1 | 3 and 4 |
-| 6 | Connection choices: design doc and enforcement | P1 | 2 and 4 |
-| 7 | Connection choices: consent page | P1 | 1, 5 and 6 |
-| 8 | Skipping confirmations: design doc, setting, sign-in change and enforcement | P1 | 6 |
-| 9 | Skipping confirmations: settings, connect section and consent page | P1 | 7 and 8 |
+| 6 | Connection choices: design doc, sign-in change and enforcement | P1 | 2 and 4 |
+| 7 | Connection choices: Connect section and consent page | P1 | 1, 5 and 6 |
+| 8 | Skipping confirmations: design doc, setting and enforcement | P1 | 6 |
+| 9 | Skipping confirmations: settings, Connect option and consent page | P1 | 7 and 8 |
 
 The order is sequential because all four enhancements change `MCPSetting` or the gate that reads it,
 and the same pages. The Terraform provider and the docs site each need a change for allowed projects,
-Customized and skipping confirmations, and the npm package needs one for skipping confirmations.
+Customized and skipping confirmations, and the npm package needs one for connection choices.
 
 ## Not planned
 
