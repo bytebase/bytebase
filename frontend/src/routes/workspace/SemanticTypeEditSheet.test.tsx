@@ -277,4 +277,45 @@ describe("SemanticTypeEditSheet", () => {
       (onConfirm.mock.calls[0][0] as SemanticTypeSetting_SemanticType).icon
     ).toBe(iconData);
   });
+
+  it("allows submitting with the unchanged icon after an oversized upload is rejected", () => {
+    const onConfirm = vi.fn();
+    render(
+      <SemanticTypeEditSheet
+        open
+        mode="CREATE"
+        item={makeItem({ id: "icon-reject-submit" })}
+        submitting={false}
+        onConfirm={onConfirm}
+        onDismiss={vi.fn()}
+        onDirtyChange={vi.fn()}
+      />
+    );
+
+    fireEvent.change(
+      screen.getByLabelText(
+        "settings.sensitive-data.semantic-types.table.title"
+      ),
+      { target: { value: "No Icon Type" } }
+    );
+
+    const fileInput = screen.getByLabelText("common.upload") as HTMLInputElement;
+    const oversized = new File(["x"], "huge.png", { type: "image/png" });
+    Object.defineProperty(oversized, "size", { value: 3 * 1024 * 1024 });
+    fireEvent.change(fileInput, { target: { files: [oversized] } });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "settings.sensitive-data.semantic-types.error.icon-too-large"
+    );
+
+    const createButton = screen.getByRole("button", { name: "common.create" });
+    expect(createButton).not.toBeDisabled();
+    fireEvent.click(createButton);
+
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    const saved = onConfirm.mock.calls[0][0] as SemanticTypeSetting_SemanticType;
+    expect(saved.title).toBe("No Icon Type");
+    expect(saved.icon).toBe("");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

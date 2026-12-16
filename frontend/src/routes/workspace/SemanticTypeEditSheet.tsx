@@ -205,7 +205,7 @@ function SemanticTypeEditForm({
     !algorithmRemoved &&
     !algorithmUnchanged &&
     Boolean(algorithmErrorMessage);
-  const hasBlockingError = titleEmpty || algorithmInvalid || Boolean(fileError);
+  const hasBlockingError = titleEmpty || algorithmInvalid;
 
   const shouldAutoFocusTitle = !(
     typeof window !== "undefined" &&
@@ -243,7 +243,8 @@ function SemanticTypeEditForm({
       titleInputRef.current?.focus();
       return;
     }
-    if (algorithmInvalid || fileError) return;
+    if (algorithmInvalid) return;
+    setFileError("");
     void onConfirm(
       create(SemanticTypeSetting_SemanticTypeSchema, {
         id: item.id,
