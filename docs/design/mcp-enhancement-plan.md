@@ -328,9 +328,11 @@ approve and roll out its own change. The admin's list says this beside each such
   exist, and that clients without forms run DML and DDL without one.
 - *Connect section:* an option that offers the actions the admin permits. It is hidden when the admin
   permits none.
-- *Consent page:* the write caution says "Skips your confirmation for 2 risky actions" and lists them.
-  It stays in view above the buttons. The page names any action the address asks to skip and the admin
-  does not permit, and says it still asks. The page does not change the skips.
+- *Consent page:* a "Skips confirmation for" row in the summary names the actions, and the Read and
+  write choice gives their number. The row also names any action the address asks to skip and the
+  admin does not permit, and says it still asks. The page does not change the skips.
+- *Write caution on that page:* unchanged by skips. Whenever DML and DDL are allowed, it says that
+  clients that can't ask for confirmation run write queries without asking.
 
 Alternatives:
 
