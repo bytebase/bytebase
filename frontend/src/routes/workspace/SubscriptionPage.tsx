@@ -539,11 +539,12 @@ function CloudPlanCard({
       item.unitPrice > 0 &&
       item.freeCount > 0
   );
+  const canPurchase = plan?.selfServicePurchase && !!rate;
   useEffect(() => {
     if (
       !allowManage ||
       offer === "loading" ||
-      rate ||
+      canPurchase ||
       !new URL(window.location.href).searchParams.get("session_id")
     )
       return;
@@ -553,7 +554,7 @@ function CloudPlanCard({
       signal: controller.signal,
     });
     return () => controller.abort();
-  }, [allowManage, offer, poll, rate]);
+  }, [allowManage, canPurchase, offer, poll]);
   return (
     <section className="grid gap-6 rounded-sm border border-block-border bg-background p-4 @lg:p-6 @3xl:grid-cols-5 @3xl:gap-8">
       <div className="flex flex-col gap-4 @3xl:col-span-3">
@@ -637,14 +638,18 @@ function CloudPlanCard({
                 </p>
               )}
             </div>
-            {allowManage && (
-              <CloudSeatBilling
-                rate={rate}
-                enabled={plan.selfServicePurchase}
-                userLimit={userLimit}
-                used={used}
-              />
-            )}
+            {allowManage &&
+              (canPurchase ? (
+                <CloudSeatBilling
+                  rate={rate}
+                  userLimit={userLimit}
+                  used={used}
+                />
+              ) : (
+                <p className="text-sm text-control-light">
+                  {t("subscription.plan.cloud.unavailable")}
+                </p>
+              ))}
           </>
         )}
       </div>

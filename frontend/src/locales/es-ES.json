@@ -5281,6 +5281,7 @@
         "purchased": "Plazas adicionales compradas: {{seats}}",
         "reduce": "El límite inferior se aplicará el {{date}}.",
         "renewal-pending": "La renovación está pendiente. Podrás modificar las plazas cuando se confirme el pago.",
+        "retry-reduction": "Hay {{seats}} plazas en uso. Los miembros actuales conservarán el acceso cuando se reduzca el límite al renovar.",
         "scheduled": "Tu límite cambiará a {{seats}} plazas el {{date}}.",
         "title": "Cloud",
         "total-seats": "Plazas totales",

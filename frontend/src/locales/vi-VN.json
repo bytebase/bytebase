@@ -5281,6 +5281,7 @@
         "purchased": "Chỗ bổ sung đã mua: {{seats}}",
         "reduce": "Giới hạn thấp hơn có hiệu lực vào {{date}}.",
         "renewal-pending": "Đang chờ gia hạn. Bạn có thể thay đổi số chỗ sau khi thanh toán được xác nhận.",
+        "retry-reduction": "Đang dùng {{seats}} chỗ. Thành viên hiện tại vẫn có quyền truy cập khi giới hạn giảm vào kỳ gia hạn.",
         "scheduled": "Giới hạn sẽ chuyển thành {{seats}} chỗ vào {{date}}.",
         "title": "Cloud",
         "total-seats": "Tổng số chỗ",

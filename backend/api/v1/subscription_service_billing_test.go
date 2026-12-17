@@ -57,6 +57,7 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	end := time.Now().AddDate(0, 1, 0)
 	liveEnd := end
 	var editKeys []string
+	var reductionKey string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -128,6 +129,13 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 			}
 			if r.FormValue("items[0][quantity]") == "2" {
 				assert.Equal(t, "none", r.FormValue("proration_behavior"))
+				if reductionKey == "" {
+					reductionKey = r.Header.Get("Idempotency-Key")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					reply(map[string]any{"error": map[string]string{"type": "api_error"}})
+					return
+				}
+				assert.Equal(t, reductionKey, r.Header.Get("Idempotency-Key"))
 				orderID = r.FormValue("metadata[cloud_order_id]")
 				quantity = 2
 				reply(stripego.Subscription{ID: "sub_test"})
@@ -193,10 +201,6 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 		require.Equal(t, before, after, "disabled checkout must not reserve a billing record")
 	}
 	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
-	s.profile.CloudSeatPurchasesPaused = true
-	_, err = purchase(12)
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-	s.profile.CloudSeatPurchasesPaused = false
 	_, err = purchase(1000010)
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	first, err := purchase(12)
@@ -326,16 +330,12 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 		return connect.CodeOf(err)
 	}
 	require.Equal(t, connect.CodeAborted, edit("stale"))
-	s.profile.CloudSeatPurchasesPaused = true
+	s.profile.StripeWebhookSecret = ""
 	require.Equal(t, connect.CodeFailedPrecondition, edit(etag))
+	s.profile.StripeWebhookSecret = "webhook"
 	require.Equal(t, etag, checkSeats(13, 0).Etag)
-	s.profile.CloudSeatPurchasesPaused = false
 	require.Equal(t, connect.CodeUnavailable, edit(etag))
 	uncertain := checkSeats(13, 14)
-	s.profile.CloudSeatPurchasesPaused = true
-	require.Equal(t, connect.CodeFailedPrecondition, edit(uncertain.Etag))
-	require.Equal(t, uncertain.Etag, checkSeats(13, 14).Etag)
-	s.profile.CloudSeatPurchasesPaused = false
 	require.NotEqual(t, etag, uncertain.Etag)
 	mu.Lock()
 	failPreflight = true
@@ -392,10 +392,15 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	require.NoError(t, err)
 	require.Equal(t, payload.CloudOrder.Buyer, preserved.Payload.CloudOrder.Buyer)
 	require.Equal(t, payload.CloudOrder.CreateTime.AsTime(), preserved.Payload.CloudOrder.CreateTime.AsTime())
-	s.profile.CloudSeatPurchasesPaused = true
-	_, err = s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
+	reduction := &v1pb.UpdatePurchaseRequest{
 		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 12, Etag: afterRejection.Etag,
-	}))
+	}
+	_, err = s.UpdatePurchase(ctx, connect.NewRequest(reduction))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+	pending := checkSeats(13, 12)
+	require.Nil(t, pending.EffectiveTime)
+	reduction.Etag = pending.Etag
+	_, err = s.UpdatePurchase(ctx, connect.NewRequest(reduction))
 	require.NoError(t, err)
 	reduced := checkSeats(13, 12)
 	require.Equal(t, end.Unix(), reduced.EffectiveTime.GetSeconds())
@@ -421,7 +426,6 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	row.Payload.PendingSeat = 0
 	require.NoError(t, saveCloudBilling(ctx, s.store, workspace, row, row.Payload))
 	require.Equal(t, v1pb.PaymentInfo_CANCELED, checkSeats(10, 0).Status)
-	s.profile.CloudSeatPurchasesPaused = false
 	again, err := purchase(11)
 	require.NoError(t, err)
 	require.Equal(t, "cs_4", again.Msg.SessionId)
@@ -502,7 +506,6 @@ func TestCloudSeatIncreaseRetry(t *testing.T) {
 	}
 	require.Equal(t, connect.CodeAborted, connect.CodeOf(retry()))
 	requireSeatGuardLimit(ctx, t, s, 12)
-	s.profile.CloudSeatPurchasesPaused = true
 	paid.Store(true)
 	require.NoError(t, retry())
 	requireSeatGuardLimit(ctx, t, s, 14)

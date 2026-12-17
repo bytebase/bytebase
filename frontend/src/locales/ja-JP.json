@@ -5281,6 +5281,7 @@
         "purchased": "購入済みの追加シート: {{seats}}",
         "reduce": "上限の引き下げは {{date}} に適用されます。",
         "renewal-pending": "更新手続き中です。お支払いの確認後にシート数を変更できます。",
+        "retry-reduction": "現在 {{seats}} 席を使用中です。更新時に上限が下がっても、既存のメンバーは引き続きアクセスできます。",
         "scheduled": "{{date}} に上限が {{seats}} シートに変更されます。",
         "title": "Cloud",
         "total-seats": "合計シート数",

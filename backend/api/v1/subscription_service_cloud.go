@@ -34,10 +34,6 @@ func cloudSubscriptionChanged() error {
 	return connect.NewError(connect.CodeAborted, stripeplugin.ErrCloudSubscriptionChanged)
 }
 
-func cloudPurchasesUnavailable() error {
-	return connect.NewError(connect.CodeFailedPrecondition, errors.New("additional Cloud seats are unavailable for purchase"))
-}
-
 func paymentDeclined(err error) bool {
 	var stripeErr *stripego.Error
 	return errors.As(err, &stripeErr) && stripeErr.HTTPStatusCode == http.StatusPaymentRequired
@@ -92,12 +88,19 @@ func reserveCloudBilling(ctx context.Context, stores *store.Store, workspace str
 	return row, nil
 }
 
-func cloudBuyer(ctx context.Context) (string, error) {
+func (s *SubscriptionService) prepareCloudPurchase(ctx context.Context, plan v1pb.PlanType, interval v1pb.BillingInterval, seats int32) (*pricing.PriceModel, string, error) {
+	model, err := pricing.NewPriceModel(convertV1PlanToStore(plan), convertV1IntervalToStore(interval), seats)
+	if err != nil {
+		return nil, "", connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	if !s.profile.StripeEnabled() {
+		return nil, "", connect.NewError(connect.CodeFailedPrecondition, errors.New("checkout is not configured"))
+	}
 	buyer, ok := GetUserFromContext(ctx)
 	if !ok || buyer == nil || buyer.Email == "" {
-		return "", connect.NewError(connect.CodeUnauthenticated, errors.New("missing buyer"))
+		return nil, "", connect.NewError(connect.CodeUnauthenticated, errors.New("missing buyer"))
 	}
-	return common.FormatUserEmail(buyer.Email), nil
+	return model, common.FormatUserEmail(buyer.Email), nil
 }
 
 func recordCloudOrder(next *storepb.SubscriptionPayload, model *pricing.PriceModel, buyer string) {
@@ -117,15 +120,7 @@ func expirePendingCloudCheckout(ctx context.Context, stores *store.Store, curren
 }
 
 func (s *SubscriptionService) createCloudCheckout(ctx context.Context, workspace string, existing *store.SubscriptionMessage, req *v1pb.CreatePurchaseRequest) (*connect.Response[v1pb.PurchaseResponse], error) {
-	model, err := pricing.NewPriceModel(convertV1PlanToStore(req.Plan), convertV1IntervalToStore(req.Interval), req.Seats)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
-	}
-	if !s.profile.CloudSeatPurchasesEnabled() {
-		return nil, cloudPurchasesUnavailable()
-	}
-
-	buyer, err := cloudBuyer(ctx)
+	model, buyer, err := s.prepareCloudPurchase(ctx, req.Plan, req.Interval, req.Seats)
 	if err != nil {
 		return nil, err
 	}
@@ -202,11 +197,7 @@ func (s *SubscriptionService) updateCloudSeats(ctx context.Context, existing *st
 	if req.Etag == "" || req.Etag != existing.Etag {
 		return nil, cloudSubscriptionChanged()
 	}
-	model, err := pricing.NewPriceModel(convertV1PlanToStore(req.Plan), convertV1IntervalToStore(req.Interval), req.Seats)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
-	}
-	buyer, err := cloudBuyer(ctx)
+	model, buyer, err := s.prepareCloudPurchase(ctx, req.Plan, req.Interval, req.Seats)
 	if err != nil {
 		return nil, err
 	}
@@ -216,10 +207,6 @@ func (s *SubscriptionService) updateCloudSeats(ctx context.Context, existing *st
 		return nil, cloudSubscriptionChanged()
 	}
 	order := p
-	increaseDisabled := model.Seats > p.Seat && !s.profile.CloudSeatPurchasesEnabled()
-	if increaseDisabled && p.PendingSeat == 0 {
-		return nil, cloudPurchasesUnavailable()
-	}
 	if p.PendingSeat == 0 {
 		if model.Seats == p.Seat {
 			return connect.NewResponse(&v1pb.PurchaseResponse{}), nil
@@ -249,10 +236,6 @@ func (s *SubscriptionService) updateCloudSeats(ctx context.Context, existing *st
 			}
 		}
 		return connect.NewResponse(&v1pb.PurchaseResponse{}), nil
-	}
-	// A pending increase may reconcile while paused, but cannot issue a new charge.
-	if increaseDisabled {
-		return nil, cloudPurchasesUnavailable()
 	}
 	if p.PendingSeat == 0 {
 		if err := saveCloudBilling(ctx, s.store, existing.Workspace, existing, order); err != nil {

@@ -198,7 +198,6 @@ function useCloudBilling(included: number) {
 
 interface BillingProps {
   rate: PurchasePlanAdditional;
-  enabled: boolean;
   userLimit: number;
   used: number;
 }
@@ -242,7 +241,6 @@ export function CloudSeatBilling(props: BillingProps) {
 
 function SeatForm({
   rate,
-  enabled,
   used,
   userLimit,
   payment,
@@ -256,31 +254,26 @@ function SeatForm({
   const active = payment?.status === Status.ACTIVE;
   const renewing = payment?.renewalPending;
   const paused = payment?.status === Status.PAUSED;
-  const checkout = payment?.status === Status.CHECKOUT_PENDING;
   const pending = payment?.pendingSeats || 0;
   const scheduled =
     !renewing && (payment?.cancelAtPeriodEnd || payment?.effectiveTime);
   const canceling = pending === rate.freeCount;
-  const retry = !scheduled && pending > 0 && !checkout;
+  const retry = active && !scheduled && pending > 0;
   const [seats, setSeats] = useState<number | null>(pending || userLimit);
   const [accepted, setAccepted] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const min = active ? rate.minimumCount : rate.freeCount;
-  // The server can reconcile an existing order while sales are paused.
-  const max = !enabled
-    ? pending || userLimit
-    : rate.maximumCount > 0
-      ? rate.maximumCount
-      : undefined;
+  const max = rate.maximumCount > 0 ? rate.maximumCount : undefined;
+  // An interrupted reduction can only be retried at its reserved quantity.
+  const retryReduction = retry && seats === pending && pending < userLimit;
   const valid =
     seats !== null &&
     Number.isInteger(seats) &&
     seats >= rate.minimumCount &&
-    seats >= used &&
+    (seats >= used || retryReduction) &&
     (max === undefined || seats <= max) &&
     seats !== userLimit;
-  const canEdit =
-    (active || enabled) && !paused && !scheduled && !canceling && !renewing;
+  const canEdit = !paused && !scheduled && !canceling && !renewing;
   return (
     <div className="flex flex-col gap-3 border-t border-block-border pt-4 text-sm">
       {payment?.periodEnd && (
@@ -317,11 +310,6 @@ function SeatForm({
             </AlertActions>
           }
         />
-      )}
-      {!enabled && !scheduled && !paused && (
-        <p className="text-control-light">
-          {t("subscription.plan.cloud.unavailable")}
-        </p>
       )}
       {canEdit && (
         <>
@@ -386,7 +374,9 @@ function SeatForm({
           )}
           {seats !== null && seats < used && (
             <p className="text-warning">
-              {t("subscription.plan.cloud.in-use", { seats: used })}
+              {retryReduction
+                ? t("subscription.plan.cloud.retry-reduction", { seats: used })
+                : t("subscription.plan.cloud.in-use", { seats: used })}
             </p>
           )}
           {active && seats !== null && seats !== userLimit && !retry && (

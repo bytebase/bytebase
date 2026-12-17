@@ -318,13 +318,10 @@ func TestWorkspacePricingVersion(t *testing.T) {
 		Type: v1pb.PurchasePlanAdditional_USER, UnitPrice: 5000, FreeCount: 10, MinimumCount: 11, MaximumCount: -1,
 	}, cloud.Additionals[0]))
 	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
-	for _, paused := range []bool{false, true} {
-		s.profile.CloudSeatPurchasesPaused = paused
-		result, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
-		require.NoError(t, err)
-		require.Equal(t, !paused, result.Msg.Plans[0].SelfServicePurchase)
-		require.True(t, proto.Equal(cloud.Additionals[0], result.Msg.Plans[0].Additionals[0]))
-	}
+	result, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
+	require.NoError(t, err)
+	require.True(t, result.Msg.Plans[0].SelfServicePurchase)
+	require.True(t, proto.Equal(cloud.Additionals[0], result.Msg.Plans[0].Additionals[0]))
 	_, err = s.CreatePurchase(legacy, connect.NewRequest(&v1pb.CreatePurchaseRequest{Plan: v1pb.PlanType_CLOUD}))
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	_, err = s.UpdatePurchase(legacy, connect.NewRequest(&v1pb.UpdatePurchaseRequest{Plan: v1pb.PlanType_CLOUD}))

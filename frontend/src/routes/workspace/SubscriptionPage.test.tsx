@@ -514,23 +514,51 @@ describe("SubscriptionPage", () => {
       expect(container).toHaveTextContent("subscription.plan.cloud.in-use 12");
     });
 
-    test("paused sales allow only reconciliation of the pending increase", async () => {
+    test("shows pricing without contacting billing when Stripe is not configured", async () => {
       mocks.subscription.userCountLimit = paid.seats;
       mocks.listPurchasePlans.mockResolvedValue({
         plans: [{ ...offer.plans[0], selfServicePurchase: false }],
       });
-      mocks.getPaymentInfo.mockResolvedValue({
-        ...paid, pendingSeats: 13, etag: "pending",
-      });
       await render();
+      expect(container).toHaveTextContent("$50 subscription.plan.cloud.price");
+      expect(container).toHaveTextContent("subscription.plan.cloud.purchased 2");
+      expect(container).toHaveTextContent("subscription.plan.cloud.unavailable");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.checkout");
+      expect(mocks.getPaymentInfo).not.toHaveBeenCalled();
+    });
+
+    test("retries only the reserved reduction after usage grows above its target", async () => {
+      mocks.subscription.userCountLimit = paid.seats;
+      mocks.userCountInIam = 11;
+      const pending = { ...paid, pendingSeats: 11, etag: "pending" };
+      mocks.getPaymentInfo
+        .mockResolvedValueOnce(paid)
+        .mockResolvedValueOnce(pending)
+        .mockResolvedValueOnce({
+          ...pending,
+          etag: "scheduled",
+          effectiveTime: { seconds: 1n },
+        });
+      mocks.refreshSubscription.mockResolvedValue({ plan: PlanType.CLOUD, seats: 12 });
+      mocks.updatePurchase.mockRejectedValueOnce(new Error("timeout"));
+      await render();
+      await click("subscription.plan.cloud.decrease");
+      await click("subscription.purchase.update");
+      mocks.userCountInIam = 12;
+      await click("common.refresh");
+      await render();
+      expect(mocks.updatePurchase).toHaveBeenCalledOnce();
       expect(button("subscription.plan.cloud.increase")).toBeDisabled();
       expect(button("subscription.plan.cloud.decrease")).toBeDisabled();
-      expect(container).not.toHaveTextContent("subscription.plan.cloud.prorate");
+      expect(button("common.retry")).toBeEnabled();
+      expect(container).toHaveTextContent("subscription.plan.cloud.retry-reduction 12");
       await click("common.retry");
-      expect(mocks.updatePurchase).toHaveBeenCalledExactlyOnceWith(
-        { plan: PlanType.CLOUD, interval: BillingInterval.MONTH, seats: 13, etag: "pending" },
+      expect(mocks.updatePurchase).toHaveBeenCalledTimes(2);
+      expect(mocks.updatePurchase).toHaveBeenLastCalledWith(
+        { plan: PlanType.CLOUD, interval: BillingInterval.MONTH, seats: 11, etag: "pending" },
         expect.anything()
       );
+      expect(container).toHaveTextContent("subscription.plan.cloud.scheduled 11 2026-06-01");
       expect(mocks.createPurchase).not.toHaveBeenCalled();
     });
 
@@ -619,12 +647,9 @@ describe("SubscriptionPage", () => {
       );
     });
 
-    test("retains capacity through a scheduled reduction and cancellation even with new purchases disabled", async () => {
+    test("retains capacity through a scheduled reduction and cancellation", async () => {
       mocks.subscription.userCountLimit = paid.seats;
       mocks.refreshSubscription.mockResolvedValue({ plan: PlanType.CLOUD, seats: 12 });
-      mocks.listPurchasePlans.mockResolvedValue({
-        plans: [{ ...offer.plans[0], selfServicePurchase: false }],
-      });
       mocks.getPaymentInfo
         .mockResolvedValueOnce(paid)
         .mockResolvedValueOnce({
@@ -640,7 +665,7 @@ describe("SubscriptionPage", () => {
           cancelAtPeriodEnd: true,
         });
       await render();
-      expect(button("subscription.plan.cloud.increase")).toBeDisabled();
+      expect(button("subscription.plan.cloud.increase")).toBeEnabled();
       await click("subscription.plan.cloud.decrease");
       expect(container).toHaveTextContent(
         "subscription.plan.cloud.reduce 2026-06-01"

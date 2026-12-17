@@ -5281,6 +5281,7 @@
         "purchased": "Additional seats purchased: {{seats}}",
         "reduce": "The lower limit takes effect on {{date}}.",
         "renewal-pending": "Renewal is pending. You can change seats once payment is confirmed.",
+        "retry-reduction": "Seats in use: {{seats}}. Existing members keep access when the lower limit takes effect at renewal.",
         "scheduled": "Your limit will change to {{seats}} seats on {{date}}.",
         "title": "Cloud",
         "total-seats": "Total seats",

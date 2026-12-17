@@ -635,7 +635,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		}
 
 		if err := s.store.DeleteGroup(ctx, group.Workspace, group.ID); err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to delete group, error %v", err))
+			return scimMembershipError(c, errors.Wrap(err, "failed to delete group"))
 		}
 
 		if err := s.iamManager.ReloadCache(ctx); err != nil {

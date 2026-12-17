@@ -5281,6 +5281,7 @@
         "purchased": "已购买额外席位：{{seats}}",
         "reduce": "席位上限将于 {{date}} 下调。",
         "renewal-pending": "续费正在处理中，付款确认后即可调整席位。",
+        "retry-reduction": "已使用 {{seats}} 个席位。续费时将降低席位上限，现有成员仍可继续访问。",
         "scheduled": "席位上限将于 {{date}} 调整为 {{seats}} 个。",
         "title": "Cloud",
         "total-seats": "席位总数",

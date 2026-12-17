@@ -524,7 +524,7 @@ func (s *SubscriptionService) ListPurchasePlans(ctx context.Context, _ *connect.
 
 		plan := &v1pb.PurchasePlan{
 			Type:                convertStorePlanToV1(p),
-			SelfServicePurchase: limit.SelfServicePurchase && (!cloud || s.profile.CloudSeatPurchasesEnabled()),
+			SelfServicePurchase: limit.SelfServicePurchase && (!cloud || s.profile.StripeEnabled()),
 		}
 		if limit.SelfServicePurchase {
 			plan.Additionals = []*v1pb.PurchasePlanAdditional{
