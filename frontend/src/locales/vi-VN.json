@@ -4138,6 +4138,7 @@
           "self": "Thời gian chờ phiên không hoạt động"
         },
         "log": "Nhật ký",
+        "log-replica-restart": "Hãy khởi động lại Bytebase để mọi bản sao đều áp dụng cài đặt nhật ký mới.",
         "logo": "Logo",
         "logo-aspect": "Kích thước logo được đề xuất nên theo tỷ lệ 5:2, ví dụ 100 x 40.",
         "logo-upload-tip": "{{extension}} tối đa {{size}} MiB",

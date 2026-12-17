@@ -7,6 +7,7 @@ import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
 import { useServerState } from "@/hooks/useAppState";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { pushNotification } from "@/stores";
+import { useAppStore } from "@/stores/app";
 import { hasWorkspacePermissionV2 } from "@/utils";
 import { AccountSection } from "./AccountSection";
 import { AIAugmentationSection } from "./AIAugmentationSection";
@@ -19,6 +20,12 @@ import { ProductImprovementSection } from "./ProductImprovementSection";
 import { SecuritySection } from "./SecuritySection";
 import { SQLEditorSection } from "./SQLEditorSection";
 import type { SectionHandle } from "./useSettingSection";
+
+interface SavedSection {
+  name: string;
+  handle: SectionHandle;
+  isLog?: boolean;
+}
 
 export function GeneralPage() {
   const { t } = useTranslation();
@@ -64,7 +71,7 @@ export function GeneralPage() {
   }, []);
 
   const handleUpdate = useCallback(async () => {
-    const sections: { name: string; handle: SectionHandle }[] = [
+    const sections: SavedSection[] = [
       { name: t("common.general"), handle: generalRef.current! },
       {
         name: t("settings.general.workspace.branding"),
@@ -98,16 +105,19 @@ export function GeneralPage() {
       sections.push({
         name: t("settings.general.workspace.log"),
         handle: auditLogRef.current,
+        isLog: true,
       });
     }
 
     let failedCount = 0;
     let totalCount = 0;
-    for (const { name, handle } of sections) {
+    let logSaved = false;
+    for (const { name, handle, isLog } of sections) {
       if (handle.isDirty()) {
         totalCount++;
         try {
           await handle.update();
+          logSaved ||= !!isLog;
         } catch (e) {
           console.error(e);
           failedCount++;
@@ -122,6 +132,8 @@ export function GeneralPage() {
       }
     }
     if (totalCount > 0 && totalCount !== failedCount) {
+      // Log settings apply only on the replica that served the update.
+      const needRestart = logSaved && !!useAppStore.getState().subscription?.ha;
       pushNotification({
         module: "bytebase",
         style: failedCount === 0 ? "SUCCESS" : "WARN",
@@ -129,6 +141,10 @@ export function GeneralPage() {
           failedCount === 0
             ? t("settings.general.workspace.config-updated")
             : t("settings.general.workspace.config-partly-updated"),
+        description: needRestart
+          ? t("settings.general.workspace.log-replica-restart")
+          : undefined,
+        manualHide: needRestart,
       });
     }
     setDirtyKey((k) => k + 1);

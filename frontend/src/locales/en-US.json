@@ -4138,6 +4138,7 @@
           "self": "Inactive session timeout"
         },
         "log": "Log",
+        "log-replica-restart": "Restart Bytebase so that every replica applies the new log settings.",
         "logo": "Logo",
         "logo-aspect": "The suggested logo size should be 5:2 aspect ratio, e.g 100 x 40.",
         "logo-upload-tip": "{{extension}} up to {{size}} MiB",

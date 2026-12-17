@@ -4138,6 +4138,7 @@
           "self": "Tiempo de espera de sesión inactiva"
         },
         "log": "Registro",
+        "log-replica-restart": "Reinicie Bytebase para que todas las réplicas apliquen los nuevos ajustes de registro.",
         "logo": "Logotipo",
         "logo-aspect": "El tamaño sugerido para el logo debería tener una proporción de 5:2, por ejemplo, 100 x 40.",
         "logo-upload-tip": "{{extension}} hasta {{size}} MiB",
