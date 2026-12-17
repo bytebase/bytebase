@@ -163,7 +163,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		} else {
 			updatedUser, err := s.updateUserFromSCIM(ctx, user, &scimUser, source)
 			if err != nil {
-				return updateUserError(c, err)
+				return c.String(http.StatusInternalServerError, fmt.Sprintf(`failed to update user "%s", error %v`, user.Email, err))
 			}
 			user = updatedUser
 		}
@@ -275,7 +275,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 			})
 		}
 
-		if _, err := s.updateUser(ctx, user, user.Email, &store.UpdateUserMessage{}, new(false)); err != nil {
+		if _, err := s.updateUser(ctx, user, &store.UpdateUserMessage{}, new(false)); err != nil {
 			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to delete user, error %v", err))
 		}
 
@@ -438,7 +438,11 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 			}
 		}
 
-		updatedUser, err := s.updateUser(ctx, user, newEmail, updateUser, active)
+		updatedUser, err := s.updateUser(ctx, user, updateUser, active)
+		if err != nil {
+			return updateUserError(c, err)
+		}
+		updatedUser, err = s.store.UpdateUserEmail(ctx, updatedUser, newEmail)
 		if err != nil {
 			return updateUserError(c, err)
 		}
@@ -933,42 +937,17 @@ func (s *Service) getGroupMember(ctx context.Context, memberValue any) (*storepb
 	}, nil
 }
 
-// updateUser applies patch and the SCIM active state in one write, and moves the
-// user to email in another. A nil active leaves the state as it is.
-func (s *Service) updateUser(ctx context.Context, user *store.UserMessage, email string, patch *store.UpdateUserMessage, active *bool) (*store.UserMessage, error) {
-	if active != nil && !*active {
-		// A refused email change must not keep the user active.
-		user, err := s.store.DeactivateUser(ctx, user, patch, s.profile.SaaS)
-		if err != nil {
-			return nil, err
-		}
-		return s.updateUserEmail(ctx, user, email)
-	}
-
-	user, err := s.updateUserEmail(ctx, user, email)
-	if err != nil {
-		return nil, err
-	}
-	if active == nil {
+// updateUser applies patch and the SCIM active state in one write. A nil active
+// leaves the state as it is.
+func (s *Service) updateUser(ctx context.Context, user *store.UserMessage, patch *store.UpdateUserMessage, active *bool) (*store.UserMessage, error) {
+	switch {
+	case active == nil:
 		return s.store.UpdateUser(ctx, user, patch)
+	case *active:
+		return s.store.ReactivateUser(ctx, user, patch)
+	default:
+		return s.store.DeactivateUser(ctx, user, patch, s.profile.SaaS)
 	}
-	return s.store.ReactivateUser(ctx, user, patch)
-}
-
-// updateUserEmail moves the user and everything that refers to them to email. It
-// returns a common.Conflict error when another user has it.
-func (s *Service) updateUserEmail(ctx context.Context, user *store.UserMessage, email string) (*store.UserMessage, error) {
-	if email == user.Email {
-		return user, nil
-	}
-	existing, err := s.store.GetUserByEmail(ctx, email)
-	if err != nil {
-		return nil, err
-	}
-	if existing != nil && existing.ID != user.ID {
-		return nil, common.Errorf(common.Conflict, "email %q already belongs to another user", email)
-	}
-	return s.store.UpdateUserEmail(ctx, user, email)
 }
 
 // updateUserError responds to a failed user update. RFC 7644 Section 3.12 defines
@@ -997,7 +976,11 @@ func (s *Service) updateUserFromSCIM(ctx context.Context, user *store.UserMessag
 		Profile: user.Profile,
 	}
 	patch.Profile.Source = source
-	return s.updateUser(ctx, user, normalizedEmail, patch, &scimUser.Active)
+	updatedUser, err := s.updateUser(ctx, user, patch, &scimUser.Active)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.UpdateUserEmail(ctx, updatedUser, normalizedEmail)
 }
 
 // updateGroupFromSCIM updates an existing group with data from SCIMGroup.

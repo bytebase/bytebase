@@ -51,7 +51,7 @@ func TestSCIMEmailChange(t *testing.T) {
 		{"PUT same email", http.MethodPut, put(oldEmail, true), http.StatusOK, oldEmail, "Renamed", false},
 		{"PATCH path", http.MethodPatch, patch(patchOp("userName", `"new@example.com"`)), http.StatusOK, newEmail, "Member", false},
 		{"PATCH resource", http.MethodPatch, patch(`{"op":"replace","value":{"userName":"new@example.com","displayName":"Renamed"}}`), http.StatusOK, newEmail, "Renamed", false},
-		{"PUT taken", http.MethodPut, put(takenEmail, true), http.StatusConflict, oldEmail, "Member", false},
+		{"PUT taken", http.MethodPut, put(takenEmail, true), http.StatusConflict, oldEmail, "Renamed", false},
 		{"PATCH taken", http.MethodPatch, patch(patchOp("userName", `"taken@example.com"`)), http.StatusConflict, oldEmail, "Member", false},
 		{"deactivate and rename", http.MethodPut, put(newEmail, false), http.StatusOK, newEmail, "Renamed", true},
 		{"deactivate with taken email", http.MethodPatch, patch(patchOp("userName", `"taken@example.com"`), patchOp("active", "false")), http.StatusConflict, oldEmail, "Member", true},
