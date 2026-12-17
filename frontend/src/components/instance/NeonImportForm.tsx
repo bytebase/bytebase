@@ -62,6 +62,7 @@ import {
   type NeonInstanceCheck,
   type NeonRequestFailure,
   type NeonSharedKey,
+  neonImportCapacity,
   remainingInstanceCapacity,
   runImportBatches,
   scheduleMode,
@@ -230,7 +231,8 @@ export function NeonImportForm({
     state.hasFeature(PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME)
   );
   const schedule = scheduleMode(activated, intervalEditable);
-  const capacity = remainingInstanceCapacity(license);
+  const { remaining: capacity, activationLimited } =
+    neonImportCapacity(license);
   const destination = neonDestinationLabel(t, parent, project);
   const instancesHref = parent ? `/${parent}/instances` : "/instances";
 
@@ -970,6 +972,7 @@ export function NeonImportForm({
               status={status}
               failures={failures}
               capacity={capacity}
+              activationLimited={activationLimited}
               onSelect={(keys, on) =>
                 updateDrafts(keys, (row) => ({ ...row, selected: on }))
               }
@@ -991,6 +994,7 @@ export function NeonImportForm({
               drafts={selected}
               shared={shared}
               capacity={capacity}
+              activationLimited={activationLimited}
               schedule={schedule}
               actionBarContainer={actionBarContainer}
               onSharedChange={(change) =>

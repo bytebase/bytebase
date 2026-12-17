@@ -32,6 +32,7 @@ import {
   formatClock,
   type NeonImportDraft,
   type NeonRequestFailure,
+  neonLimitWarning,
   neonReasonText,
   statusReason,
 } from "./neon-import";
@@ -73,6 +74,7 @@ export function NeonSelectStep({
   status,
   failures,
   capacity,
+  activationLimited = false,
   onSelect,
   onLoadMore,
   onLoadAll,
@@ -84,6 +86,7 @@ export function NeonSelectStep({
   failures: readonly NeonProjectFailure[];
   // The number of instances the workspace can still add; undefined is no limit.
   capacity?: number;
+  activationLimited?: boolean;
   onSelect: (keys: readonly string[], selected: boolean) => void;
   onLoadMore: () => void;
   onLoadAll: () => void;
@@ -284,11 +287,7 @@ export function NeonSelectStep({
       </div>
 
       {capacity === 0 ? (
-        <Alert
-          variant="error"
-          title={t("instance.neon.limit-reached.title")}
-          description={t("instance.neon.limit-reached.body")}
-        />
+        <Alert variant="error" {...neonLimitWarning(t, activationLimited)} />
       ) : (
         overLimit > 0 &&
         capacity !== undefined && (
@@ -300,9 +299,14 @@ export function NeonSelectStep({
                 count: capacity,
               }),
             })}
-            description={t("instance.neon.select.over-limit-body", {
-              projects: neonProjects(overLimit),
-            })}
+            description={[
+              t("instance.neon.select.over-limit-body", {
+                projects: neonProjects(overLimit),
+              }),
+              activationLimited && t("subscription.usage.free-activations"),
+            ]
+              .filter(Boolean)
+              .join(" ")}
           />
         )
       )}

@@ -479,6 +479,34 @@ test("restarting discovery keeps the selection of branches returned again", asyn
   expect(button(/select.configure.*"count":1/)).toBeEnabled();
 });
 
+test("shows the activation limit at selection and after refreshing before import", async () => {
+  Object.assign(mocks.license, {
+    instanceCountLimit: 50,
+    totalInstanceCount: 20,
+    instanceLicenseCount: 10,
+    activatedInstanceCount: 9,
+  });
+  mocks.discover.mockResolvedValue(page(branches(2)));
+  mount();
+  await connect();
+  selectAll();
+  expect(button(/select.configure.*"count":2/)).toBeDisabled();
+  expect(screen.getByText(/subscription.usage.free-activations/)).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront-1/ })
+  );
+  fireEvent.click(button(/select.configure.*"count":1/));
+  await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(2));
+  mocks.refresh.mockImplementation(async () => {
+    mocks.license.activatedInstanceCount = 10;
+  });
+  fireEvent.click(button(/neon.import-count.*"count":1/));
+  expect(await screen.findByText(/subscription.usage.free-activations/)).toBeVisible();
+  expect(screen.getByText("subscription.usage.activation-limit")).toBeVisible();
+  expect(button(/neon.import-count.*"count":1/)).toBeDisabled();
+  expect(mocks.batch).not.toHaveBeenCalled();
+});
+
 test("blocks a selection above what the workspace can still add", async () => {
   Object.assign(mocks.license, { instanceCountLimit: 5, totalInstanceCount: 3 });
   mocks.discover.mockResolvedValue(page(branches(3)));

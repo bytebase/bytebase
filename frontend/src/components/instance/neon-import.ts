@@ -297,10 +297,7 @@ export function importsActivated(license: NeonLicense): boolean {
   return isUnifiedLicense(license) || license.instanceLicenseCount > 0;
 }
 
-// The number of instances the workspace can still add; undefined means no limit.
-export function remainingInstanceCapacity(
-  license: NeonLicense
-): number | undefined {
+export function neonImportCapacity(license: NeonLicense) {
   let remaining: number | undefined;
   if (!isUnlimited(license.instanceCountLimit)) {
     remaining = Math.max(
@@ -317,10 +314,28 @@ export function remainingInstanceCapacity(
       0,
       license.instanceLicenseCount - license.activatedInstanceCount
     );
-    remaining =
-      remaining === undefined ? activations : Math.min(remaining, activations);
+    // The server checks the total instance limit first when both are full.
+    if (remaining === undefined || activations < remaining) {
+      return { remaining: activations, activationLimited: true };
+    }
   }
-  return remaining;
+  return { remaining, activationLimited: false };
+}
+
+export function remainingInstanceCapacity(license: NeonLicense) {
+  return neonImportCapacity(license).remaining;
+}
+
+export function neonLimitWarning(t: TFunction, activationLimited: boolean) {
+  return activationLimited
+    ? {
+        title: t("subscription.usage.activation-limit"),
+        description: t("subscription.usage.free-activations"),
+      }
+    : {
+        title: t("instance.neon.limit-reached.title"),
+        description: t("instance.neon.limit-reached.body"),
+      };
 }
 
 // ---- Structured errors ----
