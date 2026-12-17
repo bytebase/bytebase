@@ -120,6 +120,11 @@ func (m *Manager) GetUserGroups(ctx context.Context, workspaceID string, email s
 	return m.store.GetUserGroupsSnapshot(ctx, workspaceID, common.FormatUserEmail(email))
 }
 
+// BatchGetUserGroups returns the groups of each user, keyed by user name "users/{email}".
+func (m *Manager) BatchGetUserGroups(ctx context.Context, workspaceID string, userNames []string) (map[string][]string, error) {
+	return m.store.BatchGetUserGroupsSnapshot(ctx, workspaceID, userNames)
+}
+
 func check(user *store.UserMessage, p permission.Permission, policy *storepb.IamPolicy, getPermissions func(role string) map[permission.Permission]bool, getGroupMembers func(groupName string) map[string]bool, skipAllUsers bool, projectWideOnly bool) bool {
 	userName := formatUserNameByType(user)
 
