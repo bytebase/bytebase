@@ -77,7 +77,7 @@ func (m *Manager) GetProjectsWithPermission(ctx context.Context, p permission.Pe
 }
 
 func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission, user *store.UserMessage, workspaceID string, projectWideOnly bool, projectIDs ...string) (bool, error) {
-	policyMessage, err := m.store.GetWorkspaceIamPolicySnapshot(ctx, workspaceID)
+	policyMessage, err := m.store.GetWorkspaceIamPolicy(ctx, workspaceID)
 	if err != nil {
 		return false, err
 	}
@@ -98,7 +98,7 @@ func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission
 		if project == nil {
 			return false, errors.Errorf("project %q not found", projectID)
 		}
-		policyMessage, err := m.store.GetProjectIamPolicySnapshot(ctx, workspaceID, project.ResourceID)
+		policyMessage, err := m.store.GetProjectIamPolicy(ctx, workspaceID, project.ResourceID)
 		if err != nil {
 			return false, err
 		}

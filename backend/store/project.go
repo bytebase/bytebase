@@ -82,7 +82,7 @@ func (s *Store) GetDefaultProjectID(ctx context.Context, workspace string) (stri
 
 func (s *Store) GetProject(ctx context.Context, find *FindProjectMessage) (*ProjectMessage, error) {
 	if find.ResourceID != nil {
-		if v, ok := s.projectCache.Get(*find.ResourceID); ok && s.enableCache {
+		if v, ok := s.projectCache.Get(*find.ResourceID); ok && s.enableCache && v.Workspace == find.Workspace {
 			return v, nil
 		}
 	}
