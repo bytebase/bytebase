@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -232,4 +233,56 @@ func TestDeactivateUserDuringEmailChange(t *testing.T) {
 	var sessions int
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM web_refresh_token`).Scan(&sessions))
 	require.Zero(t, sessions)
+}
+
+func TestGetUserByEmail(t *testing.T) {
+	t.Parallel()
+	for _, enableCache := range []bool{true, false} {
+		t.Run(fmt.Sprintf("cache=%t", enableCache), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, stores, _ := testcontainer.NewMetadataDBWithCache(t, enableCache)
+			// Reading the broken user's row fails, so every lookup below also
+			// proves that it does not load other users.
+			_, err := db.ExecContext(ctx, `
+				INSERT INTO principal (name, email, password_hash, deleted, profile) VALUES
+					('Active', 'active@example.com', 'x', FALSE, '{}'),
+					('Deactivated', 'deactivated@example.com', 'x', TRUE, '{}'),
+					('Broken', 'broken@example.com', 'x', FALSE, '{"lastLoginTime": "invalid"}')
+			`)
+			require.NoError(t, err)
+
+			_, err = stores.GetUserByEmail(ctx, "broken@example.com")
+			require.Error(t, err)
+
+			for _, tc := range []struct {
+				email, name string
+				deleted     bool
+			}{
+				{email: "active@example.com", name: "Active"},
+				{email: "Active@Example.com", name: "Active"},
+				{email: "deactivated@example.com", name: "Deactivated", deleted: true},
+			} {
+				user, err := stores.GetUserByEmail(ctx, tc.email)
+				require.NoError(t, err, tc.email)
+				require.NotNil(t, user, tc.email)
+				require.Equal(t, tc.name, user.Name, tc.email)
+				require.Equal(t, tc.deleted, user.MemberDeleted, tc.email)
+			}
+
+			user, err := stores.GetUserByEmail(ctx, "unknown@example.com")
+			require.NoError(t, err)
+			require.Nil(t, user)
+
+			_, err = db.ExecContext(ctx, `UPDATE principal SET name = 'Renamed' WHERE email = 'active@example.com'`)
+			require.NoError(t, err)
+			user, err = stores.GetUserByEmail(ctx, "active@example.com")
+			require.NoError(t, err)
+			want := "Renamed"
+			if enableCache {
+				want = "Active"
+			}
+			require.Equal(t, want, user.Name)
+		})
+	}
 }
