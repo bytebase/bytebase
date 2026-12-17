@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -22,9 +21,8 @@ import (
 
 func TestRejectedSCIMReactivationPreservesCache(t *testing.T) {
 	ctx := t.Context()
-	db, stores, _ := testcontainer.NewMetadataDBWithCache(t, true)
-	_, err := db.ExecContext(ctx, `INSERT INTO workspace(resource_id) VALUES ('ws')`)
-	require.NoError(t, err)
+	_, stores, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	e := newSCIMServer(t, stores, "ws", false)
 	user, err := stores.CreateUser(ctx, &store.UserMessage{Email: "sync@example.com"})
 	require.NoError(t, err)
 	_, err = stores.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: new(true)})
@@ -36,8 +34,6 @@ func TestRejectedSCIMReactivationPreservesCache(t *testing.T) {
 		}}},
 	})
 	require.NoError(t, err)
-	e := echo.New()
-	NewService(stores, nil, nil).registerRoutes(e.Group(""))
 	for _, tc := range []struct {
 		err    error
 		status int
@@ -50,6 +46,7 @@ func TestRejectedSCIMReactivationPreservesCache(t *testing.T) {
 		})
 		body := `{"userName":"sync@example.com","active":true}`
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/workspaces/ws/Users", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+scimTestToken)
 		res := httptest.NewRecorder()
 		e.ServeHTTP(res, req)
 		require.Equal(t, tc.status, res.Code, "%s", res.Body.String())
@@ -68,22 +65,22 @@ func TestRejectedSCIMReactivationPreservesCache(t *testing.T) {
 func TestSCIMProfileUpdateDoesNotLockMembership(t *testing.T) {
 	ctx := t.Context()
 	db, stores, _ := testcontainer.NewMetadataDB(t)
+	e := newSCIMServer(t, stores, "ws", false)
 	user, err := stores.CreateUser(ctx, &store.UserMessage{Email: "sync@example.com"})
 	require.NoError(t, err)
-	stores.SetCapacityResolver(true, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
+	stores.SetCapacityResolver(false, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
 		return store.CapacityLimits{Seats: 1}, nil
 	})
 	blocker, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer blocker.Rollback()
-	require.NoError(t, store.AcquireAdvisoryXactLock(ctx, blocker, store.AdvisoryLockKeyPrincipalMembership))
+	require.NoError(t, store.AcquireAdvisoryXactLockWithStringKey(ctx, blocker, store.AdvisoryLockKeySeatQuota, "ws"))
 
-	e := echo.New()
-	NewService(stores, nil, nil).registerRoutes(e.Group(""))
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	body := `{"userName":"sync@example.com","active":true,"displayName":"Updated"}`
 	req := httptest.NewRequestWithContext(ctx, http.MethodPut, fmt.Sprintf("/workspaces/ws/Users/%d", user.ID), strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+scimTestToken)
 	res := httptest.NewRecorder()
 	e.ServeHTTP(res, req)
 	require.Equal(t, http.StatusOK, res.Code, "%s", res.Body.String())

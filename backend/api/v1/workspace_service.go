@@ -217,6 +217,10 @@ func workspaceLogo(ctx context.Context, ws *store.WorkspaceMessage, saas bool, l
 // RotateDirectorySyncToken mints a new SCIM token and returns it once. Only the
 // hash is persisted, so the plaintext cannot be recovered afterwards.
 func (s *WorkspaceService) RotateDirectorySyncToken(ctx context.Context, req *connect.Request[v1pb.RotateDirectorySyncTokenRequest]) (*connect.Response[v1pb.RotateDirectorySyncTokenResponse], error) {
+	if s.profile.SaaS {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.Errorf("directory sync is not available in SaaS mode"))
+	}
+
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 
 	// Validate the name here rather than leaning on the ACL. The interceptor

@@ -47,6 +47,10 @@ func detectSCIMSource(c *echo.Context) string {
 // scimAuthMiddleware validates authentication and license for all SCIM endpoints.
 func (s *Service) scimAuthMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
+		// SCIM manages principals, which are not scoped to a workspace in SaaS mode.
+		if s.profile.SaaS {
+			return c.String(http.StatusForbidden, "directory sync is not available in SaaS mode")
+		}
 		ctx := c.Request().Context()
 		if err := s.validRequestURL(ctx, c); err != nil {
 			return c.String(http.StatusUnauthorized, err.Error())
@@ -80,10 +84,7 @@ func scimMembershipError(c *echo.Context, err error) error {
 func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 	// Apply authentication and license check middleware to all SCIM endpoints.
 	g.Use(s.scimAuthMiddleware)
-	s.registerRoutes(g)
-}
 
-func (s *Service) registerRoutes(g *echo.Group) {
 	// ServiceProviderConfig endpoint allows SCIM clients to discover server capabilities.
 	// This is required by Okta and recommended by the SCIM 2.0 specification.
 	// Docs: https://datatracker.ietf.org/doc/html/rfc7644#section-4

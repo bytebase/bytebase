@@ -1,15 +1,20 @@
 package v1
 
 import (
+	"context"
 	"testing"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/config"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // The WORKSPACE_PROFILE setting is readable by every workspace member
@@ -72,6 +77,37 @@ func TestRotateDirectorySyncTokenRejectsMalformedNames(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestRotateDirectorySyncTokenRejectedInSaaS(t *testing.T) {
+	const workspaceID = "default"
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, workspaceID)
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: workspaceID, Payload: &storepb.WorkspacePayload{},
+	}, "admin@example.com")
+	require.NoError(t, err)
+	licenses := newEnterpriseLicenseService(ctx, t, stores)
+	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{
+		Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: workspaceID, Value: &storepb.WorkspaceProfileSetting{},
+	})
+	require.NoError(t, err)
+	tokenHash := func() string {
+		setting, err := stores.GetWorkspaceProfileSetting(ctx, workspaceID)
+		require.NoError(t, err)
+		return setting.GetDirectorySyncTokenHash()
+	}
+	req := connect.NewRequest(&v1pb.RotateDirectorySyncTokenRequest{Name: common.FormatWorkspace(workspaceID)})
+
+	saas := NewWorkspaceService(stores, nil, &config.Profile{SaaS: true}, licenses, nil)
+	_, err = saas.RotateDirectorySyncToken(ctx, req)
+	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
+	require.Empty(t, tokenHash())
+
+	selfHosted := NewWorkspaceService(stores, nil, &config.Profile{}, licenses, nil)
+	resp, err := selfHosted.RotateDirectorySyncToken(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, common.HashDirectorySyncToken(resp.Msg.GetToken()), tokenHash())
 }
 
 // The rotate RPC is audited, and the audit log records the response. The
