@@ -1,10 +1,5 @@
 import type { TFunction } from "i18next";
-import {
-  CircleCheck,
-  Folder,
-  SlidersHorizontal,
-  TriangleAlert,
-} from "lucide-react";
+import { CircleCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -43,11 +38,7 @@ import {
 import {
   CHECKBOX_HIT_AREA,
   CHECKBOX_HIT_AREA_DENSE,
-  groupByNeonProject,
-  NEON_CHILD_PRIMARY_CELL_CLASS,
   NEON_CHILD_ROW_CLASS,
-  NEON_GROUP_ROW_CLASS,
-  NEON_GROUPED_TABLE_CLASS,
 } from "./NeonSelectStep";
 import {
   branchKey,
@@ -358,7 +349,7 @@ export function NeonConfigureStep({
           />
         </div>
         <div className="overflow-x-auto rounded-sm border border-block-border">
-          <Table className={NEON_GROUPED_TABLE_CLASS}>
+          <Table>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">
@@ -385,121 +376,143 @@ export function NeonConfigureStep({
                 </TableHead>
               </TableRow>
             </TableHeader>
-            {groupByNeonProject(shown).map((group) => {
-              const keys = group.rows.map((row) => branchKey(row.branch));
-              const groupChecked = keys.filter((key) => checked.has(key));
-              return (
-                <TableBody key={group.projectId} striped={false}>
-                  <TableRow className={NEON_GROUP_ROW_CLASS}>
-                    <TableCell className="w-10 py-2">
-                      <Checkbox
-                        className={CHECKBOX_HIT_AREA_DENSE}
-                        aria-label={t(
-                          "instance.neon.configure.group-select-label",
-                          { project: group.projectTitle }
-                        )}
-                        checked={checkedState(groupChecked.length, keys.length)}
-                        onCheckedChange={(on) => check(keys, on)}
-                      />
-                    </TableCell>
-                    <TableCell colSpan={COLUMN_COUNT - 1} className="py-2">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <span className="inline-flex min-w-0 items-start gap-1.5">
-                          <Folder
-                            className="mt-0.5 size-4 shrink-0 text-control-light"
-                            aria-hidden="true"
-                          />
-                          <span className="min-w-0 font-semibold wrap-anywhere text-main">
-                            {group.projectTitle}
-                          </span>
-                        </span>
-                        <span className="hidden font-mono text-xs text-control-light sm:inline">
-                          {group.projectId}
-                        </span>
-                        <Badge
-                          size="xs"
-                          className="border-block-border bg-background font-normal text-control-light"
+            {shown.length > 0 && (
+              <TableBody striped={false}>
+                {shown.map((draft) => {
+                  const key = branchKey(draft.branch);
+                  const need = needs.get(key);
+                  const resolved = resolveDraft(draft, shared);
+                  // Without activation the schedule is stated once, above.
+                  const scheduleText =
+                    schedule === "off"
+                      ? ""
+                      : syncScheduleText(t, resolved.syncSeconds);
+                  return (
+                    <TableRow
+                      key={key}
+                      className={NEON_CHILD_ROW_CLASS}
+                      data-state={checked.has(key) ? "selected" : undefined}
+                    >
+                      <TableCell className="align-top">
+                        <Checkbox
+                          className={CHECKBOX_HIT_AREA}
+                          aria-label={t(
+                            "instance.neon.select.row-select-label",
+                            { name: draft.title }
+                          )}
+                          checked={checked.has(key)}
+                          onCheckedChange={(on) => check([key], on)}
+                        />
+                      </TableCell>
+                      <TableCell className="w-full max-w-0 align-top">
+                        <Button
+                          appearance="secondary"
+                          className="block h-auto max-w-full p-0 text-left font-medium text-main wrap-anywhere whitespace-normal hover:bg-transparent hover:text-accent"
+                          onClick={() => onOpenRow(key)}
                         >
-                          {t("instance.neon.neon-project")}
-                        </Badge>
-                        <span className="ml-auto text-xs tabular-nums text-control-light">
-                          {t("instance.neon.count.instances", {
-                            count: group.rows.length,
-                          })}
-                        </span>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                  {group.rows.map((draft) => {
-                    const key = branchKey(draft.branch);
-                    const need = needs.get(key);
-                    const resolved = resolveDraft(draft, shared);
-                    // Without activation the schedule is stated once, above.
-                    const scheduleText =
-                      schedule === "off"
-                        ? ""
-                        : syncScheduleText(t, resolved.syncSeconds);
-                    return (
-                      <TableRow
-                        key={key}
-                        className={NEON_CHILD_ROW_CLASS}
-                        data-state={checked.has(key) ? "selected" : undefined}
-                      >
-                        <TableCell className="align-top">
-                          <Checkbox
-                            className={CHECKBOX_HIT_AREA}
-                            aria-label={t(
-                              "instance.neon.select.row-select-label",
-                              { name: draft.title }
-                            )}
-                            checked={checked.has(key)}
-                            onCheckedChange={(on) => check([key], on)}
-                          />
-                        </TableCell>
-                        <TableCell className={NEON_CHILD_PRIMARY_CELL_CLASS}>
-                          <Button
-                            appearance="secondary"
-                            className="block h-auto max-w-full p-0 text-left font-medium text-main wrap-anywhere whitespace-normal hover:bg-transparent hover:text-accent"
-                            onClick={() => onOpenRow(key)}
-                          >
-                            {draft.title || draft.branch.branchTitle}
-                          </Button>
-                          <div className="font-mono text-xs leading-4 wrap-anywhere text-control-light">
-                            {draft.instanceId}
-                          </div>
-                          {need && (
-                            <Badge variant="attention" className="mt-1">
-                              <TriangleAlert className="size-3" />
+                          {draft.title ||
+                            draft.branch.projectTitle ||
+                            draft.branch.projectId}
+                        </Button>
+                        <div className="font-mono text-xs leading-4 wrap-anywhere text-control-light">
+                          {draft.instanceId}
+                        </div>
+                        {need && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <Badge variant="attention">
+                              <TriangleAlert
+                                className="size-3"
+                                aria-hidden="true"
+                              />
                               {needLabel(t, need)}
                             </Badge>
-                          )}
-                          <div className="mt-1 text-xs leading-4 text-control-light md:hidden">
-                            <span className="sm:hidden">
-                              {environmentTitle(resolved.environment)}
-                              {" · "}
-                            </span>
-                            {draft.role || t("instance.neon.configure.no-role")}
-                            {scheduleText && ` · ${scheduleText}`}
                           </div>
-                        </TableCell>
-                        <TableCell className="hidden align-top sm:table-cell">
-                          <div className="flex w-48 items-center gap-1.5">
-                            <NeonOptionSelect
-                              size="sm"
-                              aria-label={t(
-                                "instance.neon.configure.row-environment-label",
-                                { name: draft.title }
-                              )}
-                              value={rowEnvironmentValue(draft, true)}
-                              options={rowEnvironmentOptions}
-                              onChange={(value) =>
-                                onDraftsChange([key], (row) => ({
-                                  ...row,
-                                  environment: rowEnvironmentFromValue(value),
-                                }))
-                              }
-                            />
-                            {draft.environment !== undefined && (
+                        )}
+                        <div className="mt-1 text-xs leading-4 text-control-light md:hidden">
+                          <span className="sm:hidden">
+                            {environmentTitle(resolved.environment)}
+                            {" · "}
+                          </span>
+                          {draft.role || t("instance.neon.configure.no-role")}
+                          {scheduleText && ` · ${scheduleText}`}
+                        </div>
+                      </TableCell>
+                      <TableCell className="hidden align-top sm:table-cell">
+                        <div className="flex w-48 items-center gap-1.5">
+                          <NeonOptionSelect
+                            size="sm"
+                            aria-label={t(
+                              "instance.neon.configure.row-environment-label",
+                              { name: draft.title }
+                            )}
+                            value={rowEnvironmentValue(draft, true)}
+                            options={rowEnvironmentOptions}
+                            onChange={(value) =>
+                              onDraftsChange([key], (row) => ({
+                                ...row,
+                                environment: rowEnvironmentFromValue(value),
+                              }))
+                            }
+                          />
+                          {draft.environment !== undefined && (
+                            <Tooltip
+                              content={t("instance.neon.configure.set-on-row")}
+                            >
+                              <span
+                                role="img"
+                                aria-label={t(
+                                  "instance.neon.configure.set-on-row"
+                                )}
+                                className="block size-1.5 shrink-0 rounded-full bg-accent"
+                              />
+                            </Tooltip>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="hidden align-top md:table-cell">
+                        <NeonOptionSelect
+                          size="sm"
+                          className="w-40"
+                          aria-label={t(
+                            "instance.neon.configure.row-role-label",
+                            { name: draft.title }
+                          )}
+                          value={draft.role}
+                          invalid={!draft.role}
+                          placeholder={t("instance.neon.choose-role")}
+                          options={draft.branch.roles.map((role) => ({
+                            value: role,
+                            label: role,
+                          }))}
+                          onChange={(role) =>
+                            onDraftsChange([key], (row) => withRole(row, role))
+                          }
+                        />
+                        {(!draft.role || draft.passwordSource === "typed") && (
+                          <div
+                            className={cn(
+                              "mt-1 text-xs leading-4",
+                              need === "password"
+                                ? "text-error"
+                                : "text-control-light"
+                            )}
+                          >
+                            {!draft.role
+                              ? t("instance.neon.configure.owners-differ")
+                              : draft.password
+                                ? t("instance.neon.configure.password-typed")
+                                : t("instance.neon.configure.password-needed")}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="hidden align-top whitespace-nowrap lg:table-cell">
+                        <div className="text-main">
+                          {syncScopeText(t, resolved)}
+                        </div>
+                        {scheduleText && (
+                          <div className="flex items-center gap-1.5 text-xs leading-4 text-control-light">
+                            {scheduleText}
+                            {draft.syncSeconds !== undefined && (
                               <Tooltip
                                 content={t(
                                   "instance.neon.configure.set-on-row"
@@ -515,93 +528,29 @@ export function NeonConfigureStep({
                               </Tooltip>
                             )}
                           </div>
-                        </TableCell>
-                        <TableCell className="hidden align-top md:table-cell">
-                          <NeonOptionSelect
-                            size="sm"
-                            className="w-40"
-                            aria-label={t(
-                              "instance.neon.configure.row-role-label",
-                              { name: draft.title }
-                            )}
-                            value={draft.role}
-                            invalid={!draft.role}
-                            placeholder={t("instance.neon.choose-role")}
-                            options={draft.branch.roles.map((role) => ({
-                              value: role,
-                              label: role,
-                            }))}
-                            onChange={(role) =>
-                              onDraftsChange([key], (row) =>
-                                withRole(row, role)
-                              )
-                            }
+                        )}
+                      </TableCell>
+                      <TableCell className="px-2 align-top">
+                        <Button
+                          appearance="secondary"
+                          size="sm"
+                          className="relative after:absolute after:-inset-2 after:content-['']"
+                          aria-label={t("instance.neon.configure.edit-label", {
+                            name: draft.title,
+                          })}
+                          onClick={() => onOpenRow(key)}
+                        >
+                          <SlidersHorizontal
+                            className="size-4"
+                            aria-hidden="true"
                           />
-                          {(!draft.role ||
-                            draft.passwordSource === "typed") && (
-                            <div
-                              className={cn(
-                                "mt-1 text-xs leading-4",
-                                need === "password"
-                                  ? "text-error"
-                                  : "text-control-light"
-                              )}
-                            >
-                              {!draft.role
-                                ? t("instance.neon.configure.owners-differ")
-                                : draft.password
-                                  ? t("instance.neon.configure.password-typed")
-                                  : t(
-                                      "instance.neon.configure.password-needed"
-                                    )}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell className="hidden align-top whitespace-nowrap lg:table-cell">
-                          <div className="text-main">
-                            {syncScopeText(t, resolved)}
-                          </div>
-                          {scheduleText && (
-                            <div className="flex items-center gap-1.5 text-xs leading-4 text-control-light">
-                              {scheduleText}
-                              {draft.syncSeconds !== undefined && (
-                                <Tooltip
-                                  content={t(
-                                    "instance.neon.configure.set-on-row"
-                                  )}
-                                >
-                                  <span
-                                    role="img"
-                                    aria-label={t(
-                                      "instance.neon.configure.set-on-row"
-                                    )}
-                                    className="block size-1.5 shrink-0 rounded-full bg-accent"
-                                  />
-                                </Tooltip>
-                              )}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell className="px-2 align-top">
-                          <Button
-                            appearance="secondary"
-                            size="sm"
-                            className="relative after:absolute after:-inset-2 after:content-['']"
-                            aria-label={t(
-                              "instance.neon.configure.edit-label",
-                              { name: draft.title }
-                            )}
-                            onClick={() => onOpenRow(key)}
-                          >
-                            <SlidersHorizontal className="size-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              );
-            })}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            )}
             {shown.length === 0 && (
               <TableBody striped={false}>
                 <TableEmptyView
@@ -677,28 +626,10 @@ function needLabel(t: TFunction, need: NeonDraftNeed): string {
   }
 }
 
-const ROLE_NAME_PREVIEW = 3;
-
 const databaseOwners = (draft: NeonImportDraft) =>
   draft.branch.databases
     .map((database) => `${database.name}: ${database.owner}`)
     .sort((a, b) => a.localeCompare(b));
-
-// Rows are asked once when they share a Neon project, the same role choices,
-// and the same database owners, so the owners named in the question hold for
-// every row it sets.
-function roleQuestions(rows: readonly NeonImportDraft[]) {
-  const questions = new Map<string, NeonImportDraft[]>();
-  for (const row of rows) {
-    const key = JSON.stringify([
-      row.branch.projectId,
-      [...row.branch.roles].sort((a, b) => a.localeCompare(b)),
-      databaseOwners(row),
-    ]);
-    questions.set(key, [...(questions.get(key) ?? []), row]);
-  }
-  return [...questions.entries()];
-}
 
 function NeedsPanel({
   drafts,
@@ -744,11 +675,13 @@ function NeedsPanel({
   });
   const withNeed = (need: NeonDraftNeed) =>
     drafts.filter((draft) => needs.get(branchKey(draft.branch)) === need);
-  const questions = roleQuestions(withNeed("role"));
+  const roleRows = withNeed("role");
   const editRows = [...withNeed("title"), ...withNeed("instance-id")];
   useEffect(() => {
     const last = answeredRef.current;
-    if (!last || questions.some(([key]) => key === last.key)) return;
+    if (!last || roleRows.some((row) => branchKey(row.branch) === last.key)) {
+      return;
+    }
     answeredRef.current = undefined;
     const items = listRef.current?.children;
     const next = items?.[Math.min(last.index, items.length - 1)];
@@ -760,7 +693,7 @@ function NeedsPanel({
   const itemClass =
     "flex flex-col gap-3 p-4 lg:flex-row lg:items-start lg:justify-between lg:gap-6";
   const complete = needs.size === 0;
-  const empty = questions.length + passwordRows.length + editRows.length === 0;
+  const empty = roleRows.length + passwordRows.length + editRows.length === 0;
 
   return (
     <section
@@ -792,51 +725,40 @@ function NeedsPanel({
           : t("instance.neon.configure.needs.title", { count: needs.size })}
       </div>
       <div ref={listRef} className="divide-y divide-block-border">
-        {questions.map(([questionKey, rows], index) => {
-          const selectId = `${id}-role-${questionKey}`;
-          const names = rows
-            .slice(0, ROLE_NAME_PREVIEW)
-            .map((row) => row.title)
-            .join(", ");
+        {roleRows.map((draft, index) => {
+          const key = branchKey(draft.branch);
+          const selectId = `${id}-role-${key}`;
           return (
-            <div key={questionKey} className={itemClass}>
+            <div key={key} className={itemClass}>
               <div className="min-w-0">
                 <div className="font-medium break-words text-main">
                   {t("instance.neon.configure.needs.role-title", {
-                    names:
-                      rows.length > ROLE_NAME_PREVIEW
-                        ? `${names} ${t("instance.neon.import.and-more", { count: rows.length - ROLE_NAME_PREVIEW })}`
-                        : names,
+                    names: draft.title,
                   })}
                 </div>
                 <p className="max-w-3xl text-xs leading-4 text-control">
                   {t("instance.neon.configure.needs.role-body", {
-                    owners: databaseOwners(rows[0]).join(", "),
+                    owners: databaseOwners(draft).join(", "),
                   })}
                 </p>
               </div>
               <div className="flex shrink-0 flex-col gap-1.5">
                 <FormLabel htmlFor={selectId}>
-                  {t("instance.neon.configure.needs.role-label", {
-                    count: rows.length,
-                  })}
+                  {t("instance.neon.sheet.role")}
                 </FormLabel>
                 <NeonOptionSelect
                   id={selectId}
                   className="w-56"
                   value=""
                   placeholder={t("instance.neon.choose-role")}
-                  options={rows[0].branch.roles.map((role) => ({
+                  options={draft.branch.roles.map((role) => ({
                     value: role,
                     label: role,
                   }))}
                   onChange={(role) => {
-                    answeredRef.current = { key: questionKey, index };
+                    answeredRef.current = { key, index };
                     setAnswered(true);
-                    onDraftsChange(
-                      rows.map((row) => branchKey(row.branch)),
-                      (row) => withRole(row, role)
-                    );
+                    onDraftsChange([key], (row) => withRole(row, role));
                   }}
                 />
               </div>

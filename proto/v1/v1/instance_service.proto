@@ -64,7 +64,7 @@ service InstanceService {
     option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
-  // Discovers Neon branches without persisting the management API key.
+  // Discovers each Neon project's default branch without persisting the management API key.
   // Permissions required: bb.instances.create
   rpc DiscoverNeonBranches(DiscoverNeonBranchesRequest) returns (DiscoverNeonBranchesResponse) {
     option (google.api.http) = {

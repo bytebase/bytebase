@@ -3287,11 +3287,11 @@
                 <li>
                   <a href="#bytebase.v1.FeatureGroup"><span class="badge">M</span>FeatureGroup</a>
                 </li>
-
+              
                 <li>
                   <a href="#bytebase.v1.FeatureRequirement"><span class="badge">M</span>FeatureRequirement</a>
                 </li>
-
+              
                 <li>
                   <a href="#bytebase.v1.GetPaymentInfoRequest"><span class="badge">M</span>GetPaymentInfoRequest</a>
                 </li>
@@ -3319,7 +3319,7 @@
                 <li>
                   <a href="#bytebase.v1.PlanConfig.FeatureGroupsEntry"><span class="badge">M</span>PlanConfig.FeatureGroupsEntry</a>
                 </li>
-
+              
                 <li>
                   <a href="#bytebase.v1.PlanLimitConfig"><span class="badge">M</span>PlanLimitConfig</a>
                 </li>
@@ -3327,7 +3327,7 @@
                 <li>
                   <a href="#bytebase.v1.PlanOffer"><span class="badge">M</span>PlanOffer</a>
                 </li>
-
+              
                 <li>
                   <a href="#bytebase.v1.PurchaseBillingMethod"><span class="badge">M</span>PurchaseBillingMethod</a>
                 </li>
@@ -3359,7 +3359,7 @@
                 <li>
                   <a href="#bytebase.v1.SubscriptionEntitlements"><span class="badge">M</span>SubscriptionEntitlements</a>
                 </li>
-
+              
                 <li>
                   <a href="#bytebase.v1.UpdatePurchaseRequest"><span class="badge">M</span>UpdatePurchaseRequest</a>
                 </li>
@@ -3384,7 +3384,7 @@
                 <li>
                   <a href="#bytebase.v1.PaymentInfo.Status"><span class="badge">E</span>PaymentInfo.Status</a>
                 </li>
-
+              
                 <li>
                   <a href="#bytebase.v1.PlanFeature"><span class="badge">E</span>PlanFeature</a>
                 </li>
@@ -24498,7 +24498,7 @@ Permissions required: bb.instances.create</p></td>
                 <td>DiscoverNeonBranches</td>
                 <td><a href="#bytebase.v1.DiscoverNeonBranchesRequest">DiscoverNeonBranchesRequest</a></td>
                 <td><a href="#bytebase.v1.DiscoverNeonBranchesResponse">DiscoverNeonBranchesResponse</a></td>
-                <td><p>Discovers Neon branches without persisting the management API key.
+                <td><p>Discovers each Neon project&#39;s default branch without persisting the management API key.
 Permissions required: bb.instances.create</p></td>
               </tr>
             
@@ -38959,7 +38959,7 @@ Required. </p></td>
                   <td></td>
                   <td><p>Required for CLOUD. Cancel only the subscription the caller reviewed. </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
@@ -39039,58 +39039,58 @@ Required. </p></td>
         <h3 id="bytebase.v1.FeatureGroup">FeatureGroup</h3>
         <p>A set of features that a plan can include by name.</p>
 
-
+        
           <table class="field-table">
             <thead>
               <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
             </thead>
             <tbody>
-
+              
                 <tr>
                   <td>features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
                   <td>repeated</td>
                   <td><p> </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
+          
 
-
-
-
+        
+      
         <h3 id="bytebase.v1.FeatureRequirement">FeatureRequirement</h3>
         <p>A display hint, not an access check. Plans need not inherit each other's features.</p>
 
-
+        
           <table class="field-table">
             <thead>
               <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
             </thead>
             <tbody>
-
+              
                 <tr>
                   <td>feature</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>minimum_plan</td>
                   <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
                   <td></td>
                   <td><p>First eligible upgrade target that includes this feature. </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
+          
 
-
-
-
+        
+      
         <h3 id="bytebase.v1.GetPaymentInfoRequest">GetPaymentInfoRequest</h3>
         <p></p>
 
@@ -39202,7 +39202,7 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>seats</td>
                   <td><a href="#int32">int32</a></td>
@@ -39210,28 +39210,28 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                   <td><p>Effective and requested total seats, including the free allowance.
 Zero pending seats means there is no outstanding change. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>pending_seats</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>etag</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>Pass this revision to UpdatePurchase or CancelPurchase. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>effective_time</td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
                   <td><p>When a scheduled reduction or cancellation will take effect. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>renewal_pending</td>
                   <td><a href="#bool">bool</a></td>
@@ -39239,7 +39239,7 @@ Zero pending seats means there is no outstanding change. </p></td>
                   <td><p>The last confirmed Cloud term ended and renewal is not yet confirmed.
 Seats can remain active during grace, but the term no longer accepts edits. </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
@@ -39277,38 +39277,38 @@ Seats can remain active during grace, but the term no longer accepts edits. </p>
                   <td>repeated</td>
                   <td><p>Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups. </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
+          
 
-
-
-
+        
+      
         <h3 id="bytebase.v1.PlanConfig.FeatureGroupsEntry">PlanConfig.FeatureGroupsEntry</h3>
         <p></p>
 
-
+        
           <table class="field-table">
             <thead>
               <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
             </thead>
             <tbody>
-
+              
                 <tr>
                   <td>key</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>value</td>
                   <td><a href="#bytebase.v1.FeatureGroup">FeatureGroup</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
@@ -39354,7 +39354,7 @@ caps the purchasable total; the base allowance is offer.free_seat_count. </p></t
                   <td>repeated</td>
                   <td><p>Additional grants specific to this plan, such as a support entitlement. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>groups</td>
                   <td><a href="#string">string</a></td>
@@ -39362,14 +39362,14 @@ caps the purchasable total; the base allowance is offer.free_seat_count. </p></t
                   <td><p>Named groups to include. Each feature must occur only once across all
 referenced groups and the plan-specific features. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>audit_log_retention_days</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p>Audit log visibility in days. Zero means no access, -1 means unlimited. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>requires_instance_activation</td>
                   <td><a href="#bool">bool</a></td>
@@ -39377,7 +39377,7 @@ referenced groups and the plan-specific features. </p></td>
                   <td><p>Whether instance features require assignment when activation capacity
 is lower than registration capacity. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>offer</td>
                   <td><a href="#bytebase.v1.PlanOffer">PlanOffer</a></td>
@@ -39385,52 +39385,52 @@ is lower than registration capacity. </p></td>
                   <td><p>Omit to exclude the plan from the purchase catalog. An empty offer lists
 the plan without enabling self-service purchase. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>upgrade_targets</td>
                   <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
                   <td>repeated</td>
                   <td><p>Eligible feature upgrades in preference order, independent of checkout. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>legacy_cloud_upgrade_targets</td>
                   <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
                   <td>repeated</td>
                   <td><p>Replaces upgrade_targets for workspaces on legacy Cloud billing. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>activate_all_instances</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Every registration is active, regardless of the stored activation bit. </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
+          
 
-
-
-
+        
+      
         <h3 id="bytebase.v1.PlanOffer">PlanOffer</h3>
         <p>Purchase terms, independent of the features and limits a workspace receives.</p>
 
-
+        
           <table class="field-table">
             <thead>
               <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
             </thead>
             <tbody>
-
+              
                 <tr>
                   <td>self_service_purchase</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Whether the plan can be purchased directly through checkout. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>free_seat_count</td>
                   <td><a href="#int32">int32</a></td>
@@ -39438,14 +39438,14 @@ the plan without enabling self-service purchase. </p></td>
                   <td><p>Seats deducted from the purchased quantity when calculating the price.
 This does not increase the workspace&#39;s seat limit. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>price_per_seat_per_month</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p>Monthly price per billable seat in USD cents, even for annual billing. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>intervals</td>
                   <td><a href="#bytebase.v1.BillingInterval">BillingInterval</a></td>
@@ -39742,31 +39742,31 @@ Zero means no activation slots; a negative value means unlimited. </p></td>
                   <td><p>Plan defaults with license overrides applied. Older servers may omit this
 field. A present but empty policy grants no features. </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
+          
 
-
-
-
+        
+      
         <h3 id="bytebase.v1.SubscriptionEntitlements">SubscriptionEntitlements</h3>
         <p>Product access for this workspace. It does not grant the caller IAM permissions.</p><p>Each maximum is a capacity, not current usage; -1 means unlimited.</p>
 
-
+        
           <table class="field-table">
             <thead>
               <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
             </thead>
             <tbody>
-
+              
                 <tr>
                   <td>features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
                   <td>repeated</td>
                   <td><p>Features included in the subscription, before any per-instance checks. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>instance_features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
@@ -39774,21 +39774,21 @@ field. A present but empty policy grants no features. </p></td>
                   <td><p>Catalog-wide list of features subject to instance activation. Membership
 here does not grant access: the feature must also appear in features. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>maximum_seat_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p>Maximum number of seat-occupying users in the workspace. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>maximum_instance_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p>Maximum number of instances the workspace can register. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>maximum_active_instance_count</td>
                   <td><a href="#int32">int32</a></td>
@@ -39796,14 +39796,14 @@ here does not grant access: the feature must also appear in features. </p></td>
                   <td><p>Maximum number of activated instances. This can be lower than the
 registration limit when licenses are assigned to individual instances. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>audit_log_retention_days</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p>How far back audit logs are visible: 0 for no access, -1 for all history. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>requirements</td>
                   <td><a href="#bytebase.v1.FeatureRequirement">FeatureRequirement</a></td>
@@ -39811,7 +39811,7 @@ registration limit when licenses are assigned to individual instances. </p></td>
                   <td><p>Suggested upgrades for features missing from this workspace. A missing
 entry means there is no upgrade to suggest, not that access was granted. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>requires_instance_activation</td>
                   <td><a href="#bool">bool</a></td>
@@ -39819,7 +39819,7 @@ entry means there is no upgrade to suggest, not that access was granted. </p></t
                   <td><p>When true, an included instance feature also requires an activated target.
 False means the plan skips this check or every registrable instance is covered. </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
@@ -39986,40 +39986,40 @@ the response that produced it was redacted. </p></td>
             <tr><td>Name</td><td>Number</td><td>Description</td></tr>
           </thead>
           <tbody>
-
+            
               <tr>
                 <td>STATUS_UNSPECIFIED</td>
                 <td>0</td>
                 <td><p></p></td>
               </tr>
-
+            
               <tr>
                 <td>CHECKOUT_PENDING</td>
                 <td>1</td>
                 <td><p></p></td>
               </tr>
-
+            
               <tr>
                 <td>ACTIVE</td>
                 <td>2</td>
                 <td><p></p></td>
               </tr>
-
+            
               <tr>
                 <td>PAUSED</td>
                 <td>3</td>
                 <td><p></p></td>
               </tr>
-
+            
               <tr>
                 <td>CANCELED</td>
                 <td>4</td>
                 <td><p></p></td>
               </tr>
-
+            
           </tbody>
         </table>
-
+      
         <h3 id="bytebase.v1.PlanFeature">PlanFeature</h3>
         <p>PlanFeature represents the available features in Bytebase</p>
         <table class="enum-table">
@@ -40513,7 +40513,7 @@ the response that produced it was redacted. </p></td>
                 <td><p>Cloud seat purchases change capacity only. This plan has no feature
 upgrades and is not a valid self-hosted license.</p></td>
               </tr>
-
+            
           </tbody>
         </table>
       

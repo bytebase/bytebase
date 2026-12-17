@@ -215,12 +215,17 @@ describe("discovery drafts", () => {
 
   it("gives each row a readable, valid, unique instance ID", () => {
     const first = neonInstanceId(branch("one"), new Set());
-    expect(first).toBe("neon-storefront-branch-one");
+    expect(first).toBe("neon-storefront");
     expect(neonInstanceId(branch("one"), new Set([first]))).toBe(
-      "neon-storefront-branch-one-2"
+      "neon-storefront-2"
+    );
+    const nonAscii = branch("one", "autumn-disk-48433112");
+    nonAscii.projectTitle = "项目";
+    expect(neonInstanceId(nonAscii, new Set())).toBe(
+      "neon-autumn-disk-48433112"
     );
     const long = branch("one");
-    long.branchTitle = "Feature/".concat("x".repeat(80));
+    long.projectTitle = "Project/".concat("x".repeat(80));
     const id = neonInstanceId(long, new Set());
     expect(id).toMatch(/^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/);
     const [a, b] = mergeDiscovery([], [branch("same"), branch("same", "p2")]);

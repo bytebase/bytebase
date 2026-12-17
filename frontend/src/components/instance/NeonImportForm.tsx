@@ -723,13 +723,10 @@ export function NeonImportForm({
           (entry) => entry.key === editingKey && entry.state === "failed"
         )?.draft
       : selected.find((draft) => branchKey(draft.branch) === editingKey);
-  const selectedProjects = new Set(
-    selected.map((draft) => draft.branch.projectId)
-  ).size;
   const instances = (count: number) =>
     t("instance.neon.count.instances", { count });
-  const branchCount = (count: number) =>
-    t("instance.neon.count.branches", { count });
+  const neonProjects = (count: number) =>
+    t("instance.neon.count.neon-projects", { count });
 
   const status: NeonDiscoveryStatus = {
     started,
@@ -809,7 +806,7 @@ export function NeonImportForm({
                 {overLimit > 0 &&
                   footerNote(
                     t("instance.neon.select.footer-over", {
-                      branches: branchCount(overLimit),
+                      projects: neonProjects(overLimit),
                     }),
                     "text-error"
                   )}
@@ -1075,12 +1072,7 @@ export function NeonImportForm({
             <dl className="flex flex-col gap-3 text-sm leading-5 text-control">
               <ConfirmRow term={t("common.instances")}>
                 {t("instance.neon.confirm.instances-value", {
-                  instances: t("instance.neon.count.postgres-instances", {
-                    count: selected.length,
-                  }),
-                  projects: t("instance.neon.count.neon-projects", {
-                    count: selectedProjects,
-                  }),
+                  count: selected.length,
                 })}
               </ConfirmRow>
               <ConfirmRow term={t("instance.neon.sheet.sync")}>
