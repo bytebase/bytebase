@@ -442,9 +442,11 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		if err != nil {
 			return updateUserError(c, err)
 		}
-		updatedUser, err = s.store.UpdateUserEmail(ctx, updatedUser, newEmail)
-		if err != nil {
-			return updateUserError(c, err)
+		if newEmail != updatedUser.Email {
+			updatedUser, err = s.store.UpdateUserEmail(ctx, updatedUser, newEmail)
+			if err != nil {
+				return updateUserError(c, err)
+			}
 		}
 
 		return c.JSON(http.StatusOK, convertToSCIMUser(updatedUser))
@@ -979,6 +981,9 @@ func (s *Service) updateUserFromSCIM(ctx context.Context, user *store.UserMessag
 	updatedUser, err := s.updateUser(ctx, user, patch, &scimUser.Active)
 	if err != nil {
 		return nil, err
+	}
+	if normalizedEmail == updatedUser.Email {
+		return updatedUser, nil
 	}
 	return s.store.UpdateUserEmail(ctx, updatedUser, normalizedEmail)
 }
