@@ -122,8 +122,8 @@ func (s *Store) GetSaaSTerms(ctx context.Context, workspace string) (*CapacityTe
 	return s.readSaaSTerms(ctx, s.GetDB(), workspace)
 }
 
-// Read only the billing model and status here. Feature checks do not depend on
-// the paid seat count or the details of a pending order.
+// A pending tier checkout is not a paid subscription. Once the signed license
+// expires, the workspace can switch to Cloud without waiting for checkout.
 func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace string) (*CapacityTerms, error) {
 	var marker, billing []byte
 	var license sql.NullString
@@ -131,7 +131,8 @@ func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace stri
 		SELECT jsonb_build_object('pricingVersion', w.payload->'pricingVersion'),
 		       s.value->>'license',
 		       CASE WHEN b.workspace IS NOT NULL THEN
-		           jsonb_build_object('plan', b.payload->'plan', 'status', b.payload->'status')
+		           jsonb_build_object('plan', b.payload->'plan', 'status', b.payload->'status',
+		                              'stripeCheckoutSessionId', b.payload->'stripeCheckoutSessionId')
 		       END
 		FROM workspace w
 		LEFT JOIN setting s ON s.workspace = w.resource_id AND s.name = $2
@@ -154,7 +155,7 @@ func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace stri
 		if err := protojson.Unmarshal(billing, &sub); err != nil {
 			return nil, err
 		}
-		if sub.Plan != storepb.SubscriptionPayload_CLOUD && !canceledTier(&sub) {
+		if sub.Plan != storepb.SubscriptionPayload_CLOUD && !inactiveTier(&sub) {
 			return &CapacityTerms{License: license.String}, nil
 		}
 	}
@@ -375,7 +376,7 @@ func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) err
 	if err != nil {
 		return errors.Wrap(err, "failed to check Cloud subscription")
 	}
-	if sub != nil && (!sub.MatchesBilling(true) || sub.Payload.Status != storepb.SubscriptionPayload_CANCELED) {
+	if sub != nil && (!sub.MatchesBilling(true) || sub.Payload.Status != storepb.SubscriptionPayload_CANCELED || sub.HasTierCheckout()) {
 		return ErrCloudBillingUnresolved
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE workspace SET deleted = TRUE WHERE resource_id = $1`, resourceID); err != nil {

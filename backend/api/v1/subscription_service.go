@@ -194,7 +194,7 @@ func (s *SubscriptionService) CreatePurchase(ctx context.Context, req *connect.R
 	if cloud {
 		return s.createCloudCheckout(ctx, workspaceID, existing, req.Msg)
 	}
-	return s.createCheckout(workspaceID, req.Msg.Plan, req.Msg.Interval, req.Msg.Seats)
+	return s.createCheckout(ctx, workspaceID, existing, req.Msg.Plan, req.Msg.Interval, req.Msg.Seats)
 }
 
 // UpdatePurchase updates an existing subscription (SaaS only).
@@ -209,9 +209,9 @@ func (s *SubscriptionService) UpdatePurchase(ctx context.Context, req *connect.R
 		return s.updateCloudSeats(ctx, existing, req.Msg)
 	}
 
-	// No subscription or canceled — create a new checkout session.
-	if existing == nil || existing.Payload == nil || existing.Payload.Status == storepb.SubscriptionPayload_CANCELED {
-		return s.createCheckout(workspaceID, req.Msg.Plan, req.Msg.Interval, req.Msg.Seats)
+	if existing == nil || existing.Payload == nil || existing.Payload.Status == storepb.SubscriptionPayload_CANCELED ||
+		(existing.Payload.Status == storepb.SubscriptionPayload_STATUS_UNSPECIFIED && existing.HasTierCheckout()) {
+		return s.createCheckout(ctx, workspaceID, existing, req.Msg.Plan, req.Msg.Interval, req.Msg.Seats)
 	}
 
 	// ACTIVE or PAUSED — cancel old Stripe subscription and create new one.
@@ -267,7 +267,15 @@ func (s *SubscriptionService) UpdatePurchase(ctx context.Context, req *connect.R
 			log.BBError(err),
 			slog.String("workspace", workspaceID),
 		)
-		return s.createCheckout(workspaceID, req.Msg.Plan, req.Msg.Interval, req.Msg.Seats)
+		// The cancellation webhook may already have advanced this billing revision.
+		current, err := s.store.GetSubscriptionByWorkspace(ctx, workspaceID)
+		if err != nil {
+			return nil, cloudBillingError(err)
+		}
+		if current == nil || current.Payload.StripeSubscriptionId != oldPayload.StripeSubscriptionId {
+			return nil, cloudSubscriptionChanged()
+		}
+		return s.createCheckout(ctx, workspaceID, current, req.Msg.Plan, req.Msg.Interval, req.Msg.Seats)
 	}
 
 	slog.Info("created new stripe subscription for plan change",
@@ -279,14 +287,42 @@ func (s *SubscriptionService) UpdatePurchase(ctx context.Context, req *connect.R
 	return connect.NewResponse(&v1pb.PurchaseResponse{}), nil
 }
 
-// createCheckoutURL validates inputs and creates a Stripe Checkout session URL.
-func (s *SubscriptionService) createCheckout(workspaceID string, v1Plan v1pb.PlanType, v1Interval v1pb.BillingInterval, seats int32) (*connect.Response[v1pb.PurchaseResponse], error) {
+// A completed checkout may still be waiting for its payment webhook.
+func closeTierCheckout(current *store.SubscriptionMessage) error {
+	if !current.HasTierCheckout() {
+		return nil
+	}
+	id := current.Payload.StripeCheckoutSessionId
+	info, err := stripeplugin.GetCheckoutSessionInfo(id)
+	if err != nil {
+		return cloudBillingError(err)
+	}
+	if info.Workspace != current.Workspace || info.CloudCheckoutID != "" {
+		return cloudSubscriptionChanged()
+	}
+	switch info.Status {
+	case "expired":
+		return nil
+	case "open":
+		if err := stripeplugin.ExpireCheckoutSession(id); err != nil {
+			return cloudBillingError(err)
+		}
+		return nil
+	default:
+		return cloudBillingError(stripeplugin.ErrCloudCheckoutPending)
+	}
+}
+
+func (s *SubscriptionService) createCheckout(ctx context.Context, workspaceID string, existing *store.SubscriptionMessage, v1Plan v1pb.PlanType, v1Interval v1pb.BillingInterval, seats int32) (*connect.Response[v1pb.PurchaseResponse], error) {
 	plan, interval := convertV1PlanToStore(v1Plan), convertV1IntervalToStore(v1Interval)
 	priceModel, err := pricing.NewPriceModel(plan, interval, seats)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
+	if err := closeTierCheckout(existing); err != nil {
+		return nil, err
+	}
 	redirectURL := fmt.Sprintf("%s/setting/subscription", s.profile.ExternalURL)
 	result, err := stripeplugin.CreateCheckoutSession(&stripeplugin.CheckoutParams{
 		Workspace:     workspaceID,
@@ -297,6 +333,19 @@ func (s *SubscriptionService) createCheckout(workspaceID string, v1Plan v1pb.Pla
 	})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create checkout session"))
+	}
+	if result.SessionID == "" || result.URL == "" {
+		return nil, cloudSubscriptionChanged()
+	}
+	saved, err := s.store.SetTierCheckout(ctx, workspaceID, existing, plan, result.SessionID)
+	if err != nil || !saved {
+		if expireErr := stripeplugin.ExpireCheckoutSession(result.SessionID); expireErr != nil {
+			return nil, cloudBillingError(expireErr)
+		}
+		if err != nil {
+			return nil, cloudBillingError(err)
+		}
+		return nil, cloudSubscriptionChanged()
 	}
 	return connect.NewResponse(&v1pb.PurchaseResponse{
 		PaymentUrl: result.URL,

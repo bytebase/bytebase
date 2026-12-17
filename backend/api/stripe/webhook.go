@@ -116,6 +116,12 @@ func (h *WebhookHandler) tierEventSubscription(ctx context.Context, workspace, s
 	}
 	current := existing.Payload
 	if current.GetPlan() == storepb.SubscriptionPayload_CLOUD {
+		// Older tier links were not recorded. Verify late payment events rather
+		// than silently accepting a second live subscription.
+		if current.Status != storepb.SubscriptionPayload_CANCELED && current.StripeSubscriptionId != "" && subscriptionID != "" &&
+			(eventType == stripego.EventTypeInvoicePaid || eventType == stripego.EventTypeCustomerSubscriptionCreated) {
+			return existing, true, nil
+		}
 		accept := existing.IsUnboundCloudCheckout() && subscriptionID != "" &&
 			eventType != stripego.EventTypeCustomerSubscriptionDeleted && eventType != stripego.EventTypeCustomerSubscriptionPaused
 		return existing, accept, nil
@@ -206,6 +212,9 @@ func (h *WebhookHandler) applyTierStatus(ctx context.Context, workspace string, 
 		if replacingCheckout && (live.Status != stripego.SubscriptionStatusActive ||
 			(live.Metadata["plan"] != storepb.SubscriptionPayload_TEAM.String() && live.Metadata["plan"] != storepb.SubscriptionPayload_ENTERPRISE.String())) {
 			return nil
+		}
+		if replacingCheckout && current.Payload.StripeSubscriptionId != "" {
+			return errors.New("active legacy subscription conflicts with Cloud billing; reconcile both Stripe subscriptions")
 		}
 		sub = live
 	}

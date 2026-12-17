@@ -117,7 +117,11 @@ func (s *SubscriptionService) createCloudCheckout(ctx context.Context, workspace
 		return nil, err
 	}
 	var pending *storepb.SubscriptionPayload
-	if existing != nil && existing.Payload.Status != storepb.SubscriptionPayload_CANCELED {
+	if existing != nil && existing.Payload.Plan != storepb.SubscriptionPayload_CLOUD {
+		if err := closeTierCheckout(existing); err != nil {
+			return nil, err
+		}
+	} else if existing != nil && existing.Payload.Status != storepb.SubscriptionPayload_CANCELED {
 		info, err := stripeplugin.GetCloudCheckout(workspace, existing.Payload)
 		if err != nil {
 			return nil, cloudBillingError(err)
