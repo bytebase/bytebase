@@ -14,6 +14,7 @@ import {
   InstanceImportFailure_CreationOutcome,
   type NeonBranch,
 } from "@/types/proto-es/v1/instance_service_pb";
+import { type CapacityInfo, capacityFromImportStatus } from "@/utils/capacity";
 
 export const NEON_BATCH_SIZE = 20;
 export const NEON_DEFAULT_SYNC_SECONDS = 3600;
@@ -296,10 +297,7 @@ export function importsActivated(license: NeonLicense): boolean {
   return isUnifiedLicense(license) || license.instanceLicenseCount > 0;
 }
 
-// The number of instances the workspace can still add; undefined means no limit.
-export function remainingInstanceCapacity(
-  license: NeonLicense
-): number | undefined {
+export function neonImportCapacity(license: NeonLicense) {
   let remaining: number | undefined;
   if (!isUnlimited(license.instanceCountLimit)) {
     remaining = Math.max(
@@ -316,10 +314,28 @@ export function remainingInstanceCapacity(
       0,
       license.instanceLicenseCount - license.activatedInstanceCount
     );
-    remaining =
-      remaining === undefined ? activations : Math.min(remaining, activations);
+    // The server checks the total instance limit first when both are full.
+    if (remaining === undefined || activations < remaining) {
+      return { remaining: activations, activationLimited: true };
+    }
   }
-  return remaining;
+  return { remaining, activationLimited: false };
+}
+
+export function remainingInstanceCapacity(license: NeonLicense) {
+  return neonImportCapacity(license).remaining;
+}
+
+export function neonLimitWarning(t: TFunction, activationLimited: boolean) {
+  return activationLimited
+    ? {
+        title: t("subscription.usage.activation-limit"),
+        description: t("subscription.usage.free-activations"),
+      }
+    : {
+        title: t("instance.neon.limit-reached.title"),
+        description: t("instance.neon.limit-reached.body"),
+      };
 }
 
 // ---- Structured errors ----
@@ -550,6 +566,7 @@ export type NeonImportEntry = {
   message: string;
   // The connection-failure category of an INSTANCE_CONNECTION_FAILED reason.
   category?: string;
+  capacity?: CapacityInfo;
   // Set when the whole request was refused before any creation.
   rejection?: NeonRejection;
   // What the last attempt sent, to tell whether a failure's cause was corrected.
@@ -717,6 +734,7 @@ export async function runImportBatches(
         reason: "",
         message: "",
         category: undefined,
+        capacity: undefined,
         rejection: undefined,
         unknownCause: undefined,
         checkedAt: undefined,
@@ -768,6 +786,7 @@ export async function runImportBatches(
               reason: statusReason(outcome.value.status),
               message: outcome.value.status?.message ?? "",
               category: statusCategory(outcome.value.status),
+              capacity: capacityFromImportStatus(outcome.value.status),
             });
           } else {
             unknown(index, "reported");

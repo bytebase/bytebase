@@ -70,6 +70,7 @@ export function NeonConfigureStep({
   drafts,
   shared,
   capacity,
+  activationLimited = false,
   schedule,
   actionBarContainer,
   onSharedChange,
@@ -82,6 +83,7 @@ export function NeonConfigureStep({
   drafts: readonly NeonImportDraft[];
   shared: NeonSharedSettings;
   capacity?: number;
+  activationLimited?: boolean;
   schedule: NeonScheduleMode;
   // Where the selection action bar is mounted so it clears the page footer.
   actionBarContainer?: HTMLElement | null;
@@ -262,7 +264,11 @@ export function NeonConfigureStep({
           )}
           <FormField
             layout="vertical"
-            title={t("instance.neon.configure.limit.title")}
+            title={
+              activationLimited
+                ? t("subscription.usage.activation-limit")
+                : t("instance.neon.configure.limit.title")
+            }
           >
             {capacity === undefined ? (
               <p className="flex min-h-9 items-center text-sm text-main">
@@ -290,6 +296,8 @@ export function NeonConfigureStep({
                     count: over,
                   }),
                 })}
+                {activationLimited &&
+                  ` ${t("subscription.usage.free-activations")}`}
               </p>
             )}
           </FormField>

@@ -479,6 +479,34 @@ test("restarting discovery keeps the selection of branches returned again", asyn
   expect(button(/select.configure.*"count":1/)).toBeEnabled();
 });
 
+test("shows the activation limit at selection and after refreshing before import", async () => {
+  Object.assign(mocks.license, {
+    instanceCountLimit: 50,
+    totalInstanceCount: 20,
+    instanceLicenseCount: 10,
+    activatedInstanceCount: 9,
+  });
+  mocks.discover.mockResolvedValue(page(branches(2)));
+  mount();
+  await connect();
+  selectAll();
+  expect(button(/select.configure.*"count":2/)).toBeDisabled();
+  expect(screen.getByText(/subscription.usage.free-activations/)).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront-1/ })
+  );
+  fireEvent.click(button(/select.configure.*"count":1/));
+  await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(2));
+  mocks.refresh.mockImplementation(async () => {
+    mocks.license.activatedInstanceCount = 10;
+  });
+  fireEvent.click(button(/neon.import-count.*"count":1/));
+  expect(await screen.findByText(/subscription.usage.free-activations/)).toBeVisible();
+  expect(screen.getByText("subscription.usage.activation-limit")).toBeVisible();
+  expect(button(/neon.import-count.*"count":1/)).toBeDisabled();
+  expect(mocks.batch).not.toHaveBeenCalled();
+});
+
 test("blocks a selection above what the workspace can still add", async () => {
   Object.assign(mocks.license, { instanceCountLimit: 5, totalInstanceCount: 3 });
   mocks.discover.mockResolvedValue(page(branches(3)));
@@ -633,6 +661,55 @@ test.each([
     expect(mocks.batch).toHaveBeenCalledTimes(1);
   }
 );
+
+test("keeps successful imports and separates instance and activation limits without retrying", async () => {
+  mocks.discover.mockResolvedValue(page(branches(3)));
+  mocks.batch.mockImplementationOnce(async (request: BatchRequest) => {
+    const response = created(request);
+    const resources = ["instances", "activatedInstances"];
+    for (const [index, resource] of resources.entries()) {
+      const count = String(index + 4);
+      const info = create(ErrorInfoSchema, {
+        domain: "bytebase.com",
+        reason: "INSTANCE_LIMIT_EXCEEDED",
+        metadata: { resource, count, limit: count, increase: "1" },
+      });
+      response.results[index].outcome = {
+        case: "failure",
+        value: {
+          $typeName: "bytebase.v1.InstanceImportFailure",
+          creationOutcome: InstanceImportFailure_CreationOutcome.NOT_CREATED,
+          status: {
+            $typeName: "google.rpc.Status",
+            code: Code.ResourceExhausted,
+            message: "Server wording",
+            details: [anyPack(ErrorInfoSchema, info)],
+          },
+        },
+      };
+    }
+    return response;
+  });
+  mount();
+  await connect();
+  selectAll();
+  await startImport(3);
+  expect(
+    await screen.findByText("subscription.usage.activation-limit")
+  ).toBeVisible();
+  expect(
+    screen.getByText("subscription.usage.instance-count.title")
+  ).toBeVisible();
+  expect(screen.getByText("subscription.usage.free-activations")).toBeVisible();
+  for (const count of [4, 5]) {
+    const usage = new RegExp(
+      `usage.exceeded.*"count":${count}.*"limit":${count}.*"increase":1`
+    );
+    expect(screen.getByText(usage)).toBeVisible();
+  }
+  expect(button(/failed.retry.*"count":2/)).toBeEnabled();
+  expect(mocks.batch).toHaveBeenCalledTimes(1);
+});
 
 test("checks an instance ID edited on the Import step against the other entries", async () => {
   mocks.discover.mockResolvedValue(page(branches(2)));

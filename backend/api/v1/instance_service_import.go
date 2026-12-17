@@ -246,14 +246,13 @@ func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImp
 	create.Msg.ValidateOnly = false
 	instance, err := operations.create(ctx, create)
 	if err != nil {
-		// These codes are returned only by checks that run before the instance
-		// row is written. Any other failure may follow a committed write.
-		switch connect.CodeOf(err) {
-		case connect.CodeAlreadyExists, connect.CodeInvalidArgument, connect.CodeResourceExhausted, connect.CodePermissionDenied, connect.CodeNotFound:
-			return notCreated(instanceCreateError(err))
-		default:
+		// A failed quota check rolls back even after INSERT. Only a failed
+		// commit can leave the outcome of this synchronous create uncertain.
+		var commitErr *store.InstanceCommitError
+		if errors.As(err, &commitErr) {
 			return creationUnknown(err)
 		}
+		return notCreated(instanceCreateError(err))
 	}
 	return &v1pb.InstanceImportResult{Outcome: &v1pb.InstanceImportResult_Imported{Imported: instance.Msg}}
 }
@@ -270,7 +269,7 @@ func creationUnknown(err error) *v1pb.InstanceImportResult {
 	return &v1pb.InstanceImportResult{Outcome: &v1pb.InstanceImportResult_Failure{Failure: &v1pb.InstanceImportFailure{Status: status, CreationOutcome: v1pb.InstanceImportFailure_UNKNOWN}}}
 }
 
-// instanceCreateError maps a CreateInstance failure that precedes the write
+// instanceCreateError maps a CreateInstance failure that precedes commit
 // to the import error model. A connection failure keeps only its category:
 // driver messages can carry the host and user name.
 func instanceCreateError(err error) *connect.Error {

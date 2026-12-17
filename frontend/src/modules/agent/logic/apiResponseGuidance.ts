@@ -23,15 +23,19 @@ const diagnosticFallbackInstruction =
 const instructions = (
   subject: string
 ): Record<
-  Exclude<AgentApiRecovery["kind"], "api-error">,
+  Exclude<AgentApiRecovery["kind"], "api-error" | "capacity-exceeded">,
   RecoveryInstruction
 > => ({
+  "feature-unavailable": [
+    `${subject} reported the feature is unavailable in this workspace. Do not suggest buying seats or assume another plan enables it.`,
+    "Stop dependent actions and ask the workspace administrator to review feature availability.",
+  ],
   "feature-required": [
-    `${subject} reported an explicit paid-feature requirement. Explain the returned feature and required plan only when provided. This does not establish the current plan, license expiration, or trial eligibility.`,
+    `${subject} reported an explicit paid-feature requirement. Explain the returned feature and required plan only when provided. This does not establish the current plan, license expiration, or trial eligibility. Do not suggest buying seats.`,
     "Suggest asking the workspace subscription administrator to review the license or plan; do not promise an upgrade destination. Stop questions and actions that depend on this unavailable feature. Never retry the request automatically or imply that failure proves rollback.",
   ],
   "instance-activation-required": [
-    `${subject} reported that this feature requires an activated instance under the current license. Explain the returned instance and feature. This is not evidence that another subscription plan must be purchased.`,
+    `${subject} reported that this feature requires an activated instance under the current license. Explain the returned instance and feature. This is not evidence that another subscription plan must be purchased. Do not suggest buying seats.`,
     "Suggest asking the workspace subscription administrator to review instance activation. Never retry or activate an instance automatically, and do not infer that failure proves rollback.",
   ],
   "permission-denied": [
@@ -211,6 +215,27 @@ export function getAgentApiRecoveryGuidance(
           ? codeInstructions(subject)[recovery.code]
           : undefined;
       addInstruction(instruction);
+    } else if (recovery?.kind === "capacity-exceeded") {
+      for (const { resource, count, limit, increase } of recovery.limits) {
+        const [name, action] = {
+          seats: [
+            "seats",
+            "Ask the administrator to free up seats or review the seat limit.",
+          ],
+          instances: [
+            "instances",
+            "Ask the administrator to review unused instances to free up space.",
+          ],
+          activatedInstances: [
+            "activated instances",
+            "Ask the administrator to unassign unused instance licenses.",
+          ],
+        }[resource];
+        addInstruction([
+          `${subject} reported a capacity limit for ${name}: ${count} of ${limit} in use, requested increase: ${increase}. Report only the affected entries; do not sum repeated usage snapshots. Never retry or purchase automatically. Buying seats does not enable features or increase instance limits.`,
+          action,
+        ]);
+      }
     } else if (recovery) {
       addInstruction(
         instructions(subject)[

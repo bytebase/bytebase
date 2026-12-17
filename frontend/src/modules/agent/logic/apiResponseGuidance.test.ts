@@ -1,5 +1,9 @@
 // @vitest-environment node
+import { ErrorInfoSchema } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { errorToJson } from "@connectrpc/connect/protocol-connect";
 import { describe, expect, test } from "vitest";
+import { agentApiErrorResult, getAgentApiRecovery } from "./apiResponse";
 import { getAgentApiRecoveryGuidance } from "./apiResponseGuidance";
 import type { Message } from "./types";
 
@@ -29,6 +33,128 @@ const observation = (
 ];
 
 describe("getAgentApiRecoveryGuidance", () => {
+  const capacityError = (resource: string) =>
+    new ConnectError("internal wording", Code.ResourceExhausted, undefined, [
+      {
+        desc: ErrorInfoSchema,
+        value: {
+          domain: "bytebase.com",
+          reason: "CAPACITY_EXCEEDED",
+          metadata: {
+            resource,
+            count: "9",
+            limit: "10",
+            increase: "2",
+            unrelated: "private",
+          },
+        },
+      },
+    ]);
+  test.each([
+    ["seats", "free up seats"],
+    ["instances", "review unused instances"],
+    ["activatedInstances", "unassign unused instance licenses"],
+  ])("identifies %s in RPC and client errors", (resource, action) => {
+    const error = capacityError(resource);
+    const client = agentApiErrorResult(undefined, error, "failed");
+    expect(client).not.toMatch(/private|internal wording/);
+    for (const result of [
+      client,
+      JSON.stringify({ status: 429, response: errorToJson(error, undefined) }),
+    ]) {
+      const guidance = getAgentApiRecoveryGuidance([
+        { role: "user" },
+        ...observation(result),
+      ]);
+      expect(guidance).toContain("9 of 10 in use, requested increase: 2");
+      expect(guidance).toContain(action);
+      expect(guidance).toContain("Never retry or purchase automatically");
+      if (resource !== "seats")
+        expect(guidance).not.toContain("review the seat limit");
+    }
+  });
+
+  test("keeps unrecognized resources generic and unavailable features separate from seats", () => {
+    const result = agentApiErrorResult(
+      undefined,
+      capacityError("unknown"),
+      "failed"
+    );
+    expect(
+      getAgentApiRecoveryGuidance([{ role: "user" }, ...observation(result)])
+    ).toContain("which limit applies is unknown");
+    const unavailable = paid.replace(
+      "a ENTERPRISE feature, please upgrade to access it",
+      "unavailable in this workspace"
+    );
+    expect(
+      getAgentApiRecoveryGuidance([
+        { role: "user" },
+        ...observation(unavailable),
+      ])
+    ).toContain("Do not suggest buying seats");
+  });
+
+  test("only attributes capacity to confirmed non-created entries of a partial import", () => {
+    const request = { operationId: "InstanceService/ImportInstances" };
+    const failure = (creationOutcome: string) => ({
+      failure: {
+        creationOutcome,
+        status: {
+          code: 8,
+          details: [
+            {
+              "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+              domain: "bytebase.com",
+              reason: "INSTANCE_LIMIT_EXCEEDED",
+              metadata: {
+                resource: "instances",
+                count: "10",
+                limit: "10",
+                increase: "1",
+              },
+            },
+          ],
+        },
+      },
+    });
+    const result = JSON.stringify({
+      status: 200,
+      response: {
+        results: [
+          { imported: { name: "instances/one" } },
+          failure("NOT_CREATED"),
+          failure("UNKNOWN"),
+        ],
+      },
+      agentExecution: {
+        version: 1,
+        result: "succeeded",
+        effects: "partial",
+        reason: "import-partial",
+        httpStatus: 200,
+      },
+    });
+    expect(getAgentApiRecovery(request, result)).toEqual({
+      kind: "capacity-exceeded",
+      limits: [
+        {
+          importIndex: 1,
+          resource: "instances",
+          count: 10,
+          limit: 10,
+          increase: 1,
+        },
+      ],
+    });
+    const guidance = getAgentApiRecoveryGuidance([
+      { role: "user" },
+      ...observation(result, "api", request),
+    ]);
+    expect(guidance).toContain("review unused instances");
+    expect(guidance).toContain("Never repeat the whole batch");
+  });
+
   const unknown = JSON.stringify({
     error: "Request timed out",
     agentExecution: {

@@ -30,7 +30,7 @@ import { extractGrpcErrorMessage } from "@/utils/connect";
 import { ChoiceCard } from "./ChoiceCard";
 import { NeonImportForm, NeonStepIndicator } from "./NeonImportForm";
 import { NeonWarning } from "./NeonWarning";
-import { remainingInstanceCapacity } from "./neon-import";
+import { neonImportCapacity, neonLimitWarning } from "./neon-import";
 
 const MIN_DOCKED_MAIN_WIDTH = 700;
 const DOCKED_INFO_RAIL_WIDTH = 500;
@@ -136,7 +136,7 @@ function CreateInstanceFormInner({
     basicInfo.engine === Engine.POSTGRES && basicInfo.vendor === Vendor.NEON;
   const showNeonImport = isNeon && method === "discover";
   const hideNeonEntryHeader = showNeonImport && neonStep > 0;
-  const neonCapacity = remainingInstanceCapacity({
+  const neonCapacity = neonImportCapacity({
     instanceCountLimit: useAppStore((state) => state.instanceCountLimit()),
     totalInstanceCount: useAppStore((state) => state.totalInstanceCount()),
     instanceLicenseCount: useAppStore((state) => state.instanceLicenseCount()),
@@ -367,10 +367,9 @@ function CreateInstanceFormInner({
                       />
                     </RadioGroup>
                   </FormField>
-                  {neonCapacity === 0 && (
+                  {neonCapacity.remaining === 0 && (
                     <NeonWarning
-                      title={t("instance.neon.limit-reached.title")}
-                      description={t("instance.neon.limit-reached.body")}
+                      {...neonLimitWarning(t, neonCapacity.activationLimited)}
                     />
                   )}
                 </>

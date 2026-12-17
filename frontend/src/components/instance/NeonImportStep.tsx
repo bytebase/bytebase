@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import { groupBy } from "lodash-es";
 import {
   CalendarClock,
   Check,
@@ -19,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { capacityMessage } from "@/utils/capacity";
 import { NeonOptionSelect } from "./NeonOptionSelect";
 import { useEnvironmentTitle } from "./NeonRowSheet";
 import { NeonWarning } from "./NeonWarning";
@@ -146,8 +148,9 @@ export function NeonImportStep({
   const retryable = failed.filter((entry) =>
     entryRetryable(entry, duplicateIds)
   );
-  const limited = failed.filter(
-    (entry) => failureKind(entry.reason) === "limit"
+  const limitGroups = groupBy(
+    failed.filter((entry) => failureKind(entry.reason) === "limit"),
+    (entry) => JSON.stringify(entry.capacity ?? null)
   );
   const scheduled = created.filter(
     (entry) => schedule !== "off" && entry.draft.syncSeconds > 0
@@ -488,22 +491,30 @@ export function NeonImportStep({
                   onEdit={() => onEditEntry(entry.key)}
                 />
               ))}
-            {limited.length > 0 && (
-              <li className="flex flex-col gap-1 px-4 py-3">
-                <div className="font-medium text-main">
-                  {t("instance.neon.import.failed.limit-title", {
-                    count: limited.length,
-                  })}
-                </div>
-                <p className="text-xs leading-4 text-error">
-                  {t("instance.neon.import.failed.limit-error")}
-                </p>
-                <p className="text-xs leading-4 text-control-light">
-                  {t("instance.neon.import.failed.limit-help")}
-                </p>
-                <Names entries={limited} max={6} />
-              </li>
-            )}
+            {Object.entries(limitGroups).map(([key, limited]) => {
+              const { capacity } = limited[0];
+              const message = capacity && capacityMessage(t, capacity);
+              return (
+                <li key={key} className="flex flex-col gap-1 px-4 py-3">
+                  <div className="font-medium text-main">
+                    {message?.title ??
+                      t("instance.neon.import.failed.limit-title", {
+                        count: limited.length,
+                      })}
+                  </div>
+                  <p className="text-xs leading-4 text-error">
+                    {capacity
+                      ? t("subscription.usage.exceeded", capacity)
+                      : t("instance.neon.import.failed.limit-error")}
+                  </p>
+                  <p className="text-xs leading-4 text-control-light">
+                    {message?.help ??
+                      t("instance.neon.import.failed.limit-help")}
+                  </p>
+                  <Names entries={limited} max={6} />
+                </li>
+              );
+            })}
           </ul>
         </Group>
       )}
