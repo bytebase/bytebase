@@ -181,16 +181,13 @@ the user's password hash from the database again when the cached one does not ma
 password works at once. Every rejected sign-in, including each guess in a password-guessing attack,
 would then cost a database read.
 
-**D7 · Simultaneous misses each reload.** A `userEmailCache` miss reloads every user
-(`listAndCacheAllUsers`). With expiry that reload runs about once a minute for the users that
-exist, and requests that miss at the same moment each run their own. An email with no user is never
-cached, so each sign-in with one reloads the list; that is so today, and this design does not
-change it. `settingCache` serializes its fills, and a fill that waited for the lock looks at the
-cache again, so simultaneous misses on one stored setting cost one read. A setting with no row is
-not cached, and the fills of all settings wait on the same lock. The user-list reloads are
-accepted for now: a server with `--ha` already reloads the user list on every request. Rejected
-for now: sharing one reload between simultaneous misses, as `LicenseService` does with
-`singleflight`. It is the first thing to add if a large workspace shows a spike.
+**D7 · Simultaneous misses each read.** A `userEmailCache` miss reads the one user it needs, and
+requests that miss at the same moment each run their own read. An email with no user is never
+cached, so each sign-in with one costs a read. `settingCache` serializes its fills, and a fill
+that waited for the lock looks at the cache again, so simultaneous misses on one stored setting
+cost one read. A setting with no row is not cached, and the fills of all settings wait on the same
+lock. Rejected: sharing one user read between simultaneous misses, as `LicenseService` does with
+`singleflight`; each read is one index lookup.
 
 ## States
 
