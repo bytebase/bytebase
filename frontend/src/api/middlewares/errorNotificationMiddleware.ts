@@ -1,7 +1,7 @@
 import { Code, ConnectError, type Interceptor } from "@connectrpc/connect";
 import i18n from "@/lib/i18n";
 import { pushNotification } from "@/stores";
-import { capacityFromError } from "@/utils/capacity";
+import { capacityFromError, capacityMessage } from "@/utils/capacity";
 import { hasWorkspacePermissionV2 } from "@/utils/iam/permission";
 import {
   ignoredCodesContextKey,
@@ -61,17 +61,9 @@ export const errorNotificationInterceptor: Interceptor =
             const seats = capacity.resource === "seats";
             const manage =
               seats && hasWorkspacePermissionV2("bb.subscription.manage");
-            const help = seats
-              ? manage
-                ? i18n.t("subscription.usage.manage-seats")
-                : i18n.t("subscription.usage.free-seats")
-              : capacity.resource === "activatedInstances"
-                ? i18n.t("subscription.usage.free-activations")
-                : i18n.t("instance.neon.import.failed.limit-help");
+            const { title, help } = capacityMessage(i18n.t, capacity, manage);
             maybePushNotification(
-              seats
-                ? i18n.t("subscription.usage.user-count.title")
-                : i18n.t("subscription.usage.instance-count.title"),
+              title,
               [i18n.t("subscription.usage.exceeded", capacity), help].join(" "),
               manage
             );

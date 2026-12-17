@@ -5361,6 +5361,7 @@
     "upgrade-now": "Actualizar ahora",
     "upload-license": "Subir licencia",
     "usage": {
+      "activation-limit": "Límite de instancias activadas",
       "exceeded": "En uso: {{count}} de {{limit}}. Aumento solicitado: {{increase}}.",
       "free-activations": "Desasigna las licencias no utilizadas antes de activar más instancias.",
       "free-seats": "Libera plazas o contacta con el administrador de facturación y vuelve a intentarlo.",

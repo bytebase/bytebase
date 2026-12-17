@@ -5361,6 +5361,7 @@
     "upgrade-now": "Upgrade Now",
     "upload-license": "Upload license",
     "usage": {
+      "activation-limit": "Activated instance limit",
       "exceeded": "In use: {{count}} of {{limit}}. Requested increase: {{increase}}.",
       "free-activations": "Unassign unused licenses before activating more instances.",
       "free-seats": "Free up seats or contact your billing administrator, then retry.",

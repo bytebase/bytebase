@@ -5361,6 +5361,7 @@
     "upgrade-now": "今すぐアップグレード",
     "upload-license": "ライセンスのアップロード",
     "usage": {
+      "activation-limit": "有効化されたインスタンス数の上限",
       "exceeded": "使用数: {{count}}、上限: {{limit}}、追加要求数: {{increase}}。",
       "free-activations": "追加で有効化する前に、未使用のライセンスの割り当てを解除してください。",
       "free-seats": "シートを空けるか、請求管理者に連絡してから再試行してください。",

@@ -143,7 +143,7 @@ func TestImportParallelOrderingAndOutcomes(t *testing.T) {
 		},
 		create: func(_ context.Context, req *connect.Request[v1pb.CreateInstanceRequest]) (*connect.Response[v1pb.Instance], error) {
 			if !req.Msg.ValidateOnly && req.Msg.InstanceId == "three" {
-				return nil, connect.NewError(connect.CodeInternal, errors.New("commit response lost"))
+				return nil, instanceWriteError(&store.InstanceCommitError{Err: errors.New("commit response lost")})
 			}
 			return connect.NewResponse(&v1pb.Instance{Name: "instances/" + req.Msg.InstanceId}), nil
 		},
@@ -296,9 +296,12 @@ func TestImportEntryErrorModel(t *testing.T) {
 			metadata: map[string]string{"resource": "instances", "count": "10", "limit": "10", "increase": "1"},
 		},
 		{name: "instance ID taken", err: connect.NewError(connect.CodeAlreadyExists, errors.New("exists")), code: connect.CodeAlreadyExists, reason: reasonInstanceIDExists, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
-		{name: "write failure", err: connect.NewError(connect.CodeInternal, errors.New("connection reset")), code: connect.CodeInternal, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},
-		{name: "canceled during the write", err: connect.NewError(connect.CodeCanceled, context.Canceled), code: connect.CodeCanceled, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},
-		{name: "deadline during the write", err: connect.NewError(connect.CodeDeadlineExceeded, context.DeadlineExceeded), code: connect.CodeDeadlineExceeded, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},
+		{name: "activation limit", err: instanceWriteError(&store.CapacityError{Resource: store.CapacityActivatedInstances, Count: 3, Limit: 3, Increase: 1}), code: connect.CodeResourceExhausted, reason: reasonInstanceLimitExceeded, outcome: v1pb.InstanceImportFailure_NOT_CREATED, metadata: map[string]string{"resource": "activatedInstances", "count": "3", "limit": "3", "increase": "1"}},
+		{name: "policy unavailable before commit", err: instanceWriteError(enterprise.ErrPolicyUnavailable), code: connect.CodeUnavailable, reason: reasonInstanceValidationFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
+		{name: "insert failed", err: instanceWriteError(errors.New("owner")), code: connect.CodeInternal, reason: reasonInstanceValidationFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
+		{name: "canceled before commit", err: connect.NewError(connect.CodeCanceled, context.Canceled), code: connect.CodeCanceled, reason: reasonRequestCanceled, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
+		{name: "commit response lost", err: instanceWriteError(&store.InstanceCommitError{Err: errors.New("connection reset")}), code: connect.CodeInternal, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},
+		{name: "deadline during commit", err: connect.NewError(connect.CodeDeadlineExceeded, &store.InstanceCommitError{Err: context.DeadlineExceeded}), code: connect.CodeDeadlineExceeded, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			operations := importOperations{

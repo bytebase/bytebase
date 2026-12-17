@@ -5361,6 +5361,7 @@
     "upgrade-now": "Nâng cấp ngay",
     "upload-license": "Tải lên giấy phép",
     "usage": {
+      "activation-limit": "Giới hạn phiên bản đã kích hoạt",
       "exceeded": "Đang dùng: {{count}} trên {{limit}}. Yêu cầu thêm: {{increase}}.",
       "free-activations": "Hãy bỏ gán giấy phép không dùng trước khi kích hoạt thêm phiên bản.",
       "free-seats": "Hãy giải phóng chỗ hoặc liên hệ quản trị viên thanh toán rồi thử lại.",

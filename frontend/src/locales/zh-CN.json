@@ -5361,6 +5361,7 @@
     "upgrade-now": "现在升级",
     "upload-license": "上传证书",
     "usage": {
+      "activation-limit": "已激活实例数上限",
       "exceeded": "已用 {{count}}，上限 {{limit}}，本次申请增加 {{increase}}。",
       "free-activations": "请先取消未使用实例的授权，再激活更多实例。",
       "free-seats": "请释放席位或联系账单管理员，然后重试。",

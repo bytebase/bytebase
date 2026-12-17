@@ -634,6 +634,55 @@ test.each([
   }
 );
 
+test("keeps successful imports and separates instance and activation limits without retrying", async () => {
+  mocks.discover.mockResolvedValue(page(branches(3)));
+  mocks.batch.mockImplementationOnce(async (request: BatchRequest) => {
+    const response = created(request);
+    const resources = ["instances", "activatedInstances"];
+    for (const [index, resource] of resources.entries()) {
+      const count = String(index + 4);
+      const info = create(ErrorInfoSchema, {
+        domain: "bytebase.com",
+        reason: "INSTANCE_LIMIT_EXCEEDED",
+        metadata: { resource, count, limit: count, increase: "1" },
+      });
+      response.results[index].outcome = {
+        case: "failure",
+        value: {
+          $typeName: "bytebase.v1.InstanceImportFailure",
+          creationOutcome: InstanceImportFailure_CreationOutcome.NOT_CREATED,
+          status: {
+            $typeName: "google.rpc.Status",
+            code: Code.ResourceExhausted,
+            message: "Server wording",
+            details: [anyPack(ErrorInfoSchema, info)],
+          },
+        },
+      };
+    }
+    return response;
+  });
+  mount();
+  await connect();
+  selectAll();
+  await startImport(3);
+  expect(
+    await screen.findByText("subscription.usage.activation-limit")
+  ).toBeVisible();
+  expect(
+    screen.getByText("subscription.usage.instance-count.title")
+  ).toBeVisible();
+  expect(screen.getByText("subscription.usage.free-activations")).toBeVisible();
+  for (const count of [4, 5]) {
+    const usage = new RegExp(
+      `usage.exceeded.*"count":${count}.*"limit":${count}.*"increase":1`
+    );
+    expect(screen.getByText(usage)).toBeVisible();
+  }
+  expect(button(/failed.retry.*"count":2/)).toBeEnabled();
+  expect(mocks.batch).toHaveBeenCalledTimes(1);
+});
+
 test("checks an instance ID edited on the Import step against the other entries", async () => {
   mocks.discover.mockResolvedValue(page(branches(2)));
   mocks.batch.mockImplementationOnce(async (request: BatchRequest) =>
