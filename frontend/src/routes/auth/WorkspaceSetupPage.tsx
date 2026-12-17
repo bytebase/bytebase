@@ -347,11 +347,18 @@ function WorkspaceSetupWizard() {
       ? []
       : validInviteAddresses(draft.emails, currentUser.email);
 
-  const finish = async ({ withoutSample = false } = {}) => {
+  const finish = async ({
+    withoutSample = false,
+    withoutInvites = false,
+  } = {}) => {
     if (isSaaSMode && !draft.teamSize) return;
     // Saved first, so another tab on the draft stops before this attempt
     // writes.
-    update(withoutSample ? { source: "own" } : {});
+    const recipients = withoutInvites ? [] : invitees;
+    update({
+      ...(withoutSample && { source: "own" as const }),
+      ...(withoutInvites && { emails: [] }),
+    });
     const superseded = supersededFromNow();
     // What the attempt learns is saved only while this tab holds setup.
     const save = (patch: Partial<SetupDraft>) => {
@@ -363,7 +370,7 @@ function WorkspaceSetupWizard() {
     const answers = {
       source: finishSource,
       team_size: draft.teamSize,
-      invite_count: invitees.length,
+      invite_count: recipients.length,
       // Kept beside `team_size` for the dashboards built on the earlier
       // wizard's team-or-solo answer.
       collaboration_type: !draft.teamSize
@@ -385,7 +392,7 @@ function WorkspaceSetupWizard() {
         // server lists the instance before it is ready, and a repeated
         // request answers with the same one.
         prepareSample: finishSource === "sample" && !draft.samplePrepared,
-        invitees,
+        invitees: recipients,
         projectGrants: draft.projectGrants ?? {},
         superseded,
       },
@@ -419,6 +426,7 @@ function WorkspaceSetupWizard() {
         setFailure({
           stage: result.stage,
           detail: serverReason(result.error),
+          seats: result.seats,
         });
       }
       setFinishing(false);
@@ -518,6 +526,7 @@ function WorkspaceSetupWizard() {
             failure={failure}
             onBack={() => show("project")}
             onFinish={() => void finish()}
+            onFinishWithoutInvites={() => void finish({ withoutInvites: true })}
             onFinishWithoutSample={() => void finish({ withoutSample: true })}
           />
         );

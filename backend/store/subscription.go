@@ -137,6 +137,9 @@ func (s *Store) compareAndSwapSubscription(ctx context.Context, workspace string
 		return false, err
 	}
 	defer tx.Rollback()
+	if err := lockSeatQuota(ctx, tx, workspace); err != nil {
+		return false, err
+	}
 	cloud := next.Plan == storepb.SubscriptionPayload_CLOUD
 	eligible, err := s.lockBillingWorkspace(ctx, tx, workspace, cloud)
 	if err != nil || !eligible {

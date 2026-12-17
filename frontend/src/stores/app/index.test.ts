@@ -136,6 +136,7 @@ const mocks = vi.hoisted(() => ({
   getInstance: vi.fn(),
   updateInstance: vi.fn(),
   deleteInstance: vi.fn(),
+  undeleteInstance: vi.fn(),
   listReleases: vi.fn(),
   getRelease: vi.fn(),
   listRevisions: vi.fn(),
@@ -237,6 +238,7 @@ vi.mock("@/api", () => ({
     getInstance: mocks.getInstance,
     updateInstance: mocks.updateInstance,
     deleteInstance: mocks.deleteInstance,
+    undeleteInstance: mocks.undeleteInstance,
   },
   changelogServiceClientConnect: {
     listChangelogs: mocks.listChangelogs,
@@ -2602,6 +2604,55 @@ describe("useAppStore", () => {
     expect(store.getState().totalInstanceCount()).toBe(3);
     expect(store.getState().userCountInIam()).toBe(7);
   });
+
+  test.each([
+    { plan: "FREE", activeLimit: 0 },
+    { plan: "CLOUD", activeLimit: 10 },
+    { plan: "ENTERPRISE", activeLimit: 2 },
+  ] as const)(
+    "$plan refreshes registration capacity after archive and restore",
+    async ({ plan, activeLimit }) => {
+      const store = createAppStore();
+      const cloud = plan === "CLOUD";
+      const counts = (total: number) =>
+        createProto(ActuatorInfoSchema, {
+          saas: cloud,
+          totalInstanceCount: total,
+          activatedInstanceCount: cloud ? total : activeLimit,
+        });
+      store.setState({
+        subscription: createProto(SubscriptionSchema, {
+          plan: PlanType[plan],
+          entitlements: {
+            maximumInstanceCount: 10,
+            maximumActiveInstanceCount: activeLimit,
+            requiresInstanceActivation: plan === "ENTERPRISE",
+          },
+        }),
+        serverInfo: counts(10),
+      });
+      const instance = createProto(InstanceSchema, {
+        name: "instances/test",
+        state: State.ACTIVE,
+        activation: cloud,
+      });
+      mocks.deleteInstance.mockResolvedValueOnce({});
+      mocks.undeleteInstance.mockResolvedValueOnce(instance);
+      mocks.getActuatorInfo
+        .mockResolvedValueOnce(counts(9))
+        .mockResolvedValueOnce(counts(10));
+      const state = store.getState();
+      const available = () =>
+        state.instanceCountLimit() - state.totalInstanceCount();
+      expect(available()).toBe(0);
+      const archived = await state.archiveInstance(instance);
+      expect(available()).toBe(1);
+      expect(state.activatedInstanceCount()).toBe(cloud ? 9 : activeLimit);
+      await state.restoreInstance(archived);
+      expect(available()).toBe(0);
+      expect(state.activatedInstanceCount()).toBe(activeLimit);
+    }
+  );
 
   test("loads authentication info without fetching actuator info", async () => {
     const info = createProto(AuthenticationInfoSchema, {

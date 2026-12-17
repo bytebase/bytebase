@@ -204,6 +204,9 @@ func (x *PaymentInfo) Equal(y *PaymentInfo) bool {
 	if p, q := x.EffectiveTime, y.EffectiveTime; (p == nil && q != nil) || (p != nil && (q == nil || p.Seconds != q.Seconds || p.Nanos != q.Nanos)) {
 		return false
 	}
+	if x.RenewalPending != y.RenewalPending {
+		return false
+	}
 	return true
 }
 

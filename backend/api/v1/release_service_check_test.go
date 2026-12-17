@@ -1,18 +1,78 @@
 package v1
 
 import (
+	"strconv"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 )
+
+func TestCloudVCSProviderUserLimit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	const workspace = "cloud"
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: workspace,
+		Payload:    &storepb.WorkspacePayload{PricingVersion: storepb.WorkspacePayload_CLOUD},
+	}, "admin@example.com")
+	require.NoError(t, err)
+	_, err = enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	require.NoError(t, err)
+	service := NewReleaseService(stores, nil)
+	touch := func(id int) error {
+		return service.touchVCSProviderUser(ctx, workspace, &v1pb.VCSUser{VcsType: v1pb.VCSType_GITHUB, UserId: strconv.Itoa(id)})
+	}
+	for i := range 10 {
+		require.NoError(t, touch(i))
+	}
+	require.NoError(t, touch(0))
+	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(touch(10)))
+	_, err = db.ExecContext(ctx, `
+		UPDATE vcs_provider_user SET last_seen_at = now() - interval '91 days'
+		WHERE workspace = $1 AND vcs_type = $2 AND user_id = '1'
+	`, workspace, v1pb.VCSType_GITHUB.String())
+	require.NoError(t, err)
+	require.NoError(t, touch(10))
+	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(touch(1)))
+	billing, err := stores.GetSubscriptionByWorkspace(ctx, workspace)
+	require.NoError(t, err)
+	require.Nil(t, billing)
+
+	ok, err := stores.CompareAndSwapCloudSubscription(ctx, workspace, nil, &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE,
+		Seat: 11, StripeSubscriptionId: "sub_test", ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)),
+	})
+	require.NoError(t, err)
+	require.True(t, ok)
+	paid, err := stores.GetSubscriptionByWorkspace(ctx, workspace)
+	require.NoError(t, err)
+	require.NoError(t, touch(1))
+	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(touch(11)))
+	occupied, err := stores.CountSeatOccupyingUsers(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, 1, occupied)
+	billing, err = stores.GetSubscriptionByWorkspace(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, paid.Etag, billing.Etag)
+
+	_, err = db.ExecContext(ctx, `UPDATE subscription SET payload = '{"plan":"CLOUD","seat":"invalid"}' WHERE workspace = $1`, workspace)
+	require.NoError(t, err)
+	require.NoError(t, touch(1), "active authors do not need a billing read")
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(touch(11)))
+}
 
 // TestCheckReleaseDatabaseTarget pins how a release check confines its
 // database targets to the project it runs in. A target naming another project

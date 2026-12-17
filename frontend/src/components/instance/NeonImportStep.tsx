@@ -149,6 +149,7 @@ export function NeonImportStep({
   const limited = failed.filter(
     (entry) => failureKind(entry.reason) === "limit"
   );
+  const limit = limited[0]?.capacity;
   const scheduled = created.filter(
     (entry) => schedule !== "off" && entry.draft.syncSeconds > 0
   ).length;
@@ -496,10 +497,14 @@ export function NeonImportStep({
                   })}
                 </div>
                 <p className="text-xs leading-4 text-error">
-                  {t("instance.neon.import.failed.limit-error")}
+                  {limit
+                    ? t("subscription.usage.exceeded", limit)
+                    : t("instance.neon.import.failed.limit-error")}
                 </p>
                 <p className="text-xs leading-4 text-control-light">
-                  {t("instance.neon.import.failed.limit-help")}
+                  {limit?.resource === "activatedInstances"
+                    ? t("subscription.usage.free-activations")
+                    : t("instance.neon.import.failed.limit-help")}
                 </p>
                 <Names entries={limited} max={6} />
               </li>

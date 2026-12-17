@@ -13600,6 +13600,7 @@ A display hint, not an access check. Plans need not inherit each other&#39;s fea
 | pending_seats | [int32](#int32) |  |  |
 | etag | [string](#string) |  | Pass this revision to UpdatePurchase or CancelPurchase. |
 | effective_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When a scheduled reduction or cancellation will take effect. |
+| renewal_pending | [bool](#bool) |  | The last confirmed Cloud term ended and renewal is not yet confirmed. Seats can remain active during grace, but the term no longer accepts edits. |
 
 
 

@@ -34,6 +34,7 @@ import {
   engineNameV1,
   extractInstanceResourceName,
 } from "@/utils";
+import { capacityFromError } from "@/utils/capacity";
 import { extractGrpcErrorMessage } from "@/utils/connect";
 import { Button } from "../ui/button";
 import {
@@ -305,6 +306,8 @@ export function InstanceFormButtons({
         .getState()
         .createInstance(payload, false, parent ? { parent } : undefined);
     } catch (error) {
+      // The quota notification already explains recovery without exposing connection details.
+      if (capacityFromError(error)) return;
       setCreateFailure({
         message: extractGrpcErrorMessage(error),
         failureCode: getSafeConnectFailureCode(error),

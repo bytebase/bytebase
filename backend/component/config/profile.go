@@ -30,6 +30,8 @@ type Profile struct {
 	// Stripe configuration for SaaS subscription purchase. Only used when SaaS is true.
 	StripeAPISecret     string
 	StripeWebhookSecret string
+	// Pausing purchases must not interrupt Stripe callbacks, reductions or cancellation.
+	CloudSeatPurchasesPaused bool
 	// LicensePrivateKey is the PEM-encoded RSA private key for signing license JWTs (SaaS only).
 	LicensePrivateKey string
 	// DataDir is the directory stores the data including Bytebase's own database, backups, etc.
@@ -74,6 +76,10 @@ func (prof *Profile) UseEmbedDB() bool {
 // StripeEnabled requires both checkout and payment confirmation to be configured.
 func (prof *Profile) StripeEnabled() bool {
 	return prof.SaaS && prof.StripeAPISecret != "" && prof.StripeWebhookSecret != ""
+}
+
+func (prof *Profile) CloudSeatPurchasesEnabled() bool {
+	return prof.StripeEnabled() && !prof.CloudSeatPurchasesPaused
 }
 
 var saasFeatureControlMap = map[string]bool{}

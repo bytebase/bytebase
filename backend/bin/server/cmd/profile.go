@@ -27,6 +27,7 @@ func getBaseProfile(dataDir string) *config.Profile {
 		ReplicaID:                  uuid.NewString(),
 		StripeAPISecret:            os.Getenv("STRIPE_API_SECRET"),
 		StripeWebhookSecret:        os.Getenv("STRIPE_WEBHOOK_SECRET"),
+		CloudSeatPurchasesPaused:   os.Getenv("CLOUD_SEAT_PURCHASES_PAUSED") == "true",
 		LicensePrivateKey:          os.Getenv("LICENSE_PRIVATE_KEY"),
 	}
 

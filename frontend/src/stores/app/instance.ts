@@ -130,6 +130,17 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
     return instance;
   };
 
+  const applyRegistrationChange = async (request: Promise<Instance>) => {
+    const { workspaceRevision } = get();
+    const instance = await cacheInstanceMutation(request);
+    if (workspaceRevision === get().workspaceRevision) {
+      await get()
+        .refreshServerInfo()
+        .catch(() => undefined);
+    }
+    return instance;
+  };
+
   return {
     ...emptyInstanceCache(),
     resetInstances: () => set(emptyInstanceCache()),
@@ -223,7 +234,6 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
     },
 
     createInstance: async (instance, validateOnly = false, options) => {
-      const { workspaceRevision } = get();
       const request = instanceServiceClientConnect.createInstance(
         createProto(CreateInstanceRequestSchema, {
           parent: options?.parent,
@@ -238,30 +248,17 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
           ),
         }
       );
-      const response = await cacheInstanceMutation(request, validateOnly);
-      if (!validateOnly && workspaceRevision === get().workspaceRevision) {
-        await get()
-          .refreshServerInfo()
-          .catch(() => undefined);
-      }
-      return response;
+      return validateOnly ? request : applyRegistrationChange(request);
     },
 
     prepareSampleProjectInstance: async (parent) => {
-      const { workspaceRevision } = get();
       // Every caller reports the failure itself, so the global error toast
       // would show it a second time.
       const request = instanceServiceClientConnect.prepareSampleProjectInstance(
         createProto(PrepareSampleProjectInstanceRequestSchema, { parent }),
         callOptions({ byCaller: true })
       );
-      const instance = await cacheInstanceMutation(request);
-      if (workspaceRevision === get().workspaceRevision) {
-        await get()
-          .refreshServerInfo()
-          .catch(() => undefined);
-      }
-      return instance;
+      return applyRegistrationChange(request);
     },
 
     updateInstance: async (instance, updateMask) => {
@@ -275,23 +272,22 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
     },
 
     archiveInstance: async (instance, force = false) => {
-      const revision = get().activationRevision;
-      await instanceServiceClientConnect.deleteInstance(
-        createProto(DeleteInstanceRequestSchema, { name: instance.name, force })
-      );
-      return upsertInstances(revision, [
-        { ...instance, state: State.DELETED },
-      ])[0];
+      const request = instanceServiceClientConnect
+        .deleteInstance(
+          createProto(DeleteInstanceRequestSchema, {
+            name: instance.name,
+            force,
+          })
+        )
+        .then(() => ({ ...instance, state: State.DELETED }));
+      return applyRegistrationChange(request);
     },
 
     restoreInstance: async (instance) => {
-      const revision = get().activationRevision;
-      await instanceServiceClientConnect.undeleteInstance(
+      const request = instanceServiceClientConnect.undeleteInstance(
         createProto(UndeleteInstanceRequestSchema, { name: instance.name })
       );
-      return upsertInstances(revision, [
-        { ...instance, state: State.ACTIVE },
-      ])[0];
+      return applyRegistrationChange(request);
     },
 
     deleteInstance: async (instance) => {

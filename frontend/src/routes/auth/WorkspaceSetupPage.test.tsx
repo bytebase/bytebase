@@ -1,3 +1,5 @@
+import { create } from "@bufbuild/protobuf";
+import { ErrorInfoSchema } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   act,
@@ -29,6 +31,7 @@ import {
 } from "@/modules/workspace-setup-guide/selection";
 import { readWorkspaceSetupFinished } from "@/modules/workspace-setup-guide/setup";
 import type { IamPolicy } from "@/types/proto-es/v1/iam_policy_pb";
+import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import type { Workspace } from "@/types/proto-es/v1/workspace_service_pb";
 import { storageKeyWorkspaceSetupDraft } from "@/utils/storage-keys";
@@ -39,6 +42,10 @@ const mocks = vi.hoisted(() => ({
   workspacePolicy: {} as IamPolicy,
   canUpdateWorkspace: true,
   isSaaSMode: true,
+  plan: 0 as PlanType,
+  used: 1,
+  refreshSubscription: vi.fn(),
+  refreshServerInfo: vi.fn(),
   sample: { available: true, instances: [] as Array<{ instance: string }> },
   introState: {} as Record<string, boolean>,
   saveIntroStateByKey: vi.fn(),
@@ -63,6 +70,10 @@ vi.mock("@/app/analytics/provider", () => ({
 
 vi.mock("@/hooks/useAppState", () => ({
   useCurrentUser: () => mocks.currentUser,
+  useSubscriptionState: () => ({
+    subscription: { plan: mocks.plan },
+    userCountLimit: 10,
+  }),
   useWorkspace: () => mocks.workspace,
   useWorkspacePermission: (permission: string) =>
     permission === "bb.workspaces.update" && mocks.canUpdateWorkspace,
@@ -82,7 +93,20 @@ vi.mock("@/stores/app", async () => {
   const state = () => ({
     currentUser: mocks.currentUser,
     workspacePolicy: mocks.workspacePolicy,
-    serverInfo: { sample: mocks.sample },
+    serverInfo: { sample: mocks.sample, userCountInIam: mocks.used },
+    subscription: { plan: mocks.plan },
+    userCountLimit: () => 10,
+    refreshSubscription: mocks.refreshSubscription,
+    refreshServerInfo: mocks.refreshServerInfo,
+    workspaceUserMapToRoles: () =>
+      new Map(
+        mocks.workspacePolicy.bindings.flatMap(({ members, role }) =>
+          members.map(
+            (member) =>
+              [member.replace(/^user:/, "users/"), new Set([role])] as const
+          )
+        )
+      ),
     isSaaSMode: () => mocks.isSaaSMode,
     updateUser: mocks.updateUser,
     updateWorkspace: mocks.updateWorkspace,
@@ -360,6 +384,14 @@ beforeEach(() => {
   } as IamPolicy;
   mocks.canUpdateWorkspace = true;
   mocks.isSaaSMode = true;
+  mocks.plan = PlanType.FREE;
+  mocks.used = 1;
+  mocks.refreshSubscription.mockImplementation(async () => ({
+    plan: mocks.plan,
+  }));
+  mocks.refreshServerInfo.mockImplementation(async () => ({
+    userCountInIam: mocks.used,
+  }));
   mocks.sample = { available: true, instances: [] };
   mocks.introState = {};
   mocks.saveIntroStateByKey.mockImplementation(({ key, newState }) => {
@@ -2254,6 +2286,119 @@ describe("WorkspaceSetupPage", () => {
   });
 
   describe("Finish", () => {
+    test("Cloud counts only new addresses and rechecks available seats before writing", async () => {
+      mocks.plan = PlanType.CLOUD;
+      mocks.used = 9;
+      mocks.workspacePolicy.bindings[0].members.push("user:ann@example.com");
+      await startAtTeam();
+      fireEvent.click(screen.getByText("2–10"));
+      enterAddress("Ann@example.com");
+      enterAddress("bob@example.com");
+      enterAddress("BOB@example.com");
+      expect(
+        screen.getByText("New seats needed: 1. Available: 1.")
+      ).toBeVisible();
+      mocks.used = 10;
+      finishAgain();
+      await screen.findByText("New seats needed: 1. Available: 0.");
+      await screen.findByRole("button", { name: "Try again" });
+      expect(writes()).toEqual([]);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove bob@example.com" })
+      );
+      finishAgain();
+      await landed();
+      expect(mocks.patchWorkspaceIamPolicy).toHaveBeenCalledWith(
+        [expect.objectContaining({ member: "user:ann@example.com" })],
+        REPORT
+      );
+    });
+
+    test("Cloud can explicitly finish without invitations when the preview is over capacity", async () => {
+      mocks.plan = PlanType.CLOUD;
+      mocks.used = 10;
+      await startAtTeam();
+      fireEvent.click(screen.getByText("2–10"));
+      enterAddress("ann@example.com");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish without invites" })
+      );
+      await landed();
+      expect(mocks.updateProjectIamPolicy).not.toHaveBeenCalled();
+      expect(mocks.patchWorkspaceIamPolicy).not.toHaveBeenCalled();
+      expect(readGuideTeamSize()).toBe("2-10");
+    });
+
+    test("Cloud waits for a successful capacity read before granting access", async () => {
+      mocks.plan = PlanType.CLOUD;
+      mocks.refreshSubscription.mockResolvedValueOnce(undefined);
+      await startAtTeam();
+      finishInviting("ann@example.com");
+      await failed();
+      expect(writes()).toEqual([]);
+
+      tryAgain();
+      await landed();
+      expect(mocks.updateProjectIamPolicy).toHaveBeenCalledTimes(1);
+      expect(mocks.patchWorkspaceIamPolicy).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(["reduce", "skip"])(
+      "Cloud can %s after a concurrent seat refusal without duplicating setup",
+      async (action) => {
+        mocks.plan = PlanType.CLOUD;
+        mocks.used = 8;
+        mocks.patchWorkspaceIamPolicy.mockRejectedValueOnce(
+          new ConnectError("capacity", Code.ResourceExhausted, undefined, [
+            {
+              desc: ErrorInfoSchema,
+              value: create(ErrorInfoSchema, {
+                domain: "bytebase.com",
+                reason: "CAPACITY_EXCEEDED",
+                metadata: {
+                  resource: "seats",
+                  count: "9",
+                  limit: "10",
+                  increase: "2",
+                },
+              }),
+            },
+          ])
+        );
+        await startAtTeam();
+        finishInviting("ann@example.com", "bob@example.com");
+        await screen.findByText("New seats needed: 2. Available: 1.");
+        expect(mocks.routerReplace).not.toHaveBeenCalled();
+        mocks.used = 9;
+        if (action === "skip") {
+          fireEvent.click(
+            screen.getByRole("button", { name: "Finish without invites" })
+          );
+        } else {
+          fireEvent.click(
+            screen.getByRole("button", { name: "Remove bob@example.com" })
+          );
+          finishAgain();
+        }
+        await landed();
+        expect(mocks.createProject).toHaveBeenCalledTimes(1);
+        expect(mocks.prepareSampleProjectInstance).toHaveBeenCalledTimes(1);
+        expect(mocks.patchWorkspaceIamPolicy).toHaveBeenCalledTimes(
+          action === "skip" ? 1 : 2
+        );
+        expect(projectBindings()).toEqual(
+          action === "skip"
+            ? [OWNER_BINDING]
+            : [
+                OWNER_BINDING,
+                ["roles/projectDeveloper", ["user:ann@example.com"]],
+                ["roles/sqlEditorExporter", ["user:ann@example.com"]],
+              ]
+        );
+      }
+    );
+
     test("creates nothing before Finish, then everything in order, and opens project databases", async () => {
       await startAtTeam({ goal: CHANGE_GOAL });
       fireEvent.click(screen.getByText("2–10"));
@@ -2266,6 +2411,8 @@ describe("WorkspaceSetupPage", () => {
       );
 
       await landed();
+      expect(mocks.refreshServerInfo).not.toHaveBeenCalled();
+      expect(mocks.refreshSubscription).not.toHaveBeenCalled();
       expect(writes()).toEqual([
         "updateUser",
         "updateWorkspace",

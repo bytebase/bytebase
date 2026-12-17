@@ -214,17 +214,23 @@ func TestCloudPricingPreview(t *testing.T) {
 
 func requireSeatGuardLimit(ctx context.Context, t *testing.T, s *SubscriptionService, limit int) {
 	t.Helper()
+	workspace := common.GetWorkspaceIDFromContext(ctx)
 	members := &storepb.Binding{Role: common.FormatRole(store.WorkspaceMemberRole)}
-	for i := 0; i < limit-1; i++ {
+	for i := range limit {
 		members.Members = append(members.Members, fmt.Sprintf("users/invite%d@example.com", i))
 	}
-	policy := &storepb.IamPolicy{Bindings: []*storepb.Binding{members}}
-	check := func() error {
-		return userCountGuard(ctx, s.store, s.licenseService, common.GetWorkspaceIDFromContext(ctx), policy, s.profile.SaaS)
-	}
-	require.NoError(t, check())
-	members.Members = append(members.Members, "users/last@example.com")
-	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(check()))
+	_, _, err := s.store.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
+		Workspace: workspace, ResourceType: storepb.Policy_WORKSPACE, Resource: common.FormatWorkspace(workspace),
+		Policy: &storepb.IamPolicy{Bindings: []*storepb.Binding{members}},
+	})
+	require.NoError(t, err)
+	_, err = s.store.PatchWorkspaceIamPolicy(ctx, &store.PatchIamPolicyMessage{
+		Workspace: workspace, Member: "users/extra@example.com", Roles: []string{members.Role},
+	})
+	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(capacityError(err)))
+	count, err := s.store.CountSeatOccupyingUsers(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, limit, count)
 }
 
 func TestCloudPreviewAfterLicenseRemoval(t *testing.T) {
@@ -310,13 +316,21 @@ func TestWorkspacePricingVersion(t *testing.T) {
 	require.Len(t, plans.Msg.Plans, 1)
 	cloud := plans.Msg.Plans[0]
 	require.Equal(t, v1pb.PlanType_CLOUD, cloud.Type)
-	require.True(t, cloud.SelfServicePurchase)
+	require.False(t, cloud.SelfServicePurchase)
 	require.Len(t, cloud.BillingMethods, 1)
 	require.Equal(t, v1pb.BillingInterval_MONTH, cloud.BillingMethods[0].Interval)
 	require.Len(t, cloud.Additionals, 1)
 	require.True(t, proto.Equal(&v1pb.PurchasePlanAdditional{
 		Type: v1pb.PurchasePlanAdditional_USER, UnitPrice: 5000, FreeCount: 10, MinimumCount: 11, MaximumCount: -1,
 	}, cloud.Additionals[0]))
+	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
+	for _, paused := range []bool{false, true} {
+		s.profile.CloudSeatPurchasesPaused = paused
+		result, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
+		require.NoError(t, err)
+		require.Equal(t, !paused, result.Msg.Plans[0].SelfServicePurchase)
+		require.True(t, proto.Equal(cloud.Additionals[0], result.Msg.Plans[0].Additionals[0]))
+	}
 	_, err = s.CreatePurchase(legacy, connect.NewRequest(&v1pb.CreatePurchaseRequest{Plan: v1pb.PlanType_CLOUD}))
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	_, err = s.UpdatePurchase(legacy, connect.NewRequest(&v1pb.UpdatePurchaseRequest{Plan: v1pb.PlanType_CLOUD}))
@@ -354,11 +368,15 @@ func TestWorkspacePricingVersion(t *testing.T) {
 		require.True(t, proto.Equal(initial.Msg, current.Msg))
 	}
 
+	cutoff, err := licenses.GetAuditLogRetentionCutoff(ctx, workspace)
+	require.NoError(t, err)
+	require.NotNil(t, cutoff)
+	require.WithinDuration(t, time.Now().AddDate(0, 0, -7), *cutoff, time.Minute)
 	audit := NewAuditLogService(s.store, licenses)
 	_, err = audit.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{}))
-	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err), "an undecided audit window must not mean unlimited visibility")
-	_, err = audit.ExportAuditLogs(ctx, connect.NewRequest(&v1pb.ExportAuditLogsRequest{Filter: `method == "GetProject"`}))
-	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+	require.NoError(t, err)
+	_, err = audit.ExportAuditLogs(ctx, connect.NewRequest(&v1pb.ExportAuditLogsRequest{Filter: `method == "GetProject"`, Format: v1pb.ExportFormat_CSV}))
+	require.NoError(t, err)
 }
 
 func TestCloudBillingUnavailable(t *testing.T) {
@@ -368,15 +386,24 @@ func TestCloudBillingUnavailable(t *testing.T) {
 	db := s.store.GetDB()
 	_, err := db.ExecContext(ctx, `UPDATE workspace SET payload = '{"pricingVersion":"CLOUD"}' WHERE resource_id = $1`, workspace)
 	require.NoError(t, err)
+	patch := &store.PatchIamPolicyMessage{Workspace: workspace, Member: "users/invited@example.com", Roles: []string{common.FormatRole(store.WorkspaceMemberRole)}}
+	_, err = s.store.PatchWorkspaceIamPolicy(ctx, patch)
+	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `INSERT INTO subscription(workspace, payload) VALUES ($1, '{"plan":"CLOUD","seat":"invalid"}')`, workspace)
 	require.NoError(t, err)
 	require.NoError(t, s.licenseService.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING))
 	instances := &InstanceService{store: s.store, profile: s.profile, licenseService: s.licenseService}
-	limits, err := instances.instanceCountGuard(ctx, workspace)
+	_, err = instances.createInstanceWithSync(ctx, connect.NewRequest(instanceCapacityRequest("demo")), false)
 	require.NoError(t, err)
-	require.Equal(t, 10, *limits.Count)
-	err = userCountGuard(ctx, s.store, s.licenseService, workspace, &storepb.IamPolicy{}, true)
-	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+	patch.Roles = nil
+	_, err = s.store.PatchWorkspaceIamPolicy(ctx, patch)
+	require.NoError(t, err)
+	patch.Roles = []string{common.FormatRole(store.WorkspaceMemberRole)}
+	_, err = s.store.PatchWorkspaceIamPolicy(ctx, patch)
+	require.ErrorIs(t, err, enterprise.ErrPolicyUnavailable)
+	count, err := s.store.CountSeatOccupyingUsers(ctx, workspace)
+	require.NoError(t, err)
+	require.Zero(t, count)
 }
 
 func TestCloudIsNotASelfHostedLicense(t *testing.T) {
@@ -417,8 +444,10 @@ func TestUnknownPricingVersion(t *testing.T) {
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		_, err = getEffectiveQueryDataPolicy(ctx, s.store, s.licenseService, 0, "project")
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
-		err = userCountGuard(ctx, s.store, s.licenseService, "unknown", &storepb.IamPolicy{}, true)
-		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+		_, err = s.store.PatchWorkspaceIamPolicy(ctx, &store.PatchIamPolicyMessage{
+			Workspace: "unknown", Member: "users/new@example.com", Roles: []string{common.FormatRole(store.WorkspaceMemberRole)},
+		})
+		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(capacityError(err)))
 
 		_, roleErr := roles.CreateRole(ctx, connect.NewRequest(&v1pb.CreateRoleRequest{}))
 		_, grantErr := grants.CreateAccessGrant(ctx, connect.NewRequest(&v1pb.CreateAccessGrantRequest{}))

@@ -224,6 +224,9 @@ message PaymentInfo {
   string etag = 11;
   // When a scheduled reduction or cancellation will take effect.
   google.protobuf.Timestamp effective_time = 12;
+  // The last confirmed Cloud term ended and renewal is not yet confirmed.
+  // Seats can remain active during grace, but the term no longer accepts edits.
+  bool renewal_pending = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 enum BillingInterval {

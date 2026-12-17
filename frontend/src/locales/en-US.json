@@ -2266,7 +2266,7 @@
           "id-help": "Choose a different instance ID.",
           "id-scope": "Must be unique in {{destination}}.",
           "limit-error": "Workspace instance limit reached.",
-          "limit-help": "Remove unused instances or raise the limit in Settings > Subscription, then retry.",
+          "limit-help": "Remove unused instances to free up space, then retry.",
           "limit-title_one": "{{count}} entry: instance limit reached",
           "limit-title_other": "{{count}} entries: instance limit reached",
           "other-help": "Retry as is, or change this entry's settings first.",
@@ -2346,7 +2346,7 @@
         "title": "Leave Neon setup?"
       },
       "limit-reached": {
-        "body": "Your plan cannot add more instances. Remove instances you no longer need, or raise the limit in Settings, Subscription.",
+        "body": "Remove unused instances to free up space, then retry.",
         "title": "Workspace instance limit reached"
       },
       "method": {
@@ -5262,12 +5262,30 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> on {{currentPlan}} will be restricted. Upgrade now to ensure continued access.",
     "plan": {
       "cloud": {
+        "audit-days": "Audit history: {{days}} days",
+        "billing-failed": "Couldn't verify your billing status. Refresh before trying again.",
+        "cancel": "Cancel paid seats",
+        "checkout": "Continue to checkout",
+        "decrease": "Remove a seat",
         "description": "Review database changes and control access to sensitive data in a workspace hosted by Bytebase.",
         "features": "Included features",
+        "in-use": "Seats in use: {{seats}}. Select at least this many seats.",
         "included": "{{users}} users included. Up to {{instances}} instances.",
+        "increase": "Add a seat",
+        "monthly": "Monthly total ({{seats}} paid)",
+        "paused": "Billing is paused. Only the included seats are available.",
+        "pending": "Pending change to {{seats}} seats. Your current limit still applies.",
         "price": "per additional user per month",
         "price-unavailable": "Couldn't load Cloud pricing.",
-        "title": "Cloud"
+        "prorate": "The additional seats will be charged now for the rest of this billing period.",
+        "purchased": "Additional seats purchased: {{seats}}",
+        "reduce": "The lower limit takes effect on {{date}}.",
+        "renewal-pending": "Renewal is pending. You can change seats once payment is confirmed.",
+        "scheduled": "Your limit will change to {{seats}} seats on {{date}}.",
+        "title": "Cloud",
+        "total-seats": "Total seats",
+        "unavailable": "Additional seats are unavailable for purchase.",
+        "unconfirmed": "Seat changes aren't confirmed yet. Refresh to check the latest status."
       },
       "enterprise": {
         "title": "Enterprise"
@@ -5354,10 +5372,15 @@
     "upgrade-now": "Upgrade Now",
     "upload-license": "Upload license",
     "usage": {
+      "exceeded": "In use: {{count}} of {{limit}}. Requested increase: {{increase}}.",
+      "free-activations": "Unassign unused licenses before activating more instances.",
+      "free-seats": "Free up seats or contact your billing administrator, then retry.",
       "instance-count": {
-        "runoutof": "You have run out of your {{total}} instance quota.",
+        "runoutof": "{{count}} of {{total}} instance slots used. Remove unused instances to free up space, then retry.",
         "title": "Instance count limit"
       },
+      "manage-seats": "Free up seats or review your seat limit, then retry.",
+      "review-seats": "Review seats",
       "user-count": {
         "remaining": "Your total user quota is {{total}}, with only {{count}} users remaining.",
         "runoutof": "You have run out of your {{total}} user quota.",
@@ -5808,6 +5831,7 @@
       "finish": "Finish",
       "finish-invite_one": "Send {{count}} invite and finish",
       "finish-invite_other": "Send {{count}} invites and finish",
+      "finish-without-invites": "Finish without invites",
       "finish-without-sample": "Finish without the sample",
       "finishing": "Setting up…",
       "invite-teammates": "Invite teammates",
@@ -5818,6 +5842,8 @@
       "progress": "Creating {{project}}…",
       "progress-sample": "Creating {{project}} and its sample database…",
       "remove-address": "Remove {{email}}",
+      "seats": "New seats needed: {{needed}}. Available: {{available}}.",
+      "seats-short": "Remove some addresses or finish without inviting anyone.",
       "size": "How many people will use Bytebase?",
       "sizes": {
         "11-50": "11–50",

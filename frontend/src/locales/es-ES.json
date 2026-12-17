@@ -2266,7 +2266,7 @@
           "id-help": "Elige otro ID de instancia.",
           "id-scope": "Debe ser único en {{destination}}.",
           "limit-error": "Se alcanzó el límite de instancias del espacio de trabajo.",
-          "limit-help": "Elimina instancias sin usar o aumenta el límite en Ajustes > Suscripción y reintenta.",
+          "limit-help": "Elimina las instancias que no uses y vuelve a intentarlo.",
           "limit-title_one": "{{count}} entrada: se alcanzó el límite de instancias",
           "limit-title_other": "{{count}} entradas: se alcanzó el límite de instancias",
           "other-help": "Reintenta tal cual o cambia antes los ajustes de esta entrada.",
@@ -2346,7 +2346,7 @@
         "title": "¿Salir de la configuración de Neon?"
       },
       "limit-reached": {
-        "body": "Tu plan no permite añadir más instancias. Quita las instancias que ya no necesites o aumenta el límite en Ajustes, Suscripción.",
+        "body": "Elimina las instancias que no uses y vuelve a intentarlo.",
         "title": "Se alcanzó el límite de instancias del espacio de trabajo"
       },
       "method": {
@@ -5262,12 +5262,30 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> puede estar restringido en {{currentPlan}}, actualice ahora para asegurar un uso adecuado.",
     "plan": {
       "cloud": {
+        "audit-days": "Historial de auditoría: {{days}} días",
+        "billing-failed": "No se pudo verificar el estado de facturación. Actualiza antes de volver a intentarlo.",
+        "cancel": "Cancelar plazas de pago",
+        "checkout": "Continuar al pago",
+        "decrease": "Quitar una plaza",
         "description": "Revisa los cambios en las bases de datos y controla el acceso a datos sensibles en un espacio de trabajo alojado por Bytebase.",
         "features": "Funciones incluidas",
+        "in-use": "Hay {{seats}} plazas en uso. Selecciona al menos esa cantidad.",
         "included": "{{users}} usuarios incluidos. Hasta {{instances}} instancias.",
+        "increase": "Añadir una plaza",
+        "monthly": "Total mensual ({{seats}} de pago)",
+        "paused": "La facturación está en pausa. Solo se pueden usar las plazas incluidas.",
+        "pending": "Cambio a {{seats}} plazas pendiente. Se mantiene el límite actual.",
         "price": "al mes por cada usuario adicional",
         "price-unavailable": "No se pudo cargar el precio de Cloud.",
-        "title": "Cloud"
+        "prorate": "Se cobrarán ahora las plazas adicionales de forma proporcional al resto del período.",
+        "purchased": "Plazas adicionales compradas: {{seats}}",
+        "reduce": "El límite inferior se aplicará el {{date}}.",
+        "renewal-pending": "La renovación está pendiente. Podrás modificar las plazas cuando se confirme el pago.",
+        "scheduled": "Tu límite cambiará a {{seats}} plazas el {{date}}.",
+        "title": "Cloud",
+        "total-seats": "Plazas totales",
+        "unavailable": "No se pueden comprar plazas adicionales en este momento.",
+        "unconfirmed": "Los cambios de plazas aún no se han confirmado. Actualiza para consultar el estado."
       },
       "enterprise": {
         "title": "Empresarial"
@@ -5354,10 +5372,15 @@
     "upgrade-now": "Actualizar ahora",
     "upload-license": "Subir licencia",
     "usage": {
+      "exceeded": "En uso: {{count}} de {{limit}}. Aumento solicitado: {{increase}}.",
+      "free-activations": "Desasigna las licencias no utilizadas antes de activar más instancias.",
+      "free-seats": "Libera plazas o contacta con el administrador de facturación y vuelve a intentarlo.",
       "instance-count": {
-        "runoutof": "Te has quedado sin tu cuota de instancias {{total}}.",
+        "runoutof": "En uso: {{count}} de {{total}} instancias. Elimina las instancias que no uses y vuelve a intentarlo.",
         "title": "Límite de cantidad de instancias"
       },
+      "manage-seats": "Libera plazas o revisa el límite de plazas y vuelve a intentarlo.",
+      "review-seats": "Revisar plazas",
       "user-count": {
         "remaining": "Su cuota total de usuarios es {{total}}, solo quedan {{count}} usuarios.",
         "runoutof": "Se ha quedado sin su cuota de usuario {{total}}.",
@@ -5808,6 +5831,7 @@
       "finish": "Finalizar",
       "finish-invite_one": "Enviar {{count}} invitación y finalizar",
       "finish-invite_other": "Enviar {{count}} invitaciones y finalizar",
+      "finish-without-invites": "Finalizar sin invitar",
       "finish-without-sample": "Finalizar sin la base de datos de ejemplo",
       "finishing": "Configurando…",
       "invite-teammates": "Invitar a compañeros",
@@ -5818,6 +5842,8 @@
       "progress": "Creando {{project}}…",
       "progress-sample": "Creando {{project}} y su base de datos de ejemplo…",
       "remove-address": "Quitar {{email}}",
+      "seats": "Plazas nuevas necesarias: {{needed}}. Disponibles: {{available}}.",
+      "seats-short": "Quite algunas direcciones o finalice sin invitar a nadie.",
       "size": "¿Cuántas personas usarán Bytebase?",
       "sizes": {
         "11-50": "11–50",

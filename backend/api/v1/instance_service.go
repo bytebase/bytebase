@@ -428,16 +428,8 @@ func (s *InstanceService) createInstanceWithSync(ctx context.Context, req *conne
 		result := s.convertToV1Instance(ctx, instanceMessage)
 		return connect.NewResponse(result), nil
 	}
-	limits, err := s.instanceCountGuard(ctx, workspaceID)
-	if err != nil {
-		return nil, err
-	}
 
-	if err := s.checkActivationLimit(ctx, workspaceID, instanceMessage.Metadata.GetActivation(), limits); err != nil {
-		return nil, err
-	}
-
-	instance, err := s.store.CreateInstance(ctx, instanceMessage, limits)
+	instance, err := s.store.CreateInstance(ctx, instanceMessage)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("instance ID %q already exists", req.Msg.InstanceId))
@@ -490,14 +482,12 @@ func (s *InstanceService) PrepareSampleProjectInstance(ctx context.Context, req 
 		return nil, sampleProjectInstanceConnectError(err)
 	}
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	limits, err := s.instanceCountGuard(ctx, workspaceID)
-	if err != nil {
-		return nil, err
+	if err := s.store.CheckInstanceCapacity(ctx, workspaceID); err != nil {
+		return nil, instanceWriteError(err)
 	}
 	instance, err := s.sampleManager.PrepareSampleProjectInstance(ctx, sample.PrepareRequest{
 		WorkspaceID: workspaceID,
 		ProjectID:   *projectID,
-		Limits:      limits,
 	})
 	if err != nil {
 		return nil, sampleProjectInstanceConnectError(err)
@@ -506,9 +496,8 @@ func (s *InstanceService) PrepareSampleProjectInstance(ctx context.Context, req 
 }
 
 func sampleProjectInstanceConnectError(err error) error {
-	var limit *store.InstanceLimitError
-	if errors.As(err, &limit) {
-		return connect.NewError(connect.CodeResourceExhausted, err)
+	if mapped := capacityError(err); mapped != nil {
+		return mapped
 	}
 	switch sample.FailureKindOf(err) {
 	case sample.FailureFailedPrecondition:
@@ -733,28 +722,6 @@ func parseInlinePrivateKey(der []byte) (any, error) {
 	return nil, errors.New("failed to parse private key")
 }
 
-const instanceExceededError = "activation instance count has reached the limit (%v)"
-
-func (s *InstanceService) checkActivationLimit(ctx context.Context, workspaceID string, activating bool, limits *store.InstanceLimits) error {
-	if !activating {
-		return nil
-	}
-	if limits.Unavailable != nil {
-		return instanceWriteError(limits.Unavailable)
-	}
-	if limits.Activated == nil {
-		return nil
-	}
-	count, err := s.store.GetActivatedInstanceCount(ctx, workspaceID)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
-	}
-	if count >= *limits.Activated {
-		return connect.NewError(connect.CodeResourceExhausted, errors.Errorf(instanceExceededError, *limits.Activated))
-	}
-	return nil
-}
-
 func (s *InstanceService) checkDataSource(ctx context.Context, instance *store.InstanceMessage, dataSource *storepb.DataSource) error {
 	if dataSource.GetId() == "" {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("data source id is required"))
@@ -918,7 +885,6 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *connect.Reque
 		Workspace:  instance.Workspace,
 		Metadata:   metadata,
 	}
-	updateActivation := false
 	updateSyncInterval := false
 	for _, path := range req.Msg.UpdateMask.Paths {
 		switch path {
@@ -961,9 +927,6 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *connect.Reque
 		case "vendor":
 			patch.Metadata.Vendor = storepb.Vendor(req.Msg.Instance.Vendor)
 		case "activation":
-			if !instance.Metadata.GetActivation() && req.Msg.Instance.Activation {
-				updateActivation = true
-			}
 			patch.Metadata.Activation = req.Msg.Instance.Activation
 		case "sync_interval":
 			updateSyncInterval = true
@@ -992,12 +955,6 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *connect.Reque
 		if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_CUSTOM_INSTANCE_SYNC_TIME, &patchedInstance); err != nil {
 			return nil, featureAccessError(err)
 		}
-	}
-
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	patch.Limits = s.instanceLimits(ctx, workspaceID)
-	if err := s.checkActivationLimit(ctx, workspaceID, updateActivation, patch.Limits); err != nil {
-		return nil, err
 	}
 
 	ins, err := s.store.UpdateInstance(ctx, patch)
@@ -1112,19 +1069,11 @@ func (s *InstanceService) UndeleteInstance(ctx context.Context, req *connect.Req
 	if activeTaskRunCount > 0 {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("instance %s has %d active task run(s); cancel them or wait for them to finish before restoring", instance.ResourceID, activeTaskRunCount))
 	}
-	limits, err := s.instanceCountGuard(ctx, instance.Workspace)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.checkActivationLimit(ctx, instance.Workspace, instance.Metadata.GetActivation(), limits); err != nil {
-		return nil, err
-	}
 
 	ins, err := s.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
 		Deleted:    &undeletePatch,
-		Limits:     limits,
 	})
 	if err != nil {
 		if common.ErrorCode(err) == common.Conflict {
@@ -1304,7 +1253,6 @@ func (s *InstanceService) AddDataSource(ctx context.Context, req *connect.Reques
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
 		Metadata:   metadata,
-		Limits:     s.instanceLimits(ctx, instance.Workspace),
 	})
 	if err != nil {
 		return nil, instanceWriteError(err)
@@ -1413,7 +1361,6 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *connect.Req
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
 		Metadata:   metadata,
-		Limits:     s.instanceLimits(ctx, instance.Workspace),
 	})
 	if err != nil {
 		return nil, instanceWriteError(err)
@@ -1634,7 +1581,6 @@ func (s *InstanceService) RemoveDataSource(ctx context.Context, req *connect.Req
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
 		Metadata:   metadata,
-		Limits:     s.instanceLimits(ctx, instance.Workspace),
 	})
 	if err != nil {
 		return nil, instanceWriteError(err)
@@ -1742,22 +1688,6 @@ func buildEnvironmentName(environmentID *string) *string {
 	return new(common.FormatEnvironment(*environmentID))
 }
 
-func (s *InstanceService) instanceCountGuard(ctx context.Context, workspaceID string) (*store.InstanceLimits, error) {
-	limits := s.instanceLimits(ctx, workspaceID)
-	if limits.Unavailable != nil {
-		return nil, instanceWriteError(limits.Unavailable)
-	}
-	count, err := s.store.CountActiveInstances(ctx, workspaceID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if count >= *limits.Count {
-		return nil, connect.NewError(connect.CodeResourceExhausted, errors.Errorf("reached the maximum instance count %d", *limits.Count))
-	}
-
-	return limits, nil
-}
-
 // validateExtraConnectionParameters refuses a parameter the engine's driver
 // would fail to connect with, such as a security risk.
 func validateExtraConnectionParameters(engine storepb.Engine, params map[string]string) error {
@@ -1767,25 +1697,9 @@ func validateExtraConnectionParameters(engine storepb.Engine, params map[string]
 	return nil
 }
 
-func (s *InstanceService) instanceLimits(ctx context.Context, workspaceID string) *store.InstanceLimits {
-	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
-	if err != nil {
-		return &store.InstanceLimits{Unavailable: enterprise.ErrPolicyUnavailable}
-	}
-	limits := &store.InstanceLimits{Count: new(policy.InstanceLimit)}
-	if !policy.Unified() {
-		limits.Activated = new(policy.ActivatedInstanceLimit)
-	}
-	return limits
-}
-
 func instanceWriteError(err error) error {
-	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
-	}
-	var limit *store.InstanceLimitError
-	if errors.As(err, &limit) {
-		return connect.NewError(connect.CodeResourceExhausted, err)
+	if mapped := capacityError(err); mapped != nil {
+		return mapped
 	}
 	return connect.NewError(connect.CodeInternal, err)
 }

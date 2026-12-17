@@ -196,6 +196,10 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 		require.Equal(t, before, after, "disabled checkout must not reserve a billing record")
 	}
 	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
+	s.profile.CloudSeatPurchasesPaused = true
+	_, err = purchase(12)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	s.profile.CloudSeatPurchasesPaused = false
 	_, err = purchase(1000010)
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	first, err := purchase(12)
@@ -263,6 +267,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantStatus, info.Msg.Status, tc)
 			assert.Equal(t, tc.wantSeats, info.Msg.Seats, tc)
+			assert.Equal(t, tc.wantStatus == v1pb.PaymentInfo_ACTIVE, info.Msg.RenewalPending, tc)
 		}
 	})
 	t.Run("cancel during collection pause", func(t *testing.T) {
@@ -300,6 +305,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 	require.NoError(t, err)
 	confirmed := checkSeats(13, 0)
 	require.Equal(t, v1pb.PaymentInfo_ACTIVE, confirmed.Status)
+	require.False(t, confirmed.RenewalPending)
 	etag := confirmed.Etag
 	mu.Lock()
 	failPreflight = true
@@ -323,8 +329,16 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 		return connect.CodeOf(err)
 	}
 	require.Equal(t, connect.CodeAborted, edit("stale"))
+	s.profile.CloudSeatPurchasesPaused = true
+	require.Equal(t, connect.CodeFailedPrecondition, edit(etag))
+	require.Equal(t, etag, checkSeats(13, 0).Etag)
+	s.profile.CloudSeatPurchasesPaused = false
 	require.Equal(t, connect.CodeUnavailable, edit(etag))
 	uncertain := checkSeats(13, 14)
+	s.profile.CloudSeatPurchasesPaused = true
+	require.Equal(t, connect.CodeFailedPrecondition, edit(uncertain.Etag))
+	require.Equal(t, uncertain.Etag, checkSeats(13, 14).Etag)
+	s.profile.CloudSeatPurchasesPaused = false
 	require.NotEqual(t, etag, uncertain.Etag)
 	mu.Lock()
 	failPreflight = true
@@ -381,6 +395,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 	require.NoError(t, err)
 	require.Equal(t, payload.CloudOrder.Buyer, preserved.Payload.CloudOrder.Buyer)
 	require.Equal(t, payload.CloudOrder.CreateTime.AsTime(), preserved.Payload.CloudOrder.CreateTime.AsTime())
+	s.profile.CloudSeatPurchasesPaused = true
 	_, err = s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
 		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 12, Etag: afterRejection.Etag,
 	}))
@@ -409,6 +424,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 	row.Payload.PendingSeat = 0
 	require.NoError(t, saveCloudBilling(ctx, s.store, workspace, row, row.Payload))
 	require.Equal(t, v1pb.PaymentInfo_CANCELED, checkSeats(10, 0).Status)
+	s.profile.CloudSeatPurchasesPaused = false
 	again, err := purchase(11)
 	require.NoError(t, err)
 	require.Equal(t, "cs_4", again.Msg.SessionId)
@@ -425,6 +441,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 func TestCloudSeatIncreaseRetry(t *testing.T) {
 	const workspace = "retry-increase"
 	s, createWorkspace := newTestSubscriptionServiceForMode(t, true, common.ReleaseModeDev)
+	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
 	ctx := context.WithValue(createWorkspace(t, workspace), common.UserContextKey, &store.UserMessage{Email: "buyer@example.com"})
 	now := time.Now().UTC().Truncate(time.Second)
 	start, end := now.Add(-15*24*time.Hour), now.Add(15*24*time.Hour)
@@ -488,6 +505,7 @@ func TestCloudSeatIncreaseRetry(t *testing.T) {
 	}
 	require.Equal(t, connect.CodeAborted, connect.CodeOf(retry()))
 	requireSeatGuardLimit(ctx, t, s, 12)
+	s.profile.CloudSeatPurchasesPaused = true
 	paid.Store(true)
 	require.NoError(t, retry())
 	requireSeatGuardLimit(ctx, t, s, 14)
@@ -567,6 +585,8 @@ func TestLegacyCloudTeamRenewal(t *testing.T) {
 	require.Equal(t, int32(12), after.Msg.Entitlements.MaximumSeatCount)
 	require.Equal(t, int32(15), after.Msg.Entitlements.MaximumInstanceCount)
 	require.Equal(t, int32(15), after.Msg.Entitlements.MaximumActiveInstanceCount)
+	_, err = s.CancelPurchase(ctx, connect.NewRequest(&v1pb.CancelPurchaseRequest{Feedback: "unused", Etag: "stale-cloud-order"}))
+	require.Equal(t, connect.CodeAborted, connect.CodeOf(err))
 
 	billing, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
 	require.NoError(t, err)

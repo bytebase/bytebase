@@ -36587,6 +36587,13 @@ components:
             - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: effective_time
           description: When a scheduled reduction or cancellation will take effect.
+        renewalPending:
+          type: boolean
+          title: renewal_pending
+          description: |-
+            The last confirmed Cloud term ended and renewal is not yet confirmed.
+             Seats can remain active during grace, but the term no longer accepts edits.
+          readOnly: true
       title: PaymentInfo
       additionalProperties: false
     bytebase.v1.PaymentInfo.Status:

@@ -1,3 +1,4 @@
+import { ErrorInfoSchema } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { errorToJson } from "@connectrpc/connect/protocol-connect";
 import { describe, expect, it } from "vitest";
@@ -198,6 +199,69 @@ describe("Agent API recovery", () => {
         requiredPlan: "TEAM",
       },
     });
+  });
+
+  it("distinguishes an unavailable feature from an upgrade and an IAM denial", () => {
+    const message =
+      "feature FEATURE_ENTERPRISE_SSO is unavailable in this workspace";
+    expect(getAgentApiRecovery({}, permissionError(message))).toEqual({
+      kind: "feature-unavailable",
+      feature: "FEATURE_ENTERPRISE_SSO",
+    });
+    const denial = errorToJson(typedPermissionError(), undefined);
+    expect(
+      getAgentApiRecovery({}, responseResult(403, { ...denial, message }))?.kind
+    ).toBe("permission-denied");
+    expect(
+      getAgentApiRecovery(
+        {},
+        permissionError(message.replace("ENTERPRISE_SSO", "UNKNOWN"))
+      )?.kind
+    ).toBe("api-error");
+  });
+
+  it("keeps only validated capacity evidence for wire and typed errors", () => {
+    const error = new ConnectError(
+      "private-diagnostic",
+      Code.ResourceExhausted
+    );
+    error.details.push({
+      desc: ErrorInfoSchema,
+      value: {
+        domain: "bytebase.com",
+        reason: "CAPACITY_EXCEEDED",
+        metadata: {
+          resource: "seats",
+          count: "15",
+          limit: "10",
+          increase: "2",
+          extra: "private-detail",
+        },
+      },
+    });
+    const expected = {
+      kind: "capacity-exceeded",
+      capacity: { resource: "seats", count: 15, limit: 10, increase: 2 },
+    };
+    const response = errorToJson(error, undefined);
+    expect(getAgentApiRecovery({}, responseResult(429, response))).toEqual(
+      expected
+    );
+    const typed = agentApiErrorResult(undefined, error, "Failed");
+    expect(getAgentApiRecovery({}, typed)).toEqual({
+      ...expected,
+      source: "api-client",
+    });
+    expect(typed).not.toContain("private-");
+    expect(
+      getAgentApiRecovery(
+        {},
+        responseResult(429, {
+          code: "resource_exhausted",
+          message: "reached the maximum instance count 10",
+        })
+      )
+    ).toEqual({ kind: "api-error", code: Code.ResourceExhausted });
   });
 
   it("keeps instance activation separate from plan entitlement", () => {

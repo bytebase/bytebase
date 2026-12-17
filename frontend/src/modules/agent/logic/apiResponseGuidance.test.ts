@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { ErrorInfoSchema } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { errorToJson } from "@connectrpc/connect/protocol-connect";
 import { describe, expect, test } from "vitest";
 import { getAgentApiRecoveryGuidance } from "./apiResponseGuidance";
 import type { Message } from "./types";
@@ -476,6 +479,60 @@ describe("getAgentApiRecoveryGuidance", () => {
     expect(guidance).not.toContain("get_just_in_time_overview");
     expect(guidance).not.toContain("Request temporary access");
     expect(guidance).not.toContain("prepare_access_grant_draft");
+  });
+
+  test.each([
+    ["seats", "billing manager"],
+    ["instances", "instance slot"],
+    ["activatedInstances", "activation assignment"],
+  ])(
+    "targets capacity advice to %s without upgrading or retrying",
+    (resource, help) => {
+      const error = new ConnectError(
+        "Limit",
+        Code.ResourceExhausted,
+        undefined,
+        [
+          {
+            desc: ErrorInfoSchema,
+            value: {
+              domain: "bytebase.com",
+              reason: "CAPACITY_EXCEEDED",
+              metadata: { resource, count: "9", limit: "10", increase: "2" },
+            },
+          },
+        ]
+      );
+      const result = JSON.stringify({
+        status: 429,
+        response: errorToJson(error, undefined),
+      });
+      const guidance = getAgentApiRecoveryGuidance([
+        { role: "user" },
+        ...observation(result),
+      ]);
+      expect(guidance).toContain(help);
+      expect(guidance).toContain("Never retry");
+      expect(guidance).not.toContain("paid-feature requirement");
+      if (resource !== "seats")
+        expect(guidance).not.toContain("billing manager");
+    }
+  );
+
+  test("does not suggest buying access to an unavailable feature", () => {
+    const result = JSON.stringify({
+      status: 403,
+      response: {
+        code: "permission_denied",
+        message: "feature FEATURE_SCIM is unavailable in this workspace",
+      },
+    });
+    const guidance = getAgentApiRecoveryGuidance([
+      { role: "user" },
+      ...observation(result),
+    ]);
+    expect(guidance).toContain("unavailable in this workspace");
+    expect(guidance).not.toContain("paid-feature requirement");
   });
 
   test("supplies paid-feature guidance only after an explicit failed response", () => {

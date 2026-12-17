@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"sync/atomic"
 	"testing"
@@ -288,7 +289,13 @@ func TestImportEntryErrorModel(t *testing.T) {
 		{name: "destination deleted", validate: true, err: connect.NewError(connect.CodeNotFound, errors.New("project not found")), code: connect.CodeNotFound, reason: reasonDestinationNotFound, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{name: "validation hit a server error", validate: true, err: connect.NewError(connect.CodeInternal, errors.New("metadata read failed")), code: connect.CodeInternal, reason: reasonInstanceValidationFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{name: "canceled during validation", validate: true, err: connect.NewError(connect.CodeCanceled, context.Canceled), code: connect.CodeCanceled, reason: reasonRequestCanceled, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
-		{name: "instance limit", err: connect.NewError(connect.CodeResourceExhausted, errors.New("limit reached")), code: connect.CodeResourceExhausted, reason: reasonInstanceLimitExceeded, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
+		{
+			name: "instance limit",
+			err:  instanceWriteError(&store.CapacityError{Resource: store.CapacityInstances, Count: 10, Limit: 10, Increase: 1}),
+			code: connect.CodeResourceExhausted, reason: reasonInstanceLimitExceeded, outcome: v1pb.InstanceImportFailure_NOT_CREATED,
+			metadata: map[string]string{"resource": "instances", "count": "10", "limit": "10", "increase": "1"},
+		},
+		{name: "policy unavailable at commit", err: instanceWriteError(enterprise.ErrPolicyUnavailable), code: connect.CodeUnavailable, reason: reasonInstanceValidationFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{name: "instance ID taken", err: connect.NewError(connect.CodeAlreadyExists, errors.New("exists")), code: connect.CodeAlreadyExists, reason: reasonInstanceIDExists, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{name: "write failure", err: connect.NewError(connect.CodeInternal, errors.New("connection reset")), code: connect.CodeInternal, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},
 		{name: "canceled during the write", err: connect.NewError(connect.CodeCanceled, context.Canceled), code: connect.CodeCanceled, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},
@@ -386,8 +393,145 @@ func TestCreateInstanceRejectsMissingEnvironment(t *testing.T) {
 }
 
 func TestSampleQuotaFailureStatus(t *testing.T) {
-	err := sampleProjectInstanceConnectError(errors.Join(errors.New("sample preparation failed"), &store.InstanceLimitError{Limit: 1}))
+	err := sampleProjectInstanceConnectError(errors.Join(errors.New("sample preparation failed"), &store.CapacityError{Resource: store.CapacityInstances, Count: 1, Limit: 1, Increase: 1}))
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+	err = sampleProjectInstanceConnectError(errors.Join(errors.New("sample preparation failed"), enterprise.ErrPolicyUnavailable))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+}
+
+func instanceCapacityRequest(id string) *v1pb.CreateInstanceRequest {
+	return &v1pb.CreateInstanceRequest{InstanceId: id, Instance: &v1pb.Instance{
+		Title:       id,
+		Engine:      v1pb.Engine_POSTGRES,
+		DataSources: []*v1pb.DataSource{{Id: "admin", Type: v1pb.DataSourceType_ADMIN, Host: "db.example.com"}},
+	}}
+}
+
+func TestSignedInstanceCapacityBypassesStalePolicy(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		saas bool
+		plan v1pb.PlanType
+	}{
+		{name: "self-hosted", plan: v1pb.PlanType_ENTERPRISE},
+		{name: "legacy-cloud", saas: true, plan: v1pb.PlanType_TEAM},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			subscriptions, createWorkspace := newTestSubscriptionService(t, tc.saas)
+			ctx := createWorkspace(t, tc.name)
+			service := &InstanceService{store: subscriptions.store, profile: &config.Profile{SaaS: tc.saas}, licenseService: subscriptions.licenseService}
+			setLimit := func(limit int) {
+				t.Helper()
+				token, err := service.licenseService.CreateLicense(&enterprise.LicenseParams{Plan: tc.plan.String(), WorkspaceID: tc.name, Seats: 10, Instances: limit})
+				require.NoError(t, err)
+				require.NoError(t, service.store.UpdateLicense(ctx, tc.name, token))
+			}
+			setLimit(2)
+			policy, err := service.licenseService.FeaturePolicy(ctx, tc.name)
+			require.NoError(t, err)
+			require.Equal(t, 2, policy.InstanceLimit)
+			_, err = service.createInstanceWithSync(ctx, connect.NewRequest(instanceCapacityRequest("first")), false)
+			require.NoError(t, err)
+
+			setLimit(1)
+			_, err = service.createInstanceWithSync(ctx, connect.NewRequest(instanceCapacityRequest("second")), false)
+			require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+			service.licenseService.InvalidateCache(tc.name)
+			policy, err = service.licenseService.FeaturePolicy(ctx, tc.name)
+			require.NoError(t, err)
+			require.Equal(t, 1, policy.InstanceLimit)
+			setLimit(2)
+			_, err = service.createInstanceWithSync(ctx, connect.NewRequest(instanceCapacityRequest("second")), false)
+			require.NoError(t, err)
+			setLimit(1)
+			_, err = service.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
+				Instance:   &v1pb.Instance{Name: "instances/second", Title: "Renamed"},
+				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+			}))
+			require.NoError(t, err)
+			_, err = service.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{Workspace: tc.name, ResourceID: new("second"), Deleted: new(true)})
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestCloudInstanceCapacity(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, "cloud")
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: "cloud",
+		Payload:    &storepb.WorkspacePayload{PricingVersion: storepb.WorkspacePayload_CLOUD},
+	}, "admin@example.com")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'cloud', 'Project A')`)
+	require.NoError(t, err)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	require.NoError(t, err)
+	service := &InstanceService{store: stores, profile: &config.Profile{SaaS: true}, licenseService: licenses}
+	for i := range 10 {
+		req := instanceCapacityRequest(fmt.Sprintf("instance-%d", i))
+		if i%2 == 0 {
+			req.Parent = new("projects/project-a")
+		}
+		_, err := service.createInstanceWithSync(ctx, connect.NewRequest(req), false)
+		require.NoError(t, err)
+	}
+	_, err = db.ExecContext(ctx, `UPDATE project SET deleted = TRUE WHERE resource_id = 'project-a' AND workspace = 'cloud'`)
+	require.NoError(t, err)
+	_, err = service.createInstanceWithSync(ctx, connect.NewRequest(instanceCapacityRequest("excess")), false)
+	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+	info := statusErrorInfo(t, importStatus(err))
+	require.Equal(t, "CAPACITY_EXCEEDED", info.Reason)
+	require.Equal(t, map[string]string{"resource": "instances", "count": "10", "limit": "10", "increase": "1"}, info.Metadata)
+	projects := &ProjectService{store: stores}
+	_, err = projects.UndeleteProject(ctx, connect.NewRequest(&v1pb.UndeleteProjectRequest{Name: "projects/project-a"}))
+	require.NoError(t, err)
+
+	missing := instanceCapacityRequest("missing").Instance
+	missing.Name = "instances/missing"
+	_, err = service.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
+		Instance: missing, AllowMissing: true, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+	}))
+	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+	_, err = stores.UpdateInstance(ctx, &store.UpdateInstanceMessage{Workspace: "cloud", ResourceID: new("instance-1"), Deleted: new(true)})
+	require.NoError(t, err)
+	results := runImport(ctx, neonImportRequest(neonImportEntry("one", "one"), neonImportEntry("two", "two")), true, importOperations{
+		resolve: func(context.Context, *v1pb.InstanceImport) (*importTarget, error) {
+			return &importTarget{engine: v1pb.Engine_POSTGRES, vendor: v1pb.Vendor_NEON, dataSource: &v1pb.DataSource{
+				Id: "admin", Type: v1pb.DataSourceType_ADMIN, Host: "ep.neon.tech", UseSsl: true, VerifyTlsCertificate: true,
+			}}, nil
+		},
+		create: func(ctx context.Context, req *connect.Request[v1pb.CreateInstanceRequest]) (*connect.Response[v1pb.Instance], error) {
+			if req.Msg.ValidateOnly {
+				// Bypass only the remote connection test; register against real metadata.
+				return connect.NewResponse(req.Msg.Instance), nil
+			}
+			return service.createInstanceWithSync(ctx, req, false)
+		},
+	})
+	require.Len(t, results, 2)
+	imported := 0
+	for _, result := range results {
+		if result.GetImported() != nil {
+			imported++
+			continue
+		}
+		failure := result.GetFailure()
+		require.NotNil(t, failure)
+		require.Equal(t, v1pb.InstanceImportFailure_NOT_CREATED, failure.CreationOutcome)
+		detail := statusErrorInfo(t, failure.Status)
+		require.Equal(t, reasonInstanceLimitExceeded, detail.Reason)
+		require.Equal(t, info.Metadata, detail.Metadata)
+	}
+	require.Equal(t, 1, imported)
+	_, err = service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: "instances/instance-1"}))
+	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+	count, err := stores.CountActiveInstances(ctx, "cloud")
+	require.NoError(t, err)
+	require.Equal(t, 10, count)
 }
 
 func TestInstanceGrowthPolicyUnavailable(t *testing.T) {
@@ -398,25 +542,21 @@ func TestInstanceGrowthPolicyUnavailable(t *testing.T) {
 		Payload:    &storepb.WorkspacePayload{PricingVersion: 99},
 	}, "admin@example.com")
 	require.NoError(t, err)
-	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
-	require.NoError(t, err)
-	service := &InstanceService{store: stores, profile: &config.Profile{SaaS: true}, licenseService: licenses}
-	_, err = service.ImportInstances(ctx, connect.NewRequest(neonImportRequest(neonImportEntry("one", "branch"))))
-	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
-	request := &v1pb.CreateInstanceRequest{InstanceId: "test", Instance: &v1pb.Instance{
-		Title:       "Test",
-		Engine:      v1pb.Engine_POSTGRES,
-		DataSources: []*v1pb.DataSource{{Id: "admin", Type: v1pb.DataSourceType_ADMIN, Host: "db.example.com"}},
-	}}
-	_, err = service.CreateInstance(ctx, connect.NewRequest(request))
-	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
-
+	request := instanceCapacityRequest("test")
 	instance, err := convertToStoreInstance(request.InstanceId, request.Instance)
 	require.NoError(t, err)
 	instance.Workspace = "unknown"
 	instance.Metadata.Activation = true
 	_, err = stores.CreateInstance(ctx, instance)
 	require.NoError(t, err)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	require.NoError(t, err)
+	service := &InstanceService{store: stores, profile: &config.Profile{SaaS: true}, licenseService: licenses}
+	_, err = service.ImportInstances(ctx, connect.NewRequest(neonImportRequest(neonImportEntry("one", "branch"))))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+	request.InstanceId = "another"
+	_, err = service.CreateInstance(ctx, connect.NewRequest(request))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	patch := &v1pb.UpdateInstanceRequest{
 		Instance:   &v1pb.Instance{Name: "instances/test", Title: "Updated"},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
@@ -428,5 +568,9 @@ func TestInstanceGrowthPolicyUnavailable(t *testing.T) {
 	require.NoError(t, err)
 	patch.Instance.Activation = true
 	_, err = service.UpdateInstance(ctx, connect.NewRequest(patch))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+	_, err = stores.UpdateInstance(ctx, &store.UpdateInstanceMessage{Workspace: "unknown", ResourceID: new("test"), Deleted: new(true)})
+	require.NoError(t, err)
+	_, err = service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: "instances/test"}))
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 }

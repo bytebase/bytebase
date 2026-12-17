@@ -321,6 +321,14 @@ export declare type PaymentInfo = Message<"bytebase.v1.PaymentInfo"> & {
    * @generated from field: google.protobuf.Timestamp effective_time = 12;
    */
   effectiveTime?: Timestamp | undefined;
+
+  /**
+   * The last confirmed Cloud term ended and renewal is not yet confirmed.
+   * Seats can remain active during grace, but the term no longer accepts edits.
+   *
+   * @generated from field: bool renewal_pending = 13;
+   */
+  renewalPending: boolean;
 };
 
 /**

@@ -1,3 +1,5 @@
+import { getUserName } from "@/lib/resourceName";
+
 type InviteEntry = {
   address: string;
   // Why the entry is shown but not sent.
@@ -72,3 +74,17 @@ export const validInviteAddresses = (
   describeInviteAddresses(addresses, ownerEmail)
     .filter((entry) => !entry.problem)
     .map((entry) => entry.address.toLowerCase());
+
+export type InviteSeats = { needed: number; available: number };
+
+export const inviteSeats = (
+  invitees: readonly string[],
+  members: ReadonlyMap<string, Set<string>>,
+  used: number,
+  limit: number
+): InviteSeats => ({
+  needed: [...new Set(invitees)].filter(
+    (email) => !members.has(getUserName(email))
+  ).length,
+  available: Math.max(0, limit - used),
+});

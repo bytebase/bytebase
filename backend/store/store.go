@@ -21,6 +21,8 @@ type Store struct {
 	dbConnManager *DBConnectionManager
 	enableCache   bool
 
+	capacityResolver    CapacityResolver
+	capacitySaaS        bool
 	cloudPricingPreview CloudPricingPreview
 
 	// Cache.

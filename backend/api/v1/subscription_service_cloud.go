@@ -34,6 +34,10 @@ func cloudSubscriptionChanged() error {
 	return connect.NewError(connect.CodeAborted, stripeplugin.ErrCloudSubscriptionChanged)
 }
 
+func cloudPurchasesUnavailable() error {
+	return connect.NewError(connect.CodeFailedPrecondition, errors.New("additional Cloud seats are unavailable for purchase"))
+}
+
 func paymentDeclined(err error) bool {
 	var stripeErr *stripego.Error
 	return errors.As(err, &stripeErr) && stripeErr.HTTPStatusCode == http.StatusPaymentRequired
@@ -117,8 +121,8 @@ func (s *SubscriptionService) createCloudCheckout(ctx context.Context, workspace
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	if !s.profile.StripeEnabled() {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("checkout is not configured"))
+	if !s.profile.CloudSeatPurchasesEnabled() {
+		return nil, cloudPurchasesUnavailable()
 	}
 
 	buyer, err := cloudBuyer(ctx)
@@ -212,6 +216,10 @@ func (s *SubscriptionService) updateCloudSeats(ctx context.Context, existing *st
 		return nil, cloudSubscriptionChanged()
 	}
 	order := p
+	increaseDisabled := model.Seats > p.Seat && !s.profile.CloudSeatPurchasesEnabled()
+	if increaseDisabled && p.PendingSeat == 0 {
+		return nil, cloudPurchasesUnavailable()
+	}
 	if p.PendingSeat == 0 {
 		if model.Seats == p.Seat {
 			return connect.NewResponse(&v1pb.PurchaseResponse{}), nil
@@ -241,6 +249,10 @@ func (s *SubscriptionService) updateCloudSeats(ctx context.Context, existing *st
 			}
 		}
 		return connect.NewResponse(&v1pb.PurchaseResponse{}), nil
+	}
+	// A pending increase may reconcile while paused, but cannot issue a new charge.
+	if increaseDisabled {
+		return nil, cloudPurchasesUnavailable()
 	}
 	if p.PendingSeat == 0 {
 		if err := saveCloudBilling(ctx, s.store, existing.Workspace, existing, order); err != nil {

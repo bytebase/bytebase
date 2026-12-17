@@ -70,22 +70,25 @@ export function CreateInstanceView({
     !!parent &&
     isValidProjectName(parent);
 
-  // Check instance limit on mount
+  // Refreshes during a partial import must not dismiss the results or draft.
+  const checkedQuota = useRef(false);
   useEffect(() => {
-    if (subscriptionUnavailable) return;
+    if (subscriptionUnavailable || checkedQuota.current) return;
+    checkedQuota.current = true;
     const store = useAppStore.getState();
-    if (store.instanceCountLimit() <= store.activatedInstanceCount()) {
+    if (store.instanceCountLimit() <= totalInstanceCount) {
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
         title: t("subscription.usage.instance-count.title"),
         description: t("subscription.usage.instance-count.runoutof", {
+          count: totalInstanceCount,
           total: store.instanceCountLimit(),
         }),
       });
       onDismiss();
     }
-  }, [canPrepareSampleProjectInstance, onDismiss, subscriptionUnavailable, t]);
+  }, [onDismiss, subscriptionUnavailable, t, totalInstanceCount]);
 
   if (subscriptionUnavailable) return <SubscriptionLoadError />;
 

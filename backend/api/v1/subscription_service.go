@@ -346,13 +346,11 @@ func (s *SubscriptionService) CancelPurchase(ctx context.Context, req *connect.R
 	if err != nil {
 		return nil, err
 	}
-	if cloud {
-		if !managedCloudPurchase(existing) {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no Cloud subscription to cancel"))
-		}
-		if req.Msg.Etag == "" || req.Msg.Etag != existing.Etag {
-			return nil, cloudSubscriptionChanged()
-		}
+	if cloud && !managedCloudPurchase(existing) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no Cloud subscription to cancel"))
+	}
+	if (cloud && req.Msg.Etag == "") || (req.Msg.Etag != "" && (existing == nil || req.Msg.Etag != existing.Etag)) {
+		return nil, cloudSubscriptionChanged()
 	}
 
 	feedback := req.Msg.Feedback
@@ -455,6 +453,9 @@ func (s *SubscriptionService) GetPaymentInfo(ctx context.Context, _ *connect.Req
 
 	info.Currency = string(sub.Currency)
 	info.CancelAtPeriodEnd = info.CancelAtPeriodEnd || sub.CancelAtPeriodEnd
+	if cloud && info.Status == v1pb.PaymentInfo_ACTIVE && !info.CancelAtPeriodEnd {
+		info.RenewalPending = !now.Before(payload.ExpiresAt.AsTime())
+	}
 	inv, err := stripeplugin.FindLastPaidInvoice(sub)
 	if err != nil {
 		if !cloud {
@@ -559,7 +560,7 @@ func (s *SubscriptionService) ListPurchasePlans(ctx context.Context, _ *connect.
 
 		plan := &v1pb.PurchasePlan{
 			Type:                convertStorePlanToV1(p),
-			SelfServicePurchase: limit.SelfServicePurchase,
+			SelfServicePurchase: limit.SelfServicePurchase && (!cloud || s.profile.CloudSeatPurchasesEnabled()),
 		}
 		if limit.SelfServicePurchase {
 			plan.Additionals = []*v1pb.PurchasePlanAdditional{
