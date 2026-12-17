@@ -317,14 +317,6 @@ func (s *Store) ListProjectIamPolicies(ctx context.Context, workspaceID string, 
 	return policyMap, nil
 }
 
-func (s *Store) GetWorkspaceIamPolicySnapshot(ctx context.Context, workspaceID string) (*IamPolicyMessage, error) {
-	return s.GetWorkspaceIamPolicy(ctx, workspaceID)
-}
-
-func (s *Store) GetProjectIamPolicySnapshot(ctx context.Context, workspaceID string, projectID string) (*IamPolicyMessage, error) {
-	return s.GetProjectIamPolicy(ctx, workspaceID, projectID)
-}
-
 func (s *Store) getIamPolicy(ctx context.Context, find *FindPolicyMessage) (*IamPolicyMessage, error) {
 	find.Type = new(storepb.Policy_IAM)
 	policy, err := s.GetPolicy(ctx, find)
