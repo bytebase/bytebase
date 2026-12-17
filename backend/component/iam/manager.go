@@ -49,7 +49,39 @@ func (m *Manager) CheckProjectWidePermission(ctx context.Context, p permission.P
 	return m.doCheckPermission(ctx, p, user, workspaceID, true /* projectWideOnly */, projectIDs...)
 }
 
-func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission, user *store.UserMessage, workspaceID string, projectWideOnly bool, projectIDs ...string) (bool, error) {
+// GetProjectsWithPermission returns the set of the given projects in which
+// CheckPermission would grant the user the permission. It reads all the project
+// policies in one query. The caller passes projects that exist in the workspace;
+// unlike CheckPermission, it does not report an unknown one as an error.
+func (m *Manager) GetProjectsWithPermission(ctx context.Context, p permission.Permission, user *store.UserMessage, workspaceID string, projectIDs []string) (map[string]bool, error) {
+	granted := make(map[string]bool, len(projectIDs))
+	workspaceGranted, err := m.CheckPermission(ctx, p, user, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if workspaceGranted {
+		for _, projectID := range projectIDs {
+			granted[projectID] = true
+		}
+		return granted, nil
+	}
+
+	policies, err := m.store.ListProjectIamPolicies(ctx, workspaceID, projectIDs)
+	if err != nil {
+		return nil, err
+	}
+	getPermissions, getGroupMembers := m.policyLookups(ctx, workspaceID)
+	for projectID, policy := range policies {
+		if check(user, p, policy, getPermissions, getGroupMembers, false /* skipAllUsers */, false /* projectWideOnly */) {
+			granted[projectID] = true
+		}
+	}
+	return granted, nil
+}
+
+// policyLookups returns the role and group lookups check needs. A failed lookup
+// grants nothing.
+func (m *Manager) policyLookups(ctx context.Context, workspaceID string) (func(role string) map[permission.Permission]bool, func(groupName string) map[string]bool) {
 	getPermissions := func(role string) map[permission.Permission]bool {
 		perms, _ := m.GetPermissions(ctx, workspaceID, role)
 		return perms
@@ -58,6 +90,11 @@ func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission
 		members, _ := m.store.GetGroupMembersSnapshot(ctx, workspaceID, groupName)
 		return members
 	}
+	return getPermissions, getGroupMembers
+}
+
+func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission, user *store.UserMessage, workspaceID string, projectWideOnly bool, projectIDs ...string) (bool, error) {
+	getPermissions, getGroupMembers := m.policyLookups(ctx, workspaceID)
 
 	policyMessage, err := m.store.GetWorkspaceIamPolicySnapshot(ctx, workspaceID)
 	if err != nil {

@@ -166,6 +166,70 @@ func TestSearchDatabases(t *testing.T) {
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
+func TestBatchGetDatabases(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A'), ('project-b', 'default', 'Project B');
+		INSERT INTO instance (resource_id, workspace) VALUES ('prod', 'default');
+		INSERT INTO db (instance, name, project) VALUES ('prod', 'a1', 'project-a'), ('prod', 'a2', 'project-a'), ('prod', 'b1', 'project-b');
+	`)
+	require.NoError(t, err)
+	_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject("project-a"), func(policy *storepb.IamPolicy) error {
+		policy.Bindings = []*storepb.Binding{{Role: "roles/projectDeveloper", Members: []string{"users/dev@example.com"}}}
+		return nil
+	})
+	require.NoError(t, err)
+	iamManager, err := iam.NewManager(stores, nil, false)
+	require.NoError(t, err)
+	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+
+	const (
+		a1      = "instances/prod/databases/a1"
+		a2      = "instances/prod/databases/a2"
+		hidden  = "instances/prod/databases/b1"
+		missing = "instances/prod/databases/missing"
+	)
+	for _, tc := range []struct {
+		name       string
+		names      []string
+		wantCode   connect.Code
+		wantErr    string
+		wantDenied bool
+	}{
+		{name: "granted, in request order", names: []string{a2, a1}},
+		{name: "none", names: nil},
+		{name: "hidden", names: []string{a1, hidden}, wantCode: connect.CodeNotFound, wantErr: `database "` + hidden + `" not found`, wantDenied: true},
+		{name: "missing", names: []string{a1, missing}, wantCode: connect.CodeNotFound, wantErr: `database "` + missing + `" not found`},
+		{name: "hidden before missing", names: []string{hidden, missing}, wantCode: connect.CodeNotFound, wantErr: `database "` + hidden + `" not found`, wantDenied: true},
+		{name: "hidden before malformed", names: []string{hidden, "malformed"}, wantCode: connect.CodeNotFound, wantErr: `database "` + hidden + `" not found`, wantDenied: true},
+		{name: "missing before hidden", names: []string{missing, hidden}, wantCode: connect.CodeNotFound, wantErr: `database "` + missing + `" not found`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			denied := false
+			callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+			callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: "dev@example.com"})
+			callerCtx = common.WithSetPermissionDenied(callerCtx, func() { denied = true })
+			resp, err := service.BatchGetDatabases(callerCtx, connect.NewRequest(&v1pb.BatchGetDatabasesRequest{Parent: "-", Names: tc.names}))
+			require.Equal(t, tc.wantDenied, denied)
+			if tc.wantErr != "" {
+				require.Equal(t, tc.wantCode, connect.CodeOf(err))
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			var names []string
+			for _, database := range resp.Msg.Databases {
+				names = append(names, database.Name)
+			}
+			require.Equal(t, tc.names, names)
+		})
+	}
+}
+
 func TestShouldDiffSchemaViaSDL(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
