@@ -36,7 +36,6 @@ type UpdateUserMessage struct {
 	Email        *string
 	Name         *string
 	PasswordHash *string
-	Delete       *bool
 	MFAConfig    *storepb.MFAConfig
 	Profile      *storepb.UserProfile
 	Phone        *string
@@ -563,12 +562,24 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage) (*UserMessa
 	return user, nil
 }
 
-// UpdateUser updates a user.
+// DeactivateUser soft-deletes the user. A principal is not scoped to a workspace
+// in SaaS mode, so nothing acting for one workspace may deactivate it there.
+func (s *Store) DeactivateUser(ctx context.Context, user *UserMessage, saas bool) (*UserMessage, error) {
+	if saas {
+		return nil, common.Errorf(common.Invalid, "cannot deactivate a user in SaaS mode")
+	}
+	return s.updatePrincipal(ctx, user, qb.Q().Space("deleted = ?", true))
+}
+
+// ReactivateUser restores a deactivated user.
+func (s *Store) ReactivateUser(ctx context.Context, user *UserMessage) (*UserMessage, error) {
+	return s.updatePrincipal(ctx, user, qb.Q().Space("deleted = ?", false))
+}
+
+// UpdateUser updates a user. Use DeactivateUser and ReactivateUser to change
+// whether the user is active.
 func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
 	set := qb.Q()
-	if v := patch.Delete; v != nil {
-		set.Comma("deleted = ?", *v)
-	}
 	if v := patch.Name; v != nil {
 		set.Comma("name = ?", *v)
 	}
@@ -600,7 +611,10 @@ func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch 
 	if set.Len() == 0 {
 		return currentUser, nil
 	}
+	return s.updatePrincipal(ctx, currentUser, set)
+}
 
+func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, set *qb.Query) (*UserMessage, error) {
 	sql, args, err := qb.Q().Space(`UPDATE principal SET ? WHERE id = ?
 		RETURNING id, deleted, email, name, password_hash, mfa_config, phone, profile, created_at`,
 		set, currentUser.ID).ToSQL()

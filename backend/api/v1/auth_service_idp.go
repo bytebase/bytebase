@@ -181,7 +181,7 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 			return nil, err
 		}
 		// Undelete the user when login via SSO.
-		user, err = s.store.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: &undeletePatch})
+		user, err = s.store.ReactivateUser(ctx, user)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to undelete user"))
 		}

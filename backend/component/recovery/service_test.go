@@ -889,8 +889,12 @@ func createRecoveryUser(ctx context.Context, t *testing.T, stores *store.Store, 
 		Profile:      profile,
 	})
 	require.NoError(t, err)
-	if deleted || mfa != nil {
-		_, err = stores.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: &deleted, MFAConfig: mfa})
+	if mfa != nil {
+		user, err = stores.UpdateUser(ctx, user, &store.UpdateUserMessage{MFAConfig: mfa})
+		require.NoError(t, err)
+	}
+	if deleted {
+		_, err = stores.DeactivateUser(ctx, user, false)
 		require.NoError(t, err)
 	}
 }
