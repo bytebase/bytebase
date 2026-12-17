@@ -46,6 +46,10 @@ func detectSCIMSource(c *echo.Context) string {
 // scimAuthMiddleware validates authentication and license for all SCIM endpoints.
 func (s *Service) scimAuthMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
+		// SCIM manages principals, which are not scoped to a workspace in SaaS mode.
+		if s.profile.SaaS {
+			return c.String(http.StatusForbidden, "directory sync is not available in SaaS mode")
+		}
 		ctx := c.Request().Context()
 		if err := s.validRequestURL(ctx, c); err != nil {
 			return c.String(http.StatusUnauthorized, err.Error())

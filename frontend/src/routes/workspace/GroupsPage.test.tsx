@@ -27,6 +27,7 @@ type CapturedBeforeEachGuard = (
 const mocks = vi.hoisted(() => ({
   beforeEachGuard: undefined as CapturedBeforeEachGuard | undefined,
   deleteGroup: vi.fn(),
+  isSaaSMode: true,
   pagedGroups: [] as Array<{
     email: string;
     members: Array<{ member: string; role: number }>;
@@ -255,7 +256,7 @@ vi.mock("@/stores/app", () => {
     getOrFetchUserByIdentifier: vi.fn(),
     getWorkspaceProfile: () => ({ domains: ["example.com"] }),
     hasInstanceFeature: () => true,
-    isSaaSMode: () => true,
+    isSaaSMode: () => mocks.isSaaSMode,
     listGroups: vi.fn(async () => ({ groups: [], nextPageToken: "" })),
     updateGroup: vi.fn(),
   };
@@ -312,6 +313,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.deleteGroup.mockReset();
   mocks.beforeEachGuard = undefined;
+  mocks.isSaaSMode = true;
   mocks.pagedGroups = [];
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -331,6 +333,22 @@ async function renderPage(): Promise<void> {
     await Promise.resolve();
   });
 }
+
+describe("GroupsPage directory sync", () => {
+  it.each([
+    { isSaaSMode: true, visible: false },
+    { isSaaSMode: false, visible: true },
+  ])(
+    "shows the setup button only when self-hosted (SaaS: $isSaaSMode)",
+    async ({ isSaaSMode, visible }) => {
+      mocks.isSaaSMode = isSaaSMode;
+      await renderPage();
+      expect(
+        container.textContent?.includes("settings.members.entra-sync.self")
+      ).toBe(visible);
+    }
+  );
+});
 
 describe("GroupsPage create group sheet", () => {
   it("renders the title-required error under the title field", async () => {
