@@ -127,12 +127,14 @@ func CloudBillingState(current *storepb.SubscriptionPayload, sub *stripego.Subsc
 		}
 		item := sub.Items.Data[0]
 		orderID := sub.Metadata[stripeplugin.CloudOrderKey]
-		reduction := current.PendingSeat == model.Seats && model.Seats < current.Seat
-		sameOrderAndTerm := orderID == current.CloudOrder.Id && item.CurrentPeriodStart == current.StartedAt.GetSeconds() &&
-			item.CurrentPeriodEnd == current.ExpiresAt.GetSeconds()
-		if current.Status == storepb.SubscriptionPayload_PAUSED && sameOrderAndTerm && reduction {
-			// A scheduled reduction changes the live quantity without invoicing.
-			// Resume only against the original paid order for this same term.
+		sameTerm := item.CurrentPeriodStart == current.StartedAt.GetSeconds() && item.CurrentPeriodEnd == current.ExpiresAt.GetSeconds()
+		unchanged := orderID == current.CloudOrder.Id && current.PendingSeat == 0 && model.Seats == current.Seat
+		reduction := orderID == current.CloudOrder.Id && current.PendingSeat == model.Seats && model.Seats < current.Seat
+		resumeUnapplied := current.Status == storepb.SubscriptionPayload_PAUSED && current.PendingSeat != 0 &&
+			current.CloudOrder.EffectiveTime == nil && orderID == current.GetPreviousCloudOrder().GetId() && model.Seats == current.Seat
+		if sameTerm && current.Status == storepb.SubscriptionPayload_PAUSED && (reduction || resumeUnapplied) {
+			// Neither a scheduled reduction nor an edit that never reached Stripe
+			// has a new invoice. Verify the paid order without retiring the edit.
 			before, err := pricing.NewPriceModel(current.Plan, current.Interval, current.Seat)
 			confirmed := proto.CloneOf(current)
 			confirmed.PendingSeat, confirmed.CloudOrder = 0, current.PreviousCloudOrder
@@ -143,8 +145,7 @@ func CloudBillingState(current *storepb.SubscriptionPayload, sub *stripego.Subsc
 		}
 		// Stripe can reverse cancellation or acknowledge a reduction without
 		// issuing a new invoice. Neither operation changes this term's paid seats.
-		if next.Status == storepb.SubscriptionPayload_ACTIVE && sameOrderAndTerm &&
-			(reduction || (current.PendingSeat == 0 && model.Seats == current.Seat)) {
+		if next.Status == storepb.SubscriptionPayload_ACTIVE && sameTerm && (unchanged || reduction || resumeUnapplied) {
 			next.CloudCancelAtPeriodEnd = sub.CancelAtPeriodEnd
 			if sub.CancelAtPeriodEnd {
 				next.CloudCancelPending = false

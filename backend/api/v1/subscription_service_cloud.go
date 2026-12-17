@@ -49,6 +49,9 @@ func cloudBillingError(err error) error {
 	if errors.Is(err, stripeplugin.ErrCloudSubscriptionChanged) {
 		return cloudSubscriptionChanged()
 	}
+	if errors.Is(err, stripeplugin.ErrCloudCheckoutPending) {
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	}
 	if paymentDeclined(err) {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("payment failed; check the payment method before retrying"))
 	}
@@ -99,54 +102,9 @@ func recordCloudOrder(next *storepb.SubscriptionPayload, model *pricing.PriceMod
 	next.CloudOrder = &storepb.SubscriptionPayload_CloudOrder{Id: uuid.NewString(), Buyer: buyer, CreateTime: timestamppb.Now()}
 }
 
-func cloudCheckoutSession(current *store.SubscriptionMessage) (*stripeplugin.CheckoutSessionInfo, error) {
-	p := current.Payload
-	if p.CloudCheckoutId == "" || p.Status != storepb.SubscriptionPayload_STATUS_UNSPECIFIED || p.StripeSubscriptionId != "" {
-		return nil, cloudSubscriptionChanged()
-	}
-	if p.StripeCheckoutSessionId == "" {
-		if !p.ExpiresAt.IsValid() {
-			return nil, cloudSubscriptionChanged()
-		}
-		return nil, nil
-	}
-	info, err := stripeplugin.GetCheckoutSessionInfo(p.StripeCheckoutSessionId)
-	if err != nil {
-		return nil, cloudBillingError(err)
-	}
-	if info.Workspace != current.Workspace || info.CloudCheckoutID != p.CloudCheckoutId {
-		return nil, cloudSubscriptionChanged()
-	}
-	return info, nil
-}
-
-// A completed checkout can be waiting for its webhook. Never open a second
-// subscription or delete the workspace while that payment is settling.
-func pendingCloudSession(current *store.SubscriptionMessage) (*stripeplugin.CheckoutSessionInfo, error) {
-	info, err := cloudCheckoutSession(current)
-	if err != nil || info == nil {
-		return nil, err
-	}
-	switch info.Status {
-	case "open", "expired":
-		return info, nil
-	default:
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("checkout is awaiting payment confirmation"))
-	}
-}
-
 func expirePendingCloudCheckout(ctx context.Context, stores *store.Store, current *store.SubscriptionMessage) error {
-	info, err := pendingCloudSession(current)
-	if err != nil {
-		return err
-	}
-	if info == nil && current.Payload.ExpiresAt.AsTime().After(time.Now()) {
-		return cloudSubscriptionChanged()
-	}
-	if info != nil && info.Status == "open" {
-		if err := stripeplugin.ExpireCheckoutSession(current.Payload.StripeCheckoutSessionId); err != nil {
-			return cloudBillingError(err)
-		}
+	if err := stripeplugin.CloseUnpaidCloudCheckout(current.Workspace, current.Payload); err != nil {
+		return cloudBillingError(err)
 	}
 	next := proto.CloneOf(current.Payload)
 	next.Status = storepb.SubscriptionPayload_CANCELED
@@ -169,9 +127,12 @@ func (s *SubscriptionService) createCloudCheckout(ctx context.Context, workspace
 	}
 	var pending *storepb.SubscriptionPayload
 	if existing != nil && existing.Payload.Status != storepb.SubscriptionPayload_CANCELED {
-		info, err := pendingCloudSession(existing)
+		info, err := stripeplugin.GetCloudCheckout(workspace, existing.Payload)
 		if err != nil {
-			return nil, err
+			return nil, cloudBillingError(err)
+		}
+		if info != nil && info.Status != "open" && info.Status != "expired" {
+			return nil, cloudBillingError(stripeplugin.ErrCloudCheckoutPending)
 		}
 		sameOrder := existing.Payload.Seat == req.Seats && existing.Payload.CloudSeatPrice == model.Plan.PricePerSeatPerMonth &&
 			existing.Payload.GetCloudOrder().GetBuyer() == buyer && existing.Payload.CloudOrder.Id == existing.Payload.CloudCheckoutId
@@ -357,9 +318,14 @@ func (s *SubscriptionService) cancelCloudPurchase(ctx context.Context, existing 
 			if _, err := stripeplugin.CloudPriceModel(sub); err != nil {
 				return nil, cloudSubscriptionChanged()
 			}
-			immediate := p.Status == storepb.SubscriptionPayload_PAUSED || !p.ExpiresAt.AsTime().After(time.Now())
-			if sub.Status == stripego.SubscriptionStatusActive && (immediate || sub.Items.Data[0].CurrentPeriodEnd != p.ExpiresAt.GetSeconds()) {
-				return nil, cloudSubscriptionChanged()
+			expired := !p.ExpiresAt.AsTime().After(time.Now())
+			immediate := p.Status == storepb.SubscriptionPayload_PAUSED || expired
+			if sub.Status == stripego.SubscriptionStatusActive {
+				if sub.Items.Data[0].CurrentPeriodEnd != p.ExpiresAt.GetSeconds() || (immediate && sub.PauseCollection == nil) {
+					return nil, cloudSubscriptionChanged()
+				}
+				// Pausing collection leaves Stripe active and does not end the paid term.
+				immediate = expired
 			}
 			if !p.CloudCancelPending {
 				reservation := proto.CloneOf(p)
@@ -404,18 +370,17 @@ func (s *SubscriptionService) cancelCloudPurchase(ctx context.Context, existing 
 	return connect.NewResponse(&v1pb.PurchaseResponse{}), nil
 }
 
-func cloudPaymentInfo(row *store.SubscriptionMessage) (*v1pb.PaymentInfo, error) {
+func cloudPaymentInfo(row *store.SubscriptionMessage, now time.Time) (*v1pb.PaymentInfo, error) {
 	p := row.Payload
-	now := time.Now()
 	info := &v1pb.PaymentInfo{
 		Etag: row.Etag, Seats: enterprise.CloudSubscriptionFromBilling(row, now).Seats,
 		PendingSeats: p.PendingSeat, Currency: string(stripego.CurrencyUSD),
 	}
 	switch p.Status {
 	case storepb.SubscriptionPayload_STATUS_UNSPECIFIED:
-		session, err := cloudCheckoutSession(row)
+		session, err := stripeplugin.GetCloudCheckout(row.Workspace, p)
 		if err != nil {
-			return nil, err
+			return nil, cloudBillingError(err)
 		}
 		// Only use the reservation deadline until there is a Stripe session.
 		// A completed session may still be awaiting payment confirmation.

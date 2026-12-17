@@ -27,6 +27,12 @@ import (
 // WebhookSource is used to filter webhook events from our checkout sessions.
 const WebhookSource = "bytebase"
 
+func init() {
+	// SDK diagnostics include request URLs and provider messages with checkout
+	// session IDs. Disable them before the first backend caches its logger.
+	stripego.DefaultLeveledLogger = &stripego.LeveledLogger{Level: stripego.LevelNull}
+}
+
 // Init sets the Stripe API key. Must be called before any other Stripe operations.
 func Init(apiKey string) {
 	stripego.Key = apiKey
@@ -120,13 +126,22 @@ type CheckoutSessionInfo struct {
 	URL             string
 }
 
+// Neither the transport error nor Stripe's message is safe to unwrap or log.
+func checkoutSessionError(action string, err error) error {
+	var apiErr *stripego.Error
+	if errors.As(err, &apiErr) {
+		return errors.Errorf("failed to %s checkout session (status %d, request %s)", action, apiErr.HTTPStatusCode, apiErr.RequestID)
+	}
+	return errors.Errorf("failed to %s checkout session", action)
+}
+
 // GetCheckoutSessionInfo returns the status and workspace of a Stripe Checkout Session.
 func GetCheckoutSessionInfo(sessionID string) (*CheckoutSessionInfo, error) {
 	params := &stripego.CheckoutSessionParams{}
 	params.AddExpand("subscription")
 	s, err := checkoutsession.Get(sessionID, params)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get checkout session %s", sessionID)
+		return nil, checkoutSessionError("get", err)
 	}
 	metadata := s.Metadata
 	if s.Subscription != nil {
@@ -144,7 +159,7 @@ func GetCheckoutSessionInfo(sessionID string) (*CheckoutSessionInfo, error) {
 func ExpireCheckoutSession(sessionID string) error {
 	session, err := checkoutsession.Expire(sessionID, nil)
 	if err != nil {
-		return err
+		return checkoutSessionError("expire", err)
 	}
 	if session.ID != sessionID || session.Status != stripego.CheckoutSessionStatusExpired {
 		return ErrCloudSubscriptionChanged

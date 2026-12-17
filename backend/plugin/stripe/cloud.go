@@ -20,6 +20,7 @@ const CloudCheckoutKey = "cloud_checkout_id"
 const CloudOrderKey = "cloud_order_id"
 
 var ErrCloudSubscriptionChanged = errors.New("subscription changed; refresh Cloud billing before trying again")
+var ErrCloudCheckoutPending = errors.New("checkout is awaiting payment confirmation")
 
 func configureCloudCheckout(params *CheckoutParams, checkout *stripego.CheckoutSessionParams) error {
 	model := params.PriceModel
@@ -40,6 +41,52 @@ func configureCloudCheckout(params *CheckoutParams, checkout *stripego.CheckoutS
 	line.PriceData.UnitAmount = stripego.Int64(model.Plan.PricePerSeatPerMonth)
 	line.Quantity = stripego.Int64(int64(model.Seats - model.Plan.FreeSeatCount))
 	return nil
+}
+
+// GetCloudCheckout verifies session ownership. A nil session means the reservation
+// was committed before the Stripe request returned.
+func GetCloudCheckout(workspace string, p *storepb.SubscriptionPayload) (*CheckoutSessionInfo, error) {
+	if p.GetPlan() != storepb.SubscriptionPayload_CLOUD || p.CloudCheckoutId == "" || p.StripeSubscriptionId != "" ||
+		p.StripeCustomerId != "" || p.Status != storepb.SubscriptionPayload_STATUS_UNSPECIFIED {
+		return nil, ErrCloudSubscriptionChanged
+	}
+	if p.StripeCheckoutSessionId == "" {
+		if !p.ExpiresAt.IsValid() {
+			return nil, ErrCloudSubscriptionChanged
+		}
+		return nil, nil
+	}
+	info, err := GetCheckoutSessionInfo(p.StripeCheckoutSessionId)
+	if err != nil {
+		return nil, err
+	}
+	if info.Workspace != workspace || info.CloudCheckoutID != p.CloudCheckoutId {
+		return nil, ErrCloudSubscriptionChanged
+	}
+	return info, nil
+}
+
+// CloseUnpaidCloudCheckout must finish before deleting a workspace or replacing
+// a reservation. A completed session can still be waiting for its webhook.
+func CloseUnpaidCloudCheckout(workspace string, p *storepb.SubscriptionPayload) error {
+	info, err := GetCloudCheckout(workspace, p)
+	if err != nil {
+		return err
+	}
+	if info == nil {
+		if p.ExpiresAt.AsTime().After(time.Now()) {
+			return ErrCloudSubscriptionChanged
+		}
+		return nil
+	}
+	switch info.Status {
+	case "expired":
+		return nil
+	case "open":
+		return ExpireCheckoutSession(p.StripeCheckoutSessionId)
+	default:
+		return ErrCloudCheckoutPending
+	}
 }
 
 // MatchesCloudSubscription verifies both the original checkout and, once bound,

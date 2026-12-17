@@ -38,6 +38,15 @@ func (s *Store) MatchesBilling(sub *SubscriptionMessage, cloud bool) bool {
 		(cloud && s.cloudPricingPreview != nil && canceledTier(sub.Payload))
 }
 
+// IsUnboundPreviewCheckout identifies a reservation that has never owned a
+// Stripe subscription. A paid tier replacement can supersede it in preview.
+func (s *Store) IsUnboundPreviewCheckout(p *storepb.SubscriptionPayload) bool {
+	return s.cloudPricingPreview != nil && p.GetPlan() == storepb.SubscriptionPayload_CLOUD &&
+		p.CloudCheckoutId != "" && p.StripeSubscriptionId == "" && p.StripeCustomerId == "" &&
+		(p.Status == storepb.SubscriptionPayload_STATUS_UNSPECIFIED ||
+			(p.Status == storepb.SubscriptionPayload_CANCELED && p.StripeCheckoutSessionId == ""))
+}
+
 // UpsertSubscription creates or replaces a subscription.
 func (s *Store) UpsertSubscription(ctx context.Context, workspace string, payload *storepb.SubscriptionPayload) (*SubscriptionMessage, error) {
 	p, err := protojson.Marshal(payload)
@@ -108,8 +117,10 @@ func (s *Store) CompareAndSwapCloudSubscription(ctx context.Context, workspace s
 // CompareAndSwapTierSubscription commits the tier and its signed license together.
 // A cancellation clears the license only if the same billing revision is still current.
 func (s *Store) CompareAndSwapTierSubscription(ctx context.Context, workspace string, current *SubscriptionMessage, next *storepb.SubscriptionPayload, license string) (bool, error) {
+	replacingPreview := current != nil && s.IsUnboundPreviewCheckout(current.Payload) &&
+		next.GetStatus() == storepb.SubscriptionPayload_ACTIVE && next.StripeSubscriptionId != ""
 	if (next.GetPlan() != storepb.SubscriptionPayload_TEAM && next.GetPlan() != storepb.SubscriptionPayload_ENTERPRISE) ||
-		(current != nil && (current.Workspace != workspace || !s.MatchesBilling(current, false))) ||
+		(current != nil && (current.Workspace != workspace || (!s.MatchesBilling(current, false) && !replacingPreview))) ||
 		(next.Status == storepb.SubscriptionPayload_ACTIVE) != (license != "") {
 		return false, errors.New("invalid tier subscription transition")
 	}

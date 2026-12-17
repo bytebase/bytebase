@@ -116,7 +116,9 @@ func (h *WebhookHandler) tierEventSubscription(ctx context.Context, workspace, s
 	}
 	current := existing.Payload
 	if current.GetPlan() == storepb.SubscriptionPayload_CLOUD {
-		return nil, false, nil
+		accept := h.store.IsUnboundPreviewCheckout(current) && subscriptionID != "" &&
+			eventType != stripego.EventTypeCustomerSubscriptionDeleted && eventType != stripego.EventTypeCustomerSubscriptionPaused
+		return existing, accept, nil
 	}
 	// Canceled Stripe IDs are terminal, even if a delayed update arrives later.
 	canceled := current.GetStatus() == storepb.SubscriptionPayload_CANCELED
@@ -181,11 +183,15 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 	if err != nil || !accept {
 		return err
 	}
+	return h.applyTierStatus(ctx, workspace, current, event.Type, &sub)
+}
 
+func (h *WebhookHandler) applyTierStatus(ctx context.Context, workspace string, current *store.SubscriptionMessage, eventType stripego.EventType, sub *stripego.Subscription) error {
 	// An active event can be the first notification of a replacement or a
 	// delayed snapshot of its canceled predecessor. Check Stripe before switching IDs.
+	preview := current != nil && current.Payload.Plan == storepb.SubscriptionPayload_CLOUD
 	replacement := current != nil && current.Payload.StripeSubscriptionId != "" && current.Payload.StripeSubscriptionId != sub.ID
-	if replacement {
+	if replacement || preview {
 		live, err := stripeplugin.GetSubscription(sub.ID, []string{"customer"})
 		if stripeplugin.IsResourceMissingError(err) {
 			return nil
@@ -197,7 +203,11 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 			isCloudMetadata(live.Metadata) || live.Status == stripego.SubscriptionStatusCanceled || live.Status == stripego.SubscriptionStatusIncompleteExpired {
 			return nil
 		}
-		sub = *live
+		if preview && (live.Status != stripego.SubscriptionStatusActive ||
+			(live.Metadata["plan"] != storepb.SubscriptionPayload_TEAM.String() && live.Metadata["plan"] != storepb.SubscriptionPayload_ENTERPRISE.String())) {
+			return nil
+		}
+		sub = live
 	}
 
 	status, err := mapStripeStatus(sub.Status)
@@ -210,7 +220,7 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 		)
 		return err
 	}
-	if replacement && event.Type != stripego.EventTypeCustomerSubscriptionCreated && status != storepb.SubscriptionPayload_ACTIVE {
+	if replacement && eventType != stripego.EventTypeCustomerSubscriptionCreated && status != storepb.SubscriptionPayload_ACTIVE {
 		return nil
 	}
 
@@ -225,7 +235,7 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 	}
 
 	slog.Info("stripe subscription status changed",
-		slog.String("event_type", string(event.Type)),
+		slog.String("event_type", string(eventType)),
 		slog.String("workspace", workspace),
 		slog.String("stripe_subscription_id", sub.ID),
 		slog.String("stripe_status", string(sub.Status)),
@@ -251,13 +261,26 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 	payload.StripeSubscriptionId = sub.ID
 	payload.StripeCustomerId = stripeCustomer.ID
 
-	if (event.Type == stripego.EventTypeCustomerSubscriptionCreated || payload.ExpiresAt == nil) &&
+	if (eventType == stripego.EventTypeCustomerSubscriptionCreated || payload.ExpiresAt == nil) &&
 		sub.Items != nil && len(sub.Items.Data) > 0 && sub.Items.Data[0] != nil && sub.Items.Data[0].CurrentPeriodEnd > 0 {
 		expiresAt := time.Unix(sub.Items.Data[0].CurrentPeriodEnd, 0).UTC()
 		payload.ExpiresAt = timestamppb.New(expiresAt)
 	}
 
-	return h.saveTierEvent(ctx, workspace, event.Type, current, payload)
+	if preview {
+		if !payload.ExpiresAt.AsTime().After(time.Now()) {
+			return errors.New("replacement subscription has no current paid term")
+		}
+		if start := sub.Items.Data[0].CurrentPeriodStart; start > 0 {
+			payload.StartedAt = timestamppb.New(time.Unix(start, 0))
+		}
+		if current.Payload.Status != storepb.SubscriptionPayload_CANCELED {
+			if err := stripeplugin.CloseUnpaidCloudCheckout(workspace, current.Payload); err != nil {
+				return err
+			}
+		}
+	}
+	return h.saveTierEvent(ctx, workspace, eventType, current, payload)
 }
 
 func (h *WebhookHandler) handleInvoice(ctx context.Context, event *stripego.Event) error {
@@ -316,6 +339,11 @@ func (h *WebhookHandler) handleInvoice(ctx context.Context, event *stripego.Even
 	existing, accept, err := h.tierEventSubscription(ctx, workspace, stripeSubID, event.Type)
 	if err != nil || !accept {
 		return err
+	}
+	if existing != nil && existing.Payload.Plan == storepb.SubscriptionPayload_CLOUD {
+		// The invoice may arrive before subscription.created. Use the live
+		// tier's terms rather than a potentially stale invoice line.
+		return h.applyTierStatus(ctx, workspace, existing, event.Type, inv.Parent.SubscriptionDetails.Subscription)
 	}
 	stripeCustomer, err := getStripeCustomer(inv.Customer)
 	if err != nil {

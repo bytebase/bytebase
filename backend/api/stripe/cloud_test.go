@@ -393,6 +393,33 @@ func TestCloudRenewal(t *testing.T) {
 		require.Nil(t, CloudBillingState(order, sub))
 	})
 
+	t.Run("resuming collection keeps an unapplied edit retryable", func(t *testing.T) {
+		for _, seats := range []int32{11, 14} {
+			order := proto.CloneOf(renewed)
+			order.PendingSeat, order.CloudOrder, order.PreviousCloudOrder = seats, &storepb.SubscriptionPayload_CloudOrder{Id: "edit"}, order.CloudOrder
+			live := paidSubscription(t, 12, startSec, endSec, stripego.InvoiceBillingReasonSubscriptionCycle)
+			live.PauseCollection = &stripego.SubscriptionPauseCollection{}
+			paused := CloudBillingState(order, live)
+			require.Equal(t, storepb.SubscriptionPayload_PAUSED, paused.Status)
+			live.PauseCollection = nil
+			resumed := CloudBillingState(paused, live)
+			require.NotNil(t, resumed)
+			require.True(t, proto.Equal(order, resumed), "restore 12 paid seats and preserve the order for %d", seats)
+			model, err := pricing.NewPriceModel(order.Plan, order.Interval, seats)
+			require.NoError(t, err)
+			retry, err := stripeplugin.PrepareCloudSeatUpdate("cloud", resumed, model, live)
+			require.NoError(t, err)
+			require.NotNil(t, retry)
+
+			live.LatestInvoice.Status = stripego.InvoiceStatusOpen
+			require.Nil(t, CloudBillingState(paused, live))
+			live.LatestInvoice.Status = stripego.InvoiceStatusPaid
+			live.LatestInvoice.Parent.SubscriptionDetails.Metadata = maps.Clone(live.Metadata)
+			live.LatestInvoice.Parent.SubscriptionDetails.Metadata[stripeplugin.CloudOrderKey] = "stale"
+			require.Nil(t, CloudBillingState(paused, live))
+		}
+	})
+
 	t.Run("resuming collection restores the paid term before a scheduled reduction", func(t *testing.T) {
 		order := proto.CloneOf(renewed)
 		order.PendingSeat, order.CloudOrder, order.PreviousCloudOrder = 11, &storepb.SubscriptionPayload_CloudOrder{Id: "edit"}, order.CloudOrder

@@ -417,11 +417,12 @@ func (s *SubscriptionService) GetPaymentInfo(ctx context.Context, _ *connect.Req
 		return nil, err
 	}
 	info := &v1pb.PaymentInfo{}
+	now := time.Now()
 	if cloud {
 		if existing == nil || existing.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no Cloud subscription to manage"))
 		}
-		info, err = cloudPaymentInfo(existing)
+		info, err = cloudPaymentInfo(existing, now)
 		if err != nil {
 			return nil, err
 		}
@@ -441,8 +442,15 @@ func (s *SubscriptionService) GetPaymentInfo(ctx context.Context, _ *connect.Req
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get stripe subscription"))
 	}
-	if cloud && !stripeplugin.MatchesCloudSubscription(sub, existing.Workspace, payload) {
-		return nil, cloudSubscriptionChanged()
+	if cloud {
+		if !stripeplugin.MatchesCloudSubscription(sub, existing.Workspace, payload) {
+			return nil, cloudSubscriptionChanged()
+		}
+		// A failed renewal during grace may be the last callback Stripe sends.
+		if (sub.Status == stripego.SubscriptionStatusPastDue || sub.Status == stripego.SubscriptionStatusUnpaid) &&
+			!now.Before(payload.ExpiresAt.AsTime().Add(pricing.CloudRenewalGrace)) {
+			info.Status = v1pb.PaymentInfo_PAUSED
+		}
 	}
 
 	info.Currency = string(sub.Currency)
