@@ -356,6 +356,16 @@ var ErrCloudBillingUnresolved = errors.New("workspace billing has not been cance
 
 // DeleteCloudWorkspace soft-deletes a Cloud workspace only after billing is settled.
 func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) error {
+	return s.deleteBillingWorkspace(ctx, resourceID, true, nil)
+}
+
+// DeleteTierWorkspace verifies that no checkout or subscription replaced the
+// one the caller closed at Stripe before taking the workspace lock.
+func (s *Store) DeleteTierWorkspace(ctx context.Context, resourceID string, checked *SubscriptionMessage) error {
+	return s.deleteBillingWorkspace(ctx, resourceID, false, checked)
+}
+
+func (s *Store) deleteBillingWorkspace(ctx context.Context, resourceID string, cloud bool, checked *SubscriptionMessage) error {
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -364,9 +374,9 @@ func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) err
 	if err := lockSeatQuota(ctx, tx, resourceID); err != nil {
 		return err
 	}
-	eligible, err := s.lockBillingWorkspace(ctx, tx, resourceID, true)
+	eligible, err := s.lockBillingWorkspace(ctx, tx, resourceID, cloud)
 	if err != nil {
-		return errors.Wrap(err, "failed to lock Cloud workspace")
+		return errors.Wrap(err, "failed to lock workspace for deletion")
 	}
 	if !eligible {
 		return ErrCloudBillingUnresolved
@@ -374,13 +384,20 @@ func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) err
 
 	sub, err := getSubscriptionByWorkspace(ctx, tx, resourceID)
 	if err != nil {
-		return errors.Wrap(err, "failed to check Cloud subscription")
+		return errors.Wrap(err, "failed to check workspace subscription")
 	}
-	if sub != nil && (!sub.MatchesBilling(true) || sub.Payload.Status != storepb.SubscriptionPayload_CANCELED || sub.HasTierCheckout()) {
-		return ErrCloudBillingUnresolved
+	if cloud {
+		if sub != nil && (!sub.MatchesBilling(true) || sub.Payload.Status != storepb.SubscriptionPayload_CANCELED || sub.HasTierCheckout()) {
+			return ErrCloudBillingUnresolved
+		}
+	} else if sub != nil || checked != nil {
+		if sub == nil || checked == nil || checked.Workspace != resourceID || !sub.MatchesBilling(false) ||
+			(!sub.UpdatedAt.Equal(checked.UpdatedAt) && !sub.isTierCancellationOf(checked)) {
+			return ErrCloudBillingUnresolved
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE workspace SET deleted = TRUE WHERE resource_id = $1`, resourceID); err != nil {
-		return errors.Wrap(err, "failed to delete Cloud workspace")
+		return errors.Wrap(err, "failed to delete workspace")
 	}
 	return tx.Commit()
 }

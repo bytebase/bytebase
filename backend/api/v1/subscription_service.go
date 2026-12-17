@@ -267,15 +267,7 @@ func (s *SubscriptionService) UpdatePurchase(ctx context.Context, req *connect.R
 			log.BBError(err),
 			slog.String("workspace", workspaceID),
 		)
-		// The cancellation webhook may already have advanced this billing revision.
-		current, err := s.store.GetSubscriptionByWorkspace(ctx, workspaceID)
-		if err != nil {
-			return nil, cloudBillingError(err)
-		}
-		if current == nil || current.Payload.StripeSubscriptionId != oldPayload.StripeSubscriptionId {
-			return nil, cloudSubscriptionChanged()
-		}
-		return s.createCheckout(ctx, workspaceID, current, req.Msg.Plan, req.Msg.Interval, req.Msg.Seats)
+		return s.createCheckout(ctx, workspaceID, existing, req.Msg.Plan, req.Msg.Interval, req.Msg.Seats)
 	}
 
 	slog.Info("created new stripe subscription for plan change",

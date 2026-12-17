@@ -115,6 +115,9 @@ func (h *WebhookHandler) tierEventSubscription(ctx context.Context, workspace, s
 		return nil, true, nil
 	}
 	current := existing.Payload
+	if existing.HasTierCheckout() && subscriptionID == "" {
+		return nil, false, nil
+	}
 	if current.GetPlan() == storepb.SubscriptionPayload_CLOUD {
 		// Older tier links were not recorded. Verify late payment events rather
 		// than silently accepting a second live subscription.
@@ -394,6 +397,10 @@ func (h *WebhookHandler) handleInvoice(ctx context.Context, event *stripego.Even
 	payload.ExpiresAt = timestamppb.New(expiresAt)
 	payload.StripeSubscriptionId = stripeSubID
 	payload.StripeCustomerId = stripeCustomer.ID
+	// An invoice for the old subscription does not settle its replacement checkout.
+	if existing.HasTierCheckout() && stripeSubID == existing.Payload.StripeSubscriptionId {
+		payload.StripeCheckoutSessionId = existing.Payload.StripeCheckoutSessionId
+	}
 
 	return h.saveTierEvent(ctx, workspace, event.Type, existing, payload)
 }

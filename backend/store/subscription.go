@@ -33,6 +33,19 @@ func (sub *SubscriptionMessage) HasTierCheckout() bool {
 	return sub != nil && sub.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD && sub.Payload.GetStripeCheckoutSessionId() != ""
 }
 
+func (sub *SubscriptionMessage) isTierCancellationOf(previous *SubscriptionMessage) bool {
+	if sub == nil || previous == nil || sub.Workspace != previous.Workspace || !previous.MatchesBilling(false) {
+		return false
+	}
+	before := previous.Payload
+	if before.StripeSubscriptionId == "" || (before.Status != storepb.SubscriptionPayload_ACTIVE && before.Status != storepb.SubscriptionPayload_PAUSED) {
+		return false
+	}
+	canceled := proto.CloneOf(before)
+	canceled.Status = storepb.SubscriptionPayload_CANCELED
+	return proto.Equal(canceled, sub.Payload)
+}
+
 // An unpaid checkout does not extend the lifetime of a signed tier license.
 func (sub *SubscriptionMessage) MatchesBilling(cloud bool) bool {
 	return cloud == (sub.Payload.GetPlan() == storepb.SubscriptionPayload_CLOUD) ||
@@ -132,7 +145,19 @@ func (s *Store) SetTierCheckout(ctx context.Context, workspace string, current *
 	if sessionID == "" && next.Status == storepb.SubscriptionPayload_STATUS_UNSPECIFIED {
 		next.Status = storepb.SubscriptionPayload_CANCELED
 	}
-	return s.compareAndSwapSubscription(ctx, workspace, current, next, nil)
+	saved, err := s.compareAndSwapSubscription(ctx, workspace, current, next, nil)
+	if err != nil || saved || current == nil || current.Payload.StripeSubscriptionId == "" || sessionID == "" {
+		return saved, err
+	}
+	// A plan change cancels the old subscription before Stripe creates the
+	// fallback checkout. Retry only across that cancellation, never a new order.
+	latest, err := s.GetSubscriptionByWorkspace(ctx, workspace)
+	if err != nil || !latest.isTierCancellationOf(current) {
+		return false, err
+	}
+	next = proto.CloneOf(latest.Payload)
+	next.StripeCheckoutSessionId = sessionID
+	return s.compareAndSwapSubscription(ctx, workspace, latest, next, nil)
 }
 
 // CompareAndSwapTierSubscription commits the tier and its signed license together.

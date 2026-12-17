@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	stripego "github.com/stripe/stripe-go/v87"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/enterprise"
@@ -20,6 +21,97 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 )
+
+func TestTierCheckoutFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name                                    string
+		cancelDuringCheckout, competingCheckout bool
+	}{
+		{name: "cancellation during checkout", cancelDuringCheckout: true},
+		{name: "another checkout wins", cancelDuringCheckout: true, competingCheckout: true},
+		{name: "old invoice arrives before cancellation"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const workspace = "replacement"
+			s, create := newTestSubscriptionService(t, true)
+			ctx := create(t, workspace)
+			t.Setenv("STRIPE_PROMOTION_CODE_TEAM_MONTH", "")
+			now := time.Now().UTC().Truncate(time.Second)
+			end := now.AddDate(0, 1, 0)
+			deliver := legacyTeamWebhook(ctx, t, s)
+			deliver(stripego.EventTypeInvoicePaid, "sub_existing", now, end, "8", "10")
+			billing := func() *store.SubscriptionMessage {
+				t.Helper()
+				row, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
+				require.NoError(t, err)
+				require.NotNil(t, row)
+				return row
+			}
+			current := billing()
+			var expired atomic.Bool
+			mockTeamReplacement(t, workspace, end, "10", func(w http.ResponseWriter, r *http.Request) {
+				var response any
+				switch r.Method + " " + r.URL.Path {
+				case "GET /v1/subscriptions/sub_existing", "DELETE /v1/subscriptions/sub_existing":
+					response = stripego.Subscription{ID: "sub_existing", Customer: &stripego.Customer{ID: "cus_test"}}
+				case "GET /v1/invoices":
+					response = json.RawMessage(`{"data":[{"lines":{"data":[{"period":{},"amount":0}]}}]}`)
+				case "POST /v1/prices":
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"error":{"type":"invalid_request_error"}}`))
+					return
+				case "POST /v1/checkout/sessions":
+					if tc.cancelDuringCheckout {
+						canceled := proto.CloneOf(current.Payload)
+						canceled.Status = storepb.SubscriptionPayload_CANCELED
+						if tc.competingCheckout {
+							canceled.StripeCheckoutSessionId = "cs_other"
+						}
+						ok, err := s.store.CompareAndSwapTierSubscription(ctx, workspace, current, canceled, "")
+						assert.NoError(t, err)
+						assert.True(t, ok)
+					}
+					response = stripego.CheckoutSession{ID: "cs_fallback", URL: "https://example.com/checkout"}
+				case "POST /v1/checkout/sessions/cs_fallback/expire":
+					expired.Store(true)
+					response = stripego.CheckoutSession{ID: "cs_fallback", Status: stripego.CheckoutSessionStatusExpired}
+				default:
+					t.Errorf("unexpected Stripe request: %s", r.URL)
+					http.NotFound(w, r)
+					return
+				}
+				assert.NoError(t, json.NewEncoder(w).Encode(response))
+			})
+			resp, err := s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
+				Plan: v1pb.PlanType_TEAM, Interval: v1pb.BillingInterval_MONTH, Seats: 12, Etag: current.Etag,
+			}))
+			if tc.competingCheckout {
+				require.Equal(t, connect.CodeAborted, connect.CodeOf(err))
+				require.True(t, expired.Load())
+				require.Equal(t, "cs_other", billing().Payload.StripeCheckoutSessionId)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "cs_fallback", resp.Msg.SessionId)
+			require.False(t, expired.Load())
+			if !tc.cancelDuringCheckout {
+				deliver(stripego.EventTypeInvoicePaid, "", now, end, "8", "10")
+				require.Equal(t, "sub_existing", billing().Payload.StripeSubscriptionId)
+				deliver(stripego.EventTypeInvoicePaid, "sub_existing", now, end, "8", "10")
+				require.Equal(t, "cs_fallback", billing().Payload.StripeCheckoutSessionId)
+				deliver(stripego.EventTypeCustomerSubscriptionDeleted, "sub_existing", now, end, "8", "10")
+			}
+			row := billing()
+			require.Equal(t, storepb.SubscriptionPayload_CANCELED, row.Payload.Status)
+			require.Equal(t, "cs_fallback", row.Payload.StripeCheckoutSessionId)
+			deliver(stripego.EventTypeCustomerSubscriptionCreated, "sub_new", now, end, "12", "10")
+			row = billing()
+			require.Empty(t, row.Payload.StripeCheckoutSessionId)
+			require.Equal(t, "sub_new", row.Payload.StripeSubscriptionId)
+			require.Equal(t, storepb.SubscriptionPayload_ACTIVE, row.Payload.Status)
+		})
+	}
+}
 
 func TestTierCheckoutAcrossTrialExpiry(t *testing.T) {
 	for _, tc := range []struct {

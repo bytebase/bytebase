@@ -315,9 +315,6 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 			}
 		}
 		err = s.store.DeleteCloudWorkspace(ctx, workspaceID)
-		if errors.Is(err, store.ErrCloudBillingUnresolved) {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cancel the subscription and wait for cancellation to complete before deleting this workspace"))
-		}
 	} else {
 		if err := closeTierCheckout(sub); err != nil {
 			return nil, err
@@ -330,7 +327,10 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 				)
 			}
 		}
-		err = s.store.DeleteWorkspace(ctx, workspaceID)
+		err = s.store.DeleteTierWorkspace(ctx, workspaceID, sub)
+	}
+	if errors.Is(err, store.ErrCloudBillingUnresolved) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cancel the subscription and wait for cancellation to complete before deleting this workspace"))
 	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete workspace"))
