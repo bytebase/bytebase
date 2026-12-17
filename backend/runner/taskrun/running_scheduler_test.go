@@ -276,17 +276,19 @@ func TestCancelClaimedTaskRuns(t *testing.T) {
 			VALUES (101, 'creator@example.com', 'project-a', 'Plan A', '');
 		INSERT INTO task (id, project, plan_id, instance, environment, type) VALUES
 			(101, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_CREATE'),
-			(102, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_CREATE');
+			(102, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_CREATE'),
+			(103, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_CREATE');
 		INSERT INTO task_run (id, project, task_id, attempt, status) VALUES
 			(101, 'project-a', 101, 0, 'AVAILABLE'),
-			(102, 'project-a', 102, 0, 'AVAILABLE');
+			(102, 'project-a', 102, 0, 'AVAILABLE'),
+			(103, 'project-a', 103, 0, 'AVAILABLE');
 	`)
 	require.NoError(t, err)
 
 	b, err := bus.New()
 	require.NoError(t, err)
 	scheduler := NewScheduler(s, b, nil, nil, &config.Profile{ReplicaID: "replica-a"}, nil)
-	executed := make(chan int64, 2)
+	executed := make(chan int64, 3)
 	scheduler.Register(storepb.Task_DATABASE_CREATE, executorFunc(func(_, driverCtx context.Context, _ *store.TaskMessage, taskRunUID int64) (*storepb.TaskRunResult, error) {
 		executed <- taskRunUID
 		<-driverCtx.Done()
@@ -295,28 +297,33 @@ func TestCancelClaimedTaskRuns(t *testing.T) {
 
 	claimed, err := s.ClaimAvailableTaskRuns(ctx, "replica-a")
 	require.NoError(t, err)
-	require.Len(t, claimed, 2)
+	require.Len(t, claimed, 3)
 
 	// Claimed but not started: the cancel settles it, and the runner must skip it.
 	require.NoError(t, s.BatchCancelTaskRuns(ctx, "project-a", []int64{101}))
 	require.NoError(t, scheduler.executeTaskRun(ctx, "project-a", 101, 101))
 
-	// Holding the row keeps started_at unset, so a registered cancel function here
+	// Holding the rows keeps started_at unset, so a registered cancel function here
 	// proves that it is registered first.
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `SELECT 1 FROM task_run WHERE project = 'project-a' AND id = 102 FOR UPDATE`)
+	_, err = tx.ExecContext(ctx, `SELECT 1 FROM task_run WHERE project = 'project-a' AND id IN (102, 103) FOR UPDATE`)
 	require.NoError(t, err)
-	go func() {
-		_ = scheduler.executeTaskRun(ctx, "project-a", 102, 102)
-	}()
-	var cancelTaskRun any
-	require.Eventually(t, func() bool {
-		var ok bool
-		cancelTaskRun, ok = b.RunningTaskRunsCancelFunc.Load(bus.TaskRunRef{ProjectID: "project-a", ID: 102})
-		return ok
-	}, 10*time.Second, 10*time.Millisecond)
+	startTaskRun := func(id int64) context.CancelFunc {
+		require.NoError(t, scheduler.executeTaskRun(ctx, "project-a", id, id))
+		var cancelTaskRun context.CancelFunc
+		require.Eventually(t, func() bool {
+			v, _ := b.RunningTaskRunsCancelFunc.Load(bus.TaskRunRef{ProjectID: "project-a", ID: id})
+			var ok bool
+			cancelTaskRun, ok = v.(context.CancelFunc)
+			return ok
+		}, 10*time.Second, 10*time.Millisecond)
+		return cancelTaskRun
+	}
+	cancelTaskRun := startTaskRun(102)
+	// Canceled while started_at is being set: the executor must not run.
+	startTaskRun(103)()
 	require.NoError(t, tx.Commit())
 
 	// Started: the store leaves it alone and the cancel function stops it.
@@ -326,13 +333,13 @@ func TestCancelClaimedTaskRuns(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, storepb.TaskRun_RUNNING, started.Status)
 	require.NotNil(t, started.StartedAt)
-	cancelTaskRun.(context.CancelFunc)()
+	cancelTaskRun()
 	scheduler.runs.Wait()
 
 	require.Empty(t, executed, "a task run canceled before it started must not execute")
 	taskRuns, err := s.ListTaskRuns(ctx, &store.FindTaskRunMessage{ProjectID: "project-a"})
 	require.NoError(t, err)
-	require.Len(t, taskRuns, 2)
+	require.Len(t, taskRuns, 3)
 	for _, taskRun := range taskRuns {
 		require.Equal(t, storepb.TaskRun_CANCELED, taskRun.Status)
 	}
