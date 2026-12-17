@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	stripego "github.com/stripe/stripe-go/v87"
 	"github.com/stripe/stripe-go/v87/webhook"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -37,6 +38,16 @@ func TestCloudSeatPurchase(t *testing.T) {
 
 func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	const workspace = "cloud"
+	requireRejection := func(err error, code connect.Code, reason string) {
+		t.Helper()
+		var rpcErr *connect.Error
+		require.ErrorAs(t, err, &rpcErr)
+		require.Equal(t, code, rpcErr.Code())
+		require.Len(t, rpcErr.Details(), 1)
+		detail, detailErr := rpcErr.Details()[0].Value()
+		require.NoError(t, detailErr)
+		require.True(t, proto.Equal(&errdetails.ErrorInfo{Domain: "bytebase.com", Reason: reason}, detail))
+	}
 	s, createWorkspace := newTestSubscriptionService(t, true)
 	ctx := context.WithValue(createWorkspace(t, workspace), common.UserContextKey, &store.UserMessage{Email: "buyer@example.com"})
 	if canceledTeam {
@@ -202,7 +213,7 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	}
 	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
 	_, err = purchase(1000010)
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	requireRejection(err, connect.CodeInvalidArgument, "CLOUD_SEAT_COUNT_REJECTED")
 	first, err := purchase(12)
 	require.NoError(t, err)
 	require.Equal(t, "cs_1", first.Msg.SessionId)
@@ -355,7 +366,7 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	_, err = s.UpdatePurchase(other, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
 		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 14, Etag: uncertain.Etag,
 	}))
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	requireRejection(err, connect.CodeFailedPrecondition, "CLOUD_PAYMENT_DECLINED")
 	refreshed := checkSeats(13, 0).Etag
 	require.NotEqual(t, etag, refreshed)
 	require.Equal(t, connect.CodeAborted, edit(etag))
@@ -386,7 +397,7 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	_, err = s.UpdatePurchase(other, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
 		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 1000010, Etag: payment.Msg.Etag,
 	}))
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	requireRejection(err, connect.CodeInvalidArgument, "CLOUD_SEAT_COUNT_REJECTED")
 	afterRejection := checkSeats(13, 0)
 	preserved, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
 	require.NoError(t, err)

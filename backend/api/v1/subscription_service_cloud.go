@@ -34,15 +34,13 @@ func cloudSubscriptionChanged() error {
 	return connect.NewError(connect.CodeAborted, stripeplugin.ErrCloudSubscriptionChanged)
 }
 
-func paymentDeclined(err error) bool {
-	var stripeErr *stripego.Error
-	return errors.As(err, &stripeErr) && stripeErr.HTTPStatusCode == http.StatusPaymentRequired
-}
-
-func invalidCloudQuantity(err error) bool {
+func cloudSeatCountRejection(err error) *connect.Error {
 	var invalid *stripego.Error
-	return errors.As(err, &invalid) && invalid.HTTPStatusCode == http.StatusBadRequest && invalid.Type == stripego.ErrorTypeInvalidRequest &&
-		(invalid.Param == "line_items[0][quantity]" || invalid.Param == "items[0][quantity]" || invalid.Code == stripego.ErrorCodeAmountTooLarge)
+	if errors.As(err, &invalid) && invalid.HTTPStatusCode == http.StatusBadRequest && invalid.Type == stripego.ErrorTypeInvalidRequest &&
+		(invalid.Param == "line_items[0][quantity]" || invalid.Param == "items[0][quantity]" || invalid.Code == stripego.ErrorCodeAmountTooLarge) {
+		return newReasonError(connect.CodeInvalidArgument, "CLOUD_SEAT_COUNT_REJECTED", "billing provider rejected the seat count", nil)
+	}
+	return nil
 }
 
 func cloudBillingError(err error) error {
@@ -51,12 +49,6 @@ func cloudBillingError(err error) error {
 	}
 	if errors.Is(err, stripeplugin.ErrCloudCheckoutPending) {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
-	}
-	if paymentDeclined(err) {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New("payment failed; check the payment method before retrying"))
-	}
-	if invalidCloudQuantity(err) {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("billing provider rejected the seat count"))
 	}
 	slog.Error("Cloud billing request failed", log.BBError(err))
 	return connect.NewError(connect.CodeUnavailable, errors.New("billing unavailable; refresh the subscription before retrying"))
@@ -170,12 +162,13 @@ func (s *SubscriptionService) createCloudCheckout(ctx context.Context, workspace
 	if err != nil {
 		// A rejected quantity created no session. Keep the reservation on
 		// ambiguous failures so a retry cannot create a second checkout.
-		if invalidCloudQuantity(err) {
+		if rejection := cloudSeatCountRejection(err); rejection != nil {
 			next := proto.CloneOf(pending)
 			next.Status = storepb.SubscriptionPayload_CANCELED
 			if saveErr := saveCloudBilling(ctx, s.store, workspace, existing, next); saveErr != nil {
 				return nil, saveErr
 			}
+			return nil, rejection
 		}
 		return nil, cloudBillingError(err)
 	}
@@ -245,11 +238,18 @@ func (s *SubscriptionService) updateCloudSeats(ctx context.Context, existing *st
 	// A decline is final for this key. An uncertain write must instead
 	// retain its reservation, and increases always require a paid invoice.
 	writeErr := apply()
-	rejected := paymentDeclined(writeErr) || invalidCloudQuantity(writeErr)
-	if rejected || (writeErr == nil && model.Seats < p.Seat) {
-		if err := s.finishCloudSeatEdit(ctx, existing.Workspace, order, rejected); err != nil {
+	rejection := cloudSeatCountRejection(writeErr)
+	var stripeErr *stripego.Error
+	if errors.As(writeErr, &stripeErr) && stripeErr.HTTPStatusCode == http.StatusPaymentRequired {
+		rejection = newReasonError(connect.CodeFailedPrecondition, "CLOUD_PAYMENT_DECLINED", "payment failed; check the payment method before retrying", nil)
+	}
+	if rejection != nil || (writeErr == nil && model.Seats < p.Seat) {
+		if err := s.finishCloudSeatEdit(ctx, existing.Workspace, order, rejection != nil); err != nil {
 			return nil, err
 		}
+	}
+	if rejection != nil {
+		return nil, rejection
 	}
 	if writeErr != nil {
 		return nil, cloudBillingError(writeErr)

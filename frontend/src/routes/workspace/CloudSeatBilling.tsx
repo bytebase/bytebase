@@ -1,3 +1,4 @@
+import { ErrorInfoSchema } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
 import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import { Minus, Plus } from "lucide-react";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
@@ -35,12 +36,36 @@ type BillingAction =
       previous: PaymentInfo;
     };
 
+const billingMessages = {
+  pending: "subscription.plan.cloud.unconfirmed",
+  failed: "subscription.plan.cloud.billing-failed",
+  declined: "subscription.plan.cloud.payment-declined",
+  invalidSeats: "subscription.plan.cloud.invalid-seat-count",
+} as const;
+
 type BillingState =
   | "loading"
   | "confirming"
-  | "pending"
-  | "failed"
+  | keyof typeof billingMessages
   | { payment: PaymentInfo | null };
+
+function purchaseFailure(error: unknown) {
+  const rpc = ConnectError.from(error);
+  const info = rpc
+    .findDetails(ErrorInfoSchema)
+    .find((d) => d.domain === "bytebase.com");
+  if (
+    rpc.code === Code.FailedPrecondition &&
+    info?.reason === "CLOUD_PAYMENT_DECLINED"
+  )
+    return "declined";
+  if (
+    rpc.code === Code.InvalidArgument &&
+    info?.reason === "CLOUD_SEAT_COUNT_REJECTED"
+  )
+    return "invalidSeats";
+  return "failed";
+}
 
 function useCloudBilling(included: number) {
   const poll = useAppStore((s) => s.pollSubscriptionUntil);
@@ -175,8 +200,14 @@ function useCloudBilling(included: number) {
           }
         }
         setState({ payment });
-      } catch {
-        if (!signal.aborted) setState("failed");
+      } catch (error) {
+        if (!signal.aborted) {
+          setState(
+            action.type === "create" || action.type === "update"
+              ? purchaseFailure(error)
+              : "failed"
+          );
+        }
       } finally {
         if (!signal.aborted) busy.current = false;
       }
@@ -218,14 +249,15 @@ export function CloudSeatBilling(props: BillingProps) {
     typeof state === "string" ||
     (state.payment?.seats ?? props.rate.freeCount) !== props.userLimit
   ) {
+    const status = typeof state === "string" ? state : "pending";
     return (
       <Alert
-        variant={state === "failed" ? "error" : "warning"}
-        title={
-          state === "failed"
-            ? t("subscription.plan.cloud.billing-failed")
-            : t("subscription.plan.cloud.unconfirmed")
+        variant={
+          status === "declined" || status === "invalidSeats"
+            ? "error"
+            : "warning"
         }
+        title={t(billingMessages[status])}
         actions={
           <AlertActions>
             <AlertRetryButton onClick={() => run({ type: "refresh" })}>
@@ -256,7 +288,7 @@ function SeatForm({
   const paused = payment?.status === Status.PAUSED;
   const pending = payment?.pendingSeats || 0;
   const scheduled =
-    !renewing && (payment?.cancelAtPeriodEnd || payment?.effectiveTime);
+    active && !renewing && (payment.cancelAtPeriodEnd || payment.effectiveTime);
   const canceling = pending === rate.freeCount;
   const retry = active && !scheduled && pending > 0;
   const [seats, setSeats] = useState<number | null>(pending || userLimit);
@@ -294,7 +326,7 @@ function SeatForm({
           })}
         />
       )}
-      {!scheduled && (renewing || pending > 0) && (
+      {!paused && !scheduled && (renewing || pending > 0) && (
         <Alert
           variant="info"
           title={

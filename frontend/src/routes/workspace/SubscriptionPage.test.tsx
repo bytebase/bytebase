@@ -1,3 +1,4 @@
+import { ErrorInfoSchema } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { act } from "react";
@@ -398,6 +399,13 @@ describe("SubscriptionPage", () => {
       act(async () => button(label).click());
     const render = async () =>
       act(async () => root.render(<SubscriptionPage />));
+    const purchaseError = (code: Code, reason?: string) =>
+      new ConnectError("provider detail", code, undefined, reason ? [
+        {
+          desc: ErrorInfoSchema,
+          value: create(ErrorInfoSchema, { domain: "bytebase.com", reason }),
+        },
+      ] : []);
 
     beforeEach(() => {
       mocks.isSaaSMode = true;
@@ -488,6 +496,48 @@ describe("SubscriptionPage", () => {
       expect(mocks.createPurchase).not.toHaveBeenCalled();
     });
 
+    test("refresh does not repeat checkout after a rejected seat count", async () => {
+      mocks.createPurchase.mockRejectedValueOnce(
+        purchaseError(Code.InvalidArgument, "CLOUD_SEAT_COUNT_REJECTED")
+      );
+      await render();
+      await click("subscription.plan.cloud.increase");
+      act(() => container.querySelector<HTMLElement>('[role="checkbox"]')!.click());
+      await click("subscription.plan.cloud.checkout");
+      expect(container).toHaveTextContent("subscription.plan.cloud.invalid-seat-count");
+      expect(container).not.toHaveTextContent("provider detail");
+      await click("common.refresh");
+      expect(button("subscription.plan.cloud.checkout")).toBeDisabled();
+      expect(mocks.createPurchase).toHaveBeenCalledOnce();
+    });
+
+    test.each([
+      { code: Code.FailedPrecondition, reason: "CLOUD_PAYMENT_DECLINED", message: "payment-declined" },
+      { code: Code.InvalidArgument, reason: "CLOUD_SEAT_COUNT_REJECTED", message: "invalid-seat-count" },
+      { code: Code.FailedPrecondition, reason: undefined, message: "billing-failed" },
+      { code: Code.DeadlineExceeded, reason: undefined, message: "billing-failed" },
+    ])(
+      "shows $message for a failed seat increase ($code) without resubmitting",
+      async ({ code, reason, message }) => {
+        mocks.subscription.userCountLimit = paid.seats;
+        mocks.getPaymentInfo.mockResolvedValue(paid);
+        mocks.refreshSubscription.mockResolvedValue({ plan: PlanType.CLOUD, seats: paid.seats });
+        mocks.updatePurchase.mockRejectedValueOnce(purchaseError(code, reason));
+        await render();
+        await click("subscription.plan.cloud.increase");
+        await click("subscription.purchase.update");
+        expect(container).toHaveTextContent(`subscription.plan.cloud.${message}`);
+        expect(container).not.toHaveTextContent("provider detail");
+        expect(container).not.toHaveTextContent("subscription.purchase.update");
+        expect(button("common.retry")).toBeUndefined();
+        await click("common.refresh");
+        expect(container).toHaveTextContent("4/12");
+        expect(mocks.getPaymentInfo).toHaveBeenCalledTimes(2);
+        expect(mocks.updatePurchase).toHaveBeenCalledOnce();
+        expect(mocks.createPurchase).not.toHaveBeenCalled();
+      }
+    );
+
     test("rechecks occupied seats after a membership change on entry and refresh", async () => {
       mocks.subscription.userCountLimit = paid.seats;
       mocks.userCountInIam = 12;
@@ -560,6 +610,27 @@ describe("SubscriptionPage", () => {
       );
       expect(container).toHaveTextContent("subscription.plan.cloud.scheduled 11 2026-06-01");
       expect(mocks.createPurchase).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      { pendingSeats: 11, effectiveTime: { seconds: 1n } },
+      { pendingSeats: 13, effectiveTime: undefined },
+    ])("does not promise a change to $pendingSeats seats while billing is paused", async (edit) => {
+      vi.setSystemTime(new Date("2026-06-03"));
+      mocks.getPaymentInfo.mockResolvedValueOnce({
+        ...paid,
+        ...edit,
+        status: Status.PAUSED,
+        seats: 10,
+      });
+      await render();
+      expect(container).toHaveTextContent("4/10");
+      expect(container).toHaveTextContent("subscription.plan.cloud.paused");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.scheduled");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.pending");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.total-seats");
+      expect(container.querySelector("a")?.href).toBe(paid.invoiceUrl);
+      expect(button("subscription.plan.cloud.cancel")).toBeEnabled();
     });
 
     test("renewal grace keeps paid seats and cancellation, not edits, and rereads capacity after cancel", async () => {
