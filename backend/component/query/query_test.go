@@ -396,3 +396,48 @@ func TestExecuteStatementsSkipsMaskingOnUnsupportedEngine(t *testing.T) {
 	require.Nil(t, qm)
 	require.False(t, driver.gotContext.MaskingEnabled)
 }
+
+func TestRequestSchemasLoadOncePerDatabase(t *testing.T) {
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	instance := &store.InstanceMessage{ResourceID: "pg", Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
+	database := &store.DatabaseMessage{InstanceID: "pg", DatabaseName: "db"}
+	statements := []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM t"}}
+
+	column, loads := "before", 0
+	var loadErr error
+	e := Env{schemas: newRequestSchemas(func(_ context.Context, find *store.FindDBSchemaMessage) (*store.DatabaseMetadata, error) {
+		loads++
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		return store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+			Name: find.DatabaseName,
+			Schemas: []*metadatapb.SchemaMetadata{{
+				Name:   "public",
+				Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: column, Type: "text"}}}},
+			}},
+		}, nil, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true), nil
+	})}
+	resolve := e.executionSpans(instance, database, statements, "public")
+	resolvedColumn := func() string {
+		spans, err := resolve(ctx, false)
+		require.NoError(t, err)
+		require.Len(t, spans, 1)
+		require.Len(t, spans[0].Results, 1)
+		return spans[0].Results[0].Name
+	}
+
+	loadErr = errors.New("connection lost")
+	_, err := resolve(ctx, false)
+	require.ErrorContains(t, err, "connection lost")
+
+	loadErr, loads = nil, 0
+	require.Equal(t, "before", resolvedColumn())
+	column = "after"
+	require.Equal(t, "before", resolvedColumn())
+	require.Equal(t, 1, loads)
+
+	require.NoError(t, e.syncDatabaseMetadata(ctx, instance, nil))
+	require.Equal(t, "after", resolvedColumn())
+	require.Equal(t, 2, loads)
+}

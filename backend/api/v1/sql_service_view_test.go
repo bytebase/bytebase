@@ -94,7 +94,7 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 			}
 			check := func(statement string) (*omnianalysis.ResolvedSpan, error) {
 				statements := []omnianalysis.QuerySpanStatement{{Text: statement}}
-				spans, err := query.BuildSpans(ctx, stores, instance, reporting, statements, "")
+				spans, err := query.BuildSpans(ctx, stores, stores.GetDBSchema, instance, reporting, statements, "")
 				require.NoError(t, err)
 				require.Len(t, spans, 1)
 				return spans[0], service.accessCheckWithGrant(nil, false)(ctx, instance, reporting, user, spans, false, statements, "", false)

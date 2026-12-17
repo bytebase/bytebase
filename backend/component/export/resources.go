@@ -30,7 +30,7 @@ func GetResources(
 	if err != nil {
 		return nil, err
 	}
-	spans, err := parser.GetQuerySpan(ctx, engine, parser.SpanRequest(storeInstance, instance, databaseName, engines.ExportDefaultSchema(engine)), statements)
+	spans, err := parser.GetQuerySpan(ctx, engine, parser.SpanRequest(storeInstance, storeInstance.GetDBSchema, instance, databaseName, engines.ExportDefaultSchema(engine)), statements)
 	if err != nil {
 		return nil, err
 	}

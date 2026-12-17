@@ -116,7 +116,7 @@ func (s *SQLService) acquireExportSlot(ctx context.Context) (func(), error) {
 }
 
 func (s *SQLService) queryEnv() query.Env {
-	return query.Env{Store: s.store, License: s.licenseService, Syncer: s.schemaSyncer}
+	return query.NewEnv(s.store, s.licenseService, s.schemaSyncer)
 }
 
 // AdminExecute executes the SQL statement.

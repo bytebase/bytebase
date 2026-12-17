@@ -34,6 +34,36 @@ type Env struct {
 	Store   *store.Store
 	License *enterprise.LicenseService
 	Syncer  *schemasync.Syncer
+
+	schemas *requestSchemas
+}
+
+// NewEnv returns the Env of one request, which loads each database's schema
+// once. A new request needs its own to read the current schemas.
+func NewEnv(stores *store.Store, license *enterprise.LicenseService, syncer *schemasync.Syncer) Env {
+	return Env{Store: stores, License: license, Syncer: syncer, schemas: newRequestSchemas(stores.GetDBSchema)}
+}
+
+// requestSchemas loads each database's schema once for the steps of a request.
+type requestSchemas struct {
+	load   parser.GetDBSchemaFunc
+	loaded map[store.FindDBSchemaMessage]*store.DatabaseMetadata
+}
+
+func newRequestSchemas(load parser.GetDBSchemaFunc) *requestSchemas {
+	return &requestSchemas{load: load, loaded: make(map[store.FindDBSchemaMessage]*store.DatabaseMetadata)}
+}
+
+func (s *requestSchemas) get(ctx context.Context, find *store.FindDBSchemaMessage) (*store.DatabaseMetadata, error) {
+	if schema, ok := s.loaded[*find]; ok {
+		return schema, nil
+	}
+	schema, err := s.load(ctx, find)
+	if err != nil {
+		return nil, err
+	}
+	s.loaded[*find] = schema
+	return schema, nil
 }
 
 // AccessCheck refuses spans the user may not read. isExplain marks an explain
@@ -86,7 +116,7 @@ func (e Env) Run(
 
 	script := &scriptSpans{
 		resolve: func(ctx context.Context, statements []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {
-			return BuildSpans(ctx, e.Store, instance, database, statements, queryContext.Schema)
+			return BuildSpans(ctx, e.Store, e.schemas.get, instance, database, statements, queryContext.Schema)
 		},
 		statements: statements,
 	}
@@ -144,7 +174,7 @@ type spanResolver func(ctx context.Context, fresh bool) ([]*omnianalysis.Resolve
 // executionSpans resolves statements that run as one execution.
 func (e Env) executionSpans(instance *store.InstanceMessage, database *store.DatabaseMessage, statements []omnianalysis.QuerySpanStatement, schema string) spanResolver {
 	return func(ctx context.Context, _ bool) ([]*omnianalysis.ResolvedSpan, error) {
-		return BuildSpans(ctx, e.Store, instance, database, statements, schema)
+		return BuildSpans(ctx, e.Store, e.schemas.get, instance, database, statements, schema)
 	}
 }
 
@@ -246,7 +276,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 	var docPlan *documentMaskingPlan
 	if maskingEnabled {
 		if *qm == nil {
-			if *qm, err = newQueryMasker(ctx, e.Store); err != nil {
+			if *qm, err = newQueryMasker(ctx, e.Store, e.schemas.get); err != nil {
 				return nil, nil, time.Duration(0), connect.NewError(connect.CodeInternal, errors.New(err.Error()))
 			}
 		}
@@ -256,7 +286,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 			// columns stay unresolved. Permanently empty tables re-sync on every query
 			// until BYT-10074 adds throttling.
 			if unresolved := unresolvedColumnDatabases(spans, instance); len(unresolved) > 0 {
-				if err := syncDatabaseMetadata(ctx, e.Store, e.Syncer, instance, unresolved); err != nil {
+				if err := e.syncDatabaseMetadata(ctx, instance, unresolved); err != nil {
 					return nil, nil, time.Duration(0), err
 				}
 				(*qm).invalidateSchemas(unresolved)
@@ -300,7 +330,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		if len(pending) == 0 {
 			break
 		}
-		if err := syncDatabaseMetadata(ctx, e.Store, e.Syncer, instance, pending); err != nil {
+		if err := e.syncDatabaseMetadata(ctx, instance, pending); err != nil {
 			return nil, nil, duration, err
 		}
 		for name := range pending {
@@ -352,12 +382,12 @@ func getSchemaMetadata(engine storepb.Engine, dbMetadata *store.DatabaseMetadata
 	return dbMetadata.Schema(schema)
 }
 
-func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*omnianalysis.ResolvedSpan) error {
+func replaceBackupTableWithSource(ctx context.Context, getSchema parser.GetDBSchemaFunc, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*omnianalysis.ResolvedSpan) error {
 	engine := instance.Metadata.GetEngine()
 	if location, _ := engines.PriorBackup(engine); location == engines.BackupInDatabase && database.DatabaseName != engines.BackupDatabaseName(engine) {
 		return nil
 	}
-	dbMetadata, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
+	dbMetadata, err := getSchema(ctx, &store.FindDBSchemaMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
 		InstanceID:   database.InstanceID,
 		DatabaseName: database.DatabaseName,
@@ -516,18 +546,19 @@ func isBackupTable(engine storepb.Engine, column omnianalysis.ColumnResource) bo
 func BuildSpans(
 	ctx context.Context,
 	stores *store.Store,
+	getSchema parser.GetDBSchemaFunc,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
 	statements []omnianalysis.QuerySpanStatement,
 	schema string,
 ) ([]*omnianalysis.ResolvedSpan, error) {
-	spans, err := parser.GetQuerySpan(ctx, instance.Metadata.GetEngine(), parser.SpanRequest(stores, instance, database.DatabaseName, schema), statements)
+	spans, err := parser.GetQuerySpan(ctx, instance.Metadata.GetEngine(), parser.SpanRequest(stores, getSchema, instance, database.DatabaseName, schema), statements)
 	if err != nil {
 		return nil, err
 	}
 	// After replacing backup table with source, we can apply the original access check and mask sensitive data for backup table.
 	// If err != nil, this function will return the original spans.
-	if err := replaceBackupTableWithSource(ctx, stores, instance, database, spans); err != nil {
+	if err := replaceBackupTableWithSource(ctx, getSchema, instance, database, spans); err != nil {
 		slog.Debug("failed to replace backup table with source", log.BBError(err))
 	}
 	return spans, nil
@@ -579,10 +610,13 @@ func unresolvedColumnDatabases(spans []*omnianalysis.ResolvedSpan, instance *sto
 	return databases
 }
 
-func syncDatabaseMetadata(ctx context.Context, stores *store.Store, schemaSyncer *schemasync.Syncer, instance *store.InstanceMessage, databaseNames map[string]bool) error {
+// syncDatabaseMetadata syncs the databases and drops the request's loaded
+// schemas, so the steps after it read the synced ones.
+func (e Env) syncDatabaseMetadata(ctx context.Context, instance *store.InstanceMessage, databaseNames map[string]bool) error {
+	defer clear(e.schemas.loaded)
 	for name := range databaseNames {
 		slog.Debug("sync database metadata", slog.String("instance", instance.ResourceID), slog.String("database", name))
-		d, err := stores.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), InstanceID: &instance.ResourceID, DatabaseName: &name})
+		d, err := e.Store.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), InstanceID: &instance.ResourceID, DatabaseName: &name})
 		if err != nil {
 			return err
 		}
@@ -593,7 +627,7 @@ func syncDatabaseMetadata(ctx context.Context, stores *store.Store, schemaSyncer
 				slog.String("database", name))
 			continue
 		}
-		if err := schemaSyncer.SyncDatabaseSchema(ctx, d); err != nil {
+		if err := e.Syncer.SyncDatabaseSchema(ctx, d); err != nil {
 			return errors.Wrapf(err, "failed to sync database schema for database %q", name)
 		}
 	}
