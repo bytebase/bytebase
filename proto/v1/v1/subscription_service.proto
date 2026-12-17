@@ -47,6 +47,7 @@ service SubscriptionService {
 
   // Retained for older clients. Cloud no longer starts new trials.
   rpc StartTrial(StartTrialRequest) returns (Subscription) {
+    option deprecated = true;
     option (google.api.http) = {
       post: "/v1/subscription:startTrial"
       body: "*"

@@ -28,8 +28,6 @@ const translations: Record<string, string> = {
   "banner.external-url": "Bytebase has not configured --external-url",
   "banner.license-expired": "{{plan}} expired on {{expireAt}}",
   "banner.license-expires": "{{plan}} expires in {{days}} days on {{expireAt}}",
-  "banner.trial-expires":
-    "{{plan}} trial expires in {{days}} days on {{expireAt}}",
   "common.configure-now": "Configure now",
   "common.dismiss": "Dismiss",
   "subscription.overuse-modal.description": "Overuse {{plan}}",
@@ -167,7 +165,7 @@ beforeEach(async () => {
 });
 
 describe("BannersWrapper", () => {
-  test("renders trialing subscription banner with subscription action", () => {
+  test("does not promote subscriptions during an existing trial", () => {
     mocks.useServerState.mockReturnValue({ isSaaSMode: true });
     mocks.useSubscriptionState.mockReturnValue({
       ...defaultSubscriptionState,
@@ -178,10 +176,8 @@ describe("BannersWrapper", () => {
     });
     const { container, unmount } = renderIntoContainer(<BannersWrapper />);
 
-    expect(container.textContent).toContain(
-      "Pro trial expires in 3 days on 2030-01-01"
-    );
-    expect(container.textContent).toContain("Subscribe now");
+    expect(container.textContent).not.toContain("2030-01-01");
+    expect(container.textContent).not.toContain("Subscribe now");
     unmount();
   });
 

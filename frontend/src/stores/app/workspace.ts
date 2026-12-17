@@ -84,7 +84,6 @@ const environmentSettingName = `${settingNamePrefix}${
 }`;
 const externalUrlPlaceholder =
   "https://docs.bytebase.com/get-started/self-host/external-url";
-const trialingDays = 14;
 
 function resetActivationCache(revision: number) {
   return {
@@ -175,7 +174,6 @@ function appFeaturesFromDatabaseChangeMode(mode: DatabaseChangeMode) {
     appFeatures["bb.feature.database-change-mode"] === DatabaseChangeMode.EDITOR
   ) {
     appFeatures["bb.feature.hide-quick-start"] = true;
-    appFeatures["bb.feature.hide-trial"] = true;
   }
   return appFeatures;
 }
@@ -197,10 +195,6 @@ function convertEnvironmentList(
     color: env.color ? colorToHex(env.color) : "",
     order: i,
   }));
-}
-
-function isSelfHostLicense() {
-  return import.meta.env.MODE.toLowerCase() !== "release-aws";
 }
 
 function convertEnvironmentsToSetting(
@@ -707,11 +701,6 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         0
       );
     },
-
-    trialingDays: () => trialingDays,
-
-    showTrial: () =>
-      !get().isSaaSMode() && isSelfHostLicense() && get().isFreePlan(),
 
     expireAt: () => {
       const subscription = get().subscription;

@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   captureFeatureGateMetric: vi.fn(),
-  useSubscriptionState: vi.fn(),
+  useIsSaaSMode: vi.fn(),
   useAppStore: vi.fn(),
   subscriptionUnavailable: false,
   loadSubscription: vi.fn(),
@@ -23,7 +23,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
-  useSubscriptionState: mocks.useSubscriptionState,
+  useIsSaaSMode: mocks.useIsSaaSMode,
 }));
 
 vi.mock("@/stores/app", () => ({
@@ -160,10 +160,7 @@ beforeEach(async () => {
   mocks.hasInstanceFeature.mockReturnValue(false);
   mocks.instanceMissingLicense = false;
   mocks.requiredPlan = 2;
-  mocks.useSubscriptionState.mockReturnValue({
-    showTrial: false,
-    trialingDays: 14,
-  });
+  mocks.useIsSaaSMode.mockReturnValue(true);
   mocks.useAppStore.mockImplementation(
     (selector: (state: Record<string, unknown>) => unknown) =>
       selector({
@@ -371,8 +368,8 @@ describe("FeatureModal", () => {
     unmount();
   });
 
-  test("requests a self-hosted trial through the inquiry page", () => {
-    mocks.useSubscriptionState.mockReturnValue({ showTrial: true, trialingDays: 14 });
+  test("directs self-hosted admins to Enterprise sales", () => {
+    mocks.useIsSaaSMode.mockReturnValue(false);
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
     const onOpenChange = vi.fn();
     const { container, render, unmount } = renderIntoContainer(
@@ -380,7 +377,7 @@ describe("FeatureModal", () => {
     );
     render();
     const button = container.querySelector<HTMLButtonElement>("[data-testid='button']");
-    expect(button?.textContent).toBe("subscription.request-n-days-trial");
+    expect(button?.textContent).toBe("subscription.contact-us");
     act(() => button?.click());
     expect(open).toHaveBeenCalledWith("https://enterprise", "_blank");
     expect(onOpenChange).toHaveBeenCalledWith(false);

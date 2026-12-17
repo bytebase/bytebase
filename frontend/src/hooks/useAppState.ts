@@ -74,8 +74,6 @@ export function useSubscriptionState() {
   const isTrialing = useAppStore((state) => state.isTrialing());
   const isExpired = useSubscriptionExpiry();
   const daysBeforeExpire = useAppStore((state) => state.daysBeforeExpire());
-  const trialingDays = useAppStore((state) => state.trialingDays());
-  const showTrial = useAppStore((state) => state.showTrial());
   const expireAt = useAppStore((state) => state.expireAt());
   const instanceCountLimit = useAppStore((state) => state.instanceCountLimit());
   const userCountLimit = useAppStore((state) => state.userCountLimit());
@@ -93,8 +91,6 @@ export function useSubscriptionState() {
     isTrialing,
     isExpired,
     daysBeforeExpire,
-    trialingDays,
-    showTrial,
     expireAt,
     instanceCountLimit,
     userCountLimit,

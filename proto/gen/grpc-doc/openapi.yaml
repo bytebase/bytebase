@@ -25093,6 +25093,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.Subscription'
+      deprecated: true
   /v1/subscription:updatePurchase:
     post:
       tags:

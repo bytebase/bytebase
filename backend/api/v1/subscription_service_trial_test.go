@@ -15,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/descriptorpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -481,7 +482,39 @@ func TestLegacyCloudTrialVisibleAcrossReplicas(t *testing.T) {
 	require.Equal(t, v1pb.PlanType_ENTERPRISE, after.Plan)
 }
 
+func TestSelfHostedTrialExpiry(t *testing.T) {
+	s, createWorkspace := newTestSubscriptionService(t, false)
+	for _, tc := range []struct {
+		name      string
+		remaining time.Duration
+		want      v1pb.PlanType
+		seats     int32
+	}{
+		{"active", time.Hour, v1pb.PlanType_ENTERPRISE, 35},
+		{"expired", -time.Hour, v1pb.PlanType_FREE, 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := createWorkspace(t, tc.name)
+			license, err := s.licenseService.CreateLicense(&enterprise.LicenseParams{
+				WorkspaceID: tc.name, Plan: "ENTERPRISE", Trialing: true,
+				Seats: 35, Instances: 15, ExpiresAt: time.Now().Add(tc.remaining),
+			})
+			require.NoError(t, err)
+			require.NoError(t, s.store.UpdateLicense(ctx, tc.name, license))
+			sub, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+			require.NoError(t, err)
+			require.Equal(t, tc.want, sub.Msg.Plan)
+			require.Equal(t, tc.remaining > 0, sub.Msg.Trialing)
+			require.Equal(t, tc.seats, sub.Msg.Entitlements.MaximumSeatCount)
+		})
+	}
+}
+
 func TestSubscriptionServiceTrialCompatibility(t *testing.T) {
+	method := v1pb.File_v1_subscription_service_proto.Services().ByName("SubscriptionService").Methods().ByName("StartTrial")
+	require.NotNil(t, method)
+	require.True(t, method.Options().(*descriptorpb.MethodOptions).GetDeprecated())
+
 	self, createSelf := newTestSubscriptionService(t, false)
 	_, err := self.StartTrial(createSelf(t, "self-host"), connect.NewRequest(&v1pb.StartTrialRequest{}))
 	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))

@@ -129,8 +129,6 @@ vi.mock("@/hooks/useAppState", () => ({
     isFreePlan: false,
     isSelfHostLicense: true,
     isTrialing: false,
-    showTrial: false,
-    trialingDays: 14,
     uploadLicense: vi.fn(),
     userCountLimit: 20,
     ...mocks.subscription,
@@ -281,6 +279,21 @@ describe("SubscriptionPage", () => {
     } else {
       expect(edit).toBeNull();
     }
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("offers Enterprise contact instead of a trial on self-hosted Free", () => {
+    mocks.subscription = { currentPlan: PlanType.FREE, isFreePlan: true };
+    const contact = vi.fn();
+    act(() => root.render(<SubscriptionPage onRequireEnterprise={contact} />));
+    const button = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "subscription.contact-us"
+    );
+    act(() => button?.click());
+    expect(contact).toHaveBeenCalledOnce();
+    expect(container).not.toHaveTextContent(/trial|try-for-free/i);
+    expect(container).toHaveTextContent("subscription.upload-license");
     act(() => root.unmount());
     container.remove();
   });

@@ -76,6 +76,8 @@ type SubscriptionServiceClient interface {
 	// Uploads an enterprise license (self-hosted only).
 	UploadLicense(context.Context, *connect.Request[v1.UploadLicenseRequest]) (*connect.Response[v1.Subscription], error)
 	// Retained for older clients. Cloud no longer starts new trials.
+	//
+	// Deprecated: do not use.
 	StartTrial(context.Context, *connect.Request[v1.StartTrialRequest]) (*connect.Response[v1.Subscription], error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.
@@ -197,6 +199,8 @@ func (c *subscriptionServiceClient) UploadLicense(ctx context.Context, req *conn
 }
 
 // StartTrial calls bytebase.v1.SubscriptionService.StartTrial.
+//
+// Deprecated: do not use.
 func (c *subscriptionServiceClient) StartTrial(ctx context.Context, req *connect.Request[v1.StartTrialRequest]) (*connect.Response[v1.Subscription], error) {
 	return c.startTrial.CallUnary(ctx, req)
 }
@@ -242,6 +246,8 @@ type SubscriptionServiceHandler interface {
 	// Uploads an enterprise license (self-hosted only).
 	UploadLicense(context.Context, *connect.Request[v1.UploadLicenseRequest]) (*connect.Response[v1.Subscription], error)
 	// Retained for older clients. Cloud no longer starts new trials.
+	//
+	// Deprecated: do not use.
 	StartTrial(context.Context, *connect.Request[v1.StartTrialRequest]) (*connect.Response[v1.Subscription], error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.

@@ -113,7 +113,7 @@ function BannerExternalUrl() {
 
 function BannerSubscription({ isSaaSMode }: { isSaaSMode: boolean }) {
   const { t } = useTranslation();
-  const { currentPlan, daysBeforeExpire, expireAt, isExpired, isTrialing } =
+  const { currentPlan, daysBeforeExpire, expireAt, isExpired } =
     useSubscriptionState();
 
   const content = useMemo(() => {
@@ -121,13 +121,6 @@ function BannerSubscription({ isSaaSMode }: { isSaaSMode: boolean }) {
     if (!key || currentPlan === PlanType.FREE) return "";
 
     const plan = t(key);
-    if (isTrialing) {
-      return t("banner.trial-expires", {
-        days: daysBeforeExpire,
-        expireAt,
-        plan,
-      });
-    }
     if (isExpired) {
       return t("banner.license-expired", { expireAt, plan });
     }
@@ -139,15 +132,7 @@ function BannerSubscription({ isSaaSMode }: { isSaaSMode: boolean }) {
       });
     }
     return "";
-  }, [
-    currentPlan,
-    daysBeforeExpire,
-    expireAt,
-    isExpired,
-    isTrialing,
-    isSaaSMode,
-    t,
-  ]);
+  }, [currentPlan, daysBeforeExpire, expireAt, isExpired, isSaaSMode, t]);
 
   if (!content) return null;
 
@@ -162,11 +147,7 @@ function BannerSubscription({ isSaaSMode }: { isSaaSMode: boolean }) {
             to={{ name: SETTING_ROUTE_WORKSPACE_SUBSCRIPTION }}
             className="flex cursor-pointer items-center justify-center py-1 text-base font-medium text-accent-text underline hover:opacity-80"
           >
-            {t(
-              isTrialing
-                ? "subscription.purchase.subscribe"
-                : "subscription.purchase.update"
-            )}
+            {t("subscription.purchase.update")}
             <ShoppingCart className="ml-1 size-5 text-accent-text" />
           </RouterLink>
         </div>
@@ -329,10 +310,9 @@ export function BannersWrapper() {
     useSubscriptionState();
 
   const shouldShowSubscriptionBanner =
-    isExpired ||
-    isTrialing ||
-    (currentPlan !== PlanType.FREE &&
-      daysBeforeExpire <= LICENSE_EXPIRATION_THRESHOLD);
+    !isTrialing &&
+    currentPlan !== PlanType.FREE &&
+    (isExpired || daysBeforeExpire <= LICENSE_EXPIRATION_THRESHOLD);
   const shouldShowExternalUrlBanner = !isDev() && needConfigureExternalUrl;
 
   return (

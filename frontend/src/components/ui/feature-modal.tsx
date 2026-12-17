@@ -12,7 +12,7 @@ import {
   DialogContent,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useSubscriptionState } from "@/hooks/useAppState";
+import { useIsSaaSMode } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
 import { planTitleKey } from "@/types/plan";
@@ -32,7 +32,7 @@ type Props = {
 
 export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
   const { t } = useTranslation();
-  const { showTrial, trialingDays } = useSubscriptionState();
+  const isSaaSMode = useIsSaaSMode();
   const hasPermission = hasWorkspacePermissionV2("bb.settings.set");
   const wasOpenRef = useRef(false);
 
@@ -153,18 +153,12 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
                 ? t(
                     "subscription.instance-assignment.missing-license-attention"
                   )
-                : showTrial || !hasPermission
-                  ? t("subscription.required-plan-with-trial", {
-                      requiredPlan: t(requiredPlanKey),
-                      startTrial: hasPermission
-                        ? t("subscription.trial-for-days", {
-                            days: trialingDays,
-                          })
-                        : t("subscription.contact-to-upgrade"),
-                    })
-                  : t("subscription.require-subscription", {
-                      requiredPlan: t(requiredPlanKey),
-                    })}
+                : t("subscription.require-subscription", {
+                    requiredPlan: t(requiredPlanKey),
+                  })}
+              {!instanceMissingLicense &&
+                !hasPermission &&
+                ` ${t("subscription.contact-to-upgrade")}`}
             </p>
           </div>
 
@@ -173,7 +167,7 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
               <Button variant="default" onClick={close}>
                 {t("common.ok")}
               </Button>
-            ) : showTrial && !instanceMissingLicense ? (
+            ) : !isSaaSMode && !instanceMissingLicense ? (
               <Button
                 variant="default"
                 onClick={() => {
@@ -183,9 +177,7 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
                   close();
                 }}
               >
-                {t("subscription.request-n-days-trial", {
-                  days: trialingDays,
-                })}
+                {t("subscription.contact-us")}
               </Button>
             ) : (
               <Button variant="default" onClick={handleConfirm}>

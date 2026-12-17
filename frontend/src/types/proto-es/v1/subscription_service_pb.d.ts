@@ -1457,6 +1457,7 @@ export declare const SubscriptionService: GenService<{
    * Retained for older clients. Cloud no longer starts new trials.
    *
    * @generated from rpc bytebase.v1.SubscriptionService.StartTrial
+   * @deprecated
    */
   startTrial: {
     methodKind: "unary";

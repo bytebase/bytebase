@@ -767,8 +767,7 @@
   "banner": {
     "external-url": "Bytebase 还没有配置 --external-url",
     "license-expired": "您的{{plan}}证书已在 {{expireAt}} 过期",
-    "license-expires": "您的{{plan}}证书将在 {{days}} 天后（{{expireAt}}）过期",
-    "trial-expires": "您的{{plan}}试用将在 {{days}} 天后（{{expireAt}}）过期"
+    "license-expires": "您的{{plan}}证书将在 {{days}} 天后（{{expireAt}}）过期"
   },
   "cel": {
     "agent-help": {
@@ -5233,12 +5232,11 @@
     }
   },
   "subscription": {
-    "contact-to-upgrade": "请联系工作空间所有者来升级到试用版。",
+    "contact-to-upgrade": "请联系工作空间管理员升级套餐。",
     "contact-us": "联系我们",
     "current": "当前版本",
     "description": "上传 Bytebase 许可证以启用对应的功能和额度。",
     "disabled-feature": "禁用功能",
-    "enterprise-free-trial": "企业版 {{days}} 天免费试用",
     "expired": "已过期",
     "expires-at": "过期时间",
     "inquire-enterprise-plan": "企业版询价",
@@ -5301,8 +5299,7 @@
       },
       "team": {
         "title": "专业版"
-      },
-      "try": "免费试用"
+      }
     },
     "plan-compare": "比较不同版本的功能，寻找适合您的方案",
     "plan-features": "{{plan}}功能",
@@ -5355,12 +5352,7 @@
       "total-price": "总价",
       "update": "更新订阅"
     },
-    "request-n-days-trial": "申请 {{days}} 天试用 (无需信用卡)",
     "require-subscription": "这个功能需要{{requiredPlan}}订阅，请购买 Bytebase 证书来解锁该功能。",
-    "required-plan-with-trial": "这个功能需要{{requiredPlan}}订阅，{{startTrial}}",
-    "trial-for-days": "您可以开启 {{days}} 天的免费试用 - 无需任何信用卡或预付费。",
-    "trialing": "试用期",
-    "try-for-free": "免费试用",
     "update": {
       "failure": {
         "description": "请检查证书是否有效",
