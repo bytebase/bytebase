@@ -111,20 +111,20 @@ func (s *UserService) BatchGetUsers(ctx context.Context, request *connect.Reques
 		userByEmail[strings.ToLower(user.Email)] = user
 	}
 
-	response := &v1pb.BatchGetUsersResponse{}
+	orderedUsers := make([]*store.UserMessage, 0, len(request.Msg.Names))
 	for i, name := range request.Msg.Names {
 		user, ok := userByEmail[strings.ToLower(emails[i])]
 		if !ok {
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user %q not found", name))
 		}
-		v1User, err := convertToUser(ctx, s.iamManager, user)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
-		}
-		response.Users = append(response.Users, v1User)
+		orderedUsers = append(orderedUsers, user)
+	}
+	v1Users, err := convertToUsers(ctx, s.iamManager, orderedUsers)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert users"))
 	}
 
-	return connect.NewResponse(response), nil
+	return connect.NewResponse(&v1pb.BatchGetUsersResponse{Users: v1Users}), nil
 }
 
 // GetCurrentUser gets the current authenticated user.
@@ -198,17 +198,14 @@ func (s *UserService) ListUsers(ctx context.Context, request *connect.Request[v1
 		}
 	}
 
-	response := &v1pb.ListUsersResponse{
+	v1Users, err := convertToUsers(ctx, s.iamManager, users)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert users"))
+	}
+	return connect.NewResponse(&v1pb.ListUsersResponse{
+		Users:         v1Users,
 		NextPageToken: nextPageToken,
-	}
-	for _, user := range users {
-		v1User, err := convertToUser(ctx, s.iamManager, user)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
-		}
-		response.Users = append(response.Users, v1User)
-	}
-	return connect.NewResponse(response), nil
+	}), nil
 }
 
 // CreateUser creates a user in the caller's workspace (admin action, self-hosted only).
@@ -481,7 +478,7 @@ func (s *UserService) DeleteUser(ctx context.Context, request *connect.Request[v
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("workspace must have at least one admin"))
 	}
 
-	if _, err := s.store.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: &deletePatch}); err != nil {
+	if _, err := s.store.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, s.profile.SaaS); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&emptypb.Empty{}), nil
@@ -556,7 +553,7 @@ func (s *UserService) UndeleteUser(ctx context.Context, request *connect.Request
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("user %q is already active", email))
 	}
 
-	user, err = s.store.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: &undeletePatch})
+	user, err = s.store.ReactivateUser(ctx, user, &store.UpdateUserMessage{})
 	if err != nil {
 		return nil, membershipWriteError(err)
 	}
@@ -1398,36 +1395,51 @@ func (s *UserService) convertUserResponse(ctx context.Context, user *store.UserM
 	return connect.NewResponse(v1User), nil
 }
 
-// convertToUser converts a stored user for a read. MFA enrollment state never
-// appears here: the pending TOTP seed and recovery codes are returned exactly
-// once, by StartMFAEnrollment, and a read that carried either would hand a
-// reader the account's second factor.
 func convertToUser(ctx context.Context, iamManager *iam.Manager, user *store.UserMessage) (*v1pb.User, error) {
-	groups, err := iamManager.GetUserGroups(ctx, common.GetWorkspaceIDFromContext(ctx), user.Email)
+	v1Users, err := convertToUsers(ctx, iamManager, []*store.UserMessage{user})
+	if err != nil {
+		return nil, err
+	}
+	return v1Users[0], nil
+}
+
+// convertToUsers converts stored users for a read, keeping their order. MFA
+// enrollment state never appears here: the pending TOTP seed and recovery codes
+// are returned exactly once, by StartMFAEnrollment, and a read that carried
+// either would hand a reader the account's second factor.
+func convertToUsers(ctx context.Context, iamManager *iam.Manager, users []*store.UserMessage) ([]*v1pb.User, error) {
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	userNames := make([]string, 0, len(users))
+	for _, user := range users {
+		userNames = append(userNames, common.FormatUserEmail(user.Email))
+	}
+	userGroups, err := iamManager.BatchGetUserGroups(ctx, workspaceID, userNames)
 	if err != nil {
 		return nil, err
 	}
 
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	convertedUser := &v1pb.User{
-		Name:  common.FormatUserEmail(user.Email),
-		State: convertDeletedToState(user.MemberDeleted),
-		Email: user.Email,
-		Phone: user.Phone,
-		Title: user.Name,
-		Profile: &v1pb.User_Profile{
-			LastLoginTime:          user.Profile.LastLoginTime,
-			LastChangePasswordTime: user.Profile.LastChangePasswordTime,
-			Source:                 user.Profile.Source,
-		},
-		Groups:    groups,
-		Workspace: common.FormatWorkspace(workspaceID),
+	v1Users := make([]*v1pb.User, 0, len(users))
+	for i, user := range users {
+		v1User := &v1pb.User{
+			Name:  userNames[i],
+			State: convertDeletedToState(user.MemberDeleted),
+			Email: user.Email,
+			Phone: user.Phone,
+			Title: user.Name,
+			Profile: &v1pb.User_Profile{
+				LastLoginTime:          user.Profile.LastLoginTime,
+				LastChangePasswordTime: user.Profile.LastChangePasswordTime,
+				Source:                 user.Profile.Source,
+			},
+			Groups:    userGroups[userNames[i]],
+			Workspace: common.FormatWorkspace(workspaceID),
+		}
+		if user.MFAConfig != nil {
+			v1User.MfaEnabled = user.MFAConfig.OtpSecret != ""
+		}
+		v1Users = append(v1Users, v1User)
 	}
-
-	if user.MFAConfig != nil {
-		convertedUser.MfaEnabled = user.MFAConfig.OtpSecret != ""
-	}
-	return convertedUser, nil
+	return v1Users, nil
 }
 
 func validateEndUserEmail(email string) error {

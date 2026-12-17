@@ -90,3 +90,10 @@ func TestFirstTimeEnrollmentCredentialShape(t *testing.T) {
 		require.Error(t, s.checkEnableMFACredentialShape(rotating, nil))
 	}
 }
+
+func TestDeleteUserRejectedInSaaS(t *testing.T) {
+	t.Parallel()
+	saas := &UserService{profile: &config.Profile{SaaS: true}}
+	_, err := saas.DeleteUser(t.Context(), connect.NewRequest(&v1pb.DeleteUserRequest{Name: "users/member@example.com"}))
+	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
+}

@@ -495,8 +495,27 @@ func (s *Store) RemoveMemberFromAllGroups(ctx context.Context, workspaceID strin
 // userName format is "users/{email}".
 // Trades consistency for performance.
 func (s *Store) GetUserGroupsSnapshot(ctx context.Context, workspaceID string, userName string) ([]string, error) {
-	if v, ok := s.memberGroupsCache.Get(getMemberGroupsCacheKey(workspaceID, userName)); ok {
-		return v, nil
+	userGroups, err := s.BatchGetUserGroupsSnapshot(ctx, workspaceID, []string{userName})
+	if err != nil {
+		return nil, err
+	}
+	return userGroups[userName], nil
+}
+
+// BatchGetUserGroupsSnapshot is GetUserGroupsSnapshot for many users, keyed by user name.
+// It lists the workspace's groups at most once, however many users miss the cache.
+func (s *Store) BatchGetUserGroupsSnapshot(ctx context.Context, workspaceID string, userNames []string) (map[string][]string, error) {
+	userGroups := make(map[string][]string, len(userNames))
+	missing := make(map[string]bool)
+	for _, userName := range userNames {
+		if v, ok := s.memberGroupsCache.Get(getMemberGroupsCacheKey(workspaceID, userName)); ok {
+			userGroups[userName] = v
+		} else {
+			missing[userName] = true
+		}
+	}
+	if len(missing) == 0 {
+		return userGroups, nil
 	}
 
 	groups, err := s.ListGroups(ctx, &FindGroupMessage{Workspace: workspaceID})
@@ -504,20 +523,20 @@ func (s *Store) GetUserGroupsSnapshot(ctx context.Context, workspaceID string, u
 		return nil, err
 	}
 
-	var userGroups []string
 	for _, group := range groups {
+		groupName := formatGroupName(group)
+		// A payload may list the same member more than once.
+		seen := make(map[string]bool)
 		for _, m := range group.Payload.GetMembers() {
-			if m.Member == userName {
-				groupName := common.FormatGroupEmail(group.Email)
-				if group.Email == "" {
-					groupName = common.FormatGroupEmail(group.ID)
-				}
-				userGroups = append(userGroups, groupName)
-				break
+			if missing[m.Member] && !seen[m.Member] {
+				seen[m.Member] = true
+				userGroups[m.Member] = append(userGroups[m.Member], groupName)
 			}
 		}
 	}
-	s.memberGroupsCache.Add(getMemberGroupsCacheKey(workspaceID, userName), userGroups)
+	for userName := range missing {
+		s.memberGroupsCache.Add(getMemberGroupsCacheKey(workspaceID, userName), userGroups[userName])
+	}
 	return userGroups, nil
 }
 

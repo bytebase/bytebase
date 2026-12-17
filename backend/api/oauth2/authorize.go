@@ -225,6 +225,9 @@ func (s *Service) resolveConsentingUser(c *echo.Context, client *store.OAuth2Cli
 	if user == nil {
 		return consentingUser{}, &oauth2Failure{code: "access_denied", description: "user not found"}
 	}
+	if user.MemberDeleted {
+		return consentingUser{}, &oauth2Failure{code: "access_denied", description: "user has been deactivated"}
+	}
 	return consentingUser{email: user.Email, workspaceID: workspaceID}, nil
 }
 

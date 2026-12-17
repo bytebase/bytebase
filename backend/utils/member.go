@@ -70,6 +70,15 @@ func UsersByRoleInIAMPolicy(
 	var failures []error
 
 	seen := map[string]bool{}
+	addUsers := func(userMessages []*store.UserMessage) {
+		for _, user := range userMessages {
+			if seen[user.Email] {
+				continue
+			}
+			seen[user.Email] = true
+			users = append(users, user)
+		}
+	}
 	for _, policy := range policies {
 		for _, binding := range policy.Bindings {
 			if binding.Role != roleFullName {
@@ -80,6 +89,7 @@ func UsersByRoleInIAMPolicy(
 				continue
 			}
 
+			var userMembers []string
 			for _, member := range binding.Members {
 				if member == common.AllUsers && allowAllUsers {
 					// TODO(d): make it more efficient.
@@ -92,19 +102,21 @@ func UsersByRoleInIAMPolicy(
 					}
 					return allUsers, nil
 				}
+				if strings.HasPrefix(member, common.UserNamePrefix) {
+					userMembers = append(userMembers, member)
+					continue
+				}
 				userMessages, err := usersByMember(ctx, stores, workspace, member)
 				if err != nil {
 					failures = append(failures, err)
 				}
-
-				for _, user := range userMessages {
-					if seen[user.Email] {
-						continue
-					}
-					seen[user.Email] = true
-					users = append(users, user)
-				}
+				addUsers(userMessages)
 			}
+			userMessages, err := usersByUserMembers(ctx, stores, userMembers)
+			if err != nil {
+				failures = append(failures, err)
+			}
+			addUsers(userMessages)
 		}
 	}
 
@@ -140,19 +152,15 @@ func usersByMember(ctx context.Context, stores *store.Store, workspace string, m
 			slog.Error("cannot found group", slog.String("group", member))
 			return nil, nil
 		}
-		var users []*store.UserMessage
-		var failures []error
-		for _, member := range group.Payload.Members {
-			user, err := userByIdentifier(ctx, stores, member.Member, common.UserNamePrefix)
-			if err != nil {
-				failures = append(failures, err)
-				continue
-			}
-			if user != nil && formatMemberNameByType(user) == member.Member {
-				users = append(users, user)
-			}
+		members := make([]string, 0, len(group.Payload.Members))
+		for _, groupMember := range group.Payload.Members {
+			members = append(members, groupMember.Member)
 		}
-		return users, errors.Join(failures...)
+		users, err := usersByUserMembers(ctx, stores, members)
+		if err != nil {
+			return users, pkgerrors.Wrapf(err, "failed to resolve the members of group %s", member)
+		}
+		return users, nil
 	default:
 		return nil, nil
 	}
@@ -167,6 +175,39 @@ func usersByMember(ctx context.Context, stores *store.Store, workspace string, m
 		return nil, nil
 	}
 	return []*store.UserMessage{user}, nil
+}
+
+// usersByUserMembers gets the end users that users/{email} members name, with
+// one query for all of them. A member that names no end user is skipped, and
+// the users that resolved are returned even with an error.
+func usersByUserMembers(ctx context.Context, stores *store.Store, members []string) ([]*store.UserMessage, error) {
+	var emails []string
+	var failures []error
+	for _, member := range members {
+		email, err := common.GetUserEmail(member)
+		if err != nil {
+			failures = append(failures, pkgerrors.Wrapf(err, "failed to parse email from identifier %s", member))
+			continue
+		}
+		emails = append(emails, email)
+	}
+	found, err := stores.BatchGetUsersByEmails(ctx, "" /* workspace */, emails)
+	if err != nil {
+		failures = append(failures, pkgerrors.Wrap(err, "failed to get users"))
+	}
+	userByMember := map[string]*store.UserMessage{}
+	for _, user := range found {
+		userByMember[formatMemberNameByType(user)] = user
+	}
+	// The lookup ignores case, but the permission check matches a member by its
+	// exact name.
+	var users []*store.UserMessage
+	for _, member := range members {
+		if user, ok := userByMember[member]; ok {
+			users = append(users, user)
+		}
+	}
+	return users, errors.Join(failures...)
 }
 
 // userByIdentifier gets the user an identifier in {prefix}{email} format names,

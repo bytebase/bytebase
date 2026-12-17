@@ -38,29 +38,20 @@ func (s *Store) readSeatsForUpdate(ctx context.Context, tx *sql.Tx, workspace st
 	return seatUsage{workspace: workspace, before: before}, nil
 }
 
-func (s *Store) lockPrincipalSeats(ctx context.Context, tx *sql.Tx, email, joinWorkspace string, creating bool) ([]seatUsage, error) {
+func (s *Store) lockPrincipalSeats(ctx context.Context, tx *sql.Tx, email string) ([]seatUsage, error) {
 	if s.capacityResolver == nil {
 		return nil, nil
 	}
-	if creating && joinWorkspace != "" {
-		usage, err := s.lockWorkspaceSeats(ctx, tx, joinWorkspace)
-		return []seatUsage{usage}, err
-	}
-	// Without a new grant, only self-hosted allUsers can gain a seat on signup.
-	// SaaS direct and group invitations already count before the principal exists.
 	var rows *sql.Rows
 	var err error
 	if s.capacitySaaS {
-		if creating {
-			return nil, nil
-		}
 		if err := AcquireAdvisoryXactLock(ctx, tx, AdvisoryLockKeyPrincipalMembership); err != nil {
 			return nil, err
 		}
 		rows, err = tx.QueryContext(ctx, seatEmailsSQL+`
 			SELECT resource_id FROM workspace
-			WHERE NOT deleted AND (resource_id = $3 OR resource_id IN (SELECT workspace FROM seat_emails WHERE email = $2))
-			ORDER BY resource_id`, nil, email, joinWorkspace)
+			WHERE NOT deleted AND resource_id IN (SELECT workspace FROM seat_emails WHERE email = $2)
+			ORDER BY resource_id`, nil, email)
 	} else {
 		rows, err = tx.QueryContext(ctx, "SELECT resource_id FROM workspace WHERE NOT deleted ORDER BY resource_id")
 	}

@@ -40,7 +40,9 @@ func (s *Server) Router(c *echo.Context) error {
 	}
 	defer connection.Close()
 
-	handler := newHandler(s.store, s.iamManager, tokenExpiry)
+	handler := newHandler(s.store, s.iamManager, tokenExpiry, func(ctx context.Context) error {
+		return s.authInterceptor.CheckUser(ctx, user.Email, workspaceID)
+	})
 	ctx := c.Request().Context()
 	ctx = context.WithValue(ctx, common.UserContextKey, user)
 	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, workspaceID)

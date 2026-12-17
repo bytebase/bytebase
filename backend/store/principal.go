@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -33,10 +34,8 @@ type FindUserMessage struct {
 
 // UpdateUserMessage is the message to update a user.
 type UpdateUserMessage struct {
-	Email        *string
 	Name         *string
 	PasswordHash *string
-	Delete       *bool
 	MFAConfig    *storepb.MFAConfig
 	Profile      *storepb.UserProfile
 	Phone        *string
@@ -71,18 +70,21 @@ func (s *Store) GetUserByID(ctx context.Context, id int) (*UserMessage, error) {
 	return users[0], nil
 }
 
-// GetUserByEmail gets the user by email.
+// GetUserByEmail gets the user by email, including a deactivated one. It returns
+// nil if no user has the email.
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (*UserMessage, error) {
 	if v, ok := s.userEmailCache.Get(email); ok && s.enableCache {
 		return v, nil
 	}
 
-	if err := s.listAndCacheAllUsers(ctx); err != nil {
+	users, err := s.BatchGetUsersByEmails(ctx, "" /* workspace */, []string{email})
+	if err != nil {
 		return nil, err
 	}
-
-	user, _ := s.userEmailCache.Get(email)
-	return user, nil
+	if len(users) == 0 {
+		return nil, nil
+	}
+	return users[0], nil
 }
 
 // BatchGetUsersByEmails gets users (of any type) by emails in batch.
@@ -182,29 +184,6 @@ func (s *Store) ListUsers(ctx context.Context, find *FindUserMessage) ([]*UserMe
 		s.userEmailCache.Add(user.Email, user)
 	}
 	return users, nil
-}
-
-// listAndCacheAllUsers is used for caching all users.
-func (s *Store) listAndCacheAllUsers(ctx context.Context) error {
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	users, err := listUserImpl(ctx, tx, &FindUserMessage{ShowDeleted: true})
-	if err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-
-	for _, user := range users {
-		s.userEmailCache.Add(user.Email, user)
-	}
-	return nil
 }
 
 func listUserImpl(ctx context.Context, txn *sql.Tx, find *FindUserMessage) ([]*UserMessage, error) {
@@ -590,7 +569,7 @@ func (s *Store) admitPrincipal(ctx context.Context, email, workspace string, ins
 		return err
 	}
 	defer tx.Rollback()
-	seats, err := s.preparePrincipalMembership(ctx, tx, email, workspace, true)
+	seats, err := s.preparePrincipalMembership(ctx, tx, email, workspace)
 	if err != nil {
 		return err
 	}
@@ -613,18 +592,24 @@ func (s *Store) admitPrincipal(ctx context.Context, email, workspace string, ins
 
 // Lock the optional SSO grant and all affected seat counts before changing
 // either the principal or the IAM policy.
-func (s *Store) preparePrincipalMembership(ctx context.Context, tx *sql.Tx, email, workspace string, newPrincipalOrGrant bool) ([]seatUsage, error) {
+func (s *Store) preparePrincipalMembership(ctx context.Context, tx *sql.Tx, email, workspace string) ([]seatUsage, error) {
 	if workspace == "" {
-		return s.lockPrincipalSeats(ctx, tx, email, "", newPrincipalOrGrant)
+		// Only self-hosted allUsers can gain a seat on signup without a grant.
+		// SaaS direct and group invitations already count before signup.
+		if s.capacitySaaS {
+			return nil, nil
+		}
+		return s.lockPrincipalSeats(ctx, tx, email)
 	}
 	resource := common.FormatWorkspace(workspace)
 	if err := acquireIamPolicyLock(ctx, tx, workspace, storepb.Policy_WORKSPACE, resource); err != nil {
 		return nil, err
 	}
-	seats, err := s.lockPrincipalSeats(ctx, tx, email, workspace, newPrincipalOrGrant)
+	usage, err := s.lockWorkspaceSeats(ctx, tx, workspace)
 	if err != nil {
 		return nil, err
 	}
+	seats := []seatUsage{usage}
 	// A group grant must not become a permanent direct grant.
 	memberships, err := listWorkspacesByEmail(ctx, tx, &FindWorkspaceMessage{
 		WorkspaceID: &workspace, Email: email, IncludeAllUser: !s.capacitySaaS,
@@ -646,20 +631,31 @@ func (s *Store) preparePrincipalMembership(ctx context.Context, tx *sql.Tx, emai
 	return seats, nil
 }
 
-// RestoreUserWithMembership reactivates an SSO principal and its optional
-// workspace grant atomically.
-func (s *Store) RestoreUserWithMembership(ctx context.Context, user *UserMessage, workspace string) (*UserMessage, error) {
-	return s.updateUserWithMembership(ctx, user, &UpdateUserMessage{Delete: new(false)}, workspace)
+// DeactivateUser soft-deletes the user, applies patch in the same write, and
+// deletes the user's sessions so that a later restore does not revive them. A
+// principal is not scoped to a workspace in SaaS mode, so nothing acting for one
+// workspace may deactivate it there.
+func (s *Store) DeactivateUser(ctx context.Context, user *UserMessage, patch *UpdateUserMessage, saas bool) (*UserMessage, error) {
+	if saas {
+		return nil, common.Errorf(common.Invalid, "cannot deactivate a user in SaaS mode")
+	}
+	return s.updatePrincipal(ctx, user, patch, new(true))
 }
 
-// UpdateUser updates a user.
+// ReactivateUser restores a deactivated user and applies patch in the same write.
+func (s *Store) ReactivateUser(ctx context.Context, user *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
+	return s.updatePrincipal(ctx, user, patch, new(false))
+}
+
+// UpdateUser updates a user. Use DeactivateUser and ReactivateUser to change
+// whether the user is active, and UpdateUserEmail to change the email.
 func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
-	return s.updateUserWithMembership(ctx, currentUser, patch, "")
+	return s.updatePrincipal(ctx, currentUser, patch, nil)
 }
 
-func (s *Store) updateUserWithMembership(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage, workspace string) (*UserMessage, error) {
+func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage, deleted *bool) (*UserMessage, error) {
 	set := qb.Q()
-	if v := patch.Delete; v != nil {
+	if v := deleted; v != nil {
 		set.Comma("deleted = ?", *v)
 	}
 	if v := patch.Name; v != nil {
@@ -697,7 +693,7 @@ func (s *Store) updateUserWithMembership(ctx context.Context, currentUser *UserM
 	write := func(requireSameStatus bool) (*UserMessage, error) {
 		q := qb.Q().Space("UPDATE principal SET ? WHERE id = ?", set, currentUser.ID)
 		if requireSameStatus {
-			q.And("deleted = ?", *patch.Delete)
+			q.And("deleted = ?", *deleted)
 		}
 		query, args, err := q.Space("RETURNING id, deleted, email, name, password_hash, mfa_config, phone, profile, created_at").ToSQL()
 		if err != nil {
@@ -710,8 +706,8 @@ func (s *Store) updateUserWithMembership(ctx context.Context, currentUser *UserM
 		}
 		defer tx.Rollback()
 		var seats []seatUsage
-		if patch.Delete != nil && !requireSameStatus {
-			seats, err = s.preparePrincipalMembership(ctx, tx, currentUser.Email, workspace, false)
+		if deleted != nil && !requireSameStatus {
+			seats, err = s.lockPrincipalSeats(ctx, tx, currentUser.Email)
 			if err != nil {
 				return nil, err
 			}
@@ -719,6 +715,15 @@ func (s *Store) updateUserWithMembership(ctx context.Context, currentUser *UserM
 		updated, err := scanPrincipalRow(ctx, tx, query, args)
 		if err != nil {
 			return nil, err
+		}
+		if deleted != nil && *deleted {
+			// An email change locks the principal and then cascades to these tables, so
+			// follow the same order and use the email it left.
+			for _, table := range []string{"web_refresh_token", "oauth2_refresh_token", "oauth2_authorization_code"} {
+				if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE user_email = $1", table), updated.Email); err != nil {
+					return nil, errors.Wrapf(err, "failed to delete sessions from %s", table)
+				}
+			}
 		}
 		if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
 			return nil, err
@@ -731,7 +736,7 @@ func (s *Store) updateUserWithMembership(ctx context.Context, currentUser *UserM
 
 	// SCIM sends the active flag even on profile-only updates. Verify it in
 	// the UPDATE; a concurrent status change requires a fresh, locked transaction.
-	sameStatus := workspace == "" && patch.Delete != nil && *patch.Delete == currentUser.MemberDeleted
+	sameStatus := deleted != nil && *deleted == currentUser.MemberDeleted
 	updatedUser, err := write(sameStatus)
 	if sameStatus && errors.Is(err, sql.ErrNoRows) {
 		updatedUser, err = write(false)
@@ -740,17 +745,18 @@ func (s *Store) updateUserWithMembership(ctx context.Context, currentUser *UserM
 		return nil, err
 	}
 
-	if workspace != "" {
-		s.evictIamPolicyCache(workspace, storepb.Policy_WORKSPACE, common.FormatWorkspace(workspace))
-	}
 	s.userEmailCache.Remove(currentUser.Email)
 	s.userEmailCache.Add(updatedUser.Email, updatedUser)
 	return updatedUser, nil
 }
 
-// UpdateUserEmail updates a user's email and all related references.
+// UpdateUserEmail updates a user's email and all related references. It returns a
+// common.Conflict error when another user has the email.
 func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail string) (*UserMessage, error) {
 	newEmail = strings.ToLower(newEmail)
+	if newEmail == user.Email {
+		return user, nil
+	}
 
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
@@ -758,7 +764,7 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 	}
 	defer tx.Rollback()
 
-	seats, err := s.lockPrincipalSeats(ctx, tx, user.Email, "", false)
+	seats, err := s.lockPrincipalSeats(ctx, tx, user.Email)
 	if err != nil {
 		return nil, err
 	}
@@ -774,6 +780,10 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 
 	updatedUser, err := scanPrincipalRow(ctx, tx, sqlStr, args)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
+			return nil, common.Errorf(common.Conflict, "email %q already belongs to another user", newEmail)
+		}
 		return nil, errors.Wrapf(err, "failed to update principal email")
 	}
 

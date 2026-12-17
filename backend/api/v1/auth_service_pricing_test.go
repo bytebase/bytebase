@@ -380,7 +380,7 @@ func TestSSOSeatAdmission(t *testing.T) {
 	}
 	invite("pending@example.com", common.FormatRole(store.WorkspaceMemberRole))
 	service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true, ExternalURL: "https://example.com"}, nil)
-	req := ssoSignupRequest(t, stores, email, workspace)
+	req := ssoLoginRequest(t, stores, workspace, email)
 	_, err = service.getOrCreateUserWithIDP(ctx, req)
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
 	user, err := stores.GetUserByEmail(ctx, email)
@@ -410,10 +410,12 @@ func TestSSOSeatAdmission(t *testing.T) {
 
 func globalSSOSignupRequest(t *testing.T, stores *store.Store, email string) *v1pb.LoginRequest {
 	t.Helper()
-	return ssoSignupRequest(t, stores, email, "")
+	return ssoLoginRequest(t, stores, "", email)
 }
 
-func ssoSignupRequest(t *testing.T, stores *store.Store, email, workspace string) *v1pb.LoginRequest {
+// ssoLoginRequest registers an identity provider that signs in as email. An
+// empty workspaceID makes it global.
+func ssoLoginRequest(t *testing.T, stores *store.Store, workspaceID, email string) *v1pb.LoginRequest {
 	t.Helper()
 	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -421,9 +423,9 @@ func ssoSignupRequest(t *testing.T, stores *store.Store, email, workspace string
 	}))
 	t.Cleanup(idp.Close)
 	_, err := stores.CreateIdentityProvider(t.Context(), &store.IdentityProviderMessage{
-		ResourceID: "global",
-		Workspace:  workspace,
-		Title:      "Global",
+		ResourceID: "test-idp",
+		Workspace:  workspaceID,
+		Title:      "Test",
 		Type:       storepb.IdentityProviderType_OAUTH2,
 		Config: &storepb.IdentityProviderConfig{Config: &storepb.IdentityProviderConfig_Oauth2Config{
 			Oauth2Config: &storepb.OAuth2IdentityProviderConfig{
@@ -437,7 +439,7 @@ func ssoSignupRequest(t *testing.T, stores *store.Store, email, workspace string
 	})
 	require.NoError(t, err)
 	return &v1pb.LoginRequest{
-		IdpName: common.IdentityProviderNamePrefix + "global",
+		IdpName: common.IdentityProviderNamePrefix + "test-idp",
 		IdpContext: &v1pb.IdentityProviderContext{Context: &v1pb.IdentityProviderContext_Oauth2Context{
 			Oauth2Context: &v1pb.OAuth2IdentityProviderContext{Code: "test"},
 		}},

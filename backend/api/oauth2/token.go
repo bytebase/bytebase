@@ -147,7 +147,7 @@ func (s *Service) handleAuthorizationCodeGrant(c *echo.Context, client *store.OA
 
 	// Get user
 	user, err := s.store.GetUserByEmail(ctx, authCode.UserEmail)
-	if err != nil || user == nil {
+	if err != nil || user == nil || user.MemberDeleted {
 		return oauth2Error(c, http.StatusBadRequest, "invalid_grant", "user not found")
 	}
 
@@ -288,7 +288,7 @@ func (s *Service) handleRefreshTokenGrant(c *echo.Context, client *store.OAuth2C
 
 	// Get user
 	user, err := s.store.GetUserByEmail(ctx, refreshToken.UserEmail)
-	if err != nil || user == nil {
+	if err != nil || user == nil || user.MemberDeleted {
 		return oauth2Error(c, http.StatusBadRequest, "invalid_grant", "user not found")
 	}
 

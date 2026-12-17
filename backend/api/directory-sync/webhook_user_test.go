@@ -25,7 +25,7 @@ func TestRejectedSCIMReactivationPreservesCache(t *testing.T) {
 	e := newSCIMServer(t, stores, "ws", false)
 	user, err := stores.CreateUser(ctx, &store.UserMessage{Email: "sync@example.com"})
 	require.NoError(t, err)
-	_, err = stores.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: new(true)})
+	_, err = stores.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, false)
 	require.NoError(t, err)
 	_, _, err = stores.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
 		Workspace: "ws", ResourceType: storepb.Policy_WORKSPACE, Resource: common.FormatWorkspace("ws"),
@@ -50,8 +50,12 @@ func TestRejectedSCIMReactivationPreservesCache(t *testing.T) {
 		res := httptest.NewRecorder()
 		e.ServeHTTP(res, req)
 		require.Equal(t, tc.status, res.Code, "%s", res.Body.String())
+		if tc.status == http.StatusConflict {
+			require.Contains(t, res.Body.String(), "seat capacity")
+		}
 		cached, err := stores.GetUserByEmail(ctx, user.Email)
 		require.NoError(t, err)
+		require.NotNil(t, cached)
 		require.True(t, cached.MemberDeleted)
 		require.Empty(t, cached.Profile.Source)
 	}

@@ -137,7 +137,7 @@ func TestSeatQuotaSelfHostedAllUsersCountsOnlyActivePrincipals(t *testing.T) {
 	}
 	deleted, err := s.CreateUser(ctx, &store.UserMessage{Email: "inactive@example.com"})
 	require.NoError(t, err)
-	deleted, err = s.UpdateUser(ctx, deleted, &store.UpdateUserMessage{Delete: new(true)})
+	deleted, err = s.DeactivateUser(ctx, deleted, &store.UpdateUserMessage{}, false)
 	require.NoError(t, err)
 	require.True(t, deleted.MemberDeleted)
 	_, err = s.CreateGroup(ctx, &store.GroupMessage{
@@ -187,7 +187,7 @@ func TestSeatQuotaConcurrentStatusChange(t *testing.T) {
 	require.NoError(t, err)
 	result := make(chan error, 1)
 	go func() {
-		_, err := s.UpdateUser(ctx, user, &store.UpdateUserMessage{Name: new("Updated"), Delete: new(false)})
+		_, err := s.ReactivateUser(ctx, user, &store.UpdateUserMessage{Name: new("Updated")})
 		result <- err
 	}()
 	waitForTransactionBlock(ctx, t, db, deactivation)
@@ -206,11 +206,11 @@ func TestSeatQuotaRestoreAcrossWorkspaces(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	db, s, _ := testcontainer.NewMetadataDB(t)
-	_, err := db.ExecContext(ctx, `INSERT INTO workspace(resource_id) VALUES ('one'), ('two'), ('three')`)
+	_, err := db.ExecContext(ctx, `INSERT INTO workspace(resource_id) VALUES ('one'), ('two')`)
 	require.NoError(t, err)
 	user, err := s.CreateUser(ctx, &store.UserMessage{Email: "user@example.com"})
 	require.NoError(t, err)
-	user, err = s.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: new(true)})
+	user, err = s.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, false)
 	require.NoError(t, err)
 	s.SetCapacityResolver(true, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
 		return store.CapacityLimits{Seats: 1}, nil
@@ -219,17 +219,14 @@ func TestSeatQuotaRestoreAcrossWorkspaces(t *testing.T) {
 	require.NoError(t, setSeatMembers(ctx, s, "two", "groups/team", "users/invite@example.com"))
 	_, err = s.CreateGroup(ctx, &store.GroupMessage{Workspace: "two", ID: "team", Payload: seatGroup("users/user@example.com")})
 	require.NoError(t, err)
-	_, err = s.RestoreUserWithMembership(ctx, user, "three")
+	_, err = s.ReactivateUser(ctx, user, &store.UpdateUserMessage{})
 	var quota *store.CapacityError
 	require.ErrorAs(t, err, &quota)
-	grant, err := s.GetWorkspaceIamPolicy(ctx, "three")
-	require.NoError(t, err)
-	require.Empty(t, grant.Policy.Bindings)
 	count, err := s.CountSeatOccupyingUsers(ctx, "one")
 	require.NoError(t, err)
 	require.Zero(t, count)
 	require.NoError(t, setSeatMembers(ctx, s, "two", "groups/team"))
-	_, err = s.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: new(false)})
+	_, err = s.ReactivateUser(ctx, user, &store.UpdateUserMessage{})
 	require.NoError(t, err)
 	for _, ws := range []string{"one", "two"} {
 		count, err := s.CountSeatOccupyingUsers(ctx, ws)
@@ -272,7 +269,7 @@ func TestSeatQuotaConcurrentGrowth(t *testing.T) {
 				require.NoError(t, setSeatMembers(ctx, s, "ws", common.AllUsers))
 				user, err := s.CreateUser(ctx, &store.UserMessage{Email: "restore@example.com"})
 				require.NoError(t, err)
-				user, err = s.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: new(true)})
+				user, err = s.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, false)
 				require.NoError(t, err)
 				writers = []func() error{
 					func() error {
@@ -280,7 +277,7 @@ func TestSeatQuotaConcurrentGrowth(t *testing.T) {
 						return err
 					},
 					func() error {
-						_, err := s.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: new(false)})
+						_, err := s.ReactivateUser(ctx, user, &store.UpdateUserMessage{})
 						return err
 					},
 				}
@@ -325,7 +322,7 @@ func TestSeatQuotaConcurrentRestoreAndGrant(t *testing.T) {
 	require.NoError(t, err)
 	user, err := s.CreateUser(ctx, &store.UserMessage{Email: "restore@example.com"})
 	require.NoError(t, err)
-	user, err = s.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: new(true)})
+	user, err = s.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, false)
 	require.NoError(t, err)
 	require.NoError(t, setSeatMembers(ctx, s, "ws", "users/admin@example.com", "groups/team"))
 	_, err = s.CreateGroup(ctx, &store.GroupMessage{Workspace: "ws", ID: "team"})
@@ -345,7 +342,7 @@ func TestSeatQuotaConcurrentRestoreAndGrant(t *testing.T) {
 	waitForSeatWriters(t, db, 1, 0)
 	restore := make(chan error, 1)
 	go func() {
-		_, err := s.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: new(false)})
+		_, err := s.ReactivateUser(ctx, user, &store.UpdateUserMessage{})
 		restore <- err
 	}()
 	waitForSeatWriters(t, db, 1, 1)
