@@ -560,6 +560,58 @@ func (s *Store) ListIssues(ctx context.Context, find *FindIssueMessage) ([]*Issu
 	return issues, nil
 }
 
+// IssueRef identifies an issue by project and UID.
+type IssueRef struct {
+	ProjectID string
+	UID       int64
+}
+
+// ListIssuesAwaitingApprovalFinding returns the submitted open database change
+// issues in active projects, across workspaces, whose approval finding has not
+// completed although their plan checks are done or absent, and whose issue or
+// plan checks last changed between activeAfter and activeBefore. Failed and
+// canceled checks don't qualify: the finding would run without the facts they
+// should have collected.
+func (s *Store) ListIssuesAwaitingApprovalFinding(ctx context.Context, activeAfter, activeBefore time.Time) ([]*IssueRef, error) {
+	q := qb.Q().Space(`
+		SELECT issue.project, issue.id
+		FROM issue
+		JOIN project ON project.resource_id = issue.project
+		LEFT JOIN plan_check_run ON plan_check_run.project = issue.project AND plan_check_run.plan_id = issue.plan_id
+		WHERE issue.status = ?
+		  AND issue.type = ?
+		  AND NOT project.deleted
+		  AND COALESCE(issue.payload->>'draft', 'false') = 'false'
+		  AND (`+approvalStatusExpr+`) = 'CHECKING'
+		  AND COALESCE(plan_check_run.status, ?) = ?
+		  AND GREATEST(issue.updated_at, plan_check_run.updated_at) BETWEEN ? AND ?
+		ORDER BY issue.project, issue.id`,
+		storepb.Issue_OPEN.String(), storepb.Issue_DATABASE_CHANGE.String(),
+		PlanCheckRunStatusDone, PlanCheckRunStatusDone, activeAfter, activeBefore)
+	query, args, err := q.ToSQL()
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to build sql")
+	}
+	rows, err := s.GetDB().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var refs []*IssueRef
+	for rows.Next() {
+		ref := &IssueRef{}
+		if err := rows.Scan(&ref.ProjectID, &ref.UID); err != nil {
+			return nil, err
+		}
+		refs = append(refs, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return refs, nil
+}
+
 // BatchUpdateIssueStatuses updates the status of multiple issues.
 // Returns a map of issueUID -> old status for the updated issues.
 func (s *Store) BatchUpdateIssueStatuses(ctx context.Context, projectID string, issueUIDs []int64, newStatus storepb.Issue_Status) (map[int64]storepb.Issue_Status, error) {

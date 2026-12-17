@@ -34,6 +34,7 @@ type PlanCheckRunRef struct {
 type Bus struct {
 	// ApprovalCheckChan signals when an issue needs approval template finding.
 	// Triggered by plan check completion, issue creation (if checks already done).
+	// The approval runner sweeps the store for issues whose signal was lost.
 	ApprovalCheckChan chan IssueRef
 
 	// RunningTaskRunsCancelFunc is the cancelFunc of running taskruns.
