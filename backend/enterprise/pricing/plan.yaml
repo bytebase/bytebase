@@ -48,7 +48,6 @@ featureGroups:
       - FEATURE_DATABASE_GROUPS
   advanced:
     features:
-      - FEATURE_AI_SQL_REVIEW
       - FEATURE_RESTRICT_COPYING_DATA
       - FEATURE_SHAREPOINT_EXPORT
       - FEATURE_RISK_ASSESSMENT

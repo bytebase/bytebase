@@ -14,7 +14,6 @@ import {
   PolicyType,
   ReviewAIPolicySchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 
 const SWITCH = { name: "sql-review.ai-review.enable.self" };
@@ -22,7 +21,6 @@ const POLICY_EDITOR = { name: "sql-review.ai-review.policy.self" };
 const WORKSPACE = "workspaces/ws";
 
 const mocks = vi.hoisted(() => ({
-  licensed: true,
   permissions: {} as Record<string, boolean>,
   saas: { value: false },
   upsertSetting: vi.fn(),
@@ -35,7 +33,6 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
-  usePlanFeature: () => mocks.licensed,
   useServerState: () => ({ isSaaSMode: mocks.saas.value }),
   useWorkspaceResourceName: () => "workspaces/ws",
 }));
@@ -43,12 +40,6 @@ vi.mock("@/hooks/useAppState", () => ({
 vi.mock("@/utils", () => ({
   hasWorkspacePermissionV2: (permission: string) =>
     mocks.permissions[permission] ?? true,
-}));
-
-vi.mock("@/components/FeatureAttention", () => ({
-  FeatureAttention: ({ feature }: { feature: number }) => (
-    <div role="note">feature-attention-{feature}</div>
-  ),
 }));
 
 vi.mock("@/stores", () => ({ pushNotification: mocks.pushNotification }));
@@ -212,7 +203,6 @@ describe("SQLReviewAIReviewSection", () => {
   beforeEach(() => {
     mocks.permissions = {};
     mocks.saas.value = false;
-    mocks.licensed = true;
     mocks.upsertSetting.mockReset();
     mocks.upsertPolicy.mockReset();
     mocks.pushNotification.mockReset();
@@ -251,23 +241,6 @@ describe("SQLReviewAIReviewSection", () => {
     expect(screen.getByText("policy saved: true")).toBeInTheDocument();
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
     expect(mocks.pushNotification).not.toHaveBeenCalled();
-  });
-
-  test("without the Enterprise plan the review is off and asks for the plan", async () => {
-    mocks.licensed = false;
-    seedServerInfo({ aiEnabled: true, aiSqlReviewEnabled: true });
-    render(<Harness />);
-
-    expect(
-      screen.getByText(`feature-attention-${PlanFeature.FEATURE_AI_SQL_REVIEW}`)
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("switch", { name: "sql-review.ai-review.enable.self" })
-    ).not.toBeInTheDocument();
-    expect(screen.getByText("sql-review.standard-rules.off")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("textbox", POLICY_EDITOR)
-    ).not.toBeInTheDocument();
   });
 
   test("a failed policy save keeps the edit", async () => {
