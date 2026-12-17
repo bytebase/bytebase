@@ -3,6 +3,7 @@ package taskrun
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -256,4 +257,87 @@ func TestScheduleRunningTaskRunsSkipsArchivedInstance(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, taskRuns, 1)
 	require.Equal(t, storepb.TaskRun_AVAILABLE, taskRuns[0].Status, "an archived instance's available task run must not be claimed")
+}
+
+type executorFunc func(ctx, driverCtx context.Context, task *store.TaskMessage, taskRunUID int64) (*storepb.TaskRunResult, error)
+
+func (f executorFunc) RunOnce(ctx, driverCtx context.Context, task *store.TaskMessage, taskRunUID int64) (*storepb.TaskRunResult, error) {
+	return f(ctx, driverCtx, task, taskRunUID)
+}
+
+func TestCancelClaimedTaskRuns(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	s := setupRolloutCreatorStore(ctx, t)
+	db := s.GetDB()
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default');
+		INSERT INTO plan (id, creator, project, name, description)
+			VALUES (101, 'creator@example.com', 'project-a', 'Plan A', '');
+		INSERT INTO task (id, project, plan_id, instance, environment, type) VALUES
+			(101, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_CREATE'),
+			(102, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_CREATE');
+		INSERT INTO task_run (id, project, task_id, attempt, status) VALUES
+			(101, 'project-a', 101, 0, 'AVAILABLE'),
+			(102, 'project-a', 102, 0, 'AVAILABLE');
+	`)
+	require.NoError(t, err)
+
+	b, err := bus.New()
+	require.NoError(t, err)
+	scheduler := NewScheduler(s, b, nil, nil, &config.Profile{ReplicaID: "replica-a"}, nil)
+	executed := make(chan int64, 2)
+	scheduler.Register(storepb.Task_DATABASE_CREATE, executorFunc(func(_, driverCtx context.Context, _ *store.TaskMessage, taskRunUID int64) (*storepb.TaskRunResult, error) {
+		executed <- taskRunUID
+		<-driverCtx.Done()
+		return nil, driverCtx.Err()
+	}))
+
+	claimed, err := s.ClaimAvailableTaskRuns(ctx, "replica-a")
+	require.NoError(t, err)
+	require.Len(t, claimed, 2)
+
+	// Claimed but not started: the cancel settles it, and the runner must skip it.
+	require.NoError(t, s.BatchCancelTaskRuns(ctx, "project-a", []int64{101}))
+	require.NoError(t, scheduler.executeTaskRun(ctx, "project-a", 101, 101))
+
+	// Holding the row keeps started_at unset, so a registered cancel function here
+	// proves that it is registered first.
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `SELECT 1 FROM task_run WHERE project = 'project-a' AND id = 102 FOR UPDATE`)
+	require.NoError(t, err)
+	go func() {
+		_ = scheduler.executeTaskRun(ctx, "project-a", 102, 102)
+	}()
+	var cancelTaskRun any
+	require.Eventually(t, func() bool {
+		var ok bool
+		cancelTaskRun, ok = b.RunningTaskRunsCancelFunc.Load(bus.TaskRunRef{ProjectID: "project-a", ID: 102})
+		return ok
+	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, tx.Commit())
+
+	// Started: the store leaves it alone and the cancel function stops it.
+	require.Equal(t, int64(102), <-executed)
+	require.NoError(t, s.BatchCancelTaskRuns(ctx, "project-a", []int64{102}))
+	started, err := s.GetTaskRunV1(ctx, &store.FindTaskRunMessage{ProjectID: "project-a", UIDs: &[]int64{102}})
+	require.NoError(t, err)
+	require.Equal(t, storepb.TaskRun_RUNNING, started.Status)
+	require.NotNil(t, started.StartedAt)
+	cancelTaskRun.(context.CancelFunc)()
+	scheduler.runs.Wait()
+
+	require.Empty(t, executed, "a task run canceled before it started must not execute")
+	taskRuns, err := s.ListTaskRuns(ctx, &store.FindTaskRunMessage{ProjectID: "project-a"})
+	require.NoError(t, err)
+	require.Len(t, taskRuns, 2)
+	for _, taskRun := range taskRuns {
+		require.Equal(t, storepb.TaskRun_CANCELED, taskRun.Status)
+	}
+	require.Empty(t, b.PlanCompletionCheckChan)
+	var deliveries int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM plan_webhook_delivery WHERE project = 'project-a'`).Scan(&deliveries))
+	require.Zero(t, deliveries, "a canceled task run must not be reported as a pipeline failure")
 }

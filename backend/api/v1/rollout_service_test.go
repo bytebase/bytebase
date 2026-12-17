@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
@@ -15,8 +16,11 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/bus"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -400,4 +404,95 @@ func TestBackupItemDatabases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "src", source)
 	require.Equal(t, "bak", backup)
+}
+
+// Task run 101 is claimed but not started. Task run 102 starts while the cancel
+// waits for its row, after the request already listed it as AVAILABLE.
+func TestBatchCancelTaskRunsDuringStart(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	db, s, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES
+			('project-a', 'default', 'Project A'),
+			('project-b', 'default', 'Project B');
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default');
+		INSERT INTO plan (id, creator, project, name, description)
+			SELECT 101, 'creator@example.com', project, 'Plan', ''
+			FROM unnest(ARRAY['project-a', 'project-b']) AS project;
+		INSERT INTO task (id, project, plan_id, instance, environment, type)
+			SELECT id, project, 101, 'instance-a', 'prod', 'DATABASE_MIGRATE'
+			FROM unnest(ARRAY['project-a', 'project-b']) AS project, generate_series(101, 102) AS id;
+		INSERT INTO task_run (id, project, task_id, attempt, status)
+			SELECT run.id, project, run.id, 0, run.status
+			FROM unnest(ARRAY['project-a', 'project-b']) AS project,
+				(VALUES (101, 'RUNNING'), (102, 'AVAILABLE')) AS run(id, status);
+	`)
+	require.NoError(t, err)
+	_, err = s.PatchIamPolicy(ctx, "default", storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), func(policy *storepb.IamPolicy) error {
+		policy.Bindings = append(policy.Bindings, &storepb.Binding{Role: "roles/workspaceAdmin", Members: []string{common.FormatUserEmail("admin@example.com")}})
+		return nil
+	})
+	require.NoError(t, err)
+	iamManager, err := iam.NewManager(s, nil, false)
+	require.NoError(t, err)
+	b, err := bus.New()
+	require.NoError(t, err)
+	service := NewRolloutService(s, nil, b, nil, iamManager)
+
+	startedCtx, cancelStarted := context.WithCancel(ctx)
+	defer cancelStarted()
+	b.RunningTaskRunsCancelFunc.Store(bus.TaskRunRef{ProjectID: "project-a", ID: 102}, cancelStarted)
+	otherCtx, cancelOther := context.WithCancel(ctx)
+	defer cancelOther()
+	b.RunningTaskRunsCancelFunc.Store(bus.TaskRunRef{ProjectID: "project-b", ID: 102}, cancelOther)
+
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	var blockerPID int
+	require.NoError(t, tx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&blockerPID))
+	_, err = tx.ExecContext(ctx, `
+		UPDATE task_run SET status = 'RUNNING', started_at = now() WHERE project = 'project-a' AND id = 102
+	`)
+	require.NoError(t, err)
+
+	callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+	callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: "admin@example.com"})
+	result := make(chan error, 1)
+	go func() {
+		_, err := service.BatchCancelTaskRuns(callerCtx, connect.NewRequest(&v1pb.BatchCancelTaskRunsRequest{
+			Parent: "projects/project-a/plans/101/rollout/stages/prod/tasks/-",
+			TaskRuns: []string{
+				common.FormatTaskRun("project-a", 101, "prod", 101, 101),
+				common.FormatTaskRun("project-a", 101, "prod", 102, 102),
+			},
+		}))
+		result <- err
+	}()
+	require.Eventually(t, func() bool {
+		var blocked bool
+		err := db.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))
+		)`, blockerPID).Scan(&blocked)
+		return err == nil && blocked
+	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, tx.Commit())
+	require.NoError(t, <-result)
+
+	statuses := func(projectID string) []storepb.TaskRun_Status {
+		taskRuns, err := s.ListTaskRuns(ctx, &store.FindTaskRunMessage{ProjectID: projectID})
+		require.NoError(t, err)
+		var got []storepb.TaskRun_Status
+		for _, taskRun := range taskRuns {
+			got = append(got, taskRun.Status)
+		}
+		return got
+	}
+	require.Equal(t, []storepb.TaskRun_Status{storepb.TaskRun_CANCELED, storepb.TaskRun_RUNNING}, statuses("project-a"))
+	require.ErrorIs(t, startedCtx.Err(), context.Canceled, "a started task run must be signaled")
+	require.Equal(t, []storepb.TaskRun_Status{storepb.TaskRun_RUNNING, storepb.TaskRun_AVAILABLE}, statuses("project-b"))
+	require.NoError(t, otherCtx.Err())
 }
