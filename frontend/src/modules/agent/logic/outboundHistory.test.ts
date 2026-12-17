@@ -24,6 +24,45 @@ const userMessage = (metadata?: AgentMessage["metadata"]): AgentMessage => ({
   metadata,
 });
 
+test("only completed historical SQL text informs a follow-up, never old calls or partial replies", () => {
+  const history = sanitizeOutboundHistory([
+    userMessage({ legacySqlStatus: "DONE" }),
+    {
+      ...userMessage({ legacySqlStatus: "DONE" }),
+      id: "old-answer",
+      role: "assistant",
+      content: "SELECT 1;",
+      toolCalls: [{ id: "old", name: "call_api", arguments: "{}" }],
+    },
+    {
+      ...userMessage({ legacySqlStatus: "FAILED" }),
+      id: "failed",
+      role: "assistant",
+      content: "Failed SQL",
+    },
+    {
+      ...userMessage({ legacySqlStatus: "LOADING" }),
+      id: "loading",
+      role: "assistant",
+      content: "Partial SQL",
+    },
+    { ...userMessage(), id: "new", content: "Explain that SQL." },
+  ]);
+  expect(history).toHaveLength(3);
+  expect(history[0]).toEqual({
+    role: "user",
+    content: expect.stringContaining("What changed?"),
+  });
+  expect(history[1]).toEqual({
+    role: "assistant",
+    content: expect.stringContaining("SELECT 1;"),
+  });
+  expect(history[2]).toMatchObject({
+    role: "user",
+    content: "Explain that SQL.",
+  });
+});
+
 describe("saved action outcome context", () => {
   test("carries bounded native approval save data on the next explicit turn, not an unsaved proposal", () => {
     const saved: AgentMessage = {

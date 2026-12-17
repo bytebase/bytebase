@@ -13037,7 +13037,8 @@ describe("automatic history cleanup integration", () => {
         archived: false,
         legacySqlImport: {
           sourceId: "source",
-          readOnly: true,
+          version: 2,
+          readOnly: false,
           database,
           instance,
         },
@@ -13062,7 +13063,14 @@ describe("automatic history cleanup integration", () => {
       ]);
       expect(
         selectContinueChatForContext(s(store), project, workspaceName)
-      ).toBeNull();
+      ).toMatchObject({ id });
+      const fresh = s(store).selectOrCreateChatForContext(
+        project,
+        undefined,
+        workspaceName
+      );
+      expect(fresh?.legacySqlImport).toBeUndefined();
+      expect(s(store).getMessages(fresh!.id)).toEqual([]);
       s(store).setCurrentChat(id);
       const opened = s(store).ensureCurrentChat({
         path: "/landing",
@@ -13173,7 +13181,7 @@ describe("automatic history cleanup integration", () => {
     );
   });
 
-  test("previously imported SQL transcripts remain readable and read-only", async () => {
+  test("previously imported SQL transcripts allow new turns but keep history passive after reload", async () => {
     const sourceKey = storageKeyAiConversations(workspaceName, TEST_USER_EMAIL);
     const source = '{"version":1,"conversations":[]}';
     mockStorage.setItem(sourceKey, source);
@@ -13207,24 +13215,29 @@ describe("automatic history cleanup integration", () => {
       getAgentStateKey(workspaceName),
       JSON.stringify({
         currentChatId: null,
-        chats: [chat],
-        messagesByChatId: { [chat.id]: [message] },
+        chats: [{ ...chat, status: "running", runId: "old-run" }],
+        messagesByChatId: {
+          [chat.id]: [
+            {
+              ...message,
+              metadata: undefined,
+              toolCalls: [{ id: "old", name: "call_api", arguments: "{}" }],
+            },
+          ],
+        },
         legacySqlSourceIds: ["existing"],
       })
     );
     const store = create();
-    expect(s(store).getChat(chat.id)).toMatchObject(chat);
+    const upgraded = {
+      ...chat,
+      legacySqlImport: { ...chat.legacySqlImport, version: 2, readOnly: false },
+    };
+    expect(s(store).getChat(chat.id)).toMatchObject(upgraded);
+    expect(s(store).getChat(chat.id)?.runId).toBeUndefined();
     expect(s(store).getMessages(chat.id)).toEqual([message]);
     s(store).renameChat(chat.id, "Renamed SQL transcript");
     s(store).unarchiveChat(chat.id);
-    const page = { path: "/sql-editor", title: "SQL Editor" };
-    expect(
-      s(store).addMessage({
-        chatId: chat.id,
-        role: "user",
-        content: "Do not run",
-      })
-    ).toBeNull();
     expect(
       s(store).appendToolCall(chat.id, message.id, {
         id: "tool",
@@ -13240,29 +13253,34 @@ describe("automatic history cleanup integration", () => {
         []
       )
     ).toBeNull();
-    s(store).queueUserMessage({ chatId: chat.id, text: "Do not queue", page });
-    expect(s(store).queuedUserMessagesByChatId[chat.id]).toBeUndefined();
-    expect(
-      s(store).enqueueFollowUp({ chatId: chat.id, text: "Do not queue", page })
-    ).toBeNull();
-    s(store).startChatRun(chat.id, page);
-    expect(s(store).getChat(chat.id)?.status).toBe("idle");
-    expect(
-      await s(store).beginChatRun(chat.id, "request", {
-        page,
-        references: [],
-        runMode: "default",
-      })
-    ).toBeNull();
+    const question = s(store).addMessage({
+      chatId: chat.id,
+      role: "user",
+      content: "Explain this query",
+    });
+    const answer = s(store).addMessage({
+      chatId: chat.id,
+      role: "assistant",
+      content: "It selects all orders.",
+    });
+    expect(question).not.toBeNull();
+    expect(answer).not.toBeNull();
+    s(store).setDraft(chat.id, { text: "Next question" });
+    s(store).saveState();
     await s(store).flushRunPersistence();
     const reloaded = create();
     expect(s(reloaded).getChat(chat.id)).toMatchObject({
-      ...chat,
+      ...upgraded,
       title: "Renamed SQL transcript",
       archived: false,
       updatedTs: s(store).getChat(chat.id)!.updatedTs,
     });
-    expect(s(reloaded).getMessages(chat.id)).toEqual([message]);
+    expect(s(reloaded).getMessages(chat.id)).toMatchObject([
+      message,
+      question!,
+      answer!,
+    ]);
+    expect(s(reloaded).getDraft(chat.id)?.text).toBe("Next question");
     expect(
       JSON.parse(mockStorage.getItem(getAgentStateKey(workspaceName))!)
         .legacySqlSourceIds

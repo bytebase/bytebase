@@ -92,9 +92,9 @@ function readTranscript(
       status: "idle",
       totalTokensUsed: 0,
       legacySqlImport: {
-        version: 1,
+        version: 2,
         sourceId: id,
-        readOnly: true,
+        readOnly: false,
         instance,
         database,
       },

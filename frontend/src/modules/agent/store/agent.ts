@@ -51,6 +51,7 @@ import type {
 } from "../logic/expressionDraft";
 import { normalizeAgentHandoff } from "../logic/handoff";
 import type { LandingStarterId } from "../logic/landingStarters";
+import { passiveSqlHistory } from "../logic/legacySqlMessages";
 import { omitAgentQueryRows } from "../logic/queryResultRetention";
 import {
   formatResourceMention,
@@ -909,35 +910,49 @@ const normalizePendingAsk = (
 const normalizeChat = (raw: unknown): AgentChat => {
   const chat = isRecord(raw) ? raw : {};
   const now = Date.now();
+  let legacySqlImport: AgentChat["legacySqlImport"];
   if (
     chat.legacySqlImport !== undefined ||
     (typeof chat.id === "string" && chat.id.startsWith("legacy-sql:"))
   ) {
     const source = isRecord(chat.legacySqlImport) ? chat.legacySqlImport : {};
-    return {
-      id: typeof chat.id === "string" ? chat.id : uuidv4(),
-      title: typeof chat.title === "string" ? chat.title : "",
-      createdTs: typeof chat.createdTs === "number" ? chat.createdTs : now,
-      updatedTs: typeof chat.updatedTs === "number" ? chat.updatedTs : now,
-      workspaceName:
-        typeof chat.workspaceName === "string" ? chat.workspaceName : undefined,
-      context:
-        typeof chat.context === "string" &&
-        chat.context.trim() === chat.context &&
-        /^projects\/(?!-$)[A-Za-z0-9_-]+$/.test(chat.context)
-          ? chat.context
-          : undefined,
-      archived: Boolean(chat.archived),
-      status: "idle",
-      totalTokensUsed: 0,
-      legacySqlImport: {
-        version: 1,
-        readOnly: true,
-        sourceId: typeof source.sourceId === "string" ? source.sourceId : "",
-        instance: typeof source.instance === "string" ? source.instance : "",
-        database: typeof source.database === "string" ? source.database : "",
-      },
+    const origin = {
+      sourceId: typeof source.sourceId === "string" ? source.sourceId : "",
+      instance: typeof source.instance === "string" ? source.instance : "",
+      database: typeof source.database === "string" ? source.database : "",
     };
+    const context =
+      typeof chat.context === "string" &&
+      chat.context.trim() === chat.context &&
+      /^projects\/(?!-$)[A-Za-z0-9_-]+$/.test(chat.context)
+        ? chat.context
+        : undefined;
+    const workspaceName =
+      typeof chat.workspaceName === "string" && chat.workspaceName.trim()
+        ? chat.workspaceName
+        : undefined;
+    if (
+      source.version === 2 &&
+      source.readOnly === false &&
+      context &&
+      workspaceName &&
+      origin.sourceId
+    ) {
+      legacySqlImport = { ...origin, version: 2, readOnly: false };
+    } else {
+      return {
+        id: typeof chat.id === "string" ? chat.id : uuidv4(),
+        title: typeof chat.title === "string" ? chat.title : "",
+        createdTs: typeof chat.createdTs === "number" ? chat.createdTs : now,
+        updatedTs: typeof chat.updatedTs === "number" ? chat.updatedTs : now,
+        workspaceName,
+        context,
+        archived: Boolean(chat.archived),
+        status: "idle",
+        totalTokensUsed: 0,
+        legacySqlImport: { ...origin, version: 1, readOnly: true },
+      };
+    }
   }
   const status =
     chat.status === "running" ||
@@ -947,6 +962,7 @@ const normalizeChat = (raw: unknown): AgentChat => {
       ? chat.status
       : DEFAULT_CHAT_STATUS;
   return {
+    ...(legacySqlImport && { legacySqlImport }),
     id: typeof chat.id === "string" ? chat.id : uuidv4(),
     title: typeof chat.title === "string" ? chat.title : "",
     context:
@@ -1250,7 +1266,7 @@ const normalizePersistedState = (
     const rawMessages: unknown[] = Array.isArray(rawMessagesByChatId[chat.id])
       ? (rawMessagesByChatId[chat.id] as unknown[])
       : [];
-    const messages = sortMessages(
+    const normalized = sortMessages(
       rawMessages.map((message, index) =>
         normalizeMessage(
           message,
@@ -1261,20 +1277,11 @@ const normalizePersistedState = (
         )
       )
     );
-    if (chat.legacySqlImport) {
-      messagesByChatId[chat.id] = messages
-        .filter((m) => m.role === "user" || m.role === "assistant")
-        .map((m) => ({
-          id: m.id,
-          chatId: chat.id,
-          role: m.role,
-          createdTs: m.createdTs,
-          content: m.content,
-          metadata: {
-            legacySqlStatus: m.metadata?.legacySqlStatus,
-            error: m.metadata?.error,
-          },
-        }));
+    const messages = chat.legacySqlImport
+      ? passiveSqlHistory(normalized, chat.legacySqlImport.readOnly)
+      : normalized;
+    if (chat.legacySqlImport?.readOnly) {
+      messagesByChatId[chat.id] = messages;
       continue;
     }
     if (userEmail && scopeKey?.startsWith(AGENT_RUN_STATE_KEY + ".")) {
@@ -1422,7 +1429,9 @@ const normalizePersistedState = (
   }
 
   const chatIds = new Set(
-    chats.filter((chat) => !chat.legacySqlImport).map((chat) => chat.id)
+    chats
+      .filter((chat) => !chat.legacySqlImport?.readOnly)
+      .map((chat) => chat.id)
   );
   const queuedUserMessagesByChatId: Record<string, QueuedUserMessage> = {};
   for (const [chatId, value] of Object.entries(rawStartupMessages)) {
@@ -1447,7 +1456,7 @@ const normalizePersistedState = (
     for (const chat of chats) {
       const queue = rawFollowUpQueues[chat.id];
       if (
-        chat.legacySqlImport ||
+        chat.legacySqlImport?.readOnly ||
         chat.archived ||
         !isRecord(queue) ||
         !Array.isArray(queue.messages)
@@ -1495,6 +1504,19 @@ const normalizePersistedState = (
           setLastUserInterruptionReason(messages, "unexpected");
         }
       }
+    }
+  }
+
+  // Upgrade only after discarding old run state, permissions and queues.
+  for (const chat of chats) {
+    const source = chat.legacySqlImport;
+    if (
+      source?.readOnly &&
+      source.sourceId &&
+      chat.context &&
+      chat.workspaceName
+    ) {
+      chat.legacySqlImport = { ...source, version: 2, readOnly: false };
     }
   }
 
@@ -1907,7 +1929,7 @@ export const selectContinueChatForContext = (
       (chat) =>
         chat.context === context &&
         chat.workspaceName === workspaceName &&
-        !chat.legacySqlImport &&
+        !chat.legacySqlImport?.readOnly &&
         !chat.archived &&
         state.canSelectChat(chat.id)
     ) ?? null
@@ -2893,7 +2915,9 @@ export const createAgentStore = () => {
         if (!synchronizeState(get(), false) || get().remoteBusyChatIds[chatId])
           return null;
         const chat = _getChat(chatId);
-        return chat && !chat.archived && !chat.legacySqlImport ? chat : null;
+        return chat && !chat.archived && !chat.legacySqlImport?.readOnly
+          ? chat
+          : null;
       };
 
       const pauseFollowUpQueue = (state: AgentState, chatId: string) => {
@@ -3105,7 +3129,7 @@ export const createAgentStore = () => {
         },
 
         setDraft: (chatId, draft) => {
-          if (_getChat(chatId)?.legacySqlImport) return;
+          if (_getChat(chatId)?.legacySqlImport?.readOnly) return;
           if (!_getChat(chatId)) return;
           const normalized = normalizeDraft(draft);
           if (!normalized) return;
@@ -3228,7 +3252,7 @@ export const createAgentStore = () => {
           const page = normalizeAgentChatSnapshot(message.page);
           if (
             !page ||
-            _getChat(message.chatId)?.legacySqlImport ||
+            _getChat(message.chatId)?.legacySqlImport?.readOnly ||
             get().remoteBusyChatIds[message.chatId] ||
             _getChat(message.chatId)?.status !== "idle" ||
             _getChat(message.chatId)?.runCheckpoint?.suspension ===
@@ -3559,6 +3583,7 @@ export const createAgentStore = () => {
             return null;
           }
 
+          // A new prompt must not silently send imported history to the model.
           const isReusable = (chat: AgentChat) =>
             !chat.legacySqlImport &&
             !chat.approvalReviewerLookup &&
@@ -3904,7 +3929,7 @@ export const createAgentStore = () => {
             !ownsApiScope(state, scope) ||
             !chat ||
             chat.archived ||
-            chat.legacySqlImport ||
+            chat.legacySqlImport?.readOnly ||
             (chat.workspaceName &&
               chat.workspaceName !== state.workspaceName) ||
             !key ||
@@ -3997,7 +4022,7 @@ export const createAgentStore = () => {
           if (message.role === "user") get().syncState();
           if (message.chatId && !_getChat(message.chatId)) return null;
           const chatId = message.chatId ?? get().ensureCurrentChat().id;
-          if (_getChat(chatId)?.legacySqlImport) return null;
+          if (_getChat(chatId)?.legacySqlImport?.readOnly) return null;
           if (
             message.role === "tool" &&
             message.toolCallId &&
@@ -4071,10 +4096,10 @@ export const createAgentStore = () => {
         },
 
         appendToolCall: (chatId, messageId, toolCall) => {
-          if (_getChat(chatId)?.legacySqlImport) return null;
+          if (_getChat(chatId)?.legacySqlImport?.readOnly) return null;
           const messages = get().messagesByChatId[chatId] ?? [];
           const message = messages.find((m) => m.id === messageId);
-          if (!message) return null;
+          if (!message || message.metadata?.legacySqlStatus) return null;
           set((state) => {
             const msgs = state.messagesByChatId[chatId] ?? [];
             const msg = msgs.find((m) => m.id === messageId);
@@ -4091,12 +4116,13 @@ export const createAgentStore = () => {
         },
 
         appendContinueActions: (chatId, messageId, newActions, references) => {
-          if (_getChat(chatId)?.legacySqlImport) return null;
+          if (_getChat(chatId)?.legacySqlImport?.readOnly) return null;
           const messages = get().messagesByChatId[chatId];
           const message = messages?.at(-1);
           if (
             !_getChat(chatId) ||
             message?.id !== messageId ||
+            message.metadata?.legacySqlStatus ||
             message.role !== "assistant"
           ) {
             return null;
@@ -4379,7 +4405,7 @@ export const createAgentStore = () => {
 
         // Status
         setChatStatus: (chatId, status, options = {}) => {
-          if (_getChat(chatId)?.legacySqlImport) return null;
+          if (_getChat(chatId)?.legacySqlImport?.readOnly) return null;
           if (!_getChat(chatId) || get().remoteBusyChatIds[chatId]) return null;
           set((state) => {
             const chat = state.chats.find((c) => c.id === chatId);
@@ -4421,7 +4447,7 @@ export const createAgentStore = () => {
         },
 
         startChatRun: (chatId, page, options = {}) => {
-          if (_getChat(chatId)?.legacySqlImport) return;
+          if (_getChat(chatId)?.legacySqlImport?.readOnly) return;
           const normalizedPage = page && normalizeAgentChatSnapshot(page);
           const root = get()
             .getMessages(chatId)
@@ -4457,7 +4483,7 @@ export const createAgentStore = () => {
           const bindings = normalizeRunBindings(rawBindings);
           if (
             !chat ||
-            chat.legacySqlImport ||
+            chat.legacySqlImport?.readOnly ||
             chat.archived ||
             chat.runCheckpoint ||
             (chat.runId && chat.runBudget) ||
@@ -4471,6 +4497,7 @@ export const createAgentStore = () => {
                 (message) =>
                   message.id === rootUserMessageId &&
                   message.role === "user" &&
+                  !message.metadata?.legacySqlStatus &&
                   matchesRunSqlSnapshot(message, bindings.page)
               ) ||
             !canOwnRun(get(), chatId)
@@ -5250,7 +5277,7 @@ export const createAgentStore = () => {
         },
 
         recoverChatRun: async (chatId, runId) => {
-          if (_getChat(chatId)?.legacySqlImport) return false;
+          if (_getChat(chatId)?.legacySqlImport?.readOnly) return false;
           get().syncState();
           const chat = _getChat(chatId);
           const state = get();
@@ -5323,7 +5350,7 @@ export const createAgentStore = () => {
 
         // Pending ask
         setPendingAsk: (chatId, pendingAsk) => {
-          if (_getChat(chatId)?.legacySqlImport) return;
+          if (_getChat(chatId)?.legacySqlImport?.readOnly) return;
           set((state) => {
             state.pendingAskByChatId[chatId] = pendingAsk;
             if (
