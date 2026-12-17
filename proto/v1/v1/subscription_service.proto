@@ -457,8 +457,8 @@ enum PlanFeature {
   FEATURE_DEDICATED_SUPPORT_WITH_SLA = 71;
   // Upload exports to SharePoint.
   FEATURE_SHAREPOINT_EXPORT = 72;
-  // An AI model reviews the SQL of an issue.
-  FEATURE_AI_SQL_REVIEW = 73;
+  // Unused: the AI SQL review needs no license.
+  FEATURE_AI_SQL_REVIEW = 73 [deprecated = true];
 }
 
 // Shared catalog loaded from plan.yaml. These are configuration inputs, not

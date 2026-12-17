@@ -128,15 +128,6 @@ func TestReviewAIPolicyService(t *testing.T) {
 	_, err = get(projectPolicyName)
 	a.Equal(connect.CodeNotFound, connect.CodeOf(err))
 
-	// The AI review is an Enterprise feature.
-	_, err = service.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
-		Parent: projectName,
-		Policy: reviewAI("Every table has a primary key."),
-	}))
-	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
-	a.ErrorContains(err, "FEATURE_AI_SQL_REVIEW")
-	service = NewOrgPolicyService(stores, newEnterpriseLicenseService(ctx, t, stores), iamManager)
-
 	// Create on the project.
 	const projectText = "Every new column on orders has a comment."
 	created, err := service.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
