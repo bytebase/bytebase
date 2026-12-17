@@ -344,6 +344,7 @@ export function SubscriptionPage({
         workspaceResourceName && (
           <CloudPlanCard
             key={workspaceResourceName}
+            allowManage={allowManage}
             instanceLimit={formatLimit(instanceCountLimit)}
             features={subscription.entitlements.features}
           />
@@ -398,7 +399,10 @@ export function SubscriptionPage({
 
       {/* SaaS: Purchase UI */}
       {isSaaSMode && subscription && !isCloud && !isExpired && (
-        <PurchaseSection onRequireEnterprise={onRequireEnterprise} />
+        <PurchaseSection
+          key={workspaceResourceName}
+          onRequireEnterprise={onRequireEnterprise}
+        />
       )}
 
       {/* Self-hosted: Upload license */}
@@ -469,9 +473,11 @@ const cloudHighlights = [
 ];
 
 function CloudPlanCard({
+  allowManage,
   instanceLimit,
   features,
 }: {
+  allowManage: boolean;
   instanceLimit: string;
   features: PlanFeature[];
 }) {
@@ -491,7 +497,7 @@ function CloudPlanCard({
             {t("subscription.plan.cloud.description")}
           </p>
         </div>
-        <CloudPricing instanceLimit={instanceLimit} />
+        <CloudPricing allowManage={allowManage} instanceLimit={instanceLimit} />
       </div>
       {included.length > 0 && (
         <div className="flex flex-col gap-4 @3xl:col-span-3">
@@ -517,8 +523,15 @@ function CloudPlanCard({
   );
 }
 
-function CloudPricing({ instanceLimit }: { instanceLimit: string }) {
+function CloudPricing({
+  allowManage,
+  instanceLimit,
+}: {
+  allowManage: boolean;
+  instanceLimit: string;
+}) {
   const { t } = useTranslation();
+  const pollSubscriptionUntil = useAppStore((s) => s.pollSubscriptionUntil);
   const [offer, setOffer] = useState<
     PurchasePlanAdditional | "loading" | "failed" | undefined
   >("loading");
@@ -555,6 +568,29 @@ function CloudPricing({ instanceLimit }: { instanceLimit: string }) {
       });
     return () => controller.abort();
   }, [offer]);
+
+  useEffect(() => {
+    if (!allowManage || offer === "loading") return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.get("session_id")) return;
+    // The preview can show Cloud between Team cancellation and replacement.
+    // Leave the session ID for PurchaseSection to verify if Team returns.
+    const controller = new AbortController();
+    const included = typeof offer === "object" ? offer.freeCount : undefined;
+    void pollSubscriptionUntil(
+      (sub) =>
+        (sub.plan === PlanType.TEAM && !sub.trialing) ||
+        (sub.plan === PlanType.CLOUD &&
+          included !== undefined &&
+          sub.seats > included),
+      { signal: controller.signal }
+    ).then((sub) => {
+      if (controller.signal.aborted || sub?.plan !== PlanType.CLOUD) return;
+      url.searchParams.delete("session_id");
+      window.history.replaceState(window.history.state, "", url);
+    });
+    return () => controller.abort();
+  }, [allowManage, offer, pollSubscriptionUntil]);
 
   if (offer === "loading") {
     return (

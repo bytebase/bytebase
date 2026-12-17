@@ -63,7 +63,7 @@ func (h *WebhookHandler) reconcileCloud(ctx context.Context, event *stripego.Sub
 
 func cloudEventState(current *storepb.SubscriptionPayload, sub *stripego.Subscription, invoice *stripego.Invoice) *storepb.SubscriptionPayload {
 	if invoice == nil {
-		return cloudBillingState(current, sub)
+		return CloudBillingState(current, sub)
 	}
 	// A proration can already be the latest invoice when the signed renewal
 	// arrives. Verify the full term at the old quantity before applying the edit.
@@ -82,7 +82,7 @@ func cloudEventState(current *storepb.SubscriptionPayload, sub *stripego.Subscri
 			renewed.StartedAt = timestamppb.New(time.Unix(sub.Items.Data[0].CurrentPeriodStart, 0))
 			renewed.ExpiresAt = timestamppb.New(time.Unix(sub.Items.Data[0].CurrentPeriodEnd, 0))
 			renewed.CloudOrder.EffectiveTime = nil
-			if edited := cloudBillingState(renewed, sub); edited != nil {
+			if edited := CloudBillingState(renewed, sub); edited != nil {
 				return edited
 			}
 			return renewed
@@ -91,10 +91,12 @@ func cloudEventState(current *storepb.SubscriptionPayload, sub *stripego.Subscri
 	if sub.LatestInvoice == nil || sub.LatestInvoice.ID != invoice.ID {
 		return nil
 	}
-	return cloudBillingState(current, sub)
+	return CloudBillingState(current, sub)
 }
 
-func cloudBillingState(current *storepb.SubscriptionPayload, sub *stripego.Subscription) *storepb.SubscriptionPayload {
+// CloudBillingState derives the billing record from a live Stripe subscription
+// with its latest invoice expanded. Callers must verify MatchesCloudSubscription first.
+func CloudBillingState(current *storepb.SubscriptionPayload, sub *stripego.Subscription) *storepb.SubscriptionPayload {
 	next := proto.CloneOf(current)
 	next.StripeCustomerId = sub.Customer.ID
 	next.StripeSubscriptionId = sub.ID
@@ -126,10 +128,22 @@ func cloudBillingState(current *storepb.SubscriptionPayload, sub *stripego.Subsc
 		item := sub.Items.Data[0]
 		orderID := sub.Metadata[stripeplugin.CloudOrderKey]
 		reduction := current.PendingSeat == model.Seats && model.Seats < current.Seat
+		sameOrderAndTerm := orderID == current.CloudOrder.Id && item.CurrentPeriodStart == current.StartedAt.GetSeconds() &&
+			item.CurrentPeriodEnd == current.ExpiresAt.GetSeconds()
+		if current.Status == storepb.SubscriptionPayload_PAUSED && sameOrderAndTerm && reduction {
+			// A scheduled reduction changes the live quantity without invoicing.
+			// Resume only against the original paid order for this same term.
+			before, err := pricing.NewPriceModel(current.Plan, current.Interval, current.Seat)
+			confirmed := proto.CloneOf(current)
+			confirmed.PendingSeat, confirmed.CloudOrder = 0, current.PreviousCloudOrder
+			if err != nil || paidCloudInvoice(confirmed, sub, sub.LatestInvoice, before, confirmed.GetCloudOrder().GetId()) == nil {
+				return nil
+			}
+			next.Status = storepb.SubscriptionPayload_ACTIVE
+		}
 		// Stripe can reverse cancellation or acknowledge a reduction without
 		// issuing a new invoice. Neither operation changes this term's paid seats.
-		if current.Status == storepb.SubscriptionPayload_ACTIVE && orderID == current.CloudOrder.Id &&
-			item.CurrentPeriodStart == current.StartedAt.GetSeconds() && item.CurrentPeriodEnd == current.ExpiresAt.GetSeconds() &&
+		if next.Status == storepb.SubscriptionPayload_ACTIVE && sameOrderAndTerm &&
 			(reduction || (current.PendingSeat == 0 && model.Seats == current.Seat)) {
 			next.CloudCancelAtPeriodEnd = sub.CancelAtPeriodEnd
 			if sub.CancelAtPeriodEnd {
@@ -188,7 +202,7 @@ func matchesCloudOrder(current *storepb.SubscriptionPayload, orderID string, sea
 func paidCloudInvoice(current *storepb.SubscriptionPayload, sub *stripego.Subscription, inv *stripego.Invoice, model *pricing.PriceModel, orderID string) *stripego.Period {
 	if inv == nil || inv.ID == "" || inv.Status != stripego.InvoiceStatusPaid || inv.Currency != stripego.CurrencyUSD ||
 		inv.Customer == nil || inv.Customer.ID != sub.Customer.ID || inv.Parent == nil || inv.Parent.SubscriptionDetails == nil ||
-		inv.Lines == nil || inv.Lines.HasMore || inv.AmountRemaining != 0 || inv.AmountPaid < inv.AmountDue || inv.Total <= 0 {
+		inv.Lines == nil || inv.Lines.HasMore || inv.AmountRemaining != 0 || inv.AmountPaid < inv.AmountDue || inv.Total < 0 {
 		return nil
 	}
 	parent := inv.Parent.SubscriptionDetails
@@ -211,6 +225,10 @@ func paidCloudInvoice(current *storepb.SubscriptionPayload, sub *stripego.Subscr
 		return nil
 	}
 	update := inv.BillingReason == stripego.InvoiceBillingReasonSubscriptionUpdate
+	// Near term end, a paid proration and its debit line can both round to zero.
+	if inv.Total == 0 && (!update || inv.AmountDue != 0 || inv.AmountPaid != 0) {
+		return nil
+	}
 	sameTerm := startSec == current.StartedAt.GetSeconds() && endSec == current.ExpiresAt.GetSeconds()
 	newCycle := inv.BillingReason == stripego.InvoiceBillingReasonSubscriptionCycle && !sameTerm
 	if !matchesCloudOrder(current, parent.Metadata[stripeplugin.CloudOrderKey], model.Seats, newCycle) {
@@ -240,7 +258,7 @@ func paidCloudInvoice(current *storepb.SubscriptionPayload, sub *stripego.Subscr
 		if line == nil || line.Parent == nil || line.Parent.SubscriptionItemDetails == nil ||
 			line.Period == nil || line.Period.Start < startSec || line.Period.Start >= endSec || line.Period.End != endSec ||
 			line.Pricing == nil || line.Pricing.PriceDetails == nil || line.Pricing.PriceDetails.Price == nil ||
-			line.Pricing.PriceDetails.Price.ID != item.Price.ID || line.Quantity != int64(model.Seats-model.Plan.FreeSeatCount) || line.Amount <= 0 || line.Amount > amount {
+			line.Pricing.PriceDetails.Price.ID != item.Price.ID || line.Quantity != int64(model.Seats-model.Plan.FreeSeatCount) || line.Amount < 0 || line.Amount > amount {
 			continue
 		}
 		detail := line.Parent.SubscriptionItemDetails

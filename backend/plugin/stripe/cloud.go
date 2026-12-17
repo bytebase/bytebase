@@ -103,9 +103,9 @@ func CloudPriceModel(sub *stripego.Subscription) (*pricing.PriceModel, error) {
 	return model, nil
 }
 
-// PrepareCloudSeatUpdate validates the live subscription before reserving the
-// order. Call the returned write only after that exact reservation commits.
-func PrepareCloudSeatUpdate(workspace string, current *storepb.SubscriptionPayload, model *pricing.PriceModel) (func() error, error) {
+// PrepareCloudSeatUpdate returns a write to run after the order is reserved.
+// A nil write means Stripe already applied this order; reconcile its invoice instead.
+func PrepareCloudSeatUpdate(workspace string, current *storepb.SubscriptionPayload, model *pricing.PriceModel, sub *stripego.Subscription) (func() error, error) {
 	orderID := current.GetCloudOrder().GetId()
 	if current.GetStatus() != storepb.SubscriptionPayload_ACTIVE || current.Plan != storepb.SubscriptionPayload_CLOUD ||
 		current.StripeSubscriptionId == "" || orderID == "" ||
@@ -113,10 +113,6 @@ func PrepareCloudSeatUpdate(workspace string, current *storepb.SubscriptionPaylo
 		current.PendingSeat != model.Seats || model.Seats == current.Seat || current.CloudSeatPrice != model.Plan.PricePerSeatPerMonth ||
 		model.Plan.Plan != current.Plan || model.Interval != storepb.SubscriptionPayload_MONTH || model.GetPrice() <= 0 {
 		return nil, ErrCloudSubscriptionChanged
-	}
-	sub, err := GetSubscription(current.StripeSubscriptionId, []string{"latest_invoice"})
-	if err != nil {
-		return nil, err
 	}
 	if !MatchesCloudSubscription(sub, workspace, current) || sub.Status != stripego.SubscriptionStatusActive ||
 		sub.CancelAtPeriodEnd || sub.CancelAt != 0 || sub.PauseCollection != nil || sub.PendingUpdate != nil {
@@ -127,9 +123,8 @@ func PrepareCloudSeatUpdate(workspace string, current *storepb.SubscriptionPaylo
 		sub.Items.Data[0].CurrentPeriodStart != current.StartedAt.GetSeconds() {
 		return nil, ErrCloudSubscriptionChanged
 	}
-	// The previous response might have been lost after Stripe applied the edit.
 	if sub.Metadata[CloudOrderKey] == orderID && before.Seats == model.Seats {
-		return func() error { return nil }, nil
+		return nil, nil
 	}
 	if sub.LatestInvoice == nil || sub.LatestInvoice.ID == "" || sub.LatestInvoice.Status != stripego.InvoiceStatusPaid ||
 		sub.Metadata[CloudOrderKey] != current.GetPreviousCloudOrder().GetId() || before.Seats != current.Seat ||

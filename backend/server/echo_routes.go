@@ -77,8 +77,7 @@ func configureEchoRouters(
 	scimGroup := hookGroup.Group(scimAPIPrefix)
 	directorySyncServer.RegisterDirectorySyncRoutes(scimGroup)
 
-	// Stripe (SaaS only, requires both API key and webhook secret).
-	if profile.SaaS && profile.StripeAPISecret != "" && profile.StripeWebhookSecret != "" {
+	if profile.StripeEnabled() {
 		stripeplugin.Init(profile.StripeAPISecret)
 		stripeGroup := hookGroup.Group("/stripe")
 		stripeWebhookHandler.RegisterRoutes(stripeGroup)

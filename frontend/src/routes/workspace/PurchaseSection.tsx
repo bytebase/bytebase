@@ -1,5 +1,5 @@
 import { Check, Loader2, Minus, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { Alert } from "@/components/ui/alert";
@@ -105,6 +105,7 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [checkPolicy, setCheckPolicy] = useState(false);
   const [pendingPayment, setPendingPayment] = useState(false);
+  const purchase = useRef<AbortController | null>(null);
 
   // Sync state from subscription when it changes.
   useEffect(() => {
@@ -117,6 +118,7 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
   // Fetch plans on mount.
   useEffect(() => {
     useAppStore.getState().fetchPurchasePlans();
+    return () => purchase.current?.abort();
   }, []);
 
   // The last tier may have been canceled in another tab since the profile loaded.
@@ -141,9 +143,10 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
         setPendingPayment(true);
         await useAppStore
           .getState()
-          .pollSubscriptionUntil((sub) => sub.plan !== PlanType.FREE, {
-            signal: controller.signal,
-          });
+          .pollSubscriptionUntil(
+            (sub) => sub.plan === PlanType.TEAM && !sub.trialing,
+            { signal: controller.signal }
+          );
         if (!controller.signal.aborted) {
           await refreshSubscription();
           setPendingPayment(false);
@@ -151,8 +154,9 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
       } catch (e) {
         console.error("failed to verify checkout session", e);
       }
-      // Clean up query params.
-      window.history.replaceState({}, "", window.location.pathname);
+      if (!controller.signal.aborted) {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
     })();
 
     return () => {
@@ -295,6 +299,8 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
     if (purchaseButtonDisabled(card)) return;
 
     const interval = card.billingIntervals[0] ?? BillingInterval.MONTH;
+    purchase.current = new AbortController();
+    const { signal } = purchase.current;
     setLoading(true);
     try {
       let paymentUrl: string;
@@ -307,6 +313,7 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
           .getState()
           .createPurchase(card.type, interval, seats);
       }
+      if (signal.aborted) return;
       if (paymentUrl) {
         window.location.href = paymentUrl;
       } else {
@@ -315,8 +322,11 @@ export function PurchaseSection({ onRequireEnterprise }: PurchaseSectionProps) {
         await useAppStore
           .getState()
           .pollSubscriptionUntil(
-            (sub) => sub.plan !== PlanType.FREE && sub.seats === seats
+            (sub) =>
+              sub.plan === card.type && !sub.trialing && sub.seats === seats,
+            { signal }
           );
+        if (signal.aborted) return;
         await refreshSubscription();
         setPendingPayment(false);
       }

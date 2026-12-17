@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,8 +22,10 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/stripe"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/enterprise/pricing"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	stripeplugin "github.com/bytebase/bytebase/backend/plugin/stripe"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -179,7 +182,18 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 		require.Equal(t, pending, billing.Msg.PendingSeats)
 		return billing.Msg
 	}
-	_, err := purchase(1000010)
+	before, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
+	require.NoError(t, err)
+	for _, credentials := range [][2]string{{"", ""}, {"api", ""}, {"", "webhook"}} {
+		s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = credentials[0], credentials[1]
+		_, err := purchase(12)
+		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+		after, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
+		require.NoError(t, err)
+		require.Equal(t, before, after, "disabled checkout must not reserve a billing record")
+	}
+	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
+	_, err = purchase(1000010)
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	first, err := purchase(12)
 	require.NoError(t, err)
@@ -334,6 +348,91 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 	again, err := purchase(11)
 	require.NoError(t, err)
 	require.Equal(t, "cs_4", again.Msg.SessionId)
+	require.Equal(t, v1pb.PaymentInfo_CHECKOUT_PENDING, checkSeats(10, 11).Status)
+	mu.Lock()
+	status = "expired"
+	mu.Unlock()
+	require.Equal(t, v1pb.PaymentInfo_CANCELED, checkSeats(10, 0).Status)
+	reopened, err := purchase(11)
+	require.NoError(t, err)
+	require.Equal(t, "cs_5", reopened.Msg.SessionId)
+}
+
+func TestCloudSeatIncreaseRetry(t *testing.T) {
+	const workspace = "retry-increase"
+	s, createWorkspace := newTestSubscriptionServiceForMode(t, true, common.ReleaseModeDev)
+	ctx := context.WithValue(createWorkspace(t, workspace), common.UserContextKey, &store.UserMessage{Email: "buyer@example.com"})
+	now := time.Now().UTC().Truncate(time.Second)
+	start, end := now.Add(-15*24*time.Hour), now.Add(15*24*time.Hour)
+	_, err := s.store.UpsertSubscription(ctx, workspace, &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE, Interval: storepb.SubscriptionPayload_MONTH,
+		Seat: 12, PendingSeat: 14, InstanceCount: 10, StartedAt: timestamppb.New(start), ExpiresAt: timestamppb.New(end),
+		StripeSubscriptionId: "sub_test", StripeCustomerId: "cus_test", CloudCheckoutId: "checkout", CloudSeatPrice: 5000,
+		CloudOrder: &storepb.SubscriptionPayload_CloudOrder{Id: "edit"}, PreviousCloudOrder: &storepb.SubscriptionPayload_CloudOrder{Id: "checkout"},
+	})
+	require.NoError(t, err)
+	row, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
+	require.NoError(t, err)
+	model, err := pricing.NewPriceModel(row.Payload.Plan, row.Payload.Interval, row.Payload.PendingSeat)
+	require.NoError(t, err)
+	metadata := stripeplugin.GetMetadata(workspace, model)
+	metadata[stripeplugin.CloudCheckoutKey], metadata[stripeplugin.CloudOrderKey] = "checkout", "edit"
+	customer := &stripego.Customer{ID: "cus_test"}
+	item := &stripego.SubscriptionItem{
+		ID: "si_test", CurrentPeriodStart: start.Unix(), CurrentPeriodEnd: end.Unix(), Quantity: 4,
+		Price: &stripego.Price{ID: "price_test", Currency: stripego.CurrencyUSD, UnitAmount: 5000,
+			Recurring: &stripego.PriceRecurring{Interval: stripego.PriceRecurringIntervalMonth, IntervalCount: 1}},
+	}
+	period := &stripego.Period{Start: now.Unix(), End: end.Unix()}
+	line := &stripego.InvoiceLineItem{
+		Amount: 10000, Quantity: item.Quantity, Period: period,
+		Pricing: &stripego.InvoiceLineItemPricing{PriceDetails: &stripego.InvoiceLineItemPricingPriceDetails{Price: item.Price}},
+		Parent: &stripego.InvoiceLineItemParent{SubscriptionItemDetails: &stripego.InvoiceLineItemParentSubscriptionItemDetails{
+			Subscription: "sub_test", SubscriptionItem: item.ID, Proration: true,
+		}},
+	}
+	var paid atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method, "a retry must never charge again")
+		assert.Equal(t, "/v1/subscriptions/sub_test", r.URL.Path)
+		inv := &stripego.Invoice{
+			ID: "in_edit", Customer: customer, Currency: stripego.CurrencyUSD, BillingReason: stripego.InvoiceBillingReasonSubscriptionUpdate,
+			Status: stripego.InvoiceStatusOpen, Total: 5000, AmountDue: 5000, AmountRemaining: 5000,
+			Parent: &stripego.InvoiceParent{SubscriptionDetails: &stripego.InvoiceParentSubscriptionDetails{
+				Subscription: &stripego.Subscription{ID: "sub_test"}, Metadata: metadata,
+			}},
+			Lines: &stripego.InvoiceLineItemList{Data: []*stripego.InvoiceLineItem{{Amount: -5000, Period: period}, line}},
+		}
+		if paid.Load() {
+			inv.Status, inv.AmountPaid, inv.AmountRemaining = stripego.InvoiceStatusPaid, 5000, 0
+		}
+		assert.NoError(t, json.NewEncoder(w).Encode(&stripego.Subscription{
+			ID: "sub_test", Customer: customer, Metadata: metadata, LatestInvoice: inv,
+			Status: stripego.SubscriptionStatusActive, CollectionMethod: stripego.SubscriptionCollectionMethodChargeAutomatically,
+			Items: &stripego.SubscriptionItemList{Data: []*stripego.SubscriptionItem{item}},
+		}))
+	}))
+	defer server.Close()
+	backend := stripego.GetBackend(stripego.APIBackend)
+	defer stripego.SetBackend(stripego.APIBackend, backend)
+	stripego.SetBackend(stripego.APIBackend, stripego.GetBackendWithConfig(stripego.APIBackend, &stripego.BackendConfig{URL: &server.URL}))
+	retry := func() error {
+		_, err := s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
+			Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 14, Etag: row.Etag,
+		}))
+		return err
+	}
+	require.Equal(t, connect.CodeAborted, connect.CodeOf(retry()))
+	requireSeatGuardLimit(ctx, t, s, 12)
+	paid.Store(true)
+	require.NoError(t, retry())
+	requireSeatGuardLimit(ctx, t, s, 14)
+	confirmed, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
+	require.NoError(t, err)
+	require.Zero(t, confirmed.Payload.PendingSeat)
+	require.Nil(t, confirmed.Payload.PreviousCloudOrder)
+	require.Equal(t, "edit", confirmed.Payload.GetCloudOrder().GetId())
+	require.Equal(t, connect.CodeAborted, connect.CodeOf(retry()))
 }
 
 func TestDeclinedEditRacingCloudRenewal(t *testing.T) {
@@ -421,18 +520,11 @@ func TestDelayedTeamCancellation(t *testing.T) {
 	deliver(stripego.EventTypeInvoicePaid, "sub_old", now, end, "8", "10")
 
 	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	mockTeamReplacement(t, workspace, end, "10", func(w http.ResponseWriter, _ *http.Request) {
 		close(started)
 		<-release
-		w.Header().Set("Content-Type", "application/json")
 		assert.NoError(t, json.NewEncoder(w).Encode(&stripego.Customer{ID: "cus_test", Email: "billing@example.com"}))
-	}))
-	defer server.Close()
-	backend := stripego.GetBackend(stripego.APIBackend)
-	defer stripego.SetBackend(stripego.APIBackend, backend)
-	stripego.SetBackend(stripego.APIBackend, stripego.GetBackendWithConfig(stripego.APIBackend, &stripego.BackendConfig{
-		URL: &server.URL, MaxNetworkRetries: stripego.Int64(0),
-	}))
+	})
 	// The old cancellation needs a customer lookup. The replacement is
 	// already paid by the time that lookup finishes.
 	delayed := legacyTeamWebhookForCustomer(ctx, t, s, &stripego.Customer{ID: "cus_test"})
@@ -492,6 +584,7 @@ func TestTeamReplacementBeforeCreationEvent(t *testing.T) {
 			deliver := legacyTeamWebhook(ctx, t, s)
 			now := time.Now().UTC().Truncate(time.Second)
 			end := now.AddDate(0, 1, 0)
+			mockTeamReplacement(t, workspace, end, "10", nil)
 			deliver(stripego.EventTypeInvoicePaid, "sub_old", now, end, "8", "10")
 			deliver(kind, "sub_new", now, end, "12", "10")
 			deliver(stripego.EventTypeCustomerSubscriptionDeleted, "sub_old", now, end, "8", "10")
@@ -507,6 +600,36 @@ func TestTeamReplacementBeforeCreationEvent(t *testing.T) {
 	}
 }
 
+func TestDelayedActiveTeamEventsAfterReplacement(t *testing.T) {
+	const workspace = "team-replacement"
+	s, createWorkspace := newTestSubscriptionService(t, true)
+	ctx := createWorkspace(t, workspace)
+	deliver := legacyTeamWebhook(ctx, t, s)
+	now := time.Now().UTC().Truncate(time.Second)
+	end := now.AddDate(0, 1, 0)
+	oldEnd := end.AddDate(0, 0, -1)
+	mockTeamReplacement(t, workspace, end, "15", nil)
+	deliver(stripego.EventTypeInvoicePaid, "sub_old", now, oldEnd, "8", "10")
+	deliver(stripego.EventTypeCustomerSubscriptionCreated, "sub_new", now, end, "12", "15")
+	deliver(stripego.EventTypeInvoicePaid, "sub_new", now, end, "12", "15")
+	paid, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, "sub_new", paid.Payload.StripeSubscriptionId)
+	for _, kind := range []stripego.EventType{
+		stripego.EventTypeCustomerSubscriptionCreated, stripego.EventTypeCustomerSubscriptionUpdated, stripego.EventTypeCustomerSubscriptionResumed,
+	} {
+		deliver(kind, "sub_old", now, oldEnd, "8", "10")
+		row, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
+		require.NoError(t, err)
+		require.Equal(t, paid.UpdatedAt, row.UpdatedAt, kind)
+		sub, err := s.licenseService.LoadSubscriptionFromDB(ctx, workspace)
+		require.NoError(t, err)
+		require.Equal(t, int32(12), sub.GetSeats(), kind)
+		require.Equal(t, int32(15), sub.GetInstances(), kind)
+		require.Equal(t, end.Add(24*time.Hour), sub.GetExpiresTime().AsTime(), kind)
+	}
+}
+
 func TestPreviewLegacyTeamReplacement(t *testing.T) {
 	const workspace = "legacy-team"
 	s, createWorkspace := newTestSubscriptionServiceForMode(t, true, common.ReleaseModeDev)
@@ -519,6 +642,7 @@ func TestPreviewLegacyTeamReplacement(t *testing.T) {
 	deliver := legacyTeamWebhook(ctx, t, s)
 	now := time.Now().UTC().Truncate(time.Second)
 	end := now.AddDate(0, 1, 0)
+	mockTeamReplacement(t, workspace, end, "15", nil)
 	billing := func() *store.SubscriptionMessage {
 		t.Helper()
 		row, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
@@ -578,6 +702,50 @@ func TestPreviewLegacyTeamReplacement(t *testing.T) {
 	}
 }
 
+func mockTeamReplacement(t *testing.T, workspace string, end time.Time, instances string, getCustomer http.HandlerFunc) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/subscriptions/sub_old", "/v1/subscriptions/sub_new":
+			sub := &stripego.Subscription{
+				ID: "sub_new", Status: stripego.SubscriptionStatusActive,
+				Customer: &stripego.Customer{ID: "cus_test", Email: "billing@example.com"},
+				Metadata: teamMetadata(workspace, "12", instances),
+				Items:    &stripego.SubscriptionItemList{Data: []*stripego.SubscriptionItem{{CurrentPeriodEnd: end.Unix()}}},
+			}
+			if r.URL.Path == "/v1/subscriptions/sub_old" {
+				sub.ID = "sub_old"
+				sub.Status = stripego.SubscriptionStatusCanceled
+				sub.Metadata = teamMetadata(workspace, "8", "10")
+			}
+			assert.NoError(t, json.NewEncoder(w).Encode(sub))
+		case "/v1/customers/cus_test":
+			if getCustomer != nil {
+				getCustomer(w, r)
+				return
+			}
+			fallthrough
+		default:
+			t.Errorf("unexpected Stripe request: %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	backend := stripego.GetBackend(stripego.APIBackend)
+	t.Cleanup(func() { stripego.SetBackend(stripego.APIBackend, backend) })
+	stripego.SetBackend(stripego.APIBackend, stripego.GetBackendWithConfig(stripego.APIBackend, &stripego.BackendConfig{
+		URL: &server.URL, MaxNetworkRetries: stripego.Int64(0),
+	}))
+}
+
+func teamMetadata(workspace, seats, instances string) map[string]string {
+	return map[string]string{
+		"source": "bytebase", "workspace": workspace, "plan": "TEAM",
+		"interval": "MONTH", "user_count": seats, "instance_count": instances,
+	}
+}
+
 func legacyTeamWebhook(ctx context.Context, t *testing.T, s *SubscriptionService) func(stripego.EventType, string, time.Time, time.Time, string, string) {
 	t.Helper()
 	return legacyTeamWebhookForCustomer(ctx, t, s, &stripego.Customer{ID: "cus_test", Email: "billing@example.com"})
@@ -590,10 +758,7 @@ func legacyTeamWebhookForCustomer(ctx context.Context, t *testing.T, s *Subscrip
 	stripe.NewWebhookHandler(s.store, s.licenseService, secret).RegisterRoutes(server.Group("/stripe"))
 	return func(kind stripego.EventType, id string, start, end time.Time, seats, instances string) {
 		t.Helper()
-		metadata := map[string]string{
-			"source": "bytebase", "workspace": common.GetWorkspaceIDFromContext(ctx), "plan": "TEAM",
-			"interval": "MONTH", "user_count": seats, "instance_count": instances,
-		}
+		metadata := teamMetadata(common.GetWorkspaceIDFromContext(ctx), seats, instances)
 		var object any
 		if kind == stripego.EventTypeInvoicePaid {
 			object = &stripego.Invoice{

@@ -421,7 +421,10 @@ func (s *SubscriptionService) GetPaymentInfo(ctx context.Context, _ *connect.Req
 		if existing == nil || existing.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no Cloud subscription to manage"))
 		}
-		info = cloudPaymentInfo(existing)
+		info, err = cloudPaymentInfo(existing)
+		if err != nil {
+			return nil, err
+		}
 		if !managedCloudPurchase(existing) {
 			return connect.NewResponse(info), nil
 		}

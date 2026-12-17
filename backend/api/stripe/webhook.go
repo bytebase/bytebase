@@ -182,6 +182,24 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 		return err
 	}
 
+	// An active event can be the first notification of a replacement or a
+	// delayed snapshot of its canceled predecessor. Check Stripe before switching IDs.
+	replacement := current != nil && current.Payload.StripeSubscriptionId != "" && current.Payload.StripeSubscriptionId != sub.ID
+	if replacement {
+		live, err := stripeplugin.GetSubscription(sub.ID, []string{"customer"})
+		if stripeplugin.IsResourceMissingError(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if live.ID != sub.ID || live.Metadata["source"] != stripeplugin.WebhookSource || live.Metadata["workspace"] != workspace ||
+			isCloudMetadata(live.Metadata) || live.Status == stripego.SubscriptionStatusCanceled || live.Status == stripego.SubscriptionStatusIncompleteExpired {
+			return nil
+		}
+		sub = *live
+	}
+
 	status, err := mapStripeStatus(sub.Status)
 	if err != nil {
 		slog.Error("unsupported stripe subscription status",
@@ -192,10 +210,7 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 		)
 		return err
 	}
-	// Stripe can report a cancellation as an update. A replacement's active
-	// update or resume may arrive before its creation event.
-	if current != nil && current.Payload.StripeSubscriptionId != sub.ID && current.Payload.StripeSubscriptionId != "" &&
-		event.Type != stripego.EventTypeCustomerSubscriptionCreated && status != storepb.SubscriptionPayload_ACTIVE {
+	if replacement && event.Type != stripego.EventTypeCustomerSubscriptionCreated && status != storepb.SubscriptionPayload_ACTIVE {
 		return nil
 	}
 

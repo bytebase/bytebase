@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -24,7 +25,10 @@ const mocks = vi.hoisted(() => ({
   fetchPurchasePlans: vi.fn(),
   refreshSubscription: vi.fn(),
   cancelPurchase: vi.fn(),
+  updatePurchase: vi.fn(),
+  verifyCheckoutSession: vi.fn(),
   pollSubscriptionUntil: vi.fn(),
+  subscription: { seats: 9, etag: "current" },
   purchasePlans: [] as PurchasePlan[],
 }));
 
@@ -37,7 +41,7 @@ vi.mock("@/hooks/useAppState", () => ({
     isFreePlan: false,
     isExpired: mocks.isExpired,
     isTrialing: mocks.isTrialing,
-    subscription: { seats: 20 },
+    subscription: mocks.subscription,
   }),
 }));
 vi.mock("@/stores/app", () => ({
@@ -135,17 +139,17 @@ test("refreshes a stale tier instead of exposing Cloud checkout or cancellation"
   expect(screen.queryByRole("button")).toBeNull();
 });
 
+function teamOffer() {
+  return create(PurchasePlanSchema, {
+    type: PlanType.TEAM,
+    selfServicePurchase: true,
+    billingMethods: [{ interval: BillingInterval.MONTH }],
+    additionals: [{ type: PurchasePlanAdditional_Type.USER, unitPrice: 2000 }],
+  });
+}
+
 test("keeps the legacy monthly Team offer and management controls", () => {
-  mocks.purchasePlans = [
-    create(PurchasePlanSchema, {
-      type: PlanType.TEAM,
-      selfServicePurchase: true,
-      billingMethods: [{ interval: BillingInterval.MONTH }],
-      additionals: [
-        { type: PurchasePlanAdditional_Type.USER, unitPrice: 2000 },
-      ],
-    }),
-  ];
+  mocks.purchasePlans = [teamOffer()];
   render(<PurchaseSection onRequireEnterprise={vi.fn()} />);
   expect(screen.getByText("subscription.plan.team.title")).toBeVisible();
   expect(screen.getByText("$20")).toBeVisible();
@@ -153,4 +157,55 @@ test("keeps the legacy monthly Team offer and management controls", () => {
     screen.getByRole("button", { name: "subscription.purchase.cancel" })
   ).toBeEnabled();
   expect(mocks.refreshSubscription).not.toHaveBeenCalled();
+});
+
+test("a Team update waits for the requested tier even when Cloud has the same seat count", async () => {
+  mocks.purchasePlans = [teamOffer()];
+  mocks.updatePurchase.mockResolvedValueOnce("");
+  const pending = Promise.withResolvers<void>();
+  mocks.pollSubscriptionUntil.mockReturnValueOnce(pending.promise);
+  const { unmount } = render(
+    <PurchaseSection onRequireEnterprise={vi.fn()} />
+  );
+  fireEvent.click(screen.getByText("9").nextElementSibling!);
+  fireEvent.click(
+    screen.getByRole("button", { name: "subscription.purchase.update" })
+  );
+  await waitFor(() =>
+    expect(mocks.pollSubscriptionUntil).toHaveBeenCalledOnce()
+  );
+  expect(mocks.updatePurchase).toHaveBeenCalledWith(
+    PlanType.TEAM,
+    BillingInterval.MONTH,
+    10,
+    "current"
+  );
+  const [settled, options] = mocks.pollSubscriptionUntil.mock.calls[0];
+  expect(settled({ plan: PlanType.CLOUD, seats: 10 })).toBe(false);
+  expect(settled({ plan: PlanType.TEAM, seats: 9 })).toBe(false);
+  expect(settled({ plan: PlanType.TEAM, seats: 10 })).toBe(true);
+  unmount();
+  expect(options.signal.aborted).toBe(true);
+  await act(async () => pending.resolve());
+  expect(mocks.refreshSubscription).not.toHaveBeenCalled();
+});
+
+test("a completed legacy checkout does not settle on the temporary Cloud profile", async () => {
+  mocks.verifyCheckoutSession.mockResolvedValueOnce("complete");
+  const url = window.location.href;
+  window.history.replaceState({}, "", "?session_id=cs_team");
+  try {
+    render(<PurchaseSection onRequireEnterprise={vi.fn()} />);
+    await waitFor(() =>
+      expect(mocks.pollSubscriptionUntil).toHaveBeenCalledOnce()
+    );
+    expect(mocks.verifyCheckoutSession).toHaveBeenCalledWith("cs_team");
+    const [settled] = mocks.pollSubscriptionUntil.mock.calls[0];
+    expect(settled({ plan: PlanType.FREE })).toBe(false);
+    expect(settled({ plan: PlanType.CLOUD })).toBe(false);
+    expect(settled({ plan: PlanType.ENTERPRISE, trialing: true })).toBe(false);
+    expect(settled({ plan: PlanType.TEAM })).toBe(true);
+  } finally {
+    window.history.replaceState({}, "", url);
+  }
 });

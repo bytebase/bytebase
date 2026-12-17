@@ -18,6 +18,7 @@ import {
 const mocks = vi.hoisted(() => ({
   exportVCSProviderUsers: vi.fn(),
   listPurchasePlans: vi.fn(),
+  pollSubscriptionUntil: vi.fn(),
   workspaceResourceName: "workspaces/workspace-id",
   hasWorkspacePermissionV2: vi.fn(),
   subscriptionUnavailable: false,
@@ -37,6 +38,7 @@ vi.mock("@/stores/app", () => ({
     select({
       subscriptionUnavailable: () => mocks.subscriptionUnavailable,
       loadSubscription: mocks.loadSubscription,
+      pollSubscriptionUntil: mocks.pollSubscriptionUntil,
     }),
 }));
 
@@ -162,6 +164,7 @@ describe("SubscriptionPage", () => {
     mocks.isSaaSMode = false;
     mocks.workspaceResourceName = "workspaces/workspace-id";
     mocks.listPurchasePlans.mockResolvedValue({ plans: [] });
+    mocks.pollSubscriptionUntil.mockResolvedValue(undefined);
     mocks.subscription = {};
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 4, 28, 17, 10, 11));
@@ -260,6 +263,7 @@ describe("SubscriptionPage", () => {
     await act(async () => root.render(<SubscriptionPage />));
     expect(container).toHaveTextContent("subscription.plan.cloud.title");
     expect(container).not.toHaveTextContent("subscription.plan.cloud.price");
+    expect(mocks.pollSubscriptionUntil).not.toHaveBeenCalled();
     expect(container).toHaveTextContent("3/10");
     expect(container).not.toHaveTextContent("subscription.expires-at");
     expect(container).not.toHaveTextContent("subscription.upload-license");
@@ -317,6 +321,74 @@ describe("SubscriptionPage", () => {
     expect(container.querySelector("button")).toBeNull();
     act(() => root.unmount());
     container.remove();
+  });
+
+  test("a checkout return on Cloud waits for Team without mounting purchase controls", async () => {
+    mocks.isSaaSMode = true;
+    mocks.subscription = {
+      currentPlan: PlanType.CLOUD,
+      subscription: create(SubscriptionSchema, {
+        plan: PlanType.CLOUD,
+        entitlements: {},
+      }),
+    };
+    mocks.listPurchasePlans.mockResolvedValue(cloudOffer(5000, 10));
+    const url = window.location.href;
+    window.history.replaceState({}, "", "?session_id=cs_team");
+    try {
+      mocks.hasWorkspacePermissionV2.mockReturnValue(false);
+      await act(async () => root.render(<SubscriptionPage />));
+      expect(mocks.pollSubscriptionUntil).not.toHaveBeenCalled();
+      mocks.hasWorkspacePermissionV2.mockReturnValue(true);
+      await act(async () => root.render(<SubscriptionPage />));
+      expect(container).toHaveTextContent("$50");
+      expect(container).not.toHaveTextContent("purchase offers");
+      expect(mocks.pollSubscriptionUntil).toHaveBeenCalledOnce();
+      const [settled, { signal }] = mocks.pollSubscriptionUntil.mock.calls[0];
+      expect(settled({ plan: PlanType.CLOUD, seats: 10 })).toBe(false);
+      expect(settled({ plan: PlanType.FREE })).toBe(false);
+      expect(settled({ plan: PlanType.TEAM, trialing: true })).toBe(false);
+      expect(settled({ plan: PlanType.TEAM })).toBe(true);
+      expect(signal.aborted).toBe(false);
+      mocks.subscription = {
+        currentPlan: PlanType.TEAM,
+        subscription: create(SubscriptionSchema, { plan: PlanType.TEAM }),
+      };
+      await act(async () => root.render(<SubscriptionPage />));
+      expect(signal.aborted).toBe(true);
+      expect(window.location.search).toBe("?session_id=cs_team");
+      expect(container).toHaveTextContent("purchase offers");
+    } finally {
+      window.history.replaceState({}, "", url);
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
+
+  test("accepts confirmed Cloud seats on checkout return without waiting for Team", async () => {
+    mocks.isSaaSMode = true;
+    mocks.subscription = {
+      currentPlan: PlanType.CLOUD,
+      subscription: create(SubscriptionSchema, {
+        plan: PlanType.CLOUD,
+        entitlements: {},
+      }),
+    };
+    mocks.listPurchasePlans.mockResolvedValue(cloudOffer(5000, 10));
+    mocks.pollSubscriptionUntil.mockResolvedValue({ plan: PlanType.CLOUD, seats: 11 });
+    const url = window.location.href;
+    window.history.replaceState({}, "", "?session_id=cs_cloud&tab=billing");
+    try {
+      await act(async () => root.render(<SubscriptionPage />));
+      const [settled] = mocks.pollSubscriptionUntil.mock.calls[0];
+      expect(settled({ plan: PlanType.CLOUD, seats: 10 })).toBe(false);
+      expect(settled({ plan: PlanType.CLOUD, seats: 11 })).toBe(true);
+      expect(window.location.search).toBe("?tab=billing");
+    } finally {
+      window.history.replaceState({}, "", url);
+      act(() => root.unmount());
+      container.remove();
+    }
   });
 
   test("retries Cloud pricing without accepting a stale workspace response", async () => {

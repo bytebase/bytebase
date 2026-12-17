@@ -157,8 +157,11 @@ func TestUpdateCloudSeats(t *testing.T) {
 				}
 				assert.NoError(t, json.NewEncoder(w).Encode(sub))
 			})
-			apply, err := PrepareCloudSeatUpdate("test", row, model)
-			if err == nil {
+			apply, err := PrepareCloudSeatUpdate("test", row, model, sub)
+			if payment == "retry" {
+				require.Nil(t, apply)
+			} else if err == nil {
+				require.NotNil(t, apply)
 				err = apply()
 			}
 			switch payment {

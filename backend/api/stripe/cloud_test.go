@@ -240,6 +240,62 @@ func TestCloudBillingLifecycle(t *testing.T) {
 	require.Equal(t, canceled.UpdatedAt, deliver(edit, "invoice.paid", edit.LatestInvoice).UpdatedAt)
 }
 
+func TestCloudZeroProration(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	startSec, endSec := now.AddDate(0, -1, 0).Unix(), now.Add(time.Minute).Unix()
+	current := &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE, Interval: storepb.SubscriptionPayload_MONTH,
+		Seat: 12, PendingSeat: 13, CloudCheckoutId: "checkout", CloudSeatPrice: 5000,
+		StartedAt: timestamppb.New(time.Unix(startSec, 0)), ExpiresAt: timestamppb.New(time.Unix(endSec, 0)),
+		CloudOrder: &storepb.SubscriptionPayload_CloudOrder{Id: "edit"}, PreviousCloudOrder: &storepb.SubscriptionPayload_CloudOrder{Id: "checkout"},
+	}
+	zero := func() *stripego.Subscription {
+		sub := paidSubscription(t, 13, startSec, endSec, stripego.InvoiceBillingReasonSubscriptionUpdate)
+		inv := sub.LatestInvoice
+		inv.Total, inv.AmountDue, inv.AmountPaid = 0, 0, 0
+		for _, line := range inv.Lines.Data {
+			line.Amount = 0
+			line.Period.Start = now.Unix()
+		}
+		return sub
+	}
+	for _, debit := range []int64{0, 1} {
+		sub := zero()
+		lines := sub.LatestInvoice.Lines.Data
+		lines[0].Amount, lines[1].Amount = -debit, debit
+		confirmed := CloudBillingState(current, sub)
+		require.NotNil(t, confirmed)
+		require.Equal(t, int32(13), confirmed.Seat)
+		require.Zero(t, confirmed.PendingSeat)
+		require.Nil(t, confirmed.PreviousCloudOrder)
+		require.Equal(t, now.Unix(), confirmed.CloudOrder.EffectiveTime.GetSeconds())
+	}
+	for name, invalidate := range map[string]func(*stripego.Invoice){
+		"unpaid":           func(inv *stripego.Invoice) { inv.Status = stripego.InvoiceStatusOpen },
+		"balance due":      func(inv *stripego.Invoice) { inv.AmountRemaining = 1 },
+		"negative total":   func(inv *stripego.Invoice) { inv.Total = -1 },
+		"negative line":    func(inv *stripego.Invoice) { inv.Lines.Data[1].Amount = -1 },
+		"wrong quantity":   func(inv *stripego.Invoice) { inv.Lines.Data[1].Quantity-- },
+		"no proration":     func(inv *stripego.Invoice) { inv.Lines.Data[1].Parent.SubscriptionItemDetails.Proration = false },
+		"no matching line": func(inv *stripego.Invoice) { inv.Lines.Data = inv.Lines.Data[:1] },
+		"stale invoice": func(inv *stripego.Invoice) {
+			inv.Parent.SubscriptionDetails.Metadata = maps.Clone(inv.Parent.SubscriptionDetails.Metadata)
+			inv.Parent.SubscriptionDetails.Metadata[stripeplugin.CloudOrderKey] = "checkout"
+		},
+	} {
+		sub := zero()
+		invalidate(sub.LatestInvoice)
+		require.Nil(t, CloudBillingState(current, sub), name)
+	}
+	for _, reason := range []stripego.InvoiceBillingReason{stripego.InvoiceBillingReasonSubscriptionCreate, stripego.InvoiceBillingReasonSubscriptionCycle} {
+		sub := paidSubscription(t, 12, startSec, endSec, reason)
+		inv := sub.LatestInvoice
+		inv.Total, inv.AmountDue, inv.AmountPaid, inv.Lines.Data[0].Amount = 0, 0, 0, 0
+		pending := &storepb.SubscriptionPayload{Plan: current.Plan, Seat: 12, CloudCheckoutId: "checkout", CloudOrder: current.PreviousCloudOrder, CloudSeatPrice: 5000}
+		require.Nil(t, CloudBillingState(pending, sub), reason)
+	}
+}
+
 func TestCloudRenewal(t *testing.T) {
 	now := time.Now().Add(-time.Hour)
 	startSec, endSec := now.Unix(), now.AddDate(0, 1, 0).Unix()
@@ -250,17 +306,17 @@ func TestCloudRenewal(t *testing.T) {
 	}
 	sub := paidSubscription(t, 12, startSec, endSec, stripego.InvoiceBillingReasonSubscriptionCycle)
 	sub.Status, sub.LatestInvoice.Status = stripego.SubscriptionStatusPastDue, stripego.InvoiceStatusOpen
-	require.Nil(t, cloudBillingState(current, sub), "preserve the original paid expiry during grace")
+	require.Nil(t, CloudBillingState(current, sub), "preserve the original paid expiry during grace")
 	expired := proto.CloneOf(current)
 	expired.ExpiresAt = timestamppb.New(now.Add(-pricing.CloudRenewalGrace))
-	paused := cloudBillingState(expired, sub)
+	paused := CloudBillingState(expired, sub)
 	require.Equal(t, storepb.SubscriptionPayload_PAUSED, paused.Status)
 	require.Equal(t, expired.ExpiresAt.Seconds, paused.ExpiresAt.Seconds)
 	sub.Status = stripego.SubscriptionStatusActive
-	require.Nil(t, cloudBillingState(paused, sub))
+	require.Nil(t, CloudBillingState(paused, sub))
 	sub.LatestInvoice.Status = stripego.InvoiceStatusPaid
 	paused.CloudCancelPending = true
-	renewed := cloudBillingState(paused, sub)
+	renewed := CloudBillingState(paused, sub)
 	require.Equal(t, storepb.SubscriptionPayload_ACTIVE, renewed.Status)
 	require.False(t, renewed.CloudCancelPending)
 	require.Equal(t, endSec, renewed.ExpiresAt.Seconds)
@@ -270,34 +326,34 @@ func TestCloudRenewal(t *testing.T) {
 			Plan: storepb.SubscriptionPayload_CLOUD, Seat: 12, CloudCheckoutId: "checkout",
 			ExpiresAt: timestamppb.New(now.AddDate(0, -1, 0)), CloudOrder: &storepb.SubscriptionPayload_CloudOrder{Id: "checkout"}, CloudSeatPrice: 5000,
 		}
-		recovered := cloudBillingState(pending, sub)
+		recovered := CloudBillingState(pending, sub)
 		require.NotNil(t, recovered)
 		require.Equal(t, storepb.SubscriptionPayload_ACTIVE, recovered.Status)
 		require.Equal(t, sub.ID, recovered.StripeSubscriptionId)
 		pending.Seat = 11
-		require.Nil(t, cloudBillingState(pending, sub))
+		require.Nil(t, CloudBillingState(pending, sub))
 	})
 
 	t.Run("renewal overtakes a paid seat edit", func(t *testing.T) {
 		for _, seats := range []int32{11, 14} {
 			cycle := paidSubscription(t, seats, startSec, endSec, stripego.InvoiceBillingReasonSubscriptionCycle)
 			cycle.Metadata[stripeplugin.CloudOrderKey] = "edit"
-			require.Nil(t, cloudBillingState(current, cycle), "a renewal cannot silently change the seat count")
+			require.Nil(t, CloudBillingState(current, cycle), "a renewal cannot silently change the seat count")
 			order := proto.CloneOf(current)
 			order.PendingSeat, order.CloudOrder, order.PreviousCloudOrder = seats, &storepb.SubscriptionPayload_CloudOrder{Id: "edit"}, current.CloudOrder
-			next := cloudBillingState(order, cycle)
+			next := CloudBillingState(order, cycle)
 			require.NotNil(t, next)
 			require.Equal(t, seats, next.Seat)
 			require.Equal(t, endSec, next.ExpiresAt.Seconds)
 			require.Empty(t, next.PendingSeat)
 			require.Equal(t, startSec, next.CloudOrder.EffectiveTime.Seconds)
-			require.Nil(t, cloudBillingState(next, sub), "a replay cannot change seats within the same term")
+			require.Nil(t, CloudBillingState(next, sub), "a replay cannot change seats within the same term")
 
 			parent := cycle.LatestInvoice.Parent.SubscriptionDetails
 			parent.Metadata = maps.Clone(cycle.Metadata)
 			parent.Metadata["user_count"] = "12"
-			require.Nil(t, cloudBillingState(order, cycle), "the invoice must confirm the new quantity")
-			original := cloudBillingState(order, sub)
+			require.Nil(t, CloudBillingState(order, cycle), "the invoice must confirm the new quantity")
+			original := CloudBillingState(order, sub)
 			require.NotNil(t, original)
 			require.Equal(t, current.Seat, original.Seat)
 			require.Equal(t, "edit", original.CloudOrder.Id)
@@ -305,16 +361,16 @@ func TestCloudRenewal(t *testing.T) {
 			require.Equal(t, seats, original.PendingSeat)
 			if seats > current.Seat {
 				paid := paidSubscription(t, seats, startSec, endSec, stripego.InvoiceBillingReasonSubscriptionUpdate)
-				applied := cloudBillingState(original, paid)
+				applied := CloudBillingState(original, paid)
 				require.NotNil(t, applied)
 				require.Equal(t, seats, applied.Seat)
 				require.Empty(t, applied.PendingSeat)
 				require.Nil(t, applied.PreviousCloudOrder)
-				require.Nil(t, cloudBillingState(applied, sub), "old cycle cannot overwrite the paid edit")
+				require.Nil(t, CloudBillingState(applied, sub), "old cycle cannot overwrite the paid edit")
 			}
 		}
 		overlap := paidSubscription(t, 12, startSec-1, endSec, stripego.InvoiceBillingReasonSubscriptionCycle)
-		require.Nil(t, cloudBillingState(current, overlap))
+		require.Nil(t, CloudBillingState(current, overlap))
 	})
 
 	t.Run("a reversed cancellation preserves a scheduled reduction", func(t *testing.T) {
@@ -324,17 +380,40 @@ func TestCloudRenewal(t *testing.T) {
 		reduction.Metadata[stripeplugin.CloudOrderKey] = "edit"
 		reduction.LatestInvoice = sub.LatestInvoice
 		reduction.CancelAtPeriodEnd = true
-		scheduled := cloudBillingState(order, reduction)
+		scheduled := CloudBillingState(order, reduction)
 		require.NotNil(t, scheduled)
 		require.True(t, scheduled.CloudCancelAtPeriodEnd)
 		reduction.CancelAtPeriodEnd = false
-		restored := cloudBillingState(scheduled, reduction)
+		restored := CloudBillingState(scheduled, reduction)
 		require.NotNil(t, restored)
 		require.False(t, restored.CloudCancelAtPeriodEnd)
 		require.Equal(t, int32(12), restored.Seat)
 		require.Equal(t, int32(11), restored.PendingSeat)
 		require.Equal(t, endSec, restored.CloudOrder.EffectiveTime.GetSeconds())
-		require.Nil(t, cloudBillingState(order, sub))
+		require.Nil(t, CloudBillingState(order, sub))
+	})
+
+	t.Run("resuming collection restores the paid term before a scheduled reduction", func(t *testing.T) {
+		order := proto.CloneOf(renewed)
+		order.PendingSeat, order.CloudOrder, order.PreviousCloudOrder = 11, &storepb.SubscriptionPayload_CloudOrder{Id: "edit"}, order.CloudOrder
+		reduction := paidSubscription(t, 11, startSec, endSec, stripego.InvoiceBillingReasonSubscriptionCycle)
+		reduction.Metadata[stripeplugin.CloudOrderKey] = "edit"
+		reduction.LatestInvoice = sub.LatestInvoice
+		scheduled := CloudBillingState(order, reduction)
+		require.NotNil(t, scheduled)
+		reduction.PauseCollection = &stripego.SubscriptionPauseCollection{}
+		paused := CloudBillingState(scheduled, reduction)
+		require.Equal(t, storepb.SubscriptionPayload_PAUSED, paused.Status)
+		reduction.PauseCollection = nil
+		resumed := CloudBillingState(paused, reduction)
+		require.True(t, proto.Equal(scheduled, resumed))
+
+		reduction.LatestInvoice = paidSubscription(t, 12, startSec, endSec, stripego.InvoiceBillingReasonSubscriptionCycle).LatestInvoice
+		reduction.LatestInvoice.Status = stripego.InvoiceStatusOpen
+		require.Nil(t, CloudBillingState(paused, reduction))
+		reduction.LatestInvoice.Status = stripego.InvoiceStatusPaid
+		reduction.LatestInvoice.Parent.SubscriptionDetails.Metadata[stripeplugin.CloudOrderKey] = "stale"
+		require.Nil(t, CloudBillingState(paused, reduction))
 	})
 
 	t.Run("paid edit arrives before the renewal receipt", func(t *testing.T) {
@@ -364,8 +443,8 @@ func TestCloudRenewal(t *testing.T) {
 		cancel.CloudCancelAtPeriodEnd = true
 		wrongOrder := paidSubscription(t, 12, startSec, endSec, stripego.InvoiceBillingReasonSubscriptionCycle)
 		wrongOrder.Metadata[stripeplugin.CloudOrderKey] = "other"
-		require.Nil(t, cloudBillingState(cancel, wrongOrder))
-		restored := cloudBillingState(cancel, sub)
+		require.Nil(t, CloudBillingState(cancel, wrongOrder))
+		restored := CloudBillingState(cancel, sub)
 		require.NotNil(t, restored)
 		require.False(t, restored.CloudCancelAtPeriodEnd)
 		require.Equal(t, int32(12), restored.Seat)
