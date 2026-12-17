@@ -140,28 +140,15 @@ func getProjectIDsSearchFilter(ctx context.Context, user *store.UserMessage, per
 		return nil, errors.Wrapf(err, "failed to list projects")
 	}
 
-	ok, err := iamManager.CheckPermission(ctx, permission, user, workspaceID)
+	projectIDs := make([]string, 0, len(projects))
+	for _, project := range projects {
+		projectIDs = append(projectIDs, project.ResourceID)
+	}
+	granted, err := iamManager.GetProjectsWithPermission(ctx, permission, user, workspaceID, projectIDs)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to check permission %q", permission)
 	}
-	if ok {
-		projectIDs := make([]string, 0, len(projects))
-		for _, project := range projects {
-			projectIDs = append(projectIDs, project.ResourceID)
-		}
-		return &projectIDs, nil
-	}
-
-	var projectIDs []string
-	for _, project := range projects {
-		ok, err := iamManager.CheckPermission(ctx, permission, user, workspaceID, project.ResourceID)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to check permission %q", permission)
-		}
-		if ok {
-			projectIDs = append(projectIDs, project.ResourceID)
-		}
-	}
+	projectIDs = slices.DeleteFunc(projectIDs, func(projectID string) bool { return !granted[projectID] })
 	return &projectIDs, nil
 }
 

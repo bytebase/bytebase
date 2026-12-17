@@ -187,29 +187,22 @@ func (s *ProjectService) SearchProjects(ctx context.Context, req *connect.Reques
 		}
 	}
 
-	ok, err = s.iamManager.CheckPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx))
+	projectIDs := make([]string, 0, len(projects))
+	for _, project := range projects {
+		projectIDs = append(projectIDs, project.ResourceID)
+	}
+	granted, err := s.iamManager.GetProjectsWithPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx), projectIDs)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission"))
-	}
-	if !ok {
-		var ps []*store.ProjectMessage
-		for _, project := range projects {
-			ok, err := s.iamManager.CheckPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx), project.ResourceID)
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission for project %q", project.ResourceID))
-			}
-			if ok {
-				ps = append(ps, project)
-			}
-		}
-		projects = ps
 	}
 
 	response := &v1pb.SearchProjectsResponse{
 		NextPageToken: nextPageToken,
 	}
 	for _, project := range projects {
-		response.Projects = append(response.Projects, convertToProject(project))
+		if granted[project.ResourceID] {
+			response.Projects = append(response.Projects, convertToProject(project))
+		}
 	}
 	return connect.NewResponse(response), nil
 }

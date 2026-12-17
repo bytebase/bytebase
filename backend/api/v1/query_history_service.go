@@ -107,11 +107,7 @@ func (s *QueryHistoryService) GetQueryHistory(ctx context.Context, req *connect.
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("query history %q not found", req.Msg.Name))
 	}
 
-	queryHistory, err := s.convertToV1QueryHistory(ctx, history)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert query history"))
-	}
-	return connect.NewResponse(queryHistory), nil
+	return connect.NewResponse(convertToV1QueryHistory(history)), nil
 }
 
 // paginatedQueryHistories applies pagination to find, fetches one extra row to
@@ -144,14 +140,7 @@ func (s *QueryHistoryService) paginatedQueryHistories(ctx context.Context, find 
 
 	var histories []*v1pb.QueryHistory
 	for _, history := range historyList {
-		queryHistory, err := s.convertToV1QueryHistory(ctx, history)
-		if err != nil {
-			return nil, "", connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert log entity"))
-		}
-		if queryHistory == nil {
-			continue
-		}
-		histories = append(histories, queryHistory)
+		histories = append(histories, convertToV1QueryHistory(history))
 	}
 	return histories, nextPageToken, nil
 }
@@ -191,15 +180,9 @@ func (s *QueryHistoryService) resolveQueryHistoryParent(ctx context.Context, par
 	return nil
 }
 
-func (s *QueryHistoryService) convertToV1QueryHistory(ctx context.Context, history *store.QueryHistoryMessage) (*v1pb.QueryHistory, error) {
-	creator, err := s.store.GetAccountByEmail(ctx, history.Creator)
-	if err != nil {
-		return nil, err
-	}
-	if creator == nil {
-		return nil, errors.Errorf("cannot found user with email %s", history.Creator)
-	}
-
+// convertToV1QueryHistory does not look the creator up: a history outlives the
+// account that ran it, and still names that account.
+func convertToV1QueryHistory(history *store.QueryHistoryMessage) *v1pb.QueryHistory {
 	historyType := v1pb.QueryHistory_TYPE_UNSPECIFIED
 	switch history.Type {
 	case store.QueryHistoryTypeExport:
@@ -214,9 +197,9 @@ func (s *QueryHistoryService) convertToV1QueryHistory(ctx context.Context, histo
 		Statement:  history.Statement,
 		Error:      history.Payload.Error,
 		Database:   history.Database,
-		Creator:    common.FormatUserEmail(creator.Email),
+		Creator:    common.FormatUserEmail(history.Creator),
 		CreateTime: timestamppb.New(history.CreatedAt),
 		Duration:   history.Payload.Duration,
 		Type:       historyType,
-	}, nil
+	}
 }

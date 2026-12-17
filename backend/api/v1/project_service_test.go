@@ -22,7 +22,9 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/component/sample/selfhost"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -740,5 +742,48 @@ func TestBindingsGainingMembersAreValidated(t *testing.T) {
 			}
 			require.ErrorContains(t, err, tc.wantErr)
 		})
+	}
+}
+
+func TestSearchProjectsFiltersByPermission(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name, deleted) VALUES
+			('project-a', 'default', 'Project A', FALSE),
+			('project-b', 'default', 'Project B', FALSE),
+			('project-c', 'default', 'Project C', TRUE);
+	`)
+	require.NoError(t, err)
+	grant := func(resourceType storepb.Policy_Resource, resource, email, role string) {
+		_, err := stores.PatchIamPolicy(ctx, "default", resourceType, resource, func(policy *storepb.IamPolicy) error {
+			policy.Bindings = append(policy.Bindings, &storepb.Binding{Role: role, Members: []string{common.FormatUserEmail(email)}})
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	grant(storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), "admin@example.com", "roles/workspaceAdmin")
+	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "dev@example.com", "roles/projectDeveloper")
+	grant(storepb.Policy_PROJECT, common.FormatProject("project-c"), "dev@example.com", "roles/projectDeveloper")
+
+	iamManager, err := iam.NewManager(stores, nil, false)
+	require.NoError(t, err)
+	service := &ProjectService{store: stores, iamManager: iamManager}
+	for email, want := range map[string][]string{
+		"admin@example.com":  {"projects/project-a", "projects/project-b", "projects/project-c"},
+		"dev@example.com":    {"projects/project-b", "projects/project-c"},
+		"nobody@example.com": nil,
+	} {
+		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
+		resp, err := service.SearchProjects(callerCtx, connect.NewRequest(&v1pb.SearchProjectsRequest{ShowDeleted: true}))
+		require.NoError(t, err, email)
+		var got []string
+		for _, project := range resp.Msg.Projects {
+			got = append(got, project.Name)
+		}
+		require.Equal(t, want, got, email)
 	}
 }

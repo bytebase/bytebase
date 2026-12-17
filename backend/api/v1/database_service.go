@@ -182,6 +182,8 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *connect.Re
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	databases := make([]*v1pb.Database, 0, len(req.Msg.Names))
+	// The databases of one request usually share a project, so each project is checked once.
+	granted := map[string]bool{}
 	for _, name := range req.Msg.Names {
 		projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(name)
 		if err != nil {
@@ -197,11 +199,14 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *connect.Re
 		if err := validateDatabaseParent(projectID, instanceID, databaseID, databaseMessage, parent); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		}
-		ok, err := s.iamManager.CheckPermission(ctx, permission.DatabasesGet, user, common.GetWorkspaceIDFromContext(ctx), databaseMessage.ProjectID)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err.Error()))
+		if _, checked := granted[databaseMessage.ProjectID]; !checked {
+			ok, err := s.iamManager.CheckPermission(ctx, permission.DatabasesGet, user, common.GetWorkspaceIDFromContext(ctx), databaseMessage.ProjectID)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err.Error()))
+			}
+			granted[databaseMessage.ProjectID] = ok
 		}
-		if !ok {
+		if !granted[databaseMessage.ProjectID] {
 			// Same code and message as a missing database: a different one would
 			// tell the caller a database exists in a project they cannot see. The
 			// mark records the refusal the caller is not told about.
