@@ -562,24 +562,32 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage) (*UserMessa
 	return user, nil
 }
 
-// DeactivateUser soft-deletes the user. A principal is not scoped to a workspace
-// in SaaS mode, so nothing acting for one workspace may deactivate it there.
-func (s *Store) DeactivateUser(ctx context.Context, user *UserMessage, saas bool) (*UserMessage, error) {
+// DeactivateUser soft-deletes the user and applies patch in the same write. A
+// principal is not scoped to a workspace in SaaS mode, so nothing acting for one
+// workspace may deactivate it there.
+func (s *Store) DeactivateUser(ctx context.Context, user *UserMessage, patch *UpdateUserMessage, saas bool) (*UserMessage, error) {
 	if saas {
 		return nil, common.Errorf(common.Invalid, "cannot deactivate a user in SaaS mode")
 	}
-	return s.updatePrincipal(ctx, user, qb.Q().Space("deleted = ?", true))
+	return s.updatePrincipal(ctx, user, patch, new(true))
 }
 
-// ReactivateUser restores a deactivated user.
-func (s *Store) ReactivateUser(ctx context.Context, user *UserMessage) (*UserMessage, error) {
-	return s.updatePrincipal(ctx, user, qb.Q().Space("deleted = ?", false))
+// ReactivateUser restores a deactivated user and applies patch in the same write.
+func (s *Store) ReactivateUser(ctx context.Context, user *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
+	return s.updatePrincipal(ctx, user, patch, new(false))
 }
 
 // UpdateUser updates a user. Use DeactivateUser and ReactivateUser to change
 // whether the user is active.
 func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
+	return s.updatePrincipal(ctx, currentUser, patch, nil)
+}
+
+func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage, deleted *bool) (*UserMessage, error) {
 	set := qb.Q()
+	if v := deleted; v != nil {
+		set.Comma("deleted = ?", *v)
+	}
 	if v := patch.Name; v != nil {
 		set.Comma("name = ?", *v)
 	}
@@ -611,10 +619,7 @@ func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch 
 	if set.Len() == 0 {
 		return currentUser, nil
 	}
-	return s.updatePrincipal(ctx, currentUser, set)
-}
 
-func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, set *qb.Query) (*UserMessage, error) {
 	sql, args, err := qb.Q().Space(`UPDATE principal SET ? WHERE id = ?
 		RETURNING id, deleted, email, name, password_hash, mfa_config, phone, profile, created_at`,
 		set, currentUser.ID).ToSQL()

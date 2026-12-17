@@ -889,14 +889,13 @@ func createRecoveryUser(ctx context.Context, t *testing.T, stores *store.Store, 
 		Profile:      profile,
 	})
 	require.NoError(t, err)
-	if mfa != nil {
-		user, err = stores.UpdateUser(ctx, user, &store.UpdateUserMessage{MFAConfig: mfa})
-		require.NoError(t, err)
-	}
+	patch := &store.UpdateUserMessage{MFAConfig: mfa}
 	if deleted {
-		_, err = stores.DeactivateUser(ctx, user, false)
-		require.NoError(t, err)
+		_, err = stores.DeactivateUser(ctx, user, patch, false)
+	} else {
+		_, err = stores.UpdateUser(ctx, user, patch)
 	}
+	require.NoError(t, err)
 }
 
 func setWorkspaceIAMPolicy(ctx context.Context, t *testing.T, stores *store.Store, workspaceID string, policy *storepb.IamPolicy) {

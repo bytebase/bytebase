@@ -132,21 +132,23 @@ func TestDeactivateUser(t *testing.T) {
 		Name: "Member", Email: "member@example.com", PasswordHash: "unused", Profile: &storepb.UserProfile{},
 	})
 	require.NoError(t, err)
-	deactivated := func() bool {
+	requireUser := func(name string, deleted bool) {
+		t.Helper()
 		got, err := stores.GetUserByEmail(ctx, user.Email)
 		require.NoError(t, err)
-		return got.MemberDeleted
+		require.Equal(t, name, got.Name)
+		require.Equal(t, deleted, got.MemberDeleted)
 	}
 
-	_, err = stores.DeactivateUser(ctx, user, true /* saas */)
+	_, err = stores.DeactivateUser(ctx, user, &store.UpdateUserMessage{Name: new("Refused")}, true /* saas */)
 	require.Error(t, err)
-	require.False(t, deactivated())
+	requireUser("Member", false)
 
-	user, err = stores.DeactivateUser(ctx, user, false /* saas */)
+	user, err = stores.DeactivateUser(ctx, user, &store.UpdateUserMessage{Name: new("Left")}, false /* saas */)
 	require.NoError(t, err)
-	require.True(t, deactivated())
+	requireUser("Left", true)
 
-	_, err = stores.ReactivateUser(ctx, user)
+	_, err = stores.ReactivateUser(ctx, user, &store.UpdateUserMessage{Name: new("Returned")})
 	require.NoError(t, err)
-	require.False(t, deactivated())
+	requireUser("Returned", false)
 }
