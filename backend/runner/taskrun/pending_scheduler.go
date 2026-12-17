@@ -142,27 +142,34 @@ func (s *Scheduler) schedulePendingTaskRuns(ctx context.Context) (err error) {
 }
 
 func (s *Scheduler) schedulePendingTaskRun(ctx context.Context, taskRun *store.TaskRunMessage, sc *schedulingContext) error {
-	task, err := s.store.GetTaskByID(ctx, taskRun.ProjectID, taskRun.TaskUID)
-	if err != nil {
-		return errors.Wrapf(err, "failed to get task")
-	}
 	// Check 1: RunAt time
 	if taskRun.RunAt != nil && time.Now().Before(*taskRun.RunAt) {
 		return nil
 	}
 
-	project, err := s.store.GetProjectByResourceID(ctx, task.ProjectID)
+	// Check 2: Project archival
+	project, err := sc.getProject(ctx, s.store, taskRun.ProjectID)
 	if err != nil {
-		return errors.Wrapf(err, "failed to get project")
-	}
-	if project == nil {
-		return errors.Errorf("project %v not found", task.ProjectID)
+		return err
 	}
 	if project.Deleted {
 		return nil
 	}
 
-	// Check 3: Instance archival. A pending task run must not be promoted to
+	// Check 3: Parallel task limit per rollout. It comes before the checks that read
+	// the task and its instance, because it can hold back thousands of task runs.
+	pk := planKey{projectID: taskRun.ProjectID, planID: taskRun.PlanUID}
+	if !sc.checkParallelLimit(pk, int(project.Setting.GetParallelTasksPerRollout())) {
+		s.storeParallelLimitCause(ctx, taskRun)
+		return nil
+	}
+
+	task, err := s.store.GetTaskByID(ctx, taskRun.ProjectID, taskRun.TaskUID)
+	if err != nil {
+		return errors.Wrapf(err, "failed to get task")
+	}
+
+	// Check 4: Instance archival. A pending task run must not be promoted to
 	// AVAILABLE while its target instance is archived.
 	instance, err := s.store.GetInstanceByResourceID(ctx, task.InstanceID)
 	if err != nil {
@@ -175,19 +182,9 @@ func (s *Scheduler) schedulePendingTaskRun(ctx context.Context, taskRun *store.T
 		return nil
 	}
 
-	// Check 4: Database mutual exclusion (for sequential tasks)
+	// Check 5: Database mutual exclusion (for sequential tasks)
 	canProceed, _ := sc.checkDatabaseMutualExclusion(task)
 	if !canProceed {
-		return nil
-	}
-
-	// Check 5: Parallel task limit per rollout
-	maxParallel, err := s.getMaxParallelForTask(ctx, task)
-	if err != nil {
-		return errors.Wrapf(err, "failed to get max parallel limit")
-	}
-	if !sc.checkParallelLimit(task, maxParallel) {
-		s.storeParallelLimitCause(ctx, taskRun.ProjectID, taskRun.ID)
 		return nil
 	}
 
@@ -200,45 +197,28 @@ func (s *Scheduler) schedulePendingTaskRun(ctx context.Context, taskRun *store.T
 	return nil
 }
 
-func (s *Scheduler) storeParallelLimitCause(ctx context.Context, projectID string, taskRunID int64) {
-	payload := &storepb.TaskRunPayload{
-		SchedulerInfo: &storepb.SchedulerInfo{
-			ReportTime: timestamppb.Now(),
-			WaitingCause: &storepb.SchedulerInfo_WaitingCause{
-				Cause: &storepb.SchedulerInfo_WaitingCause_ParallelTasksLimit{
-					ParallelTasksLimit: true,
-				},
+// storeParallelLimitCause records the cause once, when the task run starts to wait on
+// the limit. ReportTime therefore stays at that first report.
+func (s *Scheduler) storeParallelLimitCause(ctx context.Context, taskRun *store.TaskRunMessage) {
+	if taskRun.PayloadProto.GetSchedulerInfo().GetWaitingCause().GetParallelTasksLimit() {
+		return
+	}
+	taskRun.PayloadProto.SchedulerInfo = &storepb.SchedulerInfo{
+		ReportTime: timestamppb.Now(),
+		WaitingCause: &storepb.SchedulerInfo_WaitingCause{
+			Cause: &storepb.SchedulerInfo_WaitingCause_ParallelTasksLimit{
+				ParallelTasksLimit: true,
 			},
 		},
 	}
-	if err := s.store.UpdateTaskRunPayload(ctx, projectID, taskRunID, payload); err != nil {
+	if err := s.store.UpdateTaskRunPayload(ctx, taskRun.ProjectID, taskRun.ID, taskRun.PayloadProto); err != nil {
 		slog.Error("failed to store parallel limit cause", log.BBError(err))
 	}
 }
 
-func (s *Scheduler) getMaxParallelForTask(ctx context.Context, task *store.TaskMessage) (int, error) {
-	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{ProjectID: task.ProjectID, UID: &task.PlanID})
-	if err != nil {
-		return 0, errors.Wrapf(err, "failed to get plan")
-	}
-	if plan == nil {
-		return 0, errors.Errorf("plan %v not found", task.PlanID)
-	}
-
-	project, err := s.store.GetProjectByResourceID(ctx, plan.ProjectID)
-	if err != nil {
-		return 0, errors.Wrapf(err, "failed to get project")
-	}
-	if project == nil {
-		return 0, errors.Errorf("project %v not found", plan.ProjectID)
-	}
-
-	return int(project.Setting.GetParallelTasksPerRollout()), nil
-}
-
 func (s *Scheduler) promoteTaskRun(ctx context.Context, taskRun *store.TaskRunMessage) error {
-	// Clear scheduler info by writing empty payload
-	if err := s.store.UpdateTaskRunPayload(ctx, taskRun.ProjectID, taskRun.ID, &storepb.TaskRunPayload{}); err != nil {
+	taskRun.PayloadProto.SchedulerInfo = nil
+	if err := s.store.UpdateTaskRunPayload(ctx, taskRun.ProjectID, taskRun.ID, taskRun.PayloadProto); err != nil {
 		slog.Error("failed to clear scheduler info", log.BBError(err))
 	}
 
@@ -275,6 +255,8 @@ type schedulingContext struct {
 	activeByDatabase  map[string]int64 // dbKey -> blocking taskID (first found)
 	activeCountByPlan map[planKey]int  // (project, planID) -> active count
 
+	projects map[string]*store.ProjectMessage
+
 	// Tracks promotions this round
 	promotedDBs    map[string]bool
 	promotedCounts map[planKey]int
@@ -291,6 +273,7 @@ func newSchedulingContext(ctx context.Context, s *store.Store) (*schedulingConte
 	sc := &schedulingContext{
 		activeByDatabase:  make(map[string]int64),
 		activeCountByPlan: make(map[planKey]int),
+		projects:          make(map[string]*store.ProjectMessage),
 		promotedDBs:       make(map[string]bool),
 		promotedCounts:    make(map[planKey]int),
 	}
@@ -340,6 +323,22 @@ func newSchedulingContext(ctx context.Context, s *store.Store) (*schedulingConte
 	return sc, nil
 }
 
+// getProject reads each project once per cycle.
+func (sc *schedulingContext) getProject(ctx context.Context, s *store.Store, projectID string) (*store.ProjectMessage, error) {
+	if project, ok := sc.projects[projectID]; ok {
+		return project, nil
+	}
+	project, err := s.GetProjectByResourceID(ctx, projectID)
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to get project")
+	}
+	if project == nil {
+		return nil, errors.Errorf("project %v not found", projectID)
+	}
+	sc.projects[projectID] = project
+	return project, nil
+}
+
 func (sc *schedulingContext) checkDatabaseMutualExclusion(task *store.TaskMessage) (canProceed bool, blockingTaskID *int64) {
 	if task.DatabaseName == nil || !isSequentialTask(task) {
 		return true, nil
@@ -360,11 +359,10 @@ func (sc *schedulingContext) checkDatabaseMutualExclusion(task *store.TaskMessag
 	return true, nil
 }
 
-func (sc *schedulingContext) checkParallelLimit(task *store.TaskMessage, maxParallel int) bool {
+func (sc *schedulingContext) checkParallelLimit(pk planKey, maxParallel int) bool {
 	if maxParallel <= 0 {
 		return true // no limit
 	}
-	pk := planKey{projectID: task.ProjectID, planID: task.PlanID}
 	currentCount := sc.activeCountByPlan[pk] + sc.promotedCounts[pk]
 	return currentCount < maxParallel
 }
