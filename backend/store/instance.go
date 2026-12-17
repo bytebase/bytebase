@@ -273,6 +273,12 @@ func (s *Store) ListInstances(ctx context.Context, find *FindInstanceMessage) ([
 	return instanceMessages, nil
 }
 
+// InstanceCommitError means the caller cannot assume the insert rolled back.
+type InstanceCommitError struct{ Err error }
+
+func (e *InstanceCommitError) Error() string { return e.Err.Error() }
+func (e *InstanceCommitError) Unwrap() error { return e.Err }
+
 // CreateInstance registers an instance under the workspace quota lock.
 func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMessage) (*InstanceMessage, error) {
 	if err := ValidateDataSources(instanceCreate.Metadata.GetDataSources()); err != nil {
@@ -346,7 +352,7 @@ func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMess
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, err
+		return nil, &InstanceCommitError{Err: err}
 	}
 
 	instance := &InstanceMessage{
