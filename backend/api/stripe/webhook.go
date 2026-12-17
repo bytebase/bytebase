@@ -115,7 +115,16 @@ func (h *WebhookHandler) tierEventSubscription(ctx context.Context, workspace, s
 		return nil, true, nil
 	}
 	current := existing.Payload
+	if existing.HasTierCheckout() && subscriptionID == "" {
+		return nil, false, nil
+	}
 	if current.GetPlan() == storepb.SubscriptionPayload_CLOUD {
+		// Older tier links were not recorded. Verify late payment events rather
+		// than silently accepting a second live subscription.
+		if current.Status != storepb.SubscriptionPayload_CANCELED && current.StripeSubscriptionId != "" && subscriptionID != "" &&
+			(eventType == stripego.EventTypeInvoicePaid || eventType == stripego.EventTypeCustomerSubscriptionCreated) {
+			return existing, true, nil
+		}
 		accept := existing.IsUnboundCloudCheckout() && subscriptionID != "" &&
 			eventType != stripego.EventTypeCustomerSubscriptionDeleted && eventType != stripego.EventTypeCustomerSubscriptionPaused
 		return existing, accept, nil
@@ -206,6 +215,9 @@ func (h *WebhookHandler) applyTierStatus(ctx context.Context, workspace string, 
 		if replacingCheckout && (live.Status != stripego.SubscriptionStatusActive ||
 			(live.Metadata["plan"] != storepb.SubscriptionPayload_TEAM.String() && live.Metadata["plan"] != storepb.SubscriptionPayload_ENTERPRISE.String())) {
 			return nil
+		}
+		if replacingCheckout && current.Payload.StripeSubscriptionId != "" {
+			return errors.New("active legacy subscription conflicts with Cloud billing; reconcile both Stripe subscriptions")
 		}
 		sub = live
 	}
@@ -385,6 +397,10 @@ func (h *WebhookHandler) handleInvoice(ctx context.Context, event *stripego.Even
 	payload.ExpiresAt = timestamppb.New(expiresAt)
 	payload.StripeSubscriptionId = stripeSubID
 	payload.StripeCustomerId = stripeCustomer.ID
+	// An invoice for the old subscription does not settle its replacement checkout.
+	if existing.HasTierCheckout() && stripeSubID == existing.Payload.StripeSubscriptionId {
+		payload.StripeCheckoutSessionId = existing.Payload.StripeCheckoutSessionId
+	}
 
 	return h.saveTierEvent(ctx, workspace, event.Type, existing, payload)
 }

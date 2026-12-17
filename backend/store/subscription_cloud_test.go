@@ -164,6 +164,48 @@ func TestTierSubscriptionAndLicenseAreAtomic(t *testing.T) {
 	require.Nil(t, row)
 }
 
+func TestTierCheckoutReservation(t *testing.T) {
+	ctx := t.Context()
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
+	require.NoError(t, err)
+	for _, ws := range []string{"first", "second"} {
+		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: ws}, "admin@example.com")
+		require.NoError(t, err)
+		ok, err := stores.SetTierCheckout(ctx, ws, nil, storepb.SubscriptionPayload_TEAM, "cs_original")
+		require.NoError(t, err)
+		require.True(t, ok)
+	}
+	first, err := stores.GetSubscriptionByWorkspace(ctx, "first")
+	require.NoError(t, err)
+	_, err = stores.SetTierCheckout(ctx, "second", first, storepb.SubscriptionPayload_TEAM, "cs_wrong")
+	require.Error(t, err)
+	second, err := stores.GetSubscriptionByWorkspace(ctx, "second")
+	require.NoError(t, err)
+	require.Equal(t, "cs_original", second.Payload.StripeCheckoutSessionId)
+	require.ErrorIs(t, stores.DeleteCloudWorkspace(ctx, "first"), store.ErrCloudBillingUnresolved)
+
+	type result struct {
+		ok  bool
+		err error
+	}
+	results := make(chan result, 2)
+	go func() {
+		ok, err := stores.SetTierCheckout(ctx, "first", first, storepb.SubscriptionPayload_TEAM, "cs_new")
+		results <- result{ok, err}
+	}()
+	go func() {
+		ok, err := stores.CompareAndSwapCloudSubscription(ctx, "first", first, &storepb.SubscriptionPayload{
+			Plan: storepb.SubscriptionPayload_CLOUD, CloudCheckoutId: "checkout", Seat: 12,
+		})
+		results <- result{ok, err}
+	}()
+	a, b := <-results, <-results
+	require.NoError(t, a.err)
+	require.NoError(t, b.err)
+	require.NotEqual(t, a.ok, b.ok)
+}
+
 func TestCloudSubscriptionCompareAndSwap(t *testing.T) {
 	ctx := t.Context()
 	db, stores, _ := testcontainer.NewMetadataDB(t)

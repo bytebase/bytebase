@@ -8,6 +8,7 @@ import (
 
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -22,15 +23,33 @@ type SubscriptionMessage struct {
 	UpdatedAt time.Time
 }
 
-func canceledTier(p *storepb.SubscriptionPayload) bool {
-	return p.GetStatus() == storepb.SubscriptionPayload_CANCELED &&
-		(p.Plan == storepb.SubscriptionPayload_TEAM || p.Plan == storepb.SubscriptionPayload_ENTERPRISE)
+func inactiveTier(p *storepb.SubscriptionPayload) bool {
+	return (p.GetPlan() == storepb.SubscriptionPayload_TEAM || p.GetPlan() == storepb.SubscriptionPayload_ENTERPRISE) &&
+		(p.Status == storepb.SubscriptionPayload_CANCELED ||
+			(p.Status == storepb.SubscriptionPayload_STATUS_UNSPECIFIED && p.StripeCheckoutSessionId != ""))
 }
 
-// A canceled tier's row may be reused for an explicit Cloud checkout.
+func (sub *SubscriptionMessage) HasTierCheckout() bool {
+	return sub != nil && sub.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD && sub.Payload.GetStripeCheckoutSessionId() != ""
+}
+
+func (sub *SubscriptionMessage) isTierCancellationOf(previous *SubscriptionMessage) bool {
+	if sub == nil || previous == nil || sub.Workspace != previous.Workspace || !previous.MatchesBilling(false) {
+		return false
+	}
+	before := previous.Payload
+	if before.StripeSubscriptionId == "" || (before.Status != storepb.SubscriptionPayload_ACTIVE && before.Status != storepb.SubscriptionPayload_PAUSED) {
+		return false
+	}
+	canceled := proto.CloneOf(before)
+	canceled.Status = storepb.SubscriptionPayload_CANCELED
+	return proto.Equal(canceled, sub.Payload)
+}
+
+// An unpaid checkout does not extend the lifetime of a signed tier license.
 func (sub *SubscriptionMessage) MatchesBilling(cloud bool) bool {
 	return cloud == (sub.Payload.GetPlan() == storepb.SubscriptionPayload_CLOUD) ||
-		(cloud && canceledTier(sub.Payload))
+		(cloud && inactiveTier(sub.Payload))
 }
 
 // A paid tier replacement may supersede a checkout that never owned a Stripe subscription.
@@ -106,7 +125,39 @@ func (s *Store) CompareAndSwapCloudSubscription(ctx context.Context, workspace s
 		(current != nil && (current.Workspace != workspace || !current.MatchesBilling(true))) {
 		return false, errors.New("invalid Cloud subscription transition")
 	}
-	return s.compareAndSwapSubscription(ctx, workspace, current, next, "")
+	return s.compareAndSwapSubscription(ctx, workspace, current, next, nil)
+}
+
+// SetTierCheckout records the session before exposing its URL. It shares the
+// Cloud reservation's revision check but must not replace a signed license.
+func (s *Store) SetTierCheckout(ctx context.Context, workspace string, current *SubscriptionMessage, plan storepb.SubscriptionPayload_Plan, sessionID string) (bool, error) {
+	if (current == nil && sessionID == "") || (plan != storepb.SubscriptionPayload_TEAM && plan != storepb.SubscriptionPayload_ENTERPRISE) {
+		return false, errors.New("invalid tier checkout")
+	}
+	next := &storepb.SubscriptionPayload{Plan: plan}
+	if current != nil {
+		if current.Workspace != workspace || !current.MatchesBilling(false) {
+			return false, errors.New("invalid tier checkout workspace")
+		}
+		next = proto.CloneOf(current.Payload)
+	}
+	next.StripeCheckoutSessionId = sessionID
+	if sessionID == "" && next.Status == storepb.SubscriptionPayload_STATUS_UNSPECIFIED {
+		next.Status = storepb.SubscriptionPayload_CANCELED
+	}
+	saved, err := s.compareAndSwapSubscription(ctx, workspace, current, next, nil)
+	if err != nil || saved || current == nil || current.Payload.StripeSubscriptionId == "" || sessionID == "" {
+		return saved, err
+	}
+	// A plan change cancels the old subscription before Stripe creates the
+	// fallback checkout. Retry only across that cancellation, never a new order.
+	latest, err := s.GetSubscriptionByWorkspace(ctx, workspace)
+	if err != nil || !latest.isTierCancellationOf(current) {
+		return false, err
+	}
+	next = proto.CloneOf(latest.Payload)
+	next.StripeCheckoutSessionId = sessionID
+	return s.compareAndSwapSubscription(ctx, workspace, latest, next, nil)
 }
 
 // CompareAndSwapTierSubscription commits the tier and its signed license together.
@@ -119,10 +170,10 @@ func (s *Store) CompareAndSwapTierSubscription(ctx context.Context, workspace st
 		(next.Status == storepb.SubscriptionPayload_ACTIVE) != (license != "") {
 		return false, errors.New("invalid tier subscription transition")
 	}
-	return s.compareAndSwapSubscription(ctx, workspace, current, next, license)
+	return s.compareAndSwapSubscription(ctx, workspace, current, next, &license)
 }
 
-func (s *Store) compareAndSwapSubscription(ctx context.Context, workspace string, current *SubscriptionMessage, next *storepb.SubscriptionPayload, license string) (bool, error) {
+func (s *Store) compareAndSwapSubscription(ctx context.Context, workspace string, current *SubscriptionMessage, next *storepb.SubscriptionPayload, license *string) (bool, error) {
 	payload, err := protojson.Marshal(next)
 	if err != nil {
 		return false, errors.Wrap(err, "failed to marshal subscription")
@@ -157,10 +208,10 @@ func (s *Store) compareAndSwapSubscription(ctx context.Context, workspace string
 	if err != nil || n != 1 {
 		return false, err
 	}
-	if !cloud {
+	if license != nil {
 		result, err = tx.ExecContext(ctx, `
 			UPDATE setting SET value = jsonb_set(value, '{license}', to_jsonb($3::text))
-			WHERE workspace = $1 AND name = $2`, workspace, storepb.SettingName_SYSTEM.String(), license)
+			WHERE workspace = $1 AND name = $2`, workspace, storepb.SettingName_SYSTEM.String(), *license)
 		if err != nil {
 			return false, errors.Wrap(err, "failed to update tier license")
 		}
@@ -171,7 +222,7 @@ func (s *Store) compareAndSwapSubscription(ctx context.Context, workspace string
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
-	if !cloud {
+	if license != nil {
 		s.publishSetting(ctx, workspace, storepb.SettingName_SYSTEM, nil)
 	}
 	return true, nil

@@ -122,8 +122,8 @@ func (s *Store) GetSaaSTerms(ctx context.Context, workspace string) (*CapacityTe
 	return s.readSaaSTerms(ctx, s.GetDB(), workspace)
 }
 
-// Read only the billing model and status here. Feature checks do not depend on
-// the paid seat count or the details of a pending order.
+// A pending tier checkout is not a paid subscription. Once the signed license
+// expires, the workspace can switch to Cloud without waiting for checkout.
 func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace string) (*CapacityTerms, error) {
 	var marker, billing []byte
 	var license sql.NullString
@@ -131,7 +131,8 @@ func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace stri
 		SELECT jsonb_build_object('pricingVersion', w.payload->'pricingVersion'),
 		       s.value->>'license',
 		       CASE WHEN b.workspace IS NOT NULL THEN
-		           jsonb_build_object('plan', b.payload->'plan', 'status', b.payload->'status')
+		           jsonb_build_object('plan', b.payload->'plan', 'status', b.payload->'status',
+		                              'stripeCheckoutSessionId', b.payload->'stripeCheckoutSessionId')
 		       END
 		FROM workspace w
 		LEFT JOIN setting s ON s.workspace = w.resource_id AND s.name = $2
@@ -154,7 +155,7 @@ func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace stri
 		if err := protojson.Unmarshal(billing, &sub); err != nil {
 			return nil, err
 		}
-		if sub.Plan != storepb.SubscriptionPayload_CLOUD && !canceledTier(&sub) {
+		if sub.Plan != storepb.SubscriptionPayload_CLOUD && !inactiveTier(&sub) {
 			return &CapacityTerms{License: license.String}, nil
 		}
 	}
@@ -355,6 +356,16 @@ var ErrCloudBillingUnresolved = errors.New("workspace billing has not been cance
 
 // DeleteCloudWorkspace soft-deletes a Cloud workspace only after billing is settled.
 func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) error {
+	return s.deleteBillingWorkspace(ctx, resourceID, true, nil)
+}
+
+// DeleteTierWorkspace verifies that no checkout or subscription replaced the
+// one the caller closed at Stripe before taking the workspace lock.
+func (s *Store) DeleteTierWorkspace(ctx context.Context, resourceID string, checked *SubscriptionMessage) error {
+	return s.deleteBillingWorkspace(ctx, resourceID, false, checked)
+}
+
+func (s *Store) deleteBillingWorkspace(ctx context.Context, resourceID string, cloud bool, checked *SubscriptionMessage) error {
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -363,9 +374,9 @@ func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) err
 	if err := lockSeatQuota(ctx, tx, resourceID); err != nil {
 		return err
 	}
-	eligible, err := s.lockBillingWorkspace(ctx, tx, resourceID, true)
+	eligible, err := s.lockBillingWorkspace(ctx, tx, resourceID, cloud)
 	if err != nil {
-		return errors.Wrap(err, "failed to lock Cloud workspace")
+		return errors.Wrap(err, "failed to lock workspace for deletion")
 	}
 	if !eligible {
 		return ErrCloudBillingUnresolved
@@ -373,13 +384,20 @@ func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) err
 
 	sub, err := getSubscriptionByWorkspace(ctx, tx, resourceID)
 	if err != nil {
-		return errors.Wrap(err, "failed to check Cloud subscription")
+		return errors.Wrap(err, "failed to check workspace subscription")
 	}
-	if sub != nil && (!sub.MatchesBilling(true) || sub.Payload.Status != storepb.SubscriptionPayload_CANCELED) {
-		return ErrCloudBillingUnresolved
+	if cloud {
+		if sub != nil && (!sub.MatchesBilling(true) || sub.Payload.Status != storepb.SubscriptionPayload_CANCELED || sub.HasTierCheckout()) {
+			return ErrCloudBillingUnresolved
+		}
+	} else if sub != nil || checked != nil {
+		if sub == nil || checked == nil || checked.Workspace != resourceID || !sub.MatchesBilling(false) ||
+			(!sub.UpdatedAt.Equal(checked.UpdatedAt) && !sub.isTierCancellationOf(checked)) {
+			return ErrCloudBillingUnresolved
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE workspace SET deleted = TRUE WHERE resource_id = $1`, resourceID); err != nil {
-		return errors.Wrap(err, "failed to delete Cloud workspace")
+		return errors.Wrap(err, "failed to delete workspace")
 	}
 	return tx.Commit()
 }

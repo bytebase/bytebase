@@ -622,7 +622,7 @@ func TestDelayedTeamCancellation(t *testing.T) {
 	})
 	// The old cancellation needs a customer lookup. The replacement is
 	// already paid by the time that lookup finishes.
-	delayed := legacyTeamWebhookForCustomer(ctx, t, s, &stripego.Customer{ID: "cus_test"})
+	delayed := legacyTeamWebhookForCustomer(ctx, t, s, &stripego.Customer{ID: "cus_test"}, http.StatusOK)
 	go func() {
 		defer close(done)
 		delayed(stripego.EventTypeCustomerSubscriptionDeleted, "sub_old", now, end, "8", "10")
@@ -802,8 +802,12 @@ func TestLegacyTeamReplacement(t *testing.T) {
 	updated, err := s.store.CompareAndSwapCloudSubscription(ctx, workspace, pending, paidCloud)
 	require.NoError(t, err)
 	require.True(t, updated)
-	deliver(stripego.EventTypeInvoicePaid, "sub_new", now, end, "12", "15")
-	require.True(t, proto.Equal(paidCloud, billing().Payload))
+	conflict := legacyTeamWebhookForCustomer(ctx, t, s, &stripego.Customer{ID: "cus_test"}, http.StatusInternalServerError)
+	for _, kind := range []stripego.EventType{stripego.EventTypeCustomerSubscriptionCreated, stripego.EventTypeInvoicePaid} {
+		deliver(kind, "sub_old", now, end, "8", "10")
+		conflict(kind, "sub_new", now, end, "12", "15")
+		require.True(t, proto.Equal(paidCloud, billing().Payload))
+	}
 }
 
 func TestLegacyTeamWinsUnpaidCloudCheckout(t *testing.T) {
@@ -899,10 +903,10 @@ func teamMetadata(workspace, seats, instances string) map[string]string {
 
 func legacyTeamWebhook(ctx context.Context, t *testing.T, s *SubscriptionService) func(stripego.EventType, string, time.Time, time.Time, string, string) {
 	t.Helper()
-	return legacyTeamWebhookForCustomer(ctx, t, s, &stripego.Customer{ID: "cus_test", Email: "billing@example.com"})
+	return legacyTeamWebhookForCustomer(ctx, t, s, &stripego.Customer{ID: "cus_test", Email: "billing@example.com"}, http.StatusOK)
 }
 
-func legacyTeamWebhookForCustomer(ctx context.Context, t *testing.T, s *SubscriptionService, customer *stripego.Customer) func(stripego.EventType, string, time.Time, time.Time, string, string) {
+func legacyTeamWebhookForCustomer(ctx context.Context, t *testing.T, s *SubscriptionService, customer *stripego.Customer, wantStatus int) func(stripego.EventType, string, time.Time, time.Time, string, string) {
 	t.Helper()
 	const secret = "test-webhook-secret"
 	server := echo.New()
@@ -942,6 +946,6 @@ func legacyTeamWebhookForCustomer(ctx context.Context, t *testing.T, s *Subscrip
 		req.Header.Set("Stripe-Signature", signed.Header)
 		rec := httptest.NewRecorder()
 		server.ServeHTTP(rec, req)
-		require.Equal(t, http.StatusOK, rec.Code, "%s", rec.Body.String())
+		require.Equal(t, wantStatus, rec.Code, "%s", rec.Body.String())
 	}
 }

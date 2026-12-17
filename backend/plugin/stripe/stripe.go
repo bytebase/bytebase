@@ -61,6 +61,7 @@ func CreateCheckoutSession(params *CheckoutParams) (*CheckoutResult, error) {
 	metadata := GetMetadata(params.Workspace, params.PriceModel)
 
 	checkoutParams := &stripego.CheckoutSessionParams{
+		Metadata: map[string]string{"workspace": params.Workspace},
 		AutomaticTax: &stripego.CheckoutSessionAutomaticTaxParams{
 			Enabled: stripego.Bool(false),
 		},
@@ -143,6 +144,9 @@ func GetCheckoutSessionInfo(sessionID string) (*CheckoutSessionInfo, error) {
 	if err != nil {
 		return nil, checkoutSessionError("get", err)
 	}
+	if s.ID != sessionID {
+		return nil, ErrCloudSubscriptionChanged
+	}
 	metadata := s.Metadata
 	if s.Subscription != nil {
 		metadata = s.Subscription.Metadata
@@ -155,7 +159,7 @@ func GetCheckoutSessionInfo(sessionID string) (*CheckoutSessionInfo, error) {
 	}, nil
 }
 
-// ExpireCheckoutSession prevents completion of a superseded Cloud checkout.
+// ExpireCheckoutSession prevents completion of a superseded checkout.
 func ExpireCheckoutSession(sessionID string) error {
 	session, err := checkoutsession.Expire(sessionID, nil)
 	if err != nil {
