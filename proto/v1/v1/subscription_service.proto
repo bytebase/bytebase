@@ -45,20 +45,6 @@ service SubscriptionService {
     option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
   }
 
-  // Retained for older clients. Cloud no longer starts new trials.
-  rpc StartTrial(StartTrialRequest) returns (Subscription) {
-    option deprecated = true;
-    option (google.api.http) = {
-      post: "/v1/subscription:startTrial"
-      body: "*"
-    };
-    option (bytebase.v1.permission) = "bb.subscription.manage";
-    option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
-  }
-
   // CreatePurchase creates a new subscription purchase (SaaS only).
   // Returns a Stripe Checkout URL for the user to complete payment.
   rpc CreatePurchase(CreatePurchaseRequest) returns (PurchaseResponse) {
@@ -534,5 +520,3 @@ message PlanOffer {
   // Billing intervals offered at checkout. Self-service plans require at least one.
   repeated BillingInterval intervals = 4;
 }
-
-message StartTrialRequest {}

@@ -2202,42 +2202,6 @@ func (x *PlanOffer) GetIntervals() []BillingInterval {
 	return nil
 }
 
-type StartTrialRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *StartTrialRequest) Reset() {
-	*x = StartTrialRequest{}
-	mi := &file_v1_subscription_service_proto_msgTypes[25]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *StartTrialRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*StartTrialRequest) ProtoMessage() {}
-
-func (x *StartTrialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_subscription_service_proto_msgTypes[25]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use StartTrialRequest.ProtoReflect.Descriptor instead.
-func (*StartTrialRequest) Descriptor() ([]byte, []int) {
-	return file_v1_subscription_service_proto_rawDescGZIP(), []int{25}
-}
-
 var File_v1_subscription_service_proto protoreflect.FileDescriptor
 
 const file_v1_subscription_service_proto_rawDesc = "" +
@@ -2380,8 +2344,7 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\x15self_service_purchase\x18\x01 \x01(\bR\x13selfServicePurchase\x12&\n" +
 	"\x0ffree_seat_count\x18\x02 \x01(\x05R\rfreeSeatCount\x126\n" +
 	"\x18price_per_seat_per_month\x18\x03 \x01(\x05R\x14pricePerSeatPerMonth\x12:\n" +
-	"\tintervals\x18\x04 \x03(\x0e2\x1c.bytebase.v1.BillingIntervalR\tintervals\"\x13\n" +
-	"\x11StartTrialRequest*H\n" +
+	"\tintervals\x18\x04 \x03(\x0e2\x1c.bytebase.v1.BillingIntervalR\tintervals*H\n" +
 	"\x0fBillingInterval\x12 \n" +
 	"\x1cBILLING_INTERVAL_UNSPECIFIED\x10\x00\x12\t\n" +
 	"\x05MONTH\x10\x01\x12\b\n" +
@@ -2468,13 +2431,11 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\x15FEATURE_EMAIL_SUPPORT\x10F\x12&\n" +
 	"\"FEATURE_DEDICATED_SUPPORT_WITH_SLA\x10G\x12\x1d\n" +
 	"\x19FEATURE_SHAREPOINT_EXPORT\x10H\x12\x19\n" +
-	"\x15FEATURE_AI_SQL_REVIEW\x10I2\x90\r\n" +
+	"\x15FEATURE_AI_SQL_REVIEW\x10I2\xf1\v\n" +
 	"\x13SubscriptionService\x12v\n" +
 	"\x0fGetSubscription\x12#.bytebase.v1.GetSubscriptionRequest\x1a\x19.bytebase.v1.Subscription\"#\xdaA\x00\xa0\xea0\x04\xa8\xea0\t\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/subscription\x12\xcc\x01\n" +
 	"\x16ExportVCSProviderUsers\x12*.bytebase.v1.ExportVCSProviderUsersRequest\x1a+.bytebase.v1.ExportVCSProviderUsersResponse\"Y\x8a\xea0\x16bb.subscription.manage\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x04\xa8\xea0\t\x82\xd3\xe4\x93\x02)\x12'/v1/subscription:vcsProviderUsersExport\x12\x9c\x01\n" +
-	"\rUploadLicense\x12!.bytebase.v1.UploadLicenseRequest\x1a\x19.bytebase.v1.Subscription\"M\x8a\xea0\x16bb.subscription.manage\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x04\xa8\xea0\t\x82\xd3\xe4\x93\x02\x1d:\x01*2\x18/v1/subscription/license\x12\x9c\x01\n" +
-	"\n" +
-	"StartTrial\x12\x1e.bytebase.v1.StartTrialRequest\x1a\x19.bytebase.v1.Subscription\"S\x8a\xea0\x16bb.subscription.manage\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x04\xa8\xea0\t\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/subscription:startTrial\x88\x02\x01\x12\xa3\x01\n" +
+	"\rUploadLicense\x12!.bytebase.v1.UploadLicenseRequest\x1a\x19.bytebase.v1.Subscription\"M\x8a\xea0\x16bb.subscription.manage\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x04\xa8\xea0\t\x82\xd3\xe4\x93\x02\x1d:\x01*2\x18/v1/subscription/license\x12\xa3\x01\n" +
 	"\x0eCreatePurchase\x12\".bytebase.v1.CreatePurchaseRequest\x1a\x1d.bytebase.v1.PurchaseResponse\"N\x8a\xea0\x16bb.subscription.manage\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x04\xa8\xea0\t\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/subscription:purchase\x12\xa9\x01\n" +
 	"\x0eUpdatePurchase\x12\".bytebase.v1.UpdatePurchaseRequest\x1a\x1d.bytebase.v1.PurchaseResponse\"T\x8a\xea0\x16bb.subscription.manage\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x04\xa8\xea0\t\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/subscription:updatePurchase\x12\xa9\x01\n" +
 	"\x0eCancelPurchase\x12\".bytebase.v1.CancelPurchaseRequest\x1a\x1d.bytebase.v1.PurchaseResponse\"T\x8a\xea0\x16bb.subscription.manage\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x04\xa8\xea0\t\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/subscription:cancelPurchase\x12\x9a\x01\n" +
@@ -2496,7 +2457,7 @@ func file_v1_subscription_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_subscription_service_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_v1_subscription_service_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_v1_subscription_service_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_v1_subscription_service_proto_goTypes = []any{
 	(BillingInterval)(0),                   // 0: bytebase.v1.BillingInterval
 	(PlanType)(0),                          // 1: bytebase.v1.PlanType
@@ -2529,9 +2490,8 @@ var file_v1_subscription_service_proto_goTypes = []any{
 	(*FeatureGroup)(nil),                   // 28: bytebase.v1.FeatureGroup
 	(*PlanLimitConfig)(nil),                // 29: bytebase.v1.PlanLimitConfig
 	(*PlanOffer)(nil),                      // 30: bytebase.v1.PlanOffer
-	(*StartTrialRequest)(nil),              // 31: bytebase.v1.StartTrialRequest
-	nil,                                    // 32: bytebase.v1.PlanConfig.FeatureGroupsEntry
-	(*timestamppb.Timestamp)(nil),          // 33: google.protobuf.Timestamp
+	nil,                                    // 31: bytebase.v1.PlanConfig.FeatureGroupsEntry
+	(*timestamppb.Timestamp)(nil),          // 32: google.protobuf.Timestamp
 }
 var file_v1_subscription_service_proto_depIdxs = []int32{
 	1,  // 0: bytebase.v1.CreatePurchaseRequest.plan:type_name -> bytebase.v1.PlanType
@@ -2539,7 +2499,7 @@ var file_v1_subscription_service_proto_depIdxs = []int32{
 	1,  // 2: bytebase.v1.UpdatePurchaseRequest.plan:type_name -> bytebase.v1.PlanType
 	0,  // 3: bytebase.v1.UpdatePurchaseRequest.interval:type_name -> bytebase.v1.BillingInterval
 	3,  // 4: bytebase.v1.PaymentInfo.status:type_name -> bytebase.v1.PaymentInfo.Status
-	33, // 5: bytebase.v1.PaymentInfo.effective_time:type_name -> google.protobuf.Timestamp
+	32, // 5: bytebase.v1.PaymentInfo.effective_time:type_name -> google.protobuf.Timestamp
 	1,  // 6: bytebase.v1.PurchasePlan.type:type_name -> bytebase.v1.PlanType
 	19, // 7: bytebase.v1.PurchasePlan.additionals:type_name -> bytebase.v1.PurchasePlanAdditional
 	20, // 8: bytebase.v1.PurchasePlan.billing_methods:type_name -> bytebase.v1.PurchaseBillingMethod
@@ -2549,7 +2509,7 @@ var file_v1_subscription_service_proto_depIdxs = []int32{
 	5,  // 12: bytebase.v1.PurchaseDiscount.type:type_name -> bytebase.v1.PurchaseDiscount.Type
 	18, // 13: bytebase.v1.ListPurchasePlansResponse.plans:type_name -> bytebase.v1.PurchasePlan
 	1,  // 14: bytebase.v1.Subscription.plan:type_name -> bytebase.v1.PlanType
-	33, // 15: bytebase.v1.Subscription.expires_time:type_name -> google.protobuf.Timestamp
+	32, // 15: bytebase.v1.Subscription.expires_time:type_name -> google.protobuf.Timestamp
 	25, // 16: bytebase.v1.Subscription.entitlements:type_name -> bytebase.v1.SubscriptionEntitlements
 	2,  // 17: bytebase.v1.SubscriptionEntitlements.features:type_name -> bytebase.v1.PlanFeature
 	2,  // 18: bytebase.v1.SubscriptionEntitlements.instance_features:type_name -> bytebase.v1.PlanFeature
@@ -2558,7 +2518,7 @@ var file_v1_subscription_service_proto_depIdxs = []int32{
 	1,  // 21: bytebase.v1.FeatureRequirement.minimum_plan:type_name -> bytebase.v1.PlanType
 	29, // 22: bytebase.v1.PlanConfig.plans:type_name -> bytebase.v1.PlanLimitConfig
 	2,  // 23: bytebase.v1.PlanConfig.instance_features:type_name -> bytebase.v1.PlanFeature
-	32, // 24: bytebase.v1.PlanConfig.feature_groups:type_name -> bytebase.v1.PlanConfig.FeatureGroupsEntry
+	31, // 24: bytebase.v1.PlanConfig.feature_groups:type_name -> bytebase.v1.PlanConfig.FeatureGroupsEntry
 	2,  // 25: bytebase.v1.FeatureGroup.features:type_name -> bytebase.v1.PlanFeature
 	1,  // 26: bytebase.v1.PlanLimitConfig.type:type_name -> bytebase.v1.PlanType
 	2,  // 27: bytebase.v1.PlanLimitConfig.features:type_name -> bytebase.v1.PlanFeature
@@ -2570,25 +2530,23 @@ var file_v1_subscription_service_proto_depIdxs = []int32{
 	6,  // 33: bytebase.v1.SubscriptionService.GetSubscription:input_type -> bytebase.v1.GetSubscriptionRequest
 	7,  // 34: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:input_type -> bytebase.v1.ExportVCSProviderUsersRequest
 	9,  // 35: bytebase.v1.SubscriptionService.UploadLicense:input_type -> bytebase.v1.UploadLicenseRequest
-	31, // 36: bytebase.v1.SubscriptionService.StartTrial:input_type -> bytebase.v1.StartTrialRequest
-	10, // 37: bytebase.v1.SubscriptionService.CreatePurchase:input_type -> bytebase.v1.CreatePurchaseRequest
-	14, // 38: bytebase.v1.SubscriptionService.UpdatePurchase:input_type -> bytebase.v1.UpdatePurchaseRequest
-	15, // 39: bytebase.v1.SubscriptionService.CancelPurchase:input_type -> bytebase.v1.CancelPurchaseRequest
-	16, // 40: bytebase.v1.SubscriptionService.GetPaymentInfo:input_type -> bytebase.v1.GetPaymentInfoRequest
-	12, // 41: bytebase.v1.SubscriptionService.VerifyCheckoutSession:input_type -> bytebase.v1.VerifyCheckoutSessionRequest
-	22, // 42: bytebase.v1.SubscriptionService.ListPurchasePlans:input_type -> bytebase.v1.ListPurchasePlansRequest
-	24, // 43: bytebase.v1.SubscriptionService.GetSubscription:output_type -> bytebase.v1.Subscription
-	8,  // 44: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:output_type -> bytebase.v1.ExportVCSProviderUsersResponse
-	24, // 45: bytebase.v1.SubscriptionService.UploadLicense:output_type -> bytebase.v1.Subscription
-	24, // 46: bytebase.v1.SubscriptionService.StartTrial:output_type -> bytebase.v1.Subscription
-	11, // 47: bytebase.v1.SubscriptionService.CreatePurchase:output_type -> bytebase.v1.PurchaseResponse
-	11, // 48: bytebase.v1.SubscriptionService.UpdatePurchase:output_type -> bytebase.v1.PurchaseResponse
-	11, // 49: bytebase.v1.SubscriptionService.CancelPurchase:output_type -> bytebase.v1.PurchaseResponse
-	17, // 50: bytebase.v1.SubscriptionService.GetPaymentInfo:output_type -> bytebase.v1.PaymentInfo
-	13, // 51: bytebase.v1.SubscriptionService.VerifyCheckoutSession:output_type -> bytebase.v1.VerifyCheckoutSessionResponse
-	23, // 52: bytebase.v1.SubscriptionService.ListPurchasePlans:output_type -> bytebase.v1.ListPurchasePlansResponse
-	43, // [43:53] is the sub-list for method output_type
-	33, // [33:43] is the sub-list for method input_type
+	10, // 36: bytebase.v1.SubscriptionService.CreatePurchase:input_type -> bytebase.v1.CreatePurchaseRequest
+	14, // 37: bytebase.v1.SubscriptionService.UpdatePurchase:input_type -> bytebase.v1.UpdatePurchaseRequest
+	15, // 38: bytebase.v1.SubscriptionService.CancelPurchase:input_type -> bytebase.v1.CancelPurchaseRequest
+	16, // 39: bytebase.v1.SubscriptionService.GetPaymentInfo:input_type -> bytebase.v1.GetPaymentInfoRequest
+	12, // 40: bytebase.v1.SubscriptionService.VerifyCheckoutSession:input_type -> bytebase.v1.VerifyCheckoutSessionRequest
+	22, // 41: bytebase.v1.SubscriptionService.ListPurchasePlans:input_type -> bytebase.v1.ListPurchasePlansRequest
+	24, // 42: bytebase.v1.SubscriptionService.GetSubscription:output_type -> bytebase.v1.Subscription
+	8,  // 43: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:output_type -> bytebase.v1.ExportVCSProviderUsersResponse
+	24, // 44: bytebase.v1.SubscriptionService.UploadLicense:output_type -> bytebase.v1.Subscription
+	11, // 45: bytebase.v1.SubscriptionService.CreatePurchase:output_type -> bytebase.v1.PurchaseResponse
+	11, // 46: bytebase.v1.SubscriptionService.UpdatePurchase:output_type -> bytebase.v1.PurchaseResponse
+	11, // 47: bytebase.v1.SubscriptionService.CancelPurchase:output_type -> bytebase.v1.PurchaseResponse
+	17, // 48: bytebase.v1.SubscriptionService.GetPaymentInfo:output_type -> bytebase.v1.PaymentInfo
+	13, // 49: bytebase.v1.SubscriptionService.VerifyCheckoutSession:output_type -> bytebase.v1.VerifyCheckoutSessionResponse
+	23, // 50: bytebase.v1.SubscriptionService.ListPurchasePlans:output_type -> bytebase.v1.ListPurchasePlansResponse
+	42, // [42:51] is the sub-list for method output_type
+	33, // [33:42] is the sub-list for method input_type
 	33, // [33:33] is the sub-list for extension type_name
 	33, // [33:33] is the sub-list for extension extendee
 	0,  // [0:33] is the sub-list for field type_name
@@ -2606,7 +2564,7 @@ func file_v1_subscription_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_subscription_service_proto_rawDesc), len(file_v1_subscription_service_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   27,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

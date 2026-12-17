@@ -7790,46 +7790,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.ListPurchasePlansResponse'
-  /bytebase.v1.SubscriptionService/StartTrial:
-    post:
-      tags:
-        - bytebase.v1.SubscriptionService
-      summary: StartTrial
-      description: Retained for older clients. Cloud no longer starts new trials.
-      operationId: bytebase.v1.SubscriptionService.StartTrial
-      parameters:
-        - name: Connect-Protocol-Version
-          in: header
-          description: Define the version of the Connect protocol
-          schema:
-            $ref: '#/components/schemas/connect-protocol-version'
-          example: 1
-        - name: Connect-Timeout-Ms
-          in: header
-          description: Define the timeout, in ms
-          schema:
-            $ref: '#/components/schemas/connect-timeout-header'
-          example: 1000
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/bytebase.v1.StartTrialRequest'
-        required: true
-      responses:
-        default:
-          description: Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/connect.error'
-        "200":
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/bytebase.v1.Subscription'
-      deprecated: true
   /bytebase.v1.SubscriptionService/UpdatePurchase:
     post:
       tags:
@@ -23632,10 +23592,6 @@ components:
              pending state, and those methods refuse a version that is no longer the
              pending one rather than promoting something this caller never saw.
       title: StartMFAEnrollmentResponse
-      additionalProperties: false
-    bytebase.v1.StartTrialRequest:
-      type: object
-      title: StartTrialRequest
       additionalProperties: false
     bytebase.v1.State:
       type: string
