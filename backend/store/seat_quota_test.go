@@ -90,7 +90,9 @@ func TestSeatQuotaAllUsersIncludesInvitations(t *testing.T) {
 		_, err := s.CreateUser(ctx, &store.UserMessage{Email: email})
 		require.NoError(t, err)
 	}
-	deleted, err := s.CreateUser(ctx, &store.UserMessage{Email: "inactive@example.com", MemberDeleted: true})
+	deleted, err := s.CreateUser(ctx, &store.UserMessage{Email: "inactive@example.com"})
+	require.NoError(t, err)
+	deleted, err = s.UpdateUser(ctx, deleted, &store.UpdateUserMessage{Delete: new(true)})
 	require.NoError(t, err)
 	require.True(t, deleted.MemberDeleted)
 	_, err = s.CreateGroup(ctx, &store.GroupMessage{

@@ -539,12 +539,11 @@ func (s *Store) CreateUserWithMembership(ctx context.Context, create *UserMessag
 			name,
 			password_hash,
 			phone,
-			profile,
-			deleted
+			profile
 		)
-		VALUES (?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?)
 		RETURNING id, created_at
-	`, create.Email, create.Name, create.PasswordHash, create.Phone, profileBytes, create.MemberDeleted)
+	`, create.Email, create.Name, create.PasswordHash, create.Phone, profileBytes)
 
 	sqlStr, args, err := q.ToSQL()
 	if err != nil {
@@ -552,45 +551,40 @@ func (s *Store) CreateUserWithMembership(ctx context.Context, create *UserMessag
 	}
 
 	user := &UserMessage{
-		Email:         create.Email,
-		MemberDeleted: create.MemberDeleted,
-		Name:          create.Name,
-		Type:          storepb.PrincipalType_END_USER,
-		PasswordHash:  create.PasswordHash,
-		Phone:         create.Phone,
-		CreatedAt:     create.CreatedAt,
-		Profile:       create.Profile,
-		MFAConfig:     &storepb.MFAConfig{},
+		Email:        create.Email,
+		Name:         create.Name,
+		Type:         storepb.PrincipalType_END_USER,
+		PasswordHash: create.PasswordHash,
+		Phone:        create.Phone,
+		CreatedAt:    create.CreatedAt,
+		Profile:      create.Profile,
+		MFAConfig:    &storepb.MFAConfig{},
 	}
 
-	tx, err := s.GetDB().BeginTx(ctx, nil)
+	err = s.admitPrincipal(ctx, create.Email, workspace, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, sqlStr, args...).Scan(&user.ID, &user.CreatedAt)
+	})
 	if err != nil {
 		return nil, err
-	}
-	defer tx.Rollback()
-	seats, err := s.preparePrincipalMembership(ctx, tx, create.Email, workspace, true)
-	if err != nil {
-		return nil, err
-	}
-	if err := tx.QueryRowContext(ctx, sqlStr, args...).Scan(&user.ID, &user.CreatedAt); err != nil {
-		return nil, err
-	}
-	if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	if workspace != "" {
-		s.evictIamPolicyCache(workspace, storepb.Policy_WORKSPACE, common.FormatWorkspace(workspace))
 	}
 
 	s.userEmailCache.Add(user.Email, user)
 	return user, nil
 }
 
-// EnsureSSOMembership admits an existing principal without replacing an invitation.
-func (s *Store) EnsureSSOMembership(ctx context.Context, email, workspace string) error {
+// EnsureWorkspaceMembership avoids a write on ordinary logins. Admission
+// rechecks membership under lock so a concurrent invitation takes precedence.
+func (s *Store) EnsureWorkspaceMembership(ctx context.Context, email, workspace string) error {
+	ws, err := s.FindWorkspace(ctx, &FindWorkspaceMessage{
+		WorkspaceID: &workspace, Email: email, IncludeAllUser: !s.capacitySaaS,
+	})
+	if err != nil || ws != nil {
+		return err
+	}
+	return s.admitPrincipal(ctx, email, workspace, nil)
+}
+
+func (s *Store) admitPrincipal(ctx context.Context, email, workspace string, insert func(*sql.Tx) error) error {
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -600,13 +594,20 @@ func (s *Store) EnsureSSOMembership(ctx context.Context, email, workspace string
 	if err != nil {
 		return err
 	}
+	if insert != nil {
+		if err := insert(tx); err != nil {
+			return err
+		}
+	}
 	if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.evictIamPolicyCache(workspace, storepb.Policy_WORKSPACE, common.FormatWorkspace(workspace))
+	if workspace != "" {
+		s.evictIamPolicyCache(workspace, storepb.Policy_WORKSPACE, common.FormatWorkspace(workspace))
+	}
 	return nil
 }
 
@@ -624,8 +625,7 @@ func (s *Store) preparePrincipalMembership(ctx context.Context, tx *sql.Tx, emai
 	if err != nil {
 		return nil, err
 	}
-	// The invitation may have arrived while SSO waited for the IAM or seat
-	// lock. A group grant must not become a permanent direct grant either.
+	// A group grant must not become a permanent direct grant.
 	memberships, err := listWorkspacesByEmail(ctx, tx, &FindWorkspaceMessage{
 		WorkspaceID: &workspace, Email: email, IncludeAllUser: !s.capacitySaaS,
 	})

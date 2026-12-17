@@ -15,7 +15,7 @@ import (
 func TestPatchGroupMembershipsConcurrentClaims(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDB(t)
+	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
 	_, err := db.ExecContext(ctx, `INSERT INTO workspace(resource_id) VALUES ('ws'), ('other')`)
 	require.NoError(t, err)
 	for _, workspace := range []string{"ws", "other"} {
@@ -34,7 +34,7 @@ func TestPatchGroupMembershipsConcurrentClaims(t *testing.T) {
 	results := make(chan error, len(members))
 	for _, member := range members {
 		go func() {
-			_, err := s.PatchGroupMemberships(ctx, "ws", func(groups []*store.GroupMessage) []*store.UpdateGroupMessage {
+			err := s.PatchGroupMemberships(ctx, "ws", func(groups []*store.GroupMessage) []*store.UpdateGroupMessage {
 				group := groups[0]
 				group.Payload.Members = append(group.Payload.Members, &storepb.GroupMember{Member: member, Role: storepb.GroupMember_MEMBER})
 				return []*store.UpdateGroupMessage{{Workspace: group.Workspace, ID: group.ID, Payload: group.Payload}}
@@ -51,5 +51,9 @@ func TestPatchGroupMembershipsConcurrentClaims(t *testing.T) {
 		count, err := s.CountSeatOccupyingUsers(ctx, workspace)
 		require.NoError(t, err)
 		require.Equal(t, want, count, workspace)
+		group, err := s.GetGroupByName(ctx, workspace, "groups/team@example.com")
+		require.NoError(t, err)
+		require.NotNil(t, group)
+		require.Len(t, group.Payload.Members, want)
 	}
 }

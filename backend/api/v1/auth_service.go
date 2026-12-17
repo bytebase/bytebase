@@ -313,7 +313,7 @@ func (s *AuthService) needResetPassword(ctx context.Context, user *store.UserMes
 		if !restriction.PasswordRestriction.GetRequireResetPasswordForFirstLogin() {
 			return false
 		}
-		count, err := s.store.CountSeatOccupyingUsers(ctx, workspaceID)
+		count, err := s.firstLoginUserCount(ctx, workspaceID)
 		if err != nil {
 			slog.Error("failed to count users in workspace IAM policy", log.BBError(err), slog.String("workspace", workspaceID))
 			return false
@@ -333,6 +333,23 @@ func (s *AuthService) needResetPassword(ctx context.Context, user *store.UserMes
 	}
 
 	return false
+}
+
+func (s *AuthService) firstLoginUserCount(ctx context.Context, workspaceID string) (int, error) {
+	// With self-hosted allUsers, pending invitations reserve seats but do
+	// not end the first administrator's password reset exemption.
+	if !s.profile.SaaS {
+		iam, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
+		if err != nil {
+			return 0, err
+		}
+		for _, b := range iam.Policy.GetBindings() {
+			if slices.Contains(b.Members, common.AllUsers) {
+				return s.store.CountActivePrincipals(ctx)
+			}
+		}
+	}
+	return s.store.CountSeatOccupyingUsers(ctx, workspaceID)
 }
 
 // Signup registers a new user account (self-service).

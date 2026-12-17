@@ -135,19 +135,8 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 
 		user = newUser
 	} else if idp.Workspace != "" && !user.MemberDeleted {
-		// Existing members need no write transaction on each login.
-		ws, err := s.store.FindWorkspace(ctx, &store.FindWorkspaceMessage{
-			WorkspaceID:    &idp.Workspace,
-			Email:          email,
-			IncludeAllUser: !s.profile.SaaS,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check workspace membership"))
-		}
-		if ws == nil {
-			if err := s.store.EnsureSSOMembership(ctx, email, idp.Workspace); err != nil {
-				return nil, membershipWriteError(errors.Wrap(err, "failed to add user to workspace"))
-			}
+		if err := s.store.EnsureWorkspaceMembership(ctx, email, idp.Workspace); err != nil {
+			return nil, membershipWriteError(errors.Wrap(err, "failed to add user to workspace"))
 		}
 	}
 
@@ -279,15 +268,8 @@ func (s *AuthService) syncUserGroups(ctx context.Context, user *store.UserMessag
 	if len(patches(current)) == 0 {
 		return nil
 	}
-	changed, err := s.store.PatchGroupMemberships(ctx, workspaceID, patches)
-	if err != nil {
+	if err := s.store.PatchGroupMemberships(ctx, workspaceID, patches); err != nil {
 		return membershipWriteError(errors.Wrap(err, "failed to sync user groups"))
-	}
-
-	if changed {
-		if err := s.iamManager.ReloadCache(ctx); err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to reload IAM cache"))
-		}
 	}
 	return nil
 }

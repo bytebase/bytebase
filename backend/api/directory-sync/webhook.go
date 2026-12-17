@@ -80,7 +80,10 @@ func scimMembershipError(c *echo.Context, err error) error {
 func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 	// Apply authentication and license check middleware to all SCIM endpoints.
 	g.Use(s.scimAuthMiddleware)
+	s.registerRoutes(g)
+}
 
+func (s *Service) registerRoutes(g *echo.Group) {
 	// ServiceProviderConfig endpoint allows SCIM clients to discover server capabilities.
 	// This is required by Okta and recommended by the SCIM 2.0 specification.
 	// Docs: https://datatracker.ietf.org/doc/html/rfc7644#section-4
@@ -122,18 +125,6 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		return c.JSON(http.StatusOK, config)
 	})
 
-	s.registerUserRoutes(g)
-	s.registerGroupRoutes(g)
-}
-
-// Omitted active keeps the default for new principals and leaves existing status unchanged.
-type scimUserInput struct {
-	UserName    string `json:"userName"`
-	DisplayName string `json:"displayName"`
-	Active      *bool  `json:"active"`
-}
-
-func (s *Service) registerUserRoutes(g *echo.Group) {
 	g.POST("/workspaces/:workspaceID/Users", func(c *echo.Context) error {
 		ctx := c.Request().Context()
 		source := detectSCIMSource(c)
@@ -143,7 +134,7 @@ func (s *Service) registerUserRoutes(g *echo.Group) {
 			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to read body, error %v", err))
 		}
 
-		var scimUser scimUserInput
+		var scimUser SCIMUser
 		if err := json.Unmarshal(body, &scimUser); err != nil {
 			return c.String(http.StatusBadRequest, fmt.Sprintf("failed to unmarshal body, error %v", err))
 		}
@@ -170,7 +161,7 @@ func (s *Service) registerUserRoutes(g *echo.Group) {
 				Name:          scimUser.DisplayName,
 				Email:         normalizedEmail,
 				Type:          storepb.PrincipalType_END_USER,
-				MemberDeleted: scimUser.Active != nil && !*scimUser.Active,
+				MemberDeleted: !scimUser.Active,
 				PasswordHash:  string(passwordHash),
 				Profile: &storepb.UserProfile{
 					Source: source,
@@ -327,7 +318,7 @@ func (s *Service) registerUserRoutes(g *echo.Group) {
 			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to read body, error %v", err))
 		}
 
-		var scimUser scimUserInput
+		var scimUser SCIMUser
 		if err := json.Unmarshal(body, &scimUser); err != nil {
 			return c.String(http.StatusBadRequest, fmt.Sprintf("failed to unmarshal body, error %v", err))
 		}
@@ -465,9 +456,7 @@ func (s *Service) registerUserRoutes(g *echo.Group) {
 
 		return c.JSON(http.StatusOK, convertToSCIMUser(updatedUser))
 	})
-}
 
-func (s *Service) registerGroupRoutes(g *echo.Group) {
 	g.POST("/workspaces/:workspaceID/Groups", func(c *echo.Context) error {
 		ctx := c.Request().Context()
 		source := detectSCIMSource(c)
@@ -950,18 +939,18 @@ func (s *Service) getGroupMember(ctx context.Context, memberValue any) (*storepb
 	}, nil
 }
 
-func (s *Service) updateUserFromSCIM(ctx context.Context, user *store.UserMessage, scimUser *scimUserInput, source string) (*store.UserMessage, error) {
+// updateUserFromSCIM updates an existing user with data from SCIMUser.
+// Used by both POST (when user exists) and PUT operations.
+func (s *Service) updateUserFromSCIM(ctx context.Context, user *store.UserMessage, scimUser *SCIMUser, source string) (*store.UserMessage, error) {
 	normalizedEmail := normalizeEmail(scimUser.UserName)
 	if !common.IsValidEmail(normalizedEmail) {
 		return nil, errors.Errorf("email %q contains non-ASCII characters", scimUser.UserName)
 	}
 	patch := &store.UpdateUserMessage{
+		Delete:  new(!scimUser.Active),
 		Name:    &scimUser.DisplayName,
 		Email:   &normalizedEmail,
 		Profile: proto.CloneOf(user.Profile),
-	}
-	if scimUser.Active != nil {
-		patch.Delete = new(!*scimUser.Active)
 	}
 	patch.Profile.Source = source
 	return s.store.UpdateUser(ctx, user, patch)

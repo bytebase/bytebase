@@ -44,7 +44,7 @@ func TestRejectedPathlessGroupReplacePreservesCache(t *testing.T) {
 
 	before := proto.CloneOf(group.Payload)
 	e := echo.New()
-	NewService(stores, nil, nil).registerGroupRoutes(e.Group(""))
+	NewService(stores, nil, nil).registerRoutes(e.Group(""))
 	body := fmt.Sprintf(`{"Operations":[{"op":"replace","value":{"members":[{"value":"%d"}]}}]}`, user.ID)
 	req := httptest.NewRequest(http.MethodPatch, "/workspaces/ws/Groups/team@example.com", strings.NewReader(body))
 	req.Header.Set("User-Agent", "Okta SCIM Client")

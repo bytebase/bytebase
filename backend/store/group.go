@@ -277,7 +277,7 @@ func (s *Store) writeGroupMembership(ctx context.Context, workspace string, writ
 
 // PatchGroupMemberships computes a claim's changes from locked group payloads.
 // A move between groups must be measured as one seat change.
-func (s *Store) PatchGroupMemberships(ctx context.Context, workspace string, patches func([]*GroupMessage) []*UpdateGroupMessage) (bool, error) {
+func (s *Store) PatchGroupMemberships(ctx context.Context, workspace string, patches func([]*GroupMessage) []*UpdateGroupMessage) error {
 	var changed bool
 	err := s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
@@ -306,10 +306,10 @@ func (s *Store) PatchGroupMemberships(ctx context.Context, workspace string, pat
 		}
 		return nil
 	})
-	if err != nil {
-		return false, err
+	if err == nil && changed {
+		s.PurgeGroupCaches()
 	}
-	return changed, nil
+	return err
 }
 
 // UpdateGroup updates a group.
@@ -359,56 +359,68 @@ func (s *Store) UpdateGroup(ctx context.Context, patch *UpdateGroupMessage) (*Gr
 		return nil, errors.Wrapf(err, "failed to build sql")
 	}
 
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to begin transaction")
+	}
+	defer tx.Rollback()
+	seats, err := s.lockWorkspaceSeats(ctx, tx, patch.Workspace)
+	if err != nil {
+		return nil, err
+	}
+
+	// Saved-query grants name a group by email, so a rename has to rewrite them
+	// in the same transaction or every saved query shared with this group
+	// becomes unreachable to its members. Read the old token under the row lock
+	// the UPDATE below takes anyway.
+	var oldEmail sql.NullString
+	if err := tx.QueryRowContext(ctx,
+		`SELECT email FROM user_group WHERE id = $1 AND workspace = $2 FOR UPDATE`,
+		patch.ID, patch.Workspace).Scan(&oldEmail); err != nil {
+		return nil, err
+	}
+
 	var group GroupMessage
 	var payload []byte
 	var email sql.NullString
-	err = s.writeGroupMembership(ctx, patch.Workspace, func(tx *sql.Tx) error {
-		// Saved-query grants name a group by email, so a rename has to rewrite them
-		// in the same transaction or every saved query shared with this group
-		// becomes unreachable to its members. Read the old token under the row lock
-		// the UPDATE below takes anyway.
-		var oldEmail sql.NullString
-		if err := tx.QueryRowContext(ctx,
-			`SELECT email FROM user_group WHERE id = $1 AND workspace = $2 FOR UPDATE`,
-			patch.ID, patch.Workspace).Scan(&oldEmail); err != nil {
-			return err
-		}
 
-		if err := tx.QueryRowContext(ctx, query, args...).Scan( // NOSONAR: query is parameterized via qb.Query
-			&group.ID,
-			&email,
-			&group.Title,
-			&group.Description,
-			&payload,
-		); err != nil {
-			return err
-		}
+	if err := tx.QueryRowContext(ctx, query, args...).Scan( // NOSONAR: query is parameterized via qb.Query
+		&group.ID,
+		&email,
+		&group.Title,
+		&group.Description,
+		&payload,
+	); err != nil {
+		return nil, err
+	}
 
-		oldToken := groupPrincipalToken(patch.ID, oldEmail.String)
-		newToken := groupPrincipalToken(patch.ID, email.String)
-		if oldToken != newToken {
-			// Both needles are whole JSON strings built here rather than assembled
-			// in SQL, so they reach the query as plain bound values: no LIKE, and
-			// therefore no chance of an email's own % or _ acting as a wildcard.
-			// The quotes keep the match exact -- "group:eng@x" cannot match inside
-			// "group:xeng@x". Scoped to this workspace's projects, since group
-			// tokens are workspace-local and an identical email elsewhere belongs
-			// to a different group.
-			oldMember := fmt.Sprintf("%q", common.FormatGroupEmail(oldToken))
-			newMember := fmt.Sprintf("%q", common.FormatGroupEmail(newToken))
-			if _, err := tx.ExecContext(ctx, `
+	oldToken := groupPrincipalToken(patch.ID, oldEmail.String)
+	newToken := groupPrincipalToken(patch.ID, email.String)
+	if oldToken != newToken {
+		// Both needles are whole JSON strings built here rather than assembled
+		// in SQL, so they reach the query as plain bound values: no LIKE, and
+		// therefore no chance of an email's own % or _ acting as a wildcard.
+		// The quotes keep the match exact -- "group:eng@x" cannot match inside
+		// "group:xeng@x". Scoped to this workspace's projects, since group
+		// tokens are workspace-local and an identical email elsewhere belongs
+		// to a different group.
+		oldMember := fmt.Sprintf("%q", common.FormatGroupEmail(oldToken))
+		newMember := fmt.Sprintf("%q", common.FormatGroupEmail(newToken))
+		if _, err := tx.ExecContext(ctx, `
 			UPDATE saved_query
 			SET bindings = replace(bindings::text, $1, $2)::jsonb
 			WHERE project IN (SELECT resource_id FROM project WHERE workspace = $3)
 				AND strpos(bindings::text, $1) > 0
 		`, oldMember, newMember, patch.Workspace); err != nil {
-				return errors.Wrapf(err, "failed to rewrite saved query grants for group %s", patch.ID)
-			}
+			return nil, errors.Wrapf(err, "failed to rewrite saved query grants for group %s", patch.ID)
 		}
-		return nil
-	})
-	if err != nil {
+	}
+
+	if err := s.checkSeatGrowth(ctx, tx, seats); err != nil {
 		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "failed to commit transaction")
 	}
 
 	groupPayload := storepb.GroupPayload{}

@@ -154,6 +154,32 @@ func TestSelfHostedSignupPricing(t *testing.T) {
 	require.Equal(t, v1pb.PlanType_FREE, sub.Plan)
 }
 
+func TestFirstLoginWithReservedSeat(t *testing.T) {
+	ctx := t.Context()
+	s := &AuthService{store: newAuthTestStore(t), profile: &config.Profile{}}
+	const ws = "self-hosted"
+	admin, err := s.store.CreateUser(ctx, &store.UserMessage{Email: "admin@example.com"})
+	require.NoError(t, err)
+	_, err = s.store.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: ws}, admin.Email)
+	require.NoError(t, err)
+	_, _, err = s.store.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
+		Workspace: ws, ResourceType: storepb.Policy_WORKSPACE, Resource: common.FormatWorkspace(ws),
+		Policy: &storepb.IamPolicy{Bindings: []*storepb.Binding{
+			{Role: common.FormatRole(store.WorkspaceAdminRole), Members: []string{common.FormatUserEmail(admin.Email)}},
+			{Role: common.FormatRole(store.WorkspaceMemberRole), Members: []string{common.AllUsers, "users/invite@example.com"}},
+		}},
+	})
+	require.NoError(t, err)
+	seats, err := s.store.CountSeatOccupyingUsers(ctx, ws)
+	require.NoError(t, err)
+	require.Equal(t, 2, seats)
+	restriction := &v1pb.Restriction{PasswordRestriction: &v1pb.WorkspaceProfileSetting_PasswordRestriction{RequireResetPasswordForFirstLogin: true}}
+	require.False(t, s.needResetPassword(ctx, admin, ws, restriction))
+	member, err := s.store.CreateUser(ctx, &store.UserMessage{Email: "invite@example.com"})
+	require.NoError(t, err)
+	require.True(t, s.needResetPassword(ctx, member, ws, restriction))
+}
+
 func TestAuthenticationPricingPolicy(t *testing.T) {
 	t.Setenv("EMAIL_CONFIG", "")
 	ctx := t.Context()
