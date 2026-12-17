@@ -18,10 +18,10 @@ served by no ceiling.
 |---|---|---|
 | READ | 73 | served to a read-only session and above |
 | WRITE | 46 | served to a read-write session only |
-| EXCLUDED | 72 | served by no ceiling this phase ships |
+| EXCLUDED | 71 | served by no ceiling this phase ships |
 | FORBIDDEN | 32 | never served, whatever the ceiling |
 | MCP_METHOD_CLASS_UNSPECIFIED | 0 | unclassified — CI rejects this, and the gate refuses it |
-| **total** | **223** | |
+| **total** | **222** | |
 
 | Method | Class | Reason | Permission |
 |---|---|---|---|
@@ -214,7 +214,6 @@ served by no ceiling.
 | SubscriptionService/GetPaymentInfo | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.subscription.manage |
 | SubscriptionService/GetSubscription | EXCLUDED | ADMINISTERS_THE_WORKSPACE | — |
 | SubscriptionService/ListPurchasePlans | EXCLUDED | ADMINISTERS_THE_WORKSPACE | — |
-| SubscriptionService/StartTrial | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.subscription.manage |
 | SubscriptionService/UpdatePurchase | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.subscription.manage |
 | SubscriptionService/UploadLicense | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.subscription.manage |
 | SubscriptionService/VerifyCheckoutSession | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.subscription.manage |

@@ -173,8 +173,6 @@ func checkCloudPricing(t *testing.T, mode common.ReleaseMode) {
 			sub, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
 			require.NoError(t, err)
 			require.Equal(t, tc.want, sub.Msg.Plan)
-			_, err = s.StartTrial(ctx, connect.NewRequest(&v1pb.StartTrialRequest{}))
-			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 			offers, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
 			require.NoError(t, err)
 			require.NotEmpty(t, offers.Msg.Plans)
@@ -326,8 +324,6 @@ func TestWorkspacePricingVersion(t *testing.T) {
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	_, err = s.UpdatePurchase(legacy, connect.NewRequest(&v1pb.UpdatePurchaseRequest{Plan: v1pb.PlanType_CLOUD}))
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = s.StartTrial(ctx, connect.NewRequest(&v1pb.StartTrialRequest{}))
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	_, err = s.CreatePurchase(ctx, connect.NewRequest(&v1pb.CreatePurchaseRequest{Plan: v1pb.PlanType_TEAM}))
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	_, err = s.CreatePurchase(ctx, connect.NewRequest(&v1pb.CreatePurchaseRequest{
@@ -472,24 +468,44 @@ func TestLegacyCloudTrialVisibleAcrossReplicas(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, writer.store.UpdateLicense(ctx, workspace, license))
-	_, err = writer.StartTrial(ctx, connect.NewRequest(&v1pb.StartTrialRequest{}))
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	after, err := reader.LoadEffectiveSubscription(ctx, workspace)
 	require.NoError(t, err)
 	require.True(t, after.Trialing)
 	require.Equal(t, v1pb.PlanType_ENTERPRISE, after.Plan)
 }
 
-func TestSubscriptionServiceTrialCompatibility(t *testing.T) {
-	self, createSelf := newTestSubscriptionService(t, false)
-	_, err := self.StartTrial(createSelf(t, "self-host"), connect.NewRequest(&v1pb.StartTrialRequest{}))
-	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
+func TestSelfHostedTrialExpiry(t *testing.T) {
+	s, createWorkspace := newTestSubscriptionService(t, false)
+	for _, tc := range []struct {
+		name      string
+		remaining time.Duration
+		want      v1pb.PlanType
+		seats     int32
+	}{
+		{"active", time.Hour, v1pb.PlanType_ENTERPRISE, 35},
+		{"expired", -time.Hour, v1pb.PlanType_FREE, 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := createWorkspace(t, tc.name)
+			license, err := s.licenseService.CreateLicense(&enterprise.LicenseParams{
+				WorkspaceID: tc.name, Plan: "ENTERPRISE", Trialing: true,
+				Seats: 35, Instances: 15, ExpiresAt: time.Now().Add(tc.remaining),
+			})
+			require.NoError(t, err)
+			require.NoError(t, s.store.UpdateLicense(ctx, tc.name, license))
+			sub, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+			require.NoError(t, err)
+			require.Equal(t, tc.want, sub.Msg.Plan)
+			require.Equal(t, tc.remaining > 0, sub.Msg.Trialing)
+			require.Equal(t, tc.seats, sub.Msg.Entitlements.MaximumSeatCount)
+		})
+	}
+}
 
+func TestCloudRejectsLicenseUpload(t *testing.T) {
 	cloud, createCloud := newTestSubscriptionService(t, true)
 	ctx := createCloud(t, "cloud")
-	_, err = cloud.StartTrial(ctx, connect.NewRequest(&v1pb.StartTrialRequest{}))
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = cloud.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{}))
+	_, err := cloud.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{}))
 	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
 	system, err := cloud.store.GetSystemSettingUncached(ctx, "cloud")
 	require.NoError(t, err)

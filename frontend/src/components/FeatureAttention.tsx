@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { useServerState, useSubscriptionState } from "@/hooks/useAppState";
+import { useServerState } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
 import { planTitleKey } from "@/types/plan";
@@ -29,7 +29,6 @@ export function FeatureAttention({
   compact?: boolean;
 }) {
   const { t } = useTranslation();
-  const { showTrial, trialingDays } = useSubscriptionState();
   const { totalInstanceCount, activatedInstanceCount, isSaaSMode } =
     useServerState();
   const [showInstanceAssignment, setShowInstanceAssignment] = useState(false);
@@ -64,12 +63,9 @@ export function FeatureAttention({
   } else {
     const titleKey = planTitleKey(requiredPlan);
     if (!titleKey) return null;
-    requirementText = showTrial
-      ? t("subscription.required-plan-with-trial", {
-          requiredPlan: t(titleKey),
-          startTrial: t("subscription.trial-for-days", { days: trialingDays }),
-        })
-      : t("subscription.require-subscription", { requiredPlan: t(titleKey) });
+    requirementText = t("subscription.require-subscription", {
+      requiredPlan: t(titleKey),
+    });
   }
 
   const featureKey = PlanFeature[feature].split(".").join("-");
@@ -81,11 +77,9 @@ export function FeatureAttention({
   let actionText = "";
   if (hasWorkspacePermissionV2("bb.settings.set")) {
     if (!hasFeature) {
-      actionText = !showTrial
+      actionText = isSaaSMode
         ? t("common.learn-more")
-        : compact
-          ? t("subscription.try-for-free")
-          : t("subscription.request-n-days-trial", { days: trialingDays });
+        : t("subscription.contact-us");
     } else if (
       !hasUnifiedInstanceLicense &&
       hasWorkspacePermissionV2("bb.instances.update")

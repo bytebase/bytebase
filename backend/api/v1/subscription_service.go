@@ -163,14 +163,6 @@ func (s *SubscriptionService) loadBilling(ctx context.Context, plan v1pb.PlanTyp
 	return cloud, existing, nil
 }
 
-// StartTrial remains available to older clients. Existing trials run until expiry.
-func (s *SubscriptionService) StartTrial(context.Context, *connect.Request[v1pb.StartTrialRequest]) (*connect.Response[v1pb.Subscription], error) {
-	if !s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("subscription billing is only available in SaaS mode"))
-	}
-	return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("Cloud no longer offers new trials"))
-}
-
 // CreatePurchase creates a Stripe Checkout session (SaaS only).
 // Only a confirmed Stripe payment grants capacity.
 func (s *SubscriptionService) CreatePurchase(ctx context.Context, req *connect.Request[v1pb.CreatePurchaseRequest]) (*connect.Response[v1pb.PurchaseResponse], error) {

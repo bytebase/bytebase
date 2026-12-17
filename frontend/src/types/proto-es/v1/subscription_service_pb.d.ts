@@ -936,18 +936,6 @@ export declare type PlanOffer = Message<"bytebase.v1.PlanOffer"> & {
 export declare const PlanOfferSchema: GenMessage<PlanOffer>;
 
 /**
- * @generated from message bytebase.v1.StartTrialRequest
- */
-export declare type StartTrialRequest = Message<"bytebase.v1.StartTrialRequest"> & {
-};
-
-/**
- * Describes the message bytebase.v1.StartTrialRequest.
- * Use `create(StartTrialRequestSchema)` to create a new message.
- */
-export declare const StartTrialRequestSchema: GenMessage<StartTrialRequest>;
-
-/**
  * @generated from enum bytebase.v1.BillingInterval
  */
 export enum BillingInterval {
@@ -1452,16 +1440,6 @@ export declare const SubscriptionService: GenService<{
   uploadLicense: {
     methodKind: "unary";
     input: typeof UploadLicenseRequestSchema;
-    output: typeof SubscriptionSchema;
-  },
-  /**
-   * Retained for older clients. Cloud no longer starts new trials.
-   *
-   * @generated from rpc bytebase.v1.SubscriptionService.StartTrial
-   */
-  startTrial: {
-    methodKind: "unary";
-    input: typeof StartTrialRequestSchema;
     output: typeof SubscriptionSchema;
   },
   /**

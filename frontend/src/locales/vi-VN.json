@@ -767,8 +767,7 @@
   "banner": {
     "external-url": "Bytebase chưa được cấu hình --external-url",
     "license-expired": "Giấy phép {{plan}} của bạn đã hết hạn vào {{expireAt}}.",
-    "license-expires": "Giấy phép {{plan}} của bạn sẽ hết hạn sau {{days}} ngày vào {{expireAt}}.",
-    "trial-expires": "Bản dùng thử miễn phí {{plan}} của bạn sẽ hết hạn trong {{days}} ngày nữa vào {{expireAt}}."
+    "license-expires": "Giấy phép {{plan}} của bạn sẽ hết hạn sau {{days}} ngày vào {{expireAt}}."
   },
   "cel": {
     "agent-help": {
@@ -5224,7 +5223,6 @@
     "current": "Gói hiện tại",
     "description": "Tải giấy phép Bytebase lên để kích hoạt các tính năng và hạn mức tương ứng.",
     "disabled-feature": "Tính năng bị vô hiệu hóa",
-    "enterprise-free-trial": "Dùng thử Doanh nghiệp miễn phí {{days}} ngày",
     "expired": "đã hết hạn",
     "expires-at": "Hết hạn vào",
     "inquire-enterprise-plan": "Yêu cầu gói Doanh nghiệp",
@@ -5287,8 +5285,7 @@
       },
       "team": {
         "title": "Pro"
-      },
-      "try": "Bắt đầu dùng thử miễn phí"
+      }
     },
     "plan-compare": "So sánh tính năng giữa các gói khác nhau",
     "plan-features": "Tính năng của {{plan}}",
@@ -5341,12 +5338,7 @@
       "total-price": "Tổng giá",
       "update": "Cập nhật đăng ký"
     },
-    "request-n-days-trial": "Yêu cầu dùng thử {{days}} ngày (không cần thẻ tín dụng)",
     "require-subscription": "Tính năng này yêu cầu đăng ký {{requiredPlan}}, vui lòng mua giấy phép Bytebase để mở khóa.",
-    "required-plan-with-trial": "Tính năng này yêu cầu {{requiredPlan}}. {{startTrial}}",
-    "trial-for-days": "Bạn có thể bắt đầu dùng thử miễn phí trong {{days}} ngày - không cần thẻ tín dụng.",
-    "trialing": "đang dùng thử",
-    "try-for-free": "Dùng thử miễn phí",
     "update": {
       "failure": {
         "description": "Vui lòng kiểm tra xem giấy phép của bạn có hợp lệ không.",

@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   useTranslation: vi.fn(() => ({
     t: (key: string) => key,
   })),
-  useSubscriptionState: vi.fn(),
   useServerState: vi.fn(),
   access: {
     subscriptionUnavailable: vi.fn(),
@@ -54,7 +53,6 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
-  useSubscriptionState: mocks.useSubscriptionState,
   useServerState: mocks.useServerState,
 }));
 
@@ -105,11 +103,6 @@ beforeEach(async () => {
   mocks.useTranslation.mockReset();
   mocks.useTranslation.mockReturnValue({
     t: (key: string) => key,
-  });
-  mocks.useSubscriptionState.mockReset();
-  mocks.useSubscriptionState.mockReturnValue({
-    showTrial: true,
-    trialingDays: 14,
   });
   mocks.useServerState.mockReset();
   mocks.useServerState.mockReturnValue({
@@ -204,7 +197,7 @@ describe("FeatureAttention", () => {
 
     const actionButton = [...container.querySelectorAll("button")].find(
       (button) =>
-        button.textContent?.includes("subscription.request-n-days-trial")
+        button.textContent?.includes("subscription.contact-us")
     );
     expect(actionButton).toBeTruthy();
     expect(actionButton?.closest('[data-slot="alert-footer"]')).not.toBeNull();
@@ -237,7 +230,7 @@ describe("FeatureAttention", () => {
     const alert = container.querySelector('[role="alert"]');
     const copy = alert?.querySelector(".whitespace-pre-line");
     expect(copy?.textContent).toBe(
-      `${description}\nsubscription.required-plan-with-trial`
+      `${description}\nsubscription.require-subscription`
     );
     expect(copy?.classList.contains("block")).toBe(true);
     expect(copy?.classList.contains("max-w-prose")).toBe(true);
@@ -269,10 +262,10 @@ describe("FeatureAttention", () => {
 
   test("allows long full-mode action labels to wrap within the notice", () => {
     const label =
-      "Request a 14-day trial without providing any credit card details";
+      "Contact the sales team to discuss Enterprise licensing options";
     mocks.useTranslation.mockReturnValue({
       t: (key: string) =>
-        key === "subscription.request-n-days-trial" ? label : key,
+        key === "subscription.contact-us" ? label : key,
     });
     const { container, render, unmount } = renderIntoContainer(
       <FeatureAttention feature={PlanFeature.FEATURE_AUDIT_LOG} />
@@ -365,13 +358,13 @@ describe("FeatureAttention", () => {
     expect(alert?.querySelector("h5")).toBeNull();
     expect(alert?.querySelector(".max-w-prose")).toBeNull();
     expect(container.textContent).toContain(
-      "subscription.required-plan-with-trial"
+      "subscription.require-subscription"
     );
     expect(container.textContent).not.toContain(
       translateFromDynamicEn("dynamic.subscription.features.FEATURE_AUDIT_LOG.desc")
     );
     const actionButton = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "subscription.try-for-free"
+      (button) => button.textContent === "subscription.contact-us"
     );
     expect(actionButton).toBeTruthy();
     const copy = alert?.querySelector("p");
@@ -419,10 +412,6 @@ describe("FeatureAttention", () => {
     "opens Cloud plan details instead of offering a trial (compact: %s)",
     (compact) => {
       mocks.useServerState.mockReturnValue({ isSaaSMode: true });
-      mocks.useSubscriptionState.mockReturnValue({
-        showTrial: false,
-        trialingDays: 14,
-      });
       const { container, render, unmount } = renderIntoContainer(
         <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} compact={compact} />
       );
@@ -439,7 +428,6 @@ describe("FeatureAttention", () => {
   test("keeps the Enterprise inquiry link for self-hosted Team admins", () => {
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
     mocks.useServerState.mockReturnValue({ isSaaSMode: false });
-    mocks.useSubscriptionState.mockReturnValue({ showTrial: false });
     mocks.access.getMinimumRequiredPlan.mockReturnValue(PlanType.ENTERPRISE);
     const { container, render, unmount } = renderIntoContainer(
       <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />

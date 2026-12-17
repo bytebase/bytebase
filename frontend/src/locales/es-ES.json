@@ -767,8 +767,7 @@
   "banner": {
     "external-url": "Bytebase no ha configurado --external-url",
     "license-expired": "Su licencia para {{plan}} ha expirado el {{expireAt}}.",
-    "license-expires": "Su licencia para {{plan}} caducará en {{days}} días el {{expireAt}}.",
-    "trial-expires": "Su prueba gratuita para {{plan}} caducará en {{days}} días el {{expireAt}}."
+    "license-expires": "Su licencia para {{plan}} caducará en {{days}} días el {{expireAt}}."
   },
   "cel": {
     "agent-help": {
@@ -5224,7 +5223,6 @@
     "current": "Plan actual",
     "description": "Sube tu licencia de Bytebase para activar las funciones y los límites correspondientes.",
     "disabled-feature": "Función deshabilitada",
-    "enterprise-free-trial": "{{days}}-días de prueba gratuita para la empresa",
     "expired": "expirado",
     "expires-at": "Expira el",
     "inquire-enterprise-plan": "Consulta el Plan de Empresas",
@@ -5287,8 +5285,7 @@
       },
       "team": {
         "title": "Pro"
-      },
-      "try": "Empezar la prueba gratuita"
+      }
     },
     "plan-compare": "Compara características entre los diferentes planes",
     "plan-features": "{{plan}} función",
@@ -5341,12 +5338,7 @@
       "total-price": "Precio total",
       "update": "Actualizar suscripción"
     },
-    "request-n-days-trial": "Solicite una prueba de {{days}} días (no se requiere tarjeta de crédito)",
     "require-subscription": "Esta función requiere una suscripción a {{requiredPlan}}. Compre una licencia de Bytebase para desbloquearla.",
-    "required-plan-with-trial": "Esta función requiere {{requiredPlan}}. {{startTrial}}",
-    "trial-for-days": "Puedes iniciar una prueba gratuita por {{days}} días - no se requiere tarjeta de crédito.",
-    "trialing": "probando",
-    "try-for-free": "Prueba gratis",
     "update": {
       "failure": {
         "description": "Por favor, comprueba si tu licencia es válida.",

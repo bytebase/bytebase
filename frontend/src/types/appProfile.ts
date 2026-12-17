@@ -6,7 +6,6 @@ export type AppFeatures = {
     | DatabaseChangeMode.PIPELINE
     | DatabaseChangeMode.EDITOR;
   "bb.feature.hide-quick-start": boolean;
-  "bb.feature.hide-trial": boolean;
 };
 
 export type AppProfile = {
@@ -17,6 +16,5 @@ export const defaultAppProfile = (): AppProfile => ({
   features: {
     "bb.feature.database-change-mode": DatabaseChangeMode.PIPELINE,
     "bb.feature.hide-quick-start": false,
-    "bb.feature.hide-trial": false,
   },
 });

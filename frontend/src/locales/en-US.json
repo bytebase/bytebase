@@ -767,8 +767,7 @@
   "banner": {
     "external-url": "Bytebase has not configured --external-url",
     "license-expired": "Your license for {{plan}} has expired on {{expireAt}}.",
-    "license-expires": "Your license for {{plan}} will expire in {{days}} days on {{expireAt}}.",
-    "trial-expires": "Your free trial for {{plan}} will expire in {{days}} days on {{expireAt}}."
+    "license-expires": "Your license for {{plan}} will expire in {{days}} days on {{expireAt}}."
   },
   "cel": {
     "agent-help": {
@@ -5224,7 +5223,6 @@
     "current": "Current plan",
     "description": "Upload your Bytebase license to activate its features and limits.",
     "disabled-feature": "Disabled Feature",
-    "enterprise-free-trial": "{{days}}-day free Enterprise trial",
     "expired": "expired",
     "expires-at": "Expires at",
     "inquire-enterprise-plan": "Inquire Enterprise Plan",
@@ -5287,8 +5285,7 @@
       },
       "team": {
         "title": "Pro"
-      },
-      "try": "Start free trial"
+      }
     },
     "plan-compare": "Compare features between different plans",
     "plan-features": "{{plan}} Features",
@@ -5341,12 +5338,7 @@
       "total-price": "Total Price",
       "update": "Update Subscription"
     },
-    "request-n-days-trial": "Request a {{days}}-day trial (no credit card required)",
     "require-subscription": "This feature requires a subscription to {{requiredPlan}}. Purchase a Bytebase license to unlock it.",
-    "required-plan-with-trial": "This feature requires {{requiredPlan}}. {{startTrial}}",
-    "trial-for-days": "You can start a free trial for {{days}} days - no credit card required.",
-    "trialing": "trialing",
-    "try-for-free": "Free trial",
     "update": {
       "failure": {
         "description": "Please check if your license is valid.",

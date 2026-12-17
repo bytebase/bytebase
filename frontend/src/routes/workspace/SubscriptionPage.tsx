@@ -61,10 +61,7 @@ export function SubscriptionPage({
     uploadLicense,
     currentPlan,
     isFreePlan,
-    isTrialing,
     isExpired,
-    showTrial,
-    trialingDays,
     expireAt,
     instanceCountLimit,
     instanceLicenseCount,
@@ -211,11 +208,6 @@ export function SubscriptionPage({
                 {t("subscription.expired")}
               </Badge>
             )}
-            {!isExpired && isTrialing && (
-              <Badge variant="secondary" className="ml-2 h-6">
-                {t("subscription.trialing")}
-              </Badge>
-            )}
           </div>
           <div
             className={cn(
@@ -235,33 +227,24 @@ export function SubscriptionPage({
           </div>
         )}
 
-        {/* Free trial */}
-        {showTrial && allowManage && (
-          <div className="flex flex-col text-left">
-            <div className="text-main">{t("subscription.try-for-free")}</div>
-            <div className="mt-1">
-              <Button className="text-lg" onClick={onRequireEnterprise}>
-                {t("subscription.enterprise-free-trial", {
-                  days: trialingDays,
-                })}
-              </Button>
+        {isSelfHosted &&
+          isSelfHostLicense &&
+          allowManage &&
+          (isFreePlan ||
+            currentPlan === PlanType.TEAM ||
+            isExpired ||
+            subscription?.trialing) && (
+            <div className="flex flex-col text-left">
+              <div className="text-main">
+                {t("subscription.inquire-enterprise-plan")}
+              </div>
+              <div className="mt-1">
+                <Button className="text-lg" onClick={onRequireEnterprise}>
+                  {t("subscription.contact-us")}
+                </Button>
+              </div>
             </div>
-          </div>
-        )}
-
-        {/* Inquire enterprise */}
-        {!isExpired && isTrialing && currentPlan === PlanType.ENTERPRISE && (
-          <div className="flex flex-col text-left">
-            <div className="text-main">
-              {t("subscription.inquire-enterprise-plan")}
-            </div>
-            <div className="mt-1">
-              <Button className="text-lg" onClick={onRequireEnterprise}>
-                {t("subscription.contact-us")}
-              </Button>
-            </div>
-          </div>
-        )}
+          )}
 
         {/* Instance license stats */}
         {allowManageInstanceLicenses && (
@@ -418,16 +401,6 @@ export function SubscriptionPage({
               <>
                 {t("subscription.description")} {t("subscription.plan-compare")}{" "}
                 <LearnMoreLink href="https://www.bytebase.com/pricing?source=console" />
-                {showTrial && allowManage && (
-                  <Button
-                    appearance="link"
-                    size="sm"
-                    className="ml-1"
-                    onClick={onRequireEnterprise}
-                  >
-                    {t("subscription.plan.try")}
-                  </Button>
-                )}
               </>
             }
           >

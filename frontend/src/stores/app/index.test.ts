@@ -2474,7 +2474,6 @@ describe("useAppStore", () => {
     expect(store.getState().appFeatures["bb.feature.hide-quick-start"]).toBe(
       false
     );
-    expect(store.getState().appFeatures["bb.feature.hide-trial"]).toBe(false);
   });
 
   test("enables the workspace setup guide for the sole workspace admin", () => {
@@ -2689,7 +2688,6 @@ describe("useAppStore", () => {
     expect(store.getState().currentPlan()).toBe(PlanType.ENTERPRISE);
     expect(store.getState().isFreePlan()).toBe(false);
     expect(store.getState().isExpired()).toBe(false);
-    expect(store.getState().showTrial()).toBe(false);
     expect(store.getState().instanceCountLimit()).toBe(Number.MAX_VALUE);
     expect(store.getState().userCountLimit()).toBe(Number.MAX_VALUE);
     expect(store.getState().instanceLicenseCount()).toBe(Number.MAX_VALUE);
@@ -2887,7 +2885,6 @@ describe("useAppStore", () => {
     await store.getState().loadSubscription();
     expect(store.getState().subscriptionUnavailable()).toBe(true);
     expect(store.getState().hasFeature(feature)).toBe(false);
-    expect(store.getState().showTrial()).toBe(false);
     mocks.getSubscription.mockResolvedValueOnce(
       createProto(SubscriptionSchema, {
         plan: PlanType.CLOUD,
@@ -2914,7 +2911,6 @@ describe("useAppStore", () => {
     expect(
       state.getMinimumRequiredPlan(PlanFeature.FEATURE_DIRECTORY_SYNC)
     ).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
-    expect(state.showTrial()).toBe(false);
     mocks.getSubscription.mockResolvedValueOnce(
       createProto(SubscriptionSchema, { plan: PlanType.CLOUD })
     );
@@ -3471,24 +3467,7 @@ describe("useAppStore", () => {
     expect(store.getState().subscription).toBeUndefined();
   });
 
-  test.each(["development", "release", "release-aws"])(
-    "only offers a trial request for self-hosted Free (%s)",
-    (mode) => {
-      vi.stubEnv("MODE", mode);
-      const store = createAppStore();
-      store.setState({
-        serverInfo: createProto(ActuatorInfoSchema, { saas: true }),
-        subscription: createProto(SubscriptionSchema, { plan: PlanType.FREE }),
-      });
-      expect(store.getState().showTrial()).toBe(false);
-      store.setState({
-        serverInfo: createProto(ActuatorInfoSchema, { saas: false }),
-      });
-      expect(store.getState().showTrial()).toBe(mode !== "release-aws");
-    }
-  );
-
-  test("keeps an existing SaaS trial active without offering another one", async () => {
+  test("keeps an existing SaaS trial active", async () => {
     const store = createAppStore();
     store.setState({
       serverInfo: createProto(ActuatorInfoSchema, { saas: true }),
@@ -3500,7 +3479,6 @@ describe("useAppStore", () => {
     mocks.getSubscription.mockResolvedValueOnce(trial);
     await store.getState().loadSubscription();
     expect(store.getState().isTrialing()).toBe(true);
-    expect(store.getState().showTrial()).toBe(false);
     expect(store.getState().subscription).toBe(trial);
   });
 

@@ -767,8 +767,7 @@
   "banner": {
     "external-url": "Bytebase は --extern-url を設定していません",
     "license-expired": "{{plan}} のライセンスは {{expireAt}} に期限切れになりました。",
-    "license-expires": "{{plan}} ライセンスは {{days}} 日後の {{expireAt}} に期限切れになります",
-    "trial-expires": "{{plan}} トライアルは {{days}} 日後の {{expireAt}} に期限切れになります"
+    "license-expires": "{{plan}} ライセンスは {{days}} 日後の {{expireAt}} に期限切れになります"
   },
   "cel": {
     "agent-help": {
@@ -5219,12 +5218,11 @@
     }
   },
   "subscription": {
-    "contact-to-upgrade": "試用版にアップグレードするには、ワークスペースの所有者に問い合わせてください。",
+    "contact-to-upgrade": "プランのアップグレードについては、ワークスペース管理者にお問い合わせください。",
     "contact-us": "お問い合わせ",
     "current": "現在のプラン",
     "description": "Bytebase ライセンスをアップロードすると、契約に応じた機能と利用上限が適用されます。",
     "disabled-feature": "無効な機能",
-    "enterprise-free-trial": "Enterprise の {{days}} 日間の無料トライアル",
     "expired": "期限切れ",
     "expires-at": "有効期限",
     "inquire-enterprise-plan": "Enterprise版のお問い合わせ",
@@ -5287,8 +5285,7 @@
       },
       "team": {
         "title": "プロ"
-      },
-      "try": "無料トライアルを開始する"
+      }
     },
     "plan-compare": "異なるプラン間の機能を比較する",
     "plan-features": "{{plan}} の機能",
@@ -5341,12 +5338,7 @@
       "total-price": "合計金額",
       "update": "サブスクリプションを更新"
     },
-    "request-n-days-trial": "{{days}} 日間のトライアルをリクエストします (クレジット カードは必要ありません)",
     "require-subscription": "この機能は、{{requiredPlan}} のサブスクリプションが必要です。この機能のロックを解除するには、Bytebase ライセンスを購入してください。",
-    "required-plan-with-trial": "この機能は、{{requiredPlan}} のサブスクリプションが必要です。{{startTrial}} ",
-    "trial-for-days": "{{days}} 日間の無料トライアルを開始できます。クレジット カードや前払いは必要ありません。",
-    "trialing": "トライアル中",
-    "try-for-free": "無料トライアル",
     "update": {
       "failure": {
         "description": "ライセンスが有効かどうかを確認してください",
