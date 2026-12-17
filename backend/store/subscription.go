@@ -26,7 +26,28 @@ type SubscriptionMessage struct {
 	UpdatedAt time.Time
 }
 
-// UpsertSubscription creates or updates a subscription by workspace.
+func canceledTier(p *storepb.SubscriptionPayload) bool {
+	return p.GetStatus() == storepb.SubscriptionPayload_CANCELED &&
+		(p.Plan == storepb.SubscriptionPayload_TEAM || p.Plan == storepb.SubscriptionPayload_ENTERPRISE)
+}
+
+// MatchesBilling allows the preview to reuse a canceled tier's row for an
+// explicit Cloud checkout, never to manage a live tier as a Cloud purchase.
+func (s *Store) MatchesBilling(sub *SubscriptionMessage, cloud bool) bool {
+	return cloud == (sub.Payload.GetPlan() == storepb.SubscriptionPayload_CLOUD) ||
+		(cloud && s.cloudPricingPreview != nil && canceledTier(sub.Payload))
+}
+
+// IsUnboundPreviewCheckout identifies a reservation that has never owned a
+// Stripe subscription. A paid tier replacement can supersede it in preview.
+func (s *Store) IsUnboundPreviewCheckout(p *storepb.SubscriptionPayload) bool {
+	return s.cloudPricingPreview != nil && p.GetPlan() == storepb.SubscriptionPayload_CLOUD &&
+		p.CloudCheckoutId != "" && p.StripeSubscriptionId == "" && p.StripeCustomerId == "" &&
+		(p.Status == storepb.SubscriptionPayload_STATUS_UNSPECIFIED ||
+			(p.Status == storepb.SubscriptionPayload_CANCELED && p.StripeCheckoutSessionId == ""))
+}
+
+// UpsertSubscription creates or replaces a subscription.
 func (s *Store) UpsertSubscription(ctx context.Context, workspace string, payload *storepb.SubscriptionPayload) (*SubscriptionMessage, error) {
 	p, err := protojson.Marshal(payload)
 	if err != nil {
@@ -55,11 +76,15 @@ func (s *Store) UpsertSubscription(ctx context.Context, workspace string, payloa
 // GetSubscriptionByWorkspace gets a subscription by workspace.
 // Returns (nil, nil) if not found.
 func (s *Store) GetSubscriptionByWorkspace(ctx context.Context, workspace string) (*SubscriptionMessage, error) {
+	return getSubscriptionByWorkspace(ctx, s.GetDB(), workspace)
+}
+
+func getSubscriptionByWorkspace(ctx context.Context, db rowQuerier, workspace string) (*SubscriptionMessage, error) {
 	sub := &SubscriptionMessage{
 		Payload: &storepb.SubscriptionPayload{},
 	}
 	var payload []byte
-	if err := s.GetDB().QueryRowContext(ctx,
+	if err := db.QueryRowContext(ctx,
 		`SELECT workspace, payload, created_at, updated_at FROM subscription WHERE workspace = $1`,
 		workspace,
 	).Scan(&sub.Workspace, &payload, &sub.CreatedAt, &sub.UpdatedAt); err != nil {
@@ -72,7 +97,86 @@ func (s *Store) GetSubscriptionByWorkspace(ctx context.Context, workspace string
 		return nil, errors.Wrapf(err, "failed to unmarshal payload")
 	}
 	sub.Etag = generateEtag(sub.UpdatedAt)
+	if sub.Payload.Plan == storepb.SubscriptionPayload_CLOUD {
+		sub.Etag = fmt.Sprint(sub.UpdatedAt.UnixMicro())
+	}
 	return sub, nil
+}
+
+// CompareAndSwapCloudSubscription reserves a checkout or reconciles a Stripe
+// event only if the workspace and billing record are still the ones read.
+// A nil current record means insert only. No database lock spans a Stripe call.
+func (s *Store) CompareAndSwapCloudSubscription(ctx context.Context, workspace string, current *SubscriptionMessage, next *storepb.SubscriptionPayload) (bool, error) {
+	if next.GetPlan() != storepb.SubscriptionPayload_CLOUD ||
+		(current != nil && (current.Workspace != workspace || !s.MatchesBilling(current, true))) {
+		return false, errors.New("invalid Cloud subscription transition")
+	}
+	return s.compareAndSwapSubscription(ctx, workspace, current, next, "")
+}
+
+// CompareAndSwapTierSubscription commits the tier and its signed license together.
+// A cancellation clears the license only if the same billing revision is still current.
+func (s *Store) CompareAndSwapTierSubscription(ctx context.Context, workspace string, current *SubscriptionMessage, next *storepb.SubscriptionPayload, license string) (bool, error) {
+	replacingPreview := current != nil && s.IsUnboundPreviewCheckout(current.Payload) &&
+		next.GetStatus() == storepb.SubscriptionPayload_ACTIVE && next.StripeSubscriptionId != ""
+	if (next.GetPlan() != storepb.SubscriptionPayload_TEAM && next.GetPlan() != storepb.SubscriptionPayload_ENTERPRISE) ||
+		(current != nil && (current.Workspace != workspace || (!s.MatchesBilling(current, false) && !replacingPreview))) ||
+		(next.Status == storepb.SubscriptionPayload_ACTIVE) != (license != "") {
+		return false, errors.New("invalid tier subscription transition")
+	}
+	return s.compareAndSwapSubscription(ctx, workspace, current, next, license)
+}
+
+func (s *Store) compareAndSwapSubscription(ctx context.Context, workspace string, current *SubscriptionMessage, next *storepb.SubscriptionPayload, license string) (bool, error) {
+	payload, err := protojson.Marshal(next)
+	if err != nil {
+		return false, errors.Wrap(err, "failed to marshal subscription")
+	}
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	cloud := next.Plan == storepb.SubscriptionPayload_CLOUD
+	eligible, err := s.lockBillingWorkspace(ctx, tx, workspace, cloud)
+	if err != nil || !eligible {
+		return false, err
+	}
+	var result sql.Result
+	if current == nil {
+		result, err = tx.ExecContext(ctx, `
+			INSERT INTO subscription (workspace, payload) VALUES ($1, $2)
+			ON CONFLICT (workspace) DO NOTHING`, workspace, payload)
+	} else {
+		result, err = tx.ExecContext(ctx, `
+			UPDATE subscription SET payload = $2, updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+			WHERE workspace = $1 AND updated_at = $3`, workspace, payload, current.UpdatedAt)
+	}
+	if err != nil {
+		return false, errors.Wrap(err, "failed to update subscription")
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n != 1 {
+		return false, err
+	}
+	if !cloud {
+		result, err = tx.ExecContext(ctx, `
+			UPDATE setting SET value = jsonb_set(value, '{license}', to_jsonb($3::text))
+			WHERE workspace = $1 AND name = $2`, workspace, storepb.SettingName_SYSTEM.String(), license)
+		if err != nil {
+			return false, errors.Wrap(err, "failed to update tier license")
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return false, errors.New("failed to find workspace system setting")
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	if !cloud {
+		s.publishSetting(ctx, workspace, storepb.SettingName_SYSTEM, nil)
+	}
+	return true, nil
 }
 
 // CreateTrialLicense stores a trial license only when the workspace has no

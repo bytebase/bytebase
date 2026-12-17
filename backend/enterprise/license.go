@@ -91,13 +91,14 @@ type replicaCacheState struct {
 
 // LicenseService is the service for enterprise license.
 type LicenseService struct {
-	store            *store.Store
-	config           *Config
-	saas             bool
-	sfGroup          singleflight.Group
-	cache            *expirable.LRU[string, *v1pb.Subscription]
-	legacyWorkspaces *expirable.LRU[string, struct{}]
-	replicaCache     atomic.Pointer[replicaCacheState]
+	store               *store.Store
+	config              *Config
+	saas                bool
+	cloudPricingPreview store.CloudPricingPreview
+	sfGroup             singleflight.Group
+	cache               *expirable.LRU[string, *v1pb.Subscription]
+	legacyWorkspaces    *expirable.LRU[string, struct{}]
+	replicaCache        atomic.Pointer[replicaCacheState]
 }
 
 // Claims creates a struct that will be encoded to a JWT.
@@ -144,11 +145,17 @@ func NewLicenseService(mode common.ReleaseMode, store *store.Store, saas bool, p
 	}
 	if saas {
 		service.legacyWorkspaces = expirable.NewLRU[string, struct{}](128, nil, time.Minute)
+		if mode == common.ReleaseModeDev {
+			service.cloudPricingPreview = service.hasFreeLicense
+		}
 	}
 	service.replicaCache.Store(&replicaCacheState{
 		replicaCount: 1,
 		loadedAt:     time.Now(),
 	})
+	if store != nil {
+		store.SetCloudPricingPreview(service.cloudPricingPreview)
+	}
 
 	return service, nil
 }
@@ -162,29 +169,78 @@ var ErrPolicyUnavailable = errors.New("workspace subscription policy unavailable
 
 var errInvalidLicense = errors.New("invalid configured license")
 
-// IsCloudWorkspace selects the non-tiered Cloud model independently of licenses
-// and billing records. A missing workspace must not authorize legacy checkout.
+// CloudPricingPreview applies Cloud pricing to Free workspaces without
+// changing the pricing marker shared with production builds.
+func (s *LicenseService) CloudPricingPreview() bool {
+	return s != nil && s.cloudPricingPreview != nil
+}
+
+func (s *LicenseService) hasFreeLicense(workspace, license string) bool {
+	if license == "" {
+		return true
+	}
+	sub, err := s.parseLicenseUncheckedExpiry(license, workspace)
+	return err == nil && (sub.Plan == v1pb.PlanType_FREE || isExpired(sub))
+}
+
+// IsCloudWorkspace selects the non-tiered Cloud model. A missing workspace
+// must not authorize legacy checkout.
 func (s *LicenseService) IsCloudWorkspace(ctx context.Context, workspaceID string) (bool, error) {
 	if !s.saas {
 		return false, nil
 	}
-	version, err := s.store.GetWorkspacePricingVersion(ctx, workspaceID)
-	if err != nil {
-		return false, errors.Wrap(err, "failed to read workspace pricing version")
-	}
-	switch version {
-	case storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED:
-		return false, nil
-	case storepb.WorkspacePayload_CLOUD:
-		return true, nil
-	default:
-		return false, errors.Errorf("unknown workspace pricing version %d", version)
-	}
+	return s.store.UsesCloudPricing(ctx, workspaceID, s.cloudPricingPreview)
 }
 
-// LoadEffectiveSubscription applies the Free fallback only after verifying
-// the workspace policy. Failed reads must never turn off governance.
+// LoadEffectiveSubscription reads Cloud seat capacity outside the profile cache
+// so every replica observes a committed billing change on the next request.
 func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspaceID string) (*v1pb.Subscription, error) {
+	sub, err := s.loadProfile(ctx, workspaceID)
+	if err != nil || sub.Plan != v1pb.PlanType_CLOUD {
+		return sub, err
+	}
+	return s.cloudSubscription(ctx, workspaceID)
+}
+
+func (s *LicenseService) cloudSubscription(ctx context.Context, workspaceID string) (*v1pb.Subscription, error) {
+	billing, err := s.store.GetSubscriptionByWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, stderrors.Join(ErrPolicyUnavailable, err)
+	}
+	return CloudSubscriptionFromBilling(billing, time.Now()), nil
+}
+
+// CloudSubscriptionFromBilling projects a single billing revision into public
+// capacity. Only billing managers receive the order details and revision.
+func CloudSubscriptionFromBilling(billing *store.SubscriptionMessage, now time.Time) *v1pb.Subscription {
+	terms := pricing.GetPlanLimit(storepb.SubscriptionPayload_CLOUD)
+	sub := &v1pb.Subscription{
+		Plan:            v1pb.PlanType_CLOUD,
+		Seats:           terms.FreeSeatCount,
+		Instances:       terms.InstanceCount,
+		ActiveInstances: terms.InstanceCount,
+	}
+	if billing == nil || billing.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD || billing.Payload.GetStripeSubscriptionId() == "" {
+		return sub
+	}
+	p := billing.Payload
+	if p.Status == storepb.SubscriptionPayload_ACTIVE && p.ExpiresAt.IsValid() && now.Before(p.ExpiresAt.AsTime().Add(pricing.CloudRenewalGrace)) {
+		seats := p.Seat
+		// Grace protects renewals, not seats deliberately given up at term end.
+		if !now.Before(p.ExpiresAt.AsTime()) {
+			if p.CloudCancelAtPeriodEnd {
+				return sub
+			}
+			if p.PendingSeat > 0 && p.GetCloudOrder().GetEffectiveTime().AsTime().Equal(p.ExpiresAt.AsTime()) {
+				seats = min(seats, p.PendingSeat)
+			}
+		}
+		sub.Seats = max(sub.Seats, seats)
+	}
+	return sub
+}
+
+func (s *LicenseService) loadProfile(ctx context.Context, workspaceID string) (*v1pb.Subscription, error) {
 	if workspaceID == "" {
 		return nil, ErrPolicyUnavailable
 	}
@@ -209,7 +265,10 @@ func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspac
 			if subscription == nil {
 				return defaultFreeSubscription, nil
 			}
-			s.cache.Add(key, subscription)
+			// Preview eligibility can change with trial expiry or a tier renewal.
+			if !s.CloudPricingPreview() {
+				s.cache.Add(key, subscription)
+			}
 			return subscription, nil
 		})
 		if err != nil {
@@ -243,13 +302,14 @@ func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspac
 	return subscription, nil
 }
 
-// LoadSubscriptionFromDB reads the workspace policy without applying expiry or
-// a Free fallback. Only legacy and self-hosted workspaces use signed licenses.
+// LoadSubscriptionFromDB reads the workspace profile before Cloud seat billing,
+// license expiry or Free fallback.
 func (s *LicenseService) LoadSubscriptionFromDB(ctx context.Context, workspaceID string) (*v1pb.Subscription, error) {
 	return s.readSubscription(ctx, workspaceID, false)
 }
 
 func (s *LicenseService) readSubscription(ctx context.Context, workspaceID string, uncached bool) (*v1pb.Subscription, error) {
+	uncached = uncached || s.CloudPricingPreview()
 	// Cache only the legacy version, not the absence of a license. Another
 	// replica may start a trial or complete checkout between requests.
 	legacy := false
@@ -316,9 +376,19 @@ func (s *LicenseService) SubscriptionWithEntitlements(sub *v1pb.Subscription) *v
 	return response
 }
 
-// Entitlements returns a single verified policy snapshot for related checks.
+// Entitlements returns a verified policy snapshot including paid Cloud seats.
 func (s *LicenseService) Entitlements(ctx context.Context, workspaceID string) (pricing.Entitlements, error) {
 	sub, err := s.LoadEffectiveSubscription(ctx, workspaceID)
+	if err != nil {
+		return pricing.Entitlements{}, ErrPolicyUnavailable
+	}
+	return s.resolve(sub), nil
+}
+
+// FeaturePolicy resolves features and instance limits without reading paid
+// seat counts. Use Entitlements for seat limits.
+func (s *LicenseService) FeaturePolicy(ctx context.Context, workspaceID string) (pricing.Entitlements, error) {
+	sub, err := s.loadProfile(ctx, workspaceID)
 	if err != nil {
 		// Feature checks can reach clients outside the Connect API as well.
 		return pricing.Entitlements{}, ErrPolicyUnavailable
@@ -328,7 +398,7 @@ func (s *LicenseService) Entitlements(ctx context.Context, workspaceID string) (
 
 // IsFeatureEnabled returns whether a feature is enabled.
 func (s *LicenseService) IsFeatureEnabled(ctx context.Context, workspaceID string, f v1pb.PlanFeature) error {
-	policy, err := s.Entitlements(ctx, workspaceID)
+	policy, err := s.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
@@ -351,7 +421,7 @@ func checkFeature(policy pricing.Entitlements, f v1pb.PlanFeature) error {
 
 // IsFeatureEnabledForInstance returns whether a feature is enabled for the instance.
 func (s *LicenseService) IsFeatureEnabledForInstance(ctx context.Context, workspaceID string, f v1pb.PlanFeature, instance *store.InstanceMessage) error {
-	policy, err := s.Entitlements(ctx, workspaceID)
+	policy, err := s.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
@@ -405,6 +475,12 @@ func (s *LicenseService) GetVerifiedStateUncached(ctx context.Context, workspace
 	if subscription == nil {
 		return verifiedState(defaultFreeSubscription), nil
 	}
+	if subscription.Plan == v1pb.PlanType_CLOUD {
+		subscription, err = s.cloudSubscription(ctx, workspaceID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	state := verifiedState(subscription)
 	if isExpired(subscription) {
 		free := verifiedState(defaultFreeSubscription)
@@ -429,7 +505,7 @@ func verifiedState(subscription *v1pb.Subscription) *VerifiedState {
 
 // IsUnifiedInstanceLicense returns whether every registrable instance is effectively activated.
 func (s *LicenseService) IsUnifiedInstanceLicense(ctx context.Context, workspaceID string) bool {
-	policy, err := s.Entitlements(ctx, workspaceID)
+	policy, err := s.FeaturePolicy(ctx, workspaceID)
 	return err == nil && policy.Unified()
 }
 
@@ -460,6 +536,36 @@ func (s *LicenseService) StoreLicense(ctx context.Context, workspaceID string, l
 	s.cache.Remove(licenseCacheKey(workspaceID))
 
 	return nil
+}
+
+// ApplyTierSubscription signs the license before committing both halves of a
+// legacy SaaS billing change. Only the license gets the renewal grace period.
+func (s *LicenseService) ApplyTierSubscription(ctx context.Context, workspace string, current *store.SubscriptionMessage, next *storepb.SubscriptionPayload) (bool, error) {
+	if !s.saas {
+		return false, errors.New("tier billing requires SaaS")
+	}
+	var license string
+	if next.GetStatus() == storepb.SubscriptionPayload_ACTIVE {
+		if !next.ExpiresAt.IsValid() {
+			return false, errors.New("active Stripe subscription is missing its period end")
+		}
+		var err error
+		license, err = s.CreateLicense(&LicenseParams{
+			Plan: next.Plan.String(), Seats: int(next.Seat), Instances: int(next.InstanceCount),
+			WorkspaceID: workspace, ExpiresAt: next.ExpiresAt.AsTime().Add(pricing.CloudRenewalGrace),
+		})
+		if err != nil {
+			return false, errors.Wrap(err, "failed to create license JWT")
+		}
+		if err := s.validateLicense(license, workspace); err != nil {
+			return false, err
+		}
+	}
+	saved, err := s.store.CompareAndSwapTierSubscription(ctx, workspace, current, next, license)
+	if saved {
+		s.InvalidateCache(workspace)
+	}
+	return saved, err
 }
 
 // LicenseParams contains the business fields for license generation.
@@ -517,7 +623,7 @@ func (s *LicenseService) InvalidateCache(workspaceID string) {
 // GetAuditLogRetentionCutoff checks access and visibility against one snapshot.
 // Only a verified unlimited window may return a nil cutoff without an error.
 func (s *LicenseService) GetAuditLogRetentionCutoff(ctx context.Context, workspaceID string) (*time.Time, error) {
-	policy, err := s.Entitlements(ctx, workspaceID)
+	policy, err := s.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}

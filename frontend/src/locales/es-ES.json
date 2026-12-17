@@ -5262,6 +5262,11 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> puede estar restringido en {{currentPlan}}, actualice ahora para asegurar un uso adecuado.",
     "plan": {
       "cloud": {
+        "description": "Revisa los cambios en las bases de datos y controla el acceso a datos sensibles en un espacio de trabajo alojado por Bytebase.",
+        "features": "Funciones incluidas",
+        "included": "{{users}} usuarios incluidos. Hasta {{instances}} instancias.",
+        "price": "al mes por cada usuario adicional",
+        "price-unavailable": "No se pudo cargar el precio de Cloud.",
         "title": "Cloud"
       },
       "enterprise": {

@@ -382,6 +382,107 @@ func TestLoadSubscriptionFromDB(t *testing.T) {
 	require.Equal(t, v1pb.PlanType_FREE, effective.Plan)
 }
 
+func TestCloudSeatLifecycleAcrossReplicas(t *testing.T) {
+	ctx := t.Context()
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	const workspace = "cloud"
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: workspace,
+		Payload:    &storepb.WorkspacePayload{PricingVersion: storepb.WorkspacePayload_CLOUD},
+	}, "admin@example.com")
+	require.NoError(t, err)
+	writer, err := NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	require.NoError(t, err)
+	reader, err := NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	require.NoError(t, err)
+
+	check := func(want int32) {
+		t.Helper()
+		sub, err := reader.LoadEffectiveSubscription(ctx, workspace)
+		require.NoError(t, err)
+		require.Equal(t, v1pb.PlanType_CLOUD, sub.Plan)
+		require.Nil(t, sub.ExpiresTime)
+		require.Equal(t, want, sub.Seats)
+		require.Equal(t, int32(10), sub.Instances)
+		require.Equal(t, int32(10), sub.ActiveInstances)
+		require.Empty(t, sub.Etag)
+		policy, err := reader.Entitlements(ctx, workspace)
+		require.NoError(t, err)
+		require.Equal(t, int(want), policy.UserLimit)
+		require.True(t, policy.HasFeature(v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW))
+		state, err := reader.GetVerifiedStateUncached(ctx, workspace)
+		require.NoError(t, err)
+		require.Equal(t, &VerifiedState{UserLimit: int(want), InstanceLimit: 10}, state)
+	}
+
+	check(10)
+	now := time.Now()
+	payload := &storepb.SubscriptionPayload{
+		Plan:          storepb.SubscriptionPayload_CLOUD,
+		Interval:      storepb.SubscriptionPayload_MONTH,
+		Seat:          16,
+		InstanceCount: 99,
+		ExpiresAt:     timestamppb.New(now.Add(time.Hour)),
+	}
+	update := func(want int32) {
+		t.Helper()
+		_, err := stores.UpsertSubscription(ctx, workspace, payload)
+		require.NoError(t, err)
+		writer.InvalidateCache(workspace)
+		check(want)
+	}
+	update(10)
+	payload.Status = storepb.SubscriptionPayload_ACTIVE
+	update(10)
+	payload.StripeSubscriptionId = "sub_test"
+	update(16)
+	payload.PendingSeat = 12
+	update(16)
+	payload.ExpiresAt = timestamppb.New(now.Add(-23 * time.Hour))
+	update(16)
+	payload.CloudOrder = &storepb.SubscriptionPayload_CloudOrder{Id: "reduction", EffectiveTime: payload.ExpiresAt}
+	update(12)
+	payload.CloudCancelAtPeriodEnd = true
+	update(10)
+	payload.CloudCancelAtPeriodEnd = false
+	update(12)
+	payload.PendingSeat = 20
+	update(16)
+	payload.PendingSeat = 0
+	update(16)
+	payload.ExpiresAt = timestamppb.New(now.Add(-25 * time.Hour))
+	update(10)
+	payload.ExpiresAt = nil
+	update(10)
+	payload.ExpiresAt = timestamppb.New(now.Add(time.Hour))
+	payload.Seat = 25
+	update(25)
+	payload.Status = storepb.SubscriptionPayload_PAUSED
+	update(10)
+	payload.Status = storepb.SubscriptionPayload_CANCELED
+	update(10)
+	payload.Status = storepb.SubscriptionPayload_ACTIVE
+	payload.Plan = storepb.SubscriptionPayload_TEAM
+	update(10)
+}
+
+func TestCloudFeatureChecksDoNotReadBilling(t *testing.T) {
+	ctx := t.Context()
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	s, err := NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	require.NoError(t, err)
+	const workspace = "cloud"
+	s.cache.Add(licenseCacheKey(workspace), &v1pb.Subscription{Plan: v1pb.PlanType_CLOUD})
+
+	deadline, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+	defer cancel()
+	_, err = s.Entitlements(deadline, workspace)
+	require.ErrorIs(t, err, ErrPolicyUnavailable)
+	require.NoError(t, s.IsFeatureEnabled(deadline, workspace, v1pb.PlanFeature_FEATURE_CUSTOM_ROLES))
+	require.NoError(t, s.IsFeatureEnabledForInstance(deadline, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING, &store.InstanceMessage{}))
+	require.True(t, s.IsUnifiedInstanceLicense(deadline, workspace))
+}
+
 func TestPricingReadFailure(t *testing.T) {
 	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(t.Context(), `INSERT INTO workspace(resource_id,payload) VALUES ('cloud','{"pricingVersion":"CLOUD"}')`)

@@ -254,7 +254,7 @@ func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID strin
 		features = append(features, v1pb.PlanFeature_FEATURE_WATERMARK)
 	}
 	ws, err := s.store.GetWorkspaceByID(ctx, workspaceID)
-	if err == nil && ws != nil && workspaceLogo(ws, s.profile.SaaS) != "" {
+	if err == nil && ws != nil && workspaceLogo(ctx, ws, s.profile.SaaS, s.licenseService) != "" {
 		features = append(features, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO)
 	}
 

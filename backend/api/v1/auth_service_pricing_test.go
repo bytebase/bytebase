@@ -29,41 +29,43 @@ func TestCloudSignupPricing(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "")
 	const email = "signup@example.com"
 	for _, tc := range []struct {
-		name                  string
-		sso, enabled, invited bool
-		want                  storepb.WorkspacePayload_PricingVersion
+		name                       string
+		sso, previewFirst, invited bool
 	}{
-		{name: "email default"},
-		{name: "global SSO default", sso: true},
-		{name: "email signup", enabled: true, want: storepb.WorkspacePayload_CLOUD},
-		{name: "global SSO signup", sso: true, enabled: true, want: storepb.WorkspacePayload_CLOUD},
-		{name: "email invitation", enabled: true, invited: true},
-		{name: "global SSO invitation", sso: true, enabled: true, invited: true},
+		{name: "production email signup"},
+		{name: "production global SSO signup", sso: true},
+		{name: "preview email signup", previewFirst: true},
+		{name: "preview global SSO signup", sso: true, previewFirst: true},
+		{name: "preview email invitation", previewFirst: true, invited: true},
+		{name: "preview global SSO invitation", sso: true, previewFirst: true, invited: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			stores := newAuthTestStore(t)
-			licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
-			require.NoError(t, err)
-			manager, err := iam.NewManager(stores, licenses, true)
-			require.NoError(t, err)
-			service := func(enabled bool) *AuthService {
-				profile := &config.Profile{SaaS: true, CloudPricingSignup: enabled, ExternalURL: "https://example.com"}
-				return NewAuthService(stores, "test-secret", licenses, profile, manager)
-			}
-
-			var invitedID string
+			const invitedID = "invited"
 			if tc.invited {
-				invitedID, err = service(false).createSignupWorkspace(ctx, email, "Existing")
+				_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+					ResourceID:         invitedID,
+					AdditionalSettings: (&AuthService{}).getAdditionalWorkspaceSettings(),
+				}, email)
 				require.NoError(t, err)
 			}
 			req := &v1pb.LoginRequest{Email: email}
 			if tc.sso {
 				req = globalSSOSignupRequest(t, stores, email)
 			}
-			login := func(enabled bool) string {
+			login := func(preview bool) string {
 				t.Helper()
-				s := service(enabled)
+				mode := common.ReleaseModeProd
+				if preview {
+					mode = common.ReleaseModeDev
+				}
+				licenses, err := enterprise.NewLicenseService(mode, stores, true, "")
+				require.NoError(t, err)
+				manager, err := iam.NewManager(stores, licenses, true)
+				require.NoError(t, err)
+				profile := &config.Profile{Mode: mode, SaaS: true, ExternalURL: "https://example.com"}
+				s := NewAuthService(stores, "test-secret", licenses, profile, manager)
 				if !tc.sso {
 					code := "123456"
 					sent, err := stores.UpsertEmailVerificationCodeIfCooldownExpired(ctx, &store.EmailVerificationCodeMessage{
@@ -79,19 +81,33 @@ func TestCloudSignupPricing(t *testing.T) {
 				}
 				resp, err := s.Login(ctx, connect.NewRequest(req))
 				require.NoError(t, err)
-				return resp.Msg.GetUser().GetWorkspace()
+				id, err := common.GetWorkspaceID(resp.Msg.GetUser().GetWorkspace())
+				require.NoError(t, err)
+				subscriptions := NewSubscriptionService(profile, stores, licenses)
+				wsCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, id)
+				sub, err := subscriptions.GetSubscription(wsCtx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+				require.NoError(t, err)
+				require.Equal(t, int32(10), sub.Msg.Entitlements.GetMaximumInstanceCount())
+				if preview {
+					require.Equal(t, v1pb.PlanType_CLOUD, sub.Msg.Plan)
+					require.Equal(t, int32(10), sub.Msg.Entitlements.GetMaximumSeatCount())
+				} else {
+					require.Equal(t, v1pb.PlanType_FREE, sub.Msg.Plan)
+					require.Equal(t, int32(20), sub.Msg.Entitlements.GetMaximumSeatCount())
+				}
+				return id
 			}
-			first := login(tc.enabled)
-			require.Equal(t, first, login(!tc.enabled))
+			first := login(tc.previewFirst)
+			require.Equal(t, first, login(!tc.previewFirst))
 			workspaces, err := stores.ListWorkspacesByEmail(ctx, &store.FindWorkspaceMessage{Email: email})
 			require.NoError(t, err)
 			require.Len(t, workspaces, 1)
 			ws := workspaces[0]
-			require.Equal(t, first, common.FormatWorkspace(ws.ResourceID))
+			require.Equal(t, first, ws.ResourceID)
 			if tc.invited {
 				require.Equal(t, invitedID, ws.ResourceID)
 			}
-			require.Equal(t, tc.want, ws.Payload.GetPricingVersion())
+			require.Equal(t, storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, ws.Payload.GetPricingVersion())
 			system, err := stores.GetSystemSetting(ctx, ws.ResourceID)
 			require.NoError(t, err)
 			require.Empty(t, system.GetLicense())
@@ -106,13 +122,18 @@ func TestSelfHostedSignupPricing(t *testing.T) {
 	t.Setenv("EMAIL_CONFIG", "")
 	t.Setenv("GEMINI_API_KEY", "")
 	ctx := t.Context()
-	s := &AuthService{store: newAuthTestStore(t), profile: &config.Profile{CloudPricingSignup: true}}
+	s := &AuthService{store: newAuthTestStore(t), profile: &config.Profile{Mode: common.ReleaseModeDev}}
 	id, err := s.provisionResolvedWorkspace(ctx, "signup@example.com", "", false)
 	require.NoError(t, err)
 	ws, err := s.store.GetWorkspaceByID(ctx, id)
 	require.NoError(t, err)
 	require.NotNil(t, ws)
 	require.Equal(t, storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, ws.Payload.GetPricingVersion())
+	licenses, err := enterprise.NewLicenseService(s.profile.Mode, s.store, false, "")
+	require.NoError(t, err)
+	sub, err := licenses.LoadEffectiveSubscription(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, v1pb.PlanType_FREE, sub.Plan)
 }
 
 func TestAuthenticationPricingPolicy(t *testing.T) {
@@ -207,7 +228,7 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 func TestRefreshPricingPolicy(t *testing.T) {
 	ctx := t.Context()
 	stores := newAuthTestStore(t)
-	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
 	require.NoError(t, err)
 	s := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true}, nil)
 	user, err := stores.CreateUser(ctx, &store.UserMessage{Email: "member@example.com"})
@@ -295,7 +316,7 @@ func TestDeleteWorkspaceWithUnavailableNextPolicy(t *testing.T) {
 		require.NoError(t, err)
 	}
 	profile := &config.Profile{SaaS: true}
-	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
 	require.NoError(t, err)
 	s := NewAuthService(stores, "test-secret", licenses, profile, nil)
 	workspaces := NewWorkspaceService(stores, nil, profile, licenses, s)

@@ -142,12 +142,14 @@ message UploadLicenseRequest {
 message CreatePurchaseRequest {
   PlanType plan = 1;
   BillingInterval interval = 2;
+  // Total seats, including the plan's free allowance. CLOUD bills only the excess.
   int32 seats = 3;
 }
 
 message PurchaseResponse {
   // If set, redirect to this Stripe Checkout URL.
-  // If empty, the update was applied directly using the existing payment method.
+  // An empty URL does not confirm payment. Refresh the subscription to see
+  // effective capacity and GetPaymentInfo for any pending change.
   string payment_url = 1 [(bytebase.v1.audit_behavior) = SENSITIVE];
   // Stripe Checkout Session ID. Used to verify the session after redirect.
   string session_id = 2 [(bytebase.v1.audit_behavior) = SENSITIVE];
@@ -170,6 +172,7 @@ message VerifyCheckoutSessionResponse {
 message UpdatePurchaseRequest {
   PlanType plan = 1;
   BillingInterval interval = 2;
+  // New total seat count, not a delta. Cancel to return to the included allowance.
   int32 seats = 3;
   string etag = 4;
 }
@@ -183,6 +186,9 @@ message CancelPurchaseRequest {
 
   // Optional free-form comment. Max 500 chars (Stripe limit).
   string comment = 2;
+
+  // Required for CLOUD. Cancel only the subscription the caller reviewed.
+  string etag = 3;
 }
 
 message GetPaymentInfoRequest {}
@@ -200,6 +206,24 @@ message PaymentInfo {
   // Amount that will be charged at the next renewal, in the smallest currency unit (e.g. cents).
   // Empty when the subscription will not renew (e.g. scheduled to cancel at period end).
   string next_period_price = 7;
+
+  // Cloud billing details are available to subscription managers only.
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    CHECKOUT_PENDING = 1;
+    ACTIVE = 2;
+    PAUSED = 3;
+    CANCELED = 4;
+  }
+  Status status = 8;
+  // Effective and requested total seats, including the free allowance.
+  // Zero pending seats means there is no outstanding change.
+  int32 seats = 9;
+  int32 pending_seats = 10;
+  // Pass this revision to UpdatePurchase or CancelPurchase.
+  string etag = 11;
+  // When a scheduled reduction or cancellation will take effect.
+  google.protobuf.Timestamp effective_time = 12;
 }
 
 enum BillingInterval {
@@ -265,8 +289,8 @@ enum PlanType {
   // Enterprise plan with advanced features and dedicated support.
   ENTERPRISE = 3;
 
-  // Cloud includes the same features at every capacity level. This is not
-  // a purchasable tier or a valid self-hosted license.
+  // Cloud seat purchases change capacity only. This plan has no feature
+  // upgrades and is not a valid self-hosted license.
   CLOUD = 4;
 }
 
@@ -276,7 +300,8 @@ message Subscription {
   // Effective plan after license validation. An expired license resolves to FREE.
   PlanType plan = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // Seat limit from the license. Zero or negative values use the plan default.
+  // Effective total seats on CLOUD, otherwise the licensed seat limit.
+  // Zero or negative values use the plan default.
   int32 seats = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Instance registration limit from the license. Only positive values override
@@ -297,7 +322,7 @@ message Subscription {
   // Whether high availability (multiple replicas) is enabled.
   bool ha = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
+  // Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag.
   string etag = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Plan defaults with license overrides applied. Older servers may omit this
@@ -458,7 +483,8 @@ message PlanLimitConfig {
   // Default registration limit: a positive instance count or -1 for unlimited.
   int32 maximum_instance_count = 2;
 
-  // Default seat limit: a positive seat count or -1 for unlimited.
+  // Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+  // caps the purchasable total; the base allowance is offer.free_seat_count.
   int32 maximum_seat_count = 3;
 
   // Additional grants specific to this plan, such as a support entitlement.

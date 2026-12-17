@@ -125,7 +125,7 @@ func (s *SQLService) prepareExportDestination(ctx context.Context, request *v1pb
 		password:    request.GetPassword(),
 	}
 	if in.destination == v1pb.ExportDestination_SHAREPOINT {
-		policy, err := s.licenseService.Entitlements(ctx, workspaceID)
+		policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 		}

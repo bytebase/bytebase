@@ -3382,6 +3382,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.PaymentInfo.Status"><span class="badge">E</span>PaymentInfo.Status</a>
+                </li>
+
+                <li>
                   <a href="#bytebase.v1.PlanFeature"><span class="badge">E</span>PlanFeature</a>
                 </li>
               
@@ -38949,6 +38953,13 @@ Required. </p></td>
                   <td><p>Optional free-form comment. Max 500 chars (Stripe limit). </p></td>
                 </tr>
               
+                <tr>
+                  <td>etag</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Required for CLOUD. Cancel only the subscription the caller reviewed. </p></td>
+                </tr>
+
             </tbody>
           </table>
 
@@ -38984,7 +38995,7 @@ Required. </p></td>
                   <td>seats</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Total seats, including the plan&#39;s free allowance. CLOUD bills only the excess. </p></td>
                 </tr>
               
             </tbody>
@@ -39185,6 +39196,42 @@ Required. </p></td>
 Empty when the subscription will not renew (e.g. scheduled to cancel at period end). </p></td>
                 </tr>
               
+                <tr>
+                  <td>status</td>
+                  <td><a href="#bytebase.v1.PaymentInfo.Status">PaymentInfo.Status</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>seats</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Effective and requested total seats, including the free allowance.
+Zero pending seats means there is no outstanding change. </p></td>
+                </tr>
+
+                <tr>
+                  <td>pending_seats</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+
+                <tr>
+                  <td>etag</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Pass this revision to UpdatePurchase or CancelPurchase. </p></td>
+                </tr>
+
+                <tr>
+                  <td>effective_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>When a scheduled reduction or cancellation will take effect. </p></td>
+                </tr>
+
             </tbody>
           </table>
 
@@ -39289,7 +39336,8 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                   <td>maximum_seat_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>Default seat limit: a positive seat count or -1 for unlimited. </p></td>
+                  <td><p>Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+caps the purchasable total; the base allowance is offer.free_seat_count. </p></td>
                 </tr>
               
                 <tr>
@@ -39579,7 +39627,8 @@ This does not increase the workspace&#39;s seat limit. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>If set, redirect to this Stripe Checkout URL.
-If empty, the update was applied directly using the existing payment method. </p></td>
+An empty URL does not confirm payment. Refresh the subscription to see
+effective capacity and GetPaymentInfo for any pending change. </p></td>
                 </tr>
               
                 <tr>
@@ -39624,7 +39673,8 @@ If empty, the update was applied directly using the existing payment method. </p
                   <td>seats</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>Seat limit from the license. Zero or negative values use the plan default. </p></td>
+                  <td><p>Effective total seats on CLOUD, otherwise the licensed seat limit.
+Zero or negative values use the plan default. </p></td>
                 </tr>
               
                 <tr>
@@ -39675,7 +39725,7 @@ Zero means no activation slots; a negative value means unlimited. </p></td>
                   <td>etag</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>Etag for optimistic concurrency on purchase updates. Only set in SaaS mode. </p></td>
+                  <td><p>Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag. </p></td>
                 </tr>
               
                 <tr>
@@ -39798,7 +39848,7 @@ False means the plan skips this check or every registrable instance is covered. 
                   <td>seats</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>New total seat count, not a delta. Cancel to return to the included allowance. </p></td>
                 </tr>
               
                 <tr>
@@ -39922,6 +39972,47 @@ the response that produced it was redacted. </p></td>
           </tbody>
         </table>
       
+        <h3 id="bytebase.v1.PaymentInfo.Status">PaymentInfo.Status</h3>
+        <p>Cloud billing details are available to subscription managers only.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+
+              <tr>
+                <td>STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+
+              <tr>
+                <td>CHECKOUT_PENDING</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+
+              <tr>
+                <td>ACTIVE</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+
+              <tr>
+                <td>PAUSED</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+
+              <tr>
+                <td>CANCELED</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+
+          </tbody>
+        </table>
+
         <h3 id="bytebase.v1.PlanFeature">PlanFeature</h3>
         <p>PlanFeature represents the available features in Bytebase</p>
         <table class="enum-table">
@@ -40412,8 +40503,8 @@ the response that produced it was redacted. </p></td>
               <tr>
                 <td>CLOUD</td>
                 <td>4</td>
-                <td><p>Cloud includes the same features at every capacity level. This is not
-a purchasable tier or a valid self-hosted license.</p></td>
+                <td><p>Cloud seat purchases change capacity only. This plan has no feature
+upgrades and is not a valid self-hosted license.</p></td>
               </tr>
 
           </tbody>

@@ -19,7 +19,7 @@ func TestMain(m *testing.M) { testcontainer.Main(m) }
 func TestStoredExternalSecret(t *testing.T) {
 	ctx := t.Context()
 	_, stores, _ := testcontainer.NewMetadataDB(t)
-	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
 	require.NoError(t, err)
 	factory := New(stores, licenses)
 	for id, version := range map[string]storepb.WorkspacePayload_PricingVersion{

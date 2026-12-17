@@ -89,20 +89,66 @@ func (h *WebhookHandler) processEvent(ctx context.Context, event *stripego.Event
 		"customer.subscription.paused",
 		"customer.subscription.resumed":
 		return h.handleSubscriptionStatusChange(ctx, event)
-	case "invoice.paid":
-		return h.handleInvoicePaid(ctx, event)
+	case "invoice.paid", "invoice.payment_failed":
+		return h.handleInvoice(ctx, event)
 	default:
 		return nil
 	}
 }
 
-func (h *WebhookHandler) acceptsTierEvents(ctx context.Context, workspace string) (bool, error) {
-	cloud, err := h.licenseService.IsCloudWorkspace(ctx, workspace)
-	// A cancellation callback may arrive after the workspace was deleted.
+// A tier switch cancels the old subscription before creating its replacement.
+// Preview eligibility can change in between, so route callbacks by the persisted
+// workspace marker and billing record, not the temporary Free entitlement.
+func (h *WebhookHandler) tierEventSubscription(ctx context.Context, workspace, subscriptionID string, eventType stripego.EventType) (*store.SubscriptionMessage, bool, error) {
+	version, err := h.store.GetWorkspacePricingVersion(ctx, workspace)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return nil, false, nil
 	}
-	return !cloud && err == nil, err
+	if err != nil || version != storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED {
+		return nil, false, err
+	}
+	existing, err := h.store.GetSubscriptionByWorkspace(ctx, workspace)
+	if err != nil {
+		return nil, false, err
+	}
+	if existing == nil {
+		return nil, true, nil
+	}
+	current := existing.Payload
+	if current.GetPlan() == storepb.SubscriptionPayload_CLOUD {
+		accept := h.store.IsUnboundPreviewCheckout(current) && subscriptionID != "" &&
+			eventType != stripego.EventTypeCustomerSubscriptionDeleted && eventType != stripego.EventTypeCustomerSubscriptionPaused
+		return existing, accept, nil
+	}
+	// Canceled Stripe IDs are terminal, even if a delayed update arrives later.
+	canceled := current.GetStatus() == storepb.SubscriptionPayload_CANCELED
+	if canceled && (subscriptionID == "" || subscriptionID == current.StripeSubscriptionId) {
+		return nil, false, nil
+	}
+	if subscriptionID != current.StripeSubscriptionId && current.StripeSubscriptionId != "" {
+		switch eventType {
+		case stripego.EventTypeCustomerSubscriptionDeleted, stripego.EventTypeCustomerSubscriptionPaused:
+			return nil, false, nil
+		case stripego.EventTypeInvoicePaid:
+			// A replacement must establish its ID before an invoice can renew it.
+			return existing, subscriptionID == "", nil
+		}
+	}
+	return existing, true, nil
+}
+
+func (h *WebhookHandler) saveTierEvent(ctx context.Context, workspace string, eventType stripego.EventType, current *store.SubscriptionMessage, next *storepb.SubscriptionPayload) error {
+	saved, err := h.licenseService.ApplyTierSubscription(ctx, workspace, current, next)
+	if err != nil || saved {
+		return err
+	}
+	// A replacement may have won while we were fetching the customer. Only
+	// ask Stripe to retry if this event is still relevant to the new revision.
+	_, accept, err := h.tierEventSubscription(ctx, workspace, next.StripeSubscriptionId, eventType)
+	if err != nil || !accept {
+		return err
+	}
+	return errors.New("subscription changed while applying Stripe event")
 }
 
 func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, event *stripego.Event) error {
@@ -130,8 +176,38 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 		return nil
 	}
 
-	if accept, err := h.acceptsTierEvents(ctx, workspace); err != nil || !accept {
+	if isCloudMetadata(sub.Metadata) {
+		return h.reconcileCloud(ctx, &sub, nil)
+	}
+	current, accept, err := h.tierEventSubscription(ctx, workspace, sub.ID, event.Type)
+	if err != nil || !accept {
 		return err
+	}
+	return h.applyTierStatus(ctx, workspace, current, event.Type, &sub)
+}
+
+func (h *WebhookHandler) applyTierStatus(ctx context.Context, workspace string, current *store.SubscriptionMessage, eventType stripego.EventType, sub *stripego.Subscription) error {
+	// An active event can be the first notification of a replacement or a
+	// delayed snapshot of its canceled predecessor. Check Stripe before switching IDs.
+	preview := current != nil && current.Payload.Plan == storepb.SubscriptionPayload_CLOUD
+	replacement := current != nil && current.Payload.StripeSubscriptionId != "" && current.Payload.StripeSubscriptionId != sub.ID
+	if replacement || preview {
+		live, err := stripeplugin.GetSubscription(sub.ID, []string{"customer"})
+		if stripeplugin.IsResourceMissingError(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if live.ID != sub.ID || live.Metadata["source"] != stripeplugin.WebhookSource || live.Metadata["workspace"] != workspace ||
+			isCloudMetadata(live.Metadata) || live.Status == stripego.SubscriptionStatusCanceled || live.Status == stripego.SubscriptionStatusIncompleteExpired {
+			return nil
+		}
+		if preview && (live.Status != stripego.SubscriptionStatusActive ||
+			(live.Metadata["plan"] != storepb.SubscriptionPayload_TEAM.String() && live.Metadata["plan"] != storepb.SubscriptionPayload_ENTERPRISE.String())) {
+			return nil
+		}
+		sub = live
 	}
 
 	status, err := mapStripeStatus(sub.Status)
@@ -143,6 +219,9 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 			slog.String("stripe_status", string(sub.Status)),
 		)
 		return err
+	}
+	if replacement && eventType != stripego.EventTypeCustomerSubscriptionCreated && status != storepb.SubscriptionPayload_ACTIVE {
+		return nil
 	}
 
 	stripeCustomer, err := getStripeCustomer(sub.Customer)
@@ -156,51 +235,17 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 	}
 
 	slog.Info("stripe subscription status changed",
-		slog.String("event_type", string(event.Type)),
+		slog.String("event_type", string(eventType)),
 		slog.String("workspace", workspace),
 		slog.String("stripe_subscription_id", sub.ID),
 		slog.String("stripe_status", string(sub.Status)),
 		slog.String("mapped_status", status.String()),
 	)
 
-	existing, err := h.store.GetSubscriptionByWorkspace(ctx, workspace)
-	if err != nil {
-		slog.Error("failed to get subscription for workspace",
-			log.BBError(err),
-			slog.String("workspace", workspace),
-			slog.String("stripe_subscription_id", sub.ID),
-		)
-		return errors.Wrapf(err, "failed to get subscription for workspace %s", workspace)
-	}
-
-	// Ignore stale destructive events from an old Stripe subscription.
-	// During plan changes, the old subscription is canceled and a new one is created.
-	// Webhooks may arrive out of order — if the new subscription's invoice.paid
-	// arrived first, the stored StripeSubscriptionId already points to the new one.
-	// A late-arriving cancel/pause event from the old subscription must not overwrite it.
-	// However, we must allow created/updated/resumed events for the NEW subscription
-	// (which has a different ID) to go through.
-	if existing != nil && existing.Payload != nil &&
-		existing.Payload.StripeSubscriptionId != "" &&
-		existing.Payload.StripeSubscriptionId != sub.ID {
-		// Only block events that would downgrade the subscription status.
-		if event.Type == "customer.subscription.deleted" ||
-			event.Type == "customer.subscription.paused" {
-			slog.Info("ignoring stale destructive webhook for old stripe subscription",
-				slog.String("workspace", workspace),
-				slog.String("event_subscription_id", sub.ID),
-				slog.String("current_subscription_id", existing.Payload.StripeSubscriptionId),
-				slog.String("event_type", string(event.Type)),
-			)
-			return nil
-		}
-	}
-
 	var payload *storepb.SubscriptionPayload
-	if existing != nil && existing.Payload != nil {
-		payload = existing.Payload
+	if current != nil && current.Payload.StripeSubscriptionId == sub.ID {
+		payload = current.Payload
 	} else {
-		// First webhook for this workspace — build payload from Stripe metadata.
 		payload, err = buildPayloadFromMetadata(sub.Metadata)
 		if err != nil {
 			slog.Error("failed to build payload from stripe metadata",
@@ -216,32 +261,29 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 	payload.StripeSubscriptionId = sub.ID
 	payload.StripeCustomerId = stripeCustomer.ID
 
-	if event.Type == "customer.subscription.created" && len(sub.Items.Data) > 0 {
+	if (eventType == stripego.EventTypeCustomerSubscriptionCreated || payload.ExpiresAt == nil) &&
+		sub.Items != nil && len(sub.Items.Data) > 0 && sub.Items.Data[0] != nil && sub.Items.Data[0].CurrentPeriodEnd > 0 {
 		expiresAt := time.Unix(sub.Items.Data[0].CurrentPeriodEnd, 0).UTC()
 		payload.ExpiresAt = timestamppb.New(expiresAt)
 	}
 
-	if _, err := h.store.UpsertSubscription(ctx, workspace, payload); err != nil {
-		slog.Error("failed to upsert subscription",
-			log.BBError(err),
-			slog.String("workspace", workspace),
-			slog.String("stripe_subscription_id", sub.ID),
-		)
-		return errors.Wrapf(err, "failed to upsert subscription for workspace %s", workspace)
+	if preview {
+		if !payload.ExpiresAt.AsTime().After(time.Now()) {
+			return errors.New("replacement subscription has no current paid term")
+		}
+		if start := sub.Items.Data[0].CurrentPeriodStart; start > 0 {
+			payload.StartedAt = timestamppb.New(time.Unix(start, 0))
+		}
+		if current.Payload.Status != storepb.SubscriptionPayload_CANCELED {
+			if err := stripeplugin.CloseUnpaidCloudCheckout(workspace, current.Payload); err != nil {
+				return err
+			}
+		}
 	}
-
-	if err := h.updateLicense(ctx, workspace, payload); err != nil {
-		slog.Error("failed to update license after subscription change",
-			log.BBError(err),
-			slog.String("workspace", workspace),
-			slog.String("stripe_subscription_id", sub.ID),
-		)
-		return errors.Wrapf(err, "failed to update license for workspace %s", workspace)
-	}
-	return nil
+	return h.saveTierEvent(ctx, workspace, eventType, current, payload)
 }
 
-func (h *WebhookHandler) handleInvoicePaid(ctx context.Context, event *stripego.Event) error {
+func (h *WebhookHandler) handleInvoice(ctx context.Context, event *stripego.Event) error {
 	var inv stripego.Invoice
 	if err := json.Unmarshal(event.Data.Raw, &inv); err != nil {
 		slog.Error("failed to unmarshal stripe invoice from webhook",
@@ -251,7 +293,24 @@ func (h *WebhookHandler) handleInvoicePaid(ctx context.Context, event *stripego.
 		return errors.Wrap(err, "failed to unmarshal invoice")
 	}
 
-	if len(inv.Lines.Data) == 0 {
+	// The invoice parent holds a snapshot; a proration's first line can be
+	// a credit for the old quantity and reflect different metadata.
+	if inv.Parent != nil && inv.Parent.SubscriptionDetails != nil {
+		parent := inv.Parent.SubscriptionDetails
+		if isCloudMetadata(parent.Metadata) {
+			if parent.Subscription == nil || inv.ID == "" ||
+				(event.Type == stripego.EventTypeInvoicePaid && inv.Status != stripego.InvoiceStatusPaid) {
+				return nil
+			}
+			return h.reconcileCloud(ctx, &stripego.Subscription{
+				ID: parent.Subscription.ID, Customer: inv.Customer, Metadata: parent.Metadata,
+			}, &inv)
+		}
+	}
+	if event.Type != stripego.EventTypeInvoicePaid {
+		return nil
+	}
+	if inv.Lines == nil || len(inv.Lines.Data) == 0 || inv.Lines.Data[0] == nil {
 		slog.Error("stripe invoice has no line items",
 			slog.String("invoice_id", inv.ID),
 			slog.String("event_id", event.ID),
@@ -260,7 +319,7 @@ func (h *WebhookHandler) handleInvoicePaid(ctx context.Context, event *stripego.
 	}
 
 	metadata := inv.Lines.Data[0].Metadata
-	if metadata["source"] != stripeplugin.WebhookSource {
+	if metadata["source"] != stripeplugin.WebhookSource || isCloudMetadata(metadata) {
 		return nil
 	}
 
@@ -273,10 +332,19 @@ func (h *WebhookHandler) handleInvoicePaid(ctx context.Context, event *stripego.
 		return nil
 	}
 
-	if accept, err := h.acceptsTierEvents(ctx, workspace); err != nil || !accept {
+	var stripeSubID string
+	if inv.Parent != nil && inv.Parent.SubscriptionDetails != nil && inv.Parent.SubscriptionDetails.Subscription != nil {
+		stripeSubID = inv.Parent.SubscriptionDetails.Subscription.ID
+	}
+	existing, accept, err := h.tierEventSubscription(ctx, workspace, stripeSubID, event.Type)
+	if err != nil || !accept {
 		return err
 	}
-
+	if existing != nil && existing.Payload.Plan == storepb.SubscriptionPayload_CLOUD {
+		// The invoice may arrive before subscription.created. Use the live
+		// tier's terms rather than a potentially stale invoice line.
+		return h.applyTierStatus(ctx, workspace, existing, event.Type, inv.Parent.SubscriptionDetails.Subscription)
+	}
 	stripeCustomer, err := getStripeCustomer(inv.Customer)
 	if err != nil {
 		slog.Error("failed to get stripe customer from invoice",
@@ -295,31 +363,6 @@ func (h *WebhookHandler) handleInvoicePaid(ctx context.Context, event *stripego.
 			slog.String("invoice_id", inv.ID),
 		)
 		return errors.Wrapf(err, "failed to build payload from invoice metadata for workspace %s", workspace)
-	}
-
-	// Get Stripe subscription ID from invoice parent.
-	var stripeSubID string
-	if inv.Parent != nil && inv.Parent.SubscriptionDetails != nil && inv.Parent.SubscriptionDetails.Subscription != nil {
-		stripeSubID = inv.Parent.SubscriptionDetails.Subscription.ID
-	}
-
-	// Ignore stale invoice.paid events from an old Stripe subscription.
-	if stripeSubID != "" {
-		existing, err := h.store.GetSubscriptionByWorkspace(ctx, workspace)
-		if err != nil {
-			return errors.Wrapf(err, "failed to get subscription for workspace %s", workspace)
-		}
-		if existing != nil && existing.Payload != nil &&
-			existing.Payload.StripeSubscriptionId != "" &&
-			existing.Payload.StripeSubscriptionId != stripeSubID {
-			slog.Info("ignoring stale invoice.paid for old stripe subscription",
-				slog.String("workspace", workspace),
-				slog.String("event_subscription_id", stripeSubID),
-				slog.String("current_subscription_id", existing.Payload.StripeSubscriptionId),
-				slog.String("invoice_id", inv.ID),
-			)
-			return nil
-		}
 	}
 
 	lineData := inv.Lines.Data[0]
@@ -343,56 +386,7 @@ func (h *WebhookHandler) handleInvoicePaid(ctx context.Context, event *stripego.
 	payload.StripeSubscriptionId = stripeSubID
 	payload.StripeCustomerId = stripeCustomer.ID
 
-	if _, err := h.store.UpsertSubscription(ctx, workspace, payload); err != nil {
-		slog.Error("failed to upsert subscription from invoice",
-			log.BBError(err),
-			slog.String("workspace", workspace),
-			slog.String("stripe_subscription_id", stripeSubID),
-			slog.String("invoice_id", inv.ID),
-		)
-		return errors.Wrapf(err, "failed to upsert subscription for workspace %s", workspace)
-	}
-
-	if err := h.updateLicense(ctx, workspace, payload); err != nil {
-		slog.Error("failed to update license after invoice paid",
-			log.BBError(err),
-			slog.String("workspace", workspace),
-			slog.String("stripe_subscription_id", stripeSubID),
-			slog.String("invoice_id", inv.ID),
-		)
-		return errors.Wrapf(err, "failed to update license for workspace %s", workspace)
-	}
-	return nil
-}
-
-// updateLicense generates a license JWT from the subscription payload and stores it.
-// For non-ACTIVE subscriptions, stores an empty license (reverts to FREE plan).
-func (h *WebhookHandler) updateLicense(ctx context.Context, workspace string, payload *storepb.SubscriptionPayload) error {
-	var license string
-
-	if payload.Status == storepb.SubscriptionPayload_ACTIVE {
-		var expiresAt time.Time
-		if payload.ExpiresAt != nil {
-			// Add 24h grace period to the license to avoid service disruption
-			// from billing cycle delays. The subscription stores the real Stripe
-			// expiry; only the license JWT gets the extended time.
-			expiresAt = payload.ExpiresAt.AsTime().Add(24 * time.Hour)
-		}
-
-		var err error
-		license, err = h.licenseService.CreateLicense(&enterprise.LicenseParams{
-			Plan:        payload.Plan.String(),
-			Seats:       int(payload.Seat),
-			Instances:   int(payload.InstanceCount),
-			WorkspaceID: workspace,
-			ExpiresAt:   expiresAt,
-		})
-		if err != nil {
-			return errors.Wrap(err, "failed to create license JWT")
-		}
-	}
-
-	return h.licenseService.StoreLicense(ctx, workspace, license)
+	return h.saveTierEvent(ctx, workspace, event.Type, existing, payload)
 }
 
 // buildPayloadFromMetadata constructs a SubscriptionPayload from Stripe metadata.

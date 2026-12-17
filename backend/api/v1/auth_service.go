@@ -514,22 +514,14 @@ func (s *AuthService) provisionResolvedWorkspace(ctx context.Context, email, wor
 	return s.createSignupWorkspace(ctx, email, "Default workspace")
 }
 
-func (s *AuthService) cloudPricingSignup() bool {
-	return s.profile.SaaS && s.profile.CloudPricingSignup
-}
-
 func (s *AuthService) createSignupWorkspace(ctx context.Context, email, title string) (string, error) {
 	wsID, err := common.RandomString(16)
 	if err != nil {
 		return "", errors.Wrap(err, "failed to generate workspace ID")
 	}
-	payload := &storepb.WorkspacePayload{Title: title}
-	if s.cloudPricingSignup() {
-		payload.PricingVersion = storepb.WorkspacePayload_CLOUD
-	}
 	ws, err := s.store.CreateWorkspace(ctx, &store.WorkspaceMessage{
 		ResourceID:         wsID,
-		Payload:            payload,
+		Payload:            &storepb.WorkspacePayload{Title: title},
 		AdditionalSettings: s.getAdditionalWorkspaceSettings(),
 	}, email)
 	if err != nil {
@@ -827,7 +819,7 @@ func (s *AuthService) checkMFARequired(ctx context.Context, user *store.UserMess
 	if user.MFAConfig.GetOtpSecret() == "" {
 		return nil, nil
 	}
-	policy, err := s.licenseService.Entitlements(ctx, workspaceID)
+	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 	}
@@ -1293,7 +1285,7 @@ func getAccountRestriction(
 			AllowEmailCodeSignin:   setting.AllowEmailCodeSignin,
 		}
 
-		policy, err := licenseService.Entitlements(ctx, workspaceID)
+		policy, err := licenseService.FeaturePolicy(ctx, workspaceID)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 		}

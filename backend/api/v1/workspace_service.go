@@ -11,11 +11,13 @@ import (
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/pkg/errors"
+	stripego "github.com/stripe/stripe-go/v87"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/enterprise"
@@ -113,7 +115,7 @@ func (s *WorkspaceService) GetWorkspace(ctx context.Context, req *connect.Reques
 		}
 		result.Name = common.FormatWorkspace(ws.ResourceID)
 		result.Title = ws.Payload.GetTitle()
-		result.Logo = workspaceLogo(ws, s.profile.SaaS)
+		result.Logo = workspaceLogo(ctx, ws, s.profile.SaaS, s.licenseService)
 	}
 
 	return connect.NewResponse(result), nil
@@ -138,7 +140,7 @@ func (s *WorkspaceService) ListWorkspaces(ctx context.Context, _ *connect.Reques
 		result = append(result, &v1pb.Workspace{
 			Name:  common.FormatWorkspace(ws.ResourceID),
 			Title: ws.Payload.GetTitle(),
-			Logo:  workspaceLogo(ws, s.profile.SaaS),
+			Logo:  workspaceLogo(ctx, ws, s.profile.SaaS, s.licenseService),
 		})
 	}
 	return connect.NewResponse(&v1pb.ListWorkspacesResponse{Workspaces: result}), nil
@@ -189,17 +191,27 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *connect.Req
 	return connect.NewResponse(&v1pb.Workspace{
 		Name:  ws.Name,
 		Title: updated.Payload.GetTitle(),
-		Logo:  workspaceLogo(updated, s.profile.SaaS),
+		Logo:  workspaceLogo(ctx, updated, s.profile.SaaS, s.licenseService),
 	}), nil
 }
 
-// A workspace list can mix pricing versions. Use each row's own policy, not
-// the active workspace's subscription, without clearing stored branding.
-func workspaceLogo(ws *store.WorkspaceMessage, saas bool) string {
-	if saas && !ws.HasLegacyPricing() {
+// A list can mix pricing versions. Only the preview needs to resolve
+// unmarked workspaces individually before exposing stored branding.
+func workspaceLogo(ctx context.Context, ws *store.WorkspaceMessage, saas bool, licenses *enterprise.LicenseService) string {
+	logo := ws.Payload.GetLogo()
+	if logo == "" || !saas {
+		return logo
+	}
+	if !ws.HasLegacyPricing() {
 		return ""
 	}
-	return ws.Payload.GetLogo()
+	if licenses.CloudPricingPreview() {
+		cloud, err := licenses.IsCloudWorkspace(ctx, ws.ResourceID)
+		if err != nil || cloud {
+			return ""
+		}
+	}
+	return logo
 }
 
 // RotateDirectorySyncToken mints a new SCIM token and returns it once. Only the
@@ -269,9 +281,7 @@ func (s *WorkspaceService) GetIamPolicy(ctx context.Context, _ *connect.Request[
 	return connect.NewResponse(v1Policy), nil
 }
 
-// DeleteWorkspace soft-deletes a workspace. SaaS only.
-// Cancels any active Stripe subscription before deleting, then switches
-// to the next available workspace and returns new auth tokens.
+// DeleteWorkspace soft-deletes a SaaS workspace and switches to the next available one.
 func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Request[v1pb.DeleteWorkspaceRequest]) (*connect.Response[v1pb.LoginResponse], error) {
 	if err := s.authService.rejectMCPOriginatedTokenMint(ctx, req.Header(), "delete workspaces"); err != nil {
 		return nil, err
@@ -294,32 +304,95 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 		return nil, permissionDeniedError(ctx, errors.Errorf("cannot delete workspace %q from workspace %q", workspaceID, contextWorkspaceID))
 	}
 
-	// Cancel active Stripe subscription if any.
+	cloud, err := s.licenseService.IsCloudWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
 	sub, err := s.store.GetSubscriptionByWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check subscription"))
 	}
-	if sub != nil && sub.Payload != nil && sub.Payload.StripeSubscriptionId != "" {
-		cloud, err := s.licenseService.IsCloudWorkspace(ctx, workspaceID)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
-		}
-		if cloud {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("resolve the existing tiered subscription before deleting this workspace"))
-		}
-		if _, err := stripeplugin.CancelSubscription(sub.Payload.StripeSubscriptionId, workspaceID, true, "other", "Delete workspace"); err != nil {
-			slog.Warn("failed to cancel Stripe subscription during workspace deletion",
-				slog.String("workspace", workspaceID),
-				log.BBError(err),
-			)
-		}
+	if sub != nil && !s.store.MatchesBilling(sub, cloud) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot cancel a subscription that does not match workspace billing"))
 	}
-
-	if err := s.store.DeleteWorkspace(ctx, workspaceID); err != nil {
+	if cloud {
+		if sub != nil && sub.Payload.Status != storepb.SubscriptionPayload_CANCELED {
+			if err := s.closeCloudBilling(ctx, user, sub); err != nil {
+				return nil, err
+			}
+		}
+		err = s.store.DeleteCloudWorkspace(ctx, workspaceID)
+		if errors.Is(err, store.ErrCloudBillingUnresolved) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cancel the subscription and wait for cancellation to complete before deleting this workspace"))
+		}
+	} else {
+		if sub != nil && sub.Payload.GetStripeSubscriptionId() != "" {
+			if _, err := stripeplugin.CancelSubscription(sub.Payload.StripeSubscriptionId, workspaceID, true, "other", "Delete workspace"); err != nil {
+				slog.Warn("failed to cancel Stripe subscription during workspace deletion",
+					slog.String("workspace", workspaceID),
+					log.BBError(err),
+				)
+			}
+		}
+		err = s.store.DeleteWorkspace(ctx, workspaceID)
+	}
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete workspace"))
 	}
 
 	return s.switchAfterWorkspaceExit(ctx, user, workspaceID, req.Header())
+}
+
+// Workspace deletion and subscription management are separate permissions.
+// Finish the Stripe operation before the store locks and rechecks billing.
+func (s *WorkspaceService) closeCloudBilling(ctx context.Context, user *store.UserMessage, current *store.SubscriptionMessage) error {
+	ok, err := s.iamManager.CheckPermission(ctx, permission.SubscriptionManage, user, current.Workspace)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check billing permission"))
+	}
+	if !ok {
+		return permissionDeniedError(ctx, errors.Errorf("missing permission %q", permission.SubscriptionManage))
+	}
+	p := current.Payload
+	if p.Status == storepb.SubscriptionPayload_STATUS_UNSPECIFIED {
+		return expirePendingCloudCheckout(ctx, s.store, current)
+	}
+	if !managedCloudPurchase(current) || p.StripeCustomerId == "" || p.CloudCheckoutId == "" || p.GetCloudOrder().GetId() == "" ||
+		(p.PendingSeat > p.Seat && p.GetPreviousCloudOrder().GetId() == "") {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot cancel an unresolved Cloud purchase"))
+	}
+	sub, err := stripeplugin.GetSubscription(p.StripeSubscriptionId, nil)
+	if err != nil {
+		return cloudBillingError(err)
+	}
+	if !stripeplugin.MatchesCloudCancellation(sub, current.Workspace, p) {
+		return cloudSubscriptionChanged()
+	}
+	if sub.Status != stripego.SubscriptionStatusCanceled {
+		if !p.CloudCancelPending {
+			reservation := proto.CloneOf(p)
+			reservation.CloudCancelPending = true
+			current, err = reserveCloudBilling(ctx, s.store, current.Workspace, current, reservation)
+			if err != nil {
+				return err
+			}
+		}
+		if err := stripeplugin.CancelCloudSubscriptionImmediately(sub, current.Workspace); err != nil {
+			return cloudBillingError(err)
+		}
+	}
+	next := proto.CloneOf(p)
+	next.Status = storepb.SubscriptionPayload_CANCELED
+	next.PendingSeat = 0
+	next.CloudCancelAtPeriodEnd = false
+	next.PreviousCloudOrder = nil
+	next.CloudCancelPending = false
+	if err := saveCloudBilling(ctx, s.store, current.Workspace, current, next); err != nil && connect.CodeOf(err) != connect.CodeAborted {
+		return err
+	}
+	// The cancellation webhook can win the race; DeleteCloudWorkspace still
+	// requires a terminal record and rejects any replacement checkout.
+	return nil
 }
 
 // LeaveWorkspace removes the calling user from a workspace's IAM bindings,

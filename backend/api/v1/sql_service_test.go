@@ -222,7 +222,7 @@ func TestBuildExportQueryContextOmitsTimeoutWhenZero(t *testing.T) {
 
 func TestReadOnlyDataSourcePricingPolicy(t *testing.T) {
 	_, stores, _ := testcontainer.NewMetadataDB(t)
-	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
 	require.NoError(t, err)
 	service := &SQLService{store: stores, licenseService: licenses}
 	user := &store.UserMessage{Email: "reader@example.com"}

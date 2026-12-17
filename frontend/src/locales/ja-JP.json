@@ -5262,6 +5262,11 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> は {{currentPlan}} で制限されます。通常どおり使用できるように、できるだけ早くアップグレードしてください。",
     "plan": {
       "cloud": {
+        "description": "Bytebase がホストするワークスペースで、データベースの変更をレビューし、機密データへのアクセスを管理できます。",
+        "features": "利用できる機能",
+        "included": "{{users}} ユーザー分を含みます。インスタンスは最大 {{instances}} 台です。",
+        "price": "（追加ユーザー 1 人あたりの月額）",
+        "price-unavailable": "Cloud の料金を読み込めませんでした。",
         "title": "Cloud"
       },
       "enterprise": {

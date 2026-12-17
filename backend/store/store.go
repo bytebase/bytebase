@@ -21,6 +21,8 @@ type Store struct {
 	dbConnManager *DBConnectionManager
 	enableCache   bool
 
+	cloudPricingPreview CloudPricingPreview
+
 	// Cache.
 	authSecret     atomic.Pointer[string]
 	userEmailCache *expirable.LRU[string, *UserMessage]

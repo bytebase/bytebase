@@ -1456,7 +1456,7 @@ func validateEmailWithDomains(ctx context.Context, licenseService *enterprise.Li
 	if err := validateEndUserEmail(email); err != nil {
 		return err
 	}
-	policy, err := licenseService.Entitlements(ctx, workspaceID)
+	policy, err := licenseService.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 	}

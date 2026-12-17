@@ -11117,6 +11117,10 @@ components:
           type: string
           title: comment
           description: Optional free-form comment. Max 500 chars (Stripe limit).
+        etag:
+          type: string
+          title: etag
+          description: Required for CLOUD. Cancel only the subscription the caller reviewed.
       title: CancelPurchaseRequest
       additionalProperties: false
     bytebase.v1.ChangePasswordRequest:
@@ -11971,6 +11975,7 @@ components:
           type: integer
           title: seats
           format: int32
+          description: Total seats, including the plan's free allowance. CLOUD bills only the excess.
       title: CreatePurchaseRequest
       additionalProperties: false
     bytebase.v1.CreateReleaseRequest:
@@ -19051,8 +19056,42 @@ components:
           description: |-
             Amount that will be charged at the next renewal, in the smallest currency unit (e.g. cents).
              Empty when the subscription will not renew (e.g. scheduled to cancel at period end).
+        status:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PaymentInfo.Status'
+          title: status
+        seats:
+          type: integer
+          title: seats
+          format: int32
+          description: |-
+            Effective and requested total seats, including the free allowance.
+             Zero pending seats means there is no outstanding change.
+        pendingSeats:
+          type: integer
+          title: pending_seats
+          format: int32
+        etag:
+          type: string
+          title: etag
+          description: Pass this revision to UpdatePurchase or CancelPurchase.
+        effectiveTime:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
+          title: effective_time
+          description: When a scheduled reduction or cancellation will take effect.
       title: PaymentInfo
       additionalProperties: false
+    bytebase.v1.PaymentInfo.Status:
+      type: string
+      title: Status
+      enum:
+        - STATUS_UNSPECIFIED
+        - CHECKOUT_PENDING
+        - ACTIVE
+        - PAUSED
+        - CANCELED
+      description: Cloud billing details are available to subscription managers only.
     bytebase.v1.PeriodMetadata:
       type: object
       properties:
@@ -19609,7 +19648,9 @@ components:
           type: integer
           title: maximum_seat_count
           format: int32
-          description: 'Default seat limit: a positive seat count or -1 for unlimited.'
+          description: |-
+            Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+             caps the purchasable total; the base allowance is offer.free_seat_count.
         features:
           type: array
           items:
@@ -20222,7 +20263,8 @@ components:
           title: payment_url
           description: |-
             If set, redirect to this Stripe Checkout URL.
-             If empty, the update was applied directly using the existing payment method.
+             An empty URL does not confirm payment. Refresh the subscription to see
+             effective capacity and GetPaymentInfo for any pending change.
         sessionId:
           type: string
           title: session_id
@@ -23798,7 +23840,9 @@ components:
           type: integer
           title: seats
           format: int32
-          description: Seat limit from the license. Zero or negative values use the plan default.
+          description: |-
+            Effective total seats on CLOUD, otherwise the licensed seat limit.
+             Zero or negative values use the plan default.
           readOnly: true
         instances:
           type: integer
@@ -23838,7 +23882,7 @@ components:
         etag:
           type: string
           title: etag
-          description: Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
+          description: Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag.
           readOnly: true
         entitlements:
           allOf:
@@ -26119,6 +26163,7 @@ components:
           type: integer
           title: seats
           format: int32
+          description: New total seat count, not a delta. Cancel to return to the included allowance.
         etag:
           type: string
           title: etag

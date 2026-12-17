@@ -5262,6 +5262,11 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> on {{currentPlan}} will be restricted. Upgrade now to ensure continued access.",
     "plan": {
       "cloud": {
+        "description": "Review database changes and control access to sensitive data in a workspace hosted by Bytebase.",
+        "features": "Included features",
+        "included": "{{users}} users included. Up to {{instances}} instances.",
+        "price": "per additional user per month",
+        "price-unavailable": "Couldn't load Cloud pricing.",
         "title": "Cloud"
       },
       "enterprise": {

@@ -61,7 +61,7 @@ func TestCloudIdentityProviders(t *testing.T) {
 
 	t.Run("legacy and self-hosted retain stored providers", func(t *testing.T) {
 		for _, saas := range []bool{false, true} {
-			licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, saas, "")
+			licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, saas, "")
 			require.NoError(t, err)
 			auth := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: saas, ExternalURL: profile.ExternalURL}, nil)
 			login, err := auth.listLoginIdentityProviders(ctx, "legacy")

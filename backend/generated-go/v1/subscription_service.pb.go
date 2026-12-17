@@ -84,8 +84,8 @@ const (
 	PlanType_TEAM PlanType = 2
 	// Enterprise plan with advanced features and dedicated support.
 	PlanType_ENTERPRISE PlanType = 3
-	// Cloud includes the same features at every capacity level. This is not
-	// a purchasable tier or a valid self-hosted license.
+	// Cloud seat purchases change capacity only. This plan has no feature
+	// upgrades and is not a valid self-hosted license.
 	PlanType_CLOUD PlanType = 4
 )
 
@@ -404,6 +404,62 @@ func (PlanFeature) EnumDescriptor() ([]byte, []int) {
 	return file_v1_subscription_service_proto_rawDescGZIP(), []int{2}
 }
 
+// Cloud billing details are available to subscription managers only.
+type PaymentInfo_Status int32
+
+const (
+	PaymentInfo_STATUS_UNSPECIFIED PaymentInfo_Status = 0
+	PaymentInfo_CHECKOUT_PENDING   PaymentInfo_Status = 1
+	PaymentInfo_ACTIVE             PaymentInfo_Status = 2
+	PaymentInfo_PAUSED             PaymentInfo_Status = 3
+	PaymentInfo_CANCELED           PaymentInfo_Status = 4
+)
+
+// Enum value maps for PaymentInfo_Status.
+var (
+	PaymentInfo_Status_name = map[int32]string{
+		0: "STATUS_UNSPECIFIED",
+		1: "CHECKOUT_PENDING",
+		2: "ACTIVE",
+		3: "PAUSED",
+		4: "CANCELED",
+	}
+	PaymentInfo_Status_value = map[string]int32{
+		"STATUS_UNSPECIFIED": 0,
+		"CHECKOUT_PENDING":   1,
+		"ACTIVE":             2,
+		"PAUSED":             3,
+		"CANCELED":           4,
+	}
+)
+
+func (x PaymentInfo_Status) Enum() *PaymentInfo_Status {
+	p := new(PaymentInfo_Status)
+	*p = x
+	return p
+}
+
+func (x PaymentInfo_Status) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PaymentInfo_Status) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_subscription_service_proto_enumTypes[3].Descriptor()
+}
+
+func (PaymentInfo_Status) Type() protoreflect.EnumType {
+	return &file_v1_subscription_service_proto_enumTypes[3]
+}
+
+func (x PaymentInfo_Status) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PaymentInfo_Status.Descriptor instead.
+func (PaymentInfo_Status) EnumDescriptor() ([]byte, []int) {
+	return file_v1_subscription_service_proto_rawDescGZIP(), []int{11, 0}
+}
+
 type PurchasePlanAdditional_Type int32
 
 const (
@@ -434,11 +490,11 @@ func (x PurchasePlanAdditional_Type) String() string {
 }
 
 func (PurchasePlanAdditional_Type) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_subscription_service_proto_enumTypes[3].Descriptor()
+	return file_v1_subscription_service_proto_enumTypes[4].Descriptor()
 }
 
 func (PurchasePlanAdditional_Type) Type() protoreflect.EnumType {
-	return &file_v1_subscription_service_proto_enumTypes[3]
+	return &file_v1_subscription_service_proto_enumTypes[4]
 }
 
 func (x PurchasePlanAdditional_Type) Number() protoreflect.EnumNumber {
@@ -486,11 +542,11 @@ func (x PurchaseDiscount_Type) String() string {
 }
 
 func (PurchaseDiscount_Type) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_subscription_service_proto_enumTypes[4].Descriptor()
+	return file_v1_subscription_service_proto_enumTypes[5].Descriptor()
 }
 
 func (PurchaseDiscount_Type) Type() protoreflect.EnumType {
-	return &file_v1_subscription_service_proto_enumTypes[4]
+	return &file_v1_subscription_service_proto_enumTypes[5]
 }
 
 func (x PurchaseDiscount_Type) Number() protoreflect.EnumNumber {
@@ -663,10 +719,11 @@ func (x *UploadLicenseRequest) GetLicense() string {
 }
 
 type CreatePurchaseRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Plan          PlanType               `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
-	Interval      BillingInterval        `protobuf:"varint,2,opt,name=interval,proto3,enum=bytebase.v1.BillingInterval" json:"interval,omitempty"`
-	Seats         int32                  `protobuf:"varint,3,opt,name=seats,proto3" json:"seats,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Plan     PlanType               `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
+	Interval BillingInterval        `protobuf:"varint,2,opt,name=interval,proto3,enum=bytebase.v1.BillingInterval" json:"interval,omitempty"`
+	// Total seats, including the plan's free allowance. CLOUD bills only the excess.
+	Seats         int32 `protobuf:"varint,3,opt,name=seats,proto3" json:"seats,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -725,7 +782,8 @@ func (x *CreatePurchaseRequest) GetSeats() int32 {
 type PurchaseResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// If set, redirect to this Stripe Checkout URL.
-	// If empty, the update was applied directly using the existing payment method.
+	// An empty URL does not confirm payment. Refresh the subscription to see
+	// effective capacity and GetPaymentInfo for any pending change.
 	PaymentUrl string `protobuf:"bytes,1,opt,name=payment_url,json=paymentUrl,proto3" json:"payment_url,omitempty"`
 	// Stripe Checkout Session ID. Used to verify the session after redirect.
 	SessionId     string `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -872,11 +930,12 @@ func (x *VerifyCheckoutSessionResponse) GetStatus() string {
 }
 
 type UpdatePurchaseRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Plan          PlanType               `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
-	Interval      BillingInterval        `protobuf:"varint,2,opt,name=interval,proto3,enum=bytebase.v1.BillingInterval" json:"interval,omitempty"`
-	Seats         int32                  `protobuf:"varint,3,opt,name=seats,proto3" json:"seats,omitempty"`
-	Etag          string                 `protobuf:"bytes,4,opt,name=etag,proto3" json:"etag,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Plan     PlanType               `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
+	Interval BillingInterval        `protobuf:"varint,2,opt,name=interval,proto3,enum=bytebase.v1.BillingInterval" json:"interval,omitempty"`
+	// New total seat count, not a delta. Cancel to return to the included allowance.
+	Seats         int32  `protobuf:"varint,3,opt,name=seats,proto3" json:"seats,omitempty"`
+	Etag          string `protobuf:"bytes,4,opt,name=etag,proto3" json:"etag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -947,7 +1006,9 @@ type CancelPurchaseRequest struct {
 	// Required.
 	Feedback string `protobuf:"bytes,1,opt,name=feedback,proto3" json:"feedback,omitempty"`
 	// Optional free-form comment. Max 500 chars (Stripe limit).
-	Comment       string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	Comment string `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	// Required for CLOUD. Cancel only the subscription the caller reviewed.
+	Etag          string `protobuf:"bytes,3,opt,name=etag,proto3" json:"etag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -992,6 +1053,13 @@ func (x *CancelPurchaseRequest) GetFeedback() string {
 func (x *CancelPurchaseRequest) GetComment() string {
 	if x != nil {
 		return x.Comment
+	}
+	return ""
+}
+
+func (x *CancelPurchaseRequest) GetEtag() string {
+	if x != nil {
+		return x.Etag
 	}
 	return ""
 }
@@ -1045,9 +1113,18 @@ type PaymentInfo struct {
 	CancelAtPeriodEnd bool `protobuf:"varint,6,opt,name=cancel_at_period_end,json=cancelAtPeriodEnd,proto3" json:"cancel_at_period_end,omitempty"`
 	// Amount that will be charged at the next renewal, in the smallest currency unit (e.g. cents).
 	// Empty when the subscription will not renew (e.g. scheduled to cancel at period end).
-	NextPeriodPrice string `protobuf:"bytes,7,opt,name=next_period_price,json=nextPeriodPrice,proto3" json:"next_period_price,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	NextPeriodPrice string             `protobuf:"bytes,7,opt,name=next_period_price,json=nextPeriodPrice,proto3" json:"next_period_price,omitempty"`
+	Status          PaymentInfo_Status `protobuf:"varint,8,opt,name=status,proto3,enum=bytebase.v1.PaymentInfo_Status" json:"status,omitempty"`
+	// Effective and requested total seats, including the free allowance.
+	// Zero pending seats means there is no outstanding change.
+	Seats        int32 `protobuf:"varint,9,opt,name=seats,proto3" json:"seats,omitempty"`
+	PendingSeats int32 `protobuf:"varint,10,opt,name=pending_seats,json=pendingSeats,proto3" json:"pending_seats,omitempty"`
+	// Pass this revision to UpdatePurchase or CancelPurchase.
+	Etag string `protobuf:"bytes,11,opt,name=etag,proto3" json:"etag,omitempty"`
+	// When a scheduled reduction or cancellation will take effect.
+	EffectiveTime *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=effective_time,json=effectiveTime,proto3" json:"effective_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PaymentInfo) Reset() {
@@ -1127,6 +1204,41 @@ func (x *PaymentInfo) GetNextPeriodPrice() string {
 		return x.NextPeriodPrice
 	}
 	return ""
+}
+
+func (x *PaymentInfo) GetStatus() PaymentInfo_Status {
+	if x != nil {
+		return x.Status
+	}
+	return PaymentInfo_STATUS_UNSPECIFIED
+}
+
+func (x *PaymentInfo) GetSeats() int32 {
+	if x != nil {
+		return x.Seats
+	}
+	return 0
+}
+
+func (x *PaymentInfo) GetPendingSeats() int32 {
+	if x != nil {
+		return x.PendingSeats
+	}
+	return 0
+}
+
+func (x *PaymentInfo) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+func (x *PaymentInfo) GetEffectiveTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EffectiveTime
+	}
+	return nil
 }
 
 type PurchasePlan struct {
@@ -1465,7 +1577,8 @@ type Subscription struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Effective plan after license validation. An expired license resolves to FREE.
 	Plan PlanType `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
-	// Seat limit from the license. Zero or negative values use the plan default.
+	// Effective total seats on CLOUD, otherwise the licensed seat limit.
+	// Zero or negative values use the plan default.
 	Seats int32 `protobuf:"varint,2,opt,name=seats,proto3" json:"seats,omitempty"`
 	// Instance registration limit from the license. Only positive values override
 	// the plan default.
@@ -1479,7 +1592,7 @@ type Subscription struct {
 	OrgName     string                 `protobuf:"bytes,7,opt,name=org_name,json=orgName,proto3" json:"org_name,omitempty"`
 	// Whether high availability (multiple replicas) is enabled.
 	Ha bool `protobuf:"varint,8,opt,name=ha,proto3" json:"ha,omitempty"`
-	// Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
+	// Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag.
 	Etag string `protobuf:"bytes,9,opt,name=etag,proto3" json:"etag,omitempty"`
 	// Plan defaults with license overrides applied. Older servers may omit this
 	// field. A present but empty policy grants no features.
@@ -1872,7 +1985,8 @@ type PlanLimitConfig struct {
 	Type  PlanType               `protobuf:"varint,1,opt,name=type,proto3,enum=bytebase.v1.PlanType" json:"type,omitempty"`
 	// Default registration limit: a positive instance count or -1 for unlimited.
 	MaximumInstanceCount int32 `protobuf:"varint,2,opt,name=maximum_instance_count,json=maximumInstanceCount,proto3" json:"maximum_instance_count,omitempty"`
-	// Default seat limit: a positive seat count or -1 for unlimited.
+	// Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+	// caps the purchasable total; the base allowance is offer.free_seat_count.
 	MaximumSeatCount int32 `protobuf:"varint,3,opt,name=maximum_seat_count,json=maximumSeatCount,proto3" json:"maximum_seat_count,omitempty"`
 	// Additional grants specific to this plan, such as a support entitlement.
 	Features []PlanFeature `protobuf:"varint,4,rep,packed,name=features,proto3,enum=bytebase.v1.PlanFeature" json:"features,omitempty"`
@@ -2144,11 +2258,12 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\x04plan\x18\x01 \x01(\x0e2\x15.bytebase.v1.PlanTypeR\x04plan\x128\n" +
 	"\binterval\x18\x02 \x01(\x0e2\x1c.bytebase.v1.BillingIntervalR\binterval\x12\x14\n" +
 	"\x05seats\x18\x03 \x01(\x05R\x05seats\x12\x12\n" +
-	"\x04etag\x18\x04 \x01(\tR\x04etag\"M\n" +
+	"\x04etag\x18\x04 \x01(\tR\x04etag\"a\n" +
 	"\x15CancelPurchaseRequest\x12\x1a\n" +
 	"\bfeedback\x18\x01 \x01(\tR\bfeedback\x12\x18\n" +
-	"\acomment\x18\x02 \x01(\tR\acomment\"\x17\n" +
-	"\x15GetPaymentInfoRequest\"\x8a\x02\n" +
+	"\acomment\x18\x02 \x01(\tR\acomment\x12\x12\n" +
+	"\x04etag\x18\x03 \x01(\tR\x04etag\"\x17\n" +
+	"\x15GetPaymentInfoRequest\"\xb3\x04\n" +
 	"\vPaymentInfo\x12\x1f\n" +
 	"\vtotal_price\x18\x01 \x01(\tR\n" +
 	"totalPrice\x12\x1a\n" +
@@ -2159,7 +2274,21 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\vinvoice_url\x18\x05 \x01(\tR\n" +
 	"invoiceUrl\x12/\n" +
 	"\x14cancel_at_period_end\x18\x06 \x01(\bR\x11cancelAtPeriodEnd\x12*\n" +
-	"\x11next_period_price\x18\a \x01(\tR\x0fnextPeriodPrice\"\x81\x02\n" +
+	"\x11next_period_price\x18\a \x01(\tR\x0fnextPeriodPrice\x127\n" +
+	"\x06status\x18\b \x01(\x0e2\x1f.bytebase.v1.PaymentInfo.StatusR\x06status\x12\x14\n" +
+	"\x05seats\x18\t \x01(\x05R\x05seats\x12#\n" +
+	"\rpending_seats\x18\n" +
+	" \x01(\x05R\fpendingSeats\x12\x12\n" +
+	"\x04etag\x18\v \x01(\tR\x04etag\x12A\n" +
+	"\x0eeffective_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\reffectiveTime\"\\\n" +
+	"\x06Status\x12\x16\n" +
+	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10CHECKOUT_PENDING\x10\x01\x12\n" +
+	"\n" +
+	"\x06ACTIVE\x10\x02\x12\n" +
+	"\n" +
+	"\x06PAUSED\x10\x03\x12\f\n" +
+	"\bCANCELED\x10\x04\"\x81\x02\n" +
 	"\fPurchasePlan\x12)\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x15.bytebase.v1.PlanTypeR\x04type\x122\n" +
 	"\x15self_service_purchase\x18\x02 \x01(\bR\x13selfServicePurchase\x12E\n" +
@@ -2356,100 +2485,103 @@ func file_v1_subscription_service_proto_rawDescGZIP() []byte {
 	return file_v1_subscription_service_proto_rawDescData
 }
 
-var file_v1_subscription_service_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_v1_subscription_service_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
 var file_v1_subscription_service_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_v1_subscription_service_proto_goTypes = []any{
 	(BillingInterval)(0),                   // 0: bytebase.v1.BillingInterval
 	(PlanType)(0),                          // 1: bytebase.v1.PlanType
 	(PlanFeature)(0),                       // 2: bytebase.v1.PlanFeature
-	(PurchasePlanAdditional_Type)(0),       // 3: bytebase.v1.PurchasePlanAdditional.Type
-	(PurchaseDiscount_Type)(0),             // 4: bytebase.v1.PurchaseDiscount.Type
-	(*GetSubscriptionRequest)(nil),         // 5: bytebase.v1.GetSubscriptionRequest
-	(*ExportVCSProviderUsersRequest)(nil),  // 6: bytebase.v1.ExportVCSProviderUsersRequest
-	(*ExportVCSProviderUsersResponse)(nil), // 7: bytebase.v1.ExportVCSProviderUsersResponse
-	(*UploadLicenseRequest)(nil),           // 8: bytebase.v1.UploadLicenseRequest
-	(*CreatePurchaseRequest)(nil),          // 9: bytebase.v1.CreatePurchaseRequest
-	(*PurchaseResponse)(nil),               // 10: bytebase.v1.PurchaseResponse
-	(*VerifyCheckoutSessionRequest)(nil),   // 11: bytebase.v1.VerifyCheckoutSessionRequest
-	(*VerifyCheckoutSessionResponse)(nil),  // 12: bytebase.v1.VerifyCheckoutSessionResponse
-	(*UpdatePurchaseRequest)(nil),          // 13: bytebase.v1.UpdatePurchaseRequest
-	(*CancelPurchaseRequest)(nil),          // 14: bytebase.v1.CancelPurchaseRequest
-	(*GetPaymentInfoRequest)(nil),          // 15: bytebase.v1.GetPaymentInfoRequest
-	(*PaymentInfo)(nil),                    // 16: bytebase.v1.PaymentInfo
-	(*PurchasePlan)(nil),                   // 17: bytebase.v1.PurchasePlan
-	(*PurchasePlanAdditional)(nil),         // 18: bytebase.v1.PurchasePlanAdditional
-	(*PurchaseBillingMethod)(nil),          // 19: bytebase.v1.PurchaseBillingMethod
-	(*PurchaseDiscount)(nil),               // 20: bytebase.v1.PurchaseDiscount
-	(*ListPurchasePlansRequest)(nil),       // 21: bytebase.v1.ListPurchasePlansRequest
-	(*ListPurchasePlansResponse)(nil),      // 22: bytebase.v1.ListPurchasePlansResponse
-	(*Subscription)(nil),                   // 23: bytebase.v1.Subscription
-	(*SubscriptionEntitlements)(nil),       // 24: bytebase.v1.SubscriptionEntitlements
-	(*FeatureRequirement)(nil),             // 25: bytebase.v1.FeatureRequirement
-	(*PlanConfig)(nil),                     // 26: bytebase.v1.PlanConfig
-	(*FeatureGroup)(nil),                   // 27: bytebase.v1.FeatureGroup
-	(*PlanLimitConfig)(nil),                // 28: bytebase.v1.PlanLimitConfig
-	(*PlanOffer)(nil),                      // 29: bytebase.v1.PlanOffer
-	(*StartTrialRequest)(nil),              // 30: bytebase.v1.StartTrialRequest
-	nil,                                    // 31: bytebase.v1.PlanConfig.FeatureGroupsEntry
-	(*timestamppb.Timestamp)(nil),          // 32: google.protobuf.Timestamp
+	(PaymentInfo_Status)(0),                // 3: bytebase.v1.PaymentInfo.Status
+	(PurchasePlanAdditional_Type)(0),       // 4: bytebase.v1.PurchasePlanAdditional.Type
+	(PurchaseDiscount_Type)(0),             // 5: bytebase.v1.PurchaseDiscount.Type
+	(*GetSubscriptionRequest)(nil),         // 6: bytebase.v1.GetSubscriptionRequest
+	(*ExportVCSProviderUsersRequest)(nil),  // 7: bytebase.v1.ExportVCSProviderUsersRequest
+	(*ExportVCSProviderUsersResponse)(nil), // 8: bytebase.v1.ExportVCSProviderUsersResponse
+	(*UploadLicenseRequest)(nil),           // 9: bytebase.v1.UploadLicenseRequest
+	(*CreatePurchaseRequest)(nil),          // 10: bytebase.v1.CreatePurchaseRequest
+	(*PurchaseResponse)(nil),               // 11: bytebase.v1.PurchaseResponse
+	(*VerifyCheckoutSessionRequest)(nil),   // 12: bytebase.v1.VerifyCheckoutSessionRequest
+	(*VerifyCheckoutSessionResponse)(nil),  // 13: bytebase.v1.VerifyCheckoutSessionResponse
+	(*UpdatePurchaseRequest)(nil),          // 14: bytebase.v1.UpdatePurchaseRequest
+	(*CancelPurchaseRequest)(nil),          // 15: bytebase.v1.CancelPurchaseRequest
+	(*GetPaymentInfoRequest)(nil),          // 16: bytebase.v1.GetPaymentInfoRequest
+	(*PaymentInfo)(nil),                    // 17: bytebase.v1.PaymentInfo
+	(*PurchasePlan)(nil),                   // 18: bytebase.v1.PurchasePlan
+	(*PurchasePlanAdditional)(nil),         // 19: bytebase.v1.PurchasePlanAdditional
+	(*PurchaseBillingMethod)(nil),          // 20: bytebase.v1.PurchaseBillingMethod
+	(*PurchaseDiscount)(nil),               // 21: bytebase.v1.PurchaseDiscount
+	(*ListPurchasePlansRequest)(nil),       // 22: bytebase.v1.ListPurchasePlansRequest
+	(*ListPurchasePlansResponse)(nil),      // 23: bytebase.v1.ListPurchasePlansResponse
+	(*Subscription)(nil),                   // 24: bytebase.v1.Subscription
+	(*SubscriptionEntitlements)(nil),       // 25: bytebase.v1.SubscriptionEntitlements
+	(*FeatureRequirement)(nil),             // 26: bytebase.v1.FeatureRequirement
+	(*PlanConfig)(nil),                     // 27: bytebase.v1.PlanConfig
+	(*FeatureGroup)(nil),                   // 28: bytebase.v1.FeatureGroup
+	(*PlanLimitConfig)(nil),                // 29: bytebase.v1.PlanLimitConfig
+	(*PlanOffer)(nil),                      // 30: bytebase.v1.PlanOffer
+	(*StartTrialRequest)(nil),              // 31: bytebase.v1.StartTrialRequest
+	nil,                                    // 32: bytebase.v1.PlanConfig.FeatureGroupsEntry
+	(*timestamppb.Timestamp)(nil),          // 33: google.protobuf.Timestamp
 }
 var file_v1_subscription_service_proto_depIdxs = []int32{
 	1,  // 0: bytebase.v1.CreatePurchaseRequest.plan:type_name -> bytebase.v1.PlanType
 	0,  // 1: bytebase.v1.CreatePurchaseRequest.interval:type_name -> bytebase.v1.BillingInterval
 	1,  // 2: bytebase.v1.UpdatePurchaseRequest.plan:type_name -> bytebase.v1.PlanType
 	0,  // 3: bytebase.v1.UpdatePurchaseRequest.interval:type_name -> bytebase.v1.BillingInterval
-	1,  // 4: bytebase.v1.PurchasePlan.type:type_name -> bytebase.v1.PlanType
-	18, // 5: bytebase.v1.PurchasePlan.additionals:type_name -> bytebase.v1.PurchasePlanAdditional
-	19, // 6: bytebase.v1.PurchasePlan.billing_methods:type_name -> bytebase.v1.PurchaseBillingMethod
-	3,  // 7: bytebase.v1.PurchasePlanAdditional.type:type_name -> bytebase.v1.PurchasePlanAdditional.Type
-	0,  // 8: bytebase.v1.PurchaseBillingMethod.interval:type_name -> bytebase.v1.BillingInterval
-	20, // 9: bytebase.v1.PurchaseBillingMethod.discount:type_name -> bytebase.v1.PurchaseDiscount
-	4,  // 10: bytebase.v1.PurchaseDiscount.type:type_name -> bytebase.v1.PurchaseDiscount.Type
-	17, // 11: bytebase.v1.ListPurchasePlansResponse.plans:type_name -> bytebase.v1.PurchasePlan
-	1,  // 12: bytebase.v1.Subscription.plan:type_name -> bytebase.v1.PlanType
-	32, // 13: bytebase.v1.Subscription.expires_time:type_name -> google.protobuf.Timestamp
-	24, // 14: bytebase.v1.Subscription.entitlements:type_name -> bytebase.v1.SubscriptionEntitlements
-	2,  // 15: bytebase.v1.SubscriptionEntitlements.features:type_name -> bytebase.v1.PlanFeature
-	2,  // 16: bytebase.v1.SubscriptionEntitlements.instance_features:type_name -> bytebase.v1.PlanFeature
-	25, // 17: bytebase.v1.SubscriptionEntitlements.requirements:type_name -> bytebase.v1.FeatureRequirement
-	2,  // 18: bytebase.v1.FeatureRequirement.feature:type_name -> bytebase.v1.PlanFeature
-	1,  // 19: bytebase.v1.FeatureRequirement.minimum_plan:type_name -> bytebase.v1.PlanType
-	28, // 20: bytebase.v1.PlanConfig.plans:type_name -> bytebase.v1.PlanLimitConfig
-	2,  // 21: bytebase.v1.PlanConfig.instance_features:type_name -> bytebase.v1.PlanFeature
-	31, // 22: bytebase.v1.PlanConfig.feature_groups:type_name -> bytebase.v1.PlanConfig.FeatureGroupsEntry
-	2,  // 23: bytebase.v1.FeatureGroup.features:type_name -> bytebase.v1.PlanFeature
-	1,  // 24: bytebase.v1.PlanLimitConfig.type:type_name -> bytebase.v1.PlanType
-	2,  // 25: bytebase.v1.PlanLimitConfig.features:type_name -> bytebase.v1.PlanFeature
-	29, // 26: bytebase.v1.PlanLimitConfig.offer:type_name -> bytebase.v1.PlanOffer
-	1,  // 27: bytebase.v1.PlanLimitConfig.upgrade_targets:type_name -> bytebase.v1.PlanType
-	1,  // 28: bytebase.v1.PlanLimitConfig.legacy_cloud_upgrade_targets:type_name -> bytebase.v1.PlanType
-	0,  // 29: bytebase.v1.PlanOffer.intervals:type_name -> bytebase.v1.BillingInterval
-	27, // 30: bytebase.v1.PlanConfig.FeatureGroupsEntry.value:type_name -> bytebase.v1.FeatureGroup
-	5,  // 31: bytebase.v1.SubscriptionService.GetSubscription:input_type -> bytebase.v1.GetSubscriptionRequest
-	6,  // 32: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:input_type -> bytebase.v1.ExportVCSProviderUsersRequest
-	8,  // 33: bytebase.v1.SubscriptionService.UploadLicense:input_type -> bytebase.v1.UploadLicenseRequest
-	30, // 34: bytebase.v1.SubscriptionService.StartTrial:input_type -> bytebase.v1.StartTrialRequest
-	9,  // 35: bytebase.v1.SubscriptionService.CreatePurchase:input_type -> bytebase.v1.CreatePurchaseRequest
-	13, // 36: bytebase.v1.SubscriptionService.UpdatePurchase:input_type -> bytebase.v1.UpdatePurchaseRequest
-	14, // 37: bytebase.v1.SubscriptionService.CancelPurchase:input_type -> bytebase.v1.CancelPurchaseRequest
-	15, // 38: bytebase.v1.SubscriptionService.GetPaymentInfo:input_type -> bytebase.v1.GetPaymentInfoRequest
-	11, // 39: bytebase.v1.SubscriptionService.VerifyCheckoutSession:input_type -> bytebase.v1.VerifyCheckoutSessionRequest
-	21, // 40: bytebase.v1.SubscriptionService.ListPurchasePlans:input_type -> bytebase.v1.ListPurchasePlansRequest
-	23, // 41: bytebase.v1.SubscriptionService.GetSubscription:output_type -> bytebase.v1.Subscription
-	7,  // 42: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:output_type -> bytebase.v1.ExportVCSProviderUsersResponse
-	23, // 43: bytebase.v1.SubscriptionService.UploadLicense:output_type -> bytebase.v1.Subscription
-	23, // 44: bytebase.v1.SubscriptionService.StartTrial:output_type -> bytebase.v1.Subscription
-	10, // 45: bytebase.v1.SubscriptionService.CreatePurchase:output_type -> bytebase.v1.PurchaseResponse
-	10, // 46: bytebase.v1.SubscriptionService.UpdatePurchase:output_type -> bytebase.v1.PurchaseResponse
-	10, // 47: bytebase.v1.SubscriptionService.CancelPurchase:output_type -> bytebase.v1.PurchaseResponse
-	16, // 48: bytebase.v1.SubscriptionService.GetPaymentInfo:output_type -> bytebase.v1.PaymentInfo
-	12, // 49: bytebase.v1.SubscriptionService.VerifyCheckoutSession:output_type -> bytebase.v1.VerifyCheckoutSessionResponse
-	22, // 50: bytebase.v1.SubscriptionService.ListPurchasePlans:output_type -> bytebase.v1.ListPurchasePlansResponse
-	41, // [41:51] is the sub-list for method output_type
-	31, // [31:41] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	3,  // 4: bytebase.v1.PaymentInfo.status:type_name -> bytebase.v1.PaymentInfo.Status
+	33, // 5: bytebase.v1.PaymentInfo.effective_time:type_name -> google.protobuf.Timestamp
+	1,  // 6: bytebase.v1.PurchasePlan.type:type_name -> bytebase.v1.PlanType
+	19, // 7: bytebase.v1.PurchasePlan.additionals:type_name -> bytebase.v1.PurchasePlanAdditional
+	20, // 8: bytebase.v1.PurchasePlan.billing_methods:type_name -> bytebase.v1.PurchaseBillingMethod
+	4,  // 9: bytebase.v1.PurchasePlanAdditional.type:type_name -> bytebase.v1.PurchasePlanAdditional.Type
+	0,  // 10: bytebase.v1.PurchaseBillingMethod.interval:type_name -> bytebase.v1.BillingInterval
+	21, // 11: bytebase.v1.PurchaseBillingMethod.discount:type_name -> bytebase.v1.PurchaseDiscount
+	5,  // 12: bytebase.v1.PurchaseDiscount.type:type_name -> bytebase.v1.PurchaseDiscount.Type
+	18, // 13: bytebase.v1.ListPurchasePlansResponse.plans:type_name -> bytebase.v1.PurchasePlan
+	1,  // 14: bytebase.v1.Subscription.plan:type_name -> bytebase.v1.PlanType
+	33, // 15: bytebase.v1.Subscription.expires_time:type_name -> google.protobuf.Timestamp
+	25, // 16: bytebase.v1.Subscription.entitlements:type_name -> bytebase.v1.SubscriptionEntitlements
+	2,  // 17: bytebase.v1.SubscriptionEntitlements.features:type_name -> bytebase.v1.PlanFeature
+	2,  // 18: bytebase.v1.SubscriptionEntitlements.instance_features:type_name -> bytebase.v1.PlanFeature
+	26, // 19: bytebase.v1.SubscriptionEntitlements.requirements:type_name -> bytebase.v1.FeatureRequirement
+	2,  // 20: bytebase.v1.FeatureRequirement.feature:type_name -> bytebase.v1.PlanFeature
+	1,  // 21: bytebase.v1.FeatureRequirement.minimum_plan:type_name -> bytebase.v1.PlanType
+	29, // 22: bytebase.v1.PlanConfig.plans:type_name -> bytebase.v1.PlanLimitConfig
+	2,  // 23: bytebase.v1.PlanConfig.instance_features:type_name -> bytebase.v1.PlanFeature
+	32, // 24: bytebase.v1.PlanConfig.feature_groups:type_name -> bytebase.v1.PlanConfig.FeatureGroupsEntry
+	2,  // 25: bytebase.v1.FeatureGroup.features:type_name -> bytebase.v1.PlanFeature
+	1,  // 26: bytebase.v1.PlanLimitConfig.type:type_name -> bytebase.v1.PlanType
+	2,  // 27: bytebase.v1.PlanLimitConfig.features:type_name -> bytebase.v1.PlanFeature
+	30, // 28: bytebase.v1.PlanLimitConfig.offer:type_name -> bytebase.v1.PlanOffer
+	1,  // 29: bytebase.v1.PlanLimitConfig.upgrade_targets:type_name -> bytebase.v1.PlanType
+	1,  // 30: bytebase.v1.PlanLimitConfig.legacy_cloud_upgrade_targets:type_name -> bytebase.v1.PlanType
+	0,  // 31: bytebase.v1.PlanOffer.intervals:type_name -> bytebase.v1.BillingInterval
+	28, // 32: bytebase.v1.PlanConfig.FeatureGroupsEntry.value:type_name -> bytebase.v1.FeatureGroup
+	6,  // 33: bytebase.v1.SubscriptionService.GetSubscription:input_type -> bytebase.v1.GetSubscriptionRequest
+	7,  // 34: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:input_type -> bytebase.v1.ExportVCSProviderUsersRequest
+	9,  // 35: bytebase.v1.SubscriptionService.UploadLicense:input_type -> bytebase.v1.UploadLicenseRequest
+	31, // 36: bytebase.v1.SubscriptionService.StartTrial:input_type -> bytebase.v1.StartTrialRequest
+	10, // 37: bytebase.v1.SubscriptionService.CreatePurchase:input_type -> bytebase.v1.CreatePurchaseRequest
+	14, // 38: bytebase.v1.SubscriptionService.UpdatePurchase:input_type -> bytebase.v1.UpdatePurchaseRequest
+	15, // 39: bytebase.v1.SubscriptionService.CancelPurchase:input_type -> bytebase.v1.CancelPurchaseRequest
+	16, // 40: bytebase.v1.SubscriptionService.GetPaymentInfo:input_type -> bytebase.v1.GetPaymentInfoRequest
+	12, // 41: bytebase.v1.SubscriptionService.VerifyCheckoutSession:input_type -> bytebase.v1.VerifyCheckoutSessionRequest
+	22, // 42: bytebase.v1.SubscriptionService.ListPurchasePlans:input_type -> bytebase.v1.ListPurchasePlansRequest
+	24, // 43: bytebase.v1.SubscriptionService.GetSubscription:output_type -> bytebase.v1.Subscription
+	8,  // 44: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:output_type -> bytebase.v1.ExportVCSProviderUsersResponse
+	24, // 45: bytebase.v1.SubscriptionService.UploadLicense:output_type -> bytebase.v1.Subscription
+	24, // 46: bytebase.v1.SubscriptionService.StartTrial:output_type -> bytebase.v1.Subscription
+	11, // 47: bytebase.v1.SubscriptionService.CreatePurchase:output_type -> bytebase.v1.PurchaseResponse
+	11, // 48: bytebase.v1.SubscriptionService.UpdatePurchase:output_type -> bytebase.v1.PurchaseResponse
+	11, // 49: bytebase.v1.SubscriptionService.CancelPurchase:output_type -> bytebase.v1.PurchaseResponse
+	17, // 50: bytebase.v1.SubscriptionService.GetPaymentInfo:output_type -> bytebase.v1.PaymentInfo
+	13, // 51: bytebase.v1.SubscriptionService.VerifyCheckoutSession:output_type -> bytebase.v1.VerifyCheckoutSessionResponse
+	23, // 52: bytebase.v1.SubscriptionService.ListPurchasePlans:output_type -> bytebase.v1.ListPurchasePlansResponse
+	43, // [43:53] is the sub-list for method output_type
+	33, // [33:43] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_v1_subscription_service_proto_init() }
@@ -2463,7 +2595,7 @@ func file_v1_subscription_service_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_subscription_service_proto_rawDesc), len(file_v1_subscription_service_proto_rawDesc)),
-			NumEnums:      5,
+			NumEnums:      6,
 			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   1,

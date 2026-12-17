@@ -836,6 +836,7 @@
     - [VerifyCheckoutSessionResponse](#bytebase-v1-VerifyCheckoutSessionResponse)
   
     - [BillingInterval](#bytebase-v1-BillingInterval)
+    - [PaymentInfo.Status](#bytebase-v1-PaymentInfo-Status)
     - [PlanFeature](#bytebase-v1-PlanFeature)
     - [PlanType](#bytebase-v1-PlanType)
     - [PurchaseDiscount.Type](#bytebase-v1-PurchaseDiscount-Type)
@@ -13454,6 +13455,7 @@ SheetService manages SQL scripts and saved queries.
 | ----- | ---- | ----- | ----------- |
 | feedback | [string](#string) |  | Reason the customer is canceling. Maps to Stripe&#39;s cancellation_details.feedback. Valid Stripe values: &#34;customer_service&#34;, &#34;low_quality&#34;, &#34;missing_features&#34;, &#34;switched_service&#34;, &#34;too_complex&#34;, &#34;too_expensive&#34;, &#34;unused&#34;, &#34;other&#34;. Required. |
 | comment | [string](#string) |  | Optional free-form comment. Max 500 chars (Stripe limit). |
+| etag | [string](#string) |  | Required for CLOUD. Cancel only the subscription the caller reviewed. |
 
 
 
@@ -13470,7 +13472,7 @@ SheetService manages SQL scripts and saved queries.
 | ----- | ---- | ----- | ----------- |
 | plan | [PlanType](#bytebase-v1-PlanType) |  |  |
 | interval | [BillingInterval](#bytebase-v1-BillingInterval) |  |  |
-| seats | [int32](#int32) |  |  |
+| seats | [int32](#int32) |  | Total seats, including the plan&#39;s free allowance. CLOUD bills only the excess. |
 
 
 
@@ -13593,6 +13595,11 @@ A display hint, not an access check. Plans need not inherit each other&#39;s fea
 | invoice_url | [string](#string) |  | Stripe Billing Portal URL for invoice management. |
 | cancel_at_period_end | [bool](#bool) |  | Whether the subscription is scheduled to cancel at the end of the current billing period. |
 | next_period_price | [string](#string) |  | Amount that will be charged at the next renewal, in the smallest currency unit (e.g. cents). Empty when the subscription will not renew (e.g. scheduled to cancel at period end). |
+| status | [PaymentInfo.Status](#bytebase-v1-PaymentInfo-Status) |  |  |
+| seats | [int32](#int32) |  | Effective and requested total seats, including the free allowance. Zero pending seats means there is no outstanding change. |
+| pending_seats | [int32](#int32) |  |  |
+| etag | [string](#string) |  | Pass this revision to UpdatePurchase or CancelPurchase. |
+| effective_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When a scheduled reduction or cancellation will take effect. |
 
 
 
@@ -13643,7 +13650,7 @@ Defaults for one plan before license overrides.
 | ----- | ---- | ----- | ----------- |
 | type | [PlanType](#bytebase-v1-PlanType) |  |  |
 | maximum_instance_count | [int32](#int32) |  | Default registration limit: a positive instance count or -1 for unlimited. |
-| maximum_seat_count | [int32](#int32) |  | Default seat limit: a positive seat count or -1 for unlimited. |
+| maximum_seat_count | [int32](#int32) |  | Seat limit: a positive seat count or -1 for unlimited. On CLOUD this caps the purchasable total; the base allowance is offer.free_seat_count. |
 | features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Additional grants specific to this plan, such as a support entitlement. |
 | groups | [string](#string) | repeated | Named groups to include. Each feature must occur only once across all referenced groups and the plan-specific features. |
 | audit_log_retention_days | [int32](#int32) |  | Audit log visibility in days. Zero or omitted grants no visibility, even if the profile includes audit logs. Use -1 for unlimited visibility. |
@@ -13753,7 +13760,7 @@ Purchase terms, independent of the features and limits a workspace receives.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| payment_url | [string](#string) |  | If set, redirect to this Stripe Checkout URL. If empty, the update was applied directly using the existing payment method. |
+| payment_url | [string](#string) |  | If set, redirect to this Stripe Checkout URL. An empty URL does not confirm payment. Refresh the subscription to see effective capacity and GetPaymentInfo for any pending change. |
 | session_id | [string](#string) |  | Stripe Checkout Session ID. Used to verify the session after redirect. |
 
 
@@ -13781,14 +13788,14 @@ rather than inferring them from the plan or the license claims below.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | plan | [PlanType](#bytebase-v1-PlanType) |  | Effective plan after license validation. An expired license resolves to FREE. |
-| seats | [int32](#int32) |  | Seat limit from the license. Zero or negative values use the plan default. |
+| seats | [int32](#int32) |  | Effective total seats on CLOUD, otherwise the licensed seat limit. Zero or negative values use the plan default. |
 | instances | [int32](#int32) |  | Instance registration limit from the license. Only positive values override the plan default. |
 | active_instances | [int32](#int32) |  | Licensed activation limit, not the number of instances currently activated. Zero means no activation slots; a negative value means unlimited. |
 | expires_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | License expiration, retained even when the workspace falls back to FREE. |
 | trialing | [bool](#bool) |  |  |
 | org_name | [string](#string) |  |  |
 | ha | [bool](#bool) |  | Whether high availability (multiple replicas) is enabled. |
-| etag | [string](#string) |  | Etag for optimistic concurrency on purchase updates. Only set in SaaS mode. |
+| etag | [string](#string) |  | Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag. |
 | entitlements | [SubscriptionEntitlements](#bytebase-v1-SubscriptionEntitlements) |  | Plan defaults with license overrides applied. Older servers may omit this field. A present but empty policy grants no features. |
 
 
@@ -13829,7 +13836,7 @@ Each maximum is a capacity, not current usage; -1 means unlimited.
 | ----- | ---- | ----- | ----------- |
 | plan | [PlanType](#bytebase-v1-PlanType) |  |  |
 | interval | [BillingInterval](#bytebase-v1-BillingInterval) |  |  |
-| seats | [int32](#int32) |  |  |
+| seats | [int32](#int32) |  | New total seat count, not a delta. Cancel to return to the included allowance. |
 | etag | [string](#string) |  |  |
 
 
@@ -13894,6 +13901,21 @@ Each maximum is a capacity, not current usage; -1 means unlimited.
 | BILLING_INTERVAL_UNSPECIFIED | 0 |  |
 | MONTH | 1 |  |
 | YEAR | 2 |  |
+
+
+
+<a name="bytebase-v1-PaymentInfo-Status"></a>
+
+### PaymentInfo.Status
+Cloud billing details are available to subscription managers only.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| STATUS_UNSPECIFIED | 0 |  |
+| CHECKOUT_PENDING | 1 |  |
+| ACTIVE | 2 |  |
+| PAUSED | 3 |  |
+| CANCELED | 4 |  |
 
 
 
@@ -13992,7 +14014,7 @@ Identifies a subscription plan. Enum values do not define a feature hierarchy.
 | FREE | 1 | Free plan with basic features and no cost. |
 | TEAM | 2 | Existing Team licenses and legacy Cloud subscriptions. |
 | ENTERPRISE | 3 | Enterprise plan with advanced features and dedicated support. |
-| CLOUD | 4 | Cloud includes the same features at every capacity level. This is not a purchasable tier or a valid self-hosted license. |
+| CLOUD | 4 | Cloud seat purchases change capacity only. This plan has no feature upgrades and is not a valid self-hosted license. |
 
 
 

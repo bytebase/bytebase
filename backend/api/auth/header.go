@@ -42,7 +42,7 @@ func GetTokenCookie(ctx context.Context, stores *store.Store, licenseService *en
 
 // A failed policy read must not extend a workspace's shorter token lifetime.
 func GetAccessTokenDuration(ctx context.Context, store *store.Store, licenseService *enterprise.LicenseService, workspaceID string) (time.Duration, error) {
-	policy, err := licenseService.Entitlements(ctx, workspaceID)
+	policy, err := licenseService.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
 		return 0, err
 	}

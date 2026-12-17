@@ -82,6 +82,8 @@ export declare type CreatePurchaseRequest = Message<"bytebase.v1.CreatePurchaseR
   interval: BillingInterval;
 
   /**
+   * Total seats, including the plan's free allowance. CLOUD bills only the excess.
+   *
    * @generated from field: int32 seats = 3;
    */
   seats: number;
@@ -99,7 +101,8 @@ export declare const CreatePurchaseRequestSchema: GenMessage<CreatePurchaseReque
 export declare type PurchaseResponse = Message<"bytebase.v1.PurchaseResponse"> & {
   /**
    * If set, redirect to this Stripe Checkout URL.
-   * If empty, the update was applied directly using the existing payment method.
+   * An empty URL does not confirm payment. Refresh the subscription to see
+   * effective capacity and GetPaymentInfo for any pending change.
    *
    * @generated from field: string payment_url = 1;
    */
@@ -174,6 +177,8 @@ export declare type UpdatePurchaseRequest = Message<"bytebase.v1.UpdatePurchaseR
   interval: BillingInterval;
 
   /**
+   * New total seat count, not a delta. Cancel to return to the included allowance.
+   *
    * @generated from field: int32 seats = 3;
    */
   seats: number;
@@ -210,6 +215,13 @@ export declare type CancelPurchaseRequest = Message<"bytebase.v1.CancelPurchaseR
    * @generated from field: string comment = 2;
    */
   comment: string;
+
+  /**
+   * Required for CLOUD. Cancel only the subscription the caller reviewed.
+   *
+   * @generated from field: string etag = 3;
+   */
+  etag: string;
 };
 
 /**
@@ -277,6 +289,38 @@ export declare type PaymentInfo = Message<"bytebase.v1.PaymentInfo"> & {
    * @generated from field: string next_period_price = 7;
    */
   nextPeriodPrice: string;
+
+  /**
+   * @generated from field: bytebase.v1.PaymentInfo.Status status = 8;
+   */
+  status: PaymentInfo_Status;
+
+  /**
+   * Effective and requested total seats, including the free allowance.
+   * Zero pending seats means there is no outstanding change.
+   *
+   * @generated from field: int32 seats = 9;
+   */
+  seats: number;
+
+  /**
+   * @generated from field: int32 pending_seats = 10;
+   */
+  pendingSeats: number;
+
+  /**
+   * Pass this revision to UpdatePurchase or CancelPurchase.
+   *
+   * @generated from field: string etag = 11;
+   */
+  etag: string;
+
+  /**
+   * When a scheduled reduction or cancellation will take effect.
+   *
+   * @generated from field: google.protobuf.Timestamp effective_time = 12;
+   */
+  effectiveTime?: Timestamp | undefined;
 };
 
 /**
@@ -284,6 +328,43 @@ export declare type PaymentInfo = Message<"bytebase.v1.PaymentInfo"> & {
  * Use `create(PaymentInfoSchema)` to create a new message.
  */
 export declare const PaymentInfoSchema: GenMessage<PaymentInfo>;
+
+/**
+ * Cloud billing details are available to subscription managers only.
+ *
+ * @generated from enum bytebase.v1.PaymentInfo.Status
+ */
+export enum PaymentInfo_Status {
+  /**
+   * @generated from enum value: STATUS_UNSPECIFIED = 0;
+   */
+  STATUS_UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: CHECKOUT_PENDING = 1;
+   */
+  CHECKOUT_PENDING = 1,
+
+  /**
+   * @generated from enum value: ACTIVE = 2;
+   */
+  ACTIVE = 2,
+
+  /**
+   * @generated from enum value: PAUSED = 3;
+   */
+  PAUSED = 3,
+
+  /**
+   * @generated from enum value: CANCELED = 4;
+   */
+  CANCELED = 4,
+}
+
+/**
+ * Describes the enum bytebase.v1.PaymentInfo.Status.
+ */
+export declare const PaymentInfo_StatusSchema: GenEnum<PaymentInfo_Status>;
 
 /**
  * @generated from message bytebase.v1.PurchasePlan
@@ -491,7 +572,8 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
   plan: PlanType;
 
   /**
-   * Seat limit from the license. Zero or negative values use the plan default.
+   * Effective total seats on CLOUD, otherwise the licensed seat limit.
+   * Zero or negative values use the plan default.
    *
    * @generated from field: int32 seats = 2;
    */
@@ -538,7 +620,7 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
   ha: boolean;
 
   /**
-   * Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
+   * Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag.
    *
    * @generated from field: string etag = 9;
    */
@@ -730,7 +812,8 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
   maximumInstanceCount: number;
 
   /**
-   * Default seat limit: a positive seat count or -1 for unlimited.
+   * Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+   * caps the purchasable total; the base allowance is offer.free_seat_count.
    *
    * @generated from field: int32 maximum_seat_count = 3;
    */
@@ -917,8 +1000,8 @@ export enum PlanType {
   ENTERPRISE = 3,
 
   /**
-   * Cloud includes the same features at every capacity level. This is not
-   * a purchasable tier or a valid self-hosted license.
+   * Cloud seat purchases change capacity only. This plan has no feature
+   * upgrades and is not a valid self-hosted license.
    *
    * @generated from enum value: CLOUD = 4;
    */
