@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -97,6 +98,7 @@ type LicenseService struct {
 	config       *Config
 	saas         bool
 	sfGroup      singleflight.Group
+	cloudReads   cloudTermsReads
 	cache        *expirable.LRU[string, *v1pb.Subscription]
 	replicaCache atomic.Pointer[replicaCacheState]
 }
@@ -292,9 +294,48 @@ func (s *LicenseService) LoadSubscriptionFromDB(ctx context.Context, workspaceID
 	return s.readSubscription(ctx, workspaceID, false)
 }
 
+type cloudTermsReads struct {
+	group   singleflight.Group
+	started atomic.Uint64
+}
+
+// Only share a read that started after the caller arrived. A read already in
+// progress may predate a commit on another replica. Its waiters coalesce on
+// the next read instead, without caching Cloud terms between requests.
+func (r *cloudTermsReads) get(ctx context.Context, workspace string, read func(context.Context, string) (*store.CapacityTerms, error)) (*store.CapacityTerms, error) {
+	type snapshot struct {
+		sequence uint64
+		terms    *store.CapacityTerms
+	}
+	before := r.started.Load()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		value, err, _ := r.group.Do(workspace, func() (any, error) {
+			sequence := r.started.Add(1)
+			terms, err := read(ctx, workspace)
+			return snapshot{sequence, terms}, err
+		})
+		result, ok := value.(snapshot)
+		if !ok {
+			return nil, ErrPolicyUnavailable
+		}
+		if result.sequence > before {
+			return result.terms, err
+		}
+	}
+}
+
 func (s *LicenseService) readSubscription(ctx context.Context, workspaceID string, uncached bool) (*v1pb.Subscription, error) {
 	if s.saas {
-		terms, err := s.store.GetSaaSTerms(ctx, workspaceID)
+		var terms *store.CapacityTerms
+		var err error
+		if uncached {
+			terms, err = s.store.GetSaaSTerms(ctx, workspaceID)
+		} else {
+			terms, err = s.cloudReads.get(ctx, workspaceID, s.store.GetSaaSTerms)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -514,6 +555,17 @@ func verifiedState(subscription *v1pb.Subscription) *VerifiedState {
 func (s *LicenseService) IsUnifiedInstanceLicense(ctx context.Context, workspaceID string) bool {
 	policy, err := s.FeaturePolicy(ctx, workspaceID)
 	return err == nil && policy.Unified()
+}
+
+// InstanceActivation resolves a single workspace policy lazily for one response.
+// Explicitly activated instances do not need a license lookup.
+func (s *LicenseService) InstanceActivation(ctx context.Context, workspaceID string) func(*store.InstanceMessage) bool {
+	unified := sync.OnceValue(func() bool {
+		return s.IsUnifiedInstanceLicense(ctx, workspaceID)
+	})
+	return func(instance *store.InstanceMessage) bool {
+		return effectivelyActivated(instance, unified)
+	}
 }
 
 // IsInstanceEffectivelyActivated returns whether the instance can use instance-gated features.

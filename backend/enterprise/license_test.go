@@ -9,6 +9,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -236,6 +237,9 @@ func TestIsFeatureEnabledForInstanceSplitLicense(t *testing.T) {
 func TestInstanceActivationWithoutSubscriptionLookup(t *testing.T) {
 	// No store or license cache: these answers depend only on the instance.
 	service := &LicenseService{}
+	activated := service.InstanceActivation(t.Context(), "test-workspace")
+	require.False(t, activated(nil))
+	require.True(t, activated(&store.InstanceMessage{Metadata: &storepb.Instance{Activation: true}}))
 	require.False(t, service.IsInstanceEffectivelyActivated(t.Context(), "test-workspace", nil))
 	require.True(t, service.IsInstanceEffectivelyActivated(t.Context(), "test-workspace", &store.InstanceMessage{
 		Metadata: &storepb.Instance{Activation: true},
@@ -446,11 +450,68 @@ func TestLicenseReplacementAcrossReplicas(t *testing.T) {
 	_, err = reader.parseStoredLicense(current, "other", false)
 	require.ErrorIs(t, err, errInvalidLicense)
 
+	// A page uses one snapshot even when the license changes between rows.
+	activated := reader.InstanceActivation(ctx, workspace)
+	require.True(t, activated(&store.InstanceMessage{}))
 	require.NoError(t, writer.StoreLicense(ctx, workspace, ""))
+	require.True(t, activated(&store.InstanceMessage{}))
+	nextPage := reader.InstanceActivation(ctx, workspace)
+	require.False(t, nextPage(&store.InstanceMessage{}))
+	require.True(t, nextPage(&store.InstanceMessage{Metadata: &storepb.Instance{Activation: true}}))
 	free, err := reader.LoadEffectiveSubscription(ctx, workspace)
 	require.NoError(t, err)
 	require.Equal(t, v1pb.PlanType_FREE, free.Plan)
 	require.Error(t, reader.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW))
+}
+
+func TestCloudTermsCoalesceAfterInFlightRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var reads cloudTermsReads
+		first := make(chan struct{})
+		second := make(chan struct{})
+		calls := 0
+		read := func(_ context.Context, workspace string) (*store.CapacityTerms, error) {
+			if workspace != "cloud" {
+				return nil, ErrPolicyUnavailable
+			}
+			calls++
+			if calls == 1 {
+				<-first
+				return &store.CapacityTerms{License: "old"}, nil
+			}
+			<-second
+			return &store.CapacityTerms{Cloud: true}, nil
+		}
+		const waiters = 10
+		results := make(chan *store.CapacityTerms, waiters+1)
+		load := func() {
+			terms, err := reads.get(t.Context(), "cloud", read)
+			if err != nil {
+				t.Error(err)
+			}
+			results <- terms
+		}
+		go load()
+		synctest.Wait()
+		other, err := reads.get(t.Context(), "other", read)
+		require.ErrorIs(t, err, ErrPolicyUnavailable)
+		require.Nil(t, other)
+		for range waiters {
+			go load()
+		}
+		synctest.Wait()
+		close(first)
+		synctest.Wait()
+		require.Equal(t, "old", (<-results).License)
+		close(second)
+		synctest.Wait()
+		for range waiters {
+			require.True(t, (<-results).Cloud)
+		}
+		require.Equal(t, 2, calls)
+		load()
+		require.Equal(t, 3, calls)
+	})
 }
 
 func TestCloudSeatLifecycleAcrossReplicas(t *testing.T) {
