@@ -282,12 +282,14 @@ func (s *Store) ClaimAvailableTaskRuns(ctx context.Context, replicaID string) ([
 	return claimed, nil
 }
 
+// UpdateTaskRunStartAt marks a claimed task run as started. It returns a Conflict
+// error if the task run is no longer RUNNING, in which case it must not execute.
 func (s *Store) UpdateTaskRunStartAt(ctx context.Context, projectID string, taskRunID int64) error {
 	q := qb.Q().Space(`
 		UPDATE task_run
 		SET started_at = now(), updated_at = now()
-		WHERE id = ? AND project = ?
-	`, taskRunID, projectID)
+		WHERE id = ? AND project = ? AND status = ?
+	`, taskRunID, projectID, storepb.TaskRun_RUNNING.String())
 
 	query, args, err := q.ToSQL()
 	if err != nil {
@@ -303,7 +305,7 @@ func (s *Store) UpdateTaskRunStartAt(ctx context.Context, projectID string, task
 		return errors.Wrapf(err, "failed to get affected task run count")
 	}
 	if rowsAffected == 0 {
-		return errors.Errorf("task run %d not found in project %s", taskRunID, projectID)
+		return common.Errorf(common.Conflict, "task run %d in project %s is not running", taskRunID, projectID)
 	}
 	return nil
 }
@@ -607,7 +609,9 @@ func (*Store) patchTaskRunStatusImpl(ctx context.Context, txn *sql.Tx, patch *Ta
 	return &taskRun, nil
 }
 
-// BatchCancelTaskRuns updates non-running task runs to CANCELED.
+// BatchCancelTaskRuns updates task runs that have not started to CANCELED. That
+// includes RUNNING ones without started_at: a replica claimed them but has not
+// begun executing. Started ones are left for their replica to cancel.
 func (s *Store) BatchCancelTaskRuns(ctx context.Context, projectID string, taskRunIDs []int64) error {
 	if len(taskRunIDs) == 0 {
 		return nil
@@ -616,9 +620,9 @@ func (s *Store) BatchCancelTaskRuns(ctx context.Context, projectID string, taskR
 		UPDATE task_run
 		SET status = ?, updated_at = now()
 		WHERE id = ANY(?) AND project = ?
-		AND status IN (?, ?)
+		AND (status IN (?, ?) OR (status = ? AND started_at IS NULL))
 	`, storepb.TaskRun_CANCELED.String(), taskRunIDs, projectID,
-		storepb.TaskRun_PENDING.String(), storepb.TaskRun_AVAILABLE.String())
+		storepb.TaskRun_PENDING.String(), storepb.TaskRun_AVAILABLE.String(), storepb.TaskRun_RUNNING.String())
 
 	query, args, err := q.ToSQL()
 	if err != nil {

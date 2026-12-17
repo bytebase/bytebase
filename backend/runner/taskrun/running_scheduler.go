@@ -130,11 +130,6 @@ func (s *Scheduler) executeTaskRun(ctx context.Context, projectID string, taskRu
 		return errors.Errorf("executor not found for task type: %v", task.Type)
 	}
 
-	// Update started_at
-	if err := s.store.UpdateTaskRunStartAt(ctx, task.ProjectID, taskRunUID); err != nil {
-		return errors.Wrapf(err, "failed to update task run start at")
-	}
-
 	s.runs.Go(func() { s.runTaskRunOnce(ctx, taskRunUID, task, executor) })
 	return nil
 }
@@ -159,6 +154,16 @@ func (s *Scheduler) runTaskRunOnce(ctx context.Context, taskRunUID int64, task *
 	driverCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s.bus.RunningTaskRunsCancelFunc.Store(taskRunRef, cancel)
+
+	// Set started_at only after registering the cancel function: BatchCancelTaskRuns
+	// relies on a started task run having one to signal.
+	if err := s.store.UpdateTaskRunStartAt(ctx, task.ProjectID, taskRunUID); err != nil {
+		if common.ErrorCode(err) == common.Conflict {
+			return
+		}
+		slog.ErrorContext(ctx, "failed to update task run start at", log.BBError(err))
+		return
+	}
 
 	result, err := RunExecutorOnce(ctx, driverCtx, executor, task, taskRunUID)
 
