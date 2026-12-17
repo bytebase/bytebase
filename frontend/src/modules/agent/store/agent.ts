@@ -10,6 +10,7 @@ import {
   projectNamePrefix,
 } from "@/stores/modules/v1/common";
 import type { AccessGrant } from "@/types/proto-es/v1/access_grant_service_pb";
+import { storageKeyAiConversations } from "@/utils/storage-keys";
 import {
   actionReceiptKey,
   createAccessGrantActionReceipt,
@@ -137,6 +138,11 @@ import {
   protectsAgentChatFromDeletion,
   removeAgentHistoryChats,
 } from "./historyRetention";
+import {
+  appendLegacySqlChats,
+  isLegacySqlSourceIds,
+  resolveLegacySqlChats,
+} from "./legacySqlChats";
 import {
   canDiscardStoredAgentHistory,
   canRetireLegacyAgentState,
@@ -1515,10 +1521,8 @@ const normalizePersistedState = (
 
   return {
     currentChatId,
-    ...(Array.isArray(raw.legacySqlSourceIds) &&
-    raw.legacySqlSourceIds.length <= 20 &&
-    raw.legacySqlSourceIds.every((id) => typeof id === "string")
-      ? { legacySqlSourceIds: raw.legacySqlSourceIds as string[] }
+    ...(isLegacySqlSourceIds(raw.legacySqlSourceIds)
+      ? { legacySqlSourceIds: raw.legacySqlSourceIds }
       : {}),
     chats,
     messagesByChatId,
@@ -1847,6 +1851,7 @@ export interface AgentState {
 
   // Persistence
   setWorkspaceName: (workspaceName?: string, userEmail?: string) => boolean;
+  importLegacySqlChats: () => Promise<void>;
   saveWindowState: () => void;
   loadWindowState: () => void;
   saveState: () => void;
@@ -1902,6 +1907,7 @@ export const selectContinueChatForContext = (
       (chat) =>
         chat.context === context &&
         chat.workspaceName === workspaceName &&
+        !chat.legacySqlImport &&
         !chat.archived &&
         state.canSelectChat(chat.id)
     ) ?? null
@@ -2843,6 +2849,7 @@ export const createAgentStore = () => {
   let reclaimingStorage = false;
   let selectionRevision = 0;
   let scopeRevision = 0;
+  let legacySqlImportRevision = -1;
   const getWriter = (key: string) => {
     let writer = writersByScope.get(key);
     if (!writer) {
@@ -3479,6 +3486,7 @@ export const createAgentStore = () => {
 
         ensureCurrentChat: (page, context, workspaceName) => {
           const existing = _getChat(get().currentChatId);
+          if (existing?.legacySqlImport) return existing;
           if (existing) {
             const canBindContext =
               Boolean(context) &&
@@ -5718,6 +5726,60 @@ export const createAgentStore = () => {
           for (const chat of persistedState.chats)
             void get().recoverLegacyApiAttempts(chat.id);
           return true;
+        },
+
+        importLegacySqlChats: async () => {
+          const state = get();
+          const { workspaceName, userEmail } = state;
+          const key = currentScopeKey(state);
+          if (
+            !key ||
+            !workspaceName ||
+            !userEmail ||
+            !supportsAgentRunRecovery() ||
+            !ownsApiScope(state, key) ||
+            legacySqlImportRevision === scopeRevision
+          )
+            return;
+          legacySqlImportRevision = scopeRevision;
+          const sameScope = state.captureApiScope();
+          const stillOwned = () => sameScope() && ownsApiScope(get(), key);
+          try {
+            const storage = getSafeStorage();
+            if (!storage) return;
+            const sourceKey = storageKeyAiConversations(
+              workspaceName,
+              userEmail
+            );
+            const source = storage.getItem(sourceKey);
+            if (!source) return;
+            const chats = await resolveLegacySqlChats(
+              source,
+              workspaceName,
+              state,
+              useAppStore.getState().batchFetchDatabases
+            );
+            if (
+              !chats.length ||
+              !stillOwned() ||
+              !(await getWriter(key).flush())
+            )
+              return;
+            await withAgentPersistenceLock(key, () =>
+              withAgentStorageBudgetLock(() => {
+                if (
+                  !stillOwned() ||
+                  storage.getItem(sourceKey) !== source ||
+                  !get().syncState()
+                )
+                  return;
+                appendLegacySqlChats(storage, key, chats);
+                get().syncState();
+              })
+            );
+          } catch {
+            // This optional import never blocks normal Agent use or deletes the source.
+          }
         },
 
         saveWindowState: () => {

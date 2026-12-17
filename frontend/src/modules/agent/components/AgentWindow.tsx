@@ -976,6 +976,16 @@ export function AgentWindow() {
       storedWorkspaceName === workspace?.name &&
       storedUserEmail === userEmail
   );
+  useEffect(() => {
+    if (
+      visible &&
+      currentOwnerIdentity &&
+      ownerReady &&
+      !initializationFailure
+    ) {
+      void useAgentStore.getState().importLegacySqlChats();
+    }
+  }, [visible, ownerReady, initializationFailure, currentOwnerIdentity]);
   const dockBounds = useAgentDockBounds(
     visible && !minimized && ownerReady ? sqlEditorHost : undefined
   );

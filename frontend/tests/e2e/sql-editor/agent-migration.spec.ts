@@ -94,7 +94,7 @@ function agentWindow(page: Page) {
 }
 
 function launcher(page: Page) {
-  return page.getByRole("button", { name: "AI Assistant", exact: true });
+  return page.getByRole("button", { name: "Agent", exact: true });
 }
 
 async function openAgent(page: Page) {
@@ -868,7 +868,7 @@ test("live resizing preserves one running Agent and its draft across the dock bo
   }
 });
 
-test("legacy SQL history remains untouched while the shared Agent handles new chats", async ({
+test("legacy SQL history is copied once into the owning project as read-only transcripts", async ({
   page,
   provider,
 }) => {
@@ -879,7 +879,7 @@ test("legacy SQL history remains untouched while the shared Agent handles new ch
   const title = "Legacy sample SQL chat";
   const inaccessibleTitle = "Legacy inaccessible SQL chat";
   const legacyPrompt = "Show a sample query";
-  const prompt = "Explain SQL aliases without importing old chats.";
+  const prompt = "Explain SQL aliases.";
   const response = "Only the new SQL Editor conversation is active.";
   const content = ["Historical example", "", "```sql", exampleSql, "```"].join("\n");
   const createdTs = Date.now() - 60_000;
@@ -901,9 +901,13 @@ test("legacy SQL history remains untouched while the shared Agent handles new ch
       name: inaccessibleTitle,
       database: `${env.instance}/databases/agent_migration_missing_database`,
       instance: env.instance,
-      messageList: [],
+      messageList: [
+        { id: "missing-user", created_ts: createdTs, author: "USER", content: "Unavailable history", status: "DONE", error: "" },
+      ],
     }],
   });
+  let queries = 0;
+  page.on("request", request => { if (queryEndpoint.test(request.url())) queries++; });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${env.baseURL}/landing`);
   await page.evaluate(({ key, source }) => localStorage.setItem(key, source), { key, source });
@@ -919,33 +923,37 @@ test("legacy SQL history remains untouched while the shared Agent handles new ch
   await expect(agent.getByText(legacyPrompt, { exact: true })).toHaveCount(0);
   await expect(agent.getByText("Historical example", { exact: true })).toHaveCount(0);
 
-  const assertDeferredHistory = async () => {
+  const assertImportedHistory = async () => {
     await agent.getByRole("button", { name: "Chats", exact: true }).first().click();
     await expect(agent.getByRole("button", { name: prompt, exact: true })).toHaveCount(1);
     await expect(agent.getByRole("button", { name: prompt, exact: true })).toBeVisible();
-    await expect(agent.getByRole("button", { name: title, exact: true })).toHaveCount(0);
+    const imported = agent.getByRole("button", { name: title, exact: true });
+    await expect(imported).toHaveCount(1);
     await expect(agent.getByRole("button", { name: inaccessibleTitle, exact: true })).toHaveCount(0);
-    await agent.getByRole("button", { name: "View archived chats", exact: true }).click();
-    await expect(agent.locator("[data-agent-chat-row]")).toHaveCount(0);
-    await expect(agent.getByRole("button", { name: title, exact: true })).toHaveCount(0);
-    await expect(agent.getByRole("button", { name: inaccessibleTitle, exact: true })).toHaveCount(0);
+    await imported.click();
+    await expect(agent.getByText(legacyPrompt, { exact: true })).toBeVisible();
+    await expect(agent.getByText("Historical example", { exact: true })).toBeVisible();
+    await expect(agent.getByText("Read-only", { exact: true })).toBeVisible();
+    await expect(agent.locator("textarea")).toHaveCount(0);
+    await expect(agent.getByRole("button", { name: /^(Insert|Run query|Send|Resend message)$/ })).toHaveCount(0);
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(source);
   };
-  await assertDeferredHistory();
+  await assertImportedHistory();
   await page.reload();
   await openAgent(page);
   await agent.getByRole("button", { name: "Continue last chat", exact: true }).click();
   await expect(agent.getByText(response, { exact: true })).toBeVisible();
-  await assertDeferredHistory();
+  await assertImportedHistory();
 
   await page.goto(`${env.baseURL}/landing`);
   await page.getByRole("button", { name: "Agent", exact: true }).click();
   await expect(agent).toBeVisible();
-  await assertDeferredHistory();
+  await assertImportedHistory();
   await page.reload();
   await page.getByRole("button", { name: "Agent", exact: true }).click();
   await expect(agent).toBeVisible();
-  await assertDeferredHistory();
+  await assertImportedHistory();
+  expect(queries).toBe(0);
   expect(provider.calls).toBe(1);
   expect(provider.unexpectedCalls).toBe(0);
 });

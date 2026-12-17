@@ -8,10 +8,12 @@ import {
   AccessGrantSchema,
 } from "@/types/proto-es/v1/access_grant_service_pb";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
-import { Engine } from "@/types/proto-es/v1/common_pb";
+import { Engine, State } from "@/types/proto-es/v1/common_pb";
+import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
 import { WorkspaceApprovalSetting_Rule_Source as ApprovalSource } from "@/types/proto-es/v1/setting_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import { WorkspaceSchema } from "@/types/proto-es/v1/workspace_service_pb";
+import { storageKeyAiConversations } from "@/utils/storage-keys";
 import { actionReceiptKey } from "../logic/actionReceipt";
 import {
   fingerprintPreparedApiCall,
@@ -49,6 +51,9 @@ import {
 import { getAgentPreferencesKey } from "./preferences";
 import * as stateStorage from "./stateStorage";
 import { estimateAgentStorageBytes } from "./storageBudget";
+
+const createDatabase = (name: string, project: string) =>
+  create(DatabaseSchema$, { name, project, state: State.ACTIVE });
 
 const appIdentity = () => ({
   workspace: useAppStore.getState().workspace?.name ?? "",
@@ -12915,8 +12920,260 @@ describe("automatic history cleanup integration", () => {
     return store;
   };
 
-  test("previously imported SQL transcripts remain readable and read-only after migration is deferred", async () => {
-    const { storageKeyAiConversations } = await import("@/utils/storage-keys");
+  describe("legacy SQL import", () => {
+    const key = storageKeyAiConversations(workspaceName, TEST_USER_EMAIL);
+    const instance = "instances/main";
+    const database = instance + "/databases/orders";
+    const project = "projects/orders";
+    const conversation = {
+      id: "source",
+      name: "SQL history",
+      instance,
+      database,
+      created_ts: 10,
+      messageList: [
+        {
+          id: "q",
+          author: "USER",
+          content: "Write SQL",
+          created_ts: 10,
+          status: "DONE",
+          error: "",
+        },
+        {
+          id: "a",
+          author: "AI",
+          content: "SELECT 1;",
+          created_ts: 11,
+          status: "LOADING",
+          error: "",
+          toolCalls: [{}],
+          metadata: { actions: [{}] },
+        },
+      ],
+    };
+    const seed = (conversations: unknown[]) => {
+      const source = JSON.stringify({ version: 1, conversations });
+      mockStorage.setItem(key, source);
+      return source;
+    };
+    const resolved = (name = database, context = project) =>
+      createDatabase(name, context);
+    const lookup = () =>
+      vi.spyOn(useAppStore.getState(), "batchFetchDatabases");
+    beforeEach(() => {
+      setAppIdentity({
+        workspace: workspaceName,
+        user: "users/" + TEST_USER_EMAIL,
+      });
+      seed([conversation]);
+    });
+
+    test("resolves each database once, skips invalid or inaccessible chats, and copies only transcript fields", async () => {
+      const source = seed([
+        null,
+        { ...conversation, id: "empty", messageList: [] },
+        {
+          ...conversation,
+          id: "date",
+          messageList: [
+            {
+              ...conversation.messageList[0],
+              created_ts: Number.MAX_SAFE_INTEGER,
+            },
+          ],
+        },
+        { ...conversation, id: "bad", messageList: [{ author: "system" }] },
+        { ...conversation, id: "missing", database: database + "-missing" },
+        { ...conversation, id: "mismatch", database: database + "-mismatch" },
+        { ...conversation, id: "unknown", database: database + "-unknown" },
+        { ...conversation, id: "deleted", database: database + "-deleted" },
+        {
+          ...conversation,
+          id: "conflict",
+          instance: "projects/other/" + instance,
+          database: "projects/other/" + database,
+        },
+        { ...conversation, id: "wrong-instance", instance: "instances/other" },
+        conversation,
+        conversation,
+        { ...conversation, id: "other" },
+      ]);
+      const fetch = lookup().mockResolvedValue([
+        resolved(database + "-unknown", "projects/-"),
+        { ...resolved(database + "-deleted"), state: State.DELETED },
+        resolved("projects/other/" + database),
+        resolved(database + "-mismatch", project),
+        resolved(database + "-mismatch", "projects/other"),
+        resolved(),
+      ]);
+      const store = create();
+      const selected = s(store).currentChatId;
+      await s(store).importLegacySqlChats();
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        [
+          database + "-missing",
+          database + "-mismatch",
+          database + "-unknown",
+          database + "-deleted",
+          "projects/other/" + database,
+          database,
+        ],
+        true
+      );
+      expect(s(store).currentChatId).toBe(selected);
+      expect(s(store).legacySqlSourceIds?.slice().sort()).toEqual([
+        "other",
+        "source",
+      ]);
+      const id = "legacy-sql:source";
+      expect(s(store).getChat(id)).toMatchObject({
+        title: "SQL history",
+        context: project,
+        workspaceName,
+        createdTs: 10,
+        updatedTs: 11,
+        status: "idle",
+        archived: false,
+        legacySqlImport: {
+          sourceId: "source",
+          readOnly: true,
+          database,
+          instance,
+        },
+      });
+      expect(s(store).getMessages(id)).toEqual([
+        {
+          id: expect.any(String),
+          chatId: id,
+          role: "user",
+          createdTs: 10,
+          content: "Write SQL",
+          metadata: { legacySqlStatus: "DONE" },
+        },
+        {
+          id: expect.any(String),
+          chatId: id,
+          role: "assistant",
+          createdTs: 11,
+          content: "SELECT 1;",
+          metadata: { legacySqlStatus: "LOADING" },
+        },
+      ]);
+      expect(
+        selectContinueChatForContext(s(store), project, workspaceName)
+      ).toBeNull();
+      s(store).setCurrentChat(id);
+      const opened = s(store).ensureCurrentChat({
+        path: "/landing",
+        title: "Home",
+      });
+      expect(opened.id).toBe(id);
+      expect(opened.updatedTs).toBe(11);
+      expect(opened.page).toBeUndefined();
+      expect(mockStorage.getItem(key)).toBe(source);
+    });
+
+    test("concurrent imports preserve existing work and deleted transcripts do not return on reload", async () => {
+      const fetch = lookup().mockResolvedValue([resolved()]);
+      const first = create();
+      const second = create();
+      const current = s(first).createChat({ context: project });
+      s(first).setDraft(current.id, { text: "in progress" });
+      await Promise.all([
+        s(first).importLegacySqlChats(),
+        s(second).importLegacySqlChats(),
+      ]);
+      s(first).syncState();
+      expect(s(first).currentChatId).toBe(current.id);
+      expect(s(first).draftsByChatId[current.id]?.text).toBe("in progress");
+      const imported = create();
+      expect(s(imported).chats.filter((c) => c.legacySqlImport)).toHaveLength(
+        1
+      );
+      expect(s(imported).legacySqlSourceIds).toEqual(["source"]);
+      s(imported).archiveChat("legacy-sql:source");
+      expect(s(imported).deleteChat("legacy-sql:source")).toBe(true);
+      await s(imported).flushRunPersistence();
+      fetch.mockClear();
+      const reloaded = create();
+      await s(reloaded).importLegacySqlChats();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(s(reloaded).getChat("legacy-sql:source")).toBeFalsy();
+    });
+
+    test.each([
+      "{",
+      '{"version":2,"conversations":[]}',
+      "x".repeat(1024 * 1024 + 1),
+    ])(
+      "does not repair or delete an unreadable history #%#",
+      async (source) => {
+        mockStorage.setItem(key, source);
+        const fetch = lookup();
+        const store = create();
+        await s(store).importLegacySqlChats();
+        expect(fetch).not.toHaveBeenCalled();
+        expect(mockStorage.getItem(key)).toBe(source);
+        expect(s(store).legacySqlSourceIds).toBeUndefined();
+      }
+    );
+
+    test("does not copy a transcript removed during database lookup", async () => {
+      lookup().mockImplementation(async () => {
+        mockStorage.removeItem(key);
+        return [resolved()];
+      });
+      const store = create();
+      await s(store).importLegacySqlChats();
+      expect(s(store).legacySqlSourceIds).toBeUndefined();
+      expect(mockStorage.getItem(key)).toBeNull();
+    });
+
+    test("discards lookups after a user switch", async () => {
+      lookup().mockImplementation(async () => {
+        setAppIdentity({ user: "users/other@example.com" });
+        return [resolved()];
+      });
+      const store = create();
+      await s(store).importLegacySqlChats();
+      expect(s(store).legacySqlSourceIds).toBeUndefined();
+      expect(s(create()).getChat("legacy-sql:source")).toBeFalsy();
+    });
+
+    test.each(["quota", "budget"])(
+      "skips import without reclaiming history on %s pressure",
+      async (reason) => {
+        lookup().mockResolvedValue([resolved()]);
+        const store = create();
+        const chat = s(store).createChat({ context: project });
+        await s(store).flushRunPersistence();
+        const scope = getAgentStateKey(workspaceName);
+        const before = mockStorage.getItem(scope);
+        if (reason === "quota") {
+          const write = mockStorage.setItem.bind(mockStorage);
+          vi.spyOn(mockStorage, "setItem").mockImplementation((name, value) => {
+            if (name === scope && value.includes("legacy-sql:source"))
+              throw new DOMException("full", "QuotaExceededError");
+            write(name, value);
+          });
+        } else {
+          mockStorage.setItem(
+            "bb-agent-state-v3.other",
+            "x".repeat(cleanupTriggerBytes / 2)
+          );
+        }
+        await s(store).importLegacySqlChats();
+        expect(mockStorage.getItem(scope)).toBe(before);
+        expect(s(store).getChat(chat.id)).toBeTruthy();
+        expect(s(store).legacySqlSourceIds).toBeUndefined();
+        expect(s(store).storagePressure).toBeUndefined();
+        expect(mockStorage.getItem(key)).toBeTruthy();
+      }
+    );
+  });
+
+  test("previously imported SQL transcripts remain readable and read-only", async () => {
     const sourceKey = storageKeyAiConversations(workspaceName, TEST_USER_EMAIL);
     const source = '{"version":1,"conversations":[]}';
     mockStorage.setItem(sourceKey, source);
