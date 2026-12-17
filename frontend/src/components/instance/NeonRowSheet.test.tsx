@@ -103,10 +103,10 @@ const choose = async (trigger: HTMLElement, name: string | RegExp) => {
 test("holds every setting of a row", () => {
   render(<Harness />);
   expect(screen.getByLabelText("instance.instance-name")).toHaveValue(
-    "analytics / main"
+    "analytics"
   );
   expect(screen.getByLabelText("instance.neon.sheet.instance-id")).toHaveValue(
-    "neon-analytics-main"
+    "neon-analytics"
   );
   expect(screen.getByLabelText("common.environment")).toHaveTextContent(
     /shared-option/
@@ -216,7 +216,7 @@ test("resets a row to the shared settings", () => {
 });
 
 test("flags an instance ID that is invalid or used by another row", () => {
-  render(<Harness duplicateIds={new Set(["neon-analytics-main"])} />);
+  render(<Harness duplicateIds={new Set(["neon-analytics"])} />);
   expect(
     screen.getByLabelText("instance.neon.sheet.instance-id")
   ).toHaveAccessibleDescription("instance.neon.sheet.id-duplicate");

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -327,6 +328,13 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 	synced := make(map[string]bool)
 	for {
 		pending := notFoundSyncDatabases(spans, results, synced)
+		if columnMasking {
+			stale, err := (*qm).staleColumnSyncDatabases(ctx, instance, user, spans, results, synced)
+			if err != nil {
+				return nil, nil, duration, err
+			}
+			maps.Copy(pending, stale)
+		}
 		if len(pending) == 0 {
 			break
 		}
@@ -336,6 +344,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		for name := range pending {
 			synced[name] = true
 		}
+		(*qm).invalidateSchemas(pending)
 		slog.Debug("retry query after sync metadata", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 		spans, err = resolveSpans(ctx, true)
 		if err != nil {
@@ -345,7 +354,6 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 	// A table the first span did not find may surface a condition the
 	// pre-execution check could not see, or a field its document plan did not mask.
 	if len(synced) > 0 && maskingEnabled {
-		(*qm).invalidateSchemas(synced)
 		var refusal string
 		if docPlan, refusal, err = (*qm).check(ctx, instance, database, user, driver, spans, queryContext.Container, columnMasking, documentMasking); err != nil {
 			return nil, nil, duration, err
@@ -570,25 +578,73 @@ func BuildSpans(
 // skipped, since its rows need no masking.
 func notFoundSyncDatabases(spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, synced map[string]bool) map[string]bool {
 	databases := make(map[string]bool)
-	add := func(name string) {
-		if name != "" && !synced[name] {
-			databases[name] = true
-		}
-	}
 	for i, result := range results {
 		if i >= len(spans) || result.Error != "" || spans[i].LookupFailure() == nil {
 			continue
 		}
-		for _, tables := range []omnianalysis.ColumnSet{spans[i].SourceColumns, spans[i].TablesBehindViews} {
-			for table := range tables {
-				add(table.Database)
-			}
-		}
-		if notFound := spans[i].NotFoundError; notFound != nil && notFound.Database != nil {
-			add(*notFound.Database)
+		addReadDatabases(databases, spans[i], synced)
+		if notFound := spans[i].NotFoundError; notFound != nil && notFound.Database != nil && *notFound.Database != "" && !synced[*notFound.Database] {
+			databases[*notFound.Database] = true
 		}
 	}
 	return databases
+}
+
+// staleColumnSyncDatabases returns the unsynced databases a span reads when
+// masking would refuse its misaligned result and the result names a column the
+// span lacks, which proves the synced schema stale. A mismatch of known names,
+// such as hidden columns the span expands, is refused without a sync, since a
+// sync there could repeat on every query.
+func (m *queryMasker) staleColumnSyncDatabases(ctx context.Context, instance *store.InstanceMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, synced map[string]bool) (map[string]bool, error) {
+	databases := make(map[string]bool)
+	for i, result := range results {
+		if i >= len(spans) || !returnsUnresolvedColumn(spans[i], result) {
+			continue
+		}
+		reads := make(map[string]bool)
+		addReadDatabases(reads, spans[i], synced)
+		if len(reads) == 0 {
+			continue
+		}
+		touches, err := m.spanTouchesMaskedColumns(ctx, instance, user, spans[i])
+		if err != nil {
+			return nil, err
+		}
+		if touches {
+			maps.Copy(databases, reads)
+		}
+	}
+	return databases, nil
+}
+
+// returnsUnresolvedColumn reports whether a result that does not align with its
+// span has a column name that none of the span's results carries.
+func returnsUnresolvedColumn(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult) bool {
+	if span == nil || returnsPlan(span) || result.Error != "" || !columnsMisalignedWithSpan(span, result) {
+		return false
+	}
+	resolved := make(map[string]bool, len(span.Results))
+	for _, r := range span.Results {
+		resolved[strings.ToLower(r.Name)] = true
+	}
+	for _, name := range result.ColumnNames {
+		if !resolved[strings.ToLower(name)] {
+			return true
+		}
+	}
+	return false
+}
+
+// addReadDatabases adds to databases those not in synced that span reads,
+// directly or through views.
+func addReadDatabases(databases map[string]bool, span *omnianalysis.ResolvedSpan, synced map[string]bool) {
+	for _, tables := range []omnianalysis.ColumnSet{span.SourceColumns, span.TablesBehindViews} {
+		for table := range tables {
+			if table.Database != "" && !synced[table.Database] {
+				databases[table.Database] = true
+			}
+		}
+	}
 }
 
 // unresolvedColumnDatabases returns the databases whose stale metadata keeps

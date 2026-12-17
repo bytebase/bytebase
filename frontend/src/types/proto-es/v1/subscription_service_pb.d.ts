@@ -1391,9 +1391,10 @@ export enum PlanFeature {
   FEATURE_SHAREPOINT_EXPORT = 72,
 
   /**
-   * An AI model reviews the SQL of an issue.
+   * Unused: the AI SQL review needs no license.
    *
-   * @generated from enum value: FEATURE_AI_SQL_REVIEW = 73;
+   * @generated from enum value: FEATURE_AI_SQL_REVIEW = 73 [deprecated = true];
+   * @deprecated
    */
   FEATURE_AI_SQL_REVIEW = 73,
 }

@@ -8739,7 +8739,7 @@ InstanceService manages database instances and their connections.
 | GetInstance | [GetInstanceRequest](#bytebase-v1-GetInstanceRequest) | [Instance](#bytebase-v1-Instance) | Gets a database instance by name. Permissions required: bb.instances.get |
 | ListInstances | [ListInstancesRequest](#bytebase-v1-ListInstancesRequest) | [ListInstancesResponse](#bytebase-v1-ListInstancesResponse) | Lists database instances, optionally within a project. Permissions required: bb.instances.list |
 | CreateInstance | [CreateInstanceRequest](#bytebase-v1-CreateInstanceRequest) | [Instance](#bytebase-v1-Instance) | Creates a new database instance. Permissions required: bb.instances.create |
-| DiscoverNeonBranches | [DiscoverNeonBranchesRequest](#bytebase-v1-DiscoverNeonBranchesRequest) | [DiscoverNeonBranchesResponse](#bytebase-v1-DiscoverNeonBranchesResponse) | Discovers Neon branches without persisting the management API key. Permissions required: bb.instances.create |
+| DiscoverNeonBranches | [DiscoverNeonBranchesRequest](#bytebase-v1-DiscoverNeonBranchesRequest) | [DiscoverNeonBranchesResponse](#bytebase-v1-DiscoverNeonBranchesResponse) | Discovers each Neon project&#39;s default branch without persisting the management API key. Permissions required: bb.instances.create |
 | ImportInstances | [ImportInstancesRequest](#bytebase-v1-ImportInstancesRequest) | [ImportInstancesResponse](#bytebase-v1-ImportInstancesResponse) | Registers instances resolved from a vendor&#39;s control plane. Synchronous; entries succeed or fail independently and successes are not rolled back. Registration does not wait for instance synchronization. Permissions required: bb.instances.create |
 | PrepareSampleProjectInstance | [PrepareSampleProjectInstanceRequest](#bytebase-v1-PrepareSampleProjectInstanceRequest) | [Instance](#bytebase-v1-Instance) | Prepares a Sample Project Instance for a project. Permissions required: bb.instances.create |
 | UpdateInstance | [UpdateInstanceRequest](#bytebase-v1-UpdateInstanceRequest) | [Instance](#bytebase-v1-Instance) | Updates a database instance. Permissions required: bb.instances.update |
@@ -13989,7 +13989,7 @@ PlanFeature represents the available features in Bytebase
 | FEATURE_EMAIL_SUPPORT | 70 |  |
 | FEATURE_DEDICATED_SUPPORT_WITH_SLA | 71 |  |
 | FEATURE_SHAREPOINT_EXPORT | 72 | Upload exports to SharePoint. |
-| FEATURE_AI_SQL_REVIEW | 73 | An AI model reviews the SQL of an issue. |
+| FEATURE_AI_SQL_REVIEW | 73 | Unused: the AI SQL review needs no license. |
 
 
 

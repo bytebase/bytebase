@@ -335,16 +335,24 @@ func TestSensitiveData(t *testing.T) {
 	_, err = targetDB.ExecContext(ctx, `CREATE FUNCTION unsynced_rows() RETURNS TABLE(a int, b int) LANGUAGE sql AS 'SELECT 1, 2'`)
 	a.NoError(err)
 
-	// The span lists one placeholder column for the function, so tech_book's
-	// columns would shift onto the wrong maskers and author past the last one.
-	misalignedResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+	// Before a sync the span lists one placeholder column for the function, so
+	// tech_book's columns would shift onto the wrong maskers. The result names a
+	// and b, which the span lacks, so the query syncs and masks id and author
+	// where the database returns them.
+	functionResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
 		Name:      database.Name,
 		Statement: "SELECT * FROM unsynced_rows() f CROSS JOIN tech_book",
 	}))
 	a.NoError(err)
-	a.Len(misalignedResp.Msg.Results, 1)
-	a.Contains(misalignedResp.Msg.Results[0].Error, "masking cannot be applied: the query returned 5 columns but Bytebase resolved 4")
-	a.Empty(misalignedResp.Msg.Results[0].Rows)
+	a.Len(functionResp.Msg.Results, 1)
+	function := functionResp.Msg.Results[0]
+	a.Empty(function.Error)
+	a.Equal([]string{"a", "b", "id", "name", "author"}, function.ColumnNames)
+	a.Len(function.Rows, 3)
+	for _, row := range function.Rows {
+		a.Equal("******", row.Values[2].GetStringValue())
+		a.Equal("******", row.Values[4].GetStringValue())
+	}
 
 	unmaskedResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
 		Name:      database.Name,
@@ -354,6 +362,38 @@ func TestSensitiveData(t *testing.T) {
 	a.Len(unmaskedResp.Msg.Results, 1)
 	a.Equal([]string{"a", "b"}, unmaskedResp.Msg.Results[0].ColumnNames)
 	a.Len(unmaskedResp.Msg.Results[0].Rows, 1)
+
+	// A column added outside Bytebase is named in the result the same way.
+	_, err = targetDB.ExecContext(ctx, "ALTER TABLE tech_book ADD COLUMN isbn text DEFAULT 'unsynced'")
+	a.NoError(err)
+	addedColumnResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: queryTable,
+	}))
+	a.NoError(err)
+	a.Len(addedColumnResp.Msg.Results, 1)
+	addedColumn := addedColumnResp.Msg.Results[0]
+	a.Empty(addedColumn.Error)
+	a.Equal([]string{"id", "name", "author", "isbn"}, addedColumn.ColumnNames)
+	a.Len(addedColumn.Rows, 3)
+	for _, row := range addedColumn.Rows {
+		a.Equal("******", row.Values[0].GetStringValue())
+		a.Equal("******", row.Values[2].GetStringValue())
+		a.Equal("unsynced", row.Values[3].GetStringValue())
+	}
+
+	// A dropped column leaves every returned name known to the span, as a hidden
+	// column does, so the shifted result is refused without a sync.
+	_, err = targetDB.ExecContext(ctx, "ALTER TABLE tech_book DROP COLUMN isbn")
+	a.NoError(err)
+	droppedColumnResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: queryTable,
+	}))
+	a.NoError(err)
+	a.Len(droppedColumnResp.Msg.Results, 1)
+	a.Contains(droppedColumnResp.Msg.Results[0].Error, "masking cannot be applied: the query returned 3 columns but Bytebase resolved 4")
+	a.Empty(droppedColumnResp.Msg.Results[0].Rows)
 
 	// ghost synced with no columns. A column added outside Bytebase is masked by
 	// name once it syncs, so the condition on it must be refused before the

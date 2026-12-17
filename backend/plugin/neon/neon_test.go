@@ -120,16 +120,18 @@ func TestDiscoveryPartialBranchFailure(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"organizations":[{"id":"org-test"}]}`)
 		case "/projects":
 			require.Equal(t, "org-test", r.URL.Query().Get("org_id"))
-			_, _ = fmt.Fprint(w, `{"projects":[{"id":"project","name":"My project"}]}`)
-		case "/projects/project/branches":
-			_, _ = fmt.Fprint(w, `{"branches":[{"id":"br-first","name":"main"},{"id":"br-second","name":"dev"}]}`)
-		case "/projects/project/branches/br-first/databases":
+			_, _ = fmt.Fprint(w, `{"projects":[{"id":"project-a","name":"Broken project"},{"id":"project-b","name":"My project"}]}`)
+		case "/projects/project-a/branches":
+			_, _ = fmt.Fprint(w, `{"branches":[{"id":"br-first","name":"main","default":true}]}`)
+		case "/projects/project-b/branches":
+			_, _ = fmt.Fprint(w, `{"branches":[{"id":"br-second","name":"main","default":true}]}`)
+		case "/projects/project-a/branches/br-first/databases":
 			w.WriteHeader(403)
-		case "/projects/project/branches/br-second/databases":
+		case "/projects/project-b/branches/br-second/databases":
 			_, _ = fmt.Fprint(w, `{"databases":[{"name":"app","owner_name":"owner"}]}`)
-		case "/projects/project/branches/br-second/roles":
+		case "/projects/project-b/branches/br-second/roles":
 			_, _ = fmt.Fprint(w, `{"roles":[{"name":"owner","password":"should-not-be-retained"}]}`)
-		case "/projects/project/branches/br-second/endpoints":
+		case "/projects/project-b/branches/br-second/endpoints":
 			_, _ = fmt.Fprint(w, `{"endpoints":[{"branch_id":"br-second","host":"ep-test.aws.neon.tech","type":"read_write"}]}`)
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
@@ -208,7 +210,7 @@ func TestDiscoverProjectWithScopedKey(t *testing.T) {
 		case "/projects/project":
 			_, _ = fmt.Fprint(w, `{"project":{"id":"project","name":"Scoped project"}}`)
 		case "/projects/project/branches":
-			_, _ = fmt.Fprint(w, `{"branches":[{"id":"br-main","name":"main"}]}`)
+			_, _ = fmt.Fprint(w, `{"branches":[{"id":"br-main","name":"main","default":true}]}`)
 		case "/projects/project/branches/br-main/databases":
 			_, _ = fmt.Fprint(w, `{"databases":[{"name":"app","owner_name":"owner"}]}`)
 		case "/projects/project/branches/br-main/roles":

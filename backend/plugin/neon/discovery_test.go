@@ -13,20 +13,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDiscoveryPageEnrichesOnlyReturnedBranches(t *testing.T) {
+func TestDiscoveryDefaultOnlySkipsNonDefaultEnrichment(t *testing.T) {
 	var inspected []string
 	var mu sync.Mutex
+	projectCalls := 0
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/projects/project":
-			_, _ = fmt.Fprint(w, `{"project":{"id":"project","name":"Project"}}`)
-		case "/projects/project/branches":
+		case "/users/me/organizations":
+			_, _ = fmt.Fprint(w, `{"organizations":[{"id":"org-a"}]}`)
+		case "/projects":
+			projectCalls++
+			_, _ = fmt.Fprint(w, `{"projects":[{"id":"solo","name":"Solo"},{"id":"busy","name":"Busy"},{"id":"promoted","name":"Promoted"},{"id":"none","name":"None"}]}`)
+		case "/projects/solo/branches":
+			_, _ = fmt.Fprint(w, `{"branches":[{"id":"solo-main","name":"main","default":true}]}`)
+		case "/projects/busy/branches":
+			require.Empty(t, r.URL.Query().Get("cursor"), "should stop scanning branch pages once the default branch is found")
+			_, _ = fmt.Fprint(w, `{"branches":[{"id":"busy-main","name":"production","default":true},{"id":"busy-pr1","name":"preview/pr-1"}],"pagination":{"next":"more"}}`)
+		case "/projects/promoted/branches":
 			if r.URL.Query().Get("cursor") == "" {
-				_, _ = fmt.Fprint(w, `{"branches":[{"id":"b1","name":"One"},{"id":"b2","name":"Two"}],"pagination":{"next":"next"}}`)
+				_, _ = fmt.Fprint(w, `{"branches":[{"id":"old-root","name":"old"}],"pagination":{"next":"page-2"}}`)
 			} else {
-				require.Equal(t, "next", r.URL.Query().Get("cursor"))
-				_, _ = fmt.Fprint(w, `{"branches":[{"id":"b3","name":"Three"}]}`)
+				require.Equal(t, "page-2", r.URL.Query().Get("cursor"))
+				_, _ = fmt.Fprint(w, `{"branches":[{"id":"new-default","name":"main","default":true}]}`)
 			}
+		case "/projects/none/branches":
+			_, _ = fmt.Fprint(w, `{"branches":[{"id":"ephemeral-only","name":"dev"}]}`)
 		default:
 			parts := strings.Split(r.URL.Path, "/")
 			id := parts[4]
@@ -35,9 +46,9 @@ func TestDiscoveryPageEnrichesOnlyReturnedBranches(t *testing.T) {
 				mu.Lock()
 				inspected = append(inspected, id)
 				mu.Unlock()
-				_, _ = fmt.Fprint(w, `{"databases":[]}`)
+				_, _ = fmt.Fprint(w, `{"databases":[{"name":"neondb","owner_name":"neondb_owner"}]}`)
 			case "roles":
-				_, _ = fmt.Fprint(w, `{"roles":[]}`)
+				_, _ = fmt.Fprint(w, `{"roles":[{"name":"neondb_owner"}]}`)
 			case "endpoints":
 				_, _ = fmt.Fprintf(w, `{"endpoints":[{"branch_id":%q,"host":"ep.aws.neon.tech","type":"read_write"}]}`, id)
 			default:
@@ -45,18 +56,15 @@ func TestDiscoveryPageEnrichesOnlyReturnedBranches(t *testing.T) {
 			}
 		}
 	})
-	page, err := client.DiscoverPage(context.Background(), "project", 1, "")
+	page, err := client.DiscoverPage(context.Background(), "", 50, "")
 	require.NoError(t, err)
-	require.Equal(t, []string{"b1"}, inspected)
-	require.NotEmpty(t, page.NextPageToken)
-	raw, err := base64.RawURLEncoding.DecodeString(page.NextPageToken)
-	require.NoError(t, err)
-	require.NotContains(t, string(raw), "test-secret-key")
-	page, err = client.DiscoverPage(context.Background(), "project", 2, page.NextPageToken)
-	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"b1", "b2", "b3"}, inspected)
-	require.Len(t, page.Branches, 2)
 	require.Empty(t, page.NextPageToken)
+	require.Equal(t, 1, projectCalls)
+	require.ElementsMatch(t, []string{"solo-main", "busy-main", "new-default"}, inspected)
+	require.Len(t, page.Branches, 3)
+	require.Equal(t, "solo-main", page.Branches[0].ID)
+	require.Equal(t, "busy-main", page.Branches[1].ID)
+	require.Equal(t, "new-default", page.Branches[2].ID)
 }
 
 func TestDiscoveryContinuesAcrossProjectsAndOrganizations(t *testing.T) {
@@ -70,18 +78,20 @@ func TestDiscoveryContinuesAcrossProjectsAndOrganizations(t *testing.T) {
 					_, _ = fmt.Fprint(w, `{"projects":[{"id":"denied","name":"Denied"}],"pagination":{"cursor":"more"}}`)
 				} else {
 					require.Equal(t, "more", r.URL.Query().Get("cursor"))
-					_, _ = fmt.Fprint(w, `{"projects":[{"id":"empty","name":"Empty"}]}`)
+					_, _ = fmt.Fprint(w, `{"projects":[{"id":"empty","name":"Empty"},{"id":"good-a","name":"GoodA"}]}`)
 				}
 			} else {
 				require.Equal(t, "org-b", r.URL.Query().Get("org_id"))
-				_, _ = fmt.Fprint(w, `{"projects":[{"id":"good","name":"Good"}]}`)
+				_, _ = fmt.Fprint(w, `{"projects":[{"id":"good-b","name":"GoodB"}]}`)
 			}
 		case "/projects/denied/branches":
 			w.WriteHeader(http.StatusForbidden)
 		case "/projects/empty/branches":
 			_, _ = fmt.Fprint(w, `{"branches":[]}`)
-		case "/projects/good/branches":
-			_, _ = fmt.Fprint(w, `{"branches":[{"id":"b1","name":"One"},{"id":"b2","name":"Two"}]}`)
+		case "/projects/good-a/branches":
+			_, _ = fmt.Fprint(w, `{"branches":[{"id":"b1","name":"One","default":true},{"id":"b1-extra","name":"Extra"}]}`)
+		case "/projects/good-b/branches":
+			_, _ = fmt.Fprint(w, `{"branches":[{"id":"b2","name":"Two","default":true}]}`)
 		default:
 			if strings.HasSuffix(r.URL.Path, "/databases") {
 				w.WriteHeader(http.StatusForbidden)
@@ -95,7 +105,14 @@ func TestDiscoveryContinuesAcrossProjectsAndOrganizations(t *testing.T) {
 	require.Len(t, page.Failures, 1)
 	require.Equal(t, "denied", page.Failures[0].ProjectID)
 	require.Len(t, page.Branches, 1)
+	require.Equal(t, "b1", page.Branches[0].ID)
 	require.Error(t, page.Branches[0].Error)
+	require.NotEmpty(t, page.NextPageToken)
+
+	raw, err := base64.RawURLEncoding.DecodeString(page.NextPageToken)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "test-secret-key")
+
 	page, err = client.DiscoverPage(context.Background(), "", 2, page.NextPageToken)
 	require.NoError(t, err)
 	require.Len(t, page.Branches, 1)
@@ -108,13 +125,17 @@ func TestDiscoverySharedErrorsDiscardPartialPage(t *testing.T) {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/projects/project":
-					_, _ = fmt.Fprint(w, `{"project":{"id":"project","name":"Project"}}`)
-				case "/projects/project/branches":
-					_, _ = fmt.Fprint(w, `{"branches":[{"id":"b1","name":"One"},{"id":"b2","name":"Two"}]}`)
-				case "/projects/project/branches/b1/databases":
+				case "/users/me/organizations":
+					_, _ = fmt.Fprint(w, `{"organizations":[{"id":"org-a"}]}`)
+				case "/projects":
+					_, _ = fmt.Fprint(w, `{"projects":[{"id":"p1","name":"One"},{"id":"p2","name":"Two"}]}`)
+				case "/projects/p1/branches":
+					_, _ = fmt.Fprint(w, `{"branches":[{"id":"b1","name":"main","default":true}]}`)
+				case "/projects/p2/branches":
+					_, _ = fmt.Fprint(w, `{"branches":[{"id":"b2","name":"main","default":true}]}`)
+				case "/projects/p1/branches/b1/databases":
 					w.WriteHeader(http.StatusForbidden)
-				case "/projects/project/branches/b2/databases":
+				case "/projects/p2/branches/b2/databases":
 					w.Header().Set("Retry-After", "12")
 					w.WriteHeader(status)
 					_, _ = fmt.Fprint(w, "private-key private-password")
@@ -122,7 +143,7 @@ func TestDiscoverySharedErrorsDiscardPartialPage(t *testing.T) {
 					t.Errorf("unexpected path %s", r.URL.Path)
 				}
 			})
-			page, err := client.DiscoverPage(context.Background(), "project", 50, "")
+			page, err := client.DiscoverPage(context.Background(), "", 50, "")
 			require.Nil(t, page)
 			var api *APIError
 			require.ErrorAs(t, err, &api)
@@ -155,7 +176,14 @@ func TestDiscoveryBoundsEmptyTraversal(t *testing.T) {
 
 func TestDiscoveryInvalidCursor(t *testing.T) {
 	client := testClient(t, func(_ http.ResponseWriter, _ *http.Request) { t.Error("invalid input must not contact Neon") })
-	for _, token := range []string{"invalid", base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"f":"other"}`)), base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"f":"project","j":-1}`)), strings.Repeat("a", 16385)} {
+	for _, token := range []string{
+		"invalid",
+		base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"f":"other"}`)),
+		base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"f":"project","o":1}`)),
+		base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"f":"project","i":1}`)),
+		base64.RawURLEncoding.EncodeToString([]byte(`{"v":2,"f":"project"}`)),
+		strings.Repeat("a", 16385),
+	} {
 		_, err := client.DiscoverPage(context.Background(), "project", 50, token)
 		require.ErrorIs(t, err, ErrInvalidPageToken)
 	}
@@ -167,7 +195,7 @@ func TestDiscoveryCancellation(t *testing.T) {
 		case "/projects/project":
 			_, _ = fmt.Fprint(w, `{"project":{"id":"project","name":"Project"}}`)
 		case "/projects/project/branches":
-			_, _ = fmt.Fprint(w, `{"branches":[{"id":"b1","name":"One"}]}`)
+			_, _ = fmt.Fprint(w, `{"branches":[{"id":"b1","name":"One","default":true}]}`)
 		default:
 			<-r.Context().Done()
 		}
@@ -184,10 +212,13 @@ func TestDiscoveryEnrichmentConcurrency(t *testing.T) {
 	active, peak := 0, 0
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/projects/project":
-			_, _ = fmt.Fprint(w, `{"project":{"id":"project","name":"Project"}}`)
-		case "/projects/project/branches":
-			_, _ = fmt.Fprint(w, `{"branches":[{"id":"b1","name":"One"},{"id":"b2","name":"Two"},{"id":"b3","name":"Three"},{"id":"b4","name":"Four"},{"id":"b5","name":"Five"}]}`)
+		case "/users/me/organizations":
+			_, _ = fmt.Fprint(w, `{"organizations":[{"id":"org-a"}]}`)
+		case "/projects":
+			_, _ = fmt.Fprint(w, `{"projects":[{"id":"p1","name":"One"},{"id":"p2","name":"Two"},{"id":"p3","name":"Three"},{"id":"p4","name":"Four"},{"id":"p5","name":"Five"}]}`)
+		case "/projects/p1/branches", "/projects/p2/branches", "/projects/p3/branches", "/projects/p4/branches", "/projects/p5/branches":
+			projectID := strings.Split(r.URL.Path, "/")[2]
+			_, _ = fmt.Fprintf(w, `{"branches":[{"id":"b-%s","name":"main","default":true}]}`, projectID)
 		default:
 			mu.Lock()
 			active++
@@ -200,13 +231,13 @@ func TestDiscoveryEnrichmentConcurrency(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 		}
 	})
-	page, err := client.DiscoverPage(context.Background(), "project", 50, "")
+	page, err := client.DiscoverPage(context.Background(), "", 50, "")
 	require.NoError(t, err)
 	require.Len(t, page.Branches, 5)
 	require.LessOrEqual(t, peak, 4)
 	require.Greater(t, peak, 1)
 	for i, branch := range page.Branches {
-		require.Equal(t, fmt.Sprintf("b%d", i+1), branch.ID)
+		require.Equal(t, fmt.Sprintf("b-p%d", i+1), branch.ID)
 	}
 }
 
@@ -225,7 +256,7 @@ func TestDiscoveryEmptyProjectPageEndsOrganization(t *testing.T) {
 				_, _ = fmt.Fprint(w, `{"projects":[],"pagination":{"cursor":"last"}}`)
 			}
 		case "/projects/first/branches", "/projects/second/branches":
-			_, _ = fmt.Fprint(w, `{"branches":[{"id":"branch","name":"Branch"}]}`)
+			_, _ = fmt.Fprint(w, `{"branches":[{"id":"branch","name":"Branch","default":true}]}`)
 		default:
 			if strings.HasSuffix(r.URL.Path, "/databases") {
 				w.WriteHeader(http.StatusForbidden)
@@ -254,7 +285,7 @@ func TestDiscoveryReportsUnavailableProjectsAndContinues(t *testing.T) {
 				_, _ = fmt.Fprint(w, `{"projects":[],"unavailable_project_ids":["down-c"]}`)
 			}
 		case "/projects/first/branches", "/projects/second/branches":
-			_, _ = fmt.Fprint(w, `{"branches":[{"id":"b1","name":"One"},{"id":"b2","name":"Two"}]}`)
+			_, _ = fmt.Fprint(w, `{"branches":[{"id":"b1","name":"One","default":true},{"id":"b2","name":"Two"}]}`)
 		default:
 			if strings.HasSuffix(r.URL.Path, "/databases") {
 				w.WriteHeader(http.StatusForbidden)
@@ -279,6 +310,6 @@ func TestDiscoveryReportsUnavailableProjectsAndContinues(t *testing.T) {
 			break
 		}
 	}
-	require.Equal(t, []string{"first/b1", "first/b2", "second/b1", "second/b2"}, branches)
+	require.Equal(t, []string{"first/b1", "second/b1"}, branches)
 	require.Equal(t, []string{"down-a", "down-b", "down-c"}, failures)
 }

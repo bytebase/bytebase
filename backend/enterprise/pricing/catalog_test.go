@@ -58,7 +58,6 @@ func TestCatalogFeatures(t *testing.T) {
 		v1pb.PlanFeature_FEATURE_DATABASE_GROUPS,
 	}
 	advanced := []v1pb.PlanFeature{
-		v1pb.PlanFeature_FEATURE_AI_SQL_REVIEW,
 		v1pb.PlanFeature_FEATURE_RESTRICT_COPYING_DATA,
 		v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT,
 		v1pb.PlanFeature_FEATURE_RISK_ASSESSMENT,

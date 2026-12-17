@@ -61,12 +61,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const branch = (projectTitle: string, title: string, owners = ["app_owner"]) =>
+const branch = (projectTitle: string, owners = ["app_owner"]) =>
   create(NeonBranchSchema, {
     projectId: `${projectTitle}-id`,
     projectTitle,
-    branchId: `br-${projectTitle}-${title}`,
-    branchTitle: title,
+    branchId: `br-${projectTitle}-main`,
+    branchTitle: "main",
     databases: owners.map((owner, index) => ({ name: `db${index}`, owner })),
     roles: [...owners, "neondb_owner"],
   });
@@ -76,10 +76,10 @@ const selected = (drafts: NeonImportDraft[]) =>
 
 const fixture = () =>
   selected([
-    makeDraft(branch("storefront", "main")),
-    makeDraft(branch("storefront", "staging")),
-    makeDraft(branch("analytics", "main", ["ingest", "analytics_rw"])),
-    makeDraft(branch("analytics", "staging", ["ingest", "analytics_rw"])),
+    makeDraft(branch("storefront")),
+    makeDraft(branch("checkout")),
+    makeDraft(branch("analytics", ["ingest", "analytics_rw"])),
+    makeDraft(branch("billing", ["ledger", "billing_rw"])),
   ]);
 
 let latest: NeonImportDraft[] = [];
@@ -129,13 +129,13 @@ const choose = async (trigger: HTMLElement, name: string | RegExp) => {
   fireEvent.click(option);
 };
 
-test("asks for an ambiguous role once per Neon project and applies it to its rows", async () => {
-  render(<Harness />);
+test("asks for an ambiguous role and keeps the status banner focused when done", async () => {
+  render(<Harness initial={fixture().slice(0, 3)} />);
   const panel = screen.getByRole("region", {
     name: "instance.neon.configure.needs.label",
   });
   expect(
-    within(panel).getByText(/needs.title.*"count":2/)
+    within(panel).getByText(/needs.title.*"count":1/)
   ).toBeVisible();
   const questions = within(panel).getAllByRole("combobox");
   expect(questions).toHaveLength(1);
@@ -146,7 +146,6 @@ test("asks for an ambiguous role once per Neon project and applies it to its row
   expect(latest.map((row) => row.role)).toEqual([
     "app_owner",
     "app_owner",
-    "analytics_rw",
     "analytics_rw",
   ]);
   // The panel stays to say nothing is left, and takes the focus the answered
@@ -160,8 +159,8 @@ test("answering a role question moves focus to the next one", async () => {
   render(
     <Harness
       initial={selected([
-        makeDraft(branch("analytics", "main", ["ingest", "analytics_rw"])),
-        makeDraft(branch("billing", "main", ["ledger", "billing_rw"])),
+        makeDraft(branch("analytics", ["ingest", "analytics_rw"])),
+        makeDraft(branch("billing", ["ledger", "billing_rw"])),
       ])}
     />
   );
@@ -174,38 +173,6 @@ test("answering a role question moves focus to the next one", async () => {
   await waitFor(() => expect(remaining[0]).toHaveFocus());
 });
 
-test("asks separately when branches of one Neon project have different database owners", () => {
-  const drafts = selected([
-    makeDraft(branch("analytics", "main", ["ingest", "analytics_rw"])),
-    makeDraft(branch("analytics", "staging", ["analytics_rw", "ingest"])),
-  ]);
-  render(<Harness initial={drafts} />);
-  const panel = screen.getByRole("region", {
-    name: "instance.neon.configure.needs.label",
-  });
-  expect(within(panel).getAllByRole("combobox")).toHaveLength(2);
-  expect(
-    within(panel).getByText(/needs.role-body.*db0: ingest, db1: analytics_rw/)
-  ).toBeVisible();
-  expect(
-    within(panel).getByText(/needs.role-body.*db0: analytics_rw, db1: ingest/)
-  ).toBeVisible();
-});
-
-test("names at most three rows in one role question", () => {
-  const drafts = selected(
-    ["a", "b", "c", "d", "e"].map((title) =>
-      makeDraft(branch("analytics", title, ["ingest", "analytics_rw"]))
-    )
-  );
-  render(<Harness initial={drafts} />);
-  expect(
-    screen.getByText(
-      /needs.role-title.*analytics \/ a, analytics \/ b, analytics \/ c instance.neon.import.and-more.*count.*2/
-    )
-  ).toBeVisible();
-});
-
 test("lists a typed password that is empty and lets it fall back to Neon", () => {
   const drafts = fixture().slice(0, 2);
   drafts[1] = { ...drafts[1], passwordSource: "typed" };
@@ -214,7 +181,7 @@ test("lists a typed password that is empty and lets it fall back to Neon", () =>
     name: "instance.neon.configure.needs.label",
   });
   expect(
-    within(panel).getByText(/needs.password-title.*storefront \/ staging/)
+    within(panel).getByText(/needs.password-title.*checkout/)
   ).toBeVisible();
   // Each character counts at once, and the field stays to finish typing in.
   fireEvent.change(within(panel).getByLabelText(/password-for.*app_owner/), {
@@ -245,7 +212,7 @@ test("reports how many rows differ from a shared setting and resets them", async
   render(<Harness initial={fixture().slice(0, 2)} />);
   await choose(
     screen.getByRole("combobox", {
-      name: /row-environment-label.*storefront \/ main/,
+      name: /row-environment-label.*storefront/,
     }),
     "Prod"
   );
@@ -306,7 +273,7 @@ test("says once that the plan fixes the interval and offers no control for it", 
     0
   );
   fireEvent.click(
-    screen.getByRole("checkbox", { name: /row-select-label.*storefront \/ main/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront/ })
   );
   expect(
     screen.queryByRole("button", {
@@ -342,10 +309,10 @@ test("shows the remaining instance limit and when the selection exceeds it", () 
 test("bulk actions reach only the checked rows the current tab shows", () => {
   render(<Harness />);
   fireEvent.click(
-    screen.getByRole("checkbox", { name: /row-select-label.*storefront \/ main/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront/ })
   );
   expect(screen.getByText(/rows-selected.*"count":1/)).toBeVisible();
-  // storefront / main needs no input, so the Needs input tab hides it.
+  // storefront needs no input, so the Needs input tab hides it.
   fireEvent.click(screen.getByRole("radio", { name: /configure.tab-needs/ }));
   expect(screen.queryByText(/rows-selected/)).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: /configure.tab-all/ }));
@@ -356,12 +323,10 @@ test("bulk edits go through the selection action bar and removal is confirmed wi
   render(<Harness initial={fixture().slice(0, 2)} />);
   expect(screen.queryByText(/rows-selected/)).toBeNull();
   fireEvent.click(
-    screen.getByRole("checkbox", { name: /row-select-label.*storefront \/ main/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront/ })
   );
   fireEvent.click(
-    screen.getByRole("checkbox", {
-      name: /row-select-label.*storefront \/ staging/,
-    })
+    screen.getByRole("checkbox", { name: /row-select-label.*checkout/ })
   );
   expect(screen.getByText(/rows-selected.*"count":2/)).toBeVisible();
 
@@ -421,7 +386,7 @@ test("bulk edits go through the selection action bar and removal is confirmed wi
 
 test("opens the row sheet from the instance name", () => {
   render(<Harness initial={fixture().slice(0, 1)} />);
-  fireEvent.click(screen.getByRole("button", { name: "storefront / main" }));
+  fireEvent.click(screen.getByRole("button", { name: "storefront" }));
   expect(handlers.onOpenRow).toHaveBeenCalledWith(branchKey(latest[0].branch));
 });
 

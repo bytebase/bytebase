@@ -2,7 +2,6 @@ import { create } from "@bufbuild/protobuf";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { WORKSPACE_ROUTE_SQL_REVIEW } from "@/app/router/handles";
-import { FeatureAttention } from "@/components/FeatureAttention";
 import { ProjectPageLayout } from "@/components/ProjectPageLayout";
 import { RouterLink } from "@/components/RouterLink";
 import {
@@ -22,7 +21,7 @@ import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormFieldGroup, FormSection } from "@/components/ui/form";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
-import { usePlanFeature, useWorkspaceResourceName } from "@/hooks/useAppState";
+import { useWorkspaceResourceName } from "@/hooks/useAppState";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { pushNotification } from "@/stores";
@@ -35,7 +34,6 @@ import {
   ReviewRulePolicySchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import type { ReviewRuleType } from "@/types/proto-es/v1/review_rule_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { hasProjectPermissionV2, hasWorkspacePermissionV2 } from "@/utils";
 import { sqlReviewV2Enabled } from "@/utils/featureGates";
 
@@ -211,15 +209,13 @@ export function ProjectSQLReviewPage({ projectId }: { projectId: string }) {
   // Beside SQL Review V1 the page is the AI review's project policy alone.
   const sqlReviewV2 = sqlReviewV2Enabled();
   const standardRules = useProjectStandardRules(projectName, sqlReviewV2);
-  // The AI review is switched for the whole workspace, runs only while AI
-  // itself is on, and is an Enterprise feature.
-  const licensed = usePlanFeature(PlanFeature.FEATURE_AI_SQL_REVIEW);
-  const workspaceAIReviewOn = useAppStore(
+  // The AI review is switched for the whole workspace and runs only while AI
+  // itself is on.
+  const aiReviewOn = useAppStore(
     (state) =>
       state.serverInfo?.aiEnabled === true &&
       state.serverInfo?.aiSqlReviewEnabled === true
   );
-  const aiReviewOn = licensed && workspaceAIReviewOn;
   const canViewWorkspaceRules = hasWorkspacePermissionV2("bb.policies.get");
   const aiReviewPolicy = useReviewAIPolicyDraft({
     parentPath: projectName,
@@ -326,12 +322,6 @@ export function ProjectSQLReviewPage({ projectId }: { projectId: string }) {
         title={t("sql-review.ai-review.self")}
         description={t("sql-review.ai-review.project-description")}
       >
-        {!licensed && (
-          <FeatureAttention
-            feature={PlanFeature.FEATURE_AI_SQL_REVIEW}
-            compact
-          />
-        )}
         <FormFieldGroup>
           <SwitchRow
             className="rounded-sm border border-block-border px-4 py-3"
