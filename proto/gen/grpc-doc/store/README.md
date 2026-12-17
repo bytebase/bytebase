@@ -5452,9 +5452,8 @@ WorkspacePayload stores workspace-level metadata.
 <a name="bytebase-store-WorkspacePayload-PricingVersion"></a>
 
 ### WorkspacePayload.PricingVersion
-CLOUD pins the Cloud model. Unmarked workspaces keep tiered pricing in
-production. Development SaaS previews Cloud for Free workspaces without
-persisting that choice.
+CLOUD pins the Cloud model. Without a marker, SaaS uses Cloud unless
+a tier subscription or a valid paid or trial license is still in effect.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |

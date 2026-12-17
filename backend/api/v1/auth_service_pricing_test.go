@@ -29,15 +29,13 @@ func TestCloudSignupPricing(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "")
 	const email = "signup@example.com"
 	for _, tc := range []struct {
-		name                       string
-		sso, previewFirst, invited bool
+		name         string
+		sso, invited bool
 	}{
-		{name: "production email signup"},
-		{name: "production global SSO signup", sso: true},
-		{name: "preview email signup", previewFirst: true},
-		{name: "preview global SSO signup", sso: true, previewFirst: true},
-		{name: "preview email invitation", previewFirst: true, invited: true},
-		{name: "preview global SSO invitation", sso: true, previewFirst: true, invited: true},
+		{name: "email signup"},
+		{name: "global SSO signup", sso: true},
+		{name: "email invitation", invited: true},
+		{name: "global SSO invitation", sso: true, invited: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -54,12 +52,8 @@ func TestCloudSignupPricing(t *testing.T) {
 			if tc.sso {
 				req = globalSSOSignupRequest(t, stores, email)
 			}
-			login := func(preview bool) string {
+			login := func(mode common.ReleaseMode) string {
 				t.Helper()
-				mode := common.ReleaseModeProd
-				if preview {
-					mode = common.ReleaseModeDev
-				}
 				licenses, err := enterprise.NewLicenseService(mode, stores, true, "")
 				require.NoError(t, err)
 				manager, err := iam.NewManager(stores, licenses, true)
@@ -88,17 +82,12 @@ func TestCloudSignupPricing(t *testing.T) {
 				sub, err := subscriptions.GetSubscription(wsCtx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
 				require.NoError(t, err)
 				require.Equal(t, int32(10), sub.Msg.Entitlements.GetMaximumInstanceCount())
-				if preview {
-					require.Equal(t, v1pb.PlanType_CLOUD, sub.Msg.Plan)
-					require.Equal(t, int32(10), sub.Msg.Entitlements.GetMaximumSeatCount())
-				} else {
-					require.Equal(t, v1pb.PlanType_FREE, sub.Msg.Plan)
-					require.Equal(t, int32(20), sub.Msg.Entitlements.GetMaximumSeatCount())
-				}
+				require.Equal(t, v1pb.PlanType_CLOUD, sub.Msg.Plan)
+				require.Equal(t, int32(10), sub.Msg.Entitlements.GetMaximumSeatCount())
 				return id
 			}
-			first := login(tc.previewFirst)
-			require.Equal(t, first, login(!tc.previewFirst))
+			first := login(common.ReleaseModeProd)
+			require.Equal(t, first, login(common.ReleaseModeDev))
 			workspaces, err := stores.ListWorkspacesByEmail(ctx, &store.FindWorkspaceMessage{Email: email})
 			require.NoError(t, err)
 			require.Len(t, workspaces, 1)
@@ -176,7 +165,7 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 	for id, version := range map[string]storepb.WorkspacePayload_PricingVersion{
 		"legacy":     storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
 		"enterprise": storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
-		"cloud":      storepb.WorkspacePayload_CLOUD,
+		"cloud":      storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
 		"future":     999,
 	} {
 		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
@@ -210,7 +199,11 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 		_, err = s.validateLoginPermissions(ctx, user, "future", &v1pb.LoginRequest{MfaTempToken: &temp})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	})
-	t.Run("missing license retains Free behavior", func(t *testing.T) {
+	t.Run("paused tier without a license retains Free behavior", func(t *testing.T) {
+		_, err := stores.UpsertSubscription(ctx, "legacy", &storepb.SubscriptionPayload{
+			Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_PAUSED,
+		})
+		require.NoError(t, err)
 		restriction, err := getAccountRestriction(ctx, stores, licenses, true, "legacy")
 		require.NoError(t, err)
 		require.Equal(t, int32(8), restriction.GetPasswordRestriction().GetMinLength())
@@ -267,7 +260,7 @@ func TestRefreshPricingPolicy(t *testing.T) {
 	}{
 		{"unknown", 999, 0},
 		{"cloud", storepb.WorkspacePayload_CLOUD, configured},
-		{"free", storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, auth.DefaultAccessTokenDuration},
+		{"free", storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, configured},
 	} {
 		t.Run(tc.workspace, func(t *testing.T) {
 			_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{

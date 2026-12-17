@@ -136,15 +136,13 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 
 	if workspaceID == "" {
 		// An invitation can predate the principal created by a first global SSO login.
-		if !firstLogin || s.licenseService.CloudPricingPreview() {
-			var preferredWS string
-			if firstLogin {
-				preferredWS, _ = parseOptionalWorkspace(request.Workspace)
-			}
-			workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, preferredWS)
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
-			}
+		var preferredWS string
+		if firstLogin {
+			preferredWS, _ = parseOptionalWorkspace(request.Workspace)
+		}
+		workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, preferredWS)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
 		}
 		if workspaceID == "" {
 			workspaceID, err = s.createSignupWorkspace(ctx, email, "Default Workspace")

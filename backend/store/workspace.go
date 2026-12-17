@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -23,43 +22,16 @@ import (
 
 // WorkspaceMessage is the message for a workspace.
 type WorkspaceMessage struct {
-	ResourceID         string
-	Payload            *storepb.WorkspacePayload
-	unknownPricingName bool
+	ResourceID string
+	Payload    *storepb.WorkspacePayload
 	// AdditionalSettings are extra settings to inject during workspace creation.
 	// These are applied after the default settings.
 	AdditionalSettings []AdditionalSetting
 }
 
-// HasLegacyPricing only checks the persisted marker, not preview eligibility.
-func (w *WorkspaceMessage) HasLegacyPricing() bool {
-	return !w.unknownPricingName && w.Payload.GetPricingVersion() == storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED
-}
-
 func (w *WorkspaceMessage) decodePayload(data []byte) error {
 	w.Payload = &storepb.WorkspacePayload{}
-	//nolint:forbidigo // Only inspect the raw pricing marker if strict decoding fails.
-	if err := protojson.Unmarshal(data, w.Payload); err == nil {
-		return nil
-	}
-	if err := common.ProtojsonUnmarshaler.Unmarshal(data, w.Payload); err != nil {
-		return errors.Wrap(err, "failed to unmarshal workspace payload")
-	}
-	// DiscardUnknown preserves unknown enum numbers but drops unknown names.
-	// A newer pricing version must not look like a missing legacy marker.
-	if w.Payload.GetPricingVersion() == storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED {
-		var raw struct {
-			PricingVersion any `json:"pricingVersion"`
-		}
-		if err := json.Unmarshal(data, &raw); err != nil {
-			return errors.Wrap(err, "failed to read workspace pricing version")
-		}
-		if name, ok := raw.PricingVersion.(string); ok {
-			_, known := storepb.WorkspacePayload_PricingVersion_value[name]
-			w.unknownPricingName = !known
-		}
-	}
-	return nil
+	return common.ProtojsonUnmarshaler.Unmarshal(data, w.Payload)
 }
 
 // AdditionalSetting is an extra setting to inject during workspace creation.
@@ -123,6 +95,10 @@ func getWorkspacePricingVersion(ctx context.Context, db rowQuerier, workspaceID 
 		FROM workspace WHERE resource_id = $1 AND deleted = FALSE`, workspaceID).Scan(&data); err != nil {
 		return 0, err
 	}
+	return decodePricingVersion(data)
+}
+
+func decodePricingVersion(data []byte) (storepb.WorkspacePayload_PricingVersion, error) {
 	var payload storepb.WorkspacePayload
 	//nolint:forbidigo // Unknown versions must not decode as legacy billing.
 	if err := protojson.Unmarshal(data, &payload); err != nil {
@@ -136,49 +112,56 @@ func getWorkspacePricingVersion(ctx context.Context, db rowQuerier, workspaceID 
 	}
 }
 
-// CloudPricingPreview verifies that an unmarked workspace has no active license.
-// A nil preview leaves unmarked workspaces on tiered pricing.
-type CloudPricingPreview func(workspace, license string) bool
-
-// SetCloudPricingPreview installs the same policy for transactional quota and billing writes.
-func (s *Store) SetCloudPricingPreview(preview CloudPricingPreview) {
-	s.cloudPricingPreview = preview
+// SetLicenseVerifier lets billing and capacity writes check a signed license
+// on the same transaction as the workspace and subscription.
+func (s *Store) SetLicenseVerifier(isFreeLicense func(workspace, license string) bool) {
+	s.isFreeLicense = isFreeLicense
 }
 
-func (s *Store) UsesCloudPricing(ctx context.Context, workspace string, preview CloudPricingPreview) (bool, error) {
-	return usesCloudPricing(ctx, s.GetDB(), workspace, preview)
+func (s *Store) GetSaaSTerms(ctx context.Context, workspace string) (*CapacityTerms, error) {
+	return s.readSaaSTerms(ctx, s.GetDB(), workspace)
 }
 
-func usesCloudPricing(ctx context.Context, db rowQuerier, workspace string, preview CloudPricingPreview) (bool, error) {
-	version, err := getWorkspacePricingVersion(ctx, db, workspace)
-	if err != nil {
-		return false, err
-	}
-	if version == storepb.WorkspacePayload_CLOUD || preview == nil {
-		return version == storepb.WorkspacePayload_CLOUD, nil
-	}
-
-	// Keep active and paused tier subscriptions even when a license is missing
-	// or expired. Feature checks must not depend on decoding paid seat counts.
+// Read only the billing model and status here. Feature checks do not depend on
+// the paid seat count or the details of a pending order.
+func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace string) (*CapacityTerms, error) {
+	var marker, billing []byte
 	var license sql.NullString
-	var billing []byte
 	if err := db.QueryRowContext(ctx, `
-		SELECT (SELECT value->>'license' FROM setting WHERE workspace = $1 AND name = $2),
-		       (SELECT jsonb_build_object('plan', payload->'plan', 'status', payload->'status')
-		        FROM subscription WHERE workspace = $1)`, workspace, storepb.SettingName_SYSTEM.String()).Scan(&license, &billing); err != nil {
-		return false, err
+		SELECT jsonb_build_object('pricingVersion', w.payload->'pricingVersion'),
+		       s.value->>'license',
+		       CASE WHEN b.workspace IS NOT NULL THEN
+		           jsonb_build_object('plan', b.payload->'plan', 'status', b.payload->'status')
+		       END
+		FROM workspace w
+		LEFT JOIN setting s ON s.workspace = w.resource_id AND s.name = $2
+		LEFT JOIN subscription b ON b.workspace = w.resource_id
+		WHERE w.resource_id = $1 AND NOT w.deleted`, workspace, storepb.SettingName_SYSTEM.String()).Scan(&marker, &license, &billing); err != nil {
+		return nil, err
 	}
+	version, err := decodePricingVersion(marker)
+	if err != nil {
+		return nil, err
+	}
+	if version == storepb.WorkspacePayload_CLOUD {
+		return &CapacityTerms{Cloud: true}, nil
+	}
+
+	// A paused or renewing tier keeps its billing model even without a live license.
 	if billing != nil {
 		var sub storepb.SubscriptionPayload
 		//nolint:forbidigo // Unknown billing models must not be treated as Free.
 		if err := protojson.Unmarshal(billing, &sub); err != nil {
-			return false, err
+			return nil, err
 		}
 		if sub.Plan != storepb.SubscriptionPayload_CLOUD && !canceledTier(&sub) {
-			return false, nil
+			return &CapacityTerms{License: license.String}, nil
 		}
 	}
-	return preview(workspace, license.String), nil
+	if license.String != "" && (s.isFreeLicense == nil || !s.isFreeLicense(workspace, license.String)) {
+		return &CapacityTerms{License: license.String}, nil
+	}
+	return &CapacityTerms{Cloud: true}, nil
 }
 
 // GetWorkspaceID returns the workspace resource ID.
@@ -356,7 +339,11 @@ func (s *Store) lockBillingWorkspace(ctx context.Context, tx *sql.Tx, workspace 
 		return false, err
 	}
 	if cloud {
-		return usesCloudPricing(ctx, tx, id, s.cloudPricingPreview)
+		terms, err := s.readSaaSTerms(ctx, tx, id)
+		if err != nil {
+			return false, err
+		}
+		return terms.Cloud, nil
 	}
 	// A tier replacement can arrive between cancellation and a new Cloud checkout.
 	version, err := getWorkspacePricingVersion(ctx, tx, id)
@@ -388,7 +375,7 @@ func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) err
 	if err != nil {
 		return errors.Wrap(err, "failed to check Cloud subscription")
 	}
-	if sub != nil && (!s.MatchesBilling(sub, true) || sub.Payload.Status != storepb.SubscriptionPayload_CANCELED) {
+	if sub != nil && (!sub.MatchesBilling(true) || sub.Payload.Status != storepb.SubscriptionPayload_CANCELED) {
 		return ErrCloudBillingUnresolved
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE workspace SET deleted = TRUE WHERE resource_id = $1`, resourceID); err != nil {

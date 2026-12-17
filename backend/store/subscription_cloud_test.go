@@ -66,10 +66,10 @@ func TestCloudCapacityAfterConcurrentCancellation(t *testing.T) {
 	require.NoError(t, setSeatMembers(f.ctx, f.store, "cloud", members[:10]...))
 }
 
-func TestCloudPreviewRechecksTierAfterWaiting(t *testing.T) {
+func TestCloudCheckoutRechecksTierAfterWaiting(t *testing.T) {
 	ctx := t.Context()
 	db, stores, _ := testcontainer.NewMetadataDB(t)
-	_, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
+	_, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
 	require.NoError(t, err)
 	_, err = stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: "ws"}, "admin@example.com")
 	require.NoError(t, err)
@@ -169,6 +169,12 @@ func TestCloudSubscriptionCompareAndSwap(t *testing.T) {
 	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `INSERT INTO workspace(resource_id, payload) VALUES
 		('cloud', '{"pricingVersion":"CLOUD"}'), ('second', '{"pricingVersion":1}'), ('legacy', '{}')`)
+	require.NoError(t, err)
+	_, err = enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
+	require.NoError(t, err)
+	_, err = stores.UpsertSubscription(ctx, "legacy", &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_ACTIVE,
+	})
 	require.NoError(t, err)
 	pending := &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_CLOUD, Seat: 12}
 	ok, err := stores.CompareAndSwapCloudSubscription(ctx, "legacy", nil, pending)

@@ -224,11 +224,12 @@ func TestReadOnlyDataSourcePricingPolicy(t *testing.T) {
 	user := &store.UserMessage{Email: "reader@example.com"}
 	for _, tc := range []struct {
 		workspace string
+		saas      bool
 		version   storepb.WorkspacePayload_PricingVersion
 		want      connect.Code
 	}{
-		{"unknown", 999, connect.CodeUnavailable},
-		{"free", storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, connect.CodePermissionDenied},
+		{"unknown", true, 999, connect.CodeUnavailable},
+		{"self-hosted-free", false, storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, connect.CodePermissionDenied},
 	} {
 		t.Run(tc.workspace, func(t *testing.T) {
 			_, stores, _ := testcontainer.NewMetadataDB(t)
@@ -251,7 +252,7 @@ func TestReadOnlyDataSourcePricingPolicy(t *testing.T) {
 			})
 			require.NoError(t, err)
 			// Seed the existing instance before the license service enforces growth limits.
-			licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
+			licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, tc.saas, "")
 			require.NoError(t, err)
 			service := &SQLService{store: stores, licenseService: licenses}
 			name := formatDatabaseResourceName(instance, db)

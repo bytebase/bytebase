@@ -195,21 +195,14 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *connect.Req
 	}), nil
 }
 
-// A list can mix pricing versions. Only the preview needs to resolve
-// unmarked workspaces individually before exposing stored branding.
 func workspaceLogo(ctx context.Context, ws *store.WorkspaceMessage, saas bool, licenses *enterprise.LicenseService) string {
 	logo := ws.Payload.GetLogo()
 	if logo == "" || !saas {
 		return logo
 	}
-	if !ws.HasLegacyPricing() {
+	cloud, err := licenses.IsCloudWorkspace(ctx, ws.ResourceID)
+	if err != nil || cloud {
 		return ""
-	}
-	if licenses.CloudPricingPreview() {
-		cloud, err := licenses.IsCloudWorkspace(ctx, ws.ResourceID)
-		if err != nil || cloud {
-			return ""
-		}
 	}
 	return logo
 }
@@ -312,7 +305,7 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check subscription"))
 	}
-	if sub != nil && !s.store.MatchesBilling(sub, cloud) {
+	if sub != nil && !sub.MatchesBilling(cloud) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot cancel a subscription that does not match workspace billing"))
 	}
 	if cloud {

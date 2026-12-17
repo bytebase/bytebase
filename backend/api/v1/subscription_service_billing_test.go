@@ -31,18 +31,15 @@ import (
 )
 
 func TestCloudSeatPurchase(t *testing.T) {
-	t.Run("explicit Cloud", func(t *testing.T) { checkCloudSeatPurchase(t, common.ReleaseModeProd) })
-	t.Run("preview after canceled Team", func(t *testing.T) { checkCloudSeatPurchase(t, common.ReleaseModeDev) })
+	t.Run("free workspace", func(t *testing.T) { checkCloudSeatPurchase(t, false) })
+	t.Run("after canceled Team", func(t *testing.T) { checkCloudSeatPurchase(t, true) })
 }
 
-func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
+func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	const workspace = "cloud"
-	s, createWorkspace := newTestSubscriptionServiceForMode(t, true, mode)
+	s, createWorkspace := newTestSubscriptionService(t, true)
 	ctx := context.WithValue(createWorkspace(t, workspace), common.UserContextKey, &store.UserMessage{Email: "buyer@example.com"})
-	if mode == common.ReleaseModeProd {
-		_, err := s.store.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = '{"pricingVersion":"CLOUD"}' WHERE resource_id = $1`, workspace)
-		require.NoError(t, err)
-	} else {
+	if canceledTeam {
 		_, err := s.store.UpsertSubscription(ctx, workspace, &storepb.SubscriptionPayload{
 			Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_CANCELED, StripeSubscriptionId: "sub_old",
 		})
@@ -440,7 +437,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 
 func TestCloudSeatIncreaseRetry(t *testing.T) {
 	const workspace = "retry-increase"
-	s, createWorkspace := newTestSubscriptionServiceForMode(t, true, common.ReleaseModeDev)
+	s, createWorkspace := newTestSubscriptionService(t, true)
 	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
 	ctx := context.WithValue(createWorkspace(t, workspace), common.UserContextKey, &store.UserMessage{Email: "buyer@example.com"})
 	now := time.Now().UTC().Truncate(time.Second)
@@ -714,9 +711,9 @@ func TestDelayedActiveTeamEventsAfterReplacement(t *testing.T) {
 	}
 }
 
-func TestPreviewLegacyTeamReplacement(t *testing.T) {
+func TestLegacyTeamReplacement(t *testing.T) {
 	const workspace = "legacy-team"
-	s, createWorkspace := newTestSubscriptionServiceForMode(t, true, common.ReleaseModeDev)
+	s, createWorkspace := newTestSubscriptionService(t, true)
 	ctx := createWorkspace(t, workspace)
 	_, err := s.store.UpsertSubscription(ctx, workspace, &storepb.SubscriptionPayload{
 		Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_ACTIVE,
@@ -795,22 +792,22 @@ func TestPreviewLegacyTeamReplacement(t *testing.T) {
 	require.True(t, proto.Equal(paidCloud, billing().Payload))
 }
 
-func TestPreviewLegacyTeamWinsUnpaidCloudCheckout(t *testing.T) {
+func TestLegacyTeamWinsUnpaidCloudCheckout(t *testing.T) {
 	for _, kind := range []stripego.EventType{stripego.EventTypeCustomerSubscriptionCreated, stripego.EventTypeInvoicePaid} {
 		t.Run(string(kind), func(t *testing.T) {
 			const workspace = "replacement"
-			s, createWorkspace := newTestSubscriptionServiceForMode(t, true, common.ReleaseModeDev)
+			s, createWorkspace := newTestSubscriptionService(t, true)
 			ctx := createWorkspace(t, workspace)
 			start := time.Now().UTC().Truncate(time.Second)
 			end := start.AddDate(0, 1, 0)
 			var expired atomic.Bool
 			mockTeamReplacement(t, workspace, end, "15", func(w http.ResponseWriter, r *http.Request) {
 				switch r.Method + " " + r.URL.Path {
-				case "GET /v1/checkout/sessions/cs_preview":
-					_, _ = w.Write([]byte(`{"id":"cs_preview","status":"open","metadata":{"workspace":"replacement","cloud_checkout_id":"checkout"}}`))
-				case "POST /v1/checkout/sessions/cs_preview/expire":
+				case "GET /v1/checkout/sessions/cs_unpaid":
+					_, _ = w.Write([]byte(`{"id":"cs_unpaid","status":"open","metadata":{"workspace":"replacement","cloud_checkout_id":"checkout"}}`))
+				case "POST /v1/checkout/sessions/cs_unpaid/expire":
 					expired.Store(true)
-					_, _ = w.Write([]byte(`{"id":"cs_preview","status":"expired"}`))
+					_, _ = w.Write([]byte(`{"id":"cs_unpaid","status":"expired"}`))
 				default:
 					t.Errorf("unexpected Stripe request: %s", r.URL)
 					http.NotFound(w, r)
@@ -821,7 +818,7 @@ func TestPreviewLegacyTeamWinsUnpaidCloudCheckout(t *testing.T) {
 			previous, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
 			require.NoError(t, err)
 			reserved, err := s.store.CompareAndSwapCloudSubscription(ctx, workspace, previous, &storepb.SubscriptionPayload{
-				Plan: storepb.SubscriptionPayload_CLOUD, CloudCheckoutId: "checkout", StripeCheckoutSessionId: "cs_preview", Seat: 13,
+				Plan: storepb.SubscriptionPayload_CLOUD, CloudCheckoutId: "checkout", StripeCheckoutSessionId: "cs_unpaid", Seat: 13,
 			})
 			require.NoError(t, err)
 			require.True(t, reserved)

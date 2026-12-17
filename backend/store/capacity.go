@@ -18,17 +18,14 @@ type CapacityTerms struct {
 // ReadCapacityTerms bypasses replica caches and stays on the writer's connection.
 func (s *Store) ReadCapacityTerms(ctx context.Context, tx *sql.Tx, workspace string, resource CapacityResource) (*CapacityTerms, error) {
 	if s.capacitySaaS {
-		cloud, err := usesCloudPricing(ctx, tx, workspace, s.cloudPricingPreview)
+		terms, err := s.readSaaSTerms(ctx, tx, workspace)
 		if err != nil {
 			return nil, err
 		}
-		if cloud {
-			terms := &CapacityTerms{Cloud: true}
-			if resource == CapacitySeats {
-				terms.Billing, err = getSubscriptionByWorkspace(ctx, tx, workspace)
-			}
-			return terms, err
+		if terms.Cloud && resource == CapacitySeats {
+			terms.Billing, err = getSubscriptionByWorkspace(ctx, tx, workspace)
 		}
+		return terms, err
 	}
 	var raw []byte
 	err := tx.QueryRowContext(ctx, `SELECT value FROM setting WHERE workspace = $1 AND name = $2`, workspace, storepb.SettingName_SYSTEM.String()).Scan(&raw)

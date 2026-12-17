@@ -2003,8 +2003,7 @@ type PlanLimitConfig struct {
 	// Named groups to include. Each feature must occur only once across all
 	// referenced groups and the plan-specific features.
 	Groups []string `protobuf:"bytes,5,rep,name=groups,proto3" json:"groups,omitempty"`
-	// Audit log visibility in days. Zero or omitted grants no visibility, even
-	// if the profile includes audit logs. Use -1 for unlimited visibility.
+	// Audit log visibility in days. Zero means no access, -1 means unlimited.
 	AuditLogRetentionDays int32 `protobuf:"varint,6,opt,name=audit_log_retention_days,json=auditLogRetentionDays,proto3" json:"audit_log_retention_days,omitempty"`
 	// Whether instance features require assignment when activation capacity
 	// is lower than registration capacity.

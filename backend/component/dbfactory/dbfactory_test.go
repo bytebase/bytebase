@@ -22,16 +22,14 @@ func TestStoredExternalSecret(t *testing.T) {
 	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
 	require.NoError(t, err)
 	factory := New(stores, licenses)
-	for id, version := range map[string]storepb.WorkspacePayload_PricingVersion{
-		"cloud":  storepb.WorkspacePayload_CLOUD,
-		"legacy": storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
-	} {
-		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
-			ResourceID: id,
-			Payload:    &storepb.WorkspacePayload{PricingVersion: version},
-		}, "admin@example.com")
+	for _, id := range []string{"cloud", "legacy"} {
+		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: id}, "admin@example.com")
 		require.NoError(t, err)
 	}
+	_, err = stores.UpsertSubscription(ctx, "legacy", &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_ENTERPRISE, Status: storepb.SubscriptionPayload_ACTIVE,
+	})
+	require.NoError(t, err)
 	// An unsupported provider makes any attempt at external resolution observable without network access.
 	source := &storepb.DataSource{
 		Type:           storepb.DataSourceType_ADMIN,

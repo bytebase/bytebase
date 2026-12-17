@@ -194,9 +194,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
 
   const [searchText, setSearchText] = useState("");
   const [checkedColumnList, setCheckedColumnList] = useState<MaskData[]>([]);
-  const [pendingFeatureAction, setPendingFeatureAction] = useState<
-    "mark-sensitive-data" | "grant-access"
-  >();
+  const [showFeatureModal, setShowFeatureModal] = useState(false);
   const [showMarkSensitiveDataSheet, setShowMarkSensitiveDataSheet] =
     useState(false);
   const [showGrantAccessDialog, setShowGrantAccessDialog] = useState(false);
@@ -228,7 +226,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
   useEffect(() => {
     setSearchText("");
     setCheckedColumnList([]);
-    setPendingFeatureAction(undefined);
+    setShowFeatureModal(false);
     setShowMarkSensitiveDataSheet(false);
     setShowGrantAccessDialog(false);
     setPendingDeleteItem(null);
@@ -391,7 +389,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
 
   const handleGrantAccessClick = () => {
     if (!hasSensitiveDataFeature) {
-      setPendingFeatureAction("grant-access");
+      setShowFeatureModal(true);
       return;
     }
     setShowGrantAccessDialog(true);
@@ -399,7 +397,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
 
   const handleMarkSensitiveDataClick = () => {
     if (!hasSensitiveDataFeature) {
-      setPendingFeatureAction("mark-sensitive-data");
+      setShowFeatureModal(true);
       return;
     }
     setShowMarkSensitiveDataSheet(true);
@@ -408,16 +406,6 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
   const closeGrantAccessDialog = () => {
     setShowGrantAccessDialog(false);
     setCheckedColumnList([]);
-  };
-
-  const handleFeatureUnlocked = () => {
-    const action = pendingFeatureAction;
-    setPendingFeatureAction(undefined);
-    if (action === "mark-sensitive-data") {
-      setShowMarkSensitiveDataSheet(true);
-    } else if (action === "grant-access") {
-      setShowGrantAccessDialog(true);
-    }
   };
 
   const handleDeleteConfirmed = async () => {
@@ -565,13 +553,10 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
       />
 
       <FeatureModal
-        open={!!pendingFeatureAction}
+        open={showFeatureModal}
         feature={PlanFeature.FEATURE_DATA_MASKING}
         instance={instance}
-        onOpenChange={(open) => {
-          if (!open) setPendingFeatureAction(undefined);
-        }}
-        onFeatureUnlocked={handleFeatureUnlocked}
+        onOpenChange={setShowFeatureModal}
       />
 
       <MarkSensitiveDataSheet

@@ -20,15 +20,16 @@ import (
 const testWorkspaceLogo = "https://example.com/logo.png"
 
 func TestStoredWorkspaceLogo(t *testing.T) {
-	t.Run("production", func(t *testing.T) {
-		checkStoredWorkspaceLogo(t, common.ReleaseModeProd, "cloud", testWorkspaceLogo)
+	t.Run("pinned", func(t *testing.T) {
+		checkStoredWorkspaceLogo(t, "cloud")
 	})
-	t.Run("preview", func(t *testing.T) {
-		checkStoredWorkspaceLogo(t, common.ReleaseModeDev, "legacy", "")
+	t.Run("unmarked", func(t *testing.T) {
+		checkStoredWorkspaceLogo(t, "legacy")
 	})
 }
 
-func checkStoredWorkspaceLogo(t *testing.T, mode common.ReleaseMode, currentID, unmarkedLogo string) {
+func checkStoredWorkspaceLogo(t *testing.T, currentID string) {
+	const mode = common.ReleaseModeProd
 	user := &store.UserMessage{Email: "admin@example.com"}
 	ctx := context.WithValue(t.Context(), common.UserContextKey, user)
 	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, currentID)
@@ -64,7 +65,7 @@ func checkStoredWorkspaceLogo(t *testing.T, mode common.ReleaseMode, currentID, 
 
 	wantLogos := map[string]string{
 		"workspaces/cloud":         "",
-		"workspaces/legacy":        unmarkedLogo,
+		"workspaces/legacy":        "",
 		"workspaces/team":          testWorkspaceLogo,
 		"workspaces/future-name":   "",
 		"workspaces/future-number": "",
@@ -107,8 +108,6 @@ func checkStoredWorkspaceLogo(t *testing.T, mode common.ReleaseMode, currentID, 
 	require.NoError(t, err)
 	require.Equal(t, testWorkspaceLogo, stored.Payload.GetLogo())
 	require.Equal(t, testWorkspaceLogo, workspaceLogo(ctx, stored, false, nil))
-	if mode == common.ReleaseModeDev {
-		other := &store.WorkspaceMessage{ResourceID: "missing", Payload: &storepb.WorkspacePayload{Logo: testWorkspaceLogo}}
-		require.Empty(t, workspaceLogo(ctx, other, true, licenses))
-	}
+	other := &store.WorkspaceMessage{ResourceID: "missing", Payload: &storepb.WorkspacePayload{Logo: testWorkspaceLogo}}
+	require.Empty(t, workspaceLogo(ctx, other, true, licenses))
 }
