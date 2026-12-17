@@ -176,7 +176,7 @@ func TestSeatQuotaConcurrentStatusChange(t *testing.T) {
 	user, err := s.CreateUser(ctx, &store.UserMessage{Email: "user@example.com", Name: "Original"})
 	require.NoError(t, err)
 	require.NoError(t, setSeatMembers(ctx, s, "ws", "users/user@example.com", "users/other@example.com"))
-	s.SetCapacityResolver(true, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
+	s.SetCapacityResolver(false, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
 		return store.CapacityLimits{Seats: 1}, nil
 	})
 
@@ -212,7 +212,7 @@ func TestSeatQuotaRestoreAcrossWorkspaces(t *testing.T) {
 	require.NoError(t, err)
 	user, err = s.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, false)
 	require.NoError(t, err)
-	s.SetCapacityResolver(true, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
+	s.SetCapacityResolver(false, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
 		return store.CapacityLimits{Seats: 1}, nil
 	})
 	require.NoError(t, setSeatMembers(ctx, s, "one", "users/user@example.com"))
@@ -293,7 +293,7 @@ func TestSeatQuotaConcurrentGrowth(t *testing.T) {
 			for _, write := range writers {
 				go func() { results <- write() }()
 			}
-			waitForSeatWriters(t, db, len(writers), 0)
+			waitForSeatWriters(t, db, len(writers))
 			require.NoError(t, blocker.Commit())
 			var successes int
 			for range writers {
@@ -327,7 +327,7 @@ func TestSeatQuotaConcurrentRestoreAndGrant(t *testing.T) {
 	require.NoError(t, setSeatMembers(ctx, s, "ws", "users/admin@example.com", "groups/team"))
 	_, err = s.CreateGroup(ctx, &store.GroupMessage{Workspace: "ws", ID: "team"})
 	require.NoError(t, err)
-	s.SetCapacityResolver(true, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
+	s.SetCapacityResolver(false, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
 		return store.CapacityLimits{Seats: 1}, nil
 	})
 	blocker, err := db.BeginTx(ctx, nil)
@@ -339,13 +339,13 @@ func TestSeatQuotaConcurrentRestoreAndGrant(t *testing.T) {
 		_, err := s.UpdateGroup(ctx, &store.UpdateGroupMessage{Workspace: "ws", ID: "team", Payload: seatGroup("users/restore@example.com")})
 		grant <- err
 	}()
-	waitForSeatWriters(t, db, 1, 0)
+	waitForSeatWriters(t, db, 1)
 	restore := make(chan error, 1)
 	go func() {
 		_, err := s.ReactivateUser(ctx, user, &store.UpdateUserMessage{})
 		restore <- err
 	}()
-	waitForSeatWriters(t, db, 1, 1)
+	waitForSeatWriters(t, db, 2)
 	require.NoError(t, blocker.Commit())
 	require.NoError(t, <-grant)
 	var quota *store.CapacityError
@@ -355,16 +355,15 @@ func TestSeatQuotaConcurrentRestoreAndGrant(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
-func waitForSeatWriters(t *testing.T, db *sql.DB, wantSeats, wantPrincipals int) {
+func waitForSeatWriters(t *testing.T, db *sql.DB, wantSeats int) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		var seats, principals int
-		err := db.QueryRowContext(t.Context(), `SELECT
-				count(*) FILTER (WHERE classid = $1 AND objid = hashtext('ws')::oid),
-				count(*) FILTER (WHERE classid = 0 AND objid = $2)
+		var seats int
+		err := db.QueryRowContext(t.Context(), `SELECT count(*)
 			FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+			AND classid = $1 AND objid = hashtext('ws')::oid
 			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
-			int64(store.AdvisoryLockKeySeatQuota), int64(store.AdvisoryLockKeyPrincipalMembership)).Scan(&seats, &principals)
-		return err == nil && seats == wantSeats && principals == wantPrincipals
+			int64(store.AdvisoryLockKeySeatQuota)).Scan(&seats)
+		return err == nil && seats == wantSeats
 	}, 10*time.Second, 10*time.Millisecond)
 }

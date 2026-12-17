@@ -42,7 +42,7 @@ func TestPatchGroupMembershipsConcurrentClaims(t *testing.T) {
 			results <- err
 		}()
 	}
-	waitForSeatWriters(t, db, len(members), 0)
+	waitForSeatWriters(t, db, len(members))
 	require.NoError(t, blocker.Commit())
 	for range members {
 		require.NoError(t, <-results)

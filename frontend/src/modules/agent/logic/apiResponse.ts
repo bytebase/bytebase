@@ -1,4 +1,3 @@
-import { ErrorInfoSchema } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   codeToString,
@@ -7,7 +6,6 @@ import {
 import { isQueryAccessGrantPermission } from "@/modules/sql-editor/model/queryAccessRequest";
 import { PermissionDeniedDetailSchema } from "@/types/proto-es/v1/common_pb";
 import { PlanFeatureSchema } from "@/types/proto-es/v1/subscription_service_pb";
-import { type CapacityInfo, capacityFromError } from "@/utils/capacity";
 import { parseStringToResource } from "@/utils/v1/databaseResource";
 import { isAgentApiEvidenceForEnvelope } from "./apiExecution";
 import { parseAgentRpcError } from "./apiRpcError";
@@ -26,8 +24,6 @@ type PermissionDetails = { requiredPermissions: string[]; resources: string[] };
 
 export type AgentApiRecovery = (
   | { kind: "api-error"; code?: Code }
-  | { kind: "capacity-exceeded"; capacity: CapacityInfo }
-  | { kind: "feature-unavailable"; feature: string }
   | { kind: "query-access-denied"; request: DeniedQueryAccessRequest }
   | ({ kind: "permission-denied" } & PermissionDetails)
   | {
@@ -173,13 +169,6 @@ const knownFeatures = new Set(
 function licenseRecovery(message: string): AgentApiRecovery | undefined {
   // Recognized backend license errors describe this failed call, not the
   // caller's current subscription.
-  const unavailable =
-    /^feature (FEATURE_[A-Z0-9_]+) is unavailable in this workspace$/.exec(
-      message
-    );
-  if (unavailable?.[0] === message && knownFeatures.has(unavailable[1])) {
-    return { kind: "feature-unavailable", feature: unavailable[1] };
-  }
   const paid =
     /^feature (FEATURE_[A-Z0-9_]+) is a (TEAM|ENTERPRISE) feature, please upgrade to access it$/.exec(
       message
@@ -329,8 +318,6 @@ function rpcErrorRecovery(
   response: Record<string, unknown>,
   rpcError: ConnectError
 ): AgentApiRecovery {
-  const capacity = capacityFromError(rpcError);
-  if (capacity) return { kind: "capacity-exceeded", capacity };
   if (rpcError.code !== Code.PermissionDenied)
     return { kind: "api-error", code: rpcError.code };
 
@@ -410,32 +397,6 @@ export function agentApiErrorResult(
     );
   const response = errorToJson(error, undefined);
   const recovery = rpcErrorRecovery(args, response, error);
-  if (recovery.kind === "capacity-exceeded") {
-    // Re-encode only validated fields; other metadata and diagnostics stay local.
-    const { resource, count, limit, increase } = recovery.capacity;
-    const safe = new ConnectError("", error.code, undefined, [
-      {
-        desc: ErrorInfoSchema,
-        value: {
-          domain: "bytebase.com",
-          reason: "CAPACITY_EXCEEDED",
-          metadata: {
-            resource,
-            count: String(count),
-            limit: String(limit),
-            increase: String(increase),
-          },
-        },
-      },
-    ]);
-    return handleAgentApiResponse(
-      args,
-      JSON.stringify({
-        error: fallback,
-        apiError: { source: "connect", ...errorToJson(safe, undefined) },
-      })
-    );
-  }
   const permission =
     recovery.kind === "permission-denied"
       ? recovery

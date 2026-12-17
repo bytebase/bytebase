@@ -295,7 +295,6 @@ func TestImportEntryErrorModel(t *testing.T) {
 			code: connect.CodeResourceExhausted, reason: reasonInstanceLimitExceeded, outcome: v1pb.InstanceImportFailure_NOT_CREATED,
 			metadata: map[string]string{"resource": "instances", "count": "10", "limit": "10", "increase": "1"},
 		},
-		{name: "policy unavailable at commit", err: instanceWriteError(enterprise.ErrPolicyUnavailable), code: connect.CodeUnavailable, reason: reasonInstanceValidationFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{name: "instance ID taken", err: connect.NewError(connect.CodeAlreadyExists, errors.New("exists")), code: connect.CodeAlreadyExists, reason: reasonInstanceIDExists, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{name: "write failure", err: connect.NewError(connect.CodeInternal, errors.New("connection reset")), code: connect.CodeInternal, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},
 		{name: "canceled during the write", err: connect.NewError(connect.CodeCanceled, context.Canceled), code: connect.CodeCanceled, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},

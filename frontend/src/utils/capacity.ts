@@ -4,26 +4,21 @@ import {
 } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
 import { Code, ConnectError } from "@connectrpc/connect";
 
-export type CapacityInfo = {
+type CapacityInfo = {
   resource: "seats" | "instances" | "activatedInstances";
   count: number;
   limit: number;
   increase: number;
 };
 
-export function parseCapacityInfo(info?: ErrorInfo): CapacityInfo | undefined {
-  if (
-    info?.domain !== "bytebase.com" ||
-    (info.reason !== "CAPACITY_EXCEEDED" &&
-      info.reason !== "INSTANCE_LIMIT_EXCEEDED")
-  )
+function parseCapacityInfo(info: ErrorInfo): CapacityInfo | undefined {
+  if (info.domain !== "bytebase.com" || info.reason !== "CAPACITY_EXCEEDED")
     return;
   const { resource, count, limit, increase } = info.metadata;
   if (
     (resource !== "seats" &&
       resource !== "instances" &&
       resource !== "activatedInstances") ||
-    (info.reason === "INSTANCE_LIMIT_EXCEEDED" && resource === "seats") ||
     ![count, limit, increase].every(
       (value) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value))
     ) ||

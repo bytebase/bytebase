@@ -91,10 +91,10 @@ func TestCloudCheckoutRechecksTierAfterWaiting(t *testing.T) {
 		}
 		reservation <- err
 	}()
-	waitForSeatWriters(t, db, 1, 0)
+	waitForSeatWriters(t, db, 1)
 	deletion := make(chan error, 1)
 	go func() { deletion <- stores.DeleteCloudWorkspace(ctx, "ws") }()
-	waitForSeatWriters(t, db, 2, 0)
+	waitForSeatWriters(t, db, 2)
 	renewed, err := stores.UpsertSubscription(ctx, "ws", &storepb.SubscriptionPayload{
 		Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_ACTIVE, Seat: 15,
 	})

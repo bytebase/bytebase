@@ -96,11 +96,7 @@ const failure = (
           details: [
             anyPack(
               ErrorInfoSchema,
-              create(ErrorInfoSchema, {
-                domain: "bytebase.com",
-                reason,
-                metadata,
-              })
+              create(ErrorInfoSchema, { reason, metadata })
             ),
           ],
         },
@@ -638,37 +634,6 @@ describe("automatic import batches", () => {
 });
 
 describe("recovery", () => {
-  it("keeps committed successes and reports the refused growth when a batch fills the workspace", async () => {
-    const base = run(2);
-    const { run: result } = await runImportBatches(
-      base,
-      unsentGroups(base),
-      async (entries) =>
-        respond(entries, {
-          1: failure(
-            "INSTANCE_LIMIT_EXCEEDED",
-            InstanceImportFailure_CreationOutcome.NOT_CREATED,
-            {
-              resource: "instances",
-              count: "10",
-              limit: "10",
-              increase: "1",
-            }
-          ),
-        }),
-      vi.fn()
-    );
-    expect(result.entries[0].state).toBe("created");
-    expect(entryRetryable(result.entries[0])).toBe(false);
-    expect(result.entries[1].capacity).toEqual({
-      resource: "instances",
-      count: 10,
-      limit: 10,
-      increase: 1,
-    });
-    expect(entryRetryable(result.entries[1])).toBe(true);
-  });
-
   const failedRun = async (reason: string) => {
     const base = run(1);
     const result = await runImportBatches(

@@ -14,7 +14,6 @@ import {
   InstanceImportFailure_CreationOutcome,
   type NeonBranch,
 } from "@/types/proto-es/v1/instance_service_pb";
-import { type CapacityInfo, parseCapacityInfo } from "@/utils/capacity";
 
 export const NEON_BATCH_SIZE = 20;
 export const NEON_DEFAULT_SYNC_SECONDS = 3600;
@@ -553,7 +552,6 @@ export type NeonImportEntry = {
   message: string;
   // The connection-failure category of an INSTANCE_CONNECTION_FAILED reason.
   category?: string;
-  capacity?: CapacityInfo;
   // Set when the whole request was refused before any creation.
   rejection?: NeonRejection;
   // What the last attempt sent, to tell whether a failure's cause was corrected.
@@ -767,13 +765,11 @@ export async function runImportBatches(
             outcome.value.creationOutcome ===
               InstanceImportFailure_CreationOutcome.NOT_CREATED
           ) {
-            const info = statusErrorInfo(outcome.value.status);
             patch(index, {
               state: "failed",
-              reason: info?.reason ?? "",
+              reason: statusReason(outcome.value.status),
               message: outcome.value.status?.message ?? "",
-              category: info?.metadata.category ?? "",
-              capacity: parseCapacityInfo(info),
+              category: statusCategory(outcome.value.status),
             });
           } else {
             unknown(index, "reported");

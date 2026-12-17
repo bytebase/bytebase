@@ -30,7 +30,8 @@ export function FeatureAttention({
 }) {
   const { t } = useTranslation();
   const { showTrial, trialingDays } = useSubscriptionState();
-  const { totalInstanceCount, activatedInstanceCount } = useServerState();
+  const { totalInstanceCount, activatedInstanceCount, isSaaSMode } =
+    useServerState();
   const [showInstanceAssignment, setShowInstanceAssignment] = useState(false);
 
   const subscriptionUnavailable = useAppStore((state) =>
@@ -96,10 +97,10 @@ export function FeatureAttention({
   const onAction = () => {
     if (hasFeature) {
       setShowInstanceAssignment(true);
-    } else if (showTrial) {
-      window.open(ENTERPRISE_INQUIRE_LINK, "_blank");
-    } else {
+    } else if (isSaaSMode) {
       void router.push(autoSubscriptionRoute());
+    } else {
+      window.open(ENTERPRISE_INQUIRE_LINK, "_blank");
     }
   };
 

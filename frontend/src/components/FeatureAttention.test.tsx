@@ -416,8 +416,9 @@ describe("FeatureAttention", () => {
   );
 
   test.each([false, true])(
-    "opens plan details instead of offering an unavailable trial (compact: %s)",
+    "opens Cloud plan details instead of offering a trial (compact: %s)",
     (compact) => {
+      mocks.useServerState.mockReturnValue({ isSaaSMode: true });
       mocks.useSubscriptionState.mockReturnValue({
         showTrial: false,
         trialingDays: 14,
@@ -434,6 +435,22 @@ describe("FeatureAttention", () => {
       unmount();
     }
   );
+
+  test("keeps the Enterprise inquiry link for self-hosted Team admins", () => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    mocks.useServerState.mockReturnValue({ isSaaSMode: false });
+    mocks.useSubscriptionState.mockReturnValue({ showTrial: false });
+    mocks.access.getMinimumRequiredPlan.mockReturnValue(PlanType.ENTERPRISE);
+    const { container, render, unmount } = renderIntoContainer(
+      <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
+    );
+    render();
+    act(() => container.querySelector("button")?.click());
+    expect(openSpy).toHaveBeenCalledWith(ENTERPRISE_INQUIRE_LINK, "_blank");
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    openSpy.mockRestore();
+    unmount();
+  });
 
   test("does not show assignment attention in unified instance license mode", () => {
     mocks.useServerState.mockReturnValue({

@@ -594,12 +594,7 @@ func (s *Store) admitPrincipal(ctx context.Context, email, workspace string, ins
 // either the principal or the IAM policy.
 func (s *Store) preparePrincipalMembership(ctx context.Context, tx *sql.Tx, email, workspace string) ([]seatUsage, error) {
 	if workspace == "" {
-		// Only self-hosted allUsers can gain a seat on signup without a grant.
-		// SaaS direct and group invitations already count before signup.
-		if s.capacitySaaS {
-			return nil, nil
-		}
-		return s.lockPrincipalSeats(ctx, tx, email)
+		return s.lockSelfHostedPrincipalSeats(ctx, tx)
 	}
 	resource := common.FormatWorkspace(workspace)
 	if err := acquireIamPolicyLock(ctx, tx, workspace, storepb.Policy_WORKSPACE, resource); err != nil {
@@ -707,7 +702,7 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 		defer tx.Rollback()
 		var seats []seatUsage
 		if deleted != nil && !requireSameStatus {
-			seats, err = s.lockPrincipalSeats(ctx, tx, currentUser.Email)
+			seats, err = s.lockSelfHostedPrincipalSeats(ctx, tx)
 			if err != nil {
 				return nil, err
 			}
@@ -764,7 +759,7 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 	}
 	defer tx.Rollback()
 
-	seats, err := s.lockPrincipalSeats(ctx, tx, user.Email)
+	seats, err := s.lockSelfHostedPrincipalSeats(ctx, tx)
 	if err != nil {
 		return nil, err
 	}

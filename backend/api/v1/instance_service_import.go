@@ -246,10 +246,8 @@ func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImp
 	create.Msg.ValidateOnly = false
 	instance, err := operations.create(ctx, create)
 	if err != nil {
-		// These checks fail before commit. Other failures may follow a committed write.
-		if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-			return notCreated(instanceCreateError(err))
-		}
+		// These codes are returned only by checks that run before the instance
+		// row is written. Any other failure may follow a committed write.
 		switch connect.CodeOf(err) {
 		case connect.CodeAlreadyExists, connect.CodeInvalidArgument, connect.CodeResourceExhausted, connect.CodePermissionDenied, connect.CodeNotFound:
 			return notCreated(instanceCreateError(err))

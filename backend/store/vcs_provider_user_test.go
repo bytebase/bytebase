@@ -127,7 +127,7 @@ func TestVCSProviderUserResolvesCapacityAfterSeatLock(t *testing.T) {
 		}, store.VCSProviderUserActiveWindow)
 		result <- err
 	}()
-	waitForSeatWriters(t, db, 1, 0)
+	waitForSeatWriters(t, db, 1)
 	require.NoError(t, billing.Commit())
 	require.NoError(t, <-result)
 	count, err := s.CountActiveVCSProviderUsers(ctx, "ws", store.VCSProviderUserActiveWindow)

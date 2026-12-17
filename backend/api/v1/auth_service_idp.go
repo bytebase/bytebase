@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/idp/ldap"
@@ -93,8 +95,16 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	if user != nil && user.MemberDeleted {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("user has been deactivated by administrators"))
 	}
-	firstLogin := user == nil
-	if firstLogin {
+	// User login through global SSO, then we should auth-resolve the workspace id.
+	if user != nil && workspaceID == "" {
+		wsID, err := s.resolveWorkspaceForLogin(ctx, user, "")
+		if err != nil {
+			slog.Warn("failed to resolve workspace", slog.String("user", user.Email), log.BBError(err))
+		}
+		workspaceID = wsID
+	}
+	// First time login through SSO
+	if user == nil {
 		if workspaceID != "" {
 			if err := validateEmailWithDomains(ctx, s.licenseService, s.store, workspaceID, email, false); err != nil {
 				return nil, err
@@ -128,6 +138,14 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 		}
 
 		user = newUser
+		// An invitation can predate the principal created by a first global SSO login.
+		if workspaceID == "" {
+			preferredWS, _ := parseOptionalWorkspace(request.Workspace)
+			workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, preferredWS)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
+			}
+		}
 	} else if idp.Workspace != "" {
 		if err := s.store.EnsureWorkspaceMembership(ctx, email, idp.Workspace); err != nil {
 			return nil, membershipWriteError(errors.Wrap(err, "failed to add user to workspace"))
@@ -135,20 +153,9 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	}
 
 	if workspaceID == "" {
-		// An invitation can predate the principal created by a first global SSO login.
-		var preferredWS string
-		if firstLogin {
-			preferredWS, _ = parseOptionalWorkspace(request.Workspace)
-		}
-		workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, preferredWS)
+		workspaceID, err = s.createSignupWorkspace(ctx, email, "Default Workspace")
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
-		}
-		if workspaceID == "" {
-			workspaceID, err = s.createSignupWorkspace(ctx, email, "Default Workspace")
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, err)
-			}
+			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
 

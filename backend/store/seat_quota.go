@@ -12,22 +12,10 @@ type seatUsage struct {
 	before    int
 }
 
-// SaaS principal deletion/restoration affects every workspace referencing the
-// email. Keep that set stable during enumeration without serializing ordinary
-// membership writes in different workspaces.
 func (s *Store) lockWorkspaceSeats(ctx context.Context, tx *sql.Tx, workspace string) (seatUsage, error) {
 	if s.capacityResolver == nil {
 		return seatUsage{}, nil
 	}
-	if s.capacitySaaS {
-		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock_shared($1)", int64(AdvisoryLockKeyPrincipalMembership)); err != nil {
-			return seatUsage{}, err
-		}
-	}
-	return s.readSeatsForUpdate(ctx, tx, workspace)
-}
-
-func (s *Store) readSeatsForUpdate(ctx context.Context, tx *sql.Tx, workspace string) (seatUsage, error) {
 	if err := lockSeatQuota(ctx, tx, workspace); err != nil {
 		return seatUsage{}, err
 	}
@@ -38,23 +26,13 @@ func (s *Store) readSeatsForUpdate(ctx context.Context, tx *sql.Tx, workspace st
 	return seatUsage{workspace: workspace, before: before}, nil
 }
 
-func (s *Store) lockPrincipalSeats(ctx context.Context, tx *sql.Tx, email string) ([]seatUsage, error) {
-	if s.capacityResolver == nil {
+// Only self-hosted supports principal lifecycle changes and allUsers grants.
+// In SaaS, invitations already occupy seats before signup.
+func (s *Store) lockSelfHostedPrincipalSeats(ctx context.Context, tx *sql.Tx) ([]seatUsage, error) {
+	if s.capacityResolver == nil || s.capacitySaaS {
 		return nil, nil
 	}
-	var rows *sql.Rows
-	var err error
-	if s.capacitySaaS {
-		if err := AcquireAdvisoryXactLock(ctx, tx, AdvisoryLockKeyPrincipalMembership); err != nil {
-			return nil, err
-		}
-		rows, err = tx.QueryContext(ctx, seatEmailsSQL+`
-			SELECT resource_id FROM workspace
-			WHERE NOT deleted AND resource_id IN (SELECT workspace FROM seat_emails WHERE email = $2)
-			ORDER BY resource_id`, nil, email)
-	} else {
-		rows, err = tx.QueryContext(ctx, "SELECT resource_id FROM workspace WHERE NOT deleted ORDER BY resource_id")
-	}
+	rows, err := tx.QueryContext(ctx, "SELECT resource_id FROM workspace WHERE NOT deleted ORDER BY resource_id")
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to find workspaces for principal seat change")
 	}
@@ -71,7 +49,7 @@ func (s *Store) lockPrincipalSeats(ctx context.Context, tx *sql.Tx, email string
 		return nil, err
 	}
 	for i, usage := range usages {
-		usages[i], err = s.readSeatsForUpdate(ctx, tx, usage.workspace)
+		usages[i], err = s.lockWorkspaceSeats(ctx, tx, usage.workspace)
 		if err != nil {
 			return nil, err
 		}

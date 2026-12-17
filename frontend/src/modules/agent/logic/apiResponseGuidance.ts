@@ -1,6 +1,5 @@
 import { Code } from "@connectrpc/connect";
 import { isEqual } from "lodash-es";
-import type { CapacityInfo } from "@/utils/capacity";
 import { type AgentApiRecovery, getAgentApiRecovery } from "./apiResponse";
 import { parseCallApiResult } from "./callApiResult";
 import { queryAccessRecoveryInstruction } from "./skills/query";
@@ -24,12 +23,9 @@ const diagnosticFallbackInstruction =
 const instructions = (
   subject: string
 ): Record<
-  Exclude<AgentApiRecovery["kind"], "api-error" | "capacity-exceeded">,
+  Exclude<AgentApiRecovery["kind"], "api-error">,
   RecoveryInstruction
 > => ({
-  "feature-unavailable": [
-    `${subject} reported a feature unavailable in this workspace. Name the feature. Do not suggest that buying seats, changing plans or requesting permission will enable it.`,
-  ],
   "feature-required": [
     `${subject} reported an explicit paid-feature requirement. Explain the returned feature and required plan only when provided. This does not establish the current plan, license expiration, or trial eligibility.`,
     "Suggest asking the workspace subscription administrator to review the license or plan; do not promise an upgrade destination. Stop questions and actions that depend on this unavailable feature. Never retry the request automatically or imply that failure proves rollback.",
@@ -47,14 +43,6 @@ const instructions = (
     queryAccessRecoveryInstruction,
   ],
 });
-
-const capacityHelp: Record<CapacityInfo["resource"], string> = {
-  seats:
-    "Suggest freeing a seat or asking a billing manager to review seat capacity.",
-  instances: "Suggest freeing an instance slot. Do not suggest a purchase.",
-  activatedInstances:
-    "Suggest reviewing an existing activation assignment, not buying seats.",
-};
 
 const codeInstructions = (
   subject: string
@@ -223,11 +211,6 @@ export function getAgentApiRecoveryGuidance(
           ? codeInstructions(subject)[recovery.code]
           : undefined;
       addInstruction(instruction);
-    } else if (recovery?.kind === "capacity-exceeded") {
-      addInstruction([
-        `${subject} reported insufficient capacity. Explain the resource, current count, limit and requested increase. This is not an IAM denial or a feature restriction. Never retry, buy capacity or remove resources automatically.`,
-        capacityHelp[recovery.capacity.resource],
-      ]);
     } else if (recovery) {
       addInstruction(
         instructions(subject)[
