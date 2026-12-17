@@ -358,7 +358,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			provider: storepb.AISetting_OPEN_AI,
 			path:     "/v1/chat/completions",
 			status:   http.StatusTooManyRequests,
-			body:     `{"error": {"message": {"text": "quota"}, "type": "insufficient_quota", "code": "insufficient_quota"}}`,
+			body:     `{"error": {"message": 1e400, "type": "insufficient_quota", "code": "insufficient_quota"}}`,
 			want:     HTTPError{Provider: "OpenAI", QuotaExhausted: true},
 		},
 		{
@@ -373,14 +373,14 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			name:     "Claude spend cap with a message that is not a string",
 			provider: storepb.AISetting_CLAUDE,
 			status:   http.StatusTooManyRequests,
-			body:     `{"type": "error", "error": {"type": "rate_limit_error", "message": 429, "details": {"error_code": "enforced_spend_limit_reached"}}}`,
+			body:     `{"type": "error", "error": {"type": "rate_limit_error", "message": 1e400, "details": {"error_code": "enforced_spend_limit_reached"}}}`,
 			want:     HTTPError{Provider: "Claude", QuotaExhausted: true},
 		},
 		{
 			name:     "Gemini wait with a message that is not a string",
 			provider: storepb.AISetting_GEMINI,
 			status:   http.StatusTooManyRequests,
-			body:     `{"error": {"code": 429, "message": {"text": "quota"}, "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "5s"}]}}`,
+			body:     `{"error": {"code": 429, "message": 1e400, "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "5s"}]}}`,
 			want:     HTTPError{Provider: "Gemini", RetryAfter: 5 * time.Second},
 		},
 		{
@@ -528,6 +528,21 @@ func TestChatErrorTextCarriesTheProviderMessageNotTheBody(t *testing.T) {
 			status:   http.StatusOK,
 			body:     `{"id": "resp_1", "object": "response", "status": "failed", "error": {"code": "server_error", "message": "` + strings.Repeat("é", 499) + "界" + strings.Repeat("x", 100) + `"}, "output": []}`,
 			want:     "OpenAI Responses API returned error: " + strings.Repeat("é", 499) + "界",
+		},
+		{
+			name:     "a NUL in the message",
+			provider: storepb.AISetting_GEMINI,
+			status:   http.StatusBadRequest,
+			body:     `{"error": {"code": 400, "message": "bad\u0000value", "status": "INVALID_ARGUMENT"}}`,
+			want:     "Gemini API returned status 400: bad\uFFFDvalue",
+		},
+		{
+			name:     "a NUL in the message of a Responses reply that failed",
+			provider: storepb.AISetting_OPEN_AI,
+			path:     "/v1/responses",
+			status:   http.StatusOK,
+			body:     `{"id": "resp_1", "object": "response", "status": "failed", "error": {"code": "server_error", "message": "bad\u0000value"}, "output": []}`,
+			want:     "OpenAI Responses API returned error: bad\uFFFDvalue",
 		},
 	}
 	for _, test := range tests {

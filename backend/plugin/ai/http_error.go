@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -47,8 +48,26 @@ func (e *HTTPError) Error() string {
 	if e.Message == "" {
 		return text
 	}
-	message, _ := common.TruncateString(e.Message, maxMessageCharacters)
-	return text + ": " + message
+	return text + ": " + errorText(e.Message)
+}
+
+// errorText is a provider's message as it goes into error text: cut to
+// maxMessageCharacters, with each NUL replaced, since PostgreSQL's jsonb
+// rejects \u0000 and a failed review stores its error in jsonb.
+func errorText(message string) string {
+	message, _ = common.TruncateString(message, maxMessageCharacters)
+	return strings.ReplaceAll(message, "\x00", "\uFFFD")
+}
+
+// readMessage reads the message of an error reply. The reply holds it as raw
+// JSON so that a message that is not a string, even a number too large for a
+// float64, cannot fail the decode of the fields beside it.
+func readMessage(raw json.RawMessage) string {
+	var message string
+	if err := json.Unmarshal(raw, &message); err != nil {
+		return ""
+	}
+	return message
 }
 
 // TransportError is a provider call that got no complete reply: the request

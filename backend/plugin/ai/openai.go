@@ -12,7 +12,6 @@ import (
 
 	"github.com/pkg/errors"
 
-	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -206,9 +205,8 @@ func extractGeminiThoughtSignatureFromOpenAIToolCall(raw json.RawMessage) string
 
 type openAIErrorReply struct {
 	Error struct {
-		// Message is any so that a message that is not a string cannot fail the decode.
-		Message any    `json:"message"`
-		Type    string `json:"type"`
+		Message json.RawMessage `json:"message"`
+		Type    string          `json:"type"`
 		// Code is any so that a numeric code from a compatible service still decodes.
 		Code  any    `json:"code"`
 		Param string `json:"param"`
@@ -225,9 +223,7 @@ func readOpenAIFailure(httpErr *HTTPError) {
 	if err := json.Unmarshal([]byte(httpErr.body), &reply); err != nil {
 		return
 	}
-	if message, ok := reply.Error.Message.(string); ok {
-		httpErr.Message = message
-	}
+	httpErr.Message = readMessage(reply.Error.Message)
 	const insufficientQuota = "insufficient_quota"
 	httpErr.QuotaExhausted = reply.Error.Code == insufficientQuota || reply.Error.Type == insufficientQuota
 	code, isString := reply.Error.Code.(string)
@@ -457,8 +453,7 @@ func chatOpenAIResponses(ctx context.Context, aiSetting *storepb.AISetting, requ
 		return nil, errors.Errorf("failed to unmarshal OpenAI Responses response: %s", err)
 	}
 	if response.Error != nil {
-		message, _ := common.TruncateString(response.Error.Message, maxMessageCharacters)
-		return nil, errors.Errorf("OpenAI Responses API returned error: %s", message)
+		return nil, errors.Errorf("OpenAI Responses API returned error: %s", errorText(response.Error.Message))
 	}
 	if response.Status == "incomplete" {
 		reason := ""

@@ -124,8 +124,7 @@ func claudeContentFromToolCalls(toolCalls []*v1pb.AIChatToolCall) []json.RawMess
 
 type claudeErrorReply struct {
 	Error struct {
-		// Message is any so that a message that is not a string cannot fail the decode.
-		Message any `json:"message"`
+		Message json.RawMessage `json:"message"`
 		Details struct {
 			ErrorCode string `json:"error_code"`
 		} `json:"details"`
@@ -140,9 +139,7 @@ func readClaudeFailure(httpErr *HTTPError) {
 	if err := json.Unmarshal([]byte(httpErr.body), &reply); err != nil {
 		return
 	}
-	if message, ok := reply.Error.Message.(string); ok {
-		httpErr.Message = message
-	}
+	httpErr.Message = readMessage(reply.Error.Message)
 	httpErr.QuotaExhausted = reply.Error.Details.ErrorCode == "enforced_spend_limit_reached"
 }
 
