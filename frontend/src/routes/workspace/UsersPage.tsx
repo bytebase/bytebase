@@ -431,18 +431,20 @@ export function UsersPage() {
           onChange={(e) => setUserSearchText(e.target.value)}
         />
         <div className="flex items-center gap-x-2">
-          <Button
-            appearance="outline"
-            disabled={!hasDirectorySyncFeature || !canAccessSettings}
-            onClick={() => setShowAadSyncDrawer(true)}
-          >
-            <Settings className="h-4 w-4 mr-1" />
-            <FeatureBadge
-              feature={PlanFeature.FEATURE_DIRECTORY_SYNC}
-              clickable={false}
-            />
-            {t("settings.members.entra-sync.self")}
-          </Button>
+          {!isSaaSMode && (
+            <Button
+              appearance="outline"
+              disabled={!hasDirectorySyncFeature || !canAccessSettings}
+              onClick={() => setShowAadSyncDrawer(true)}
+            >
+              <Settings className="h-4 w-4 mr-1" />
+              <FeatureBadge
+                feature={PlanFeature.FEATURE_DIRECTORY_SYNC}
+                clickable={false}
+              />
+              {t("settings.members.entra-sync.self")}
+            </Button>
+          )}
           <Button
             data-product-intro-target={CREATE_USER_PRODUCT_INTRO}
             disabled={!canCreateUser}
