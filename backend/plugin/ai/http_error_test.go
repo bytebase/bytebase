@@ -518,8 +518,8 @@ func TestChatErrorTextCarriesTheProviderMessageNotTheBody(t *testing.T) {
 			name:     "a message longer than the cap keeps its first 500 characters",
 			provider: storepb.AISetting_GEMINI,
 			status:   http.StatusBadRequest,
-			body:     `{"error": {"code": 400, "message": "` + strings.Repeat("é", 600) + `", "status": "INVALID_ARGUMENT"}}`,
-			want:     "Gemini API returned status 400: " + strings.Repeat("é", 500),
+			body:     `{"error": {"code": 400, "message": "` + strings.Repeat("é", 499) + "界" + strings.Repeat("x", 100) + `", "status": "INVALID_ARGUMENT"}}`,
+			want:     "Gemini API returned status 400: " + strings.Repeat("é", 499) + "界",
 		},
 	}
 	for _, test := range tests {
