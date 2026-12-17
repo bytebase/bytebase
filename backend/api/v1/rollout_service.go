@@ -1093,20 +1093,29 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.R
 		}
 	}
 
-	for _, taskRun := range taskRuns {
-		if taskRun.Status == storepb.TaskRun_RUNNING {
-			if cancelFunc, ok := s.bus.RunningTaskRunsCancelFunc.Load(bus.TaskRunRef{ProjectID: projectID, ID: taskRun.ID}); ok {
-				cancelFunc.(context.CancelFunc)()
-			}
-			// Broadcast cancel signal to all replicas for HA.
-			if err := s.store.SendSignal(ctx, storepb.Signal_CANCEL_TASK_RUN, projectID, taskRun.ID, nil); err != nil {
-				slog.Warn("failed to send cancel signal", log.BBError(err))
-			}
-		}
-	}
-
 	if err := s.store.BatchCancelTaskRuns(ctx, projectID, taskRunIDs); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to batch patch task run status to canceled"))
+	}
+
+	// List again after the update: whatever is still RUNNING has started, possibly
+	// since the first listing, and only its replica can cancel it.
+	startedTaskRuns, err := s.store.ListTaskRuns(ctx, &store.FindTaskRunMessage{
+		Workspace: common.GetWorkspaceIDFromContext(ctx),
+		ProjectID: projectID,
+		UIDs:      &taskRunIDs,
+		Status:    new([]storepb.TaskRun_Status{storepb.TaskRun_RUNNING}),
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list started task runs"))
+	}
+	for _, taskRun := range startedTaskRuns {
+		if cancelFunc, ok := s.bus.RunningTaskRunsCancelFunc.Load(bus.TaskRunRef{ProjectID: projectID, ID: taskRun.ID}); ok {
+			cancelFunc.(context.CancelFunc)()
+		}
+		// Broadcast cancel signal to all replicas for HA.
+		if err := s.store.SendSignal(ctx, storepb.Signal_CANCEL_TASK_RUN, projectID, taskRun.ID, nil); err != nil {
+			slog.Warn("failed to send cancel signal", log.BBError(err))
+		}
 	}
 
 	// Note: Don't signal plan completion - canceling is interrupting execution, not completing the plan
