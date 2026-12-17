@@ -441,3 +441,23 @@ func TestRequestSchemasLoadOncePerDatabase(t *testing.T) {
 	require.Equal(t, "after", resolvedColumn())
 	require.Equal(t, 2, loads)
 }
+
+func TestRequestSchemasSeparateInstances(t *testing.T) {
+	loads := map[string]int{}
+	schemas := newRequestSchemas(func(_ context.Context, find *store.FindDBSchemaMessage) (*store.DatabaseMetadata, error) {
+		loads[find.InstanceID]++
+		return store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+			Name:    find.DatabaseName,
+			Schemas: []*metadatapb.SchemaMetadata{{Name: "schema-of-" + find.InstanceID}},
+		}, nil, &storepb.DatabaseConfig{}, storepb.Engine_ORACLE, true), nil
+	})
+	for range 2 {
+		for _, instanceID := range []string{"ora-a", "ora-b"} {
+			schema, err := schemas.get(context.Background(), &store.FindDBSchemaMessage{Workspace: "default", InstanceID: instanceID, DatabaseName: "SHARED"})
+			require.NoError(t, err)
+			require.Equal(t, "SHARED", schema.DatabaseName())
+			require.Equal(t, "schema-of-"+instanceID, schema.GetProto().GetSchemas()[0].GetName())
+		}
+	}
+	require.Equal(t, map[string]int{"ora-a": 1, "ora-b": 1}, loads)
+}
