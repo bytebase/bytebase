@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -33,7 +34,6 @@ type FindUserMessage struct {
 
 // UpdateUserMessage is the message to update a user.
 type UpdateUserMessage struct {
-	Email        *string
 	Name         *string
 	PasswordHash *string
 	MFAConfig    *storepb.MFAConfig
@@ -579,7 +579,7 @@ func (s *Store) ReactivateUser(ctx context.Context, user *UserMessage, patch *Up
 }
 
 // UpdateUser updates a user. Use DeactivateUser and ReactivateUser to change
-// whether the user is active.
+// whether the user is active, and UpdateUserEmail to change the email.
 func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
 	return s.updatePrincipal(ctx, currentUser, patch, nil)
 }
@@ -658,9 +658,13 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 	return updatedUser, nil
 }
 
-// UpdateUserEmail updates a user's email and all related references.
+// UpdateUserEmail updates a user's email and all related references. It returns a
+// common.Conflict error when another user has the email.
 func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail string) (*UserMessage, error) {
 	newEmail = strings.ToLower(newEmail)
+	if newEmail == user.Email {
+		return user, nil
+	}
 
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
@@ -679,6 +683,10 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 
 	updatedUser, err := scanPrincipalRow(ctx, tx, sqlStr, args)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
+			return nil, common.Errorf(common.Conflict, "email %q already belongs to another user", newEmail)
+		}
 		return nil, errors.Wrapf(err, "failed to update principal email")
 	}
 

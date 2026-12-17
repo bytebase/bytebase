@@ -312,7 +312,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 
 		updatedUser, err := s.updateUserFromSCIM(ctx, user, &scimUser, source)
 		if err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf(`failed to update user "%s", error %v`, user.Email, err))
+			return updateUserError(c, err)
 		}
 
 		return c.JSON(http.StatusOK, convertToSCIMUser(updatedUser))
@@ -352,6 +352,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		if user.Profile.Source != source {
 			updateUser.Profile.Source = source
 		}
+		newEmail := user.Email
 		var active *bool
 		for _, op := range patch.Operations {
 			// SCIM PATCH operations are case-insensitive per RFC 7644.
@@ -385,7 +386,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 					slog.Warn("skipping userName with non-ASCII email", slog.String("operation", op.OP), slog.String("value", email))
 					continue
 				}
-				updateUser.Email = &normalizedEmail
+				newEmail = normalizedEmail
 			case "active":
 				v, ok := parseBoolValue(op.Value)
 				if !ok {
@@ -411,7 +412,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 					if !common.IsValidEmail(normalizedEmail) {
 						slog.Warn("skipping userName with non-ASCII email", slog.String("operation", op.OP), slog.String("value", userName))
 					} else {
-						updateUser.Email = &normalizedEmail
+						newEmail = normalizedEmail
 					}
 				}
 				if v, ok := parseBoolValue(valueMap["active"]); ok {
@@ -439,7 +440,11 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 
 		updatedUser, err := s.updateUser(ctx, user, updateUser, active)
 		if err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to update user, error %v", err))
+			return updateUserError(c, err)
+		}
+		updatedUser, err = s.store.UpdateUserEmail(ctx, updatedUser, newEmail)
+		if err != nil {
+			return updateUserError(c, err)
 		}
 
 		return c.JSON(http.StatusOK, convertToSCIMUser(updatedUser))
@@ -945,6 +950,20 @@ func (s *Service) updateUser(ctx context.Context, user *store.UserMessage, patch
 	}
 }
 
+// updateUserError responds to a failed user update. RFC 7644 Section 3.12 defines
+// the uniqueness error.
+func updateUserError(c *echo.Context, err error) error {
+	if common.ErrorCode(err) == common.Conflict {
+		return c.JSON(http.StatusConflict, map[string]any{
+			"schemas":  []string{"urn:ietf:params:scim:api:messages:2.0:Error"},
+			"status":   "409",
+			"scimType": "uniqueness",
+			"detail":   err.Error(),
+		})
+	}
+	return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to update user, error %v", err))
+}
+
 // updateUserFromSCIM updates an existing user with data from SCIMUser.
 // Used by both POST (when user exists) and PUT operations.
 func (s *Service) updateUserFromSCIM(ctx context.Context, user *store.UserMessage, scimUser *SCIMUser, source string) (*store.UserMessage, error) {
@@ -954,11 +973,14 @@ func (s *Service) updateUserFromSCIM(ctx context.Context, user *store.UserMessag
 	}
 	patch := &store.UpdateUserMessage{
 		Name:    &scimUser.DisplayName,
-		Email:   &normalizedEmail,
 		Profile: user.Profile,
 	}
 	patch.Profile.Source = source
-	return s.updateUser(ctx, user, patch, &scimUser.Active)
+	updatedUser, err := s.updateUser(ctx, user, patch, &scimUser.Active)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.UpdateUserEmail(ctx, updatedUser, normalizedEmail)
 }
 
 // updateGroupFromSCIM updates an existing group with data from SCIMGroup.
