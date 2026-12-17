@@ -341,6 +341,11 @@ func createConnectionWithTracer(ctx context.Context, pgURL string) (*metadataDBC
 		maxOpenConns = 50
 	}
 	db.SetMaxOpenConns(maxOpenConns)
+	// The default of two idle connections makes concurrent requests reconnect
+	// constantly. The idle time hands a burst's connections back soon, because
+	// replicas can share one PostgreSQL connection limit.
+	db.SetMaxIdleConns(maxOpenConns)
+	db.SetConnMaxIdleTime(1 * time.Minute)
 
 	return &metadataDBConnection{
 		db:                      db,
