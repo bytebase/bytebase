@@ -108,6 +108,8 @@ func geminiFunctionResponse(content string) map[string]any {
 
 type geminiErrorReply struct {
 	Error struct {
+		// Message is any so that a message that is not a string cannot fail the decode.
+		Message any `json:"message"`
 		Details []struct {
 			Type       string `json:"@type"`
 			RetryDelay string `json:"retryDelay"`
@@ -120,8 +122,11 @@ type geminiErrorReply struct {
 // Duration in JSON: decimal seconds with an "s" suffix, such as "34.074824224s".
 func readGeminiFailure(httpErr *HTTPError) {
 	var reply geminiErrorReply
-	if err := json.Unmarshal([]byte(httpErr.Body), &reply); err != nil {
+	if err := json.Unmarshal([]byte(httpErr.body), &reply); err != nil {
 		return
+	}
+	if message, ok := reply.Error.Message.(string); ok {
+		httpErr.Message = message
 	}
 	for _, detail := range reply.Error.Details {
 		if detail.Type != "type.googleapis.com/google.rpc.RetryInfo" {

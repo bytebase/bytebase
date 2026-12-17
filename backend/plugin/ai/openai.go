@@ -205,7 +205,9 @@ func extractGeminiThoughtSignatureFromOpenAIToolCall(raw json.RawMessage) string
 
 type openAIErrorReply struct {
 	Error struct {
-		Type string `json:"type"`
+		// Message is any so that a message that is not a string cannot fail the decode.
+		Message any    `json:"message"`
+		Type    string `json:"type"`
 		// Code is any so that a numeric code from a compatible service still decodes.
 		Code  any    `json:"code"`
 		Param string `json:"param"`
@@ -216,11 +218,14 @@ type openAIErrorReply struct {
 // with 429 like a rate limit and tells apart by the error code, and for a
 // request refused for its tools: a parameter validation code with the tools
 // as the parameter. A safety block carries another code, so it never counts,
-// and the message is not read because free text cannot tell the two apart.
+// and the message is not checked because free text cannot tell the two apart.
 func readOpenAIFailure(httpErr *HTTPError) {
 	var reply openAIErrorReply
-	if err := json.Unmarshal([]byte(httpErr.Body), &reply); err != nil {
+	if err := json.Unmarshal([]byte(httpErr.body), &reply); err != nil {
 		return
+	}
+	if message, ok := reply.Error.Message.(string); ok {
+		httpErr.Message = message
 	}
 	const insufficientQuota = "insufficient_quota"
 	httpErr.QuotaExhausted = reply.Error.Code == insufficientQuota || reply.Error.Type == insufficientQuota

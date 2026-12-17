@@ -276,7 +276,7 @@ func TestSettingModelBacksOffWhenTheProviderNamesNoWait(t *testing.T) {
 		var httpErr *ai.HTTPError
 		require.ErrorAs(t, err, &httpErr)
 		require.Equal(t, http.StatusServiceUnavailable, httpErr.StatusCode)
-		require.EqualError(t, err, "Gemini API returned status 503: "+geminiUnavailable)
+		require.EqualError(t, err, "Gemini API returned status 503: The model is overloaded. Please try again later.")
 		require.Equal(t, int32(4), provider.requests.Load())
 		requireBackoff(t, recorder.waits, 3)
 	})

@@ -146,7 +146,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			status:   http.StatusTooManyRequests,
 			header:   map[string]string{"Retry-After": "20"},
 			body:     openAIRateLimit,
-			want:     HTTPError{Provider: "OpenAI", RetryAfter: 20 * time.Second},
+			want:     HTTPError{Provider: "OpenAI", Message: "Rate limit reached for requests", RetryAfter: 20 * time.Second},
 		},
 		{
 			name:     "OpenAI rate limit with the wait in milliseconds",
@@ -155,7 +155,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			status:   http.StatusTooManyRequests,
 			header:   map[string]string{"Retry-After-Ms": "1500", "Retry-After": "2"},
 			body:     openAIRateLimit,
-			want:     HTTPError{Provider: "OpenAI", RetryAfter: 1500 * time.Millisecond},
+			want:     HTTPError{Provider: "OpenAI", Message: "Rate limit reached for requests", RetryAfter: 1500 * time.Millisecond},
 		},
 		{
 			name:     "OpenAI used-up quota",
@@ -163,7 +163,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/v1/chat/completions",
 			status:   http.StatusTooManyRequests,
 			body:     openAIQuota,
-			want:     HTTPError{Provider: "OpenAI", QuotaExhausted: true},
+			want:     HTTPError{Provider: "OpenAI", Message: "You exceeded your current quota, please check your plan and billing details.", QuotaExhausted: true},
 		},
 		{
 			name:     "OpenAI used-up quota on the responses endpoint",
@@ -171,7 +171,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/v1/responses",
 			status:   http.StatusTooManyRequests,
 			body:     openAIQuota,
-			want:     HTTPError{Provider: "OpenAI", QuotaExhausted: true},
+			want:     HTTPError{Provider: "OpenAI", Message: "You exceeded your current quota, please check your plan and billing details.", QuotaExhausted: true},
 		},
 		{
 			name:     "Azure OpenAI rate limit",
@@ -180,7 +180,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			status:   http.StatusTooManyRequests,
 			header:   map[string]string{"Retry-After": "3"},
 			body:     azureRateLimit,
-			want:     HTTPError{Provider: "OpenAI", RetryAfter: 3 * time.Second},
+			want:     HTTPError{Provider: "OpenAI", Message: "Requests have exceeded the token rate limit of your current pricing tier.", RetryAfter: 3 * time.Second},
 		},
 		{
 			name:     "used-up quota from a service that sends a numeric code",
@@ -188,7 +188,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/v1/chat/completions",
 			status:   http.StatusTooManyRequests,
 			body:     numericCode,
-			want:     HTTPError{Provider: "OpenAI", QuotaExhausted: true},
+			want:     HTTPError{Provider: "OpenAI", Message: "insufficient quota", QuotaExhausted: true},
 		},
 		{
 			name:     "Azure OpenAI deployment that refuses tools",
@@ -196,7 +196,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/openai/v1/chat/completions",
 			status:   http.StatusBadRequest,
 			body:     `{"error": {"message": "Function tools with reasoning_effort are not supported for gpt-5.6 in /v1/chat/completions.", "type": "invalid_request_error", "param": "tools", "code": "unsupported_parameter"}}`,
-			want:     HTTPError{Provider: "OpenAI", RefusesTools: true},
+			want:     HTTPError{Provider: "OpenAI", Message: "Function tools with reasoning_effort are not supported for gpt-5.6 in /v1/chat/completions.", RefusesTools: true},
 		},
 		{
 			name:     "a message that mentions tools is not enough",
@@ -204,7 +204,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/v1/chat/completions",
 			status:   http.StatusBadRequest,
 			body:     `{"error": {"message": "This model does not support tools.", "type": "invalid_request_error"}}`,
-			want:     HTTPError{Provider: "OpenAI"},
+			want:     HTTPError{Provider: "OpenAI", Message: "This model does not support tools."},
 		},
 		{
 			name:     "a safety block that mentions a tool is not a tool refusal",
@@ -212,7 +212,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/v1/chat/completions",
 			status:   http.StatusBadRequest,
 			body:     `{"error": {"message": "The prompt about the review-tool was blocked.", "type": "invalid_request_error", "code": "content_policy_violation"}}`,
-			want:     HTTPError{Provider: "OpenAI"},
+			want:     HTTPError{Provider: "OpenAI", Message: "The prompt about the review-tool was blocked."},
 		},
 		{
 			name:     "refusal of one tool definition",
@@ -220,7 +220,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/v1/chat/completions",
 			status:   http.StatusBadRequest,
 			body:     `{"error": {"message": "Invalid tool.", "type": "invalid_request_error", "param": "tools[0]", "code": "invalid_value"}}`,
-			want:     HTTPError{Provider: "OpenAI", RefusesTools: true},
+			want:     HTTPError{Provider: "OpenAI", Message: "Invalid tool.", RefusesTools: true},
 		},
 		{
 			name:     "a safety block that names the tools is not a tool refusal",
@@ -228,7 +228,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/openai/v1/chat/completions",
 			status:   http.StatusBadRequest,
 			body:     `{"error": {"message": "Filtered.", "param": "tools", "code": "content_filter"}}`,
-			want:     HTTPError{Provider: "OpenAI"},
+			want:     HTTPError{Provider: "OpenAI", Message: "Filtered."},
 		},
 		{
 			name:     "a tools parameter without a validation code is not a tool refusal",
@@ -236,7 +236,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/v1/chat/completions",
 			status:   http.StatusBadRequest,
 			body:     `{"error": {"message": "Bad request.", "param": "tools"}}`,
-			want:     HTTPError{Provider: "OpenAI"},
+			want:     HTTPError{Provider: "OpenAI", Message: "Bad request."},
 		},
 		{
 			name:     "Azure OpenAI content filter is not a tool refusal",
@@ -244,7 +244,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/openai/v1/chat/completions",
 			status:   http.StatusBadRequest,
 			body:     `{"error": {"code": "content_filter", "message": "The response was filtered due to the prompt triggering content management policy."}}`,
-			want:     HTTPError{Provider: "OpenAI"},
+			want:     HTTPError{Provider: "OpenAI", Message: "The response was filtered due to the prompt triggering content management policy."},
 		},
 		{
 			name:     "another bad request is not a tool refusal",
@@ -252,7 +252,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/v1/chat/completions",
 			status:   http.StatusBadRequest,
 			body:     `{"error": {"message": "The model gpt-9 does not exist.", "type": "invalid_request_error", "param": "model", "code": "model_not_found"}}`,
-			want:     HTTPError{Provider: "OpenAI"},
+			want:     HTTPError{Provider: "OpenAI", Message: "The model gpt-9 does not exist."},
 		},
 		{
 			name:     "OpenAI bad key",
@@ -260,7 +260,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			path:     "/v1/chat/completions",
 			status:   http.StatusUnauthorized,
 			body:     `{"error": {"message": "Incorrect API key provided", "type": "invalid_request_error", "code": "invalid_api_key"}}`,
-			want:     HTTPError{Provider: "OpenAI"},
+			want:     HTTPError{Provider: "OpenAI", Message: "Incorrect API key provided"},
 		},
 		{
 			name:     "Claude rate limit with the wait in the header",
@@ -268,28 +268,28 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			status:   http.StatusTooManyRequests,
 			header:   map[string]string{"Retry-After": "12"},
 			body:     claudeRateLimit,
-			want:     HTTPError{Provider: "Claude", RetryAfter: 12 * time.Second},
+			want:     HTTPError{Provider: "Claude", Message: "This request would exceed your organization's rate limit of 1,000 requests per minute.", RetryAfter: 12 * time.Second},
 		},
 		{
 			name:     "Claude spend cap",
 			provider: storepb.AISetting_CLAUDE,
 			status:   http.StatusTooManyRequests,
 			body:     claudeSpendCap,
-			want:     HTTPError{Provider: "Claude", QuotaExhausted: true},
+			want:     HTTPError{Provider: "Claude", Message: "You have reached your API usage limits.", QuotaExhausted: true},
 		},
 		{
 			name:     "Claude rate limit without a wait",
 			provider: storepb.AISetting_CLAUDE,
 			status:   http.StatusTooManyRequests,
 			body:     claudeRateLimit,
-			want:     HTTPError{Provider: "Claude"},
+			want:     HTTPError{Provider: "Claude", Message: "This request would exceed your organization's rate limit of 1,000 requests per minute."},
 		},
 		{
 			name:     "Claude overloaded",
 			provider: storepb.AISetting_CLAUDE,
 			status:   529,
 			body:     claudeOverload,
-			want:     HTTPError{Provider: "Claude"},
+			want:     HTTPError{Provider: "Claude", Message: "Overloaded"},
 		},
 		{
 			name:     "Claude says to retry",
@@ -297,7 +297,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			status:   529,
 			header:   map[string]string{"X-Should-Retry": "true"},
 			body:     claudeOverload,
-			want:     HTTPError{Provider: "Claude", ShouldRetry: new(true)},
+			want:     HTTPError{Provider: "Claude", Message: "Overloaded", ShouldRetry: new(true)},
 		},
 		{
 			name:     "OpenAI says not to retry",
@@ -306,7 +306,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			status:   http.StatusServiceUnavailable,
 			header:   map[string]string{"X-Should-Retry": "false"},
 			body:     openAIRateLimit,
-			want:     HTTPError{Provider: "OpenAI", ShouldRetry: new(false)},
+			want:     HTTPError{Provider: "OpenAI", Message: "Rate limit reached for requests", ShouldRetry: new(false)},
 		},
 		{
 			name:     "x-should-retry that is neither true nor false",
@@ -315,14 +315,14 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			status:   http.StatusServiceUnavailable,
 			header:   map[string]string{"X-Should-Retry": "True"},
 			body:     openAIRateLimit,
-			want:     HTTPError{Provider: "OpenAI"},
+			want:     HTTPError{Provider: "OpenAI", Message: "Rate limit reached for requests"},
 		},
 		{
 			name:     "Gemini rate limit with the wait in the body",
 			provider: storepb.AISetting_GEMINI,
 			status:   http.StatusTooManyRequests,
 			body:     geminiRateLimit,
-			want:     HTTPError{Provider: "Gemini", RetryAfter: 34500 * time.Millisecond},
+			want:     HTTPError{Provider: "Gemini", Message: "Resource has been exhausted (e.g. check quota).", RetryAfter: 34500 * time.Millisecond},
 		},
 		{
 			name:     "Gemini takes the longer of the header and the body",
@@ -330,7 +330,7 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			status:   http.StatusTooManyRequests,
 			header:   map[string]string{"Retry-After": "60"},
 			body:     geminiRateLimit,
-			want:     HTTPError{Provider: "Gemini", RetryAfter: time.Minute},
+			want:     HTTPError{Provider: "Gemini", Message: "Resource has been exhausted (e.g. check quota).", RetryAfter: time.Minute},
 		},
 		{
 			name:     "Gemini delay too long for a duration",
@@ -351,7 +351,37 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			provider: storepb.AISetting_GEMINI,
 			status:   http.StatusServiceUnavailable,
 			body:     geminiNoDetails,
-			want:     HTTPError{Provider: "Gemini"},
+			want:     HTTPError{Provider: "Gemini", Message: "The model is overloaded. Please try again later."},
+		},
+		{
+			name:     "OpenAI used-up quota with a message that is not a string",
+			provider: storepb.AISetting_OPEN_AI,
+			path:     "/v1/chat/completions",
+			status:   http.StatusTooManyRequests,
+			body:     `{"error": {"message": {"text": "quota"}, "type": "insufficient_quota", "code": "insufficient_quota"}}`,
+			want:     HTTPError{Provider: "OpenAI", QuotaExhausted: true},
+		},
+		{
+			name:     "refusal of the tools with a message that is not a string",
+			provider: storepb.AISetting_OPEN_AI,
+			path:     "/v1/chat/completions",
+			status:   http.StatusBadRequest,
+			body:     `{"error": {"message": ["tools are not supported"], "type": "invalid_request_error", "param": "tools", "code": "unsupported_parameter"}}`,
+			want:     HTTPError{Provider: "OpenAI", RefusesTools: true},
+		},
+		{
+			name:     "Claude spend cap with a message that is not a string",
+			provider: storepb.AISetting_CLAUDE,
+			status:   http.StatusTooManyRequests,
+			body:     `{"type": "error", "error": {"type": "rate_limit_error", "message": 429, "details": {"error_code": "enforced_spend_limit_reached"}}}`,
+			want:     HTTPError{Provider: "Claude", QuotaExhausted: true},
+		},
+		{
+			name:     "Gemini wait with a message that is not a string",
+			provider: storepb.AISetting_GEMINI,
+			status:   http.StatusTooManyRequests,
+			body:     `{"error": {"code": 429, "message": {"text": "quota"}, "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "5s"}]}}`,
+			want:     HTTPError{Provider: "Gemini", RetryAfter: 5 * time.Second},
 		},
 		{
 			name:     "OpenAI reply that is not JSON",
@@ -387,9 +417,118 @@ func TestChatReturnsAnHTTPErrorForAFailedReply(t *testing.T) {
 			require.ErrorAs(t, err, &httpErr)
 			want := test.want
 			want.StatusCode = test.status
-			want.Body = test.body
+			want.body = test.body
 			require.Equal(t, want, *httpErr)
-			require.EqualError(t, err, fmt.Sprintf("%s API returned status %d: %s", want.Provider, test.status, test.body))
+			text := fmt.Sprintf("%s API returned status %d", want.Provider, test.status)
+			if want.Message != "" {
+				text += ": " + want.Message
+			}
+			require.EqualError(t, err, text)
+		})
+	}
+}
+
+func TestChatErrorTextCarriesTheProviderMessageNotTheBody(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		provider storepb.AISetting_Provider
+		path     string
+		status   int
+		body     string
+		want     string
+	}{
+		{
+			name:     "OpenAI message without the rest of the body",
+			provider: storepb.AISetting_OPEN_AI,
+			path:     "/v1/chat/completions",
+			status:   http.StatusBadRequest,
+			body:     `{"error": {"message": "Invalid value for 'temperature'.", "type": "invalid_request_error", "param": "temperature", "code": "invalid_value"}}`,
+			want:     "OpenAI API returned status 400: Invalid value for 'temperature'.",
+		},
+		{
+			name:     "Claude message without the rest of the body",
+			provider: storepb.AISetting_CLAUDE,
+			status:   529,
+			body:     `{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}, "request_id": "req_011CSHoEeqs5C35K2UUqR7Fy"}`,
+			want:     "Claude API returned status 529: Overloaded",
+		},
+		{
+			name:     "Gemini message without the rest of the body",
+			provider: storepb.AISetting_GEMINI,
+			status:   http.StatusBadRequest,
+			body:     `{"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT", "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID", "domain": "googleapis.com"}]}}`,
+			want:     "Gemini API returned status 400: API key not valid. Please pass a valid API key.",
+		},
+		{
+			name:     "a gateway page that is not JSON",
+			provider: storepb.AISetting_OPEN_AI,
+			path:     "/v1/chat/completions",
+			status:   http.StatusBadGateway,
+			body:     "<html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1></body></html>",
+			want:     "OpenAI API returned status 502",
+		},
+		{
+			name:     "an empty message",
+			provider: storepb.AISetting_OPEN_AI,
+			path:     "/v1/chat/completions",
+			status:   http.StatusInternalServerError,
+			body:     `{"error": {"message": "", "type": "server_error", "param": null, "code": null}}`,
+			want:     "OpenAI API returned status 500",
+		},
+		{
+			name:     "a null message",
+			provider: storepb.AISetting_CLAUDE,
+			status:   http.StatusInternalServerError,
+			body:     `{"type": "error", "error": {"type": "api_error", "message": null}}`,
+			want:     "Claude API returned status 500",
+		},
+		{
+			name:     "no message",
+			provider: storepb.AISetting_GEMINI,
+			status:   http.StatusNotFound,
+			body:     `{"error": {"code": 404, "status": "NOT_FOUND"}}`,
+			want:     "Gemini API returned status 404",
+		},
+		{
+			name:     "a message that is not a string",
+			provider: storepb.AISetting_OPEN_AI,
+			path:     "/v1/chat/completions",
+			status:   http.StatusBadRequest,
+			body:     `{"error": {"message": {"detail": "the request"}, "type": "invalid_request_error"}}`,
+			want:     "OpenAI API returned status 400",
+		},
+		{
+			name:     "an error that is a string",
+			provider: storepb.AISetting_OPEN_AI,
+			path:     "/v1/chat/completions",
+			status:   http.StatusNotFound,
+			body:     `{"error": "Unexpected endpoint or method. (POST /v1/chat/completions)"}`,
+			want:     "OpenAI API returned status 404",
+		},
+		{
+			name:     "a message as long as the cap",
+			provider: storepb.AISetting_CLAUDE,
+			status:   http.StatusBadRequest,
+			body:     `{"type": "error", "error": {"type": "invalid_request_error", "message": "` + strings.Repeat("é", 500) + `"}}`,
+			want:     "Claude API returned status 400: " + strings.Repeat("é", 500),
+		},
+		{
+			name:     "a message longer than the cap keeps its first 500 characters",
+			provider: storepb.AISetting_GEMINI,
+			status:   http.StatusBadRequest,
+			body:     `{"error": {"code": 400, "message": "` + strings.Repeat("é", 600) + `", "status": "INVALID_ARGUMENT"}}`,
+			want:     "Gemini API returned status 400: " + strings.Repeat("é", 500),
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := failingProvider(t, test.status, nil, test.body)
+			err := chatOnce(context.Background(), test.provider, server.URL+test.path)
+			require.EqualError(t, err, test.want)
 		})
 	}
 }
