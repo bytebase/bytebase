@@ -160,6 +160,8 @@ func (s *Store) UpdateLicense(ctx context.Context, workspaceID string, license s
 		return errors.Errorf("invalid system setting value type for %s", storepb.SettingName_SYSTEM)
 	}
 
+	// Readers must only see the new license after the write commits.
+	systemSetting = proto.CloneOf(systemSetting)
 	systemSetting.License = license
 	if _, err := s.UpsertSetting(ctx, &SettingMessage{
 		Name:      storepb.SettingName_SYSTEM,

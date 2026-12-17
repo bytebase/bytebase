@@ -4,6 +4,7 @@ package enterprise
 import (
 	"context"
 	"crypto/rsa"
+	"crypto/sha256"
 	"database/sql"
 	"embed"
 	"encoding/base64"
@@ -12,6 +13,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -96,6 +98,7 @@ type LicenseService struct {
 	config       *Config
 	saas         bool
 	sfGroup      singleflight.Group
+	cloudReads   cloudTermsReads
 	cache        *expirable.LRU[string, *v1pb.Subscription]
 	replicaCache atomic.Pointer[replicaCacheState]
 }
@@ -154,8 +157,9 @@ func NewLicenseService(mode common.ReleaseMode, store *store.Store, saas bool, p
 	return service, nil
 }
 
-func licenseCacheKey(workspaceID string) string {
-	return "license/" + workspaceID
+func licenseCacheKey(workspaceID, license string) string {
+	digest := sha256.Sum256([]byte(license))
+	return workspaceID + "/" + string(digest[:])
 }
 
 // ErrPolicyUnavailable distinguishes a failed read from a verified denial.
@@ -254,41 +258,13 @@ func (s *LicenseService) loadProfile(ctx context.Context, workspaceID string) (*
 	if workspaceID == "" {
 		return nil, ErrPolicyUnavailable
 	}
-	key := licenseCacheKey(workspaceID)
-
-	subscription, ok := s.cache.Get(key)
-	if !ok {
-		// Load from DB with singleflight to prevent thundering herd.
-		v, err, _ := s.sfGroup.Do(key, func() (any, error) {
-			if sub, ok := s.cache.Get(key); ok {
-				return sub, nil
-			}
-
-			subscription, err := s.LoadSubscriptionFromDB(ctx, workspaceID)
-			if errors.Is(err, errInvalidLicense) {
-				return defaultFreeSubscription, nil
-			}
-			if err != nil {
-				slog.DebugContext(ctx, "failed to load subscription policy", slog.String("workspace", workspaceID), log.BBError(err))
-				return nil, err
-			}
-			if subscription == nil {
-				return defaultFreeSubscription, nil
-			}
-			// A trial expiry or tier replacement can change the Cloud profile on another replica.
-			if !s.saas {
-				s.cache.Add(key, subscription)
-			}
-			return subscription, nil
-		})
-		if err != nil {
-			return nil, stderrors.Join(ErrPolicyUnavailable, err)
-		}
-		var valid bool
-		subscription, valid = v.(*v1pb.Subscription)
-		if !valid {
-			return nil, ErrPolicyUnavailable
-		}
+	subscription, err := s.LoadSubscriptionFromDB(ctx, workspaceID)
+	if err != nil && !errors.Is(err, errInvalidLicense) {
+		slog.DebugContext(ctx, "failed to load subscription policy", slog.String("workspace", workspaceID), log.BBError(err))
+		return nil, stderrors.Join(ErrPolicyUnavailable, err)
+	}
+	if subscription == nil {
+		return defaultFreeSubscription, nil
 	}
 
 	// Switch to free plan if the subscription is expired.
@@ -318,16 +294,55 @@ func (s *LicenseService) LoadSubscriptionFromDB(ctx context.Context, workspaceID
 	return s.readSubscription(ctx, workspaceID, false)
 }
 
+type cloudTermsReads struct {
+	group   singleflight.Group
+	started atomic.Uint64
+}
+
+// Only share a read that started after the caller arrived. A read already in
+// progress may predate a commit on another replica. Its waiters coalesce on
+// the next read instead, without caching Cloud terms between requests.
+func (r *cloudTermsReads) get(ctx context.Context, workspace string, read func(context.Context, string) (*store.CapacityTerms, error)) (*store.CapacityTerms, error) {
+	type snapshot struct {
+		sequence uint64
+		terms    *store.CapacityTerms
+	}
+	before := r.started.Load()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		value, err, _ := r.group.Do(workspace, func() (any, error) {
+			sequence := r.started.Add(1)
+			terms, err := read(ctx, workspace)
+			return snapshot{sequence, terms}, err
+		})
+		result, ok := value.(snapshot)
+		if !ok {
+			return nil, ErrPolicyUnavailable
+		}
+		if result.sequence > before {
+			return result.terms, err
+		}
+	}
+}
+
 func (s *LicenseService) readSubscription(ctx context.Context, workspaceID string, uncached bool) (*v1pb.Subscription, error) {
 	if s.saas {
-		terms, err := s.store.GetSaaSTerms(ctx, workspaceID)
+		var terms *store.CapacityTerms
+		var err error
+		if uncached {
+			terms, err = s.store.GetSaaSTerms(ctx, workspaceID)
+		} else {
+			terms, err = s.cloudReads.get(ctx, workspaceID, s.store.GetSaaSTerms)
+		}
 		if err != nil {
 			return nil, err
 		}
 		if terms.Cloud {
 			return &v1pb.Subscription{Plan: v1pb.PlanType_CLOUD}, nil
 		}
-		return s.parseStoredLicense(terms.License, workspaceID)
+		return s.parseStoredLicense(terms.License, workspaceID, uncached)
 	}
 	getSetting := s.store.GetSetting
 	if uncached {
@@ -344,13 +359,45 @@ func (s *LicenseService) readSubscription(ctx context.Context, workspaceID strin
 	if !ok || system == nil {
 		return nil, errors.New("invalid system setting")
 	}
-	return s.parseStoredLicense(system.License, workspaceID)
+	return s.parseStoredLicense(system.License, workspaceID, uncached)
 }
 
-func (s *LicenseService) parseStoredLicense(license, workspaceID string) (*v1pb.Subscription, error) {
+// Read the setting before joining a flight. The store caches it on standalone
+// servers and reads it fresh in HA. A late verification of an older license
+// can never populate or satisfy a lookup for its replacement.
+func (s *LicenseService) parseStoredLicense(license, workspaceID string, uncached bool) (*v1pb.Subscription, error) {
 	if license == "" {
 		return nil, nil
 	}
+	if uncached {
+		return s.verifyStoredLicense(license, workspaceID)
+	}
+	key := licenseCacheKey(workspaceID, license)
+	if sub, ok := s.cache.Get(key); ok {
+		return sub, nil
+	}
+	value, err, _ := s.sfGroup.Do(key, func() (any, error) {
+		if sub, ok := s.cache.Get(key); ok {
+			return sub, nil
+		}
+		sub, err := s.verifyStoredLicense(license, workspaceID)
+		if err != nil {
+			return nil, err
+		}
+		s.cache.Add(key, sub)
+		return sub, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sub, ok := value.(*v1pb.Subscription)
+	if !ok {
+		return nil, ErrPolicyUnavailable
+	}
+	return sub, nil
+}
+
+func (s *LicenseService) verifyStoredLicense(license, workspaceID string) (*v1pb.Subscription, error) {
 	subscription, err := s.parseLicenseUncheckedExpiry(license, workspaceID)
 	if err != nil {
 		return nil, stderrors.Join(errInvalidLicense, err)
@@ -510,6 +557,17 @@ func (s *LicenseService) IsUnifiedInstanceLicense(ctx context.Context, workspace
 	return err == nil && policy.Unified()
 }
 
+// InstanceActivation resolves a single workspace policy lazily for one response.
+// Explicitly activated instances do not need a license lookup.
+func (s *LicenseService) InstanceActivation(ctx context.Context, workspaceID string) func(*store.InstanceMessage) bool {
+	unified := sync.OnceValue(func() bool {
+		return s.IsUnifiedInstanceLicense(ctx, workspaceID)
+	})
+	return func(instance *store.InstanceMessage) bool {
+		return effectivelyActivated(instance, unified)
+	}
+}
+
 // IsInstanceEffectivelyActivated returns whether the instance can use instance-gated features.
 func (s *LicenseService) IsInstanceEffectivelyActivated(ctx context.Context, workspaceID string, instance *store.InstanceMessage) bool {
 	return effectivelyActivated(instance, func() bool {
@@ -521,7 +579,7 @@ func effectivelyActivated(instance *store.InstanceMessage, unified func() bool) 
 	return instance != nil && (instance.Metadata.GetActivation() || unified())
 }
 
-// StoreLicense will store license into file.
+// StoreLicense validates and updates the workspace license.
 func (s *LicenseService) StoreLicense(ctx context.Context, workspaceID string, license string) error {
 	if license != "" {
 		if err := s.validateLicense(license, workspaceID); err != nil {
@@ -529,14 +587,7 @@ func (s *LicenseService) StoreLicense(ctx context.Context, workspaceID string, l
 		}
 	}
 
-	if err := s.store.UpdateLicense(ctx, workspaceID, license); err != nil {
-		return err
-	}
-
-	// Invalidate cache
-	s.cache.Remove(licenseCacheKey(workspaceID))
-
-	return nil
+	return s.store.UpdateLicense(ctx, workspaceID, license)
 }
 
 // ApplyTierSubscription signs the license before committing both halves of a
@@ -562,11 +613,7 @@ func (s *LicenseService) ApplyTierSubscription(ctx context.Context, workspace st
 			return false, err
 		}
 	}
-	saved, err := s.store.CompareAndSwapTierSubscription(ctx, workspace, current, next, license)
-	if saved {
-		s.InvalidateCache(workspace)
-	}
-	return saved, err
+	return s.store.CompareAndSwapTierSubscription(ctx, workspace, current, next, license)
 }
 
 // LicenseParams contains the business fields for license generation.
@@ -610,12 +657,6 @@ func (s *LicenseService) CreateLicense(params *LicenseParams) (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, c)
 	token.Header["kid"] = s.config.Version
 	return token.SignedString(s.config.PrivateKey)
-}
-
-// InvalidateCache removes the cached subscription for a workspace,
-// forcing the next LoadSubscription call to reload from the database.
-func (s *LicenseService) InvalidateCache(workspaceID string) {
-	s.cache.Remove(licenseCacheKey(workspaceID))
 }
 
 // GetAuditLogRetentionCutoff checks access and visibility against one snapshot.
