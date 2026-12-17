@@ -33,7 +33,6 @@ type FindUserMessage struct {
 
 // UpdateUserMessage is the message to update a user.
 type UpdateUserMessage struct {
-	Email        *string
 	Name         *string
 	PasswordHash *string
 	MFAConfig    *storepb.MFAConfig
@@ -579,7 +578,7 @@ func (s *Store) ReactivateUser(ctx context.Context, user *UserMessage, patch *Up
 }
 
 // UpdateUser updates a user. Use DeactivateUser and ReactivateUser to change
-// whether the user is active.
+// whether the user is active, and UpdateUserEmail to change the email.
 func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
 	return s.updatePrincipal(ctx, currentUser, patch, nil)
 }

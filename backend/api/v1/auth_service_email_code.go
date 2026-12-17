@@ -127,7 +127,6 @@ func (s *AuthService) ResetPassword(ctx context.Context, req *connect.Request[v1
 	}
 	passwordHashStr := string(passwordHash)
 	if _, err := s.store.UpdateUser(ctx, user, &store.UpdateUserMessage{
-		Email:        &user.Email,
 		PasswordHash: &passwordHashStr,
 	}); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update password"))

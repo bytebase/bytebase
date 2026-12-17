@@ -31,7 +31,7 @@ func TestUpdateUserActiveState(t *testing.T) {
 		{"renamed only", nil, true},
 		{"reactivated", new(true), false},
 	} {
-		_, err := s.updateUser(ctx, stale, &store.UpdateUserMessage{Name: &tt.name}, tt.active)
+		_, err := s.updateUser(ctx, stale, stale.Email, &store.UpdateUserMessage{Name: &tt.name}, tt.active)
 		require.NoError(t, err)
 		got, err := stores.GetUserByEmail(ctx, stale.Email)
 		require.NoError(t, err)
