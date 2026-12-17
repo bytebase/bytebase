@@ -164,21 +164,34 @@ func (in *APIAuthInterceptor) WrapStreamingHandler(next connect.StreamingHandler
 		return next(ctx, &authStreamingConn{
 			StreamingHandlerConn: conn,
 			tokenExpiry:          tokenExpiry,
+			checkUser: func() error {
+				return in.CheckUser(ctx, claims.Subject, claims.WorkspaceID)
+			},
 		})
 	}
 }
 
-// authStreamingConn wraps a streaming connection to check token expiry on every received message.
+// authStreamingConn wraps a streaming connection to check the token expiry and
+// the user on every received message.
 type authStreamingConn struct {
 	connect.StreamingHandlerConn
 	tokenExpiry time.Time
+	checkUser   func() error
 }
 
 func (c *authStreamingConn) Receive(msg any) error {
-	if !c.tokenExpiry.IsZero() && time.Now().After(c.tokenExpiry) {
-		return connect.NewError(connect.CodeUnauthenticated, errs.New("access token expired"))
+	if err := c.StreamingHandlerConn.Receive(msg); err != nil {
+		return err
 	}
-	return c.StreamingHandlerConn.Receive(msg)
+	// Receive can wait for hours, so only a check made after it returns covers
+	// the message.
+	if !c.tokenExpiry.IsZero() && time.Now().After(c.tokenExpiry) {
+		return connect.NewError(connect.CodeUnauthenticated, errs.New("access token expired, please retry"))
+	}
+	if err := c.checkUser(); err != nil {
+		return connect.NewError(connect.CodeUnauthenticated, err)
+	}
+	return nil
 }
 
 // isMCPProvenance reports whether parsed claims identify a token minted by
@@ -259,6 +272,13 @@ func (in *APIAuthInterceptor) authenticate(ctx context.Context, accessTokenStr s
 		return nil, nil, err
 	}
 	return user, claims, nil
+}
+
+// CheckUser reports an error when the user behind an open connection has been
+// deactivated or is no longer a member of the workspace.
+func (in *APIAuthInterceptor) CheckUser(ctx context.Context, email, workspaceID string) error {
+	_, err := resolvePrincipal(ctx, in.store, in.profile, email, workspaceID)
+	return err
 }
 
 // resolvePrincipal turns a verified token's identity claims into a live user:
