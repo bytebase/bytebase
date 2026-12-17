@@ -1,5 +1,3 @@
-import { Code, ConnectError } from "@connectrpc/connect";
-import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
@@ -31,12 +29,10 @@ export function FeatureAttention({
   compact?: boolean;
 }) {
   const { t } = useTranslation();
-  const { canStartTrial, isTrialing, startTrial, trialingDays } =
-    useSubscriptionState();
-  const { totalInstanceCount, activatedInstanceCount } = useServerState();
+  const { showTrial, trialingDays } = useSubscriptionState();
+  const { totalInstanceCount, activatedInstanceCount, isSaaSMode } =
+    useServerState();
   const [showInstanceAssignment, setShowInstanceAssignment] = useState(false);
-  const [startingTrial, setStartingTrial] = useState(false);
-  const [trialRejected, setTrialRejected] = useState(false);
 
   const subscriptionUnavailable = useAppStore((state) =>
     state.subscriptionUnavailable()
@@ -68,12 +64,12 @@ export function FeatureAttention({
   } else {
     const titleKey = planTitleKey(requiredPlan);
     if (!titleKey) return null;
-    requirementText = t("subscription.required-plan-with-trial", {
-      requiredPlan: t(titleKey),
-      startTrial: isTrialing
-        ? ""
-        : t("subscription.trial-for-days", { days: trialingDays }),
-    });
+    requirementText = showTrial
+      ? t("subscription.required-plan-with-trial", {
+          requiredPlan: t(titleKey),
+          startTrial: t("subscription.trial-for-days", { days: trialingDays }),
+        })
+      : t("subscription.require-subscription", { requiredPlan: t(titleKey) });
   }
 
   const featureKey = PlanFeature[feature].split(".").join("-");
@@ -82,27 +78,14 @@ export function FeatureAttention({
     descriptionProp || t(`dynamic.subscription.features.${featureKey}.desc`);
   const descriptionText = `${featureDesc}\n${requirementText}`;
 
-  const canManageSettings = hasWorkspacePermissionV2("bb.settings.set");
-  const canManageSubscription = hasWorkspacePermissionV2(
-    "bb.subscription.manage"
-  );
-  const canOfferTrial = canStartTrial && !trialRejected;
-  const hasPermission = canOfferTrial
-    ? canManageSubscription
-    : canManageSettings || (trialRejected && canManageSubscription);
-
   let actionText = "";
-  if (hasPermission) {
+  if (hasWorkspacePermissionV2("bb.settings.set")) {
     if (!hasFeature) {
-      actionText = canOfferTrial
-        ? t("subscription.plan.try")
-        : trialRejected
-          ? t("common.learn-more")
-          : compact
-            ? t("subscription.try-for-free")
-            : t("subscription.request-n-days-trial", {
-                days: trialingDays,
-              });
+      actionText = !showTrial
+        ? t("common.learn-more")
+        : compact
+          ? t("subscription.try-for-free")
+          : t("subscription.request-n-days-trial", { days: trialingDays });
     } else if (
       !hasUnifiedInstanceLicense &&
       hasWorkspacePermissionV2("bb.instances.update")
@@ -111,21 +94,10 @@ export function FeatureAttention({
     }
   }
 
-  const onAction = async () => {
+  const onAction = () => {
     if (hasFeature) {
       setShowInstanceAssignment(true);
-    } else if (canOfferTrial) {
-      setStartingTrial(true);
-      try {
-        await startTrial();
-      } catch (error) {
-        if (ConnectError.from(error).code === Code.FailedPrecondition) {
-          setTrialRejected(true);
-        }
-      } finally {
-        setStartingTrial(false);
-      }
-    } else if (trialRejected) {
+    } else if (isSaaSMode) {
       void router.push(autoSubscriptionRoute());
     } else {
       window.open(ENTERPRISE_INQUIRE_LINK, "_blank");
@@ -137,12 +109,8 @@ export function FeatureAttention({
       appearance={compact ? "outline" : "solid"}
       size="sm"
       className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
-      disabled={startingTrial}
-      onClick={() => void onAction()}
+      onClick={onAction}
     >
-      {startingTrial && (
-        <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
-      )}
       {actionText}
     </Button>
   );

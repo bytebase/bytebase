@@ -221,20 +221,18 @@ func TestBuildExportQueryContextOmitsTimeoutWhenZero(t *testing.T) {
 }
 
 func TestReadOnlyDataSourcePricingPolicy(t *testing.T) {
-	_, stores, _ := testcontainer.NewMetadataDB(t)
-	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
-	require.NoError(t, err)
-	service := &SQLService{store: stores, licenseService: licenses}
 	user := &store.UserMessage{Email: "reader@example.com"}
 	for _, tc := range []struct {
 		workspace string
+		saas      bool
 		version   storepb.WorkspacePayload_PricingVersion
 		want      connect.Code
 	}{
-		{"unknown", 999, connect.CodeUnavailable},
-		{"free", storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, connect.CodePermissionDenied},
+		{"unknown", true, 999, connect.CodeUnavailable},
+		{"self-hosted-free", false, storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, connect.CodePermissionDenied},
 	} {
 		t.Run(tc.workspace, func(t *testing.T) {
+			_, stores, _ := testcontainer.NewMetadataDB(t)
 			ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, tc.workspace)
 			ctx = context.WithValue(ctx, common.UserContextKey, user)
 			_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
@@ -253,6 +251,10 @@ func TestReadOnlyDataSourcePricingPolicy(t *testing.T) {
 				InstanceID: instance.ResourceID, DatabaseName: "db", ProjectID: common.DefaultProjectID(tc.workspace), Metadata: &storepb.DatabaseMetadata{},
 			})
 			require.NoError(t, err)
+			// Seed the existing instance before the license service enforces growth limits.
+			licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, tc.saas, "")
+			require.NoError(t, err)
+			service := &SQLService{store: stores, licenseService: licenses}
 			name := formatDatabaseResourceName(instance, db)
 			_, exportErr := service.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{Name: name, Statement: "SELECT 1"}))
 			_, queryErr := service.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{Name: name, Statement: "SELECT 1", DataSourceId: "reader"}))

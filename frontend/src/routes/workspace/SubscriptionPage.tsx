@@ -22,6 +22,7 @@ import {
   useNotify,
   useServerState,
   useSubscriptionState,
+  useWorkspacePermission,
 } from "@/hooks/useAppState";
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { getResourceId, workspaceNamePrefix } from "@/lib/resourceName";
@@ -33,10 +34,10 @@ import {
   BillingInterval,
   PlanFeature,
   PlanType,
-  type PurchasePlanAdditional,
+  type PurchasePlan,
   PurchasePlanAdditional_Type,
 } from "@/types/proto-es/v1/subscription_service_pb";
-import { hasWorkspacePermissionV2 } from "@/utils";
+import { CloudSeatBilling, formatUSD } from "./CloudSeatBilling";
 import { PurchaseSection } from "./PurchaseSection";
 
 interface SubscriptionPageProps {
@@ -51,9 +52,9 @@ export function SubscriptionPage({
   const { t } = useTranslation();
   const notify = useNotify();
 
-  const allowManage = hasWorkspacePermissionV2("bb.subscription.manage");
-  const allowManageInstanceLicenses =
-    allowManage && hasWorkspacePermissionV2("bb.instances.list");
+  const allowManage = useWorkspacePermission("bb.subscription.manage");
+  const allowListInstances = useWorkspacePermission("bb.instances.list");
+  const allowManageInstanceLicenses = allowManage && allowListInstances;
 
   const {
     subscription,
@@ -346,6 +347,9 @@ export function SubscriptionPage({
             key={workspaceResourceName}
             allowManage={allowManage}
             instanceLimit={formatLimit(instanceCountLimit)}
+            userLimit={userCountLimit}
+            used={userCountInIam}
+            auditDays={subscription.entitlements.auditLogRetentionDays}
             features={subscription.entitlements.features}
           />
         )}
@@ -470,71 +474,34 @@ const cloudHighlights = [
   PlanFeature.FEATURE_CUSTOM_ROLES,
   PlanFeature.FEATURE_ONE_CLICK_DATA_ROLLBACK,
   PlanFeature.FEATURE_GOOGLE_AND_GITHUB_SSO,
+  PlanFeature.FEATURE_AUDIT_LOG,
 ];
 
 function CloudPlanCard({
   allowManage,
   instanceLimit,
+  userLimit,
+  used,
+  auditDays,
   features,
 }: {
   allowManage: boolean;
   instanceLimit: string;
+  userLimit: number;
+  used: number;
+  auditDays: number;
   features: PlanFeature[];
 }) {
   const { t } = useTranslation();
-  const included = cloudHighlights.filter((feature) =>
-    features.includes(feature)
+  const included = cloudHighlights.filter(
+    (feature) =>
+      features.includes(feature) &&
+      (feature !== PlanFeature.FEATURE_AUDIT_LOG || auditDays !== 0)
   );
-  return (
-    <section className="grid gap-6 rounded-sm border border-block-border bg-background p-4 @lg:p-6 @3xl:grid-cols-5 @3xl:gap-8">
-      <div className="flex flex-col gap-4 @3xl:col-span-2">
-        <div className="flex flex-col gap-2">
-          <h2 className="flex items-center gap-2 text-2xl font-bold text-main">
-            <Cloud className="size-6 text-accent" aria-hidden="true" />
-            {t("subscription.plan.cloud.title")}
-          </h2>
-          <p className="text-sm text-control-light">
-            {t("subscription.plan.cloud.description")}
-          </p>
-        </div>
-        <CloudPricing allowManage={allowManage} instanceLimit={instanceLimit} />
-      </div>
-      {included.length > 0 && (
-        <div className="flex flex-col gap-4 @3xl:col-span-3">
-          <h3 className="text-base font-semibold text-main">
-            {t("subscription.plan.cloud.features")}
-          </h3>
-          <ul className="grid gap-x-4 gap-y-3 text-sm text-main @lg:grid-cols-2">
-            {included.map((feature) => (
-              <li key={feature} className="flex items-start gap-1.5">
-                <Check
-                  className="mt-0.5 size-4 shrink-0 text-accent"
-                  aria-hidden="true"
-                />
-                {t(
-                  `dynamic.subscription.features.${PlanFeature[feature]}.title`
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </section>
+  const [offer, setOffer] = useState<PurchasePlan | "loading" | "failed">(
+    "loading"
   );
-}
-
-function CloudPricing({
-  allowManage,
-  instanceLimit,
-}: {
-  allowManage: boolean;
-  instanceLimit: string;
-}) {
-  const { t } = useTranslation();
-  const pollSubscriptionUntil = useAppStore((s) => s.pollSubscriptionUntil);
-  const [offer, setOffer] = useState<
-    PurchasePlanAdditional | "loading" | "failed" | undefined
-  >("loading");
+  const poll = useAppStore((s) => s.pollSubscriptionUntil);
 
   useEffect(() => {
     if (offer !== "loading") return;
@@ -557,11 +524,7 @@ function CloudPricing({
               (method) => method.interval === BillingInterval.MONTH
             )
         );
-        setOffer(
-          cloud?.additionals.find(
-            (item) => item.type === PurchasePlanAdditional_Type.USER
-          )
-        );
+        setOffer(cloud ?? "failed");
       })
       .catch(() => {
         if (!signal.aborted) setOffer("failed");
@@ -569,70 +532,127 @@ function CloudPricing({
     return () => controller.abort();
   }, [offer]);
 
+  const plan = typeof offer === "object" ? offer : undefined;
+  const rate = plan?.additionals.find(
+    (item) =>
+      item.type === PurchasePlanAdditional_Type.USER &&
+      item.unitPrice > 0 &&
+      item.freeCount > 0
+  );
+  const canPurchase = plan?.selfServicePurchase && !!rate;
   useEffect(() => {
-    if (!allowManage || offer === "loading") return;
-    const url = new URL(window.location.href);
-    if (!url.searchParams.get("session_id")) return;
-    // The preview can show Cloud between Team cancellation and replacement.
-    // Leave the session ID for PurchaseSection to verify if Team returns.
+    if (
+      !allowManage ||
+      offer === "loading" ||
+      canPurchase ||
+      !new URL(window.location.href).searchParams.get("session_id")
+    )
+      return;
+    // A legacy replacement may finish before the Cloud offer loads.
     const controller = new AbortController();
-    const included = typeof offer === "object" ? offer.freeCount : undefined;
-    void pollSubscriptionUntil(
-      (sub) =>
-        (sub.plan === PlanType.TEAM && !sub.trialing) ||
-        (sub.plan === PlanType.CLOUD &&
-          included !== undefined &&
-          sub.seats > included),
-      { signal: controller.signal }
-    ).then((sub) => {
-      if (controller.signal.aborted || sub?.plan !== PlanType.CLOUD) return;
-      url.searchParams.delete("session_id");
-      window.history.replaceState(window.history.state, "", url);
+    void poll((s) => s.plan === PlanType.TEAM && !s.trialing, {
+      signal: controller.signal,
     });
     return () => controller.abort();
-  }, [allowManage, offer, pollSubscriptionUntil]);
-
-  if (offer === "loading") {
-    return (
-      <p role="status" className="text-sm text-control-light">
-        {t("common.loading")}
-      </p>
-    );
-  }
-  if (offer === "failed") {
-    return (
-      <Alert
-        variant="error"
-        title={t("subscription.plan.cloud.price-unavailable")}
-        actions={
-          <AlertActions>
-            <Button
-              size="sm"
-              appearance="outline"
-              onClick={() => setOffer("loading")}
-            >
-              {t("common.retry")}
-            </Button>
-          </AlertActions>
-        }
-      />
-    );
-  }
-  if (!offer || offer.unitPrice <= 0 || offer.freeCount <= 0) return null;
-
-  const price = (offer.unitPrice / 100).toFixed(offer.unitPrice % 100 ? 2 : 0);
+  }, [allowManage, canPurchase, offer, poll]);
   return (
-    <div className="flex flex-col gap-1">
-      <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-control-light">
-        <span className="text-2xl font-bold text-main">${price}</span>{" "}
-        {t("subscription.plan.cloud.price")}
-      </p>
-      <p className="text-sm text-main">
-        {t("subscription.plan.cloud.included", {
-          users: offer.freeCount,
-          instances: instanceLimit,
-        })}
-      </p>
-    </div>
+    <section className="grid gap-6 rounded-sm border border-block-border bg-background p-4 @lg:p-6 @3xl:grid-cols-5 @3xl:gap-8">
+      <div className="flex flex-col gap-4 @3xl:col-span-3">
+        <div className="flex flex-col gap-2">
+          <h2 className="flex items-center gap-2 text-2xl font-bold text-main">
+            <Cloud className="size-6 text-accent" aria-hidden="true" />
+            {t("subscription.plan.cloud.title")}
+          </h2>
+          <p className="text-sm text-control-light">
+            {t("subscription.plan.cloud.description")}
+          </p>
+        </div>
+        {included.length > 0 && (
+          <>
+            <h3 className="text-base font-semibold text-main">
+              {t("subscription.plan.cloud.features")}
+            </h3>
+            <ul className="grid gap-x-4 gap-y-3 text-sm text-main @lg:grid-cols-2">
+              {included.map((feature) => (
+                <li key={feature} className="flex items-start gap-1.5">
+                  <Check
+                    className="mt-0.5 size-4 shrink-0 text-accent"
+                    aria-hidden="true"
+                  />
+                  {feature === PlanFeature.FEATURE_AUDIT_LOG && auditDays > 0
+                    ? t("subscription.plan.cloud.audit-days", {
+                        days: auditDays,
+                      })
+                    : t(
+                        `dynamic.subscription.features.${PlanFeature[feature]}.title`
+                      )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+      <div className="flex flex-col gap-4 @3xl:col-span-2">
+        {offer === "loading" && (
+          <p role="status" className="text-sm text-control-light">
+            {t("common.loading")}
+          </p>
+        )}
+        {offer !== "loading" && !rate && (
+          <Alert
+            variant="error"
+            title={t("subscription.plan.cloud.price-unavailable")}
+            actions={
+              <AlertActions>
+                <Button
+                  size="sm"
+                  appearance="outline"
+                  onClick={() => setOffer("loading")}
+                >
+                  {t("common.retry")}
+                </Button>
+              </AlertActions>
+            }
+          />
+        )}
+        {plan && rate && (
+          <>
+            <div className="flex flex-col gap-1">
+              <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-control-light">
+                <span className="text-2xl font-bold text-main">
+                  {formatUSD(rate.unitPrice)}
+                </span>{" "}
+                {t("subscription.plan.cloud.price")}
+              </p>
+              <p className="text-sm text-main">
+                {t("subscription.plan.cloud.included", {
+                  users: rate.freeCount,
+                  instances: instanceLimit,
+                })}
+              </p>
+              {userLimit > rate.freeCount && (
+                <p className="text-sm text-main">
+                  {t("subscription.plan.cloud.purchased", {
+                    seats: userLimit - rate.freeCount,
+                  })}
+                </p>
+              )}
+            </div>
+            {allowManage &&
+              (canPurchase ? (
+                <CloudSeatBilling
+                  rate={rate}
+                  userLimit={userLimit}
+                  used={used}
+                />
+              ) : (
+                <p className="text-sm text-control-light">
+                  {t("subscription.plan.cloud.unavailable")}
+                </p>
+              ))}
+          </>
+        )}
+      </div>
+    </section>
   );
 }

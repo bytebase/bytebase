@@ -1123,8 +1123,11 @@ type PaymentInfo struct {
 	Etag string `protobuf:"bytes,11,opt,name=etag,proto3" json:"etag,omitempty"`
 	// When a scheduled reduction or cancellation will take effect.
 	EffectiveTime *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=effective_time,json=effectiveTime,proto3" json:"effective_time,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The last confirmed Cloud term ended and renewal is not yet confirmed.
+	// Seats can remain active during grace, but the term no longer accepts edits.
+	RenewalPending bool `protobuf:"varint,13,opt,name=renewal_pending,json=renewalPending,proto3" json:"renewal_pending,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PaymentInfo) Reset() {
@@ -1239,6 +1242,13 @@ func (x *PaymentInfo) GetEffectiveTime() *timestamppb.Timestamp {
 		return x.EffectiveTime
 	}
 	return nil
+}
+
+func (x *PaymentInfo) GetRenewalPending() bool {
+	if x != nil {
+		return x.RenewalPending
+	}
+	return false
 }
 
 type PurchasePlan struct {
@@ -1993,8 +2003,7 @@ type PlanLimitConfig struct {
 	// Named groups to include. Each feature must occur only once across all
 	// referenced groups and the plan-specific features.
 	Groups []string `protobuf:"bytes,5,rep,name=groups,proto3" json:"groups,omitempty"`
-	// Audit log visibility in days. Zero or omitted grants no visibility, even
-	// if the profile includes audit logs. Use -1 for unlimited visibility.
+	// Audit log visibility in days. Zero means no access, -1 means unlimited.
 	AuditLogRetentionDays int32 `protobuf:"varint,6,opt,name=audit_log_retention_days,json=auditLogRetentionDays,proto3" json:"audit_log_retention_days,omitempty"`
 	// Whether instance features require assignment when activation capacity
 	// is lower than registration capacity.
@@ -2263,7 +2272,7 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\bfeedback\x18\x01 \x01(\tR\bfeedback\x12\x18\n" +
 	"\acomment\x18\x02 \x01(\tR\acomment\x12\x12\n" +
 	"\x04etag\x18\x03 \x01(\tR\x04etag\"\x17\n" +
-	"\x15GetPaymentInfoRequest\"\xb3\x04\n" +
+	"\x15GetPaymentInfoRequest\"\xe2\x04\n" +
 	"\vPaymentInfo\x12\x1f\n" +
 	"\vtotal_price\x18\x01 \x01(\tR\n" +
 	"totalPrice\x12\x1a\n" +
@@ -2280,7 +2289,8 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\rpending_seats\x18\n" +
 	" \x01(\x05R\fpendingSeats\x12\x12\n" +
 	"\x04etag\x18\v \x01(\tR\x04etag\x12A\n" +
-	"\x0eeffective_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\reffectiveTime\"\\\n" +
+	"\x0eeffective_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\reffectiveTime\x12-\n" +
+	"\x0frenewal_pending\x18\r \x01(\bB\x04\xe2A\x01\x03R\x0erenewalPending\"\\\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10CHECKOUT_PENDING\x10\x01\x12\n" +

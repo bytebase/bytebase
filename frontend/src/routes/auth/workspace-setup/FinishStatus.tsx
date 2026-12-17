@@ -3,10 +3,12 @@ import { Alert } from "@/components/ui/alert";
 import { useAppStore } from "@/stores/app";
 import type { SetupSource } from "./draft";
 import type { SetupFinishStage } from "./finish";
+import type { InviteSeats } from "./inviteEmails";
 
 export type SetupFinishFailure = {
   stage: SetupFinishStage;
   detail?: string;
+  seats?: InviteSeats;
 };
 
 // What Finish is doing, or why it failed, on whichever step holds Finish: the

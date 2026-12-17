@@ -195,21 +195,14 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *connect.Req
 	}), nil
 }
 
-// A list can mix pricing versions. Only the preview needs to resolve
-// unmarked workspaces individually before exposing stored branding.
 func workspaceLogo(ctx context.Context, ws *store.WorkspaceMessage, saas bool, licenses *enterprise.LicenseService) string {
 	logo := ws.Payload.GetLogo()
 	if logo == "" || !saas {
 		return logo
 	}
-	if !ws.HasLegacyPricing() {
+	cloud, err := licenses.IsCloudWorkspace(ctx, ws.ResourceID)
+	if err != nil || cloud {
 		return ""
-	}
-	if licenses.CloudPricingPreview() {
-		cloud, err := licenses.IsCloudWorkspace(ctx, ws.ResourceID)
-		if err != nil || cloud {
-			return ""
-		}
 	}
 	return logo
 }
@@ -312,7 +305,7 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check subscription"))
 	}
-	if sub != nil && !s.store.MatchesBilling(sub, cloud) {
+	if sub != nil && !sub.MatchesBilling(cloud) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot cancel a subscription that does not match workspace billing"))
 	}
 	if cloud {
@@ -565,48 +558,13 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("workspace must have at least one admin"))
 	}
 
-	// Guard: count user seats in the new policy BEFORE saving. Only reject when this
-	// change increases the user seat count beyond the limit. Over-limit workspaces (e.g.
-	// after a license downgrade) may still hold steady or reduce seats, and seat-neutral
-	// edits such as adding a service account or workload identity are always allowed
-	// because those members do not occupy a seat.
-	entitlements, policyErr := s.licenseService.Entitlements(ctx, workspaceID)
-	userLimit := entitlements.UserLimit
-	newCount, err := countUsersInIamPolicy(ctx, s.store, workspaceID, iamPolicy, s.profile.SaaS)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count users in IAM policy"))
-	}
-
 	replaced, policy, err := s.store.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
-		Workspace:    workspaceID,
-		ResourceType: storepb.Policy_WORKSPACE,
-		Resource:     common.FormatWorkspace(workspaceID),
-		Policy:       iamPolicy,
-		ExpectedEtag: expectedEtag,
-		// The seat count this change is measured against is the one it replaces,
-		// so it is taken under the same lock. Counted from an unlocked read, two
-		// concurrent writes could both pass the guard and the later one grow an
-		// over-limit workspace -- for an etag-less caller, which the
-		// compare-and-swap does not cover.
-		ValidateReplaced: func(previous *storepb.IamPolicy) error {
-			if err := validateReplaced(previous); err != nil {
-				return err
-			}
-			if policyErr == nil && newCount <= userLimit {
-				return nil
-			}
-			oldCount, err := countUsersInIamPolicy(ctx, s.store, workspaceID, previous, s.profile.SaaS)
-			if err != nil {
-				return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count users in current IAM policy"))
-			}
-			if newCount > oldCount {
-				if policyErr != nil {
-					return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
-				}
-				return connect.NewError(connect.CodeResourceExhausted, errors.Errorf("workspace has %d users, exceeding the limit of %d", newCount, userLimit))
-			}
-			return nil
-		},
+		Workspace:        workspaceID,
+		ResourceType:     storepb.Policy_WORKSPACE,
+		Resource:         common.FormatWorkspace(workspaceID),
+		Policy:           iamPolicy,
+		ExpectedEtag:     expectedEtag,
+		ValidateReplaced: validateReplaced,
 	})
 	if err != nil {
 		if errors.Is(err, store.ErrIamPolicyEtagMismatch) {
@@ -618,7 +576,7 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 		if errors.As(err, &connectErr) {
 			return nil, connectErr
 		}
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, membershipWriteError(err)
 	}
 
 	if err := s.iamManager.ReloadCache(ctx); err != nil {

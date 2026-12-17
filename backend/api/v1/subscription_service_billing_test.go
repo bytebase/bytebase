@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	stripego "github.com/stripe/stripe-go/v87"
 	"github.com/stripe/stripe-go/v87/webhook"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -31,18 +32,25 @@ import (
 )
 
 func TestCloudSeatPurchase(t *testing.T) {
-	t.Run("explicit Cloud", func(t *testing.T) { checkCloudSeatPurchase(t, common.ReleaseModeProd) })
-	t.Run("preview after canceled Team", func(t *testing.T) { checkCloudSeatPurchase(t, common.ReleaseModeDev) })
+	t.Run("free workspace", func(t *testing.T) { checkCloudSeatPurchase(t, false) })
+	t.Run("after canceled Team", func(t *testing.T) { checkCloudSeatPurchase(t, true) })
 }
 
-func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
+func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	const workspace = "cloud"
-	s, createWorkspace := newTestSubscriptionServiceForMode(t, true, mode)
+	requireRejection := func(err error, code connect.Code, reason string) {
+		t.Helper()
+		var rpcErr *connect.Error
+		require.ErrorAs(t, err, &rpcErr)
+		require.Equal(t, code, rpcErr.Code())
+		require.Len(t, rpcErr.Details(), 1)
+		detail, detailErr := rpcErr.Details()[0].Value()
+		require.NoError(t, detailErr)
+		require.True(t, proto.Equal(&errdetails.ErrorInfo{Domain: "bytebase.com", Reason: reason}, detail))
+	}
+	s, createWorkspace := newTestSubscriptionService(t, true)
 	ctx := context.WithValue(createWorkspace(t, workspace), common.UserContextKey, &store.UserMessage{Email: "buyer@example.com"})
-	if mode == common.ReleaseModeProd {
-		_, err := s.store.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = '{"pricingVersion":"CLOUD"}' WHERE resource_id = $1`, workspace)
-		require.NoError(t, err)
-	} else {
+	if canceledTeam {
 		_, err := s.store.UpsertSubscription(ctx, workspace, &storepb.SubscriptionPayload{
 			Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_CANCELED, StripeSubscriptionId: "sub_old",
 		})
@@ -60,6 +68,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 	end := time.Now().AddDate(0, 1, 0)
 	liveEnd := end
 	var editKeys []string
+	var reductionKey string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -131,6 +140,13 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 			}
 			if r.FormValue("items[0][quantity]") == "2" {
 				assert.Equal(t, "none", r.FormValue("proration_behavior"))
+				if reductionKey == "" {
+					reductionKey = r.Header.Get("Idempotency-Key")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					reply(map[string]any{"error": map[string]string{"type": "api_error"}})
+					return
+				}
+				assert.Equal(t, reductionKey, r.Header.Get("Idempotency-Key"))
 				orderID = r.FormValue("metadata[cloud_order_id]")
 				quantity = 2
 				reply(stripego.Subscription{ID: "sub_test"})
@@ -197,7 +213,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 	}
 	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
 	_, err = purchase(1000010)
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	requireRejection(err, connect.CodeInvalidArgument, "CLOUD_SEAT_COUNT_REJECTED")
 	first, err := purchase(12)
 	require.NoError(t, err)
 	require.Equal(t, "cs_1", first.Msg.SessionId)
@@ -263,6 +279,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantStatus, info.Msg.Status, tc)
 			assert.Equal(t, tc.wantSeats, info.Msg.Seats, tc)
+			assert.Equal(t, tc.wantStatus == v1pb.PaymentInfo_ACTIVE, info.Msg.RenewalPending, tc)
 		}
 	})
 	t.Run("cancel during collection pause", func(t *testing.T) {
@@ -300,6 +317,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 	require.NoError(t, err)
 	confirmed := checkSeats(13, 0)
 	require.Equal(t, v1pb.PaymentInfo_ACTIVE, confirmed.Status)
+	require.False(t, confirmed.RenewalPending)
 	etag := confirmed.Etag
 	mu.Lock()
 	failPreflight = true
@@ -323,6 +341,10 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 		return connect.CodeOf(err)
 	}
 	require.Equal(t, connect.CodeAborted, edit("stale"))
+	s.profile.StripeWebhookSecret = ""
+	require.Equal(t, connect.CodeFailedPrecondition, edit(etag))
+	s.profile.StripeWebhookSecret = "webhook"
+	require.Equal(t, etag, checkSeats(13, 0).Etag)
 	require.Equal(t, connect.CodeUnavailable, edit(etag))
 	uncertain := checkSeats(13, 14)
 	require.NotEqual(t, etag, uncertain.Etag)
@@ -344,7 +366,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 	_, err = s.UpdatePurchase(other, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
 		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 14, Etag: uncertain.Etag,
 	}))
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	requireRejection(err, connect.CodeFailedPrecondition, "CLOUD_PAYMENT_DECLINED")
 	refreshed := checkSeats(13, 0).Etag
 	require.NotEqual(t, etag, refreshed)
 	require.Equal(t, connect.CodeAborted, edit(etag))
@@ -375,15 +397,21 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 	_, err = s.UpdatePurchase(other, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
 		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 1000010, Etag: payment.Msg.Etag,
 	}))
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	requireRejection(err, connect.CodeInvalidArgument, "CLOUD_SEAT_COUNT_REJECTED")
 	afterRejection := checkSeats(13, 0)
 	preserved, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
 	require.NoError(t, err)
 	require.Equal(t, payload.CloudOrder.Buyer, preserved.Payload.CloudOrder.Buyer)
 	require.Equal(t, payload.CloudOrder.CreateTime.AsTime(), preserved.Payload.CloudOrder.CreateTime.AsTime())
-	_, err = s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{
+	reduction := &v1pb.UpdatePurchaseRequest{
 		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 12, Etag: afterRejection.Etag,
-	}))
+	}
+	_, err = s.UpdatePurchase(ctx, connect.NewRequest(reduction))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+	pending := checkSeats(13, 12)
+	require.Nil(t, pending.EffectiveTime)
+	reduction.Etag = pending.Etag
+	_, err = s.UpdatePurchase(ctx, connect.NewRequest(reduction))
 	require.NoError(t, err)
 	reduced := checkSeats(13, 12)
 	require.Equal(t, end.Unix(), reduced.EffectiveTime.GetSeconds())
@@ -424,7 +452,8 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 
 func TestCloudSeatIncreaseRetry(t *testing.T) {
 	const workspace = "retry-increase"
-	s, createWorkspace := newTestSubscriptionServiceForMode(t, true, common.ReleaseModeDev)
+	s, createWorkspace := newTestSubscriptionService(t, true)
+	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
 	ctx := context.WithValue(createWorkspace(t, workspace), common.UserContextKey, &store.UserMessage{Email: "buyer@example.com"})
 	now := time.Now().UTC().Truncate(time.Second)
 	start, end := now.Add(-15*24*time.Hour), now.Add(15*24*time.Hour)
@@ -567,6 +596,8 @@ func TestLegacyCloudTeamRenewal(t *testing.T) {
 	require.Equal(t, int32(12), after.Msg.Entitlements.MaximumSeatCount)
 	require.Equal(t, int32(15), after.Msg.Entitlements.MaximumInstanceCount)
 	require.Equal(t, int32(15), after.Msg.Entitlements.MaximumActiveInstanceCount)
+	_, err = s.CancelPurchase(ctx, connect.NewRequest(&v1pb.CancelPurchaseRequest{Feedback: "unused", Etag: "stale-cloud-order"}))
+	require.Equal(t, connect.CodeAborted, connect.CodeOf(err))
 
 	billing, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
 	require.NoError(t, err)
@@ -694,9 +725,9 @@ func TestDelayedActiveTeamEventsAfterReplacement(t *testing.T) {
 	}
 }
 
-func TestPreviewLegacyTeamReplacement(t *testing.T) {
+func TestLegacyTeamReplacement(t *testing.T) {
 	const workspace = "legacy-team"
-	s, createWorkspace := newTestSubscriptionServiceForMode(t, true, common.ReleaseModeDev)
+	s, createWorkspace := newTestSubscriptionService(t, true)
 	ctx := createWorkspace(t, workspace)
 	_, err := s.store.UpsertSubscription(ctx, workspace, &storepb.SubscriptionPayload{
 		Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_ACTIVE,
@@ -775,22 +806,22 @@ func TestPreviewLegacyTeamReplacement(t *testing.T) {
 	require.True(t, proto.Equal(paidCloud, billing().Payload))
 }
 
-func TestPreviewLegacyTeamWinsUnpaidCloudCheckout(t *testing.T) {
+func TestLegacyTeamWinsUnpaidCloudCheckout(t *testing.T) {
 	for _, kind := range []stripego.EventType{stripego.EventTypeCustomerSubscriptionCreated, stripego.EventTypeInvoicePaid} {
 		t.Run(string(kind), func(t *testing.T) {
 			const workspace = "replacement"
-			s, createWorkspace := newTestSubscriptionServiceForMode(t, true, common.ReleaseModeDev)
+			s, createWorkspace := newTestSubscriptionService(t, true)
 			ctx := createWorkspace(t, workspace)
 			start := time.Now().UTC().Truncate(time.Second)
 			end := start.AddDate(0, 1, 0)
 			var expired atomic.Bool
 			mockTeamReplacement(t, workspace, end, "15", func(w http.ResponseWriter, r *http.Request) {
 				switch r.Method + " " + r.URL.Path {
-				case "GET /v1/checkout/sessions/cs_preview":
-					_, _ = w.Write([]byte(`{"id":"cs_preview","status":"open","metadata":{"workspace":"replacement","cloud_checkout_id":"checkout"}}`))
-				case "POST /v1/checkout/sessions/cs_preview/expire":
+				case "GET /v1/checkout/sessions/cs_unpaid":
+					_, _ = w.Write([]byte(`{"id":"cs_unpaid","status":"open","metadata":{"workspace":"replacement","cloud_checkout_id":"checkout"}}`))
+				case "POST /v1/checkout/sessions/cs_unpaid/expire":
 					expired.Store(true)
-					_, _ = w.Write([]byte(`{"id":"cs_preview","status":"expired"}`))
+					_, _ = w.Write([]byte(`{"id":"cs_unpaid","status":"expired"}`))
 				default:
 					t.Errorf("unexpected Stripe request: %s", r.URL)
 					http.NotFound(w, r)
@@ -801,7 +832,7 @@ func TestPreviewLegacyTeamWinsUnpaidCloudCheckout(t *testing.T) {
 			previous, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
 			require.NoError(t, err)
 			reserved, err := s.store.CompareAndSwapCloudSubscription(ctx, workspace, previous, &storepb.SubscriptionPayload{
-				Plan: storepb.SubscriptionPayload_CLOUD, CloudCheckoutId: "checkout", StripeCheckoutSessionId: "cs_preview", Seat: 13,
+				Plan: storepb.SubscriptionPayload_CLOUD, CloudCheckoutId: "checkout", StripeCheckoutSessionId: "cs_unpaid", Seat: 13,
 			})
 			require.NoError(t, err)
 			require.True(t, reserved)

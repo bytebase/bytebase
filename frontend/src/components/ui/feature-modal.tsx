@@ -1,6 +1,5 @@
-import { Code, ConnectError } from "@connectrpc/connect";
-import { LoaderCircle, Lock, Sparkles, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Lock, Sparkles, X } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { captureFeatureGateMetric } from "@/app/analytics/feature-gate";
 import { router } from "@/app/router";
@@ -21,10 +20,7 @@ import type {
   Instance,
   InstanceResource,
 } from "@/types/proto-es/v1/instance_service_pb";
-import {
-  PlanFeature,
-  PlanType,
-} from "@/types/proto-es/v1/subscription_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { autoSubscriptionRoute, hasWorkspacePermissionV2 } from "@/utils";
 
 type Props = {
@@ -32,33 +28,13 @@ type Props = {
   readonly feature: PlanFeature | undefined;
   readonly instance?: Instance | InstanceResource;
   readonly onOpenChange: (open: boolean) => void;
-  readonly onFeatureUnlocked?: () => void;
 };
 
-/**
- * Subscription paywall dialog shown when the current plan doesn't include
- * a requested feature. Three copy variants:
- *  - Instance missing license → lock icon, "assign license" CTA.
- *  - Required plan above FREE → plan name + trial or contact-admin line.
- *  - Required plan equals FREE → trial-for-days line.
- */
-export function FeatureModal({
-  open,
-  feature,
-  instance,
-  onOpenChange,
-  onFeatureUnlocked,
-}: Props) {
+export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
   const { t } = useTranslation();
-  const { canStartTrial, showTrial, startTrial, trialingDays } =
-    useSubscriptionState();
-  const canManageSettings = hasWorkspacePermissionV2("bb.settings.set");
-  const canManageSubscription = hasWorkspacePermissionV2(
-    "bb.subscription.manage"
-  );
+  const { showTrial, trialingDays } = useSubscriptionState();
+  const hasPermission = hasWorkspacePermissionV2("bb.settings.set");
   const wasOpenRef = useRef(false);
-  const [startingTrial, setStartingTrial] = useState(false);
-  const [trialRejected, setTrialRejected] = useState(false);
 
   const resolvedFeature = feature ?? PlanFeature.FEATURE_UNSPECIFIED;
   const subscriptionUnavailable = useAppStore((state) =>
@@ -75,17 +51,15 @@ export function FeatureModal({
   );
   const requiredPlanKey = planTitleKey(requiredPlan);
 
-  // Only an explicit trial activation resumes the caller's action.
   useEffect(() => {
-    if (open && feature && hasFeature && !startingTrial) onOpenChange(false);
-  }, [feature, hasFeature, onOpenChange, open, startingTrial]);
+    if (open && feature && hasFeature) onOpenChange(false);
+  }, [feature, hasFeature, onOpenChange, open]);
 
   const canShow =
     !!feature && !hasFeature && (instanceMissingLicense || !!requiredPlanKey);
   useEffect(() => {
     const isOpen = open && canShow;
     if (isOpen && !wasOpenRef.current) {
-      setTrialRejected(false);
       captureFeatureGateMetric(
         "locked feature clicked",
         resolvedFeature,
@@ -122,12 +96,6 @@ export function FeatureModal({
 
   const close = () => onOpenChange(false);
 
-  const canOfferTrial =
-    canStartTrial && !instanceMissingLicense && !trialRejected;
-  const hasPermission = canOfferTrial
-    ? canManageSubscription
-    : canManageSettings || (trialRejected && canManageSubscription);
-
   const confirmLabel = instanceMissingLicense
     ? t("subscription.instance-assignment.assign-license")
     : t("common.learn-more");
@@ -147,44 +115,15 @@ export function FeatureModal({
     close();
   };
 
-  const handleStartTrial = async () => {
-    setStartingTrial(true);
-    try {
-      await startTrial();
-      close();
-      onFeatureUnlocked?.();
-    } catch (error) {
-      if (ConnectError.from(error).code === Code.FailedPrecondition) {
-        setTrialRejected(true);
-      }
-    } finally {
-      setStartingTrial(false);
-    }
-  };
-
-  const startTrialLabel = hasPermission
-    ? t("subscription.trial-for-days", { days: trialingDays })
-    : t("subscription.contact-to-upgrade");
-
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen, details) => {
-        if (startingTrial) {
-          details.cancel();
-          return;
-        }
-        onOpenChange(nextOpen);
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <div>
           <div className="flex items-center justify-between border-b pb-2 mb-4">
             <DialogTitle className="text-base font-medium">{title}</DialogTitle>
             <DialogClose
               aria-label={t("common.close")}
-              disabled={startingTrial}
-              className="rounded-xs p-1 text-control hover:bg-control-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-xs p-1 text-control hover:bg-control-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
             >
               <X className="size-4" />
             </DialogClose>
@@ -210,17 +149,21 @@ export function FeatureModal({
 
           <div className="mt-3">
             <p className="whitespace-pre-wrap">
-              {instanceMissingLicense
+              {instanceMissingLicense || !requiredPlanKey
                 ? t(
                     "subscription.instance-assignment.missing-license-attention"
                   )
-                : requiredPlanKey && requiredPlan !== PlanType.FREE
+                : showTrial || !hasPermission
                   ? t("subscription.required-plan-with-trial", {
                       requiredPlan: t(requiredPlanKey),
-                      startTrial: startTrialLabel,
+                      startTrial: hasPermission
+                        ? t("subscription.trial-for-days", {
+                            days: trialingDays,
+                          })
+                        : t("subscription.contact-to-upgrade"),
                     })
-                  : t("subscription.trial-for-days", {
-                      days: trialingDays,
+                  : t("subscription.require-subscription", {
+                      requiredPlan: t(requiredPlanKey),
                     })}
             </p>
           </div>
@@ -229,15 +172,6 @@ export function FeatureModal({
             {!hasPermission ? (
               <Button variant="default" onClick={close}>
                 {t("common.ok")}
-              </Button>
-            ) : canOfferTrial ? (
-              <Button
-                variant="default"
-                disabled={startingTrial}
-                onClick={() => void handleStartTrial()}
-              >
-                {startingTrial && <LoaderCircle className="animate-spin" />}
-                {t("subscription.plan.try")}
               </Button>
             ) : showTrial && !instanceMissingLicense ? (
               <Button

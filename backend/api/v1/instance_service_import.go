@@ -18,6 +18,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/neon"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 const (
@@ -285,7 +286,12 @@ func instanceCreateError(err error) *connect.Error {
 	}
 	switch code := connect.CodeOf(err); code {
 	case connect.CodeResourceExhausted:
-		return newReasonError(code, reasonInstanceLimitExceeded, "The workspace instance or activated-instance limit has been reached. Remove instances that are no longer needed or raise the limit, then retry.", nil)
+		var metadata map[string]string
+		var limit *store.CapacityError
+		if errors.As(err, &limit) {
+			metadata = capacityMetadata(limit)
+		}
+		return newReasonError(code, reasonInstanceLimitExceeded, "The workspace instance or activated-instance limit has been reached. Free up capacity, then retry.", metadata)
 	case connect.CodeAlreadyExists:
 		return newReasonError(code, reasonInstanceIDExists, "This instance ID already exists. Check the existing instance or choose a different ID.", nil)
 	case connect.CodeNotFound:

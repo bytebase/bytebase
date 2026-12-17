@@ -7795,7 +7795,7 @@ paths:
       tags:
         - bytebase.v1.SubscriptionService
       summary: StartTrial
-      description: Starts a free trial for an eligible workspace on legacy Cloud billing.
+      description: Retained for older clients. Cloud no longer starts new trials.
       operationId: bytebase.v1.SubscriptionService.StartTrial
       parameters:
         - name: Connect-Protocol-Version
@@ -19080,6 +19080,13 @@ components:
             - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: effective_time
           description: When a scheduled reduction or cancellation will take effect.
+        renewalPending:
+          type: boolean
+          title: renewal_pending
+          description: |-
+            The last confirmed Cloud term ended and renewal is not yet confirmed.
+             Seats can remain active during grace, but the term no longer accepts edits.
+          readOnly: true
       title: PaymentInfo
       additionalProperties: false
     bytebase.v1.PaymentInfo.Status:
@@ -19669,9 +19676,7 @@ components:
           type: integer
           title: audit_log_retention_days
           format: int32
-          description: |-
-            Audit log visibility in days. Zero or omitted grants no visibility, even
-             if the profile includes audit logs. Use -1 for unlimited visibility.
+          description: Audit log visibility in days. Zero means no access, -1 means unlimited.
         requiresInstanceActivation:
           type: boolean
           title: requires_instance_activation

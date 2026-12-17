@@ -9,9 +9,8 @@ message WorkspacePayload {
   string title = 1;
   string logo = 2;
 
-  // CLOUD pins the Cloud model. Unmarked workspaces keep tiered pricing in
-  // production. Development SaaS previews Cloud for Free workspaces without
-  // persisting that choice.
+  // CLOUD pins the Cloud model. Without a marker, SaaS uses Cloud unless
+  // a tier subscription or a valid paid or trial license is still in effect.
   enum PricingVersion {
     PRICING_VERSION_UNSPECIFIED = 0;
     CLOUD = 1;

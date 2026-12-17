@@ -21,7 +21,9 @@ type Store struct {
 	dbConnManager *DBConnectionManager
 	enableCache   bool
 
-	cloudPricingPreview CloudPricingPreview
+	capacityResolver CapacityResolver
+	capacitySaaS     bool
+	isFreeLicense    func(workspace, license string) bool
 
 	// Cache.
 	authSecret     atomic.Pointer[string]

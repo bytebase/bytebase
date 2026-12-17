@@ -263,15 +263,15 @@ const mocks = vi.hoisted(() => {
     FeatureModal: vi.fn(
       ({
         open,
-        onFeatureUnlocked,
+        onOpenChange,
       }: {
         open: boolean;
-        onFeatureUnlocked?: () => void;
+        onOpenChange: (open: boolean) => void;
       }) =>
         open ? (
           <div data-testid="feature-modal">
-            <button type="button" onClick={onFeatureUnlocked}>
-              unlock-feature
+            <button type="button" onClick={() => onOpenChange(false)}>
+              close-gate
             </button>
           </div>
         ) : null
@@ -851,33 +851,12 @@ describe("DatabaseCatalogPanel", () => {
     expect(container.querySelector('[data-testid="feature-modal"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="sheet-root"]')).toBeNull();
 
-    unmount();
-  });
 
-  test("continues to mark sensitive data after the trial unlocks masking", async () => {
-    mocks.featureToRef.mockReturnValue({ value: false });
-
-    const { container, render, unmount } = renderIntoContainer(
-      createElement(DatabaseCatalogPanel, {
-        database: makeDatabase(),
-      })
-    );
-
-    render();
-    await flush();
-    click(
-      getButton(
-        container,
-        "settings.sensitive-data.mark-sensitive-data"
-      ) as HTMLElement
-    );
-    await flush();
-
-    click(getButton(container, "unlock-feature") as HTMLElement);
+    click(getButton(container, "close-gate") as HTMLElement);
     await flush();
 
     expect(container.querySelector('[data-testid="feature-modal"]')).toBeNull();
-    expect(container.querySelector('[data-testid="sheet-root"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="sheet-root"]')).toBeNull();
     unmount();
   });
 
@@ -1043,7 +1022,7 @@ describe("DatabaseCatalogPanel", () => {
     unmount();
   });
 
-  test("continues to grant access after the trial unlocks masking", async () => {
+  test("does not grant access after dismissing the masking feature gate", async () => {
     mocks.featureToRef.mockReturnValue({ value: false });
 
     const { container, render, unmount } = renderIntoContainer(
@@ -1081,7 +1060,7 @@ describe("DatabaseCatalogPanel", () => {
         ?.getAttribute("data-open")
     ).toBe("false");
 
-    click(getButton(container, "unlock-feature") as HTMLElement);
+    click(getButton(container, "close-gate") as HTMLElement);
     await flush();
 
     expect(container.querySelector('[data-testid="feature-modal"]')).toBeNull();
@@ -1089,7 +1068,7 @@ describe("DatabaseCatalogPanel", () => {
       container
         .querySelector('[data-testid="grant-access-dialog"]')
         ?.getAttribute("data-open")
-    ).toBe("true");
+    ).toBe("false");
 
     unmount();
   });

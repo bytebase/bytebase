@@ -24,13 +24,8 @@ func TestCloudIdentityProviders(t *testing.T) {
 	profile := &config.Profile{SaaS: true, ExternalURL: "https://example.com"}
 	auth := NewAuthService(stores, "test-secret", licenses, profile, nil)
 	service := NewIdentityProviderService(stores, licenses, profile)
-	for ws, version := range map[string]storepb.WorkspacePayload_PricingVersion{
-		"cloud":  storepb.WorkspacePayload_CLOUD,
-		"legacy": storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
-	} {
-		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
-			ResourceID: ws, Payload: &storepb.WorkspacePayload{PricingVersion: version},
-		}, "member@example.com")
+	for _, ws := range []string{"cloud", "legacy"} {
+		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: ws}, "member@example.com")
 		require.NoError(t, err)
 		_, err = stores.CreateIdentityProvider(ctx, &store.IdentityProviderMessage{
 			Workspace: ws, ResourceID: ws + "-custom", Type: storepb.IdentityProviderType_OAUTH2,
@@ -60,6 +55,10 @@ func TestCloudIdentityProviders(t *testing.T) {
 	})
 
 	t.Run("legacy and self-hosted retain stored providers", func(t *testing.T) {
+		_, err := stores.UpsertSubscription(ctx, "legacy", &storepb.SubscriptionPayload{
+			Plan: storepb.SubscriptionPayload_ENTERPRISE, Status: storepb.SubscriptionPayload_ACTIVE,
+		})
+		require.NoError(t, err)
 		for _, saas := range []bool{false, true} {
 			licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, saas, "")
 			require.NoError(t, err)

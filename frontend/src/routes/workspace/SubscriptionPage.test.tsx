@@ -1,10 +1,14 @@
+import { ErrorInfoSchema } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { useSubscriptionState } from "@/hooks/useAppState";
 import {
   BillingInterval,
+  PaymentInfo_Status as Status,
+  PaymentInfoSchema,
   PlanFeature,
   PlanType,
   PurchasePlanAdditional_Type,
@@ -18,6 +22,14 @@ import {
 const mocks = vi.hoisted(() => ({
   exportVCSProviderUsers: vi.fn(),
   listPurchasePlans: vi.fn(),
+  getPaymentInfo: vi.fn(),
+  verifyCheckoutSession: vi.fn(),
+  createPurchase: vi.fn(),
+  updatePurchase: vi.fn(),
+  cancelPurchase: vi.fn(),
+  refreshSubscription: vi.fn(),
+  refreshServerInfo: vi.fn(),
+  userCountInIam: 4,
   pollSubscriptionUntil: vi.fn(),
   workspaceResourceName: "workspaces/workspace-id",
   hasWorkspacePermissionV2: vi.fn(),
@@ -39,6 +51,8 @@ vi.mock("@/stores/app", () => ({
       subscriptionUnavailable: () => mocks.subscriptionUnavailable,
       loadSubscription: mocks.loadSubscription,
       pollSubscriptionUntil: mocks.pollSubscriptionUntil,
+      refreshSubscription: mocks.refreshSubscription,
+      refreshServerInfo: mocks.refreshServerInfo,
     }),
 }));
 
@@ -46,6 +60,11 @@ vi.mock("@/api", () => ({
   subscriptionServiceClientConnect: {
     exportVCSProviderUsers: mocks.exportVCSProviderUsers,
     listPurchasePlans: mocks.listPurchasePlans,
+    getPaymentInfo: mocks.getPaymentInfo,
+    verifyCheckoutSession: mocks.verifyCheckoutSession,
+    createPurchase: mocks.createPurchase,
+    updatePurchase: mocks.updatePurchase,
+    cancelPurchase: mocks.cancelPurchase,
   },
 }));
 
@@ -90,13 +109,14 @@ vi.mock("@/components/ui/textarea", () => ({
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
+  useWorkspacePermission: mocks.hasWorkspacePermissionV2,
   useNotify: () => mocks.notify,
   useServerState: () => ({
     activeVcsUserCount: 2,
     activatedInstanceCount: 2,
     isSaaSMode: mocks.isSaaSMode,
     totalInstanceCount: 3,
-    userCountInIam: 4,
+    userCountInIam: mocks.userCountInIam,
     workspaceResourceName: mocks.workspaceResourceName,
   }),
   useSubscriptionState: () => ({
@@ -121,8 +141,19 @@ vi.mock("@/types", () => ({
   ENTERPRISE_INQUIRE_LINK: "https://example.com",
 }));
 
-vi.mock("@/utils", () => ({
-  hasWorkspacePermissionV2: mocks.hasWorkspacePermissionV2,
+vi.mock("./CancelSubscriptionDialog", () => ({
+  CancelSubscriptionDialog: ({
+    open,
+    onConfirm,
+  }: {
+    open: boolean;
+    onConfirm: (feedback: string, comment: string) => Promise<void>;
+  }) =>
+    open && (
+      <button type="button" onClick={() => onConfirm("unused", "")}>
+        Confirm
+      </button>
+    ),
 }));
 
 vi.mock("./PurchaseSection", () => ({
@@ -136,9 +167,16 @@ function cloudOffer(unitPrice: number, freeCount: number) {
     plans: [
       {
         type: PlanType.CLOUD,
+        selfServicePurchase: true,
         billingMethods: [{ interval: BillingInterval.MONTH }],
         additionals: [
-          { type: PurchasePlanAdditional_Type.USER, unitPrice, freeCount },
+          {
+            type: PurchasePlanAdditional_Type.USER,
+            unitPrice,
+            freeCount,
+            minimumCount: freeCount + 1,
+            maximumCount: -1,
+          },
         ],
       },
     ],
@@ -163,7 +201,16 @@ describe("SubscriptionPage", () => {
     mocks.subscriptionUnavailable = false;
     mocks.isSaaSMode = false;
     mocks.workspaceResourceName = "workspaces/workspace-id";
+    mocks.userCountInIam = 4;
+    mocks.refreshServerInfo.mockResolvedValue({ userCountInIam: 4 });
     mocks.listPurchasePlans.mockResolvedValue({ plans: [] });
+    mocks.getPaymentInfo.mockRejectedValue(
+      new ConnectError("No checkout", Code.FailedPrecondition)
+    );
+    mocks.refreshSubscription.mockResolvedValue({
+      plan: PlanType.CLOUD,
+      seats: 10,
+    });
     mocks.pollSubscriptionUntil.mockResolvedValue(undefined);
     mocks.subscription = {};
     vi.useFakeTimers();
@@ -258,18 +305,25 @@ describe("SubscriptionPage", () => {
 
     mocks.subscription = {
       currentPlan: PlanType.CLOUD,
-      subscription: create(SubscriptionSchema, { plan: PlanType.CLOUD, entitlements: {} }),
+      subscription: create(SubscriptionSchema, {
+        plan: PlanType.CLOUD,
+        entitlements: {},
+      }),
     };
     await act(async () => root.render(<SubscriptionPage />));
     expect(container).toHaveTextContent("subscription.plan.cloud.title");
-    expect(container).not.toHaveTextContent("subscription.plan.cloud.price");
+    expect(container).toHaveTextContent(
+      "subscription.plan.cloud.price-unavailable"
+    );
     expect(mocks.pollSubscriptionUntil).not.toHaveBeenCalled();
     expect(container).toHaveTextContent("3/10");
     expect(container).not.toHaveTextContent("subscription.expires-at");
     expect(container).not.toHaveTextContent("subscription.upload-license");
     expect(container).not.toHaveTextContent("subscription.try-for-free");
     expect(container).not.toHaveTextContent("purchase offers");
-    expect(container.querySelector("dt")?.parentElement?.querySelector("button")).toBeNull();
+    expect(
+      container.querySelector("dt")?.parentElement?.querySelector("button")
+    ).toBeNull();
 
     mocks.subscription = {
       currentPlan: PlanType.TEAM,
@@ -290,6 +344,7 @@ describe("SubscriptionPage", () => {
       subscription: create(SubscriptionSchema, {
         plan: PlanType.CLOUD,
         entitlements: {
+          auditLogRetentionDays: 7,
           features: [
             PlanFeature.FEATURE_DATA_MASKING,
             PlanFeature.FEATURE_APPROVAL_WORKFLOW,
@@ -315,12 +370,404 @@ describe("SubscriptionPage", () => {
     ).toEqual([
       "dynamic.subscription.features.FEATURE_APPROVAL_WORKFLOW.title",
       "dynamic.subscription.features.FEATURE_DATA_MASKING.title",
+      "subscription.plan.cloud.audit-days 7",
     ]);
     expect(container).toHaveTextContent("4/18");
+    expect(container).toHaveTextContent("subscription.plan.cloud.purchased 8");
     expect(container).not.toHaveTextContent("purchase offers");
     expect(container.querySelector("button")).toBeNull();
+    expect(mocks.getPaymentInfo).not.toHaveBeenCalled();
     act(() => root.unmount());
     container.remove();
+  });
+
+  describe("Cloud seat billing", () => {
+    const offer = cloudOffer(5000, 10);
+    const paid = create(PaymentInfoSchema, {
+      status: Status.ACTIVE,
+      etag: "current",
+      seats: 12,
+      periodStart: "2026-05-01",
+      periodEnd: "2026-06-01",
+      invoiceUrl: "https://example.com/invoices",
+    });
+    const button = (label: string) =>
+      Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent === label || b.getAttribute("aria-label") === label
+      )!;
+    const click = async (label: string) =>
+      act(async () => button(label).click());
+    const render = async () =>
+      act(async () => root.render(<SubscriptionPage />));
+    const purchaseError = (code: Code, reason?: string) =>
+      new ConnectError("provider detail", code, undefined, reason ? [
+        {
+          desc: ErrorInfoSchema,
+          value: create(ErrorInfoSchema, { domain: "bytebase.com", reason }),
+        },
+      ] : []);
+
+    beforeEach(() => {
+      mocks.isSaaSMode = true;
+      mocks.subscription = {
+        currentPlan: PlanType.CLOUD,
+        userCountLimit: 10,
+        subscription: create(SubscriptionSchema, {
+          plan: PlanType.CLOUD,
+          entitlements: {},
+        }),
+      };
+      mocks.listPurchasePlans.mockResolvedValue(offer);
+    });
+    afterEach(() => {
+      act(() => root.unmount());
+      container.remove();
+    });
+
+    test("previews only extra seats, requires terms, and submits a single monthly checkout for the total", async () => {
+      const checkout = Promise.withResolvers<{ paymentUrl: string }>();
+      mocks.createPurchase.mockReturnValueOnce(checkout.promise);
+      await render();
+      expect(container).toHaveTextContent(
+        "subscription.plan.cloud.monthly 0$0"
+      );
+      expect(button("subscription.plan.cloud.decrease")).toBeDisabled();
+      await click("subscription.plan.cloud.increase");
+      expect(container).toHaveTextContent(
+        "subscription.plan.cloud.monthly 1$50"
+      );
+      await click("subscription.plan.cloud.increase");
+      expect(container).toHaveTextContent(
+        "subscription.plan.cloud.monthly 2$100"
+      );
+      const submit = button("subscription.plan.cloud.checkout");
+      expect(submit).toBeDisabled();
+      act(() =>
+        container.querySelector<HTMLElement>('[role="checkbox"]')!.click()
+      );
+      expect(submit).toBeEnabled();
+      act(() => {
+        submit.click();
+        submit.click();
+      });
+      expect(mocks.createPurchase).toHaveBeenCalledExactlyOnceWith(
+        { plan: PlanType.CLOUD, interval: BillingInterval.MONTH, seats: 12 },
+        expect.anything()
+      );
+      const { signal } = mocks.createPurchase.mock.calls[0][1];
+      mocks.hasWorkspacePermissionV2.mockReturnValue(false);
+      await render();
+      expect(signal.aborted).toBe(true);
+      await act(async () =>
+        checkout.resolve({ paymentUrl: "https://example.com/checkout" })
+      );
+      expect(container).not.toHaveTextContent(
+        "subscription.plan.cloud.total-seats"
+      );
+    });
+
+    test("ignores stale private responses after a workspace switch", async () => {
+      const first = Promise.withResolvers<typeof paid>();
+      mocks.getPaymentInfo.mockReturnValueOnce(first.promise);
+      await render();
+      mocks.workspaceResourceName = "workspaces/another";
+      await render();
+      expect(mocks.getPaymentInfo.mock.calls[0][1].signal.aborted).toBe(true);
+      await act(async () => first.resolve(paid));
+      expect(container).toHaveTextContent("subscription.plan.cloud.checkout");
+      expect(container).not.toHaveTextContent(
+        "subscription.purchase.manage-invoices"
+      );
+    });
+
+    test("fails closed on a billing error, then lets managers refresh without retrying a purchase", async () => {
+      mocks.getPaymentInfo.mockRejectedValueOnce(
+        new ConnectError("access", Code.PermissionDenied)
+      );
+      await render();
+      expect(container).toHaveTextContent(
+        "subscription.plan.cloud.billing-failed"
+      );
+      expect(container).not.toHaveTextContent(
+        "subscription.plan.cloud.checkout"
+      );
+      await click("common.refresh");
+      expect(container).toHaveTextContent("subscription.plan.cloud.checkout");
+      expect(mocks.createPurchase).not.toHaveBeenCalled();
+    });
+
+    test("refresh does not repeat checkout after a rejected seat count", async () => {
+      mocks.createPurchase.mockRejectedValueOnce(
+        purchaseError(Code.InvalidArgument, "CLOUD_SEAT_COUNT_REJECTED")
+      );
+      await render();
+      await click("subscription.plan.cloud.increase");
+      act(() => container.querySelector<HTMLElement>('[role="checkbox"]')!.click());
+      await click("subscription.plan.cloud.checkout");
+      expect(container).toHaveTextContent("subscription.plan.cloud.invalid-seat-count");
+      expect(container).not.toHaveTextContent("provider detail");
+      await click("common.refresh");
+      expect(button("subscription.plan.cloud.checkout")).toBeDisabled();
+      expect(mocks.createPurchase).toHaveBeenCalledOnce();
+    });
+
+    test.each([
+      { code: Code.FailedPrecondition, reason: "CLOUD_PAYMENT_DECLINED", message: "payment-declined" },
+      { code: Code.InvalidArgument, reason: "CLOUD_SEAT_COUNT_REJECTED", message: "invalid-seat-count" },
+      { code: Code.FailedPrecondition, reason: undefined, message: "billing-failed" },
+      { code: Code.DeadlineExceeded, reason: undefined, message: "billing-failed" },
+    ])(
+      "shows $message for a failed seat increase ($code) without resubmitting",
+      async ({ code, reason, message }) => {
+        mocks.subscription.userCountLimit = paid.seats;
+        mocks.getPaymentInfo.mockResolvedValue(paid);
+        mocks.refreshSubscription.mockResolvedValue({ plan: PlanType.CLOUD, seats: paid.seats });
+        mocks.updatePurchase.mockRejectedValueOnce(purchaseError(code, reason));
+        await render();
+        await click("subscription.plan.cloud.increase");
+        await click("subscription.purchase.update");
+        expect(container).toHaveTextContent(`subscription.plan.cloud.${message}`);
+        expect(container).not.toHaveTextContent("provider detail");
+        expect(container).not.toHaveTextContent("subscription.purchase.update");
+        expect(button("common.retry")).toBeUndefined();
+        await click("common.refresh");
+        expect(container).toHaveTextContent("4/12");
+        expect(mocks.getPaymentInfo).toHaveBeenCalledTimes(2);
+        expect(mocks.updatePurchase).toHaveBeenCalledOnce();
+        expect(mocks.createPurchase).not.toHaveBeenCalled();
+      }
+    );
+
+    test("rechecks occupied seats after a membership change on entry and refresh", async () => {
+      mocks.subscription.userCountLimit = paid.seats;
+      mocks.userCountInIam = 12;
+      mocks.refreshServerInfo.mockImplementationOnce(async () => {
+        mocks.userCountInIam = 11;
+        return { userCountInIam: 11 };
+      });
+      mocks.getPaymentInfo.mockResolvedValue(paid);
+      await render();
+      await render();
+      await click("subscription.plan.cloud.decrease");
+      expect(button("subscription.purchase.update")).toBeEnabled();
+      mocks.updatePurchase.mockRejectedValueOnce(new Error("stale revision"));
+      await click("subscription.purchase.update");
+      mocks.refreshSubscription.mockResolvedValue({ plan: PlanType.CLOUD, seats: 12 });
+      mocks.refreshServerInfo.mockImplementationOnce(async () => {
+        mocks.userCountInIam = 12;
+        return { userCountInIam: 12 };
+      });
+      await click("common.refresh");
+      await render();
+      await click("subscription.plan.cloud.decrease");
+      expect(button("subscription.purchase.update")).toBeDisabled();
+      expect(container).toHaveTextContent("subscription.plan.cloud.in-use 12");
+    });
+
+    test("shows pricing without contacting billing when Stripe is not configured", async () => {
+      mocks.subscription.userCountLimit = paid.seats;
+      mocks.listPurchasePlans.mockResolvedValue({
+        plans: [{ ...offer.plans[0], selfServicePurchase: false }],
+      });
+      await render();
+      expect(container).toHaveTextContent("$50 subscription.plan.cloud.price");
+      expect(container).toHaveTextContent("subscription.plan.cloud.purchased 2");
+      expect(container).toHaveTextContent("subscription.plan.cloud.unavailable");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.checkout");
+      expect(mocks.getPaymentInfo).not.toHaveBeenCalled();
+    });
+
+    test("retries only the reserved reduction after usage grows above its target", async () => {
+      mocks.subscription.userCountLimit = paid.seats;
+      mocks.userCountInIam = 11;
+      const pending = { ...paid, pendingSeats: 11, etag: "pending" };
+      mocks.getPaymentInfo
+        .mockResolvedValueOnce(paid)
+        .mockResolvedValueOnce(pending)
+        .mockResolvedValueOnce({
+          ...pending,
+          etag: "scheduled",
+          effectiveTime: { seconds: 1n },
+        });
+      mocks.refreshSubscription.mockResolvedValue({ plan: PlanType.CLOUD, seats: 12 });
+      mocks.updatePurchase.mockRejectedValueOnce(new Error("timeout"));
+      await render();
+      await click("subscription.plan.cloud.decrease");
+      await click("subscription.purchase.update");
+      mocks.userCountInIam = 12;
+      await click("common.refresh");
+      await render();
+      expect(mocks.updatePurchase).toHaveBeenCalledOnce();
+      expect(button("subscription.plan.cloud.increase")).toBeDisabled();
+      expect(button("subscription.plan.cloud.decrease")).toBeDisabled();
+      expect(button("common.retry")).toBeEnabled();
+      expect(container).toHaveTextContent("subscription.plan.cloud.retry-reduction 12");
+      await click("common.retry");
+      expect(mocks.updatePurchase).toHaveBeenCalledTimes(2);
+      expect(mocks.updatePurchase).toHaveBeenLastCalledWith(
+        { plan: PlanType.CLOUD, interval: BillingInterval.MONTH, seats: 11, etag: "pending" },
+        expect.anything()
+      );
+      expect(container).toHaveTextContent("subscription.plan.cloud.scheduled 11 2026-06-01");
+      expect(mocks.createPurchase).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      { pendingSeats: 11, effectiveTime: { seconds: 1n } },
+      { pendingSeats: 13, effectiveTime: undefined },
+    ])("does not promise a change to $pendingSeats seats while billing is paused", async (edit) => {
+      vi.setSystemTime(new Date("2026-06-03"));
+      mocks.getPaymentInfo.mockResolvedValueOnce({
+        ...paid,
+        ...edit,
+        status: Status.PAUSED,
+        seats: 10,
+      });
+      await render();
+      expect(container).toHaveTextContent("4/10");
+      expect(container).toHaveTextContent("subscription.plan.cloud.paused");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.scheduled");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.pending");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.total-seats");
+      expect(container.querySelector("a")?.href).toBe(paid.invoiceUrl);
+      expect(button("subscription.plan.cloud.cancel")).toBeEnabled();
+    });
+
+    test("renewal grace keeps paid seats and cancellation, not edits, and rereads capacity after cancel", async () => {
+      mocks.subscription.userCountLimit = paid.seats;
+      mocks.getPaymentInfo
+        .mockResolvedValueOnce({ ...paid, renewalPending: true })
+        .mockResolvedValueOnce({ status: Status.CANCELED, seats: 10, etag: "canceled" });
+      mocks.refreshSubscription.mockImplementationOnce(async () => {
+        mocks.subscription.userCountLimit = 10;
+        return { plan: PlanType.CLOUD, seats: 10 };
+      });
+      await render();
+      expect(container).toHaveTextContent("4/12");
+      expect(container).toHaveTextContent("subscription.plan.cloud.renewal-pending");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.total-seats");
+      expect(container).toHaveTextContent("subscription.purchase.manage-invoices");
+      await click("subscription.plan.cloud.cancel");
+      await click("Confirm");
+      await render();
+      expect(mocks.refreshSubscription).toHaveBeenCalledOnce();
+      expect(container).toHaveTextContent("4/10");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.unconfirmed");
+      expect(container).toHaveTextContent("subscription.plan.cloud.checkout");
+    });
+
+    test("a reduction already applied during grace does not hide renewal recovery", async () => {
+      mocks.subscription.userCountLimit = paid.seats;
+      mocks.getPaymentInfo.mockResolvedValueOnce({
+        ...paid, renewalPending: true, pendingSeats: paid.seats, effectiveTime: { seconds: 1n },
+      }).mockResolvedValueOnce(paid);
+      mocks.refreshSubscription.mockResolvedValue({ plan: PlanType.CLOUD, seats: paid.seats });
+      await render();
+      expect(container).toHaveTextContent("subscription.plan.cloud.renewal-pending");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.scheduled");
+      await click("common.refresh");
+      expect(button("subscription.plan.cloud.increase")).toBeEnabled();
+      expect(mocks.updatePurchase).not.toHaveBeenCalled();
+    });
+
+    test("does not confirm an increase from checkout alone or grant seats on timeout", async () => {
+      mocks.subscription.userCountLimit = paid.seats;
+      mocks.getPaymentInfo.mockResolvedValue(paid);
+      mocks.refreshSubscription.mockResolvedValue({
+        plan: PlanType.CLOUD,
+        seats: 12,
+      });
+      await render();
+      expect(container.querySelector("a")?.href).toBe(paid.invoiceUrl);
+      await click("subscription.plan.cloud.increase");
+      expect(container).toHaveTextContent("subscription.plan.cloud.prorate");
+      await click("subscription.purchase.update");
+      expect(mocks.updatePurchase).toHaveBeenCalledExactlyOnceWith(
+        {
+          plan: PlanType.CLOUD,
+          interval: BillingInterval.MONTH,
+          seats: 13,
+          etag: paid.etag,
+        },
+        expect.anything()
+      );
+      const [confirmed] = mocks.pollSubscriptionUntil.mock.calls[0];
+      expect(confirmed({ plan: PlanType.CLOUD, seats: 12 })).toBe(false);
+      expect(confirmed({ plan: PlanType.CLOUD, seats: 13 })).toBe(true);
+      expect(container).toHaveTextContent(
+        "subscription.plan.cloud.unconfirmed"
+      );
+      expect(container).toHaveTextContent("4/12");
+      mocks.getPaymentInfo.mockResolvedValue({
+        ...paid,
+        pendingSeats: 13,
+        etag: "requested",
+      });
+      await click("common.refresh");
+      expect(container).toHaveTextContent("subscription.plan.cloud.pending 13");
+      expect(button("subscription.plan.cloud.increase")).toBeDisabled();
+      expect(mocks.updatePurchase).toHaveBeenCalledOnce();
+      mocks.updatePurchase.mockRejectedValueOnce(new Error("lost response"));
+      await click("common.retry");
+      expect(mocks.updatePurchase).toHaveBeenLastCalledWith(
+        expect.objectContaining({ seats: 13, etag: "requested" }),
+        expect.anything()
+      );
+      expect(container).toHaveTextContent(
+        "subscription.plan.cloud.billing-failed"
+      );
+    });
+
+    test("retains capacity through a scheduled reduction and cancellation", async () => {
+      mocks.subscription.userCountLimit = paid.seats;
+      mocks.refreshSubscription.mockResolvedValue({ plan: PlanType.CLOUD, seats: 12 });
+      mocks.getPaymentInfo
+        .mockResolvedValueOnce(paid)
+        .mockResolvedValueOnce({
+          ...paid,
+          pendingSeats: 11,
+          etag: "reduced",
+          effectiveTime: { seconds: 1n },
+        })
+        .mockResolvedValueOnce({
+          ...paid,
+          pendingSeats: 10,
+          etag: "canceled",
+          cancelAtPeriodEnd: true,
+        });
+      await render();
+      expect(button("subscription.plan.cloud.increase")).toBeEnabled();
+      await click("subscription.plan.cloud.decrease");
+      expect(container).toHaveTextContent(
+        "subscription.plan.cloud.reduce 2026-06-01"
+      );
+      await click("subscription.purchase.update");
+      expect(mocks.updatePurchase).toHaveBeenCalledExactlyOnceWith(
+        {
+          plan: PlanType.CLOUD,
+          interval: BillingInterval.MONTH,
+          seats: 11,
+          etag: paid.etag,
+        },
+        expect.anything()
+      );
+      expect(container).toHaveTextContent(
+        "subscription.plan.cloud.scheduled 11 2026-06-01"
+      );
+      await click("subscription.plan.cloud.cancel");
+      expect(mocks.cancelPurchase).not.toHaveBeenCalled();
+      await click("Confirm");
+      expect(mocks.cancelPurchase).toHaveBeenCalledExactlyOnceWith(
+        { feedback: "unused", comment: "", etag: "reduced" },
+        expect.anything()
+      );
+      expect(container).toHaveTextContent(
+        "subscription.plan.cloud.scheduled 10 2026-06-01"
+      );
+      expect(container).toHaveTextContent("4/12");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.cancel");
+      expect(mocks.pollSubscriptionUntil).not.toHaveBeenCalled();
+    });
   });
 
   test("a checkout return on Cloud waits for Team without mounting purchase controls", async () => {
@@ -365,6 +812,31 @@ describe("SubscriptionPage", () => {
     }
   });
 
+  test("still watches for a Team checkout when the Cloud offer is gone", async () => {
+    mocks.isSaaSMode = true;
+    mocks.subscription = {
+      currentPlan: PlanType.CLOUD,
+      subscription: create(SubscriptionSchema, {
+        plan: PlanType.CLOUD,
+        entitlements: {},
+      }),
+    };
+    const url = window.location.href;
+    window.history.replaceState({}, "", "?session_id=cs_team");
+    try {
+      await act(async () => root.render(<SubscriptionPage />));
+      const [settled] = mocks.pollSubscriptionUntil.mock.calls[0];
+      expect(settled({ plan: PlanType.TEAM })).toBe(true);
+      expect(settled({ plan: PlanType.CLOUD, seats: 11 })).toBe(false);
+      expect(mocks.getPaymentInfo).not.toHaveBeenCalled();
+      expect(window.location.search).toBe("?session_id=cs_team");
+    } finally {
+      window.history.replaceState({}, "", url);
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
+
   test("accepts confirmed Cloud seats on checkout return without waiting for Team", async () => {
     mocks.isSaaSMode = true;
     mocks.subscription = {
@@ -375,7 +847,18 @@ describe("SubscriptionPage", () => {
       }),
     };
     mocks.listPurchasePlans.mockResolvedValue(cloudOffer(5000, 10));
-    mocks.pollSubscriptionUntil.mockResolvedValue({ plan: PlanType.CLOUD, seats: 11 });
+    mocks.verifyCheckoutSession.mockResolvedValueOnce({ status: "complete" });
+    mocks.pollSubscriptionUntil.mockResolvedValue({
+      plan: PlanType.CLOUD,
+      seats: 11,
+    });
+    mocks.getPaymentInfo.mockResolvedValue(
+      create(PaymentInfoSchema, {
+        status: Status.ACTIVE,
+        seats: 11,
+        etag: "paid",
+      })
+    );
     const url = window.location.href;
     window.history.replaceState({}, "", "?session_id=cs_cloud&tab=billing");
     try {
@@ -383,6 +866,10 @@ describe("SubscriptionPage", () => {
       const [settled] = mocks.pollSubscriptionUntil.mock.calls[0];
       expect(settled({ plan: PlanType.CLOUD, seats: 10 })).toBe(false);
       expect(settled({ plan: PlanType.CLOUD, seats: 11 })).toBe(true);
+      expect(mocks.verifyCheckoutSession).toHaveBeenCalledWith(
+        { sessionId: "cs_cloud" },
+        expect.anything()
+      );
       expect(window.location.search).toBe("?tab=billing");
     } finally {
       window.history.replaceState({}, "", url);

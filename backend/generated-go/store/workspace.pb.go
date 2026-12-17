@@ -21,9 +21,8 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// CLOUD pins the Cloud model. Unmarked workspaces keep tiered pricing in
-// production. Development SaaS previews Cloud for Free workspaces without
-// persisting that choice.
+// CLOUD pins the Cloud model. Without a marker, SaaS uses Cloud unless
+// a tier subscription or a valid paid or trial license is still in effect.
 type WorkspacePayload_PricingVersion int32
 
 const (

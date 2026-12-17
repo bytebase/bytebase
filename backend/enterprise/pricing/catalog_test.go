@@ -170,14 +170,10 @@ func TestCloudLimits(t *testing.T) {
 		require.Equal(t, tc.wantInstances, response.MaximumInstanceCount)
 		require.Equal(t, tc.wantInstances, response.MaximumActiveInstanceCount)
 		require.False(t, response.RequiresInstanceActivation)
+		require.True(t, policy.HasFeature(v1pb.PlanFeature_FEATURE_AUDIT_LOG))
+		require.Equal(t, 7, policy.AuditLogRetentionDays())
+		require.Equal(t, int32(7), response.AuditLogRetentionDays)
 	}
-}
-
-func TestCloudAuditWindowPending(t *testing.T) {
-	policy := Resolve(&v1pb.Subscription{Plan: v1pb.PlanType_CLOUD})
-	require.True(t, policy.HasFeature(v1pb.PlanFeature_FEATURE_AUDIT_LOG))
-	require.Zero(t, policy.AuditLogRetentionDays())
-	require.Zero(t, policy.Proto().AuditLogRetentionDays)
 }
 
 func TestUpgradePriorityIndependentOfCatalogOrderAndOffers(t *testing.T) {

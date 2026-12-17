@@ -661,15 +661,6 @@ export function InstanceDashboard({
     });
   }, []);
 
-  const activatedInstanceCount = useAppStore((s) => s.activatedInstanceCount());
-  const navigateToCreate = useCallback(() => {
-    if (instanceCountLimit <= activatedInstanceCount) {
-      // Limit reached — the warning banner is already visible
-      return;
-    }
-    onCreate();
-  }, [instanceCountLimit, activatedInstanceCount, onCreate]);
-
   const handleRowClick = useCallback(
     (instance: Instance, e: React.MouseEvent) => {
       onOpen(instance, e);
@@ -860,6 +851,7 @@ export function InstanceDashboard({
           className={cn(layout === "workspace" && "mb-4")}
           title={t("subscription.usage.instance-count.title")}
           description={t("subscription.usage.instance-count.runoutof", {
+            count: totalInstanceCount,
             total: instanceCountLimit,
           })}
         />
@@ -879,8 +871,8 @@ export function InstanceDashboard({
         >
           <Button
             data-product-intro-target={CREATE_INSTANCE_PRODUCT_INTRO}
-            disabled={!canCreate || subscriptionUnavailable}
-            onClick={navigateToCreate}
+            disabled={!canCreate || subscriptionUnavailable || quotaExhausted}
+            onClick={() => onCreate()}
           >
             <Plus className="h-4 w-4 mr-1" />
             {t("instance.connect-instance")}

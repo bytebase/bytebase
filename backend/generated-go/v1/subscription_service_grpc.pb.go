@@ -45,7 +45,7 @@ type SubscriptionServiceClient interface {
 	ExportVCSProviderUsers(ctx context.Context, in *ExportVCSProviderUsersRequest, opts ...grpc.CallOption) (*ExportVCSProviderUsersResponse, error)
 	// Uploads an enterprise license (self-hosted only).
 	UploadLicense(ctx context.Context, in *UploadLicenseRequest, opts ...grpc.CallOption) (*Subscription, error)
-	// Starts a free trial for an eligible workspace on legacy Cloud billing.
+	// Retained for older clients. Cloud no longer starts new trials.
 	StartTrial(ctx context.Context, in *StartTrialRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.
@@ -185,7 +185,7 @@ type SubscriptionServiceServer interface {
 	ExportVCSProviderUsers(context.Context, *ExportVCSProviderUsersRequest) (*ExportVCSProviderUsersResponse, error)
 	// Uploads an enterprise license (self-hosted only).
 	UploadLicense(context.Context, *UploadLicenseRequest) (*Subscription, error)
-	// Starts a free trial for an eligible workspace on legacy Cloud billing.
+	// Retained for older clients. Cloud no longer starts new trials.
 	StartTrial(context.Context, *StartTrialRequest) (*Subscription, error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.

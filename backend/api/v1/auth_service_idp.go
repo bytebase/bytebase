@@ -114,10 +114,6 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, identityProviderFeature(idp.Type, idp.Domain)); err != nil {
 				return nil, featureAccessError(err)
 			}
-
-			if err := userCountGuard(ctx, s.store, s.licenseService, workspaceID, nil, s.profile.SaaS); err != nil {
-				return nil, err
-			}
 		}
 
 		// Create new user from identity provider.
@@ -130,59 +126,42 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate password hash"))
 		}
 
-		newUser, err := s.store.CreateUser(ctx, &store.UserMessage{
+		newUser, err := s.store.CreateUserWithMembership(ctx, &store.UserMessage{
 			Name:         userInfo.DisplayName,
 			Email:        email,
 			Phone:        userInfo.Phone,
 			Type:         storepb.PrincipalType_END_USER,
 			PasswordHash: string(passwordHash),
-		})
+		}, idp.Workspace)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create user"))
+			return nil, membershipWriteError(errors.Wrap(err, "failed to create user"))
 		}
 
 		user = newUser
-	}
-
-	if workspaceID == "" {
 		// An invitation can predate the principal created by a first global SSO login.
-		if s.licenseService.CloudPricingPreview() {
+		if workspaceID == "" {
 			preferredWS, _ := parseOptionalWorkspace(request.Workspace)
 			workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, preferredWS)
 			if err != nil {
 				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
 			}
 		}
-		if workspaceID == "" {
-			workspaceID, err = s.createSignupWorkspace(ctx, email, "Default Workspace")
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, err)
-			}
+	} else if idp.Workspace != "" {
+		if err := s.store.EnsureWorkspaceMembership(ctx, email, idp.Workspace); err != nil {
+			return nil, membershipWriteError(errors.Wrap(err, "failed to add user to workspace"))
 		}
-	} else {
-		// Workspace-scoped IDP: add user as member only if not already in the workspace.
-		ws, err := s.store.FindWorkspace(ctx, &store.FindWorkspaceMessage{
-			WorkspaceID:    &workspaceID,
-			Email:          email,
-			IncludeAllUser: !s.profile.SaaS,
-		})
+	}
+
+	if workspaceID == "" {
+		workspaceID, err = s.createSignupWorkspace(ctx, email, "Default Workspace")
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check workspace membership"))
-		}
-		if ws == nil {
-			if _, err := s.store.PatchWorkspaceIamPolicy(ctx, &store.PatchIamPolicyMessage{
-				Workspace: workspaceID,
-				Member:    common.FormatUserEmail(email),
-				Roles:     []string{common.FormatRole(store.WorkspaceMemberRole)},
-			}); err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to add user to workspace"))
-			}
+			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
 
 	if userInfo.HasGroups {
 		if err := s.syncUserGroups(ctx, user, workspaceID, userInfo.Groups); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to sync user groups"))
+			return nil, err
 		}
 	}
 	return user, nil
@@ -272,22 +251,19 @@ func (s *AuthService) ldapUserInfo(ctx context.Context, idpID string, idp *store
 // syncUserGroups makes the user's group memberships follow the groups claim
 // from the identity provider. Supported claim formats: ["group1", "group2", ...], ["dev@bb.com", ...]
 func (s *AuthService) syncUserGroups(ctx context.Context, user *store.UserMessage, workspaceID string, groups []string) error {
-	bbGroups, err := s.store.ListGroups(ctx, &store.FindGroupMessage{Workspace: workspaceID})
+	patches := func(bbGroups []*store.GroupMessage) []*store.UpdateGroupMessage {
+		return groupPatchesFromClaim(user, bbGroups, groups)
+	}
+	// Unchanged claims need no write locks. Recompute changes under the seat lock.
+	current, err := s.store.ListGroups(ctx, &store.FindGroupMessage{Workspace: workspaceID})
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list groups"))
+		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list groups"))
 	}
-
-	patches := groupPatchesFromClaim(user, bbGroups, groups)
-	for _, patch := range patches {
-		if _, err := s.store.UpdateGroup(ctx, patch); err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update group %q", patch.ID))
-		}
+	if len(patches(current)) == 0 {
+		return nil
 	}
-
-	if len(patches) > 0 {
-		if err := s.iamManager.ReloadCache(ctx); err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to reload IAM cache"))
-		}
+	if err := s.store.PatchGroupMemberships(ctx, workspaceID, patches); err != nil {
+		return membershipWriteError(errors.Wrap(err, "failed to sync user groups"))
 	}
 	return nil
 }

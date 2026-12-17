@@ -321,6 +321,14 @@ export declare type PaymentInfo = Message<"bytebase.v1.PaymentInfo"> & {
    * @generated from field: google.protobuf.Timestamp effective_time = 12;
    */
   effectiveTime?: Timestamp | undefined;
+
+  /**
+   * The last confirmed Cloud term ended and renewal is not yet confirmed.
+   * Seats can remain active during grace, but the term no longer accepts edits.
+   *
+   * @generated from field: bool renewal_pending = 13;
+   */
+  renewalPending: boolean;
 };
 
 /**
@@ -835,8 +843,7 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
   groups: string[];
 
   /**
-   * Audit log visibility in days. Zero or omitted grants no visibility, even
-   * if the profile includes audit logs. Use -1 for unlimited visibility.
+   * Audit log visibility in days. Zero means no access, -1 means unlimited.
    *
    * @generated from field: int32 audit_log_retention_days = 6;
    */
@@ -1447,7 +1454,7 @@ export declare const SubscriptionService: GenService<{
     output: typeof SubscriptionSchema;
   },
   /**
-   * Starts a free trial for an eligible workspace on legacy Cloud billing.
+   * Retained for older clients. Cloud no longer starts new trials.
    *
    * @generated from rpc bytebase.v1.SubscriptionService.StartTrial
    */

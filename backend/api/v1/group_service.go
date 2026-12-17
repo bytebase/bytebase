@@ -141,7 +141,7 @@ func (s *GroupService) CreateGroup(ctx context.Context, req *connect.Request[v1p
 
 	group, err := s.store.CreateGroup(ctx, groupMessage)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, membershipWriteError(err)
 	}
 
 	if err := s.iamManager.ReloadCache(ctx); err != nil {
@@ -229,7 +229,7 @@ func (s *GroupService) UpdateGroup(ctx context.Context, req *connect.Request[v1p
 
 	groupMessage, err := s.store.UpdateGroup(ctx, patch)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, membershipWriteError(err)
 	}
 
 	if patch.Payload != nil {
@@ -265,7 +265,7 @@ func (s *GroupService) DeleteGroup(ctx context.Context, req *connect.Request[v1p
 	}
 
 	if err := s.store.DeleteGroup(ctx, group.Workspace, group.ID); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, membershipWriteError(err)
 	}
 
 	if err := s.iamManager.ReloadCache(ctx); err != nil {

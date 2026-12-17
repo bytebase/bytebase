@@ -107,7 +107,7 @@ func configureGrpcRouters(
 	planService := apiv1.NewPlanService(stores, bus, iamManager, licenseService, profile)
 	projectService := apiv1.NewProjectService(stores, profile, iamManager, sampleManager, licenseService)
 	queryHistoryService := apiv1.NewQueryHistoryService(stores)
-	releaseService := apiv1.NewReleaseService(stores, dbFactory, licenseService)
+	releaseService := apiv1.NewReleaseService(stores, dbFactory)
 	reviewConfigService := apiv1.NewReviewConfigService(stores)
 	revisionService := apiv1.NewRevisionService(stores)
 	roleService := apiv1.NewRoleService(stores, iamManager, licenseService)

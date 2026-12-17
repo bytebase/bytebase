@@ -2266,7 +2266,7 @@
           "id-help": "Hãy chọn ID phiên bản khác.",
           "id-scope": "Phải là duy nhất trong {{destination}}.",
           "limit-error": "Không gian làm việc đã đạt giới hạn phiên bản.",
-          "limit-help": "Hãy xóa các phiên bản không dùng hoặc tăng giới hạn trong Cài đặt > Gói đăng ký, rồi thử lại.",
+          "limit-help": "Hãy xóa các phiên bản không dùng rồi thử lại.",
           "limit-title_one": "{{count}} mục: đã đạt giới hạn phiên bản",
           "limit-title_other": "{{count}} mục: đã đạt giới hạn phiên bản",
           "other-help": "Thử lại như hiện tại, hoặc đổi cài đặt của mục này trước.",
@@ -2346,7 +2346,7 @@
         "title": "Rời khỏi thiết lập Neon?"
       },
       "limit-reached": {
-        "body": "Gói của bạn không thể thêm phiên bản nào nữa. Hãy xóa các phiên bản không còn cần, hoặc tăng giới hạn trong Cài đặt, Gói đăng ký.",
+        "body": "Hãy xóa các phiên bản không dùng rồi thử lại.",
         "title": "Không gian làm việc đã đạt giới hạn phiên bản"
       },
       "method": {
@@ -5262,12 +5262,33 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> trên {{currentPlan}} sẽ bị hạn chế. Nâng cấp ngay để đảm bảo quyền truy cập liên tục.",
     "plan": {
       "cloud": {
+        "audit-days": "Lịch sử kiểm toán: {{days}} ngày",
+        "billing-failed": "Không thể xác nhận trạng thái thanh toán. Hãy làm mới trước khi thử lại.",
+        "cancel": "Hủy chỗ trả phí",
+        "checkout": "Tiếp tục thanh toán",
+        "decrease": "Bớt một chỗ",
         "description": "Xem xét các thay đổi cơ sở dữ liệu và kiểm soát quyền truy cập dữ liệu nhạy cảm trong không gian làm việc do Bytebase lưu trữ.",
         "features": "Tính năng đi kèm",
+        "in-use": "Đang dùng {{seats}} chỗ. Vui lòng chọn ít nhất số chỗ này.",
         "included": "Bao gồm {{users}} người dùng. Tối đa {{instances}} phiên bản.",
+        "increase": "Thêm một chỗ",
+        "invalid-seat-count": "Nhà cung cấp dịch vụ thanh toán đã từ chối số chỗ này. Hãy làm mới trang và chọn số chỗ khác.",
+        "monthly": "Tổng mỗi tháng ({{seats}} chỗ trả phí)",
+        "paused": "Thanh toán đang tạm dừng. Chỉ có thể sử dụng các chỗ miễn phí.",
+        "payment-declined": "Thanh toán không thành công. Hãy kiểm tra phương thức thanh toán và làm mới trang trước khi thử lại.",
+        "pending": "Đang chờ xác nhận thay đổi thành {{seats}} chỗ. Giới hạn hiện tại vẫn được áp dụng.",
         "price": "mỗi tháng cho mỗi người dùng bổ sung",
         "price-unavailable": "Không thể tải giá Cloud.",
-        "title": "Cloud"
+        "prorate": "Các chỗ bổ sung sẽ được tính phí ngay cho phần còn lại của kỳ thanh toán này.",
+        "purchased": "Chỗ bổ sung đã mua: {{seats}}",
+        "reduce": "Giới hạn thấp hơn có hiệu lực vào {{date}}.",
+        "renewal-pending": "Đang chờ gia hạn. Bạn có thể thay đổi số chỗ sau khi thanh toán được xác nhận.",
+        "retry-reduction": "Đang dùng {{seats}} chỗ. Thành viên hiện tại vẫn có quyền truy cập khi giới hạn giảm vào kỳ gia hạn.",
+        "scheduled": "Giới hạn sẽ chuyển thành {{seats}} chỗ vào {{date}}.",
+        "title": "Cloud",
+        "total-seats": "Tổng số chỗ",
+        "unavailable": "Hiện không thể mua thêm chỗ.",
+        "unconfirmed": "Thay đổi số chỗ chưa được xác nhận. Làm mới để kiểm tra trạng thái mới nhất."
       },
       "enterprise": {
         "title": "Doanh nghiệp"
@@ -5354,10 +5375,15 @@
     "upgrade-now": "Nâng cấp ngay",
     "upload-license": "Tải lên giấy phép",
     "usage": {
+      "exceeded": "Đang dùng: {{count}} trên {{limit}}. Yêu cầu thêm: {{increase}}.",
+      "free-activations": "Hãy bỏ gán giấy phép không dùng trước khi kích hoạt thêm phiên bản.",
+      "free-seats": "Hãy giải phóng chỗ hoặc liên hệ quản trị viên thanh toán rồi thử lại.",
       "instance-count": {
-        "runoutof": "Bạn đã hết hạn ngạch {{total}} phiên bản của mình.",
+        "runoutof": "Đã dùng {{count}} trên {{total}} phiên bản. Hãy xóa các phiên bản không dùng rồi thử lại.",
         "title": "Giới hạn số lượng phiên bản"
       },
+      "manage-seats": "Hãy giải phóng chỗ hoặc xem lại giới hạn chỗ rồi thử lại.",
+      "review-seats": "Xem số chỗ",
       "user-count": {
         "remaining": "Tổng hạn ngạch người dùng của bạn là {{total}}, chỉ còn lại {{count}} người dùng.",
         "runoutof": "Bạn đã hết hạn ngạch {{total}} người dùng của mình.",
@@ -5808,6 +5834,7 @@
       "finish": "Hoàn tất",
       "finish-invite_one": "Gửi {{count}} lời mời và hoàn tất",
       "finish-invite_other": "Gửi {{count}} lời mời và hoàn tất",
+      "finish-without-invites": "Hoàn tất mà không mời",
       "finish-without-sample": "Hoàn tất mà không dùng mẫu",
       "finishing": "Đang thiết lập…",
       "invite-teammates": "Mời đồng đội",
@@ -5818,6 +5845,8 @@
       "progress": "Đang tạo {{project}}…",
       "progress-sample": "Đang tạo {{project}} và cơ sở dữ liệu mẫu…",
       "remove-address": "Xóa {{email}}",
+      "seats": "Số chỗ mới cần dùng: {{needed}}. Còn trống: {{available}}.",
+      "seats-short": "Xóa bớt địa chỉ hoặc hoàn tất mà không mời ai.",
       "size": "Bao nhiêu người sẽ dùng Bytebase?",
       "sizes": {
         "11-50": "11–50",

@@ -2266,7 +2266,7 @@
           "id-help": "別のインスタンス ID を選択してください。",
           "id-scope": "{{destination}} 内で一意である必要があります。",
           "limit-error": "ワークスペースのインスタンス上限に達しました。",
-          "limit-help": "不要なインスタンスを削除するか、設定 > サブスクリプションで上限を引き上げてから再試行してください。",
+          "limit-help": "不要なインスタンスを削除してから再試行してください。",
           "limit-title_one": "{{count}} 件のエントリ: インスタンス上限に達しました",
           "limit-title_other": "{{count}} 件のエントリ: インスタンス上限に達しました",
           "other-help": "このまま再試行するか、先にこのエントリの設定を変更してください。",
@@ -2346,7 +2346,7 @@
         "title": "Neon のセットアップを終了しますか？"
       },
       "limit-reached": {
-        "body": "現在のプランではこれ以上インスタンスを追加できません。不要なインスタンスを削除するか、設定 > サブスクリプションで上限を引き上げてください。",
+        "body": "不要なインスタンスを削除してから再試行してください。",
         "title": "ワークスペースのインスタンス上限に達しました"
       },
       "method": {
@@ -5262,12 +5262,33 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> は {{currentPlan}} で制限されます。通常どおり使用できるように、できるだけ早くアップグレードしてください。",
     "plan": {
       "cloud": {
+        "audit-days": "監査履歴（過去 {{days}} 日間）",
+        "billing-failed": "請求状況を確認できませんでした。更新してから再試行してください。",
+        "cancel": "有料シートを解約",
+        "checkout": "支払いに進む",
+        "decrease": "シートを 1 つ減らす",
         "description": "Bytebase がホストするワークスペースで、データベースの変更をレビューし、機密データへのアクセスを管理できます。",
         "features": "利用できる機能",
+        "in-use": "使用中の {{seats}} シート以上を選択してください。",
         "included": "{{users}} ユーザー分を含みます。インスタンスは最大 {{instances}} 台です。",
+        "increase": "シートを 1 つ追加",
+        "invalid-seat-count": "決済サービスがこのシート数を受け付けませんでした。ページを更新し、別のシート数を選択してください。",
+        "monthly": "月額合計（有料 {{seats}} シート）",
+        "paused": "請求は一時停止中です。無料シートのみ利用できます。",
+        "payment-declined": "支払いに失敗しました。支払い方法を確認し、ページを更新してからもう一度お試しください。",
+        "pending": "{{seats}} シートへの変更を確認中です。現在の上限が引き続き適用されます。",
         "price": "（追加ユーザー 1 人あたりの月額）",
         "price-unavailable": "Cloud の料金を読み込めませんでした。",
-        "title": "Cloud"
+        "prorate": "追加シートは、現在の請求期間の残り日数に応じて今すぐ課金されます。",
+        "purchased": "購入済みの追加シート: {{seats}}",
+        "reduce": "上限の引き下げは {{date}} に適用されます。",
+        "renewal-pending": "更新手続き中です。お支払いの確認後にシート数を変更できます。",
+        "retry-reduction": "現在 {{seats}} 席を使用中です。更新時に上限が下がっても、既存のメンバーは引き続きアクセスできます。",
+        "scheduled": "{{date}} に上限が {{seats}} シートに変更されます。",
+        "title": "Cloud",
+        "total-seats": "合計シート数",
+        "unavailable": "現在、シートを追加購入できません。",
+        "unconfirmed": "シートの変更はまだ確認されていません。更新して最新の状態をご確認ください。"
       },
       "enterprise": {
         "title": "エンタープライズ"
@@ -5354,10 +5375,15 @@
     "upgrade-now": "今すぐアップグレード",
     "upload-license": "ライセンスのアップロード",
     "usage": {
+      "exceeded": "使用数: {{count}}、上限: {{limit}}、追加要求数: {{increase}}。",
+      "free-activations": "追加で有効化する前に、未使用のライセンスの割り当てを解除してください。",
+      "free-seats": "シートを空けるか、請求管理者に連絡してから再試行してください。",
       "instance-count": {
-        "runoutof": "すべての {{total}} インスタンス クレジットが使用されました。",
+        "runoutof": "インスタンス利用数: {{count}}、上限: {{total}}。 不要なインスタンスを削除してから再試行してください。",
         "title": "インスタンスの制限"
       },
+      "manage-seats": "シートを空けるか、シート上限を確認してから再試行してください。",
+      "review-seats": "シートを確認",
       "user-count": {
         "remaining": "現在の合計ユーザー割り当ては {{total}} で、使用できる共有は {{count}} 個のみです。",
         "runoutof": "{{total}} 個のユーザー クレジットがすべて使用されました。",
@@ -5808,6 +5834,7 @@
       "finish": "完了",
       "finish-invite_one": "{{count}} 件の招待を送信して完了",
       "finish-invite_other": "{{count}} 件の招待を送信して完了",
+      "finish-without-invites": "招待せずに完了",
       "finish-without-sample": "サンプルなしで完了",
       "finishing": "セットアップ中…",
       "invite-teammates": "チームメンバーを招待",
@@ -5818,6 +5845,8 @@
       "progress": "{{project}} を作成中…",
       "progress-sample": "{{project}} とサンプルデータベースを作成中…",
       "remove-address": "{{email}} を削除",
+      "seats": "新たに必要なシート数: {{needed}}、利用可能: {{available}}。",
+      "seats-short": "一部のアドレスを削除するか、招待せずに設定を完了してください。",
       "size": "Bytebase を何人で使いますか？",
       "sizes": {
         "11-50": "11–50",

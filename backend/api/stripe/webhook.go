@@ -97,8 +97,8 @@ func (h *WebhookHandler) processEvent(ctx context.Context, event *stripego.Event
 }
 
 // A tier switch cancels the old subscription before creating its replacement.
-// Preview eligibility can change in between, so route callbacks by the persisted
-// workspace marker and billing record, not the temporary Free entitlement.
+// Route callbacks by the persisted workspace and billing record, not by the
+// Free entitlement between those two events.
 func (h *WebhookHandler) tierEventSubscription(ctx context.Context, workspace, subscriptionID string, eventType stripego.EventType) (*store.SubscriptionMessage, bool, error) {
 	version, err := h.store.GetWorkspacePricingVersion(ctx, workspace)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -116,7 +116,7 @@ func (h *WebhookHandler) tierEventSubscription(ctx context.Context, workspace, s
 	}
 	current := existing.Payload
 	if current.GetPlan() == storepb.SubscriptionPayload_CLOUD {
-		accept := h.store.IsUnboundPreviewCheckout(current) && subscriptionID != "" &&
+		accept := existing.IsUnboundCloudCheckout() && subscriptionID != "" &&
 			eventType != stripego.EventTypeCustomerSubscriptionDeleted && eventType != stripego.EventTypeCustomerSubscriptionPaused
 		return existing, accept, nil
 	}
@@ -189,9 +189,9 @@ func (h *WebhookHandler) handleSubscriptionStatusChange(ctx context.Context, eve
 func (h *WebhookHandler) applyTierStatus(ctx context.Context, workspace string, current *store.SubscriptionMessage, eventType stripego.EventType, sub *stripego.Subscription) error {
 	// An active event can be the first notification of a replacement or a
 	// delayed snapshot of its canceled predecessor. Check Stripe before switching IDs.
-	preview := current != nil && current.Payload.Plan == storepb.SubscriptionPayload_CLOUD
+	replacingCheckout := current != nil && current.Payload.Plan == storepb.SubscriptionPayload_CLOUD
 	replacement := current != nil && current.Payload.StripeSubscriptionId != "" && current.Payload.StripeSubscriptionId != sub.ID
-	if replacement || preview {
+	if replacement || replacingCheckout {
 		live, err := stripeplugin.GetSubscription(sub.ID, []string{"customer"})
 		if stripeplugin.IsResourceMissingError(err) {
 			return nil
@@ -203,7 +203,7 @@ func (h *WebhookHandler) applyTierStatus(ctx context.Context, workspace string, 
 			isCloudMetadata(live.Metadata) || live.Status == stripego.SubscriptionStatusCanceled || live.Status == stripego.SubscriptionStatusIncompleteExpired {
 			return nil
 		}
-		if preview && (live.Status != stripego.SubscriptionStatusActive ||
+		if replacingCheckout && (live.Status != stripego.SubscriptionStatusActive ||
 			(live.Metadata["plan"] != storepb.SubscriptionPayload_TEAM.String() && live.Metadata["plan"] != storepb.SubscriptionPayload_ENTERPRISE.String())) {
 			return nil
 		}
@@ -267,7 +267,7 @@ func (h *WebhookHandler) applyTierStatus(ctx context.Context, workspace string, 
 		payload.ExpiresAt = timestamppb.New(expiresAt)
 	}
 
-	if preview {
+	if replacingCheckout {
 		if !payload.ExpiresAt.AsTime().After(time.Now()) {
 			return errors.New("replacement subscription has no current paid term")
 		}

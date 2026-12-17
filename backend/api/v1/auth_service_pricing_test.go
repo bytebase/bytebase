@@ -29,15 +29,13 @@ func TestCloudSignupPricing(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "")
 	const email = "signup@example.com"
 	for _, tc := range []struct {
-		name                       string
-		sso, previewFirst, invited bool
+		name         string
+		sso, invited bool
 	}{
-		{name: "production email signup"},
-		{name: "production global SSO signup", sso: true},
-		{name: "preview email signup", previewFirst: true},
-		{name: "preview global SSO signup", sso: true, previewFirst: true},
-		{name: "preview email invitation", previewFirst: true, invited: true},
-		{name: "preview global SSO invitation", sso: true, previewFirst: true, invited: true},
+		{name: "email signup"},
+		{name: "global SSO signup", sso: true},
+		{name: "email invitation", invited: true},
+		{name: "global SSO invitation", sso: true, invited: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -54,12 +52,8 @@ func TestCloudSignupPricing(t *testing.T) {
 			if tc.sso {
 				req = globalSSOSignupRequest(t, stores, email)
 			}
-			login := func(preview bool) string {
+			login := func(mode common.ReleaseMode) string {
 				t.Helper()
-				mode := common.ReleaseModeProd
-				if preview {
-					mode = common.ReleaseModeDev
-				}
 				licenses, err := enterprise.NewLicenseService(mode, stores, true, "")
 				require.NoError(t, err)
 				manager, err := iam.NewManager(stores, licenses, true)
@@ -88,17 +82,12 @@ func TestCloudSignupPricing(t *testing.T) {
 				sub, err := subscriptions.GetSubscription(wsCtx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
 				require.NoError(t, err)
 				require.Equal(t, int32(10), sub.Msg.Entitlements.GetMaximumInstanceCount())
-				if preview {
-					require.Equal(t, v1pb.PlanType_CLOUD, sub.Msg.Plan)
-					require.Equal(t, int32(10), sub.Msg.Entitlements.GetMaximumSeatCount())
-				} else {
-					require.Equal(t, v1pb.PlanType_FREE, sub.Msg.Plan)
-					require.Equal(t, int32(20), sub.Msg.Entitlements.GetMaximumSeatCount())
-				}
+				require.Equal(t, v1pb.PlanType_CLOUD, sub.Msg.Plan)
+				require.Equal(t, int32(10), sub.Msg.Entitlements.GetMaximumSeatCount())
 				return id
 			}
-			first := login(tc.previewFirst)
-			require.Equal(t, first, login(!tc.previewFirst))
+			first := login(common.ReleaseModeProd)
+			require.Equal(t, first, login(common.ReleaseModeDev))
 			workspaces, err := stores.ListWorkspacesByEmail(ctx, &store.FindWorkspaceMessage{Email: email})
 			require.NoError(t, err)
 			require.Len(t, workspaces, 1)
@@ -136,6 +125,32 @@ func TestSelfHostedSignupPricing(t *testing.T) {
 	require.Equal(t, v1pb.PlanType_FREE, sub.Plan)
 }
 
+func TestFirstLoginWithAllUsersAndPendingInvite(t *testing.T) {
+	ctx := t.Context()
+	s := &AuthService{store: newAuthTestStore(t), profile: &config.Profile{}}
+	const ws = "self-hosted"
+	admin, err := s.store.CreateUser(ctx, &store.UserMessage{Email: "admin@example.com"})
+	require.NoError(t, err)
+	_, err = s.store.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: ws}, admin.Email)
+	require.NoError(t, err)
+	_, _, err = s.store.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
+		Workspace: ws, ResourceType: storepb.Policy_WORKSPACE, Resource: common.FormatWorkspace(ws),
+		Policy: &storepb.IamPolicy{Bindings: []*storepb.Binding{
+			{Role: common.FormatRole(store.WorkspaceAdminRole), Members: []string{common.FormatUserEmail(admin.Email)}},
+			{Role: common.FormatRole(store.WorkspaceMemberRole), Members: []string{common.AllUsers, "users/invite@example.com"}},
+		}},
+	})
+	require.NoError(t, err)
+	seats, err := s.store.CountSeatOccupyingUsers(ctx, ws)
+	require.NoError(t, err)
+	require.Equal(t, 1, seats)
+	restriction := &v1pb.Restriction{PasswordRestriction: &v1pb.WorkspaceProfileSetting_PasswordRestriction{RequireResetPasswordForFirstLogin: true}}
+	require.False(t, s.needResetPassword(ctx, admin, ws, restriction))
+	member, err := s.store.CreateUser(ctx, &store.UserMessage{Email: "invite@example.com"})
+	require.NoError(t, err)
+	require.True(t, s.needResetPassword(ctx, member, ws, restriction))
+}
+
 func TestAuthenticationPricingPolicy(t *testing.T) {
 	t.Setenv("EMAIL_CONFIG", "")
 	ctx := t.Context()
@@ -150,7 +165,7 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 	for id, version := range map[string]storepb.WorkspacePayload_PricingVersion{
 		"legacy":     storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
 		"enterprise": storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
-		"cloud":      storepb.WorkspacePayload_CLOUD,
+		"cloud":      storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
 		"future":     999,
 	} {
 		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
@@ -184,7 +199,11 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 		_, err = s.validateLoginPermissions(ctx, user, "future", &v1pb.LoginRequest{MfaTempToken: &temp})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	})
-	t.Run("missing license retains Free behavior", func(t *testing.T) {
+	t.Run("paused tier without a license retains Free behavior", func(t *testing.T) {
+		_, err := stores.UpsertSubscription(ctx, "legacy", &storepb.SubscriptionPayload{
+			Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_PAUSED,
+		})
+		require.NoError(t, err)
 		restriction, err := getAccountRestriction(ctx, stores, licenses, true, "legacy")
 		require.NoError(t, err)
 		require.Equal(t, int32(8), restriction.GetPasswordRestriction().GetMinLength())
@@ -241,7 +260,7 @@ func TestRefreshPricingPolicy(t *testing.T) {
 	}{
 		{"unknown", 999, 0},
 		{"cloud", storepb.WorkspacePayload_CLOUD, configured},
-		{"free", storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, auth.DefaultAccessTokenDuration},
+		{"free", storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, configured},
 	} {
 		t.Run(tc.workspace, func(t *testing.T) {
 			_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
@@ -329,6 +348,57 @@ func TestDeleteWorkspaceWithUnavailableNextPolicy(t *testing.T) {
 	for _, cookie := range cookies {
 		require.Empty(t, cookie.Value)
 	}
+}
+
+func TestSSOSeatAdmission(t *testing.T) {
+	t.Setenv("EMAIL_CONFIG", "")
+	const workspace = "sso"
+	const email = "member@example.com"
+	ctx := t.Context()
+	subscriptions, _ := newTestSubscriptionService(t, true)
+	stores, licenses := subscriptions.store, subscriptions.licenseService
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
+	require.NoError(t, err)
+	license, err := licenses.CreateLicense(&enterprise.LicenseParams{
+		Plan: v1pb.PlanType_ENTERPRISE.String(), WorkspaceID: workspace, Seats: 2,
+	})
+	require.NoError(t, err)
+	require.NoError(t, licenses.StoreLicense(ctx, workspace, license))
+	invite := func(member string, roles ...string) {
+		t.Helper()
+		_, err := stores.PatchWorkspaceIamPolicy(ctx, &store.PatchIamPolicyMessage{
+			Workspace: workspace, Member: common.FormatUserEmail(member), Roles: roles,
+		})
+		require.NoError(t, err)
+	}
+	invite("pending@example.com", common.FormatRole(store.WorkspaceMemberRole))
+	service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true, ExternalURL: "https://example.com"}, nil)
+	req := ssoLoginRequest(t, stores, workspace, email)
+	_, err = service.getOrCreateUserWithIDP(ctx, req)
+	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+	user, err := stores.GetUserByEmail(ctx, email)
+	require.NoError(t, err)
+	require.Nil(t, user)
+
+	_, err = stores.CreateUser(ctx, &store.UserMessage{Email: email, Type: storepb.PrincipalType_END_USER})
+	require.NoError(t, err)
+	_, err = service.getOrCreateUserWithIDP(ctx, req)
+	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+	ws, err := stores.FindWorkspace(ctx, &store.FindWorkspaceMessage{WorkspaceID: new(workspace), Email: email})
+	require.NoError(t, err)
+	require.Nil(t, ws)
+
+	invite("pending@example.com")
+	invite(email, common.FormatRole(store.WorkspaceAdminRole))
+	user, err = service.getOrCreateUserWithIDP(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, email, user.Email)
+	admin, err := isUserWorkspaceAdmin(ctx, stores, user, workspace)
+	require.NoError(t, err)
+	require.True(t, admin)
+	count, err := stores.CountSeatOccupyingUsers(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
 }
 
 func globalSSOSignupRequest(t *testing.T, stores *store.Store, email string) *v1pb.LoginRequest {

@@ -2266,7 +2266,7 @@
           "id-help": "请使用其他实例 ID。",
           "id-scope": "在 {{destination}} 中必须唯一。",
           "limit-error": "已达到工作空间实例上限。",
-          "limit-help": "请移除不用的实例，或在“设置 > 订阅”中提高上限后重试。",
+          "limit-help": "请先移除不再使用的实例，然后重试。",
           "limit-title_one": "{{count}} 个条目：已达到实例上限",
           "limit-title_other": "{{count}} 个条目：已达到实例上限",
           "other-help": "可以直接重试，或先修改此条目的设置。",
@@ -2346,7 +2346,7 @@
         "title": "离开 Neon 设置？"
       },
       "limit-reached": {
-        "body": "当前订阅方案无法再添加实例。请移除不再需要的实例，或在“设置”>“订阅”中提高上限。",
+        "body": "请先移除不再使用的实例，然后重试。",
         "title": "工作空间已达到实例上限"
       },
       "method": {
@@ -5262,12 +5262,33 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan>在{{currentPlan}}将会受限，请尽快升级以确保正常使用。",
     "plan": {
       "cloud": {
+        "audit-days": "可查看最近 {{days}} 天的审计记录",
+        "billing-failed": "无法确认账单状态。请刷新后重试。",
+        "cancel": "取消付费席位",
+        "checkout": "前往结账",
+        "decrease": "减少一个席位",
         "description": "在 Bytebase 托管的工作空间中审核数据库变更，管控敏感数据访问。",
         "features": "包含的功能",
+        "in-use": "已使用 {{seats}} 个席位，所选席位数不能少于此数量。",
         "included": "含 {{users}} 个用户，最多可接入 {{instances}} 个实例。",
+        "increase": "增加一个席位",
+        "invalid-seat-count": "支付服务商不接受此席位数。请刷新后选择其他席位数。",
+        "monthly": "月费合计（{{seats}} 个付费席位）",
+        "paused": "付费订阅已暂停，仅可使用免费席位。",
+        "payment-declined": "付款失败。请检查付款方式，刷新后再试。",
+        "pending": "正在等待确认变更至 {{seats}} 个席位，当前上限暂时不变。",
         "price": "/ 月 / 额外用户",
         "price-unavailable": "无法加载 Cloud 价格。",
-        "title": "Cloud"
+        "prorate": "新增席位将按当前账期剩余时间立即计费。",
+        "purchased": "已购买额外席位：{{seats}}",
+        "reduce": "席位上限将于 {{date}} 下调。",
+        "renewal-pending": "续费正在处理中，付款确认后即可调整席位。",
+        "retry-reduction": "已使用 {{seats}} 个席位。续费时将降低席位上限，现有成员仍可继续访问。",
+        "scheduled": "席位上限将于 {{date}} 调整为 {{seats}} 个。",
+        "title": "Cloud",
+        "total-seats": "席位总数",
+        "unavailable": "暂时无法购买额外席位。",
+        "unconfirmed": "席位变更尚未确认。请刷新以查看最新状态。"
       },
       "enterprise": {
         "title": "企业版"
@@ -5354,10 +5375,15 @@
     "upgrade-now": "现在升级",
     "upload-license": "上传证书",
     "usage": {
+      "exceeded": "已用 {{count}}，上限 {{limit}}，本次申请增加 {{increase}}。",
+      "free-activations": "请先取消未使用实例的授权，再激活更多实例。",
+      "free-seats": "请释放席位或联系账单管理员，然后重试。",
       "instance-count": {
-        "runoutof": "已用尽全部 {{total}} 个实例额度。",
+        "runoutof": "已用 {{count}} 个实例，上限 {{total}} 个。 请先移除不再使用的实例，然后重试。",
         "title": "实例数量限制"
       },
+      "manage-seats": "请释放席位或查看席位上限，然后重试。",
+      "review-seats": "查看席位",
       "user-count": {
         "remaining": "当前总用户额度为 {{total}}，目前仅剩 {{count}} 个份额可用。",
         "runoutof": "已用尽全部 {{total}} 个用户额度。",
@@ -5808,6 +5834,7 @@
       "finish": "完成",
       "finish-invite_one": "发送 {{count}} 份邀请并完成",
       "finish-invite_other": "发送 {{count}} 份邀请并完成",
+      "finish-without-invites": "跳过邀请并完成",
       "finish-without-sample": "不使用示例数据库并完成",
       "finishing": "正在设置…",
       "invite-teammates": "邀请团队成员",
@@ -5818,6 +5845,8 @@
       "progress": "正在创建 {{project}}…",
       "progress-sample": "正在创建 {{project}} 及其示例数据库…",
       "remove-address": "移除 {{email}}",
+      "seats": "需要新增 {{needed}} 个席位，剩余 {{available}} 个。",
+      "seats-short": "请移除部分邮箱地址，或跳过邀请并完成设置。",
       "size": "有多少人会使用 Bytebase？",
       "sizes": {
         "11-50": "11–50",

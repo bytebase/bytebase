@@ -82,9 +82,7 @@ func loadCatalog(data []byte) (*catalog, error) {
 			features = append(features, group.Features...)
 		}
 		p.Features = append(features, p.Features...)
-		// Cloud includes the audit feature but grants no visibility until a window is configured.
-		pendingCloudWindow := p.Type == v1pb.PlanType_CLOUD && p.AuditLogRetentionDays == 0
-		if !pendingCloudWindow && slices.Contains(p.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG) != (p.AuditLogRetentionDays != 0) {
+		if slices.Contains(p.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG) != (p.AuditLogRetentionDays != 0) {
 			return nil, errors.Errorf("%s: audit retention must match audit log access", p.Type)
 		}
 		for i, f := range p.Features {

@@ -48,7 +48,6 @@ import {
   GetSubscriptionRequestSchema,
   ListPurchasePlansRequestSchema,
   PlanType,
-  StartTrialRequestSchema,
   type Subscription,
   type SubscriptionEntitlements,
   SubscriptionSchema,
@@ -657,16 +656,6 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       return request;
     }),
 
-    startTrial: async () => {
-      const { workspaceRevision } = get();
-      const subscription = await subscriptionServiceClientConnect.startTrial(
-        createProto(StartTrialRequestSchema, {})
-      );
-      if (workspaceRevision === get().workspaceRevision)
-        get().setSubscription(subscription);
-      return subscription;
-    },
-
     uploadLicense: async (license) => {
       const { workspaceRevision } = get();
       const subscription = await subscriptionServiceClientConnect.uploadLicense(
@@ -703,12 +692,6 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
 
     isTrialing: () => Boolean(get().subscription?.trialing),
 
-    canStartTrial: () =>
-      get().isSaaSMode() &&
-      !!get().subscription &&
-      get().isFreePlan() &&
-      !get().isTrialing(),
-
     isExpired: () => isExpiredSubscription(get().subscription),
 
     daysBeforeExpire: () => {
@@ -727,12 +710,8 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
 
     trialingDays: () => trialingDays,
 
-    showTrial: () => {
-      if (!isSelfHostLicense()) {
-        return false;
-      }
-      return !get().subscription || get().isFreePlan();
-    },
+    showTrial: () =>
+      !get().isSaaSMode() && isSelfHostLicense() && get().isFreePlan(),
 
     expireAt: () => {
       const subscription = get().subscription;

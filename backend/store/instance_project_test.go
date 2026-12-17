@@ -16,9 +16,15 @@ import (
 
 func newInstanceProjectFixture(t *testing.T) (context.Context, *sql.DB, *store.Store) {
 	t.Helper()
+	ctx, db, s, _ := newInstanceProjectFixtureWithDSN(t)
+	return ctx, db, s
+}
+
+func newInstanceProjectFixtureWithDSN(t *testing.T) (context.Context, *sql.DB, *store.Store, string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
-	db, s, _ := testcontainer.NewMetadataDB(t)
+	db, s, dsn := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO workspace (resource_id) VALUES ('default');
 		INSERT INTO project (resource_id, workspace, name, deleted) VALUES
@@ -27,7 +33,7 @@ func newInstanceProjectFixture(t *testing.T) (context.Context, *sql.DB, *store.S
 			('deleted-project', 'default', 'Deleted Project', TRUE);
 	`)
 	require.NoError(t, err)
-	return ctx, db, s
+	return ctx, db, s, dsn
 }
 
 func testInstanceMetadata() *storepb.Instance {

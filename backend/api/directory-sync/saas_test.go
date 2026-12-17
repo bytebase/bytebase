@@ -23,13 +23,31 @@ const devEnterpriseLicense = "eyJhbGciOiJSUzI1NiIsImtpZCI6InYxIiwidHlwIjoiSldUIn
 
 func TestMain(m *testing.M) { testcontainer.Main(m) }
 
+const scimTestToken = "7a1b9f30-1111-4000-8000-abcdefabcdef"
+
+func newSCIMServer(t *testing.T, stores *store.Store, workspaceID string, saas bool) *echo.Echo {
+	t.Helper()
+	ctx := t.Context()
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspaceID}, "admin@example.com")
+	require.NoError(t, err)
+	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{
+		Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: workspaceID,
+		Value: &storepb.WorkspaceProfileSetting{DirectorySyncTokenHash: common.HashDirectorySyncToken(scimTestToken)},
+	})
+	require.NoError(t, err)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, saas, "")
+	require.NoError(t, err)
+	require.NoError(t, licenses.StoreLicense(ctx, workspaceID, devEnterpriseLicense))
+
+	e := echo.New()
+	NewService(stores, licenses, nil, &config.Profile{SaaS: saas}).RegisterDirectorySyncRoutes(e.Group(""))
+	return e
+}
+
 // A licensed workspace with a valid token can deactivate a user when
 // self-hosted, and cannot in SaaS mode.
 func TestSCIMRejectedInSaaS(t *testing.T) {
-	const (
-		workspaceID = "ws-test"
-		token       = "7a1b9f30-1111-4000-8000-abcdefabcdef"
-	)
+	const workspaceID = "ws-test"
 	for _, tt := range []struct {
 		name        string
 		saas        bool
@@ -42,29 +60,15 @@ func TestSCIMRejectedInSaaS(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := t.Context()
 			_, stores, _ := testcontainer.NewMetadataDB(t)
-			_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
-				ResourceID: workspaceID, Payload: &storepb.WorkspacePayload{},
-			}, "admin@example.com")
-			require.NoError(t, err)
-			_, err = stores.UpsertSetting(ctx, &store.SettingMessage{
-				Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: workspaceID,
-				Value: &storepb.WorkspaceProfileSetting{DirectorySyncTokenHash: common.HashDirectorySyncToken(token)},
-			})
-			require.NoError(t, err)
+			e := newSCIMServer(t, stores, workspaceID, tt.saas)
 			user, err := stores.CreateUser(ctx, &store.UserMessage{
 				Name: "Member", Email: "member@example.com", Type: storepb.PrincipalType_END_USER,
 				PasswordHash: "unused", Profile: &storepb.UserProfile{},
 			})
 			require.NoError(t, err)
 
-			licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, tt.saas, "")
-			require.NoError(t, err)
-			require.NoError(t, licenses.StoreLicense(ctx, workspaceID, devEnterpriseLicense))
-
-			e := echo.New()
-			NewService(stores, licenses, nil, &config.Profile{SaaS: tt.saas}).RegisterDirectorySyncRoutes(e.Group(""))
 			req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/workspaces/%s/Users/%d", workspaceID, user.ID), nil)
-			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Authorization", "Bearer "+scimTestToken)
 			rec := httptest.NewRecorder()
 			e.ServeHTTP(rec, req)
 			require.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())

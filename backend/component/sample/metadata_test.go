@@ -2,6 +2,7 @@ package sample
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -23,22 +24,28 @@ func TestCreateMetadataEnforcesInstanceLimit(t *testing.T) {
  `)
 	require.NoError(t, err)
 	projectID := "sample-project"
-	one := 1
 	registration := Registration{
 		WorkspaceID:       "quota-workspace",
 		InstanceProjectID: &projectID,
 		InstanceID:        "first-sample",
 		AdminDataSource:   &storepb.DataSource{Id: "admin", Type: storepb.DataSourceType_ADMIN},
-		Limits:            &store.InstanceLimits{Count: &one},
 	}
+	require.Error(t, stores.CheckInstanceCapacity(ctx, registration.WorkspaceID))
+	limit := 2
+	stores.SetCapacityResolver(true, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
+		return store.CapacityLimits{Instances: store.InstanceLimits{Count: &limit}}, nil
+	})
 	_, err = CreateMetadata(ctx, stores, registration)
 	require.NoError(t, err)
+	require.NoError(t, stores.CheckInstanceCapacity(ctx, registration.WorkspaceID))
+	limit = 1
 	registration.InstanceID = "second-sample"
 	_, err = CreateMetadata(ctx, stores, registration)
-	var quota *store.InstanceLimitError
+	var quota *store.CapacityError
 	require.ErrorAs(t, err, &quota)
-	require.False(t, quota.Activated)
+	require.Equal(t, store.CapacityInstances, quota.Resource)
 	require.Equal(t, 1, quota.Limit)
+	require.ErrorAs(t, stores.CheckInstanceCapacity(ctx, registration.WorkspaceID), &quota)
 	var count int
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM instance WHERE workspace = $1`, registration.WorkspaceID).Scan(&count))
 	require.Equal(t, 1, count)

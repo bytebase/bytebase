@@ -13600,6 +13600,7 @@ A display hint, not an access check. Plans need not inherit each other&#39;s fea
 | pending_seats | [int32](#int32) |  |  |
 | etag | [string](#string) |  | Pass this revision to UpdatePurchase or CancelPurchase. |
 | effective_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When a scheduled reduction or cancellation will take effect. |
+| renewal_pending | [bool](#bool) |  | The last confirmed Cloud term ended and renewal is not yet confirmed. Seats can remain active during grace, but the term no longer accepts edits. |
 
 
 
@@ -13653,7 +13654,7 @@ Defaults for one plan before license overrides.
 | maximum_seat_count | [int32](#int32) |  | Seat limit: a positive seat count or -1 for unlimited. On CLOUD this caps the purchasable total; the base allowance is offer.free_seat_count. |
 | features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Additional grants specific to this plan, such as a support entitlement. |
 | groups | [string](#string) | repeated | Named groups to include. Each feature must occur only once across all referenced groups and the plan-specific features. |
-| audit_log_retention_days | [int32](#int32) |  | Audit log visibility in days. Zero or omitted grants no visibility, even if the profile includes audit logs. Use -1 for unlimited visibility. |
+| audit_log_retention_days | [int32](#int32) |  | Audit log visibility in days. Zero means no access, -1 means unlimited. |
 | requires_instance_activation | [bool](#bool) |  | Whether instance features require assignment when activation capacity is lower than registration capacity. |
 | offer | [PlanOffer](#bytebase-v1-PlanOffer) |  | Omit to exclude the plan from the purchase catalog. An empty offer lists the plan without enabling self-service purchase. |
 | upgrade_targets | [PlanType](#bytebase-v1-PlanType) | repeated | Eligible feature upgrades in preference order, independent of checkout. |
@@ -14058,7 +14059,7 @@ SubscriptionService manages enterprise subscriptions and licensing.
 | GetSubscription | [GetSubscriptionRequest](#bytebase-v1-GetSubscriptionRequest) | [Subscription](#bytebase-v1-Subscription) | Returns the workspace policy. License-based workspaces fall back to FREE for missing or expired licenses and retain the original expiration time. CLOUD does not require a license or a billing record. |
 | ExportVCSProviderUsers | [ExportVCSProviderUsersRequest](#bytebase-v1-ExportVCSProviderUsersRequest) | [ExportVCSProviderUsersResponse](#bytebase-v1-ExportVCSProviderUsersResponse) | Exports active VCS users as CSV. |
 | UploadLicense | [UploadLicenseRequest](#bytebase-v1-UploadLicenseRequest) | [Subscription](#bytebase-v1-Subscription) | Uploads an enterprise license (self-hosted only). |
-| StartTrial | [StartTrialRequest](#bytebase-v1-StartTrialRequest) | [Subscription](#bytebase-v1-Subscription) | Starts a free trial for an eligible workspace on legacy Cloud billing. |
+| StartTrial | [StartTrialRequest](#bytebase-v1-StartTrialRequest) | [Subscription](#bytebase-v1-Subscription) | Retained for older clients. Cloud no longer starts new trials. |
 | CreatePurchase | [CreatePurchaseRequest](#bytebase-v1-CreatePurchaseRequest) | [PurchaseResponse](#bytebase-v1-PurchaseResponse) | CreatePurchase creates a new subscription purchase (SaaS only). Returns a Stripe Checkout URL for the user to complete payment. |
 | UpdatePurchase | [UpdatePurchaseRequest](#bytebase-v1-UpdatePurchaseRequest) | [PurchaseResponse](#bytebase-v1-PurchaseResponse) | UpdatePurchase updates an existing subscription (SaaS only). May return a Stripe Checkout URL if payment method change is needed. |
 | CancelPurchase | [CancelPurchaseRequest](#bytebase-v1-CancelPurchaseRequest) | [PurchaseResponse](#bytebase-v1-PurchaseResponse) | CancelPurchase cancels an active subscription (SaaS only). |

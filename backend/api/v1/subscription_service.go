@@ -157,54 +157,18 @@ func (s *SubscriptionService) loadBilling(ctx context.Context, plan v1pb.PlanTyp
 	if err != nil {
 		return false, nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get subscription"))
 	}
-	if existing != nil && !s.store.MatchesBilling(existing, cloud) {
+	if existing != nil && !existing.MatchesBilling(cloud) {
 		return false, nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("subscription does not match workspace billing"))
 	}
 	return cloud, existing, nil
 }
 
-// StartTrial starts a free trial for an eligible SaaS workspace.
-func (s *SubscriptionService) StartTrial(ctx context.Context, _ *connect.Request[v1pb.StartTrialRequest]) (*connect.Response[v1pb.Subscription], error) {
-	cloud, err := s.cloudBilling(ctx)
-	if err != nil {
-		return nil, err
+// StartTrial remains available to older clients. Existing trials run until expiry.
+func (s *SubscriptionService) StartTrial(context.Context, *connect.Request[v1pb.StartTrialRequest]) (*connect.Response[v1pb.Subscription], error) {
+	if !s.profile.SaaS {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("subscription billing is only available in SaaS mode"))
 	}
-	if cloud {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("this workspace does not support trials"))
-	}
-
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	params := newTrialLicenseParams(workspaceID, time.Now())
-
-	existing, err := s.store.GetSubscriptionByWorkspace(ctx, workspaceID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get subscription"))
-	}
-	if existing != nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("workspace is not eligible for a free trial"))
-	}
-
-	currentSubscription, err := s.licenseService.LoadSubscriptionFromDB(ctx, workspaceID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to load subscription"))
-	}
-	if currentSubscription != nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("workspace is not eligible for a free trial"))
-	}
-
-	license, err := s.licenseService.CreateLicense(params)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create trial license"))
-	}
-	if err := s.store.CreateTrialLicense(ctx, workspaceID, license); errors.Is(err, store.ErrTrialNotEligible) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("workspace is not eligible for a free trial"))
-	} else if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to store trial license"))
-	}
-	s.licenseService.InvalidateCache(workspaceID)
-
-	subscription := subscriptionFromTrialParams(params)
-	return connect.NewResponse(s.licenseService.SubscriptionWithEntitlements(subscription)), nil
+	return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("Cloud no longer offers new trials"))
 }
 
 // CreatePurchase creates a Stripe Checkout session (SaaS only).
@@ -346,13 +310,11 @@ func (s *SubscriptionService) CancelPurchase(ctx context.Context, req *connect.R
 	if err != nil {
 		return nil, err
 	}
-	if cloud {
-		if !managedCloudPurchase(existing) {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no Cloud subscription to cancel"))
-		}
-		if req.Msg.Etag == "" || req.Msg.Etag != existing.Etag {
-			return nil, cloudSubscriptionChanged()
-		}
+	if cloud && !managedCloudPurchase(existing) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no Cloud subscription to cancel"))
+	}
+	if (cloud && req.Msg.Etag == "") || (req.Msg.Etag != "" && (existing == nil || req.Msg.Etag != existing.Etag)) {
+		return nil, cloudSubscriptionChanged()
 	}
 
 	feedback := req.Msg.Feedback
@@ -455,6 +417,9 @@ func (s *SubscriptionService) GetPaymentInfo(ctx context.Context, _ *connect.Req
 
 	info.Currency = string(sub.Currency)
 	info.CancelAtPeriodEnd = info.CancelAtPeriodEnd || sub.CancelAtPeriodEnd
+	if cloud && info.Status == v1pb.PaymentInfo_ACTIVE && !info.CancelAtPeriodEnd {
+		info.RenewalPending = !now.Before(payload.ExpiresAt.AsTime())
+	}
 	inv, err := stripeplugin.FindLastPaidInvoice(sub)
 	if err != nil {
 		if !cloud {
@@ -559,7 +524,7 @@ func (s *SubscriptionService) ListPurchasePlans(ctx context.Context, _ *connect.
 
 		plan := &v1pb.PurchasePlan{
 			Type:                convertStorePlanToV1(p),
-			SelfServicePurchase: limit.SelfServicePurchase,
+			SelfServicePurchase: limit.SelfServicePurchase && (!cloud || s.profile.StripeEnabled()),
 		}
 		if limit.SelfServicePurchase {
 			plan.Additionals = []*v1pb.PurchasePlanAdditional{

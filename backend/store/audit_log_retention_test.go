@@ -15,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	apiv1 "github.com/bytebase/bytebase/backend/api/v1"
 	"github.com/bytebase/bytebase/backend/common"
@@ -93,6 +94,47 @@ func TestAuditLogRetentionFilteringEndToEnd(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, resp.Msg.AuditLogs, 2, "ENTERPRISE plan has unlimited retention")
 	})
+}
+
+func TestCloudAuditVisibilityAcrossSeatChanges(t *testing.T) {
+	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, testAuditLogWorkspace)
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: testAuditLogWorkspace,
+		Payload:    &storepb.WorkspacePayload{PricingVersion: storepb.WorkspacePayload_CLOUD},
+	}, "admin@example.com")
+	require.NoError(t, err)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
+	require.NoError(t, err)
+	service := apiv1.NewAuditLogService(stores, licenses)
+	now := time.Now().UTC().Truncate(time.Second)
+	old, recent := now.AddDate(0, 0, -8), now.AddDate(0, 0, -6)
+	seedAuditLog(ctx, t, stores, "old-log", old)
+	seedAuditLog(ctx, t, stores, "recent-log", recent)
+	check := func(seats int32) {
+		t.Helper()
+		sub, err := licenses.LoadEffectiveSubscription(ctx, testAuditLogWorkspace)
+		require.NoError(t, err)
+		require.Equal(t, seats, sub.Seats)
+		export, err := service.ExportAuditLogs(ctx, connect.NewRequest(&v1pb.ExportAuditLogsRequest{
+			Parent: "projects/-", Filter: `method == "/bytebase.v1.ProjectService/GetProject"`, Format: v1pb.ExportFormat_CSV,
+		}))
+		require.NoError(t, err)
+		require.Contains(t, string(export.Msg.Content), recent.Format(time.RFC3339))
+		require.NotContains(t, string(export.Msg.Content), old.Format(time.RFC3339))
+	}
+	check(10)
+	order := &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE,
+		StripeSubscriptionId: "sub_test", Seat: 12, ExpiresAt: timestamppb.New(now.AddDate(0, 1, 0)),
+	}
+	_, err = stores.UpsertSubscription(ctx, testAuditLogWorkspace, order)
+	require.NoError(t, err)
+	check(12)
+	order.Status = storepb.SubscriptionPayload_CANCELED
+	_, err = stores.UpsertSubscription(ctx, testAuditLogWorkspace, order)
+	require.NoError(t, err)
+	check(10)
 }
 
 // TestAuditLogRetentionFilterIncludesExactCutoffRow pins the >= boundary of

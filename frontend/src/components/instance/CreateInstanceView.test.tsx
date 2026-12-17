@@ -452,10 +452,10 @@ describe("CreateInstanceView", () => {
     cleanup();
   });
 
-  test("dismisses SaaS sample creation when the instance quota is reached", () => {
+  test("counts unassigned instances toward the registration limit on entry", () => {
     mocks.isSaaSMode = true;
     mocks.instanceCountLimit = 1;
-    mocks.activatedInstanceCount = 1;
+    mocks.totalInstanceCount = 1;
     const container = document.createElement("div");
     const root = createRoot(container);
 
@@ -480,6 +480,17 @@ describe("CreateInstanceView", () => {
     act(() => {
       root.unmount();
     });
+  });
+
+  test("keeps the form open when an import fills the last slot", () => {
+    const props = { onCreated: mocks.onCreated, onDismiss: mocks.onDismiss };
+    const view = render(<CreateInstanceView {...props} />);
+    mocks.totalInstanceCount = mocks.instanceCountLimit;
+    view.rerender(
+      <CreateInstanceView {...props} onDismiss={() => mocks.onDismiss()} />
+    );
+    expect(mocks.onDismiss).not.toHaveBeenCalled();
+    cleanup();
   });
 
   test("prepares the sample instance and follows the existing created flow", async () => {
