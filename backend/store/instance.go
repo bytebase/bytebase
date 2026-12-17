@@ -138,7 +138,7 @@ func (s *Store) GetInstance(ctx context.Context, find *FindInstanceMessage) (*In
 	}
 
 	if find.ResourceID != nil {
-		if v, ok := s.instanceCache.Get(getInstanceCacheKey(*find.ResourceID)); ok && s.enableCache {
+		if v, ok := s.instanceCache.Get(getInstanceCacheKey(*find.ResourceID)); ok && s.enableCache && v.Workspace == find.Workspace {
 			if (find.ProjectID == nil && !find.WorkspaceOnly) ||
 				(find.WorkspaceOnly && v.ProjectID == nil) ||
 				(find.ProjectID != nil && v.ProjectID != nil && *find.ProjectID == *v.ProjectID) {

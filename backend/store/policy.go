@@ -23,10 +23,6 @@ type IamPolicyMessage struct {
 	Etag   string
 }
 
-func getIamPolicyCacheKey(workspace string, resourceType storepb.Policy_Resource, resourceID string) string {
-	return fmt.Sprintf("iam/%s/%s/%s", workspace, resourceType, resourceID)
-}
-
 // generateEtag generates etag for the given body.
 func generateEtag(t time.Time) string {
 	return fmt.Sprintf("%d", t.UnixMilli())
@@ -206,7 +202,7 @@ func writeIamPolicyImpl(ctx context.Context, tx *sql.Tx, workspace string, resou
 	})
 }
 
-// evictIamPolicyCache drops this process's cached copies of one IAM policy. A
+// evictIamPolicyCache drops this process's cached copy of one IAM policy. A
 // write evicts rather than publishing what it just wrote: the advisory lock ends
 // with the commit, so two writers can commit in one order and reach the cache in
 // the other, leaving the older policy cached until the entry expires -- and
@@ -214,7 +210,6 @@ func writeIamPolicyImpl(ctx context.Context, tx *sql.Tx, workspace string, resou
 // because it never installs a value; the next read repopulates it from the row.
 func (s *Store) evictIamPolicyCache(workspace string, resourceType storepb.Policy_Resource, resource string) {
 	s.policyCache.Remove(getPolicyCacheKey(workspace, resourceType, resource, storepb.Policy_IAM))
-	s.iamPolicyCache.Remove(getIamPolicyCacheKey(workspace, resourceType, resource))
 }
 
 func (s *Store) GetWorkspaceIamPolicy(ctx context.Context, workspaceID string) (*IamPolicyMessage, error) {
@@ -323,19 +318,10 @@ func (s *Store) ListProjectIamPolicies(ctx context.Context, workspaceID string, 
 }
 
 func (s *Store) GetWorkspaceIamPolicySnapshot(ctx context.Context, workspaceID string) (*IamPolicyMessage, error) {
-	workspaceResource := common.FormatWorkspace(workspaceID)
-	key := getIamPolicyCacheKey(workspaceID, storepb.Policy_WORKSPACE, workspaceResource)
-	if v, ok := s.iamPolicyCache.Get(key); ok {
-		return v, nil
-	}
 	return s.GetWorkspaceIamPolicy(ctx, workspaceID)
 }
 
 func (s *Store) GetProjectIamPolicySnapshot(ctx context.Context, workspaceID string, projectID string) (*IamPolicyMessage, error) {
-	key := getIamPolicyCacheKey(workspaceID, storepb.Policy_PROJECT, projectID)
-	if v, ok := s.iamPolicyCache.Get(key); ok {
-		return v, nil
-	}
 	return s.GetProjectIamPolicy(ctx, workspaceID, projectID)
 }
 
@@ -888,9 +874,6 @@ func (s *Store) CreatePolicy(ctx context.Context, create *PolicyMessage) (*Polic
 	}
 
 	s.policyCache.Add(getPolicyCacheKey(policy.Workspace, policy.ResourceType, policy.Resource, policy.Type), policy)
-	if policy.Type == storepb.Policy_IAM {
-		s.iamPolicyCache.Remove(getIamPolicyCacheKey(policy.Workspace, policy.ResourceType, policy.Resource))
-	}
 
 	return policy, nil
 }
@@ -934,9 +917,6 @@ func (s *Store) UpdatePolicy(ctx context.Context, patch *UpdatePolicyMessage) (*
 	}
 
 	s.policyCache.Add(getPolicyCacheKey(patch.Workspace, patch.ResourceType, patch.Resource, patch.Type), policy)
-	if patch.Type == storepb.Policy_IAM {
-		s.iamPolicyCache.Remove(getIamPolicyCacheKey(patch.Workspace, patch.ResourceType, patch.Resource))
-	}
 
 	return policy, nil
 }
@@ -960,9 +940,6 @@ func (s *Store) DeletePolicy(ctx context.Context, policy *PolicyMessage) error {
 	}
 
 	s.policyCache.Remove(getPolicyCacheKey(policy.Workspace, policy.ResourceType, policy.Resource, policy.Type))
-	if policy.Type == storepb.Policy_IAM {
-		s.iamPolicyCache.Remove(getIamPolicyCacheKey(policy.Workspace, policy.ResourceType, policy.Resource))
-	}
 	return nil
 }
 

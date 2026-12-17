@@ -24,6 +24,9 @@ Before you keep more than one Bytebase server active at the same time, make sure
    - Start replicas with the same `--external-url` value so Bytebase reports one `externalUrl` for user access and callbacks.
 4. **Your platform provides traffic management and rollout control.**
    - For example, a load balancer plus a rolling update strategy managed by your orchestrator.
+5. **The load balancer keeps each MCP session on one replica.**
+   - A replica holds the sessions of its `/mcp` endpoint in its own memory. Any other replica answers a request for that session with `404 session not found`, and the client must start a new session.
+   - Use client IP affinity for `/mcp`, or a load balancer that remembers which replica returned each `Mcp-Session-Id` response header. Hashing that header does not work, because the request that starts a session does not carry it. Cookie affinity works only for MCP clients that keep cookies.
 
 ### AWS RDS IAM authentication for metadata PostgreSQL
 

@@ -57,7 +57,6 @@ type Store struct {
 	groupMembersCache      *expirable.LRU[string, map[string]bool]
 	memberGroupsCache      *expirable.LRU[string, []string]
 	dbSchemaCache          *expirable.LRU[string, *DatabaseMetadata]
-	iamPolicyCache         *expirable.LRU[string, *IamPolicyMessage]
 
 	// Large objects.
 	sheetFullCache *lru.Cache[string, *SheetMessage]
@@ -97,7 +96,6 @@ func newStore(ctx context.Context, pgURL string, enableCache bool, outOfBandCach
 	groupMembersCache := expirable.NewLRU[string, map[string]bool](1024, nil, time.Minute)
 	memberGroupsCache := expirable.NewLRU[string, []string](4096, nil, time.Minute)
 	dbSchemaCache := expirable.NewLRU[string, *DatabaseMetadata](128, nil, 5*time.Minute)
-	iamPolicyCache := expirable.NewLRU[string, *IamPolicyMessage](1024, nil, time.Minute)
 
 	// Initialize database connection (handles both direct URL and file-based)
 	dbConnManager := NewDBConnectionManager(pgURL)
@@ -119,7 +117,6 @@ func newStore(ctx context.Context, pgURL string, enableCache bool, outOfBandCach
 		groupMembersCache: groupMembersCache,
 		memberGroupsCache: memberGroupsCache,
 		dbSchemaCache:     dbSchemaCache,
-		iamPolicyCache:    iamPolicyCache,
 		userEmailCache:    expirable.NewLRU[string, *UserMessage](32768, nil, outOfBandCacheLifetime),
 		settingCache:      expirable.NewLRU[string, *SettingMessage](1024, nil, outOfBandCacheLifetime),
 		policyCache:       expirable.NewLRU[string, *PolicyMessage](4096, nil, outOfBandCacheLifetime),

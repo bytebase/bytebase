@@ -18,6 +18,8 @@ type DatabaseMetadata struct {
 	proto   *metadatapb.DatabaseSchemaMetadata
 	config  *storepb.DatabaseConfig
 	rawDump []byte
+	// workspace is set on metadata read from the store.
+	workspace string
 
 	isObjectCaseSensitive bool
 	isDetailCaseSensitive bool

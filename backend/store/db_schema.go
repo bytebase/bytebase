@@ -31,7 +31,8 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*Da
 		SELECT
 			db_schema.metadata,
 			db_schema.raw_dump,
-			db_schema.config
+			db_schema.config,
+			instance.workspace
 		FROM db_schema
 		JOIN instance ON instance.resource_id = db_schema.instance
 		WHERE db_schema.instance = ? AND db_schema.db_name = ?`, find.InstanceID, find.DatabaseName)
@@ -45,10 +46,12 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*Da
 	}
 
 	var metadata, schema, config []byte
+	var workspace string
 	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
 		&metadata,
 		&schema,
 		&config,
+		&workspace,
 	); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -56,10 +59,11 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*Da
 		return nil, err
 	}
 
-	dbMetadata, err := s.convertMetadataAndConfig(ctx, metadata, schema, config, find.Workspace, find.InstanceID)
+	dbMetadata, err := s.convertMetadataAndConfig(ctx, metadata, schema, config, workspace, find.InstanceID)
 	if err != nil {
 		return nil, err
 	}
+	dbMetadata.workspace = workspace
 
 	s.dbSchemaCache.Add(getDBSchemaCacheKey(find.InstanceID, find.DatabaseName), dbMetadata)
 
@@ -69,7 +73,7 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*Da
 // GetDBSchemaSnapshot gets the schema for a database with cache.
 func (s *Store) GetDBSchemaSnapshot(ctx context.Context, workspaceID string, instanceID, databaseName string) (*DatabaseMetadata, error) {
 	cacheKey := getDBSchemaCacheKey(instanceID, databaseName)
-	if v, ok := s.dbSchemaCache.Get(cacheKey); ok {
+	if v, ok := s.dbSchemaCache.Get(cacheKey); ok && v.workspace == workspaceID {
 		return v, nil
 	}
 	return s.GetDBSchema(ctx, &FindDBSchemaMessage{Workspace: workspaceID, InstanceID: instanceID, DatabaseName: databaseName})
