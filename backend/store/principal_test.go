@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -151,4 +152,84 @@ func TestDeactivateUser(t *testing.T) {
 	_, err = stores.ReactivateUser(ctx, user, &store.UpdateUserMessage{Name: new("Returned")})
 	require.NoError(t, err)
 	requireUser("Returned", false)
+}
+
+func TestDeactivateUserDeletesSessions(t *testing.T) {
+	ctx := t.Context()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := stores.CreateOAuth2Client(ctx, &store.OAuth2ClientMessage{ClientID: "client", Config: &storepb.OAuth2ClientConfig{}})
+	require.NoError(t, err)
+	createUser := func(name string) *store.UserMessage {
+		user, err := stores.CreateUser(ctx, &store.UserMessage{
+			Name: name, Email: name + "@example.com", PasswordHash: "unused", Profile: &storepb.UserProfile{},
+		})
+		require.NoError(t, err)
+		expiresAt := time.Now().Add(time.Hour)
+		require.NoError(t, stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
+			TokenHash: "web-" + name, UserEmail: user.Email, ExpiresAt: expiresAt,
+		}))
+		_, err = stores.CreateOAuth2RefreshToken(ctx, &store.OAuth2RefreshTokenMessage{
+			TokenHash: "mcp-" + name, ClientID: "client", UserEmail: user.Email, ExpiresAt: expiresAt, Config: &storepb.OAuth2RefreshTokenConfig{},
+		})
+		require.NoError(t, err)
+		_, err = stores.CreateOAuth2AuthorizationCode(ctx, &store.OAuth2AuthorizationCodeMessage{
+			Code: "code-" + name, ClientID: "client", UserEmail: user.Email, ExpiresAt: expiresAt, Config: &storepb.OAuth2AuthorizationCodeConfig{},
+		})
+		require.NoError(t, err)
+		return user
+	}
+	countSessions := func(user *store.UserMessage) int {
+		var count int
+		require.NoError(t, db.QueryRowContext(ctx, `
+			SELECT (SELECT COUNT(*) FROM web_refresh_token WHERE user_email = $1)
+				+ (SELECT COUNT(*) FROM oauth2_refresh_token WHERE user_email = $1)
+				+ (SELECT COUNT(*) FROM oauth2_authorization_code WHERE user_email = $1)
+		`, user.Email).Scan(&count))
+		return count
+	}
+	leaver, other := createUser("leaver"), createUser("other")
+
+	_, err = stores.UpdateUser(ctx, leaver, &store.UpdateUserMessage{Name: new("Renamed")})
+	require.NoError(t, err)
+	require.Equal(t, 3, countSessions(leaver))
+
+	leaver, err = stores.DeactivateUser(ctx, leaver, &store.UpdateUserMessage{}, false /* saas */)
+	require.NoError(t, err)
+	_, err = stores.ReactivateUser(ctx, leaver, &store.UpdateUserMessage{})
+	require.NoError(t, err)
+	require.Zero(t, countSessions(leaver))
+	require.Equal(t, 3, countSessions(other))
+}
+
+func TestDeactivateUserDuringEmailChange(t *testing.T) {
+	ctx := t.Context()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	user, err := stores.CreateUser(ctx, &store.UserMessage{
+		Name: "Member", Email: "old@example.com", PasswordHash: "unused", Profile: &storepb.UserProfile{},
+	})
+	require.NoError(t, err)
+	require.NoError(t, stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
+		TokenHash: "web", UserEmail: user.Email, ExpiresAt: time.Now().Add(time.Hour),
+	}))
+
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	var pid int
+	require.NoError(t, tx.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid))
+	_, err = tx.ExecContext(ctx, `UPDATE principal SET email = 'new@example.com' WHERE id = $1`, user.ID)
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := stores.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, false /* saas */)
+		done <- err
+	}()
+	waitForBackendBlockedByPID(ctx, t, db, pid)
+	require.NoError(t, tx.Commit())
+	requireMaintenanceResult(t, done)
+
+	var sessions int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM web_refresh_token`).Scan(&sessions))
+	require.Zero(t, sessions)
 }

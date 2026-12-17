@@ -562,7 +562,8 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage) (*UserMessa
 	return user, nil
 }
 
-// DeactivateUser soft-deletes the user and applies patch in the same write. A
+// DeactivateUser soft-deletes the user, applies patch in the same write, and
+// deletes the user's sessions so that a later restore does not revive them. A
 // principal is not scoped to a workspace in SaaS mode, so nothing acting for one
 // workspace may deactivate it there.
 func (s *Store) DeactivateUser(ctx context.Context, user *UserMessage, patch *UpdateUserMessage, saas bool) (*UserMessage, error) {
@@ -636,6 +637,16 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 	updatedUser, err := scanPrincipalRow(ctx, tx, sql, args)
 	if err != nil {
 		return nil, err
+	}
+
+	if deleted != nil && *deleted {
+		// An email change locks the principal and then cascades to these tables, so
+		// follow the same order and use the email it left.
+		for _, table := range []string{"web_refresh_token", "oauth2_refresh_token", "oauth2_authorization_code"} {
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE user_email = $1", table), updatedUser.Email); err != nil {
+				return nil, errors.Wrapf(err, "failed to delete sessions from %s", table)
+			}
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
