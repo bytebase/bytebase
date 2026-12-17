@@ -2,7 +2,6 @@ package sample
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -24,24 +23,21 @@ func TestCreateMetadataEnforcesInstanceLimit(t *testing.T) {
  `)
 	require.NoError(t, err)
 	projectID := "sample-project"
+	one := 1
 	registration := Registration{
 		WorkspaceID:       "quota-workspace",
 		InstanceProjectID: &projectID,
 		InstanceID:        "first-sample",
 		AdminDataSource:   &storepb.DataSource{Id: "admin", Type: storepb.DataSourceType_ADMIN},
-		Limits:            &store.InstanceLimits{Count: new(2)},
+		Limits:            &store.InstanceLimits{Count: &one},
 	}
 	_, err = CreateMetadata(ctx, stores, registration)
 	require.NoError(t, err)
-	// The preflight admitted a second instance but capacity changed during provisioning.
-	stores.SetCapacityResolver(true, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
-		return store.CapacityLimits{Instances: store.InstanceLimits{Count: new(1)}}, nil
-	})
 	registration.InstanceID = "second-sample"
 	_, err = CreateMetadata(ctx, stores, registration)
-	var quota *store.CapacityError
+	var quota *store.InstanceLimitError
 	require.ErrorAs(t, err, &quota)
-	require.Equal(t, store.CapacityInstances, quota.Resource)
+	require.False(t, quota.Activated)
 	require.Equal(t, 1, quota.Limit)
 	var count int
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM instance WHERE workspace = $1`, registration.WorkspaceID).Scan(&count))

@@ -128,7 +128,8 @@ func (h *WebhookHandler) tierEventSubscription(ctx context.Context, workspace, s
 		case stripego.EventTypeCustomerSubscriptionDeleted, stripego.EventTypeCustomerSubscriptionPaused:
 			return nil, false, nil
 		case stripego.EventTypeInvoicePaid:
-			return existing, canceled || subscriptionID == "", nil
+			// A replacement must establish its ID before an invoice can renew it.
+			return existing, subscriptionID == "", nil
 		}
 	}
 	return existing, true, nil

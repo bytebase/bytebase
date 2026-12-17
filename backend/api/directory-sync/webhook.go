@@ -15,7 +15,6 @@ import (
 
 	"github.com/pkg/errors"
 	"golang.org/x/crypto/bcrypt"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/labstack/echo/v5"
 
@@ -64,17 +63,6 @@ func (s *Service) scimAuthMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		return next(c)
 	}
-}
-
-func scimMembershipError(c *echo.Context, err error) error {
-	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-		return c.String(http.StatusServiceUnavailable, enterprise.ErrPolicyUnavailable.Error())
-	}
-	var capacity *store.CapacityError
-	if errors.As(err, &capacity) {
-		return c.String(http.StatusConflict, "membership change would exceed workspace seat capacity")
-	}
-	return c.String(http.StatusInternalServerError, err.Error())
 }
 
 // https://developer.xurrent.com/v1/scim/service_provider_config/
@@ -169,13 +157,13 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 				},
 			})
 			if err != nil {
-				return scimMembershipError(c, errors.Wrapf(err, `failed to create user "%s"`, scimUser.UserName))
+				return c.String(http.StatusInternalServerError, fmt.Sprintf(`failed to create user "%s", error %v`, scimUser.UserName, err))
 			}
 			user = newUser
 		} else {
 			updatedUser, err := s.updateUserFromSCIM(ctx, user, &scimUser, source)
 			if err != nil {
-				return scimMembershipError(c, errors.Wrapf(err, `failed to update user "%s"`, user.Email))
+				return c.String(http.StatusInternalServerError, fmt.Sprintf(`failed to update user "%s", error %v`, user.Email, err))
 			}
 			user = updatedUser
 		}
@@ -326,7 +314,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 
 		updatedUser, err := s.updateUserFromSCIM(ctx, user, &scimUser, source)
 		if err != nil {
-			return scimMembershipError(c, errors.Wrapf(err, `failed to update user "%s"`, user.Email))
+			return c.String(http.StatusInternalServerError, fmt.Sprintf(`failed to update user "%s", error %v`, user.Email, err))
 		}
 
 		return c.JSON(http.StatusOK, convertToSCIMUser(updatedUser))
@@ -361,7 +349,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		}
 
 		updateUser := &store.UpdateUserMessage{
-			Profile: proto.CloneOf(user.Profile),
+			Profile: user.Profile,
 		}
 		if user.Profile.Source != source {
 			updateUser.Profile.Source = source
@@ -452,7 +440,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 
 		updatedUser, err := s.store.UpdateUser(ctx, user, updateUser)
 		if err != nil {
-			return scimMembershipError(c, errors.Wrap(err, "failed to update user"))
+			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to update user, error %v", err))
 		}
 
 		return c.JSON(http.StatusOK, convertToSCIMUser(updatedUser))
@@ -508,7 +496,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 				},
 			})
 			if err != nil {
-				return scimMembershipError(c, errors.Wrap(err, "failed to create group"))
+				return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to create group, error %v", err))
 			}
 			return c.JSON(http.StatusCreated, convertToSCIMGroup(newGroup))
 		}
@@ -530,7 +518,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		}
 		updatedGroup, err := s.store.UpdateGroup(ctx, patch)
 		if err != nil {
-			return scimMembershipError(c, errors.Wrap(err, "failed to update group"))
+			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to update group, error %v", err))
 		}
 		return c.JSON(http.StatusCreated, convertToSCIMGroup(updatedGroup))
 	})
@@ -671,7 +659,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 
 		updatedGroup, err := s.updateGroupFromSCIM(ctx, group, &scimGroup, source)
 		if err != nil {
-			return scimMembershipError(c, errors.Wrap(err, "failed to update group"))
+			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to update group, error %v", err))
 		}
 
 		if err := s.iamManager.ReloadCache(ctx); err != nil {
@@ -712,7 +700,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		updateGroup := &store.UpdateGroupMessage{
 			ID:        group.ID,
 			Workspace: group.Workspace,
-			Payload:   proto.CloneOf(group.Payload),
+			Payload:   group.Payload,
 		}
 		if group.Payload.Source != source {
 			updateGroup.Payload.Source = source
@@ -818,8 +806,13 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 				if displayName, ok := valueMap["displayName"].(string); ok {
 					updateGroup.Title = &displayName
 				}
+				// Handle members array in the value object
 				if members, ok := valueMap["members"].([]any); ok {
-					updateGroup.Payload.Members = nil
+					updateGroup.Payload = group.Payload
+					updateGroup.Payload.Source = source
+					// Clear existing members for full replacement
+					updateGroup.Payload.Members = []*storepb.GroupMember{}
+
 					for _, memberValue := range members {
 						member, err := s.getGroupMember(ctx, memberValue)
 						if err != nil {
@@ -837,7 +830,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		updatedGroup, err := s.store.UpdateGroup(ctx, updateGroup)
 		if err != nil {
 			slog.Error("failed to update group", log.BBError(err), slog.String("group", updateGroup.ID))
-			return scimMembershipError(c, errors.Wrap(err, "failed to update group"))
+			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to update group, error %v", err))
 		}
 		// Reload IAM cache to make sure the group members are updated.
 		if err := s.iamManager.ReloadCache(ctx); err != nil {
@@ -951,7 +944,7 @@ func (s *Service) updateUserFromSCIM(ctx context.Context, user *store.UserMessag
 		Delete:  new(!scimUser.Active),
 		Name:    &scimUser.DisplayName,
 		Email:   &normalizedEmail,
-		Profile: proto.CloneOf(user.Profile),
+		Profile: user.Profile,
 	}
 	patch.Profile.Source = source
 	return s.store.UpdateUser(ctx, user, patch)

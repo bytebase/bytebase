@@ -4,7 +4,6 @@ package enterprise
 import (
 	"context"
 	"crypto/rsa"
-	"database/sql"
 	"embed"
 	"encoding/base64"
 	stderrors "errors"
@@ -155,7 +154,6 @@ func NewLicenseService(mode common.ReleaseMode, store *store.Store, saas bool, p
 		loadedAt:     time.Now(),
 	})
 	if store != nil {
-		store.SetCapacityResolver(saas, service.resolveCapacity)
 		store.SetCloudPricingPreview(service.cloudPricingPreview)
 	}
 
@@ -240,27 +238,6 @@ func CloudSubscriptionFromBilling(billing *store.SubscriptionMessage, now time.T
 		sub.Seats = max(sub.Seats, seats)
 	}
 	return sub
-}
-
-func (s *LicenseService) resolveCapacity(ctx context.Context, tx *sql.Tx, workspace string, resource store.CapacityResource) (store.CapacityLimits, error) {
-	terms, err := s.store.ReadCapacityTerms(ctx, tx, workspace, resource)
-	if err != nil {
-		return store.CapacityLimits{}, stderrors.Join(ErrPolicyUnavailable, err)
-	}
-	sub := defaultFreeSubscription
-	if terms.Cloud {
-		sub = CloudSubscriptionFromBilling(terms.Billing, time.Now())
-	} else if terms.License != "" {
-		if signed, err := s.parseLicenseUncheckedExpiry(terms.License, workspace); err == nil && !isExpired(signed) {
-			sub = signed
-		}
-	}
-	policy := s.resolve(sub)
-	limits := store.CapacityLimits{Seats: policy.UserLimit, Instances: store.InstanceLimits{Count: new(policy.InstanceLimit)}}
-	if !policy.Unified() {
-		limits.Instances.Activated = new(policy.ActivatedInstanceLimit)
-	}
-	return limits, nil
 }
 
 func (s *LicenseService) loadProfile(ctx context.Context, workspaceID string) (*v1pb.Subscription, error) {

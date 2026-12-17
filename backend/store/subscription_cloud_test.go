@@ -2,12 +2,10 @@ package store_test
 
 import (
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -15,56 +13,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
-
-func TestCloudCapacityAfterConcurrentCancellation(t *testing.T) {
-	f := newStorePostgresFixture(t, `INSERT INTO workspace(resource_id, payload) VALUES ('cloud', '{"pricingVersion":"CLOUD"}')`)
-	_, err := enterprise.NewLicenseService(common.ReleaseModeDev, f.store, true, "")
-	require.NoError(t, err)
-	paid := &storepb.SubscriptionPayload{
-		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE,
-		Seat: 12, StripeSubscriptionId: "sub_test", ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)),
-	}
-	ok, err := f.store.CompareAndSwapCloudSubscription(f.ctx, "cloud", nil, paid)
-	require.NoError(t, err)
-	require.True(t, ok)
-	var members []string
-	for i := range 11 {
-		members = append(members, fmt.Sprintf("users/member%d@example.com", i))
-	}
-	require.NoError(t, setSeatMembers(f.ctx, f.store, "cloud", members...))
-	current, err := f.store.GetSubscriptionByWorkspace(f.ctx, "cloud")
-	require.NoError(t, err)
-	const barrierID = 9991
-	barrier := newMaintenanceLockBarrier(f.ctx, t, f.db, barrierID)
-	installMaintenanceLockBarrier(t, f.db, barrierID, "BEFORE UPDATE ON subscription FOR EACH ROW")
-	canceled := make(chan error, 1)
-	go func() {
-		paid.Status = storepb.SubscriptionPayload_CANCELED
-		ok, err := f.store.CompareAndSwapCloudSubscription(f.ctx, "cloud", current, paid)
-		if !ok && err == nil {
-			err = errors.New("cancellation lost its reservation")
-		}
-		canceled <- err
-	}()
-	waitForMaintenanceBarrier(f.ctx, t, f.db, barrierID)
-	pid := maintenanceBarrierWaitingPID(f.ctx, t, f.db, barrierID)
-	invited := make(chan error, 1)
-	go func() {
-		invited <- setSeatMembers(f.ctx, f.store, "cloud", append(members, "users/extra@example.com")...)
-	}()
-	waitForBackendBlockedByPID(f.ctx, t, f.db, pid)
-	barrier.release(t)
-	require.NoError(t, <-canceled)
-	var capacity *store.CapacityError
-	require.ErrorAs(t, <-invited, &capacity)
-	require.Equal(t, &store.CapacityError{Resource: store.CapacitySeats, Count: 11, Limit: 10, Increase: 1}, capacity)
-	count, err := f.store.CountSeatOccupyingUsers(f.ctx, "cloud")
-	require.NoError(t, err)
-	require.Equal(t, 11, count)
-	require.NoError(t, setSeatMembers(f.ctx, f.store, "cloud", members...))
-	require.NoError(t, setSeatMembers(f.ctx, f.store, "cloud", members[:9]...))
-	require.NoError(t, setSeatMembers(f.ctx, f.store, "cloud", members[:10]...))
-}
 
 func TestCloudPreviewRechecksTierAfterWaiting(t *testing.T) {
 	ctx := t.Context()
@@ -80,7 +28,8 @@ func TestCloudPreviewRechecksTierAfterWaiting(t *testing.T) {
 	blocker, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer blocker.Rollback()
-	require.NoError(t, store.AcquireAdvisoryXactLockWithStringKey(ctx, blocker, store.AdvisoryLockKeySeatQuota, "ws"))
+	_, err = blocker.ExecContext(ctx, `SELECT 1 FROM workspace WHERE resource_id = 'ws' FOR UPDATE`)
+	require.NoError(t, err)
 	reservation := make(chan error, 1)
 	go func() {
 		ok, err := stores.CompareAndSwapCloudSubscription(ctx, "ws", current, &storepb.SubscriptionPayload{
@@ -91,20 +40,24 @@ func TestCloudPreviewRechecksTierAfterWaiting(t *testing.T) {
 		}
 		reservation <- err
 	}()
-	waitForSeatWriters(t, db, 1, 0)
 	deletion := make(chan error, 1)
 	go func() { deletion <- stores.DeleteCloudWorkspace(ctx, "ws") }()
-	waitForSeatWriters(t, db, 2, 0)
-	renewed, err := stores.UpsertSubscription(ctx, "ws", &storepb.SubscriptionPayload{
-		Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_ACTIVE, Seat: 15,
-	})
-	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := db.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`).Scan(&waiting)
+		return err == nil && waiting == 2
+	}, 10*time.Second, 10*time.Millisecond)
+	var renewed time.Time
+	require.NoError(t, blocker.QueryRowContext(ctx, `UPDATE subscription
+		SET payload = jsonb_set(payload, '{status}', '"ACTIVE"'), updated_at = clock_timestamp()
+		WHERE workspace = 'ws' RETURNING updated_at`).Scan(&renewed))
 	require.NoError(t, blocker.Commit())
 	require.NoError(t, <-reservation)
 	require.ErrorIs(t, <-deletion, store.ErrCloudBillingUnresolved)
 	after, err := stores.GetSubscriptionByWorkspace(ctx, "ws")
 	require.NoError(t, err)
-	require.Equal(t, renewed.UpdatedAt, after.UpdatedAt)
+	require.Equal(t, renewed, after.UpdatedAt)
 	require.Equal(t, storepb.SubscriptionPayload_TEAM, after.Payload.Plan)
 	require.Equal(t, storepb.SubscriptionPayload_ACTIVE, after.Payload.Status)
 	_, err = stores.GetWorkspacePricingVersion(ctx, "ws")

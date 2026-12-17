@@ -168,6 +168,7 @@ func checkCloudSeatPurchase(t *testing.T, mode common.ReleaseMode) {
 		require.NoError(t, err)
 		require.Equal(t, v1pb.PlanType_CLOUD, current.Msg.Plan)
 		require.Equal(t, total, current.Msg.Entitlements.MaximumSeatCount)
+		requireSeatGuardLimit(ctx, t, s, int(total))
 		require.Equal(t, int32(10), current.Msg.Entitlements.MaximumInstanceCount)
 		require.Contains(t, current.Msg.Entitlements.Features, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW)
 		require.Empty(t, current.Msg.Etag)
@@ -353,16 +354,14 @@ func TestDeclinedEditRacingCloudRenewal(t *testing.T) {
 	renewal, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer renewal.Rollback()
-	require.NoError(t, store.AcquireAdvisoryXactLockWithStringKey(ctx, renewal, store.AdvisoryLockKeySeatQuota, workspace))
+	var renewalPID int
+	require.NoError(t, renewal.QueryRowContext(ctx, `SELECT pg_backend_pid() FROM workspace WHERE resource_id = $1 FOR UPDATE`, workspace).Scan(&renewalPID))
 	done := make(chan error, 1)
 	go func() { done <- s.finishCloudSeatEdit(ctx, workspace, order, true) }()
 	require.Eventually(t, func() bool {
 		var waiting bool
 		err := db.QueryRowContext(ctx, `SELECT EXISTS (
-			SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
-			AND classid = $1 AND objid = hashtext($2)::oid
-			AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))`,
-			int64(store.AdvisoryLockKeySeatQuota), workspace).Scan(&waiting)
+			SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))`, renewalPID).Scan(&waiting)
 		return err == nil && waiting
 	}, 10*time.Second, 10*time.Millisecond)
 	end := time.Now().UTC().Truncate(time.Second).AddDate(0, 1, 0)
@@ -558,6 +557,10 @@ func TestPreviewLegacyTeamReplacement(t *testing.T) {
 	require.Equal(t, end.Add(24*time.Hour), paid.ExpiresTime.AsTime())
 
 	deliver(stripego.EventTypeCustomerSubscriptionDeleted, "sub_new", now, end, "12", "15")
+	last := billing()
+	deliver(stripego.EventTypeInvoicePaid, "sub_old", now, end, "8", "10")
+	require.Equal(t, last.UpdatedAt, billing().UpdatedAt)
+	require.Equal(t, v1pb.PlanType_CLOUD, subscription().Plan)
 	reserved, err := s.store.CompareAndSwapCloudSubscription(ctx, workspace, billing(), &storepb.SubscriptionPayload{
 		Plan: storepb.SubscriptionPayload_CLOUD, CloudCheckoutId: "checkout", Seat: 13,
 	})

@@ -112,6 +112,10 @@ func (s *Store) GetWorkspacePricingVersion(ctx context.Context, workspaceID stri
 	return getWorkspacePricingVersion(ctx, s.GetDB(), workspaceID)
 }
 
+type rowQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 func getWorkspacePricingVersion(ctx context.Context, db rowQuerier, workspaceID string) (storepb.WorkspacePayload_PricingVersion, error) {
 	var data []byte
 	if err := db.QueryRowContext(ctx, `
@@ -136,7 +140,7 @@ func getWorkspacePricingVersion(ctx context.Context, db rowQuerier, workspaceID 
 // A nil preview leaves unmarked workspaces on tiered pricing.
 type CloudPricingPreview func(workspace, license string) bool
 
-// SetCloudPricingPreview installs the same policy for transactional quota and billing writes.
+// SetCloudPricingPreview lets billing writes recheck preview eligibility under the workspace lock.
 func (s *Store) SetCloudPricingPreview(preview CloudPricingPreview) {
 	s.cloudPricingPreview = preview
 }
@@ -369,9 +373,6 @@ func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) err
 		return err
 	}
 	defer tx.Rollback()
-	if err := lockSeatQuota(ctx, tx, resourceID); err != nil {
-		return err
-	}
 	eligible, err := s.lockBillingWorkspace(ctx, tx, resourceID, true)
 	if err != nil {
 		return errors.Wrap(err, "failed to lock Cloud workspace")
@@ -441,14 +442,6 @@ func (s *Store) FindWorkspace(ctx context.Context, find *FindWorkspaceMessage) (
 // in a currently valid workspace IAM policy binding, directly or via a group.
 // Returns workspaces sorted by name.
 func (s *Store) ListWorkspacesByEmail(ctx context.Context, find *FindWorkspaceMessage) ([]*WorkspaceMessage, error) {
-	return listWorkspacesByEmail(ctx, s.GetDB(), find)
-}
-
-type workspaceQuerier interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}
-
-func listWorkspacesByEmail(ctx context.Context, db workspaceQuerier, find *FindWorkspaceMessage) ([]*WorkspaceMessage, error) {
 	memberName := common.FormatUserEmail(find.Email)
 
 	// Check direct membership OR group membership:
@@ -493,7 +486,7 @@ func listWorkspacesByEmail(ctx context.Context, db workspaceQuerier, find *FindW
 		return nil, errors.Wrapf(err, "failed to build sql")
 	}
 
-	rows, err := db.QueryContext(ctx, query, args...)
+	rows, err := s.GetDB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to find workspaces by member")
 	}

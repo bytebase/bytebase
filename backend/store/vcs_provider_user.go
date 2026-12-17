@@ -46,7 +46,7 @@ func (s *Store) CountActiveVCSProviderUsers(ctx context.Context, workspace strin
 
 // TouchVCSProviderUser refreshes an active VCS provider user, or inserts/reactivates
 // one when doing so would not exceed the active user limit.
-func (s *Store) TouchVCSProviderUser(ctx context.Context, workspace string, user *VCSProviderUserMessage, activeWindow time.Duration) (bool, error) {
+func (s *Store) TouchVCSProviderUser(ctx context.Context, workspace string, user *VCSProviderUserMessage, activeWindow time.Duration, limit int) (bool, error) {
 	payload := user.Payload
 	if payload == nil {
 		payload = &storepb.VCSProviderUserPayload{}
@@ -105,23 +105,11 @@ func (s *Store) TouchVCSProviderUser(ctx context.Context, workspace string, user
 		return true, nil
 	}
 
-	// VCS authors have a separate rolling count but share the seat ceiling.
-	// A renewal or cancellation can commit while waiting for the author lock.
-	if s.capacityResolver == nil {
-		return false, errors.New("VCS provider user capacity resolver is not configured")
-	}
-	if err := lockSeatQuota(ctx, tx, workspace); err != nil {
-		return false, err
-	}
-	limits, err := s.capacityResolver(ctx, tx, workspace, CapacitySeats)
-	if err != nil {
-		return false, err
-	}
 	count, err := countActiveVCSProviderUsersTx(ctx, tx, workspace, activeWindow)
 	if err != nil {
 		return false, err
 	}
-	if count >= limits.Seats {
+	if count >= limit {
 		if err := tx.Commit(); err != nil {
 			return false, errors.Wrapf(err, "failed to commit transaction")
 		}

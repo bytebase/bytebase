@@ -266,6 +266,10 @@ func (s *UserService) CreateUser(ctx context.Context, request *connect.Request[v
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate password hash"))
 	}
 
+	if err := s.preAddUserGuard(ctx, workspaceID); err != nil {
+		return nil, err
+	}
+
 	user, err := s.store.CreateUser(ctx, &store.UserMessage{
 		Email:        email,
 		Name:         request.Msg.User.Title,
@@ -274,7 +278,7 @@ func (s *UserService) CreateUser(ctx context.Context, request *connect.Request[v
 		Profile:      &storepb.UserProfile{},
 	})
 	if err != nil {
-		return nil, membershipWriteError(errors.Wrap(err, "failed to create user"))
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create user"))
 	}
 
 	userResponse, err := convertToUser(ctx, s.iamManager, user)
@@ -556,9 +560,13 @@ func (s *UserService) UndeleteUser(ctx context.Context, request *connect.Request
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("user %q is already active", email))
 	}
 
+	if err := s.preUndeleteUserGuard(ctx, workspaceID, user); err != nil {
+		return nil, err
+	}
+
 	user, err = s.store.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: &undeletePatch})
 	if err != nil {
-		return nil, membershipWriteError(err)
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
 	v1User, err := convertToUser(ctx, s.iamManager, user)
@@ -624,7 +632,7 @@ func (s *UserService) UpdateEmail(ctx context.Context, request *connect.Request[
 	// Update the email
 	user, err = s.store.UpdateUserEmail(ctx, user, request.Msg.Email)
 	if err != nil {
-		return nil, membershipWriteError(errors.Wrap(err, "failed to update user email"))
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update user email"))
 	}
 
 	v1User, err := convertToUser(ctx, s.iamManager, user)
@@ -1541,11 +1549,128 @@ func generateRecoveryCodes(n int) ([]string, error) {
 	return recoveryCodes, nil
 }
 
-func membershipWriteError(err error) error {
-	if quotaErr := capacityError(err); quotaErr != nil {
-		return quotaErr
+// countUsersInIamPolicy counts distinct user members in an IAM policy,
+// expanding group memberships. When allUsers is present and not in SaaS mode,
+// returns the total active principal count instead. Soft-deleted principals do
+// not occupy a seat, so emails whose principal is deleted are excluded; emails
+// without a principal yet (e.g. pending SaaS invites) are still counted.
+func countUsersInIamPolicy(ctx context.Context, s *store.Store, workspaceID string, policy *storepb.IamPolicy, saas bool) (int, error) {
+	emails := make(map[string]struct{})
+	var groupRefs []string
+	for _, binding := range policy.Bindings {
+		for _, member := range binding.Members {
+			if member == common.AllUsers {
+				if !saas {
+					return s.CountActivePrincipals(ctx)
+				}
+				continue
+			}
+			if strings.HasPrefix(member, "users/") {
+				// Principal emails are stored lower-cased, but IAM members may keep
+				// mixed casing; normalize so dedup and the deleted lookup below match.
+				emails[strings.ToLower(strings.TrimPrefix(member, "users/"))] = struct{}{}
+			} else if strings.HasPrefix(member, "groups/") {
+				groupRefs = append(groupRefs, strings.TrimPrefix(member, "groups/"))
+			}
+		}
 	}
-	return connect.NewError(connect.CodeInternal, err)
+	for _, ref := range groupRefs {
+		members, _ := s.GetGroupMembersSnapshot(ctx, workspaceID, "groups/"+ref)
+		for member := range members {
+			if strings.HasPrefix(member, "users/") {
+				emails[strings.ToLower(strings.TrimPrefix(member, "users/"))] = struct{}{}
+			}
+		}
+	}
+	if len(emails) == 0 {
+		return 0, nil
+	}
+	emailList := make([]string, 0, len(emails))
+	for email := range emails {
+		emailList = append(emailList, email)
+	}
+	// Pass an empty workspace to look up principals by email only: the seat set is
+	// already derived from policy, we just need each principal's deleted state.
+	users, err := s.BatchGetUsersByEmails(ctx, "", emailList)
+	if err != nil {
+		return 0, errors.Wrapf(err, "failed to batch get users by emails")
+	}
+	deleted := 0
+	for _, user := range users {
+		if user.MemberDeleted {
+			if _, ok := emails[user.Email]; ok {
+				deleted++
+			}
+		}
+	}
+	return len(emails) - deleted, nil
+}
+
+// userCountGuard checks seat limits before adding a new IAM member (e.g. SSO login).
+// Uses >= because the new user has not been counted yet.
+// If policy is nil, reads the current workspace IAM policy.
+func userCountGuard(ctx context.Context, s *store.Store, licenseService *enterprise.LicenseService, workspaceID string, policy *storepb.IamPolicy, saas bool) error {
+	if policy == nil {
+		p, err := s.GetWorkspaceIamPolicy(ctx, workspaceID)
+		if err != nil {
+			return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get workspace IAM policy"))
+		}
+		policy = p.Policy
+	}
+	entitlements, err := licenseService.Entitlements(ctx, workspaceID)
+	if err != nil {
+		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	userLimit := entitlements.UserLimit
+	count, err := countUsersInIamPolicy(ctx, s, workspaceID, policy, saas)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count users in IAM policy"))
+	}
+	if count >= userLimit {
+		return connect.NewError(connect.CodeResourceExhausted, errors.Errorf("workspace has %d users, reaching the limit of %d", count, userLimit))
+	}
+	return nil
+}
+
+// preAddUserGuard checks seat limits before creating a principal.
+// Only enforces when the IAM policy contains allUsers, because without allUsers
+// a new principal does not occupy a seat until explicitly added to IAM.
+func (s *UserService) preAddUserGuard(ctx context.Context, workspaceID string) error {
+	p, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get workspace IAM policy"))
+	}
+	if !policyContainsAllUsers(p.Policy) {
+		return nil
+	}
+	return userCountGuard(ctx, s.store, s.licenseService, workspaceID, p.Policy, s.profile.SaaS)
+}
+
+// preUndeleteUserGuard checks seat limits before reactivating a principal.
+// A soft-deleted principal does not occupy a seat, so undeleting one that is
+// already referenced by workspace IAM (via allUsers, a direct binding, or a
+// group) re-occupies a seat and must respect the limit. When the principal is
+// not referenced, undeleting adds no seat and is always allowed.
+func (s *UserService) preUndeleteUserGuard(ctx context.Context, workspaceID string, user *store.UserMessage) error {
+	p, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get workspace IAM policy"))
+	}
+	if len(utils.GetUserIAMPolicyBindings(ctx, s.store, workspaceID, user, p.Policy)) == 0 {
+		return nil
+	}
+	return userCountGuard(ctx, s.store, s.licenseService, workspaceID, p.Policy, s.profile.SaaS)
+}
+
+func policyContainsAllUsers(policy *storepb.IamPolicy) bool {
+	for _, binding := range policy.Bindings {
+		for _, member := range binding.Members {
+			if member == common.AllUsers {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isUserWorkspaceAdmin(ctx context.Context, stores *store.Store, user *store.UserMessage, workspaceID string) (bool, error) {

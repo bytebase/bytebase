@@ -261,7 +261,7 @@ func (s *AuthService) Login(ctx context.Context, req *connect.Request[v1pb.Login
 		}
 		workspaceID, err = s.provisionResolvedWorkspace(ctx, loginUser.Email, targetWorkspaceID, isMember)
 		if err != nil {
-			return nil, membershipWriteError(errors.Wrap(err, "failed to provision workspace"))
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to provision workspace"))
 		}
 	}
 	setAuditWorkspaceID(ctx, workspaceID)
@@ -313,7 +313,12 @@ func (s *AuthService) needResetPassword(ctx context.Context, user *store.UserMes
 		if !restriction.PasswordRestriction.GetRequireResetPasswordForFirstLogin() {
 			return false
 		}
-		count, err := s.firstLoginUserCount(ctx, workspaceID)
+		iamPolicy, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
+		if err != nil {
+			slog.Error("failed to get workspace IAM policy", log.BBError(err), slog.String("workspace", workspaceID))
+			return false
+		}
+		count, err := countUsersInIamPolicy(ctx, s.store, workspaceID, iamPolicy.Policy, s.profile.SaaS)
 		if err != nil {
 			slog.Error("failed to count users in workspace IAM policy", log.BBError(err), slog.String("workspace", workspaceID))
 			return false
@@ -333,23 +338,6 @@ func (s *AuthService) needResetPassword(ctx context.Context, user *store.UserMes
 	}
 
 	return false
-}
-
-func (s *AuthService) firstLoginUserCount(ctx context.Context, workspaceID string) (int, error) {
-	// With self-hosted allUsers, pending invitations reserve seats but do
-	// not end the first administrator's password reset exemption.
-	if !s.profile.SaaS {
-		iam, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
-		if err != nil {
-			return 0, err
-		}
-		for _, b := range iam.Policy.GetBindings() {
-			if slices.Contains(b.Members, common.AllUsers) {
-				return s.store.CountActivePrincipals(ctx)
-			}
-		}
-	}
-	return s.store.CountSeatOccupyingUsers(ctx, workspaceID)
 }
 
 // Signup registers a new user account (self-service).
@@ -426,7 +414,7 @@ func (s *AuthService) Signup(ctx context.Context, req *connect.Request[v1pb.Sign
 
 	workspaceID, err = s.provisionResolvedWorkspace(ctx, email, targetWorkspaceID, targetIsMember)
 	if err != nil {
-		return nil, membershipWriteError(errors.Wrap(err, "failed to provision workspace"))
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to provision workspace"))
 	}
 
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(request.Password), bcrypt.DefaultCost)
@@ -442,7 +430,7 @@ func (s *AuthService) Signup(ctx context.Context, req *connect.Request[v1pb.Sign
 		Profile:      &storepb.UserProfile{},
 	})
 	if err != nil {
-		return nil, membershipWriteError(errors.Wrap(err, "failed to create user"))
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create user"))
 	}
 
 	// Step 3: Generate token and finalize login. Signup is always web-based —

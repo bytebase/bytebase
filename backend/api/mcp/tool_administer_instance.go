@@ -404,8 +404,10 @@ func instanceLayouts(c *instanceCreation, instanceID string, notActivated bool, 
 		whole = append(whole, formChange{text: instanceNotActivated})
 		notes += " " + instanceNotActivated
 	}
-	// Activation can consume a licensed slot, so the form names it in the
-	// question or beside the environment when space is tight.
+	// Activation can take one of the license's fixed number of instance
+	// licenses (InstanceService.checkActivationLimit), so the form names it: in
+	// the question, or beside the environment when that keeps the question to
+	// one row.
 	plain := fmt.Sprintf("Add instance %q to %q", instanceID, c.projectID)
 	question, dense := plain, plain
 	if c.request.GetInstance().GetActivation() {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
+	"github.com/bytebase/bytebase/backend/enterprise"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -29,15 +30,18 @@ type ReleaseService struct {
 	v1connect.UnimplementedReleaseServiceHandler
 	store     *store.Store
 	dbFactory *dbfactory.DBFactory
+	license   *enterprise.LicenseService
 }
 
 func NewReleaseService(
 	store *store.Store,
 	dbFactory *dbfactory.DBFactory,
+	licenseService *enterprise.LicenseService,
 ) *ReleaseService {
 	return &ReleaseService{
 		store:     store,
 		dbFactory: dbFactory,
+		license:   licenseService,
 	}
 }
 
