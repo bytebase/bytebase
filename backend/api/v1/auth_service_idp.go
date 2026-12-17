@@ -3,7 +3,6 @@ package v1
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 
@@ -13,7 +12,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/idp/ldap"
@@ -95,13 +93,12 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	if user != nil && user.MemberDeleted {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("user has been deactivated by administrators"))
 	}
-	// User login through global SSO, then we should auth-resolve the workspace id.
+	// Only a successful lookup with no membership may provision a default workspace.
 	if user != nil && workspaceID == "" {
-		wsID, err := s.resolveWorkspaceForLogin(ctx, user, "")
+		workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, "")
 		if err != nil {
-			slog.Warn("failed to resolve workspace", slog.String("user", user.Email), log.BBError(err))
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
 		}
-		workspaceID = wsID
 	}
 	// First time login through SSO
 	if user == nil {

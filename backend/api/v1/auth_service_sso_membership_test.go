@@ -4,16 +4,68 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 )
+
+func TestGlobalSSOExistingUserWorkspaceResolution(t *testing.T) {
+	t.Setenv("EMAIL_CONFIG", "")
+	t.Setenv("GEMINI_API_KEY", "")
+	const email = "member@example.com"
+	for _, tc := range []struct {
+		name        string
+		saas        bool
+		lookupFails bool
+	}{
+		{name: "Cloud lookup failure", saas: true, lookupFails: true},
+		{name: "self-hosted lookup failure", lookupFails: true},
+		{name: "Cloud without membership", saas: true},
+		{name: "self-hosted without membership"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			subscriptions, _ := newTestSubscriptionService(t, tc.saas)
+			stores, licenses := subscriptions.store, subscriptions.licenseService
+			manager, err := iam.NewManager(stores, licenses, tc.saas)
+			require.NoError(t, err)
+			service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: tc.saas, ExternalURL: "https://example.com"}, manager)
+			_, err = stores.CreateUser(ctx, &store.UserMessage{Email: email, Type: storepb.PrincipalType_END_USER})
+			require.NoError(t, err)
+			if tc.lookupFails {
+				_, err = stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: "existing"}, email)
+				require.NoError(t, err)
+				// Keep the matching member but make its binding unreadable. Workspace creation still works.
+				_, err = stores.GetDB().ExecContext(ctx, `
+					UPDATE policy SET payload = jsonb_set(payload, '{bindings,0,role}', '42')
+					WHERE workspace = 'existing' AND resource_type = 'WORKSPACE'
+					  AND resource = 'workspaces/existing' AND type = 'IAM'`)
+				require.NoError(t, err)
+			}
+
+			resp, err := service.Login(ctx, connect.NewRequest(globalSSOSignupRequest(t, stores, email)))
+			if tc.lookupFails {
+				require.ErrorContains(t, err, "failed to resolve workspace")
+				require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+				require.Nil(t, resp)
+			} else {
+				require.NoError(t, err)
+				require.NotEmpty(t, resp.Msg.GetUser().GetWorkspace())
+			}
+			var count int
+			require.NoError(t, stores.GetDB().QueryRowContext(ctx, "SELECT count(*) FROM workspace").Scan(&count))
+			require.Equal(t, 1, count)
+		})
+	}
+}
 
 func TestSSOPreservesConcurrentInvitation(t *testing.T) {
 	t.Setenv("EMAIL_CONFIG", "")
