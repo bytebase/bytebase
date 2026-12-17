@@ -34,5 +34,10 @@ func RunExecutorOnce(ctx context.Context, driverCtx context.Context, exec Execut
 		}
 	}()
 
+	// Executors write to the store before they use driverCtx, so a task run that
+	// was canceled while it was starting must not reach them.
+	if err := driverCtx.Err(); err != nil {
+		return nil, err
+	}
 	return exec.RunOnce(ctx, driverCtx, task, taskRunUID)
 }
