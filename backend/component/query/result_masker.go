@@ -17,6 +17,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -41,13 +42,14 @@ type projectMaskScope struct {
 }
 
 type queryMasker struct {
-	store    *store.Store
-	eval     *maskingEvaluator
-	dbs      map[string]*dbMaskScope
-	projects map[string]*projectMaskScope
+	store     *store.Store
+	getSchema parser.GetDBSchemaFunc
+	eval      *maskingEvaluator
+	dbs       map[string]*dbMaskScope
+	projects  map[string]*projectMaskScope
 }
 
-func newQueryMasker(ctx context.Context, stores *store.Store) (*queryMasker, error) {
+func newQueryMasker(ctx context.Context, stores *store.Store, getSchema parser.GetDBSchemaFunc) (*queryMasker, error) {
 	ws := common.GetWorkspaceIDFromContext(ctx)
 	classification, err := stores.GetDataClassificationSetting(ctx, ws)
 	if err != nil {
@@ -62,7 +64,7 @@ func newQueryMasker(ctx context.Context, stores *store.Store) (*queryMasker, err
 		return nil, errors.Wrap(err, "failed to find semantic types setting")
 	}
 	return &queryMasker{
-		store: stores, eval: newMaskingEvaluator(rulePolicy, classification, semanticTypes),
+		store: stores, getSchema: getSchema, eval: newMaskingEvaluator(rulePolicy, classification, semanticTypes),
 		dbs: make(map[string]*dbMaskScope), projects: make(map[string]*projectMaskScope),
 	}, nil
 }
@@ -102,7 +104,7 @@ func (m *queryMasker) preload(ctx context.Context, instanceID string, dbNames []
 		if m.dbs[name] == nil {
 			m.dbs[name] = &dbMaskScope{}
 		}
-		schema, err := m.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{Workspace: ws, InstanceID: instanceID, DatabaseName: name})
+		schema, err := m.getSchema(ctx, &store.FindDBSchemaMessage{Workspace: ws, InstanceID: instanceID, DatabaseName: name})
 		if err != nil {
 			return errors.Wrapf(err, "failed to get db schema for %q", name)
 		}

@@ -19,7 +19,7 @@ import (
 // connect string must name one service at addresses that a data source of
 // exactly one candidate database matches exactly. Otherwise the database is nil
 // and the string says why.
-func resolveLink(ctx context.Context, s *store.Store, linker omnianalysis.DatabaseLinker, engine storepb.Engine, instanceID, linkName, schemaName string) (*store.DatabaseMessage, string, error) {
+func resolveLink(ctx context.Context, s *store.Store, getSchema GetDBSchemaFunc, linker omnianalysis.DatabaseLinker, engine storepb.Engine, instanceID, linkName, schemaName string) (*store.DatabaseMessage, string, error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	databases, err := s.ListDatabases(ctx, &store.FindDatabaseMessage{
 		Workspace:  workspaceID,
@@ -32,7 +32,7 @@ func resolveLink(ctx context.Context, s *store.Store, linker omnianalysis.Databa
 	// first one that names the link has every definition of it.
 	var link *metadatapb.LinkedDatabaseMetadata
 	for _, database := range databases {
-		meta, err := getDatabase(ctx, s, database.InstanceID, database.DatabaseName)
+		meta, err := getDatabase(ctx, getSchema, database.InstanceID, database.DatabaseName)
 		if err != nil {
 			return nil, "", err
 		}

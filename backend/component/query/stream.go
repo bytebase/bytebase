@@ -96,12 +96,12 @@ func (e Env) streamStatements(
 	var qm *queryMasker
 	var docPlan *documentMaskingPlan
 	if maskingEnabled {
-		if qm, err = newQueryMasker(ctx, e.Store); err != nil {
+		if qm, err = newQueryMasker(ctx, e.Store, e.schemas.get); err != nil {
 			return 0, preExecErr(connect.NewError(connect.CodeInternal, errors.New(err.Error())))
 		}
 		if columnMasking {
 			if unresolved := unresolvedColumnDatabases(spans, instance); len(unresolved) > 0 {
-				if err := syncDatabaseMetadata(ctx, e.Store, e.Syncer, instance, unresolved); err != nil {
+				if err := e.syncDatabaseMetadata(ctx, instance, unresolved); err != nil {
 					return 0, preExecErr(err)
 				}
 				qm.invalidateSchemas(unresolved)
@@ -428,7 +428,7 @@ func (s *exportResultStream) syncSpanMetadataIfNeeded() error {
 		if s.syncDBs != nil {
 			syncErr = s.syncDBs(s.ctx, pending)
 		} else {
-			syncErr = syncDatabaseMetadata(s.ctx, s.env.Store, s.env.Syncer, s.instance, pending)
+			syncErr = s.env.syncDatabaseMetadata(s.ctx, s.instance, pending)
 		}
 		if syncErr != nil {
 			return syncErr
