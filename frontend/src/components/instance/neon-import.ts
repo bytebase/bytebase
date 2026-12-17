@@ -67,10 +67,11 @@ export function branchKey(branch: NeonBranch): string {
 }
 
 export function branchLabel(branch: NeonBranch): string {
-  return `${branch.projectTitle || branch.projectId} / ${branch.branchTitle || branch.branchId}`;
+  return branch.projectTitle || branch.projectId;
 }
 
-// A branch needs a database to connect to before it can become an instance.
+// A project's default branch needs a database to connect to before it can
+// become an instance.
 export function branchAvailable(branch: NeonBranch): boolean {
   return !branch.discoveryError && branch.databases.length > 0;
 }
@@ -104,13 +105,10 @@ export function neonInstanceId(
   branch: NeonBranch,
   taken: ReadonlySet<string>
 ): string {
-  const parts = [
-    slug(branch.projectTitle || branch.projectId),
-    slug(branch.branchTitle || branch.branchId),
-  ].filter(Boolean);
+  const part = slug(branch.projectTitle) || slug(branch.projectId);
   const fit = (base: string, suffix: string) =>
     `${base.slice(0, RESOURCE_ID_MAX_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;
-  const base = ["neon", ...parts].join("-");
+  const base = part ? `neon-${part}` : "neon";
   let id = fit(base, "");
   for (let n = 2; taken.has(id); n++) {
     id = fit(base, `-${n}`);

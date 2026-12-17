@@ -66,8 +66,9 @@ type Organization struct {
 	Name string `json:"name"`
 }
 type Branch struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Default bool   `json:"default"`
 }
 type Database struct {
 	Name      string `json:"name"`

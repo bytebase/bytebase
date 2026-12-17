@@ -55,10 +55,10 @@ const fixture = (
     Array.from({ length: 25 }, (_, index) => ({
       ...makeDraft(
         create(NeonBranchSchema, {
-          projectId: "project",
-          projectTitle: "storefront",
+          projectId: `project-${index}`,
+          projectTitle: `storefront-${index}`,
           branchId: `br-${index}`,
-          branchTitle: `preview-${index}`,
+          branchTitle: "main",
           databases: [{ name: "app", owner: "app_owner" }],
           roles: ["app_owner", "migrator"],
         })
@@ -152,7 +152,7 @@ test("shows batch progress and one shared state for the active batch", () => {
   expect(screen.getByText(/awaiting.description.*"count":5/)).toBeVisible();
   // The entries of the active batch are named together, with no per-entry state.
   expect(
-    screen.getByText(/storefront \/ preview-20 · storefront \/ preview-21/)
+    screen.getByText(/storefront-20 · storefront-21/)
   ).toBeVisible();
   const notice = screen.getByRole("note");
   expect(notice).toHaveClass("bg-info/10");
@@ -286,7 +286,7 @@ test("an edited instance ID that another entry uses is flagged and held back fro
     screen.getByRole("button", { name: "instance.neon.import.failed.retry-none" })
   ).toBeDisabled();
   // An ID a created entry already holds collides the same way.
-  fireEvent.change(second, { target: { value: "neon-storefront-preview-0" } });
+  fireEvent.change(second, { target: { value: "neon-storefront-0" } });
   expect(second).toHaveAccessibleDescription(
     "instance.neon.sheet.id-duplicate"
   );
@@ -408,8 +408,8 @@ test("created entries are labeled Created with a link and their sync expectation
     screen.getByText('instance.neon.import.created.manual-help{"count":1}')
   ).toBeVisible();
   expect(
-    screen.getByRole("link", { name: /created.open.*storefront \/ preview-0/ })
-  ).toHaveAttribute("href", "/instances/neon-storefront-preview-0");
+    screen.getByRole("link", { name: /created.open.*storefront-0/ })
+  ).toHaveAttribute("href", "/instances/neon-storefront-0");
   expect(screen.queryByText(/ready|synchronized|download/i)).toBeNull();
   fireEvent.click(
     screen.getByRole("button", { name: /created.show-all.*"count":25/ })

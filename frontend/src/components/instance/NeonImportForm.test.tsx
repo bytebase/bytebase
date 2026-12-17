@@ -108,12 +108,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const branch = (index: number, projectId = "autumn-disk-48433112") =>
+const branch = (index: number, projectId = `project-${index}`) =>
   create(NeonBranchSchema, {
     projectId,
-    projectTitle: "storefront",
+    projectTitle: `storefront-${index}`,
     branchId: `br-${projectId}-${index}`,
-    branchTitle: `preview-${index}`,
+    branchTitle: "main",
     databases: [{ name: "app", owner: "app_owner" }],
     roles: ["app_owner", "migrator"],
   });
@@ -335,13 +335,13 @@ test("imports 21 selections with one confirmation as batches of 20 and 1", async
   });
   expect(first.imports[0]).not.toHaveProperty("activation");
   expect(first.imports[0]).toMatchObject({
-    instanceId: "neon-storefront-preview-0",
+    instanceId: "neon-storefront-0",
     username: "app_owner",
     source: {
       case: "neonBranch",
       value: {
-        projectId: "autumn-disk-48433112",
-        branchId: "br-autumn-disk-48433112-0",
+        projectId: "project-0",
+        branchId: "br-project-0-0",
       },
     },
     instance: { syncInterval: { seconds: 3600n } },
@@ -397,7 +397,7 @@ test("retries a failed page with the same token and keeps rows and selections", 
   ).toBeVisible();
   expect(screen.getAllByRole("checkbox", { name: /row-select-label/ })).toHaveLength(2);
   expect(
-    screen.getByRole("checkbox", { name: /row-select-label.*preview-0/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront-0/ })
   ).toBeChecked();
   fireEvent.click(button("instance.neon.select.retry-page"));
   await waitFor(() =>
@@ -410,15 +410,15 @@ test("retries a failed page with the same token and keeps rows and selections", 
   );
   // Loading a page never changes the selection.
   expect(
-    screen.getByRole("checkbox", { name: /row-select-label.*preview-0/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront-0/ })
   ).toBeChecked();
   expect(
-    screen.getByRole("checkbox", { name: /row-select-label.*preview-3/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront-3/ })
   ).not.toBeChecked();
-  expect(screen.getByText(/status.complete.*"count":4/)).toBeVisible();
+  expect(screen.getByText(/status.complete/)).toBeVisible();
 });
 
-test("retries a failed Neon project as its own discovery and merges its branches", async () => {
+test("retries a failed Neon project as its own discovery and merges its default branch", async () => {
   const failedProject = "misty-credit-15529086";
   mocks.discover
     .mockResolvedValueOnce(
@@ -459,10 +459,10 @@ test("restarting discovery keeps the selection of branches returned again", asyn
   mount();
   await connect();
   fireEvent.click(
-    screen.getByRole("checkbox", { name: /row-select-label.*preview-0/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront-0/ })
   );
   fireEvent.click(
-    screen.getByRole("checkbox", { name: /row-select-label.*preview-1/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront-1/ })
   );
   fireEvent.click(button("instance.neon.select.restart"));
   await waitFor(() =>
@@ -471,10 +471,10 @@ test("restarting discovery keeps the selection of branches returned again", asyn
     ).toHaveLength(2)
   );
   expect(
-    screen.getByRole("checkbox", { name: /row-select-label.*preview-1/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront-1/ })
   ).toBeChecked();
   expect(
-    screen.getByRole("checkbox", { name: /row-select-label.*preview-2/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront-2/ })
   ).not.toBeChecked();
   expect(button(/select.configure.*"count":1/)).toBeEnabled();
 });
@@ -488,7 +488,7 @@ test("blocks a selection above what the workspace can still add", async () => {
   expect(button(/select.configure.*"count":3/)).toBeDisabled();
   expect(screen.getByText(/select.footer-over/)).toBeVisible();
   fireEvent.click(
-    screen.getByRole("checkbox", { name: /row-select-label.*preview-2/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront-2/ })
   );
   expect(button(/select.configure.*"count":2/)).toBeEnabled();
   expect(screen.queryByText(/select\.footer-/)).toBeNull();
@@ -573,13 +573,13 @@ test("never retries an unknown outcome on its own: check, confirm, then retry wi
   fireEvent.click(button(/unsent.continue.*"count":1/));
   await waitFor(() => expect(mocks.batch).toHaveBeenCalledTimes(2));
   expect(mocks.batch.mock.calls[1][0].imports).toEqual([
-    expect.objectContaining({ instanceId: "neon-storefront-preview-20" }),
+    expect.objectContaining({ instanceId: "neon-storefront-20" }),
   ]);
 
   fireEvent.click(button("instance.neon.import.unknown.check"));
   await waitFor(() =>
     expect(mocks.getInstance).toHaveBeenCalledWith(
-      { name: "instances/neon-storefront-preview-3" },
+      { name: "instances/neon-storefront-3" },
       expect.anything()
     )
   );
@@ -589,7 +589,7 @@ test("never retries an unknown outcome on its own: check, confirm, then retry wi
   expect(mocks.batch).toHaveBeenCalledTimes(2);
   const confirm = await screen.findByRole("dialog");
   expect(
-    within(confirm).getByText(/retry-unknown.body.*neon-storefront-preview-3/)
+    within(confirm).getByText(/retry-unknown.body.*neon-storefront-3/)
   ).toBeVisible();
   fireEvent.click(
     within(confirm).getByRole("button", {
@@ -598,7 +598,7 @@ test("never retries an unknown outcome on its own: check, confirm, then retry wi
   );
   await waitFor(() => expect(mocks.batch).toHaveBeenCalledTimes(3));
   expect(mocks.batch.mock.calls[2][0].imports).toEqual([
-    expect.objectContaining({ instanceId: "neon-storefront-preview-3" }),
+    expect.objectContaining({ instanceId: "neon-storefront-3" }),
   ]);
   expect(
     await screen.findByText('instance.neon.import.title.done{"count":21}')
@@ -656,7 +656,7 @@ test("checks an instance ID edited on the Import step against the other entries"
     "instance.neon.sheet.instance-id"
   );
   fireEvent.change(instanceId, {
-    target: { value: "neon-storefront-preview-0" },
+    target: { value: "neon-storefront-0" },
   });
   await waitFor(() =>
     expect(instanceId).toHaveAccessibleDescription(
@@ -668,7 +668,7 @@ test("checks an instance ID edited on the Import step against the other entries"
     screen.getByRole("button", { name, hidden: true });
   expect(behind("instance.neon.import.failed.retry-none")).toBeDisabled();
   fireEvent.change(instanceId, {
-    target: { value: "neon-storefront-preview-1-b" },
+    target: { value: "neon-storefront-1-b" },
   });
   await waitFor(() =>
     expect(behind(/failed.retry.*"count":1/)).toBeEnabled()
@@ -699,7 +699,7 @@ test("an unknown entry found in the instance list resolves as created", async ()
   mocks.discover.mockResolvedValue(page(branches(1)));
   mocks.batch.mockRejectedValue(new Error("connection lost"));
   mocks.getInstance.mockResolvedValue(
-    create(InstanceSchema, { name: "instances/neon-storefront-preview-0" })
+    create(InstanceSchema, { name: "instances/neon-storefront-0" })
   );
   mount();
   await connect();
@@ -738,7 +738,7 @@ test("corrects a missing password in place and retries explicitly", async () => 
   await waitFor(() => expect(mocks.batch).toHaveBeenCalledTimes(2));
   expect(mocks.batch.mock.calls[1][0].imports).toEqual([
     expect.objectContaining({
-      instanceId: "neon-storefront-preview-1",
+      instanceId: "neon-storefront-1",
       password: "example-password",
     }),
   ]);

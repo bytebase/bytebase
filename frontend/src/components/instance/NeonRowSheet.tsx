@@ -217,12 +217,13 @@ function RowForm({
     >
       <SheetHeader>
         <SheetTitle className="truncate">
-          {draft.title || branch.branchTitle}
+          {draft.title || branch.projectTitle || branch.projectId}
         </SheetTitle>
         <SheetDescription className="break-words">
           {t("instance.neon.sheet.description", {
             project: branch.projectTitle || branch.projectId,
             projectId: branch.projectId,
+            branch: branch.branchTitle || branch.branchId,
             branchId: branch.branchId,
           })}
         </SheetDescription>

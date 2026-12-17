@@ -10389,7 +10389,7 @@ paths:
         - InstanceService
       summary: DiscoverNeonBranches
       description: |-
-        Discovers Neon branches without persisting the management API key.
+        Discovers each Neon project's default branch without persisting the management API key.
          Permissions required: bb.instances.create
       operationId: InstanceService_DiscoverNeonBranches
       requestBody:
@@ -20855,7 +20855,7 @@ paths:
         - InstanceService
       summary: DiscoverNeonBranches
       description: |-
-        Discovers Neon branches without persisting the management API key.
+        Discovers each Neon project's default branch without persisting the management API key.
          Permissions required: bb.instances.create
       operationId: InstanceService_DiscoverNeonBranches2
       parameters:
