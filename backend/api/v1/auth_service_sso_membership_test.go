@@ -22,12 +22,15 @@ func TestGlobalSSOExistingUserWorkspaceResolution(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "")
 	const email = "member@example.com"
 	for _, tc := range []struct {
-		name        string
-		saas        bool
-		lookupFails bool
+		name          string
+		saas          bool
+		brokenBinding bool
+		preferred     string
 	}{
-		{name: "Cloud lookup failure", saas: true, lookupFails: true},
-		{name: "self-hosted lookup failure", lookupFails: true},
+		{name: "Cloud lookup failure", saas: true, brokenBinding: true},
+		{name: "self-hosted lookup failure", brokenBinding: true},
+		{name: "Cloud prefers requested workspace", saas: true, brokenBinding: true, preferred: "healthy"},
+		{name: "self-hosted prefers requested workspace", brokenBinding: true, preferred: "healthy"},
 		{name: "Cloud without membership", saas: true},
 		{name: "self-hosted without membership"},
 	} {
@@ -40,7 +43,7 @@ func TestGlobalSSOExistingUserWorkspaceResolution(t *testing.T) {
 			service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: tc.saas, ExternalURL: "https://example.com"}, manager)
 			_, err = stores.CreateUser(ctx, &store.UserMessage{Email: email, Type: storepb.PrincipalType_END_USER})
 			require.NoError(t, err)
-			if tc.lookupFails {
+			if tc.brokenBinding {
 				_, err = stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: "existing"}, email)
 				require.NoError(t, err)
 				// Keep the matching member but make its binding unreadable. Workspace creation still works.
@@ -51,18 +54,30 @@ func TestGlobalSSOExistingUserWorkspaceResolution(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			resp, err := service.Login(ctx, connect.NewRequest(globalSSOSignupRequest(t, stores, email)))
-			if tc.lookupFails {
+			req := globalSSOSignupRequest(t, stores, email)
+			wantCount := 1
+			if tc.preferred != "" {
+				_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: tc.preferred}, email)
+				require.NoError(t, err)
+				req.Workspace = new(common.FormatWorkspace(tc.preferred))
+				wantCount = 2
+			}
+			resp, err := service.Login(ctx, connect.NewRequest(req))
+			switch {
+			case tc.preferred != "":
+				require.NoError(t, err)
+				require.Equal(t, req.GetWorkspace(), resp.Msg.GetUser().GetWorkspace())
+			case tc.brokenBinding:
 				require.ErrorContains(t, err, "failed to resolve workspace")
 				require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 				require.Nil(t, resp)
-			} else {
+			default:
 				require.NoError(t, err)
 				require.NotEmpty(t, resp.Msg.GetUser().GetWorkspace())
 			}
 			var count int
 			require.NoError(t, stores.GetDB().QueryRowContext(ctx, "SELECT count(*) FROM workspace").Scan(&count))
-			require.Equal(t, 1, count)
+			require.Equal(t, wantCount, count)
 		})
 	}
 }

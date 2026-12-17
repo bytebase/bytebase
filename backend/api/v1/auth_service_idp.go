@@ -93,13 +93,6 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	if user != nil && user.MemberDeleted {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("user has been deactivated by administrators"))
 	}
-	// Only a successful lookup with no membership may provision a default workspace.
-	if user != nil && workspaceID == "" {
-		workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, "")
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
-		}
-	}
 	// First time login through SSO
 	if user == nil {
 		if workspaceID != "" {
@@ -135,20 +128,20 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 		}
 
 		user = newUser
-		// An invitation can predate the principal created by a first global SSO login.
-		if workspaceID == "" {
-			preferredWS, _ := parseOptionalWorkspace(request.Workspace)
-			workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, preferredWS)
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
-			}
-		}
 	} else if idp.Workspace != "" {
 		if err := s.store.EnsureWorkspaceMembership(ctx, email, idp.Workspace); err != nil {
 			return nil, membershipWriteError(errors.Wrap(err, "failed to add user to workspace"))
 		}
 	}
 
+	// An invitation can predate the principal created by a first global SSO login.
+	if workspaceID == "" {
+		preferredWS, _ := parseOptionalWorkspace(request.Workspace)
+		workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, preferredWS)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
+		}
+	}
 	if workspaceID == "" {
 		workspaceID, err = s.createSignupWorkspace(ctx, email, "Default Workspace")
 		if err != nil {
