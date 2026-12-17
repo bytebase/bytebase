@@ -120,7 +120,7 @@ func (s *DatabaseService) GetDatabase(ctx context.Context, req *connect.Request[
 	if databaseMessage == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", req.Msg.Name))
 	}
-	database, err := s.convertToDatabase(ctx, databaseMessage)
+	database, err := s.convertToDatabase(ctx, databaseMessage, s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx)))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert database"))
 	}
@@ -184,6 +184,7 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *connect.Re
 	databases := make([]*v1pb.Database, 0, len(req.Msg.Names))
 	// The databases of one request usually share a project, so each project is checked once.
 	granted := map[string]bool{}
+	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
 	for _, name := range req.Msg.Names {
 		projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(name)
 		if err != nil {
@@ -213,7 +214,7 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *connect.Re
 			common.SetPermissionDenied(ctx)
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", name))
 		}
-		database, err := s.convertToDatabase(ctx, databaseMessage)
+		database, err := s.convertToDatabase(ctx, databaseMessage, activated)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert database"))
 		}
@@ -421,8 +422,9 @@ func (s *DatabaseService) listDatabasePage(ctx context.Context, find *store.Find
 	}
 
 	var databases []*v1pb.Database
+	activated := s.licenseService.InstanceActivation(ctx, find.Workspace)
 	for _, databaseMessage := range databaseMessages {
-		database, err := s.convertToDatabase(ctx, databaseMessage)
+		database, err := s.convertToDatabase(ctx, databaseMessage, activated)
 		if err != nil {
 			return nil, "", connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert database"))
 		}
@@ -516,7 +518,7 @@ func (s *DatabaseService) UpdateDatabase(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("%v", err.Error()))
 	}
 
-	database, err := s.convertToDatabase(ctx, updatedDatabase)
+	database, err := s.convertToDatabase(ctx, updatedDatabase, s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx)))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert database"))
 	}
@@ -1103,7 +1105,7 @@ func (s *DatabaseService) getDiffSchemaInstance(ctx context.Context, request *v1
 	return instance, nil
 }
 
-func (s *DatabaseService) convertToDatabase(ctx context.Context, database *store.DatabaseMessage) (*v1pb.Database, error) {
+func (s *DatabaseService) convertToDatabase(ctx context.Context, database *store.DatabaseMessage, activated func(*store.InstanceMessage) bool) (*v1pb.Database, error) {
 	instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &database.InstanceID,
@@ -1115,10 +1117,7 @@ func (s *DatabaseService) convertToDatabase(ctx context.Context, database *store
 		return nil, errors.Errorf("instance %q not found", database.InstanceID)
 	}
 
-	instanceResource := convertToV1InstanceResource(
-		instance,
-		s.licenseService.IsInstanceEffectivelyActivated(ctx, common.GetWorkspaceIDFromContext(ctx), instance),
-	)
+	instanceResource := convertToV1InstanceResource(instance, activated(instance))
 	return &v1pb.Database{
 		Name:                 formatDatabaseResourceName(instance, database),
 		State:                convertDeletedToState(database.Deleted),

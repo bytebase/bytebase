@@ -353,7 +353,6 @@ func TestWorkspacePricingVersion(t *testing.T) {
 	} {
 		_, err := s.store.UpsertSubscription(ctx, workspace, &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_TEAM, Status: status})
 		require.NoError(t, err)
-		licenses.InvalidateCache(workspace)
 		current, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
 		require.NoError(t, err)
 		require.True(t, proto.Equal(initial.Msg, current.Msg))

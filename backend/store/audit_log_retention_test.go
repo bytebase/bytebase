@@ -212,7 +212,6 @@ func setAuditLogLicense(ctx context.Context, t *testing.T, stores *store.Store, 
 	})
 	require.NoError(t, err)
 	require.NoError(t, stores.UpdateLicense(ctx, testAuditLogWorkspace, token))
-	licenseService.InvalidateCache(testAuditLogWorkspace)
 }
 
 // seedAuditLog inserts a row directly with a controlled created_at.
