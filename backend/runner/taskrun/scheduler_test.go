@@ -290,3 +290,115 @@ func TestSchedulePendingTaskRunsSkipsArchivedInstance(t *testing.T) {
 	require.Len(t, taskRuns, 1)
 	require.Equal(t, storepb.TaskRun_PENDING, taskRuns[0].Status, "an archived instance's pending task run must not be promoted")
 }
+
+func TestSchedulePendingTaskRunsParallelLimit(t *testing.T) {
+	ctx := context.Background()
+	s := setupRolloutCreatorStore(ctx, t)
+	// Each project allocates its own IDs, so both own task runs 101 and 102.
+	_, err := s.GetDB().ExecContext(ctx, `
+		UPDATE project SET setting = '{"parallelTasksPerRollout": 2}' WHERE resource_id = 'project-a';
+		INSERT INTO project (resource_id, workspace, name, setting)
+		VALUES ('project-b', 'default', 'Project B', '{"parallelTasksPerRollout": 1}');
+	`)
+	require.NoError(t, err)
+	_, err = s.CreateInstance(ctx, &store.InstanceMessage{
+		ResourceID: "instance-a",
+		Workspace:  "default",
+		Metadata: &storepb.Instance{
+			Engine:      storepb.Engine_POSTGRES,
+			DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
+		},
+	})
+	require.NoError(t, err)
+
+	createTaskRuns := func(projectID string, runAts []*time.Time, tasks []*store.TaskMessage) {
+		plan, err := s.CreatePlan(ctx, &store.PlanMessage{ProjectID: projectID, Config: &storepb.PlanConfig{}}, "creator@example.com")
+		require.NoError(t, err)
+		for _, task := range tasks {
+			task.InstanceID = "instance-a"
+			task.Type = storepb.Task_DATABASE_MIGRATE
+		}
+		tx, err := s.GetDB().BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer tx.Rollback()
+		created, err := s.CreateMissingTasksTx(ctx, tx, projectID, plan.UID, tasks)
+		require.NoError(t, err)
+		require.Len(t, created, len(tasks))
+		require.NoError(t, tx.Commit())
+		for i, task := range created {
+			require.NoError(t, s.CreatePendingTaskRuns(ctx, "", &store.TaskRunMessage{ProjectID: projectID, TaskUID: task.ID, RunAt: runAts[i], PayloadProto: &storepb.TaskRunPayload{SkipPriorBackup: true}}))
+		}
+	}
+	listTaskRuns := func(projectID string) []*store.TaskRunMessage {
+		taskRuns, err := s.ListTaskRuns(ctx, &store.FindTaskRunMessage{ProjectID: projectID})
+		require.NoError(t, err)
+		return taskRuns
+	}
+	requireTaskRuns := func(projectID string, statuses []storepb.TaskRun_Status, waiting []bool) {
+		t.Helper()
+		var gotStatuses []storepb.TaskRun_Status
+		var gotWaiting []bool
+		for _, taskRun := range listTaskRuns(projectID) {
+			gotStatuses = append(gotStatuses, taskRun.Status)
+			require.True(t, taskRun.PayloadProto.GetSkipPriorBackup())
+			gotWaiting = append(gotWaiting, taskRun.PayloadProto.GetSchedulerInfo().GetWaitingCause().GetParallelTasksLimit())
+		}
+		require.Equal(t, statuses, gotStatuses)
+		require.Equal(t, waiting, gotWaiting)
+	}
+
+	const pending, available, done = storepb.TaskRun_PENDING, storepb.TaskRun_AVAILABLE, storepb.TaskRun_DONE
+	future := time.Now().Add(time.Hour)
+	release := &storepb.Task{Source: &storepb.Task_Release{Release: "projects/project-a/releases/r1"}}
+	createTaskRuns("project-a", []*time.Time{&future, nil, nil, nil, nil}, []*store.TaskMessage{
+		{DatabaseName: new("scheduled"), Payload: &storepb.Task{}},
+		{DatabaseName: new("sequential"), Payload: release},
+		{DatabaseName: new("sequential"), Payload: release},
+		{DatabaseName: new("db3"), Payload: &storepb.Task{}},
+		{DatabaseName: new("db4"), Payload: &storepb.Task{}},
+	})
+	createTaskRuns("project-b", []*time.Time{nil, nil}, []*store.TaskMessage{
+		{DatabaseName: new("db0"), Payload: &storepb.Task{}},
+		{DatabaseName: new("db1"), Payload: &storepb.Task{}},
+	})
+	require.Equal(t, listTaskRuns("project-a")[0].ID, listTaskRuns("project-b")[0].ID)
+
+	b, err := bus.New()
+	require.NoError(t, err)
+	scheduler := &Scheduler{store: s, bus: b}
+	require.NoError(t, scheduler.schedulePendingTaskRuns(ctx))
+	requireTaskRuns("project-a",
+		[]storepb.TaskRun_Status{pending, available, pending, available, pending},
+		[]bool{false, false, false, false, true})
+	requireTaskRuns("project-b", []storepb.TaskRun_Status{available, pending}, []bool{false, true})
+
+	// Both slots are taken now, so the task run on the busy database waits on the limit too.
+	require.NoError(t, scheduler.schedulePendingTaskRuns(ctx))
+	requireTaskRuns("project-a",
+		[]storepb.TaskRun_Status{pending, available, pending, available, pending},
+		[]bool{false, false, true, false, true})
+
+	// Another cycle leaves the waiting task runs untouched.
+	beforeA, beforeB := listTaskRuns("project-a"), listTaskRuns("project-b")
+	require.NoError(t, scheduler.schedulePendingTaskRuns(ctx))
+	for i, taskRun := range listTaskRuns("project-a") {
+		require.Equal(t, beforeA[i].UpdatedAt, taskRun.UpdatedAt)
+	}
+	for i, taskRun := range listTaskRuns("project-b") {
+		require.Equal(t, beforeB[i].UpdatedAt, taskRun.UpdatedAt)
+	}
+
+	// A free slot promotes the waiting task run and clears its cause.
+	_, err = s.UpdateTaskRunStatus(ctx, &store.TaskRunStatusPatch{
+		ID:              beforeA[3].ID,
+		ProjectID:       "project-a",
+		Status:          done,
+		AllowedStatuses: []storepb.TaskRun_Status{available},
+	})
+	require.NoError(t, err)
+	require.NoError(t, scheduler.schedulePendingTaskRuns(ctx))
+	requireTaskRuns("project-a",
+		[]storepb.TaskRun_Status{pending, available, pending, done, available},
+		[]bool{false, false, true, false, false})
+	requireTaskRuns("project-b", []storepb.TaskRun_Status{available, pending}, []bool{false, true})
+}
