@@ -168,6 +168,9 @@ func (s *Scheduler) schedulePendingTaskRun(ctx context.Context, taskRun *store.T
 	if err != nil {
 		return errors.Wrapf(err, "failed to get task")
 	}
+	if task == nil {
+		return errors.Errorf("task %v not found", taskRun.TaskUID)
+	}
 
 	// Check 4: Instance archival. A pending task run must not be promoted to
 	// AVAILABLE while its target instance is archived.
@@ -203,6 +206,9 @@ func (s *Scheduler) storeParallelLimitCause(ctx context.Context, taskRun *store.
 	if taskRun.PayloadProto.GetSchedulerInfo().GetWaitingCause().GetParallelTasksLimit() {
 		return
 	}
+	if taskRun.PayloadProto == nil {
+		taskRun.PayloadProto = &storepb.TaskRunPayload{}
+	}
 	taskRun.PayloadProto.SchedulerInfo = &storepb.SchedulerInfo{
 		ReportTime: timestamppb.Now(),
 		WaitingCause: &storepb.SchedulerInfo_WaitingCause{
@@ -217,9 +223,11 @@ func (s *Scheduler) storeParallelLimitCause(ctx context.Context, taskRun *store.
 }
 
 func (s *Scheduler) promoteTaskRun(ctx context.Context, taskRun *store.TaskRunMessage) error {
-	taskRun.PayloadProto.SchedulerInfo = nil
-	if err := s.store.UpdateTaskRunPayload(ctx, taskRun.ProjectID, taskRun.ID, taskRun.PayloadProto); err != nil {
-		slog.Error("failed to clear scheduler info", log.BBError(err))
+	if taskRun.PayloadProto.GetSchedulerInfo() != nil {
+		taskRun.PayloadProto.SchedulerInfo = nil
+		if err := s.store.UpdateTaskRunPayload(ctx, taskRun.ProjectID, taskRun.ID, taskRun.PayloadProto); err != nil {
+			slog.Error("failed to clear scheduler info", log.BBError(err))
+		}
 	}
 
 	if _, err := s.store.UpdateTaskRunStatus(ctx, &store.TaskRunStatusPatch{
