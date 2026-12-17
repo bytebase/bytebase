@@ -94,7 +94,8 @@ shows.
 A tool signs in through dynamic client registration, and registration names the callback that
 receives the code. Bytebase accepts a callback on localhost, a native-app scheme, or a hosted
 callback on its list: an exact `https` host, the default port, and an exact path or a fixed path
-prefix, with no `.` or `..` segments.
+prefix, with no `.` or `..` segments and no percent-encoding, so the path checked is the path the
+browser requests.
 
 Antigravity documents two callbacks: `https://antigravity.google/oauth-callback` for the app, CLI and
 IDE, and `https://antigravity.google.com/oauth/callback` for Remote Agents. Only the first was on the

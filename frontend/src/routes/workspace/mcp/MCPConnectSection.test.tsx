@@ -192,9 +192,8 @@ describe("MCPConnectSection", () => {
     unmount();
   });
 
-  // The Antigravity file usually starts out empty, so the entry is a whole
-  // file. A file that already lists servers takes only the bytebase entry,
-  // right after the brace of mcpServers and followed by a comma.
+  // The replace stands in for a user following step 3 in a file that already
+  // lists servers.
   test.each([
     ["is empty", "", ["bytebase"]],
     [
@@ -223,8 +222,6 @@ describe("MCPConnectSection", () => {
     unmount();
   });
 
-  // Antigravity reads its file only at start, so reopening it is a step, and
-  // the exception for a file with servers comes before the paste.
   test("the Antigravity steps copy the file path, open the file, add the entry, then reopen the app", () => {
     const { container, unmount } = render(<MCPConnectSection />);
     openTab(container, "Antigravity");

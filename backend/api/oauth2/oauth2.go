@@ -207,11 +207,11 @@ func isAllowedHostedRedirectURI(u *url.URL) bool {
 	if port := u.Port(); port != "" && port != "443" {
 		return false
 	}
-	// Reject "."/".." path segments (u.Path is already percent-decoded, so this
-	// also covers %2e%2e). Otherwise a prefix match like /connector/oauth/../evil
-	// passes here, but the browser normalizes it and delivers the code to a
-	// different path on the vendor host than the pinned callback.
-	if u.Path != path.Clean(u.Path) {
+	// The browser requests the path as written and normalizes "."/".."
+	// segments, while the checks below see the decoded path. Reject any
+	// percent-encoding (such as %2F or %2e%2e) and any dot segment, so the
+	// checked path is the one that receives the code.
+	if u.EscapedPath() != u.Path || u.Path != path.Clean(u.Path) {
 		return false
 	}
 	// Hosts are case-insensitive (RFC 3986); normalize via Hostname()+ToLower so

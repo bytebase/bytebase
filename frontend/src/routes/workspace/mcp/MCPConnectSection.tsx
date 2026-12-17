@@ -133,8 +133,7 @@ export function MCPConnectSection() {
       {
         id: ANTIGRAVITY_TOOL_ID,
         title: "Antigravity",
-        // The app has no add command and reads this file only at start. The
-        // entry is the whole file, since the file usually starts out empty.
+        // The entry is the whole file, since the file usually starts out empty.
         block: {
           title: ANTIGRAVITY_CONFIG_FILE,
           value: JSON.stringify(
@@ -454,13 +453,15 @@ function AntigravitySetup({ toolTitle, block, urlReady }: BlockProps) {
           {t("settings.mcp.connect.antigravity.open-file")}
         </li>
         <li className="pl-1">
-          {/* The exception comes before the paste it overrides. */}
-          <Trans
-            i18nKey="settings.mcp.connect.antigravity.add"
-            values={{ key: MCP_SERVERS_KEY, name: "bytebase", brace: "{" }}
-            components={{ code: <InlineCode /> }}
-          />
-          <div className="mt-2 flex flex-col gap-y-2">
+          <div className="flex flex-col gap-y-2">
+            {/* The exception comes before the paste it overrides. */}
+            <span>
+              <Trans
+                i18nKey="settings.mcp.connect.antigravity.add"
+                values={{ key: MCP_SERVERS_KEY, name: "bytebase", brace: "{" }}
+                components={{ code: <InlineCode /> }}
+              />
+            </span>
             <ToolBlock
               toolTitle={toolTitle}
               block={block}
