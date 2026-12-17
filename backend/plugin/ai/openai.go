@@ -12,6 +12,7 @@ import (
 
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -456,7 +457,8 @@ func chatOpenAIResponses(ctx context.Context, aiSetting *storepb.AISetting, requ
 		return nil, errors.Errorf("failed to unmarshal OpenAI Responses response: %s", err)
 	}
 	if response.Error != nil {
-		return nil, errors.Errorf("OpenAI Responses API returned error: %s", response.Error.Message)
+		message, _ := common.TruncateString(response.Error.Message, maxMessageCharacters)
+		return nil, errors.Errorf("OpenAI Responses API returned error: %s", message)
 	}
 	if response.Status == "incomplete" {
 		reason := ""

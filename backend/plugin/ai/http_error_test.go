@@ -521,6 +521,14 @@ func TestChatErrorTextCarriesTheProviderMessageNotTheBody(t *testing.T) {
 			body:     `{"error": {"code": 400, "message": "` + strings.Repeat("é", 499) + "界" + strings.Repeat("x", 100) + `", "status": "INVALID_ARGUMENT"}}`,
 			want:     "Gemini API returned status 400: " + strings.Repeat("é", 499) + "界",
 		},
+		{
+			name:     "a Responses reply that failed keeps the first 500 characters of its message",
+			provider: storepb.AISetting_OPEN_AI,
+			path:     "/v1/responses",
+			status:   http.StatusOK,
+			body:     `{"id": "resp_1", "object": "response", "status": "failed", "error": {"code": "server_error", "message": "` + strings.Repeat("é", 499) + "界" + strings.Repeat("x", 100) + `"}, "output": []}`,
+			want:     "OpenAI Responses API returned error: " + strings.Repeat("é", 499) + "界",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
