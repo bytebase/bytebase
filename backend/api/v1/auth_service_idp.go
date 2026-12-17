@@ -91,6 +91,10 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list users by email %s", email))
 	}
+	// Refuse before anything below can change the user's membership or groups.
+	if user != nil && user.MemberDeleted {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("user has been deactivated by administrators"))
+	}
 	// User login through global SSO, then we should auth-resolve the workspace id.
 	if user != nil && workspaceID == "" {
 		wsID, err := s.resolveWorkspaceForLogin(ctx, user, "")
@@ -173,17 +177,6 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 			}); err != nil {
 				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to add user to workspace"))
 			}
-		}
-	}
-
-	if user.MemberDeleted {
-		if err := userCountGuard(ctx, s.store, s.licenseService, workspaceID, nil, s.profile.SaaS); err != nil {
-			return nil, err
-		}
-		// Undelete the user when login via SSO.
-		user, err = s.store.ReactivateUser(ctx, user, &store.UpdateUserMessage{})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to undelete user"))
 		}
 	}
 

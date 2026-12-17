@@ -312,14 +312,22 @@ func TestDeleteWorkspaceWithUnavailableNextPolicy(t *testing.T) {
 
 func globalSSOSignupRequest(t *testing.T, stores *store.Store, email string) *v1pb.LoginRequest {
 	t.Helper()
+	return ssoLoginRequest(t, stores, "", email)
+}
+
+// ssoLoginRequest registers an identity provider that signs in as email. An
+// empty workspaceID makes it global.
+func ssoLoginRequest(t *testing.T, stores *store.Store, workspaceID, email string) *v1pb.LoginRequest {
+	t.Helper()
 	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "test-token", "email": email})
 	}))
 	t.Cleanup(idp.Close)
 	_, err := stores.CreateIdentityProvider(t.Context(), &store.IdentityProviderMessage{
-		ResourceID: "global",
-		Title:      "Global",
+		ResourceID: "test-idp",
+		Workspace:  workspaceID,
+		Title:      "Test",
 		Type:       storepb.IdentityProviderType_OAUTH2,
 		Config: &storepb.IdentityProviderConfig{Config: &storepb.IdentityProviderConfig_Oauth2Config{
 			Oauth2Config: &storepb.OAuth2IdentityProviderConfig{
@@ -333,7 +341,7 @@ func globalSSOSignupRequest(t *testing.T, stores *store.Store, email string) *v1
 	})
 	require.NoError(t, err)
 	return &v1pb.LoginRequest{
-		IdpName: common.IdentityProviderNamePrefix + "global",
+		IdpName: common.IdentityProviderNamePrefix + "test-idp",
 		IdpContext: &v1pb.IdentityProviderContext{Context: &v1pb.IdentityProviderContext_Oauth2Context{
 			Oauth2Context: &v1pb.OAuth2IdentityProviderContext{Code: "test"},
 		}},
