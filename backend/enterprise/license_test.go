@@ -26,11 +26,18 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func newTestLicenseService(sub *v1pb.Subscription) *LicenseService {
+func newTestLicenseService(t *testing.T, sub *v1pb.Subscription) *LicenseService {
+	t.Helper()
+	const workspace = "test-workspace"
+	_, st, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	_, err := st.CreateWorkspace(t.Context(), &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
+	require.NoError(t, err)
+	require.NoError(t, st.UpdateLicense(t.Context(), workspace, "test-license"))
 	s := &LicenseService{
+		store: st,
 		cache: expirable.NewLRU[string, *v1pb.Subscription](8, nil, time.Minute),
 	}
-	s.cache.Add(licenseCacheKey("test-workspace"), sub)
+	s.cache.Add(licenseCacheKey(workspace, "test-license"), sub)
 	return s
 }
 
@@ -73,7 +80,7 @@ func TestSubscriptionEntitlementParity(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(deployment+"/"+tt.name, func(t *testing.T) {
 				ctx := t.Context()
-				s := newTestLicenseService(tt.sub)
+				s := newTestLicenseService(t, tt.sub)
 				s.saas = deployment == "cloud"
 				sub, err := s.LoadEffectiveSubscription(ctx, workspace)
 				require.NoError(t, err)
@@ -148,7 +155,7 @@ func TestSubscriptionWithEntitlementsIsolatedResponses(t *testing.T) {
 		Trialing:    true,
 		Etag:        "original",
 	}
-	s := newTestLicenseService(sub)
+	s := &LicenseService{}
 	original := proto.CloneOf(sub)
 	first := s.SubscriptionWithEntitlements(sub)
 	second := s.SubscriptionWithEntitlements(sub)
@@ -197,7 +204,7 @@ func TestIsFeatureEnabledForInstanceUnifiedLicense(t *testing.T) {
 		Workspace:  "test-workspace",
 		Metadata:   &storepb.Instance{Activation: false},
 	}
-	service := newTestLicenseService(&v1pb.Subscription{
+	service := newTestLicenseService(t, &v1pb.Subscription{
 		Plan:            v1pb.PlanType_ENTERPRISE,
 		Instances:       10,
 		ActiveInstances: 10,
@@ -215,7 +222,7 @@ func TestIsFeatureEnabledForInstanceSplitLicense(t *testing.T) {
 		Workspace:  "test-workspace",
 		Metadata:   &storepb.Instance{Activation: false},
 	}
-	service := newTestLicenseService(&v1pb.Subscription{
+	service := newTestLicenseService(t, &v1pb.Subscription{
 		Plan:            v1pb.PlanType_ENTERPRISE,
 		Instances:       50,
 		ActiveInstances: 20,
@@ -243,7 +250,7 @@ func TestIsInstanceEffectivelyActivated(t *testing.T) {
 		Metadata:   &storepb.Instance{Activation: false},
 	}
 
-	unifiedService := newTestLicenseService(&v1pb.Subscription{
+	unifiedService := newTestLicenseService(t, &v1pb.Subscription{
 		Plan:            v1pb.PlanType_ENTERPRISE,
 		Instances:       10,
 		ActiveInstances: 10,
@@ -252,7 +259,7 @@ func TestIsInstanceEffectivelyActivated(t *testing.T) {
 		t.Fatal("unified license should effectively activate stored inactive instance")
 	}
 
-	splitService := newTestLicenseService(&v1pb.Subscription{
+	splitService := newTestLicenseService(t, &v1pb.Subscription{
 		Plan:            v1pb.PlanType_ENTERPRISE,
 		Instances:       50,
 		ActiveInstances: 20,
@@ -356,7 +363,6 @@ func TestLoadSubscriptionFromDB(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, stores.UpdateLicense(ctx, "default", license))
-	service.InvalidateCache("default")
 
 	stored, err = service.LoadSubscriptionFromDB(ctx, "default")
 	require.NoError(t, err)
@@ -373,13 +379,78 @@ func TestLoadSubscriptionFromDB(t *testing.T) {
 	require.Equal(t, int32(20), response.GetEntitlements().GetMaximumSeatCount())
 	require.NotContains(t, response.Entitlements.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG)
 
+	// A warm standalone read needs neither another query nor verification.
+	canceled, cancelRead := context.WithCancel(ctx)
+	cancelRead()
+	cached, err := service.LoadSubscriptionFromDB(canceled, "default")
+	require.NoError(t, err)
+	require.Same(t, stored, cached)
+	before, err := stores.GetSystemSetting(ctx, "default")
+	require.NoError(t, err)
 	require.NoError(t, stores.UpdateLicense(ctx, "default", "not-a-license"))
-	service.InvalidateCache("default")
+	require.Equal(t, license, before.License)
 	_, err = service.LoadSubscriptionFromDB(ctx, "default")
 	require.Error(t, err)
 	effective, err = service.LoadEffectiveSubscription(ctx, "default")
 	require.NoError(t, err)
 	require.Equal(t, v1pb.PlanType_FREE, effective.Plan)
+}
+
+func TestLicenseReplacementAcrossReplicas(t *testing.T) {
+	ctx := t.Context()
+	const workspace = "default"
+	_, st, dsn := testcontainer.NewMetadataDB(t)
+	_, err := st.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
+	require.NoError(t, err)
+	replica, err := store.New(ctx, dsn, false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, replica.Close()) })
+	writer, err := NewLicenseService(common.ReleaseModeDev, st, false, "")
+	require.NoError(t, err)
+	reader, err := NewLicenseService(common.ReleaseModeDev, replica, false, "")
+	require.NoError(t, err)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	writer.config.PrivateKey = key
+	writer.config.PublicKey = &key.PublicKey
+	reader.config.PublicKey = &key.PublicKey
+	issue := func(plan v1pb.PlanType, instances int) string {
+		t.Helper()
+		token, err := writer.CreateLicense(&LicenseParams{Plan: plan.String(), WorkspaceID: workspace, Instances: instances})
+		require.NoError(t, err)
+		require.NoError(t, writer.StoreLicense(ctx, workspace, token))
+		return token
+	}
+
+	previous := issue(v1pb.PlanType_TEAM, 3)
+	first, err := reader.LoadEffectiveSubscription(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, v1pb.PlanType_TEAM, first.Plan)
+	require.Equal(t, int32(3), first.ActiveInstances)
+	require.Error(t, reader.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW))
+
+	current := issue(v1pb.PlanType_ENTERPRISE, 12)
+	next, err := reader.LoadEffectiveSubscription(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, v1pb.PlanType_ENTERPRISE, next.Plan)
+	require.Equal(t, int32(12), next.ActiveInstances)
+	require.NoError(t, reader.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW))
+
+	// Finish verification of the previous snapshot after the replacement is cached.
+	reader.cache.Remove(licenseCacheKey(workspace, previous))
+	_, err = reader.parseStoredLicense(previous, workspace, false)
+	require.NoError(t, err)
+	cached, err := reader.LoadEffectiveSubscription(ctx, workspace)
+	require.NoError(t, err)
+	require.Same(t, next, cached)
+	_, err = reader.parseStoredLicense(current, "other", false)
+	require.ErrorIs(t, err, errInvalidLicense)
+
+	require.NoError(t, writer.StoreLicense(ctx, workspace, ""))
+	free, err := reader.LoadEffectiveSubscription(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, v1pb.PlanType_FREE, free.Plan)
+	require.Error(t, reader.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW))
 }
 
 func TestCloudSeatLifecycleAcrossReplicas(t *testing.T) {
@@ -390,8 +461,6 @@ func TestCloudSeatLifecycleAcrossReplicas(t *testing.T) {
 		ResourceID: workspace,
 		Payload:    &storepb.WorkspacePayload{PricingVersion: storepb.WorkspacePayload_CLOUD},
 	}, "admin@example.com")
-	require.NoError(t, err)
-	writer, err := NewLicenseService(common.ReleaseModeDev, stores, true, "")
 	require.NoError(t, err)
 	reader, err := NewLicenseService(common.ReleaseModeDev, stores, true, "")
 	require.NoError(t, err)
@@ -428,7 +497,6 @@ func TestCloudSeatLifecycleAcrossReplicas(t *testing.T) {
 		t.Helper()
 		_, err := stores.UpsertSubscription(ctx, workspace, payload)
 		require.NoError(t, err)
-		writer.InvalidateCache(workspace)
 		check(want)
 	}
 	update(10)
@@ -472,15 +540,15 @@ func TestCloudFeatureChecksDoNotReadBilling(t *testing.T) {
 	s, err := NewLicenseService(common.ReleaseModeDev, stores, true, "")
 	require.NoError(t, err)
 	const workspace = "cloud"
-	s.cache.Add(licenseCacheKey(workspace), &v1pb.Subscription{Plan: v1pb.PlanType_CLOUD})
-
-	deadline, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
-	defer cancel()
-	_, err = s.Entitlements(deadline, workspace)
+	_, err = stores.GetDB().ExecContext(ctx, `INSERT INTO workspace(resource_id,payload) VALUES ('cloud','{"pricingVersion":"CLOUD"}')`)
+	require.NoError(t, err)
+	_, err = stores.GetDB().ExecContext(ctx, `INSERT INTO subscription(workspace,payload) VALUES ('cloud','{"seat":"malformed"}')`)
+	require.NoError(t, err)
+	_, err = s.Entitlements(ctx, workspace)
 	require.ErrorIs(t, err, ErrPolicyUnavailable)
-	require.NoError(t, s.IsFeatureEnabled(deadline, workspace, v1pb.PlanFeature_FEATURE_CUSTOM_ROLES))
-	require.NoError(t, s.IsFeatureEnabledForInstance(deadline, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING, &store.InstanceMessage{}))
-	require.True(t, s.IsUnifiedInstanceLicense(deadline, workspace))
+	require.NoError(t, s.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_CUSTOM_ROLES))
+	require.NoError(t, s.IsFeatureEnabledForInstance(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING, &store.InstanceMessage{}))
+	require.True(t, s.IsUnifiedInstanceLicense(ctx, workspace))
 }
 
 func TestPricingReadFailure(t *testing.T) {
@@ -489,7 +557,6 @@ func TestPricingReadFailure(t *testing.T) {
 	require.NoError(t, err)
 	s, err := NewLicenseService(common.ReleaseModeDev, stores, true, "")
 	require.NoError(t, err)
-	s.cache = expirable.NewLRU[string, *v1pb.Subscription](8, nil, 5*time.Millisecond)
 	deadline, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
 	verify := func() {
@@ -506,10 +573,6 @@ func TestPricingReadFailure(t *testing.T) {
 	sub, err := s.LoadEffectiveSubscription(t.Context(), "cloud")
 	require.NoError(t, err)
 	require.Equal(t, v1pb.PlanType_CLOUD, sub.Plan)
-	require.Eventually(t, func() bool {
-		_, ok := s.cache.Get(licenseCacheKey("cloud"))
-		return !ok
-	}, time.Second, time.Millisecond)
 	verify()
 }
 

@@ -437,7 +437,6 @@ func TestSignedInstanceCapacityBypassesStalePolicy(t *testing.T) {
 			setLimit(1)
 			_, err = service.createInstanceWithSync(ctx, connect.NewRequest(instanceCapacityRequest("second")), false)
 			require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
-			service.licenseService.InvalidateCache(tc.name)
 			policy, err = service.licenseService.FeaturePolicy(ctx, tc.name)
 			require.NoError(t, err)
 			require.Equal(t, 1, policy.InstanceLimit)
