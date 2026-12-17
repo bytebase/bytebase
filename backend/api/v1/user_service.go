@@ -485,7 +485,7 @@ func (s *UserService) DeleteUser(ctx context.Context, request *connect.Request[v
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("workspace must have at least one admin"))
 	}
 
-	if _, err := s.store.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: &deletePatch}); err != nil {
+	if _, err := s.store.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, s.profile.SaaS); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&emptypb.Empty{}), nil
@@ -564,7 +564,7 @@ func (s *UserService) UndeleteUser(ctx context.Context, request *connect.Request
 		return nil, err
 	}
 
-	user, err = s.store.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: &undeletePatch})
+	user, err = s.store.ReactivateUser(ctx, user, &store.UpdateUserMessage{})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}

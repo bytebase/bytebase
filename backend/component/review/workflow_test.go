@@ -1529,7 +1529,7 @@ func TestFindUnapprovableStep(t *testing.T) {
 				func(ctx context.Context, t *testing.T, stores *store.Store) {
 					reviewer, err := stores.GetUserByEmail(ctx, "reviewer@example.com")
 					require.NoError(t, err)
-					_, err = stores.UpdateUser(ctx, reviewer, &store.UpdateUserMessage{Delete: new(true)})
+					_, err = stores.DeactivateUser(ctx, reviewer, &store.UpdateUserMessage{}, false)
 					require.NoError(t, err)
 				},
 			},

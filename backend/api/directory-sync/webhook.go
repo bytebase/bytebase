@@ -275,9 +275,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 			})
 		}
 
-		if _, err := s.store.UpdateUser(ctx, user, &store.UpdateUserMessage{
-			Delete: new(true),
-		}); err != nil {
+		if _, err := s.updateUser(ctx, user, &store.UpdateUserMessage{}, new(false)); err != nil {
 			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to delete user, error %v", err))
 		}
 
@@ -354,6 +352,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		if user.Profile.Source != source {
 			updateUser.Profile.Source = source
 		}
+		var active *bool
 		for _, op := range patch.Operations {
 			// SCIM PATCH operations are case-insensitive per RFC 7644.
 			// Azure uses PascalCase (Add/Replace), Okta uses lowercase (add/replace).
@@ -388,12 +387,12 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 				}
 				updateUser.Email = &normalizedEmail
 			case "active":
-				active, ok := parseBoolValue(op.Value)
+				v, ok := parseBoolValue(op.Value)
 				if !ok {
 					slog.Warn("unsupport value, expect bool or string", slog.String("operation", op.OP), slog.String("path", op.Path), slog.Any("value", op.Value))
 					continue
 				}
-				updateUser.Delete = new(!active)
+				active = &v
 			case "":
 				// Empty path with replace operation - Okta sends full resource attributes.
 				// Per RFC 7644 Section 3.5.2.3: If path is omitted, the value must be a complex
@@ -415,8 +414,8 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 						updateUser.Email = &normalizedEmail
 					}
 				}
-				if active, ok := parseBoolValue(valueMap["active"]); ok {
-					updateUser.Delete = new(!active)
+				if v, ok := parseBoolValue(valueMap["active"]); ok {
+					active = &v
 				}
 				// Handle nested name object (name.givenName, name.familyName)
 				if nameObj, ok := valueMap["name"].(map[string]any); ok {
@@ -438,7 +437,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 			}
 		}
 
-		updatedUser, err := s.store.UpdateUser(ctx, user, updateUser)
+		updatedUser, err := s.updateUser(ctx, user, updateUser, active)
 		if err != nil {
 			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to update user, error %v", err))
 		}
@@ -933,6 +932,19 @@ func (s *Service) getGroupMember(ctx context.Context, memberValue any) (*storepb
 	}, nil
 }
 
+// updateUser applies patch and the SCIM active state in one write. A nil active
+// leaves the state as it is.
+func (s *Service) updateUser(ctx context.Context, user *store.UserMessage, patch *store.UpdateUserMessage, active *bool) (*store.UserMessage, error) {
+	switch {
+	case active == nil:
+		return s.store.UpdateUser(ctx, user, patch)
+	case *active:
+		return s.store.ReactivateUser(ctx, user, patch)
+	default:
+		return s.store.DeactivateUser(ctx, user, patch, s.profile.SaaS)
+	}
+}
+
 // updateUserFromSCIM updates an existing user with data from SCIMUser.
 // Used by both POST (when user exists) and PUT operations.
 func (s *Service) updateUserFromSCIM(ctx context.Context, user *store.UserMessage, scimUser *SCIMUser, source string) (*store.UserMessage, error) {
@@ -941,13 +953,12 @@ func (s *Service) updateUserFromSCIM(ctx context.Context, user *store.UserMessag
 		return nil, errors.Errorf("email %q contains non-ASCII characters", scimUser.UserName)
 	}
 	patch := &store.UpdateUserMessage{
-		Delete:  new(!scimUser.Active),
 		Name:    &scimUser.DisplayName,
 		Email:   &normalizedEmail,
 		Profile: user.Profile,
 	}
 	patch.Profile.Source = source
-	return s.store.UpdateUser(ctx, user, patch)
+	return s.updateUser(ctx, user, patch, &scimUser.Active)
 }
 
 // updateGroupFromSCIM updates an existing group with data from SCIMGroup.

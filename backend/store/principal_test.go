@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // The second user's email contains the first's, so a substring rewrite would
@@ -121,4 +123,32 @@ func TestUpdateUserEmailAndBatchSkipTasksBothCommit(t *testing.T) {
 			require.Equal(t, "alex2@example.com", deleter)
 		})
 	}
+}
+
+func TestDeactivateUser(t *testing.T) {
+	ctx := t.Context()
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	user, err := stores.CreateUser(ctx, &store.UserMessage{
+		Name: "Member", Email: "member@example.com", PasswordHash: "unused", Profile: &storepb.UserProfile{},
+	})
+	require.NoError(t, err)
+	requireUser := func(name string, deleted bool) {
+		t.Helper()
+		got, err := stores.GetUserByEmail(ctx, user.Email)
+		require.NoError(t, err)
+		require.Equal(t, name, got.Name)
+		require.Equal(t, deleted, got.MemberDeleted)
+	}
+
+	_, err = stores.DeactivateUser(ctx, user, &store.UpdateUserMessage{Name: new("Refused")}, true /* saas */)
+	require.Error(t, err)
+	requireUser("Member", false)
+
+	user, err = stores.DeactivateUser(ctx, user, &store.UpdateUserMessage{Name: new("Left")}, false /* saas */)
+	require.NoError(t, err)
+	requireUser("Left", true)
+
+	_, err = stores.ReactivateUser(ctx, user, &store.UpdateUserMessage{Name: new("Returned")})
+	require.NoError(t, err)
+	requireUser("Returned", false)
 }
