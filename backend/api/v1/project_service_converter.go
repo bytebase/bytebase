@@ -255,9 +255,9 @@ func convertToStoreIamPolicyMember(member string) (string, error) {
 	return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported member %s", member))
 }
 
-func convertToProject(projectMessage *store.ProjectMessage) *v1pb.Project {
+func convertToProject(projectMessage *store.ProjectMessage, webhooks []*store.ProjectWebhookMessage) *v1pb.Project {
 	var projectWebhooks []*v1pb.Webhook
-	for _, webhook := range projectMessage.Webhooks {
+	for _, webhook := range webhooks {
 		// We don't return the webhook URL on reads. An incoming-webhook URL is
 		// the whole credential: whoever holds it posts into the customer's
 		// Slack, Feishu, WeCom or Teams as Bytebase. TestWebhook takes the stored

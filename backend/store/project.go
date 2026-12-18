@@ -24,7 +24,6 @@ type ProjectMessage struct {
 	ResourceID string
 	Workspace  string
 	Title      string
-	Webhooks   []*ProjectWebhookMessage
 	Setting    *storepb.Project
 	Deleted    bool
 }
@@ -159,26 +158,6 @@ func (s *Store) ListProjects(ctx context.Context, find *FindProjectMessage) ([]*
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-
-	// Batch fetch webhooks for all projects in a single query.
-	if len(projectMessages) > 0 {
-		projectIDs := make([]string, 0, len(projectMessages))
-		for _, p := range projectMessages {
-			projectIDs = append(projectIDs, p.ResourceID)
-		}
-		webhooks, err := s.ListProjectWebhooks(ctx, &FindProjectWebhookMessage{ProjectIDs: projectIDs})
-		if err != nil {
-			return nil, err
-		}
-		// Group webhooks by project ID.
-		webhooksByProject := make(map[string][]*ProjectWebhookMessage)
-		for _, w := range webhooks {
-			webhooksByProject[w.ProjectID] = append(webhooksByProject[w.ProjectID], w)
-		}
-		for _, project := range projectMessages {
-			project.Webhooks = webhooksByProject[project.ResourceID]
-		}
 	}
 
 	return projectMessages, nil
