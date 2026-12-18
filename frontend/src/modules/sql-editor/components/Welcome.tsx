@@ -141,7 +141,6 @@ export function Welcome({
     ["bb.instances.create"],
     project
   );
-  const [canConnect] = usePermissionCheck(["bb.sql.select"], project);
   const [canBrowseSavedQueries] = usePermissionCheck(
     ["bb.savedQueries.search"],
     project
@@ -379,7 +378,6 @@ export function Welcome({
     const tabs = getSQLEditorTabsState();
     const editor = getSQLEditorEditorState();
     if (
-      !canConnect ||
       !projectName ||
       !editor.projectContextReady ||
       editor.project !== projectName ||
@@ -395,7 +393,6 @@ export function Welcome({
     const app = useAppStore.getState();
     const tabs = getSQLEditorTabsState();
     if (
-      !canConnect ||
       JSON.stringify([
         getSQLEditorEditorState().project,
         app.currentUser?.name,
@@ -436,22 +433,16 @@ export function Welcome({
   );
 
   const connectDatabaseAction = (
-    <PermissionGuard permissions={["bb.sql.select"]} project={project}>
-      <Button
-        type="button"
-        appearance={databaseState === "empty" ? "outline" : "solid"}
-        data-testid="connect-database"
-        disabled={
-          !canConnect ||
-          databaseState === "loading" ||
-          databaseState === "empty"
-        }
-        onClick={handleQueryDatabase}
-      >
-        <Database size={16} />
-        {t("sql-editor.landing.query-database")}
-      </Button>
-    </PermissionGuard>
+    <Button
+      type="button"
+      appearance={databaseState === "empty" ? "outline" : "solid"}
+      data-testid="connect-database"
+      disabled={databaseState === "loading" || databaseState === "empty"}
+      onClick={handleQueryDatabase}
+    >
+      <Database size={16} />
+      {t("sql-editor.landing.query-database")}
+    </Button>
   );
 
   return (
@@ -546,7 +537,6 @@ export function Welcome({
                       .slice(0, 5)
                   : []
               }
-              canQuery={canConnect}
               onSelectDatabase={handleSelectDatabase}
               onBrowse={onChangeConnection}
             >

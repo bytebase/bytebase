@@ -803,22 +803,17 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
                 </PermissionGuard>
               )}
               {databaseNextAction.showSqlEditor && (
-                <PermissionGuard
-                  permissions={["bb.sql.select"]}
-                  project={project}
+                <span
+                  className="inline-flex min-w-0 max-w-full"
+                  onClickCapture={handleOpenFirstDatabaseInSQLEditor}
                 >
-                  <span
-                    className="inline-flex min-w-0 max-w-full"
-                    onClickCapture={handleOpenFirstDatabaseInSQLEditor}
-                  >
-                    <SQLEditorButton
-                      size="sm"
-                      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere [&>svg]:size-3.5"
-                      database={visibleDatabases[0]}
-                      label={t("db.project-instance-synced-sql-editor-action")}
-                    />
-                  </span>
-                </PermissionGuard>
+                  <SQLEditorButton
+                    size="sm"
+                    className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere [&>svg]:size-3.5"
+                    database={visibleDatabases[0]}
+                    label={t("db.project-instance-synced-sql-editor-action")}
+                  />
+                </span>
               )}
               {databaseNextAction.showMarkSensitiveData && (
                 <Button
