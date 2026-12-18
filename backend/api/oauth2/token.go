@@ -60,6 +60,8 @@ type tokenLogContext struct {
 	principal string
 	tokenHash string
 	codeHash  string
+	familyID  string
+	rotatedAt time.Time
 	expiredAt time.Time
 }
 
@@ -211,7 +213,7 @@ func (s *Service) validateAuthorizationCode(ctx context.Context, client *store.O
 	logCtx.workspace = grantWorkspace(authCode.Workspace, client.Workspace)
 	logCtx.principal = authCode.UserEmail
 
-	if failure := checkAuthorizationCode(authCode, client.ClientID, req, formValues, time.Now()); failure != nil {
+	if failure := checkAuthorizationCode(authCode, client.ClientID, req, formValues, s.currentTime()); failure != nil {
 		if failure.reason == "code_expired" {
 			if err := s.store.DeleteOAuth2AuthorizationCode(ctx, client.ClientID, req.Code); err != nil {
 				slog.Warn("failed to delete expired OAuth2 authorization code",
@@ -319,6 +321,12 @@ func logTokenReject(c *echo.Context, status int, oauthError, description, reason
 	if logCtx.codeHash != "" {
 		attrs = append(attrs, slog.String("code_hash", logCtx.codeHash))
 	}
+	if logCtx.familyID != "" {
+		attrs = append(attrs, slog.String("family_id", logCtx.familyID))
+	}
+	if !logCtx.rotatedAt.IsZero() {
+		attrs = append(attrs, slog.Time("rotated_at", logCtx.rotatedAt))
+	}
 	if !logCtx.expiredAt.IsZero() {
 		attrs = append(attrs, slog.Time("expired_at", logCtx.expiredAt))
 	}
@@ -356,28 +364,19 @@ func (s *Service) handleRefreshTokenGrant(c *echo.Context, client *store.OAuth2C
 		return tokenFailure(c, failure, logCtx)
 	}
 
-	// Consume the refresh token after validations pass. This atomic delete is
-	// the single-use rotation gate: concurrent refreshes race here so only the
-	// caller that actually claims the row issues a new pair. A consume failure
-	// aborts issuance rather than warning and continuing (the prior behavior
-	// left the token replayable on a transient error).
-	consumed, err := s.store.ConsumeOAuth2RefreshToken(ctx, client.ClientID, tokenHash)
-	if err != nil {
-		return logTokenReject(c, http.StatusInternalServerError, "server_error", "failed to consume refresh token", "consume_failed", logCtx, err)
-	}
-	if !consumed {
-		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "invalid refresh token", "consume_race", logCtx, nil)
-	}
-
-	// Get user
+	// Verify user and workspace membership before rotating so transient lookup
+	// failures leave the family intact while permanent revocations delete the
+	// entire family.
 	user, err := s.store.GetUserByEmail(ctx, refreshToken.UserEmail)
 	if err != nil {
 		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "user not found", "user_lookup_failed", logCtx, err)
 	}
 	if user == nil {
+		s.revokeRefreshTokenFamily(ctx, client.ClientID, refreshToken.FamilyID)
 		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "user not found", "user_not_found", logCtx, nil)
 	}
 	if user.MemberDeleted {
+		s.revokeRefreshTokenFamily(ctx, client.ClientID, refreshToken.FamilyID)
 		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "user not found", "user_deactivated", logCtx, nil)
 	}
 
@@ -388,15 +387,141 @@ func (s *Service) handleRefreshTokenGrant(c *echo.Context, client *store.OAuth2C
 	// rather than waiting out the refresh token's 30-day expiry.
 	workspaceID, err := s.resolveBoundWorkspace(ctx, refreshToken.Workspace, client.Workspace, user.Email)
 	if err != nil {
+		if errors.Is(err, errWorkspaceNotBound) || errors.Is(err, errWorkspaceNotMember) {
+			s.revokeRefreshTokenFamily(ctx, client.ClientID, refreshToken.FamilyID)
+		}
 		return workspaceResolutionError(c, logCtx, err)
 	}
 
-	return s.issueTokens(c, client, issuedGrant{
+	grant := issuedGrant{
 		userEmail:   user.Email,
 		workspaceID: workspaceID,
 		resource:    refreshToken.Config.GetResource(),
 		scope:       refreshToken.Config.GetScope(),
-	}, logCtx)
+	}
+	logCtx.workspace = grant.workspaceID
+	logCtx.principal = grant.userEmail
+
+	// Pre-generate candidate tokens before opening the DB rotation transaction
+	// so a generation failure never mutates stored state.
+	accessToken, err := auth.GenerateOAuth2AccessToken(grant.userEmail, client.ClientID, grant.workspaceID, grant.resource, grant.scope, s.secret, accessTokenExpiry)
+	if err != nil {
+		return logTokenReject(c, http.StatusInternalServerError, "server_error", fmt.Sprintf("failed to generate access token with error: %v", err), "access_token_generate_failed", logCtx, err)
+	}
+	candidateRefreshToken, err := generateRefreshToken()
+	if err != nil {
+		return logTokenReject(c, http.StatusInternalServerError, "server_error", "failed to generate refresh token", "refresh_token_generate_failed", logCtx, err)
+	}
+	candidateRefreshHash := auth.HashToken(candidateRefreshToken)
+
+	now := s.currentTime()
+	rotateRes, err := s.store.RotateOAuth2RefreshToken(ctx, store.RotateOAuth2RefreshTokenParams{
+		ClientID:           client.ClientID,
+		PresentedTokenHash: tokenHash,
+		NewTokenHash:       candidateRefreshHash,
+		EncryptSuccessor: func(familyID string) (string, error) {
+			return encryptRefreshToken(s.secret, client.ClientID, familyID, candidateRefreshHash, candidateRefreshToken)
+		},
+		NewExpiresAt:  now.Add(refreshTokenExpiry),
+		ReuseInterval: s.getReuseInterval(),
+		Now:           now,
+	})
+	if err != nil {
+		return logTokenReject(c, http.StatusInternalServerError, "server_error", "failed to rotate refresh token", "rotate_failed", logCtx, err)
+	}
+	if rotateRes.FamilyID != "" {
+		logCtx.familyID = rotateRes.FamilyID
+	}
+
+	var (
+		outRefreshToken string
+		outRefreshHash  string
+		replayed        bool
+		reuseCause      string
+	)
+	switch rotateRes.Outcome {
+	case store.RotateOAuth2RefreshTokenRotated:
+		outRefreshToken = candidateRefreshToken
+		outRefreshHash = candidateRefreshHash
+	case store.RotateOAuth2RefreshTokenReplayed:
+		decrypted, decryptErr := decryptRefreshToken(s.secret, client.ClientID, rotateRes.FamilyID, rotateRes.ActiveTokenHash, rotateRes.ActiveTokenEncrypted)
+		if decryptErr != nil || auth.HashToken(decrypted) != rotateRes.ActiveTokenHash {
+			if decryptErr == nil {
+				decryptErr = errors.New("decrypted successor token hash mismatch")
+			}
+			logCtx.rotatedAt = rotateRes.RotatedAt
+			return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "invalid refresh token", "successor_decrypt_failed", logCtx, decryptErr)
+		}
+		outRefreshToken = decrypted
+		outRefreshHash = rotateRes.ActiveTokenHash
+		replayed = true
+		reuseCause = formatReuseCause(rotateRes.IsDirectParent, rotateRes.WithinReuseWindow)
+	case store.RotateOAuth2RefreshTokenReuseDetected:
+		logCtx.rotatedAt = rotateRes.RotatedAt
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "invalid refresh token", "reuse_detected", logCtx, nil)
+	case store.RotateOAuth2RefreshTokenExpired:
+		logCtx.expiredAt = rotateRes.ExpiredAt
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "refresh token has expired", "expired", logCtx, nil)
+	case store.RotateOAuth2RefreshTokenNotFound:
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "invalid refresh token", "not_found", logCtx, nil)
+	case store.RotateOAuth2RefreshTokenReplayUnavailable:
+		logCtx.rotatedAt = rotateRes.RotatedAt
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "invalid refresh token", "successor_unavailable", logCtx, nil)
+	default:
+		return logTokenReject(c, http.StatusInternalServerError, "server_error", "failed to rotate refresh token", "rotate_failed", logCtx, errors.Errorf("unexpected rotation outcome %d", rotateRes.Outcome))
+	}
+
+	if err := s.store.UpdateOAuth2ClientLastActiveAt(ctx, client.ClientID); err != nil {
+		slog.Warn("failed to update OAuth2 client last active", slog.String("clientID", client.ClientID), log.BBError(err))
+	}
+
+	attrs := []slog.Attr{
+		slog.String("path", c.Request().URL.Path),
+		slog.String("grant_type", logCtx.grantType),
+		slog.String("client_id", client.ClientID),
+		slog.String("workspace", grant.workspaceID),
+		slog.String("principal", grant.userEmail),
+		slog.String("family_id", logCtx.familyID),
+		slog.String("old_token_hash", logCtx.tokenHash),
+		slog.String("new_token_hash", tokenHashPrefix(outRefreshHash)),
+	}
+	if replayed {
+		attrs = append(attrs, slog.Bool("replayed", true), slog.String("reuse_cause", reuseCause))
+	}
+	if ua := c.Request().UserAgent(); ua != "" {
+		attrs = append(attrs, slog.String("user_agent", ua))
+	}
+	slog.LogAttrs(ctx, slog.LevelInfo, "OAuth2 token issued", attrs...)
+
+	return c.JSON(http.StatusOK, &tokenResponse{
+		AccessToken:  accessToken,
+		TokenType:    "Bearer",
+		ExpiresIn:    int(accessTokenExpiry.Seconds()),
+		RefreshToken: outRefreshToken,
+		Scope:        grant.scope,
+	})
+}
+
+func (s *Service) revokeRefreshTokenFamily(ctx context.Context, clientID, familyID string) {
+	if err := s.store.DeleteOAuth2RefreshTokenFamily(ctx, clientID, familyID); err != nil {
+		slog.Warn("failed to revoke OAuth2 refresh token family",
+			slog.String("client_id", clientID),
+			slog.String("family_id", familyID),
+			log.BBError(err))
+	}
+}
+
+func formatReuseCause(isDirectParent, withinReuseWindow bool) string {
+	switch {
+	case isDirectParent && withinReuseWindow:
+		return "direct_parent,reuse_window"
+	case isDirectParent:
+		return "direct_parent"
+	case withinReuseWindow:
+		return "reuse_window"
+	default:
+		return ""
+	}
 }
 
 // validateRefreshTokenGrant looks up the refresh token and runs every check
@@ -419,8 +544,9 @@ func (s *Service) validateRefreshTokenGrant(ctx context.Context, client *store.O
 	}
 	logCtx.workspace = grantWorkspace(refreshToken.Workspace, client.Workspace)
 	logCtx.principal = refreshToken.UserEmail
+	logCtx.familyID = refreshToken.FamilyID
 
-	if failure := checkRefreshToken(refreshToken, client.ClientID, formValues, time.Now()); failure != nil {
+	if failure := checkRefreshToken(refreshToken, client.ClientID, formValues, s.currentTime()); failure != nil {
 		if failure.reason == "expired" {
 			if err := s.store.DeleteOAuth2RefreshToken(ctx, client.ClientID, tokenHash); err != nil {
 				slog.Warn("failed to delete expired OAuth2 refresh token",
@@ -548,13 +674,13 @@ func grantWorkspace(issuedWorkspace, clientWorkspace string) string {
 // its caller cannot tell "refused" from "carry on" — and here carrying on
 // issues the token underneath the refusal.
 //
-// It runs BEFORE the single-use consume, for the reason PKCE does: a refusal
-// must not burn the credential it refuses. The ceiling is a toggle an admin
-// flips back, so consuming first would turn an hour of MCP being off into every
-// client permanently losing its refresh token — and the message it returns
-// says raising the ceiling restores service, which would then be false.
-// Membership is different and stays after the consume: losing it is a one-way
-// revocation where killing the grant is the point.
+// It runs BEFORE consuming an authorization code or rotating a refresh token,
+// for the reason PKCE does: a refusal must not burn the credential it refuses.
+// The ceiling is a toggle an admin flips back, so mutating first would turn an
+// hour of MCP being off into every client permanently losing its refresh token
+// — and the message it returns says raising the ceiling restores service, which
+// would then be false. Membership is different: losing it is a one-way
+// revocation where deleting the grant or token family is the point.
 //
 // No audit row: this endpoint is machine-to-machine, and the two doors a person
 // and a session meet carry the record.
@@ -609,11 +735,12 @@ func (s *Service) issueTokens(c *echo.Context, client *store.OAuth2ClientMessage
 		return logTokenReject(c, http.StatusInternalServerError, "server_error", fmt.Sprintf("failed to generate access token with error: %v", err), "access_token_generate_failed", logCtx, err)
 	}
 
-	now := time.Now()
+	now := s.currentTime()
 
 	// Generate refresh token if allowed
 	var refreshTokenStr string
 	var newRefreshTokenHash string
+	var familyID string
 	if slices.Contains(client.Config.GrantTypes, "refresh_token") {
 		refreshTokenStr, err = generateRefreshToken()
 		if err != nil {
@@ -623,7 +750,7 @@ func (s *Service) issueTokens(c *echo.Context, client *store.OAuth2ClientMessage
 
 		// Store the refresh token with the whole grant preserved so a subsequent
 		// /token refresh re-issues for the same workspace, resource, and scope.
-		if _, err := s.store.CreateOAuth2RefreshToken(ctx, &store.OAuth2RefreshTokenMessage{
+		created, err := s.store.CreateOAuth2RefreshToken(ctx, &store.OAuth2RefreshTokenMessage{
 			TokenHash: newRefreshTokenHash,
 			ClientID:  client.ClientID,
 			UserEmail: grant.userEmail,
@@ -633,9 +760,11 @@ func (s *Service) issueTokens(c *echo.Context, client *store.OAuth2ClientMessage
 				Scope:    grant.scope,
 			},
 			ExpiresAt: now.Add(refreshTokenExpiry),
-		}); err != nil {
+		})
+		if err != nil {
 			return logTokenReject(c, http.StatusInternalServerError, "server_error", "failed to store refresh token", "refresh_token_store_failed", logCtx, err)
 		}
+		familyID = created.FamilyID
 	}
 
 	if err := s.store.UpdateOAuth2ClientLastActiveAt(ctx, client.ClientID); err != nil {
@@ -649,8 +778,8 @@ func (s *Service) issueTokens(c *echo.Context, client *store.OAuth2ClientMessage
 		slog.String("workspace", grant.workspaceID),
 		slog.String("principal", grant.userEmail),
 	}
-	if logCtx.grantType == "refresh_token" && logCtx.tokenHash != "" {
-		attrs = append(attrs, slog.String("old_token_hash", logCtx.tokenHash))
+	if familyID != "" {
+		attrs = append(attrs, slog.String("family_id", familyID))
 	}
 	if newRefreshTokenHash != "" {
 		attrs = append(attrs, slog.String("new_token_hash", tokenHashPrefix(newRefreshTokenHash)))

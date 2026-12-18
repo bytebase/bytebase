@@ -35,6 +35,9 @@ const (
 	AdvisoryLockKeyInstanceQuota AdvisoryLockKey = 1009
 	// A seat edit and a membership change must observe the same paid capacity.
 	AdvisoryLockKeySeatQuota AdvisoryLockKey = 1010
+	// AdvisoryLockKeyOAuth2RefreshFamily serializes refresh token rotation and
+	// family revocation per (client_id, family_id).
+	AdvisoryLockKeyOAuth2RefreshFamily AdvisoryLockKey = 1011
 )
 
 // AcquirePlanIssueRolloutAdvisoryLock serializes coordinated Plan, linked Issue,

@@ -58,7 +58,8 @@ func (s *Service) handleRevoke(c *echo.Context) error {
 	// RFC 7009 says to return 200 even if token is invalid, but we log errors for debugging
 	tokenHash := auth.HashToken(req.Token)
 	hashPfx := tokenHashPrefix(tokenHash)
-	if err := s.store.DeleteOAuth2RefreshToken(ctx, client.ClientID, tokenHash); err != nil {
+	familyID, err := s.store.RevokeOAuth2RefreshTokenByHash(ctx, client.ClientID, tokenHash)
+	if err != nil {
 		slog.Warn("failed to delete OAuth2 refresh token during revocation",
 			slog.String("client_id", client.ClientID),
 			slog.String("token_hash", hashPfx),
@@ -68,6 +69,9 @@ func (s *Service) handleRevoke(c *echo.Context) error {
 			slog.String("path", c.Request().URL.Path),
 			slog.String("client_id", client.ClientID),
 			slog.String("token_hash", hashPfx),
+		}
+		if familyID != "" {
+			attrs = append(attrs, slog.String("family_id", familyID))
 		}
 		if ua := c.Request().UserAgent(); ua != "" {
 			attrs = append(attrs, slog.String("user_agent", ua))
