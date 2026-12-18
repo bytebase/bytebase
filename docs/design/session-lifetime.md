@@ -81,8 +81,10 @@ The inactivity timeout is optional. It is off by default, and an admin can turn 
 the Enterprise or new Cloud plan. While it is off, sessions end only when the login length runs out, as
 today.
 
-Bytebase replaces the refresh token on each renewal, and `web_refresh_token.created_at` records when.
-In `AuthService.Refresh`, if the timeout is set, refuse and delete the session when:
+Refresh tokens are issued and used the same way with the timeout on or off. The timeout only adds one
+check when a refresh token is used. Bytebase replaces the refresh token on each renewal, and
+`web_refresh_token.created_at` records when. In `AuthService.Refresh`, if the timeout is set, refuse and
+delete the session when:
 
 ```text
 now - created_at > 1 hour + inactivity timeout
