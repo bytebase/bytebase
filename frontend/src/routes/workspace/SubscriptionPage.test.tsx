@@ -464,7 +464,7 @@ describe("SubscriptionPage", () => {
     };
     await act(async () => root.render(<SubscriptionPage />));
     const summary = container.querySelector("dl")!;
-    expect(container.querySelector("header")).toBeNull();
+    expect(container.querySelector("header code")).toHaveTextContent("workspace-id");
     expect(within(container).getByRole("heading", { level: 1 })).toHaveTextContent(
       "settings.sidebar.subscription"
     );
@@ -483,6 +483,7 @@ describe("SubscriptionPage", () => {
     expect(container).toHaveTextContent("3/10");
     expect(container).not.toHaveTextContent("subscription.expires-at");
     expect(container).not.toHaveTextContent("subscription.upload-license");
+    expect(container).not.toHaveTextContent("subscription.replace-license");
     expect(container).not.toHaveTextContent("subscription.try-for-free");
     expect(container).not.toHaveTextContent("purchase offers");
     expect(container).not.toHaveTextContent("subscription.manage-assignments");
@@ -494,6 +495,7 @@ describe("SubscriptionPage", () => {
     };
     act(() => root.render(<SubscriptionPage />));
     expect(container).toHaveTextContent("subscription.plan.team.title");
+    expect(container.querySelector("header code")).toHaveTextContent("workspace-id");
     expect(container).toHaveTextContent("purchase offers");
     act(() => root.unmount());
     container.remove();
@@ -539,7 +541,11 @@ describe("SubscriptionPage", () => {
     expect(container).toHaveTextContent("subscription.plan.cloud.purchased 8");
     expect(container).toHaveTextContent("subscription.plan.cloud.pricing");
     expect(container).not.toHaveTextContent("purchase offers");
-    expect(container.querySelector("button")).toBeNull();
+    const buttons = within(container).getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName("common.copy-workspace-id");
+    await act(async () => buttons[0].click());
+    expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith("workspace-id");
     expect(mocks.getPaymentInfo).not.toHaveBeenCalled();
     act(() => root.unmount());
     container.remove();
@@ -652,6 +658,24 @@ describe("SubscriptionPage", () => {
       expect(container).not.toHaveTextContent(
         "subscription.plan.cloud.total-seats"
       );
+    });
+
+    test("copies only the current Cloud workspace ID and resets feedback on switch", async () => {
+      mocks.workspaceResourceName = "";
+      await render();
+      expect(container.querySelector("header")).toBeNull();
+      mocks.workspaceResourceName = "workspaces/first";
+      await render();
+      await click("common.copy-workspace-id");
+      expect(mocks.writeTextToClipboard).toHaveBeenCalledWith("first");
+      expect(container.querySelector("header")).toHaveTextContent("common.copied");
+
+      mocks.workspaceResourceName = "workspaces/second";
+      await render();
+      expect(container.querySelector("header code")).toHaveTextContent("second");
+      expect(container.querySelector("header")).not.toHaveTextContent("common.copied");
+      await click("common.copy-workspace-id");
+      expect(mocks.writeTextToClipboard).toHaveBeenLastCalledWith("second");
     });
 
     test("ignores stale private responses after a workspace switch", async () => {

@@ -98,7 +98,13 @@ export function SubscriptionPage({
   const workspaceId = getResourceId(workspaceResourceName, workspaceNamePrefix);
 
   const [editingLicense, setEditingLicense] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copiedWorkspaceId, setCopiedWorkspaceId] = useState<string>();
+  const copied = copiedWorkspaceId === workspaceId;
+  useEffect(() => {
+    if (!copiedWorkspaceId) return;
+    const timer = setTimeout(() => setCopiedWorkspaceId(undefined), 2000);
+    return () => clearTimeout(timer);
+  }, [copiedWorkspaceId]);
   const [showInstanceAssignmentSheet, setShowInstanceAssignmentSheet] =
     useState(false);
   const subscriptionUnavailable = useAppStore((state) =>
@@ -124,8 +130,7 @@ export function SubscriptionPage({
     planTitleKey(currentPlan, isSaaSMode) ?? "common.unknown"
   );
   const isCloud = currentPlan === PlanType.CLOUD;
-  const isSelfHosted = !isSaaSMode && !isCloud;
-  const showSelfHostedPlans = isSelfHosted && isSelfHostLicense;
+  const showSelfHostedPlans = !isSaaSMode && !isCloud && isSelfHostLicense;
   const activeCard =
     showSelfHostedPlans &&
     !isExpired &&
@@ -154,8 +159,7 @@ export function SubscriptionPage({
 
   const handleCopy = async () => {
     if (await writeTextToClipboard(workspaceId)) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setCopiedWorkspaceId(workspaceId);
     }
   };
 
@@ -192,9 +196,9 @@ export function SubscriptionPage({
   return (
     <WorkspacePageLayout className="@container">
       <h1 className="sr-only">{t("settings.sidebar.subscription")}</h1>
-      {(isSelfHosted || canManageAssignments) && (
+      {(workspaceId || canManageAssignments || canUploadLicense) && (
         <header className="flex flex-wrap items-center gap-3">
-          {isSelfHosted && (
+          {workspaceId && (
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
               <span className="font-medium text-control-light">
                 {t("settings.general.workspace.id")}
@@ -500,7 +504,7 @@ function LicenseForm({
             {t("subscription.plan-compare")}
           </a>
         </p>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           <Button appearance="outline" disabled={loading} onClick={onClose}>
             {t("common.cancel")}
           </Button>
