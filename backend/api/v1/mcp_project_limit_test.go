@@ -1,0 +1,686 @@
+package v1
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
+	omnimetadata "github.com/bytebase/omni/metadata"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/type/expr"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/store"
+)
+
+// newMCPProjectLimitFixture seeds two projects and three workspace instances:
+// "solo" holds a database of the allowed project only, "shared" holds one of
+// each, and "stale" holds a deleted database of the excluded project.
+func newMCPProjectLimitFixture(ctx context.Context, t *testing.T) *mcpProjectLimitInterceptor {
+	t.Helper()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+    INSERT INTO workspace (resource_id) VALUES ('default');
+    INSERT INTO project (resource_id, workspace, name) VALUES
+      ('default-default', 'default', 'Default'),
+      ('allowed', 'default', 'Allowed'),
+      ('excluded', 'default', 'Excluded');`)
+	require.NoError(t, err)
+	for _, instance := range []string{"solo", "shared", "stale"} {
+		_, err := stores.CreateInstance(ctx, &store.InstanceMessage{
+			ResourceID: instance, Workspace: "default",
+			Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		})
+		require.NoError(t, err)
+	}
+	_, err = stores.CreateInstance(ctx, &store.InstanceMessage{
+		ResourceID: "own", Workspace: "default", ProjectID: new("allowed"),
+		Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+	})
+	require.NoError(t, err)
+	for _, d := range []struct{ instance, name, project string }{
+		{"own", "books", "allowed"},
+		{"solo", "ledger", "allowed"},
+		{"solo", "orders", "allowed"},
+		{"shared", "orders", "allowed"},
+		{"shared", "payroll", "excluded"},
+		{"shared", "msdb", "allowed"},
+		{"stale", "orders", "allowed"},
+		{"stale", "payroll", "excluded"},
+	} {
+		_, err := stores.UpsertDatabase(ctx, &store.DatabaseMessage{
+			InstanceID: d.instance, DatabaseName: d.name, ProjectID: d.project, Metadata: &storepb.DatabaseMetadata{},
+		})
+		require.NoError(t, err)
+	}
+	_, err = db.ExecContext(ctx, `UPDATE db SET deleted = TRUE WHERE instance = 'stale' AND name = 'payroll';
+    INSERT INTO principal (name, email, password_hash) VALUES ('agent', 'agent@example.com', 'unused');`)
+	require.NoError(t, err)
+	for id, name := range map[string]string{"orders": "orders", "ledger": "ledger"} {
+		_, err := stores.CreateDatabaseGroup(ctx, &store.DatabaseGroupMessage{
+			ProjectID: "allowed", ResourceID: id, Title: id,
+			Expression: &expr.Expr{Expression: `resource.database_name == "` + name + `"`},
+		})
+		require.NoError(t, err)
+	}
+	for _, target := range []string{"instances/solo/databases/orders", "instances/shared/databases/orders"} {
+		_, err := stores.CreatePlan(ctx, &store.PlanMessage{
+			ProjectID: "allowed", Name: target,
+			Config: &storepb.PlanConfig{Specs: []*storepb.PlanConfig_Spec{{Id: "1", Config: &storepb.PlanConfig_Spec_ChangeDatabaseConfig{
+				ChangeDatabaseConfig: &storepb.PlanConfig_ChangeDatabaseConfig{Targets: []string{target}},
+			}}}},
+		}, "agent@example.com")
+		require.NoError(t, err)
+	}
+	// Each plan gets an issue with the plan's ID. The solo plan also holds a
+	// task on the shared instance, as a group whose members changed since the
+	// rollout leaves it.
+	_, err = db.ExecContext(ctx, `
+    INSERT INTO issue (id, creator, project, plan_id, name, status, type)
+      SELECT id, 'agent@example.com', project, id, name, 'OPEN', 'DATABASE_CHANGE' FROM plan WHERE project = 'allowed';
+    INSERT INTO task (id, project, plan_id, instance, environment, db_name, type)
+      SELECT 1, project, id, 'shared', 'prod', 'orders', 'DATABASE_MIGRATE' FROM plan WHERE project = 'allowed' AND name = 'instances/solo/databases/orders';
+    INSERT INTO task (id, project, plan_id, instance, environment, db_name, type)
+      SELECT 2, project, id, 'solo', 'prod', 'orders', 'DATABASE_MIGRATE' FROM plan WHERE project = 'allowed' AND name = 'instances/solo/databases/orders';`)
+	require.NoError(t, err)
+	return &mcpProjectLimitInterceptor{store: stores}
+}
+
+func TestMCPProjectLimitCheck(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	in := newMCPProjectLimitFixture(ctx, t)
+	allowed := &mcpProjectLimit{workspace: "default", projects: []string{"allowed"}}
+	withDefault := &mcpProjectLimit{workspace: "default", projects: []string{"allowed", "default-default"}}
+	soloStage := storedPlan(t, in, "instances/solo/databases/orders") + "/rollout/stages/prod"
+	soloIssue := strings.Replace(storedPlan(t, in, "instances/solo/databases/orders"), "/plans/", "/issues/", 1)
+	sharedIssue := strings.Replace(storedPlan(t, in, "instances/shared/databases/orders"), "/plans/", "/issues/", 1)
+
+	cases := []struct {
+		name      string
+		limit     *mcpProjectLimit
+		procedure string
+		request   proto.Message
+		want      connect.Code // 0 lets the request through
+	}{
+		{"database in an allowed project", allowed, v1connect.DatabaseServiceGetDatabaseProcedure,
+			&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/orders"}, 0},
+		{"database in an excluded project", allowed, v1connect.DatabaseServiceGetDatabaseProcedure,
+			&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"}, connect.CodePermissionDenied},
+		{"a missing database gets the resolver's answer", allowed, v1connect.DatabaseServiceGetDatabaseProcedure,
+			&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/missing"}, connect.CodeNotFound},
+		{"an excluded project", allowed, v1connect.ProjectServiceGetProjectProcedure,
+			&v1pb.GetProjectRequest{Name: "projects/excluded"}, connect.CodePermissionDenied},
+		{"a project-scoped method never resolves to the workspace", allowed, v1connect.SavedQueryServiceSearchSavedQueriesProcedure,
+			&v1pb.SearchSavedQueriesRequest{Parent: "projects/-"}, connect.CodePermissionDenied},
+		{"listing a shared instance's databases is filtered, not refused", allowed, v1connect.DatabaseServiceListDatabasesProcedure,
+			&v1pb.ListDatabasesRequest{Parent: "instances/shared"}, 0},
+		{"a batch names an excluded database under an instance", allowed, v1connect.DatabaseServiceBatchGetDatabasesProcedure,
+			&v1pb.BatchGetDatabasesRequest{Parent: "instances/shared", Names: []string{"instances/shared/databases/orders", "instances/shared/databases/payroll"}}, connect.CodePermissionDenied},
+		{"a batch of allowed databases under an instance", allowed, v1connect.DatabaseServiceBatchGetDatabasesProcedure,
+			&v1pb.BatchGetDatabasesRequest{Parent: "instances/shared", Names: []string{"instances/shared/databases/orders"}}, 0},
+		{"workspace configuration", allowed, v1connect.ActuatorServiceGetActuatorInfoProcedure,
+			&v1pb.GetActuatorInfoRequest{}, 0},
+		{"a filter names an excluded project", allowed, v1connect.InstanceServiceListInstancesProcedure,
+			&v1pb.ListInstancesRequest{Filter: `engine == "MYSQL" && project == "projects/excluded"`}, connect.CodePermissionDenied},
+		{"a filter lists an excluded project", allowed, v1connect.DatabaseServiceSearchDatabasesProcedure,
+			&v1pb.SearchDatabasesRequest{Filter: `project in ["projects/allowed", "projects/excluded"]`}, connect.CodePermissionDenied},
+		{"a filter names an allowed project", allowed, v1connect.InstanceServiceListInstancesProcedure,
+			&v1pb.ListInstancesRequest{Filter: `project == "projects/allowed"`}, 0},
+		{"issues searched in an excluded project", allowed, v1connect.IssueServiceSearchIssuesProcedure,
+			&v1pb.SearchIssuesRequest{Parent: "projects/excluded"}, connect.CodePermissionDenied},
+		{"issues searched across projects are filtered", allowed, v1connect.IssueServiceSearchIssuesProcedure,
+			&v1pb.SearchIssuesRequest{Parent: "projects/-"}, 0},
+		{"query history of an excluded project", allowed, v1connect.SQLServiceGetQueryHistoryProcedure,
+			&v1pb.GetQueryHistoryRequest{Name: "projects/excluded/queryHistories/1"}, connect.CodePermissionDenied},
+		{"query history of an allowed project", allowed, v1connect.QueryHistoryServiceGetQueryHistoryProcedure,
+			&v1pb.GetQueryHistoryRequest{Name: "projects/allowed/queryHistories/1"}, 0},
+		{"query histories searched in an excluded project", allowed, v1connect.QueryHistoryServiceSearchQueryHistoriesProcedure,
+			&v1pb.SearchQueryHistoriesRequest{Parent: "projects/excluded"}, connect.CodePermissionDenied},
+		{"a workload identity of an excluded project", allowed, v1connect.WorkloadIdentityServiceGetWorkloadIdentityProcedure,
+			&v1pb.GetWorkloadIdentityRequest{Name: "workloadIdentities/ci@excluded.workload.bytebase.com"}, connect.CodePermissionDenied},
+		{"a workspace workload identity", allowed, v1connect.WorkloadIdentityServiceGetWorkloadIdentityProcedure,
+			&v1pb.GetWorkloadIdentityRequest{Name: "workloadIdentities/ci@workload.bytebase.com"}, 0},
+		{"a batch names a task of an excluded project", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: "projects/allowed/plans/101/rollout/stages/prod", Tasks: []string{"projects/excluded/plans/101/rollout/stages/prod/tasks/1"}}, connect.CodePermissionDenied},
+		{"a batch names tasks of the parent's project", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{soloStage + "/tasks/2"}}, 0},
+		{"syncing a shared instance", withDefault, v1connect.InstanceServiceSyncInstanceProcedure,
+			&v1pb.SyncInstanceRequest{Name: "instances/shared"}, connect.CodePermissionDenied},
+		{"syncing an instance that holds a deleted excluded database", withDefault, v1connect.InstanceServiceSyncInstanceProcedure,
+			&v1pb.SyncInstanceRequest{Name: "instances/stale"}, connect.CodePermissionDenied},
+		{"syncing an instance that is not shared", withDefault, v1connect.InstanceServiceSyncInstanceProcedure,
+			&v1pb.SyncInstanceRequest{Name: "instances/solo"}, 0},
+		{"syncing a workspace instance when the default project is excluded", allowed, v1connect.InstanceServiceSyncInstanceProcedure,
+			&v1pb.SyncInstanceRequest{Name: "instances/solo"}, connect.CodePermissionDenied},
+		{"a batch sync with one shared instance", withDefault, v1connect.InstanceServiceBatchSyncInstancesProcedure,
+			&v1pb.BatchSyncInstancesRequest{Requests: []*v1pb.SyncInstanceRequest{{Name: "instances/solo"}, {Name: "instances/shared"}}}, connect.CodePermissionDenied},
+		{"creating an instance", withDefault, v1connect.InstanceServiceCreateInstanceProcedure,
+			&v1pb.CreateInstanceRequest{InstanceId: "new"}, connect.CodePermissionDenied},
+		{"a comment whose text starts like a project name", allowed, v1connect.IssueServiceCreateIssueCommentProcedure,
+			&v1pb.CreateIssueCommentRequest{Parent: "projects/allowed/issues/1", IssueComment: &v1pb.IssueComment{Comment: "projects/excluded is ready for review"}}, 0},
+		{"a plan whose sheet names an excluded project", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{Id: "1", Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
+				ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{Targets: []string{"instances/solo/databases/orders"}, Sheet: "projects/excluded/sheets/abc"},
+			}}}}}, connect.CodePermissionDenied},
+		{"a plan whose sheet is in its own project", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{Id: "1", Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
+				ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{Targets: []string{"instances/solo/databases/orders"}, Sheet: "projects/allowed/sheets/abc"},
+			}}}}}, 0},
+		{"a release whose file sheet names an excluded project", allowed, v1connect.ReleaseServiceCreateReleaseProcedure,
+			&v1pb.CreateReleaseRequest{Parent: "projects/allowed", Release: &v1pb.Release{Files: []*v1pb.Release_File{{Sheet: "projects/excluded/sheets/abc"}}}}, connect.CodePermissionDenied},
+		{"a revision whose sheet names an excluded project", allowed, v1connect.RevisionServiceBatchCreateRevisionsProcedure,
+			&v1pb.BatchCreateRevisionsRequest{Parent: "instances/solo/databases/orders", Requests: []*v1pb.CreateRevisionRequest{{Parent: "instances/solo/databases/orders", Revision: &v1pb.Revision{Sheet: "projects/excluded/sheets/abc"}}}}, connect.CodePermissionDenied},
+		{"a revision whose sheet is in its database's project", allowed, v1connect.RevisionServiceBatchCreateRevisionsProcedure,
+			&v1pb.BatchCreateRevisionsRequest{Parent: "instances/solo/databases/orders", Requests: []*v1pb.CreateRevisionRequest{{Parent: "instances/solo/databases/orders", Revision: &v1pb.Revision{Sheet: "projects/allowed/sheets/abc"}}}}, 0},
+		{"a plan on an instance that is not shared", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: changePlan("instances/solo/databases/orders")}, 0},
+		{"a plan for an allowed database on a shared instance", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: changePlan("instances/shared/databases/orders")}, connect.CodePermissionDenied},
+		{"a plan for an excluded database", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: changePlan("instances/solo/databases/orders", "instances/shared/databases/payroll")}, connect.CodePermissionDenied},
+		{"a plan for a group that reaches a shared instance", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: changePlan("projects/allowed/databaseGroups/orders")}, connect.CodePermissionDenied},
+		{"a plan for a group on an instance that is not shared", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: changePlan("projects/allowed/databaseGroups/ledger")}, 0},
+		{"a database to create on a shared instance", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{Config: &v1pb.Plan_Spec_CreateDatabaseConfig{
+				CreateDatabaseConfig: &v1pb.Plan_CreateDatabaseConfig{Target: "instances/shared", Database: "new"},
+			}}}}}, connect.CodePermissionDenied},
+		{"new specs of an updated plan", allowed, v1connect.PlanServiceUpdatePlanProcedure,
+			&v1pb.UpdatePlanRequest{Plan: withName(changePlan("instances/shared/databases/orders"), storedPlan(t, in, "instances/solo/databases/orders")), UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}}}, connect.CodePermissionDenied},
+		{"stored specs of an updated plan", allowed, v1connect.PlanServiceUpdatePlanProcedure,
+			&v1pb.UpdatePlanRequest{Plan: &v1pb.Plan{Name: storedPlan(t, in, "instances/shared/databases/orders"), Title: "t"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
+		{"checks of a stored plan on a shared instance", allowed, v1connect.PlanServiceRunPlanChecksProcedure,
+			&v1pb.RunPlanChecksRequest{Name: storedPlan(t, in, "instances/shared/databases/orders")}, connect.CodePermissionDenied},
+		{"a rollout of a stored plan on an instance that is not shared", allowed, v1connect.RolloutServiceCreateRolloutProcedure,
+			&v1pb.CreateRolloutRequest{Parent: storedPlan(t, in, "instances/solo/databases/orders")}, 0},
+		{"a rollout of a stored plan on a shared instance", allowed, v1connect.RolloutServiceCreateRolloutProcedure,
+			&v1pb.CreateRolloutRequest{Parent: storedPlan(t, in, "instances/shared/databases/orders")}, connect.CodePermissionDenied},
+		{"a task that holds a shared instance under a plan that does not", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{soloStage + "/tasks/1"}}, connect.CodePermissionDenied},
+		{"a task named under another plan runs from the parent's plan", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{strings.Replace(soloStage, "/plans/", "/plans/9", 1) + "/tasks/1"}}, connect.CodePermissionDenied},
+		{"a task the parent's plan does not hold", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{soloStage + "/tasks/77"}}, connect.CodePermissionDenied},
+		{"a batch repeating a task", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{soloStage + "/tasks/2", soloStage + "/tasks/2"}}, 0},
+		{"a batch with one task the plan does not hold", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{soloStage + "/tasks/2", soloStage + "/tasks/77"}}, connect.CodePermissionDenied},
+		{"a task on an instance that is not shared", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{soloStage + "/tasks/2"}}, 0},
+		{"a database on a project's own instance", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: changePlan("projects/allowed/instances/own/databases/books")}, 0},
+		{"a release checked against a project's own instance", allowed, v1connect.ReleaseServiceCheckReleaseProcedure,
+			&v1pb.CheckReleaseRequest{Parent: "projects/allowed", Targets: []string{"projects/allowed/instances/own/databases/books"}}, 0},
+		{"a database group that is gone", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: changePlan("projects/allowed/databaseGroups/gone")}, connect.CodePermissionDenied},
+		{"a plan an update creates", allowed, v1connect.PlanServiceUpdatePlanProcedure,
+			&v1pb.UpdatePlanRequest{AllowMissing: true, Plan: withName(changePlan("instances/shared/databases/orders"), "projects/allowed/plans/999"), UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
+		{"an issue for a plan on a shared instance", allowed, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/allowed", Issue: &v1pb.Issue{Plan: storedPlan(t, in, "instances/shared/databases/orders")}}, connect.CodePermissionDenied},
+		{"an issue whose plan name carries another allowed project", withDefault, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/allowed", Issue: &v1pb.Issue{Plan: strings.Replace(storedPlan(t, in, "instances/shared/databases/orders"), "projects/allowed", "projects/default-default", 1)}}, connect.CodePermissionDenied},
+		{"an update that creates an issue whose plan name carries another allowed project", withDefault, v1connect.IssueServiceUpdateIssueProcedure,
+			&v1pb.UpdateIssueRequest{AllowMissing: true, Issue: &v1pb.Issue{Name: "projects/allowed/issues/999", Plan: strings.Replace(storedPlan(t, in, "instances/shared/databases/orders"), "projects/allowed", "projects/default-default", 1)}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
+		{"an update that creates an issue for a plan on a shared instance", allowed, v1connect.IssueServiceUpdateIssueProcedure,
+			&v1pb.UpdateIssueRequest{AllowMissing: true, Issue: &v1pb.Issue{Name: "projects/allowed/issues/999", Plan: storedPlan(t, in, "instances/shared/databases/orders")}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
+		{"an issue naming a plan of an excluded project", allowed, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/allowed", Issue: &v1pb.Issue{Plan: strings.Replace(storedPlan(t, in, "instances/solo/databases/orders"), "projects/allowed", "projects/excluded", 1)}}, connect.CodePermissionDenied},
+		{"an update that creates an issue naming a plan of an excluded project", allowed, v1connect.IssueServiceUpdateIssueProcedure,
+			&v1pb.UpdateIssueRequest{AllowMissing: true, Issue: &v1pb.Issue{Name: "projects/allowed/issues/999", Plan: strings.Replace(storedPlan(t, in, "instances/solo/databases/orders"), "projects/allowed", "projects/excluded", 1)}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
+		{"an update to a missing issue without allow_missing judges no plan", allowed, v1connect.IssueServiceUpdateIssueProcedure,
+			&v1pb.UpdateIssueRequest{Issue: &v1pb.Issue{Name: "projects/allowed/issues/999", Plan: storedPlan(t, in, "instances/shared/databases/orders")}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, 0},
+		{"an update to an existing issue judges its stored plan, not a sent one", allowed, v1connect.IssueServiceUpdateIssueProcedure,
+			&v1pb.UpdateIssueRequest{Issue: &v1pb.Issue{Name: soloIssue, Plan: storedPlan(t, in, "instances/shared/databases/orders"), Title: "t"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, 0},
+		{"an issue for a plan on an instance that is not shared", allowed, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/allowed", Issue: &v1pb.Issue{Plan: storedPlan(t, in, "instances/solo/databases/orders")}}, 0},
+		{"an update to an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceUpdateIssueProcedure,
+			&v1pb.UpdateIssueRequest{Issue: &v1pb.Issue{Name: sharedIssue, Title: "t"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
+		{"approving an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceApproveIssueProcedure,
+			&v1pb.ApproveIssueRequest{Name: sharedIssue}, connect.CodePermissionDenied},
+		{"approving an issue whose plan is on an instance that is not shared", allowed, v1connect.IssueServiceApproveIssueProcedure,
+			&v1pb.ApproveIssueRequest{Name: soloIssue}, 0},
+		{"running the review of an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceRunReviewProcedure,
+			&v1pb.RunReviewRequest{Name: sharedIssue + common.ReviewRunSuffix}, connect.CodePermissionDenied},
+		{"resolving a review thread of an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceUpdateIssueCommentProcedure,
+			&v1pb.UpdateIssueCommentRequest{Parent: sharedIssue, IssueComment: &v1pb.IssueComment{Name: sharedIssue + "/issueComments/1", ThreadState: v1pb.IssueComment_RESOLVED.Enum()}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"thread_state"}}}, connect.CodePermissionDenied},
+		{"reopening a review thread of an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceUpdateIssueCommentProcedure,
+			&v1pb.UpdateIssueCommentRequest{Parent: sharedIssue, IssueComment: &v1pb.IssueComment{Name: sharedIssue + "/issueComments/1", ThreadState: v1pb.IssueComment_OPEN.Enum()}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"thread_state"}}}, 0},
+		{"editing a comment of an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceUpdateIssueCommentProcedure,
+			&v1pb.UpdateIssueCommentRequest{Parent: sharedIssue, IssueComment: &v1pb.IssueComment{Name: sharedIssue + "/issueComments/1"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"comment"}}}, 0},
+		{"a release checked against a shared instance", allowed, v1connect.ReleaseServiceCheckReleaseProcedure,
+			&v1pb.CheckReleaseRequest{Parent: "projects/allowed", Targets: []string{"instances/shared/databases/orders"}}, connect.CodePermissionDenied},
+		{"a method with no entry", withDefault, "/bytebase.v1.InstanceService/NotServed",
+			&v1pb.GetInstanceRequest{Name: "instances/solo"}, connect.CodePermissionDenied},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := in.check(ctx, tc.limit, tc.procedure, tc.request)
+			if tc.want == 0 {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			require.Equal(t, tc.want, connect.CodeOf(err), err.Error())
+			if tc.want == connect.CodePermissionDenied {
+				require.ErrorContains(t, err, "keeps out of MCP")
+				require.NotContains(t, err.Error(), "excluded", "a refusal does not name the project")
+			}
+		})
+	}
+}
+
+func TestMCPProjectLimitUnderAllProjectsReadsNothing(t *testing.T) {
+	t.Parallel()
+	// A nil store panics on any read.
+	in := &mcpProjectLimitInterceptor{}
+	reached := false
+	next := func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
+		reached = true
+		return connect.NewResponse(&v1pb.Database{}), nil
+	}
+	ctx := withMCPSettings(context.Background(), &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
+	_, err := in.WrapUnary(next)(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"}))
+	require.NoError(t, err)
+	require.True(t, reached)
+
+	reached = false
+	_, err = in.WrapUnary(next)(context.Background(), connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(err), "no stamped setting fails closed")
+	require.False(t, reached)
+}
+
+func TestMCPProjectLimitFiltersLists(t *testing.T) {
+	t.Parallel()
+	allowed := func(project string) bool { return project == "allowed" }
+
+	databases := &v1pb.ListDatabasesResponse{Databases: []*v1pb.Database{
+		{Name: "instances/shared/databases/orders", Project: "projects/allowed"},
+		{Name: "instances/shared/databases/payroll", Project: "projects/excluded"},
+	}}
+	filterDatabases(databases, allowed)
+	require.Len(t, databases.Databases, 1)
+	require.Equal(t, "projects/allowed", databases.Databases[0].Project)
+
+	projects := &v1pb.SearchProjectsResponse{Projects: []*v1pb.Project{{Name: "projects/allowed"}, {Name: "projects/excluded"}}}
+	filterProjects(projects, allowed)
+	require.Len(t, projects.Projects, 1)
+
+	issues := &v1pb.SearchIssuesResponse{Issues: []*v1pb.Issue{{Name: "projects/excluded/issues/1"}, {Name: "projects/allowed/issues/1"}}}
+	filterIssues(issues, allowed)
+	require.Equal(t, "projects/allowed/issues/1", issues.Issues[0].Name)
+	require.Len(t, issues.Issues, 1)
+
+	policies := &v1pb.ListPoliciesResponse{Policies: []*v1pb.Policy{
+		{Name: "workspaces/default/policies/masking_rule"},
+		{Name: "environments/prod/policies/tag"},
+		{Name: "projects/allowed/policies/masking_exemption"},
+		{Name: "projects/excluded/policies/masking_exemption"},
+	}}
+	filterPolicies(policies, allowed)
+	require.Len(t, policies.Policies, 3)
+
+	plans := &v1pb.ListPlansResponse{Plans: []*v1pb.Plan{{Name: "projects/excluded/plans/1"}}}
+	filterPlans(plans, allowed)
+	require.Empty(t, plans.Plans)
+
+	grants := &v1pb.SearchMyAccessGrantsResponse{AccessGrants: []*v1pb.AccessGrant{{Name: "projects/excluded/accessGrants/1"}}}
+	filterAccessGrants(grants, allowed)
+	require.Empty(t, grants.AccessGrants)
+}
+
+// TestMCPProjectLimitTableCoversServedMethods holds the table to the proto
+// annotations: every method MCP serves has an entry, and no entry names a
+// method MCP does not serve.
+func TestMCPProjectLimitTableCoversServedMethods(t *testing.T) {
+	t.Parallel()
+	served := map[string]bool{}
+	for _, row := range mcpClassificationsFromDescriptors(t) {
+		if row.class == v1pb.MCPMethodClass_READ || row.class == v1pb.MCPMethodClass_WRITE {
+			served[row.procedure] = true
+		}
+	}
+	for procedure := range served {
+		_, ok := mcpProjectLimitTable[procedure]
+		require.True(t, ok, "%s is served to MCP and has no project limit entry", procedure)
+	}
+	for procedure := range mcpProjectLimitTable {
+		require.True(t, served[procedure], "%s has a project limit entry but MCP does not serve it", procedure)
+	}
+}
+
+// TestMCPProjectLimitFiltersMatchTheirResponses pins each filter to the
+// response its method returns: given one item of an excluded project, the
+// filter removes it. A renamed response type would leave a filter matching
+// nothing.
+func TestMCPProjectLimitFiltersMatchTheirResponses(t *testing.T) {
+	t.Parallel()
+	checked := 0
+	for procedure, entry := range mcpProjectLimitTable {
+		if entry.filter == nil {
+			continue
+		}
+		checked++
+		fullName := protoreflect.FullName(strings.ReplaceAll(strings.TrimPrefix(procedure, "/"), "/", "."))
+		desc, err := protoregistry.GlobalFiles.FindDescriptorByName(fullName)
+		require.NoError(t, err, procedure)
+		method, ok := desc.(protoreflect.MethodDescriptor)
+		require.True(t, ok, procedure)
+		msg, err := protoregistry.GlobalTypes.FindMessageByName(method.Output().FullName())
+		require.NoError(t, err)
+		response := msg.New()
+		items := excludedItemList(t, response)
+		entry.filter(response.Interface(), func(string) bool { return false })
+		require.Zero(t, response.Get(items).List().Len(), "%s: the filter does not handle %s", procedure, method.Output().FullName())
+	}
+	require.NotZero(t, checked)
+}
+
+// excludedItemList appends to the response's item list one item that names an
+// excluded project, and returns the list's field.
+func excludedItemList(t *testing.T, response protoreflect.Message) protoreflect.FieldDescriptor {
+	t.Helper()
+	fields := response.Descriptor().Fields()
+	for i := range fields.Len() {
+		field := fields.Get(i)
+		if !field.IsList() || field.Kind() != protoreflect.MessageKind {
+			continue
+		}
+		list := response.Mutable(field).List()
+		item := list.NewElement().Message()
+		itemFields := item.Descriptor().Fields()
+		if name := itemFields.ByName("name"); name != nil {
+			item.Set(name, protoreflect.ValueOfString("projects/excluded/items/1"))
+		}
+		if project := itemFields.ByName("project"); project != nil {
+			item.Set(project, protoreflect.ValueOfString("projects/excluded"))
+		}
+		list.Append(protoreflect.ValueOfMessage(item))
+		return field
+	}
+	t.Fatalf("%s has no item list", response.Descriptor().FullName())
+	return nil
+}
+
+func TestMCPProjectLimitStatementCheck(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	in := newMCPProjectLimitFixture(ctx, t)
+	service := &SQLService{store: in.store}
+	mcpCtx := func(setting *storepb.MCPSetting) context.Context {
+		ctx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+		return withMCPSettings(ctx, setting)
+	}
+	limited := mcpCtx(store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{"allowed"}, true))
+	// msdb on "shared" is left unsynced.
+	_, err := in.store.UpsertDBSchema(ctx, "shared", "orders", &omnimetadata.DatabaseSchemaMetadata{Name: "orders", Schemas: []*omnimetadata.SchemaMetadata{
+		{
+			Name:              "public",
+			Tables:            []*omnimetadata.TableMetadata{{Name: "t"}, {Name: "applicable_roles"}, {Name: "pg_toast_1262"}},
+			Views:             []*omnimetadata.ViewMetadata{{Name: "active_queries"}},
+			MaterializedViews: []*omnimetadata.MaterializedViewMetadata{{Name: "mv"}},
+		},
+		{Name: "", Views: []*omnimetadata.ViewMetadata{{Name: "v"}}},
+	}}, nil, time.Now())
+	require.NoError(t, err)
+	allProjects := mcpCtx(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
+	console := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{})
+
+	reads := func(database string) omnianalysis.ColumnSet {
+		return omnianalysis.ColumnSet{{Database: database, Table: "t"}: true}
+	}
+	instance := func(id string) *store.InstanceMessage {
+		return &store.InstanceMessage{ResourceID: id, Workspace: "default", Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, MysqlLowerCaseTableNames: 1}}
+	}
+	const (
+		ok          = ""
+		excluded    = "reads a database in a project"
+		link        = "linked server"
+		cannotPlace = "cannot tell which databases"
+	)
+	cases := []struct {
+		name     string
+		ctx      context.Context
+		instance string
+		spans    []*omnianalysis.ResolvedSpan
+		want     string
+	}{
+		{"a read of an allowed database", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("orders")}}, ok},
+		{"a read of an excluded database", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("payroll")}}, excluded},
+		{"a database name typed in another case", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("PAYROLL")}}, excluded},
+		{"an allowed database name typed in another case", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("ORDERS")}}, ok},
+		{"a read that reports no table on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select}}, cannotPlace},
+		{"a read that reports no table on an instance that is not shared", limited, "solo",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select}}, ok},
+		{"an explain that reports no table on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain}}, cannotPlace},
+		{"a plain explain on a shared MySQL instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: reads("orders")}}, cannotPlace},
+		{"a plain explain on a MySQL instance that is not shared", limited, "solo",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: reads("orders")}}, ok},
+		{"a view over an excluded database", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("orders"), TablesBehindViews: reads("payroll")}}, excluded},
+		{"a statement after USE of an excluded database", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, Database: "payroll"}}, excluded},
+		{"an excluded database on an explain", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: reads("payroll")}}, excluded},
+		{"a database link", limited, "solo",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Instance: "remote", Database: "orders", Table: "t"}: true}}}, link},
+		{"a linked server", limited, "solo",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Server: "remote", Database: "orders", Table: "t"}: true}}}, link},
+		{"a catalog read on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.SelectInfoSchema}}, cannotPlace},
+		{"a catalog read on an instance that is not shared", limited, "solo",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.SelectInfoSchema}}, ok},
+		{"a write on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.DML, SourceColumns: reads("orders")}}, cannotPlace},
+		{"a write on an instance that is not shared", limited, "solo",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.DDL}}, ok},
+		{"an untracked database on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("ghost")}}, cannotPlace},
+		{"an untracked database on an instance that is not shared", limited, "solo",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("ghost")}}, ok},
+		{"a deleted excluded database counts", limited, "stale",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("payroll")}}, cannotPlace},
+		{"no span analysis on a shared instance", limited, "shared", nil, cannotPlace},
+		{"no span analysis on an instance that is not shared", limited, "solo", nil, ok},
+		{"a document span on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, Document: struct{}{}}}, cannotPlace},
+		{"a span error on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, NotFoundError: &omnianalysis.ResourceNotFoundError{}}}, cannotPlace},
+		{"a lookup error on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, LookupError: errors.New("lookup failed")}}, cannotPlace},
+		{"unresolved columns on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, UnresolvedColumnsError: &omnianalysis.UnresolvedColumnsError{}}}, cannotPlace},
+		{"all projects checks nothing", allProjects, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("payroll")}}, ok},
+		{"a console request checks nothing", console, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("payroll")}}, ok},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := service.refuseStatementOutsideMCPProjects(tc.ctx, instance(tc.instance), tc.spans)
+			if tc.want == ok {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.want)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		})
+	}
+
+	catalog := func(objects ...omnianalysis.ColumnResource) []*omnianalysis.ResolvedSpan {
+		set := omnianalysis.ColumnSet{}
+		for _, object := range objects {
+			set[object] = true
+		}
+		return []*omnianalysis.ResolvedSpan{{Type: omnianalysis.SelectInfoSchema, SourceColumns: set}}
+	}
+	catalogCases := []struct {
+		name   string
+		engine storepb.Engine
+		spans  []*omnianalysis.ResolvedSpan
+		want   string
+	}{
+		{"PostgreSQL information_schema", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "information_schema", Table: "tables"}), ok},
+		{"PostgreSQL per-database catalog", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_class"}), ok},
+		{"PostgreSQL per-table statistics", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_stat_user_tables"}), ok},
+		{"PostgreSQL shared catalog named without a schema", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Table: "pg_database"}), cannotPlace},
+		{"PostgreSQL view over a shared catalog", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_roles"}), cannotPlace},
+		{"PostgreSQL server activity", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_stat_activity"}), cannotPlace},
+		{"PostgreSQL locks", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Table: "pg_locks"}), cannotPlace},
+		{"PostgreSQL one server-wide object among per-database ones", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_class"}, omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_stat_database"}), cannotPlace},
+		{"PostgreSQL SHOW reads no object", storepb.Engine_POSTGRES, catalog(), cannotPlace},
+		{"SQL Server catalog view", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "sys", Table: "tables"}), ok},
+		{"SQL Server INFORMATION_SCHEMA", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "INFORMATION_SCHEMA", Table: "TABLES"}), ok},
+		{"SQL Server list of databases", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "sys", Table: "databases"}), cannotPlace},
+		{"SQL Server dynamic management view", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "sys", Table: "dm_exec_sessions"}), cannotPlace},
+		{"SQL Server server catalog", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "sys", Table: "server_principals"}), cannotPlace},
+		{"SQL Server compatibility view", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "SYS", Table: "SYSPROCESSES"}), cannotPlace},
+		{"SQL Server system database, though tracked in an allowed project", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "msdb", Schema: "dbo", Table: "backupset"}), cannotPlace},
+		{"SQL Server catalog of an excluded database", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "payroll", Schema: "sys", Table: "tables"}), excluded},
+		{"SQL Server catalog of an untracked database", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "ghost", Schema: "sys", Table: "tables"}), cannotPlace},
+		{"SQL Server DBCC report reads no object", storepb.Engine_MSSQL, catalog(), cannotPlace},
+		{"MySQL information_schema", storepb.Engine_MYSQL,
+			catalog(omnianalysis.ColumnResource{Database: "information_schema", Table: "tables"}), cannotPlace},
+		{"PostgreSQL replication slots", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_replication_slots"}), cannotPlace},
+		{"PostgreSQL statement statistics in an extension's schema", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "pg_stat_statements"}: true}}}, cannotPlace},
+		{"PostgreSQL buffer cache in an extension's schema", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "pg_buffercache"}: true}}}, cannotPlace},
+		{"PostgreSQL plain explain", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "t"}: true}}}, ok},
+		{"SQL Server plain explain", storepb.Engine_MSSQL,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "dbo", Table: "t"}: true}}}, ok},
+		{"MariaDB plain explain", storepb.Engine_MARIADB,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "t"}: true}}}, cannotPlace},
+		{"OceanBase plain explain", storepb.Engine_OCEANBASE,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "t"}: true}}}, cannotPlace},
+		{"PostgreSQL view", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "active_queries"}: true}}}, cannotPlace},
+		{"PostgreSQL materialized view", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "mv"}: true}}}, cannotPlace},
+		{"PostgreSQL view named without its schema", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "active_queries"}: true}}}, cannotPlace},
+		{"PostgreSQL plain explain of a view", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "active_queries"}: true}}}, cannotPlace},
+		{"PostgreSQL read of a database never synced", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "msdb", Schema: "public", Table: "t"}: true}}}, cannotPlace},
+		{"MySQL view, whose tables the analysis reports", storepb.Engine_MYSQL,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "v"}: true}}}, ok},
+		{"PostgreSQL role views", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "information_schema", Table: "enabled_roles"}), cannotPlace},
+		{"PostgreSQL applicable roles", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "information_schema", Table: "applicable_roles"}), cannotPlace},
+		{"PostgreSQL administrable role authorizations", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "information_schema", Table: "administrable_role_authorizations"}), cannotPlace},
+		{"PostgreSQL user table named like a role view", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "applicable_roles"}: true}}}, ok},
+		{"PostgreSQL TOAST table", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_toast", Table: "pg_toast_1262"}), cannotPlace},
+		{"Oracle plain explain", storepb.Engine_ORACLE,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "orders", Table: "t"}: true}}}, cannotPlace},
+		{"PostgreSQL user table named like a shared catalog", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "reporting", Table: "pg_roles"}: true}}}, ok},
+		{"PostgreSQL user table named like the lock view", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "pg_locks"}: true}}}, ok},
+		{"Redshift plain explain the analysis reports no table for", storepb.Engine_REDSHIFT,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain}}, cannotPlace},
+		{"PostgreSQL statement statistics the analysis drops", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, Results: []omnianalysis.QuerySpanResult{{Name: "query"}}}}, cannotPlace},
+		{"PostgreSQL extension schema", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "cron", Table: "job_run_details"}), cannotPlace},
+		{"SQL Server database files", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "sys", Table: "master_files"}), cannotPlace},
+		{"SQL Server role schema", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "db_owner", Table: "v"}), cannotPlace},
+		{"PostgreSQL EXPLAIN ANALYZE of server activity", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, ExplainAnalyze: true, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "pg_catalog", Table: "pg_stat_activity"}: true}}}, cannotPlace},
+		{"PostgreSQL EXPLAIN ANALYZE of an extension schema", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, ExplainAnalyze: true, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "cron", Table: "job"}: true}}}, cannotPlace},
+		{"PostgreSQL EXPLAIN ANALYZE of a per-database catalog", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, ExplainAnalyze: true, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "pg_catalog", Table: "pg_class"}: true}}}, ok},
+		{"PostgreSQL read of a user table", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "t"}: true}}}, ok},
+		{"SQL Server read of a table in a role schema", storepb.Engine_MSSQL,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "db_owner", Table: "v"}: true}}}, cannotPlace},
+		{"Redshift catalog", storepb.Engine_REDSHIFT,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_class"}), cannotPlace},
+	}
+	for _, tc := range catalogCases {
+		t.Run("catalog read: "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			shared := &store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: tc.engine}}
+			err := service.refuseStatementOutsideMCPProjects(limited, shared, tc.spans)
+			if tc.want == ok {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.want)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		})
+	}
+}
+
+func changePlan(targets ...string) *v1pb.Plan {
+	return &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{Id: "1", Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
+		ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{Targets: targets},
+	}}}}
+}
+
+func withName(plan *v1pb.Plan, name string) *v1pb.Plan {
+	plan.Name = name
+	return plan
+}
+
+// storedPlan returns the name of the fixture's plan for target.
+func storedPlan(t *testing.T, in *mcpProjectLimitInterceptor, target string) string {
+	t.Helper()
+	plans, err := in.store.ListPlans(context.Background(), &store.FindPlanMessage{Workspace: "default", ProjectID: "allowed"})
+	require.NoError(t, err)
+	for _, plan := range plans {
+		if plan.Name == target {
+			return common.FormatPlan(plan.ProjectID, plan.UID)
+		}
+	}
+	t.Fatalf("no plan for %s", target)
+	return ""
+}

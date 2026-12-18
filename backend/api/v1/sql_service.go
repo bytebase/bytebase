@@ -882,6 +882,9 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 	var bindings []queryBinding
 	resolved := false
 	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
+		if err := s.refuseStatementOutsideMCPProjects(ctx, instance, spans); err != nil {
+			return err
+		}
 		if !resolved {
 			var err error
 			if bindings, err = s.getQueryBindings(ctx, user, database.ProjectID); err != nil {

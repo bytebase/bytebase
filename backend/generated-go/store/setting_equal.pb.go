@@ -211,6 +211,27 @@ func (x *WorkspaceProfileSetting) Equal(y *WorkspaceProfileSetting) bool {
 	return true
 }
 
+func (x *MCPSetting_ProjectLimit) Equal(y *MCPSetting_ProjectLimit) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Capability != y.Capability {
+		return false
+	}
+	if len(x.Projects) != len(y.Projects) {
+		return false
+	}
+	for i := 0; i < len(x.Projects); i++ {
+		if x.Projects[i] != y.Projects[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func (x *MCPSetting) Equal(y *MCPSetting) bool {
 	if x == y {
 		return true
@@ -219,6 +240,9 @@ func (x *MCPSetting) Equal(y *MCPSetting) bool {
 		return x == nil && y == nil
 	}
 	if x.Capability != y.Capability {
+		return false
+	}
+	if !x.ProjectLimit.Equal(y.ProjectLimit) {
 		return false
 	}
 	return true

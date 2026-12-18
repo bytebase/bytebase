@@ -1,0 +1,424 @@
+# MCP allowed projects
+
+Status: implemented in this pull request · 2026-12-18 · [BYT-10805](https://linear.app/bytebase/issue/BYT-10805) · part of the
+[MCP enhancement plan](https://github.com/bytebase/bytebase/pull/22430), pull request 2
+
+A workspace admin can let MCP reach only some projects. **MCP may not read or write a project the
+admin leaves out, its databases or instances, or their data. Where Bytebase cannot tell which
+databases a call reaches, it refuses the call if the instance holds a database of a project the
+admin left out.** The SQL Editor, the API and the in-console agent do not change.
+
+This pull request adds the setting, its validation and its enforcement. The settings page is pull
+request 3.
+
+## Problem
+
+A customer runs workspaces where some projects hold personal data and others are approved for AI
+tools. They need MCP to reach only the approved projects. Their acceptance test: a user has SQL
+Editor read access to two projects and only one is allowed. The SQL Editor reads both; MCP
+discovers and queries only the allowed one, including when both projects have databases on one
+instance.
+
+No setting does this today. `MCPSetting` holds one field, the workspace mode. MCP acts with the
+user's own permissions, so removing a user's access to a project hides it from MCP and from the SQL
+Editor alike. IAM conditions cannot tell an MCP request from any other.
+
+## Principle
+
+The plan's six rules hold here. Three of them decide most of this design:
+
+- **Limits only narrow.** The list never grants what the mode or the user's roles refuse. A
+  workspace admin's role does not pass it.
+- **What cannot be shown to be allowed is refused.** That covers a method with no rule below, and a
+  statement whose databases cannot be placed when its instance holds an excluded project's database.
+  A statement is judged by what its analysis reports; "Not covered" lists the reads it misses.
+- **An upgrade changes nothing by itself.** A workspace that saves no list works as before, with no
+  extra reads.
+
+## The setting
+
+| | All projects | Selected projects |
+|---|---|---|
+| Default | Yes, for every existing and new workspace | – |
+| What MCP may reach | Every project, as today | The listed projects only |
+| A project created later | Reachable | Excluded until an admin adds it |
+| A listed project that is archived | – | Stays listed, so MCP reaches it as far as an archived project can be reached |
+| A listed project that is purged | – | Removed from the list in the purge's transaction, so a new project that reuses its ID starts excluded |
+| Every listed project is gone | – | MCP reaches no project. It never falls back to all |
+| Saving an empty list | – | Refused. Disabled is the way to block every project |
+
+Databases not assigned to a project sit in the workspace's default project, which MCP reaches only
+if it is listed.
+
+The admin's control is a switch, "Allow all projects", with the list below it when off (pull
+request 3).
+
+### API (`v1.MCPSetting`)
+
+```proto
+message MCPSetting {
+  Capability capability = 1;
+
+  enum ProjectScope {
+    PROJECT_SCOPE_UNSPECIFIED = 0;
+    ALL_PROJECTS = 1;
+    SELECTED_PROJECTS = 2;
+  }
+  // Read as ALL_PROJECTS or SELECTED_PROJECTS, never UNSPECIFIED.
+  ProjectScope project_scope = 2;
+  // Format: projects/{project}. Set only under SELECTED_PROJECTS.
+  repeated string allowed_projects = 3;
+}
+```
+
+`UpdateSetting` takes the update mask paths `value.mcp.capability`, `value.mcp.project_scope` and
+`value.mcp.allowed_projects`, and merges them onto the setting in force (Read-write with all
+projects when none is stored), so saving one does not erase another. The merge and the checks run in
+one store transaction that holds the setting row's lock and reads the listed projects on the same
+connection, so two saves at once cannot drop a list, and a save cannot restore a project a purge
+just removed. A mask that names none of the three is refused, so a save that changes nothing cannot
+create a row. After the merge:
+
+- When the mask has the scope or the list, `SELECTED_PROJECTS` needs at least one project, and every
+  project it adds must be an active project of this workspace. Duplicates are dropped. A save of the
+  mode alone keeps the stored list as it is, archived or emptied by purges.
+- `ALL_PROJECTS` clears the list. Sending a list with `ALL_PROJECTS` is refused, so a client cannot
+  believe it saved a list that does nothing.
+- `PROJECT_SCOPE_UNSPECIFIED` is refused, as `CAPABILITY_UNSPECIFIED` is. The API accepts only
+  Disabled, Read-only and Read-write as the mode; the store's `PROJECT_LIMITED` (below) has no API
+  value, and the two enums no longer convert by number.
+
+`GetSetting` returns all three fields to whoever may read settings. Actuator info, which every
+signed-in member reads, returns `capability` and `project_scope` and leaves `allowed_projects` out,
+so a member does not learn the names of projects they cannot see.
+
+An MCP session cannot change this setting. `UpdateSetting` over MCP changes only the approval
+rules, after the user confirms (`refuseUnconfirmed` in `backend/api/v1/mcp_gate.go`), and MCP
+cannot read the list: `GetSetting` does not serve it (`mcpReadableSettings` in
+`backend/api/auth/auth.go`), and actuator info leaves it out.
+
+### Storage and rolling upgrades
+
+A server that predates the list would ignore it: stored settings are decoded with unknown fields
+discarded (`common.ProtojsonUnmarshaler`). During a rolling upgrade, or after a downgrade, that
+server would serve every project. What every release since the MCP setting row (3.22.0) refuses is
+a stored mode it does not know: 3.22 reads it as unreadable and fails closed, and 3.23.0 to 3.26.0
+decode it as unset, which `ClassifyMCPCeiling` refuses. An absent mode is not enough: 3.22 reads it
+as Read-write. Releases before 3.22 do not read this row, so a downgrade that far loses the mode
+anyway.
+
+So under a list the stored mode is a value no earlier release knows, and the real mode moves inside
+the list:
+
+```proto
+// store.MCPSetting
+message MCPSetting {
+  Capability capability = 1;  // PROJECT_LIMITED under a project limit
+  // Present exactly when capability is PROJECT_LIMITED.
+  ProjectLimit project_limit = 2;
+
+  message ProjectLimit {
+    Capability capability = 1;  // the mode: DISABLED, READ_ONLY or READ_WRITE
+    // Project resource IDs.
+    repeated string projects = 2;
+  }
+}
+```
+
+`PROJECT_LIMITED` is a store value only; the API never shows it. A stored setting whose limit and
+`PROJECT_LIMITED` disagree, or whose limit has no mode, is a mode this build does not serve, and
+refuses like one. Every reader goes through one accessor for the mode and one for the limit;
+nothing reads `capability` directly.
+
+What this gives, by case:
+
+| Case | Result |
+|---|---|
+| No list saved | Stored as today. Old and new servers agree |
+| List saved, every replica new | Enforced |
+| List saved, an old replica still serving | That replica refuses MCP, with its message that the setting is not one it supports, until it is replaced |
+| Downgrade after a list was saved | MCP is refused until an admin saves the mode again on the old version, which drops the list |
+| An admin saves the mode from an old replica's page | The old page writes `capability` alone, so the list is lost and MCP reaches every project. Finish the upgrade before changing MCP settings |
+
+## Where the limit is enforced
+
+Every MCP tool, `call_api` included, reaches data through the internal API chain
+(`apiRequest` in `backend/api/mcp/tool_http.go`). No tool reads project data from the store
+directly. So the limit lives on that chain, and every tool gets it.
+
+```
+audit → MCP gate (mode) → project limit → ACL → handler
+```
+
+1. **The MCP gate** reads the setting once per request, live (`GetMCPSettingsUncached`), and puts
+   it on the request context. Every later point uses that read.
+2. **The project limit** is a new interceptor between the gate and ACL. Under all projects it calls
+   the next handler and does nothing else. Under selected projects it resolves the request's
+   resources with ACL's own resolver (`populateRawResources` in `backend/api/v1/acl.go`), applies
+   the rules below, and filters list responses on the way out. It runs before ACL, so an excluded
+   project gets the same answer whatever the caller's roles are.
+3. **The statement check** runs inside `Query` and `Export`, where the statement's analysis exists.
+
+A request the resolver cannot resolve, such as a database that does not exist, gets the resolver's
+error from the limit and goes no further, the answer ACL gives today
+(`resourceResolutionConnectError`).
+
+### Rules
+
+**R1 · Named resources.** Every project a request names, and every project that owns a resource
+it names (a database, issue, plan, rollout, sheet, release, saved query, access grant, query
+history, workload identity), must be allowed. ACL's resolver finds most of them. A few methods
+name a project in a field the resolver does not read, and each has an extractor:
+
+| Method | Field | Project |
+|---|---|---|
+| `IssueService/SearchIssues` | `parent` | `projects/{p}`; `projects/-` falls to R2 |
+| `QueryHistoryService/SearchQueryHistories`, `SQLService/SearchQueryHistories` | `parent` | `projects/{p}` |
+| `QueryHistoryService/GetQueryHistory`, `SQLService/GetQueryHistory` | `name` | `projects/{p}/...` |
+| `WorkloadIdentityService/GetWorkloadIdentity` | `name` | The project in the identity's email; a workspace identity names none |
+
+A `project` term in a list's `filter` names that project too, wherever the method takes one
+(`InstanceService/ListInstances`, `GroupService/ListGroups` and any other). So does every resource
+name anywhere in the request, a string field whose value starts with `projects/`, except the
+wildcard `projects/-` and free text whose project part holds a space. Many handlers drop the project such a name carries and read the ID or hash
+under the request's own project: a batch's task names, an issue's `plan`, a plan spec's or a
+release file's `sheet`, a revision's `sheet`. The handler then reads nothing of the named project,
+but the request names it, so it is refused.
+
+The content those references reach is held to the request's project by their handlers: plan spec
+targets, sheets and releases (`validateSpecs`), release check targets
+(`checkReleaseTargetProject`), access grant targets (`validateAccessGrantTargets`), schema diff
+targets, saved query databases, revision sheets and task runs, comment roots.
+
+**R2 · Lists across projects.** A list that returns items from several projects returns only those
+in allowed projects. The items' project comes from a field or a name prefix, never a second lookup:
+
+| Method, request shape | Items | Project of an item |
+|---|---|---|
+| `ProjectService/ListProjects`, `SearchProjects` | `projects` | `name` |
+| `DatabaseService/SearchDatabases`; `ListDatabases` under `workspaces/{w}` or `instances/{i}` | `databases` | `project` |
+| `IssueService/SearchIssues` and `ListIssues` under `projects/-` | `issues` | `name` prefix |
+| `OrgPolicyService/ListPolicies` under `projects/-` | `policies` | `name` prefix; workspace and environment policies stay |
+| `PlanService/ListPlans`, `AccessGrantService/ListAccessGrants`, `SearchMyAccessGrants` under `projects/-` | their items | `name` prefix |
+
+Pages can come back shorter than `page_size`, as AIP-158 allows, and the page token still leads
+on. The last three return nothing under `projects/-` today; they are filtered so that a handler
+change cannot open them.
+
+**R3 · Workspace configuration.** Objects outside every project stay under the mode and the user's
+permissions: settings MCP may read, roles, groups, the workspace and its IAM policy, review
+configs, workspace and environment policies, workspace workload identities, workspace instances and
+their roles, CEL parsing, actuator info, the signed-in user. Configuration can mention a project or
+a database by name: an approval or masking rule condition, an IAM condition, the projects a review
+config is attached to, an instance's sync list or a data source's default database, a MariaDB
+grant in an instance role. The limit does not hide such a mention. It hides resources, not the
+names configuration uses for them. (Decision D2.)
+
+**R4 · Instances.** An instance belongs to no project unless it is a project's own instance, which
+R1 covers. An instance is **shared** when Bytebase has recorded, on it, a database of a project
+that is not allowed; deleted databases count, since the database may still exist on the server. A
+call that acts on every database of an instance, or returns every database name on it, is refused
+on a shared instance: `InstanceService/SyncInstance` and `BatchSyncInstances`. On an instance no
+project owns, they are refused too when the default project is not allowed, since a sync files the
+databases it discovers there. Listing its
+databases (`ListDatabases` under `instances/{i}`) is filtered by R2 instead. `CreateInstance` is
+refused under selected projects, since a new instance, or one created in an allowed project, can
+point at a server that holds excluded databases.
+
+**R5 · Statements.** In `Query` and `Export`, the request database is covered by R1. The statement
+may read and write other databases on the same instance, and the existing check holds those to the
+request project's IAM policy, not to the project that owns them (`accessCheckWithGrantedTargets` in
+`backend/api/v1/sql_service.go`). So under selected projects:
+
+- A table the analysis places in a tracked database must be in an allowed project. This holds for
+  the tables behind a view (`TablesBehindViews`), on the engines whose analysis reports them
+  (MySQL, MariaDB, OceanBase, TiDB, Oracle, SQL Server, BigQuery, Spanner, Cassandra), and for the
+  database a `USE` switched to.
+- A read through an Oracle database link or a SQL Server linked server is refused on any instance,
+  since it reaches another server.
+- On an instance that is not shared, nothing more is checked. Every database Bytebase records on it
+  is allowed, and a database it does not track belongs to no project.
+- On a shared instance, a statement whose databases Bytebase cannot place is refused. That is:
+  - an engine with no span analysis (ClickHouse, Databricks, DynamoDB, Hive, Redis);
+  - a read or plain `EXPLAIN` whose analysis reports no table. The analysis drops relations it
+    cannot resolve (a schema-qualified `public.pg_stat_statements`, an unqualified
+    `pg_stat_io`, every Redshift `EXPLAIN`), and such a span cannot be told from `SELECT 1`, so
+    both are refused;
+  - a plain `EXPLAIN` on Oracle, whose analysis reports a view's tables only for a `SELECT`;
+  - a catalog read (`SelectInfoSchema`), except on PostgreSQL and SQL Server (D4), since MySQL's
+    `information_schema` and every other engine's catalog describe the other databases;
+  - on PostgreSQL and SQL Server, a catalog read that reads a server-wide object, an object outside
+    the catalog schemas, or none (a `SHOW`, a `DBCC` report). The catalog schemas are `pg_catalog`
+    and `information_schema` on PostgreSQL, and `sys` and `INFORMATION_SCHEMA` on SQL Server; the
+    analysis also counts extension schemas (`cron`, `citus`) and SQL Server's role schemas
+    (`db_owner`) as system, and those hold tables and views like any other. PostgreSQL's
+    `information_schema` role views (`enabled_roles`, `applicable_roles`,
+    `administrable_role_authorizations`) list every role, like `pg_roles`. Each other catalog
+    object it reads is placed in its database like a table. An object in a catalog schema is judged
+    so whatever the span's type, so an `EXPLAIN ANALYZE` of a catalog read is judged as the read.
+    Server-wide are, on PostgreSQL, the shared catalogs and the views over them
+    (`pg_database`, `pg_roles`, `pg_tablespace`), and the views of the whole server's activity,
+    locks, replication and statistics (`pg_stat_activity`, `pg_locks`, any `pg_stat_*` view but the
+    per-table, per-index and per-function ones). A PostgreSQL extension installs such views in any
+    schema (`public.pg_stat_statements`), so a `pg_stat_*` name or `pg_buffercache` is server-wide
+    in any schema and on any span. On SQL Server, any object of a system database
+    (`master`, `msdb`, `model`, `tempdb`), and in any database `sys.databases`, `sys.master_files`,
+    the dynamic management views (`sys.dm_*`), `sys.server_*` and the compatibility views
+    (`sys.sys*`);
+  - a table in a database Bytebase does not track, matched as `findDatabaseAsTyped` matches it;
+  - a statement that writes (DML or DDL), and a plain `EXPLAIN` on MySQL, MariaDB and OceanBase,
+    since the analysis does not report what those read through a view;
+  - on every other engine, a read of a view or materialized view, since its analysis never reports
+    what a view reads, and a view can read a server-wide catalog or, on some engines, another
+    database. The view is found in the database's synced schema, and a database never synced is
+    refused the same way;
+  - a span that reports its reads only as a document (MongoDB, Elasticsearch, Cosmos DB);
+  - a span with a not-found, lookup or unresolved-columns error.
+
+The shared test is read only when a statement holds one of those, so a query that names only
+allowed databases costs no extra read.
+
+**R6 · Anything else is refused.** Every method MCP serves (READ or WRITE) has one entry in a table
+in the code: project-scoped (R1), filtered (R2), configuration (R3) or instance-wide (R4). A test
+holds that table to the proto's annotations. R1 applies to every project a request resolves to; the
+entry decides only whether resolving to the workspace is allowed, as it is for `BatchGetDatabases`
+under `instances/{i}`. A workspace resolution the entry does not allow is refused.
+
+**R7 · Changes.** A change runs with the instance's admin data source, and nothing analyzes which
+databases its statement reads, so on MySQL `INSERT INTO allowed.t SELECT * FROM excluded.t`,
+proposed into an allowed project, would be checked as a change to `allowed` only. Review does not
+stop it: a rollout can run without an issue when the project does not require issue approval
+(`rejectMCPOriginatedIssuelessRollout`), and an issue no approval rule matches is approved without
+a reviewer. So under selected projects, MCP may not make a call that can lead to a change running
+when any target is on a shared instance or is now owned by a project that is not allowed. Those
+calls are the ones that write a plan or start its checks (create or update a plan, including one
+`allow_missing` creates; run plan checks; check a release) and the ones that can move an issue
+toward a rollout (create or update an issue, approve it, run its review, resolve a review thread,
+create a rollout, run tasks). An issue call is judged by every target of the plan the handler uses:
+the stored issue's plan, or, for an issue the call creates (`allow_missing` on an update), the sent plan's ID in the issue's own
+project, since the handler ignores the project the plan name carries. Reopening a thread releases
+nothing and is not judged. Running tasks is judged by the targets the named tasks hold in the
+parent's plan, read in one query, since a task keeps the target it was created with; a named task
+the plan does not hold is refused. A target is judged by its project now, since a plan's database
+may have moved since it was planned. A target the check cannot read (a name in no known form, a database
+group that is gone) is refused.
+
+### Invariants
+
+1. Under all projects the interceptor and the statement check do nothing, and read nothing.
+2. A refusal does not name the project. It says the request reaches a project this workspace keeps
+   out of MCP, and where an admin changes that.
+3. The answer for an excluded project does not depend on the caller's roles: the limit runs before
+   ACL's permission check.
+4. One read of the setting per request; the interceptor and the statement check use it.
+5. A list never widens. A missing project matches nothing, a purge removes its ID, and a list left
+   with no project reaches none.
+6. A stored setting with a list has `PROJECT_LIMITED` as its top-level mode.
+
+## The answer an agent gets
+
+An excluded resource is **refused, not hidden**: `PermissionDenied`, with the method, "because it
+reaches a project this workspace keeps out of MCP", and "A workspace admin chooses the projects MCP
+may reach under Integration > MCP > Access policy". Discovery hides excluded projects by R2, so an
+agent finds them only by naming one in `call_api`. (Decision D1.)
+
+A statement refused because Bytebase cannot place it says that Bytebase cannot tell which databases
+it reaches on an instance shared with a project kept out of MCP, and that `get_schema` reads a
+schema.
+
+The MCP tools need no change of their own, since they discover through filtered lists and act
+through refused calls. `query_database` and `get_schema` find a database through those lists, so an
+excluded one is not found, or a name matches only the allowed databases that contain it, as a
+database the user cannot access does today; their suggestion already lists why a database may not
+be listed, and gains "or in a project this workspace keeps out of MCP".
+
+## Audit log
+
+- A refusal by the limit is a policy denial (`common.SetPermissionDenied`), recorded as the gate's
+  refusals are: written to the stdout audit log when that is enabled, and not stored, since it comes
+  before the handler (`stored := handlerReached && needAudit(ctx)` in `audit.go`). The row has the
+  method, the request as the method's redaction allows, the MCP delegation (client, scope, session correlation ID) and the
+  refusal. It is filed under the workspace, since the refusal comes before ACL publishes the
+  request's resources. The request names what the agent asked for; the refusal adds nothing.
+- A refused statement is recorded on the `Query` or `Export` row, which is audited, with the
+  statement.
+- A filtered list records the filtered response, where its method records responses. No row says
+  that items were left out.
+- Saving the setting is an `UpdateSetting` row with the old and new values, as today. The old value
+  is the locked row the save merged onto, as for the AI setting, so a concurrent save is not
+  attributed to it.
+
+## Decisions
+
+**D1 · Refused, not hidden.** An agent that names a database in an excluded project through
+`call_api` gets "refused", so it can tell the user why. Hiding it as not found would also hide that
+the database exists, but the user can see it in the SQL Editor anyway, and a not-found answer sends
+people looking for a typo.
+
+**D2 · Configuration is not redacted.** Workspace and instance configuration is not a project's
+resource, so the rule does not reach it, even where it names one. Hiding every mention would mean
+parsing CEL conditions and grants, and would refuse instance and workspace reads that agents use for
+ordinary work. Alternative: refuse `GetInstance` and `ListInstanceRoles` on a shared instance, and
+strip project conditions from settings and policies.
+
+**D3 · Changes are refused by target (R7).** Alternative: run R5 on each statement against each
+target when a plan is created or checked, an issue approved or a task run. That needs the analysis
+at plan time and still misses a write's reads through views, so on a shared instance it would refuse
+the same changes.
+
+**D4 · Catalog reads on a shared instance are placed on PostgreSQL and SQL Server, and refused
+elsewhere.** Agents often explore through the catalog. A PostgreSQL or SQL Server connection reads
+its own database's catalog, so such a read is placed object by object, and only the server-wide
+objects are refused (R5). MySQL's `information_schema` lists every database's tables, as do the
+other engines' catalogs, so there a catalog read on a shared instance is refused, and `get_schema`
+is the way to read a schema. Redshift, a fork of PostgreSQL, is refused too: its `svv_all_tables`
+and `svv_redshift_tables` list every database's tables. Alternatives: refuse catalog reads on every
+engine, which blocks the common way an agent explores PostgreSQL and SQL Server; or filter a
+catalog read's rows, which needs a rewrite per engine.
+
+## Not covered
+
+- **Reads the analysis does not report.** It does not look inside a function or procedure, or
+  behind a foreign or federated table, or follow a server named inside a function argument
+  (`dblink`, `OPENROWSET`), or report what a built-in function returns (`DB_NAME`,
+  `pg_database_size`), and Oracle's analysis leaves out a table it has no synced metadata for
+  and the link reads of a write. PostgreSQL's analysis also drops a relation it cannot resolve
+  without an error, so a server-wide view joined with a table
+  (`SELECT … FROM t, public.pg_stat_statements`) reports only the table.
+  A read of an excluded database through one of these on a shared instance is not seen by R5. The
+  existing per-database check has the same gap. The fix belongs in omni: report each as an error,
+  which R5 already refuses.
+- **The settings page,** in pull request 3, with the Terraform provider and the docs.
+- **Connection choices** (a user's own project list) and **Customized** mode, which extend the same
+  setting and gate later. Both keep the mode inside the stored limit.
+
+## Scope
+
+Two pull requests, in order. Main stays safe after each: until the page ships, only the API can
+save a list.
+
+1. **Setting and enforcement (this pull request, with this doc).** The setting, its storage and
+   validation, the accessors every reader of the mode uses, purge pruning, the interceptor (R1 to
+   R4, R6), the statement check (R5), the change check (R7), the tool message, and the tests below.
+   Files:
+   `proto/v1/v1/setting_service.proto`, `proto/store/store/setting.proto`,
+   `backend/store/setting.go` and `project.go`, `backend/api/auth/mcp_ceiling.go`,
+   `backend/api/v1/setting_service.go`, its converter, `actuator_service.go`, `mcp_sql_clamp.go`,
+   `sql_service.go`, new `mcp_project_limit.go` (R1 to R4, R6), `mcp_project_limit_statement.go`
+   (R5) and `mcp_project_limit_change.go` (R7), `backend/store/setting_mcp.go`,
+   `backend/server/grpc_routes.go`, `backend/api/mcp/tool_resolve.go`, and generated code. About
+   1300 hand-written lines and 900 lines of tests.
+2. **Settings page** (plan pull request 3). The switch and the list on the MCP page. Depends on 1.
+
+## Test plan
+
+Tests sit in the package that owns the logic, against PostgreSQL.
+
+| Layer | What | Where |
+|---|---|---|
+| Store | The mode accessor across every stored shape (no row, mode only, a limit, `PROJECT_LIMITED` without a limit, a limit under a real mode, a limit without its mode); a limited setting's JSON has `capability: PROJECT_LIMITED`; purge removes the project from the list in the same transaction and leaves other workspaces' lists alone; the instance's project list query with colliding database names on two instances and two workspaces; two concurrent saves of different fields both land, and a purge and a save in either order keep the purged project out, each with one waiting on the other's lock | `backend/store` |
+| Settings API | Round trip of each scope; every validation rule; merge keeps the other fields; the audit before-image is the locked row; actuator info has the scope and no list; an MCP session cannot read or write the setting | `backend/api/v1` |
+| Interceptor | R1 to R4 per entry, with a request in and out of the list; a name nested in the request (a sheet, an issue plan, a task) whose project is not allowed; R6 refuses a workspace resolution of a project-scoped method; `CreateInstance` refused; under all projects nothing is read; the method table matches the proto's READ and WRITE annotations | `backend/api/v1` |
+| Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view and a materialized view refused on PostgreSQL and placed on MySQL, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a read that reports no table refused on a shared instance and placed on one that is not, a Redshift and an Oracle plain `EXPLAIN` refused, a user table named like a shared catalog (`reporting.pg_roles`) placed, a MySQL-family plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |
+| Change check | R7 per method (plan create, update and `allow_missing` create, plan and release checks, issue create, update, approval and review run, resolving a review thread, rollout creation, task run by the tasks' own targets): a target on a shared instance refused, a target moved to an excluded project refused, a gone database group refused, an allowed target on an unshared instance passes in both database name forms | `backend/api/v1` |
+| End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; tightening the list bites an open session's next call | `backend/tests` |

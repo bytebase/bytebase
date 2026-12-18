@@ -248,6 +248,7 @@ func TestResolve_UnreadableProjectIsNotFound(t *testing.T) {
 			require.ErrorAs(t, err, &te)
 			require.Equal(t, "DATABASE_NOT_FOUND", te.Code)
 			require.Contains(t, te.Suggestion, "projects where you lack bb.databases.get")
+			require.Contains(t, te.Suggestion, "projects this workspace keeps out of MCP")
 		})
 	}
 }

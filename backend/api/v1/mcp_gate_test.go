@@ -324,7 +324,9 @@ func checkEveryClassHasAServingDecision(
 	for i := range modeValues.Len() {
 		value := modeValues.Get(i)
 		mode := storepb.MCPSetting_Capability(value.Number())
-		if mode == storepb.MCPSetting_CAPABILITY_UNSPECIFIED {
+		// PROJECT_LIMITED marks a stored limit; the mode it serves is the one
+		// inside the limit (store.MCPMode).
+		if mode == storepb.MCPSetting_CAPABILITY_UNSPECIFIED || mode == storepb.MCPSetting_PROJECT_LIMITED {
 			continue
 		}
 		if _, ok := serving[mode]; !ok {
@@ -415,28 +417,25 @@ func TestLintCeilingAdmissionMatchesTheServingTable(t *testing.T) {
 }
 
 // TestMCPCapabilityEnumsAgree is what lets the lint above read one enum and the
-// gate read the other. The settings API writes the v1 ceiling, the setting row
-// stores the store ceiling, and the conversion between them is by number
-// (setting_service_converter.go). If the two ever disagree — a mode added to
-// one, a number reused — a customer could set a ceiling the gate would read as
-// something else entirely, and every serving decision above would be about the
-// wrong vocabulary.
+// gate read the other.
 func TestMCPCapabilityEnumsAgree(t *testing.T) {
 	t.Parallel()
 	v1Values := v1pb.MCPSetting_Capability(0).Descriptor().Values()
-	storeValues := storepb.MCPSetting_Capability(0).Descriptor().Values()
-
-	byNumber := func(values protoreflect.EnumValueDescriptors) map[int32]string {
-		out := map[int32]string{}
-		for i := range values.Len() {
-			value := values.Get(i)
-			out[int32(value.Number())] = string(value.Name())
-		}
-		return out
+	for i := range v1Values.Len() {
+		mode := v1pb.MCPSetting_Capability(v1Values.Get(i).Number())
+		stored := convertToStoreMCPCapability(mode)
+		require.Equal(t, mode.String(), stored.String(), "API mode %v stores as %v", mode, stored)
+		require.Equal(t, mode, convertToV1MCPCapability(stored), "stored mode %v reads back as another", stored)
 	}
-	require.Equal(t, byNumber(v1Values), byNumber(storeValues),
-		"the API ceiling enum and the stored ceiling enum must name the same numbers; "+
-			"they convert by number and the gate reads the stored one")
+	storeValues := storepb.MCPSetting_Capability(0).Descriptor().Values()
+	for i := range storeValues.Len() {
+		stored := storepb.MCPSetting_Capability(storeValues.Get(i).Number())
+		if stored == storepb.MCPSetting_PROJECT_LIMITED {
+			require.Equal(t, v1pb.MCPSetting_CAPABILITY_UNSPECIFIED, convertToV1MCPCapability(stored))
+			continue
+		}
+		require.Equal(t, stored.String(), convertToV1MCPCapability(stored).String(), "stored mode %v has no API mode", stored)
+	}
 }
 
 // TestLintClausesFireWhenBroken is the RED half: one mutation per clause,

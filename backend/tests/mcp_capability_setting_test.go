@@ -274,9 +274,9 @@ func TestMCPMissingCapabilityRefusesPartialUpdate(t *testing.T) {
 	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name:  "settings/" + v1pb.Setting_MCP.String(),
-			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{}}},
+			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_ALL_PROJECTS}}},
 		},
-		UpdateMask: &fieldmaskpb.FieldMask{},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.project_scope"}},
 	}))
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
