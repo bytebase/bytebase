@@ -1,6 +1,8 @@
 import { ErrorInfoSchema } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
 import { create } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { fireEvent, within } from "@testing-library/react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -45,6 +47,8 @@ vi.mock("@/lib/clipboard", () => ({
   writeTextToClipboard: mocks.writeTextToClipboard,
 }));
 
+vi.mock("@/lib/i18n", () => ({ default: { language: "en-US" } }));
+
 vi.mock("@/stores/app", () => ({
   useAppStore: (select: (state: unknown) => unknown) =>
     select({
@@ -86,6 +90,7 @@ vi.mock("@/components/ui/badge", () => ({
 }));
 
 vi.mock("@/components/ui/button", () => ({
+  buttonVariants: () => "",
   Button: ({
     children,
     ...props
@@ -121,7 +126,6 @@ vi.mock("@/hooks/useAppState", () => ({
   }),
   useSubscriptionState: () => ({
     currentPlan: PlanType.ENTERPRISE,
-    expireAt: "",
     hasUnifiedInstanceLicense: true,
     instanceCountLimit: 10,
     instanceLicenseCount: 10,
@@ -241,11 +245,7 @@ describe("SubscriptionPage", () => {
       root.render(<SubscriptionPage />);
     });
 
-    expect(
-      container.textContent?.includes(
-        "subscription.instance-assignment.used-and-total-instance"
-      )
-    ).toBe(true);
+    expect(container).toHaveTextContent("common.instances");
     expect(container.textContent?.includes("3/10")).toBe(true);
 
     act(() => root.unmount());
@@ -257,28 +257,62 @@ describe("SubscriptionPage", () => {
     { currentPlan: PlanType.PLAN_TYPE_UNSPECIFIED, assignments: false },
     { currentPlan: PlanType.TEAM, assignments: true },
     { currentPlan: PlanType.ENTERPRISE, assignments: true },
-  ])("shows usage and actions for plan $currentPlan", ({
-    currentPlan,
-    assignments,
-  }) => {
-    mocks.subscription = {
-      currentPlan,
-      hasUnifiedInstanceLicense: false,
-      instanceLicenseCount: 5,
-    };
-    const manage = vi.fn();
-    act(() => {
-      root.render(<SubscriptionPage onManageInstanceLicenses={manage} />);
-    });
-    const stats = container.querySelector("dt")?.parentElement;
-    expect(stats).toHaveTextContent(assignments ? "2 / 5" : "3/10");
-    const edit = stats?.querySelector("button");
-    if (assignments) {
-      act(() => edit!.click());
-      expect(manage).toHaveBeenCalledOnce();
-    } else {
-      expect(edit).toBeNull();
+  ])(
+    "shows usage and actions for plan $currentPlan",
+    ({ currentPlan, assignments }) => {
+      mocks.subscription = {
+        currentPlan,
+        hasUnifiedInstanceLicense: false,
+        instanceLicenseCount: 5,
+      };
+      const manage = vi.fn();
+      act(() => {
+        root.render(<SubscriptionPage onManageInstanceLicenses={manage} />);
+      });
+      const page = within(container);
+      const stats = page.getByText(
+        assignments ? "subscription.activated-instances" : "common.instances"
+      ).parentElement;
+      expect(stats).toHaveTextContent(assignments ? "2/5" : "3/10");
+      const edit = page.queryByRole("button", {
+        name: "subscription.manage-assignments",
+      });
+      if (assignments) {
+        act(() => edit!.click());
+        expect(manage).toHaveBeenCalledOnce();
+      } else {
+        expect(edit).toBeNull();
+      }
+      act(() => root.unmount());
+      container.remove();
     }
+  );
+
+  test("shows effective limits on Free and catalog defaults on paid plans", () => {
+    mocks.subscription = {
+      subscription: create(SubscriptionSchema, {
+        plan: PlanType.FREE,
+        expiresTime: timestampFromDate(new Date(2025, 0, 1)),
+      }),
+      currentPlan: PlanType.FREE,
+      isFreePlan: true,
+      userCountLimit: 27,
+      instanceCountLimit: 14,
+    };
+    act(() => root.render(<SubscriptionPage />));
+    expect(container).toHaveTextContent("subscription.plan.free.limits 27 14");
+    expect(container).not.toHaveTextContent(/subscription.expires-at|2025/);
+    mocks.subscription = {
+      subscription: create(SubscriptionSchema, { plan: PlanType.ENTERPRISE }),
+      currentPlan: PlanType.ENTERPRISE,
+      userCountLimit: 80,
+      instanceCountLimit: 45,
+    };
+    act(() => root.render(<SubscriptionPage />));
+    expect(container).toHaveTextContent("4/80");
+    expect(container).toHaveTextContent("3/45");
+    expect(container).toHaveTextContent("subscription.plan.free.limits 20 10");
+    expect(container).not.toHaveTextContent(/subscription.expires-at|N\/A/);
     act(() => root.unmount());
     container.remove();
   });
@@ -287,10 +321,11 @@ describe("SubscriptionPage", () => {
     mocks.subscription = { currentPlan: PlanType.FREE, isFreePlan: true };
     const contact = vi.fn();
     act(() => root.render(<SubscriptionPage onRequireEnterprise={contact} />));
-    const button = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "subscription.contact-us"
+    fireEvent.click(
+      within(container).getByRole("button", {
+        name: "subscription.contact-sales",
+      })
     );
-    act(() => button?.click());
     expect(contact).toHaveBeenCalledOnce();
     expect(container).not.toHaveTextContent(/trial|try-for-free/i);
     expect(container).toHaveTextContent("subscription.upload-license");
@@ -298,12 +333,115 @@ describe("SubscriptionPage", () => {
     container.remove();
   });
 
-  test("keeps a legacy Team license identifiable and replaceable on self-hosted", () => {
-    mocks.subscription = { currentPlan: PlanType.TEAM, expireAt: "2030-01-01" };
+  test("keeps usage and both plans visible while uploading, canceling and retrying a license", async () => {
+    const uploadLicense = vi
+      .fn()
+      .mockRejectedValueOnce(new Error())
+      .mockResolvedValueOnce(create(SubscriptionSchema));
+    mocks.subscription = {
+      currentPlan: PlanType.FREE,
+      isFreePlan: true,
+      uploadLicense,
+    };
     act(() => root.render(<SubscriptionPage />));
-    expect(container).toHaveTextContent("subscription.plan.legacy-team.title");
-    expect(container).toHaveTextContent("2030-01-01");
-    expect(container).toHaveTextContent("subscription.upload-license");
+    const page = within(container);
+    const upload = () =>
+      page.getByRole("button", { name: "subscription.upload-license" });
+    const free = page
+      .getByRole("heading", { name: "subscription.plan.free.name" })
+      .closest("section");
+    const enterprise = page.getByText("subscription.plan.enterprise.title");
+    expect(free).toHaveTextContent("subscription.current");
+    expect(
+      page.getByRole("link", { name: "subscription.plan.free.docs" })
+    ).toHaveAttribute("href", "https://docs.bytebase.com/");
+    fireEvent.click(upload());
+    expect(upload()).toBeDisabled();
+    expect(enterprise).toBeInTheDocument();
+    expect(free).toBeInTheDocument();
+    expect(container).toHaveTextContent("4/20");
+    const key = () => page.getByLabelText("subscription.license-key");
+    fireEvent.change(key(), { target: { value: "discard" } });
+    fireEvent.click(page.getByText("common.cancel"));
+    expect(uploadLicense).not.toHaveBeenCalled();
+    fireEvent.click(upload());
+    expect(key()).toHaveValue("");
+    fireEvent.change(key(), { target: { value: "example-key" } });
+    await act(async () => upload().click());
+    expect(key()).toHaveValue("example-key");
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ style: "CRITICAL" })
+    );
+    await act(async () => upload().click());
+    expect(uploadLicense).toHaveBeenLastCalledWith("example-key");
+    expect(container.querySelector("textarea")).toBeNull();
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ style: "SUCCESS" })
+    );
+    expect(enterprise).toBeInTheDocument();
+    expect(free).toBeInTheDocument();
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("shows read-only Enterprise usage without license or assignment actions", () => {
+    mocks.hasWorkspacePermissionV2.mockReturnValue(false);
+    mocks.subscription = {
+      hasUnifiedInstanceLicense: false,
+      userCountLimit: Number.MAX_VALUE,
+    };
+    act(() => root.render(<SubscriptionPage />));
+    const page = within(container);
+    expect(
+      page
+        .getByRole("heading", { name: "subscription.plan.enterprise.title" })
+        .closest("section")
+    ).toHaveTextContent("subscription.current");
+    expect(container).not.toHaveTextContent(
+      /replace-license|manage-assignments|contact-sales|activated-instances/
+    );
+    expect(container).toHaveTextContent("4/common.unlimited");
+    expect(container.querySelector('dd[aria-hidden="true"]')).toBeNull();
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("caps usage bars without hiding overages and skips zero limits", () => {
+    mocks.userCountInIam = 22;
+    mocks.subscription = { instanceCountLimit: 0 };
+    act(() => root.render(<SubscriptionPage />));
+    const usage = container.querySelector("dl");
+    expect(usage).toHaveTextContent("22/20");
+    expect(usage).toHaveTextContent("3/0");
+    const bars = usage?.querySelectorAll('dd[aria-hidden="true"] > div');
+    expect(bars).toHaveLength(2);
+    expect(bars?.[0]).toHaveStyle({ width: "100%" });
+    expect(bars?.[1]).toHaveStyle({ width: "10%" });
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test("keeps a legacy Team license identifiable and replaceable on self-hosted", () => {
+    mocks.subscription = {
+      currentPlan: PlanType.TEAM,
+      subscription: create(SubscriptionSchema, {
+        plan: PlanType.TEAM,
+        expiresTime: timestampFromDate(new Date(2030, 0, 1, 8, 15, 42)),
+      }),
+    };
+    act(() => root.render(<SubscriptionPage />));
+    const plan = container.querySelector("dl > div");
+    expect(plan).toHaveTextContent("subscription.expires-at");
+    expect(plan).toHaveTextContent("Jan 1, 2030, 8:15 AM");
+    expect(plan).not.toHaveTextContent("8:15:42");
+    expect(container.querySelector("header")).not.toHaveTextContent("2030");
+    expect(container).toHaveTextContent("subscription.replace-license");
+    expect(container.querySelector("dl dd")).toHaveTextContent(
+      "subscription.plan.legacy-team.title"
+    );
+    for (const card of container.querySelectorAll("section")) {
+      expect(card).not.toHaveTextContent("subscription.current");
+    }
     expect(container).not.toHaveTextContent("purchase offers");
     expect(mocks.listPurchasePlans).not.toHaveBeenCalled();
     act(() => root.unmount());
@@ -320,11 +458,24 @@ describe("SubscriptionPage", () => {
       currentPlan: PlanType.CLOUD,
       subscription: create(SubscriptionSchema, {
         plan: PlanType.CLOUD,
+        expiresTime: timestampFromDate(new Date(2030, 0, 1)),
         entitlements: {},
       }),
     };
     await act(async () => root.render(<SubscriptionPage />));
-    expect(container).toHaveTextContent("subscription.plan.cloud.title");
+    const summary = container.querySelector("dl")!;
+    expect(container.querySelector("header code")).toHaveTextContent("workspace-id");
+    expect(within(container).getByRole("heading", { level: 1 })).toHaveTextContent(
+      "settings.sidebar.subscription"
+    );
+    expect(summary.querySelector("dt")).toHaveTextContent(
+      "subscription.current"
+    );
+    expect(summary.querySelector("dd")).toHaveTextContent(
+      "subscription.plan.cloud.title"
+    );
+    expect(summary.querySelectorAll("dt")).toHaveLength(4);
+    expect(summary.querySelectorAll('dd[aria-hidden="true"]')).toHaveLength(3);
     expect(container).toHaveTextContent(
       "subscription.plan.cloud.price-unavailable"
     );
@@ -332,11 +483,11 @@ describe("SubscriptionPage", () => {
     expect(container).toHaveTextContent("3/10");
     expect(container).not.toHaveTextContent("subscription.expires-at");
     expect(container).not.toHaveTextContent("subscription.upload-license");
+    expect(container).not.toHaveTextContent("subscription.replace-license");
     expect(container).not.toHaveTextContent("subscription.try-for-free");
     expect(container).not.toHaveTextContent("purchase offers");
-    expect(
-      container.querySelector("dt")?.parentElement?.querySelector("button")
-    ).toBeNull();
+    expect(container).not.toHaveTextContent("subscription.manage-assignments");
+    expect(container).not.toHaveTextContent("subscription.plan.free.name");
 
     mocks.subscription = {
       currentPlan: PlanType.TEAM,
@@ -344,6 +495,7 @@ describe("SubscriptionPage", () => {
     };
     act(() => root.render(<SubscriptionPage />));
     expect(container).toHaveTextContent("subscription.plan.team.title");
+    expect(container.querySelector("header code")).toHaveTextContent("workspace-id");
     expect(container).toHaveTextContent("purchase offers");
     act(() => root.unmount());
     container.remove();
@@ -374,9 +526,9 @@ describe("SubscriptionPage", () => {
     await act(async () => root.render(<SubscriptionPage />));
     expect(container).toHaveTextContent("$50 subscription.plan.cloud.price");
     expect(container).toHaveTextContent(
-      "subscription.plan.cloud.included 10 10"
+      "$0subscription.plan.cloud.included 10"
     );
-    expect(container).toHaveTextContent("subscription.plan.cloud.description");
+    expect(container).toHaveTextContent("subscription.plan.cloud.instances 10");
     expect(container).toHaveTextContent("subscription.plan.cloud.features");
     expect(
       Array.from(container.querySelectorAll("li"), (node) => node.textContent)
@@ -387,8 +539,13 @@ describe("SubscriptionPage", () => {
     ]);
     expect(container).toHaveTextContent("4/18");
     expect(container).toHaveTextContent("subscription.plan.cloud.purchased 8");
+    expect(container).toHaveTextContent("subscription.plan.cloud.pricing");
     expect(container).not.toHaveTextContent("purchase offers");
-    expect(container.querySelector("button")).toBeNull();
+    const buttons = within(container).getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName("common.copy-workspace-id");
+    await act(async () => buttons[0].click());
+    expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith("workspace-id");
     expect(mocks.getPaymentInfo).not.toHaveBeenCalled();
     act(() => root.unmount());
     container.remove();
@@ -437,21 +594,45 @@ describe("SubscriptionPage", () => {
       container.remove();
     });
 
+    test("hides the Cloud audit log when retention is zero", async () => {
+      mocks.subscription.subscription = create(SubscriptionSchema, {
+        plan: PlanType.CLOUD,
+        entitlements: {
+          auditLogRetentionDays: 0,
+          features: [
+            PlanFeature.FEATURE_AUDIT_LOG,
+            PlanFeature.FEATURE_DATA_MASKING,
+          ],
+        },
+      });
+      await render();
+      expect(
+        Array.from(container.querySelectorAll("li"), (node) => node.textContent)
+      ).toEqual(["dynamic.subscription.features.FEATURE_DATA_MASKING.title"]);
+    });
+
     test("previews only extra seats, requires terms, and submits a single monthly checkout for the total", async () => {
       const checkout = Promise.withResolvers<{ paymentUrl: string }>();
       mocks.createPurchase.mockReturnValueOnce(checkout.promise);
       await render();
+      expect(container).toHaveTextContent("subscription.plan.cloud.add");
       expect(container).toHaveTextContent(
-        "subscription.plan.cloud.monthly 0$0"
+        "subscription.plan.cloud.monthly$0"
       );
       expect(button("subscription.plan.cloud.decrease")).toBeDisabled();
       await click("subscription.plan.cloud.increase");
       expect(container).toHaveTextContent(
-        "subscription.plan.cloud.monthly 1$50"
+        "subscription.plan.cloud.monthly$50"
       );
       await click("subscription.plan.cloud.increase");
       expect(container).toHaveTextContent(
-        "subscription.plan.cloud.monthly 2$100"
+        "subscription.plan.cloud.monthly$100"
+      );
+      expect(container).toHaveTextContent(
+        "subscription.plan.cloud.included-seats 10$0"
+      );
+      expect(container).toHaveTextContent(
+        "subscription.plan.cloud.extra-seats 2 $50$100"
       );
       const submit = button("subscription.plan.cloud.checkout");
       expect(submit).toBeDisabled();
@@ -477,6 +658,24 @@ describe("SubscriptionPage", () => {
       expect(container).not.toHaveTextContent(
         "subscription.plan.cloud.total-seats"
       );
+    });
+
+    test("copies only the current Cloud workspace ID and resets feedback on switch", async () => {
+      mocks.workspaceResourceName = "";
+      await render();
+      expect(container.querySelector("header")).toBeNull();
+      mocks.workspaceResourceName = "workspaces/first";
+      await render();
+      await click("common.copy-workspace-id");
+      expect(mocks.writeTextToClipboard).toHaveBeenCalledWith("first");
+      expect(container.querySelector("header")).toHaveTextContent("common.copied");
+
+      mocks.workspaceResourceName = "workspaces/second";
+      await render();
+      expect(container.querySelector("header code")).toHaveTextContent("second");
+      expect(container.querySelector("header")).not.toHaveTextContent("common.copied");
+      await click("common.copy-workspace-id");
+      expect(mocks.writeTextToClipboard).toHaveBeenLastCalledWith("second");
     });
 
     test("ignores stale private responses after a workspace switch", async () => {
@@ -639,6 +838,8 @@ describe("SubscriptionPage", () => {
       await render();
       expect(container).toHaveTextContent("4/10");
       expect(container).toHaveTextContent("subscription.plan.cloud.paused");
+      expect(container).toHaveTextContent("subscription.plan.cloud.pricing");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.add");
       expect(container).not.toHaveTextContent("subscription.plan.cloud.scheduled");
       expect(container).not.toHaveTextContent("subscription.plan.cloud.pending");
       expect(container).not.toHaveTextContent("subscription.plan.cloud.total-seats");
@@ -658,6 +859,7 @@ describe("SubscriptionPage", () => {
       await render();
       expect(container).toHaveTextContent("4/12");
       expect(container).toHaveTextContent("subscription.plan.cloud.renewal-pending");
+      expect(container).toHaveTextContent("subscription.plan.cloud.pricing");
       expect(container).not.toHaveTextContent("subscription.plan.cloud.total-seats");
       expect(container).toHaveTextContent("subscription.purchase.manage-invoices");
       await click("subscription.plan.cloud.cancel");
@@ -749,6 +951,7 @@ describe("SubscriptionPage", () => {
           cancelAtPeriodEnd: true,
         });
       await render();
+      expect(container).toHaveTextContent("subscription.plan.cloud.manage");
       expect(button("subscription.plan.cloud.increase")).toBeEnabled();
       await click("subscription.plan.cloud.decrease");
       expect(container).toHaveTextContent(
@@ -767,6 +970,7 @@ describe("SubscriptionPage", () => {
       expect(container).toHaveTextContent(
         "subscription.plan.cloud.scheduled 11 2026-06-01"
       );
+      expect(container).toHaveTextContent("subscription.plan.cloud.pricing");
       await click("subscription.plan.cloud.cancel");
       expect(mocks.cancelPurchase).not.toHaveBeenCalled();
       await click("Confirm");
@@ -919,7 +1123,7 @@ describe("SubscriptionPage", () => {
     await act(async () => first.resolve(cloudOffer(5000, 10)));
     expect(container).toHaveTextContent("$62.50 subscription.plan.cloud.price");
     expect(container).toHaveTextContent(
-      "subscription.plan.cloud.included 12 10"
+      "subscription.plan.cloud.included 12"
     );
     expect(container).not.toHaveTextContent("$50");
     act(() => root.unmount());
@@ -938,9 +1142,10 @@ describe("SubscriptionPage", () => {
       }),
     };
     act(() => root.render(<SubscriptionPage />));
-    expect(container).not.toHaveTextContent(
-      "subscription.inquire-enterprise-plan"
+    expect(container.querySelector("dl > div")).toHaveTextContent(
+      "subscription.expired"
     );
+    expect(container).not.toHaveTextContent("subscription.contact-sales");
     expect(container).not.toHaveTextContent("purchase offers");
     expect(mocks.listPurchasePlans).not.toHaveBeenCalled();
     mocks.subscription = {
@@ -958,30 +1163,26 @@ describe("SubscriptionPage", () => {
     container.remove();
   });
 
-  test("copies the workspace ID and keeps its feedback footprint reserved", async () => {
+  test("copies the full workspace ID and confirms in place for two seconds", async () => {
+    const id = "workspace-with-a-long-identifier-1234567890";
+    mocks.workspaceResourceName = `workspaces/${id}`;
     act(() => {
       root.render(<SubscriptionPage />);
     });
-    const button = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="common.copy-workspace-id"]'
-    );
-    expect(button).not.toBeNull();
-    const feedback = button!.nextElementSibling;
-    expect(feedback).toHaveTextContent("common.copied");
-    expect(feedback).toHaveClass("invisible");
-    expect(feedback).toHaveAttribute("aria-hidden", "true");
+    const page = within(container);
+    const button = page.getByRole("button", { name: "common.copy-workspace-id" });
+    const feedback = page.getByRole("status");
+    expect(page.getByText(id)).toBeInTheDocument();
+    expect(feedback).toBeEmptyDOMElement();
 
-    await act(async () => button!.click());
-    expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith("workspace-id");
-    expect(button!.nextElementSibling).toBe(feedback);
-    expect(feedback).not.toHaveClass("invisible");
-    expect(feedback).toHaveAttribute("aria-hidden", "false");
+    await act(async () => button.click());
+    expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith(id);
+    expect(feedback).toHaveTextContent("common.copied");
+    expect(button).toHaveAccessibleName("common.copy-workspace-id");
     expect(mocks.notify).not.toHaveBeenCalled();
 
     act(() => vi.advanceTimersByTime(2000));
-    expect(button!.nextElementSibling).toBe(feedback);
-    expect(feedback).toHaveClass("invisible");
-    expect(feedback).toHaveAttribute("aria-hidden", "true");
+    expect(feedback).toBeEmptyDOMElement();
     act(() => root.unmount());
     container.remove();
   });
@@ -997,7 +1198,7 @@ describe("SubscriptionPage", () => {
 
     await act(async () => button!.click());
     expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith("workspace-id");
-    expect(button!.nextElementSibling).toHaveClass("invisible");
+    expect(within(container).getByRole("status")).toBeEmptyDOMElement();
     expect(mocks.notify).not.toHaveBeenCalled();
     act(() => root.unmount());
     container.remove();

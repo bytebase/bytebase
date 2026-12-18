@@ -23,12 +23,26 @@ function buildLegacyCatalog() {
 
 let catalog: ReturnType<typeof buildLegacyCatalog> | undefined;
 
+function getCatalog() {
+  catalog ??= buildLegacyCatalog();
+  return catalog;
+}
+
+export function planDefaultLimits(type: PlanType) {
+  const plan = getCatalog().plans.find((p) => p.type === type);
+  if (!plan) return undefined;
+  return {
+    seats: plan.maximumSeatCount,
+    instances: plan.maximumInstanceCount,
+  };
+}
+
 export function legacyEntitlements(
   subscription: Subscription,
   isSaaSMode: boolean
 ) {
-  catalog ??= buildLegacyCatalog();
-  const plan = catalog.plans.find((p) => p.type === subscription.plan);
+  const { plans, instanceFeatures } = getCatalog();
+  const plan = plans.find((p) => p.type === subscription.plan);
   if (!plan) return undefined;
 
   const targets = isSaaSMode
@@ -36,7 +50,7 @@ export function legacyEntitlements(
     : plan.upgradeTargets;
   const minimum = new Map<PlanFeature, PlanType>();
   for (const type of targets) {
-    const target = catalog.plans.find((p) => p.type === type);
+    const target = plans.find((p) => p.type === type);
     for (const feature of target?.features ?? []) {
       if (!plan.features.includes(feature) && !minimum.has(feature)) {
         minimum.set(feature, type);
@@ -52,7 +66,7 @@ export function legacyEntitlements(
     subscription.activeInstances < 0 ? -1 : subscription.activeInstances;
   return create(SubscriptionEntitlementsSchema, {
     features: plan.features,
-    instanceFeatures: catalog.instanceFeatures,
+    instanceFeatures,
     requirements: Array.from(minimum, ([feature, minimumPlan]) => ({
       feature,
       minimumPlan,

@@ -14,6 +14,16 @@ import {
   SubscriptionSchema,
 } from "./proto-es/v1/subscription_service_pb";
 
+test("names Free consistently on self-hosted without renaming legacy Cloud", () => {
+  expect(planTitleKey(PlanType.FREE, false)).toBe(
+    "subscription.plan.free.name"
+  );
+  expect(planTitleKey(PlanType.FREE, true)).toBe(
+    "subscription.plan.free.title"
+  );
+  expect(planTitleKey(PlanType.FREE)).toBe("subscription.plan.free.title");
+});
+
 test.each([PlanType.PLAN_TYPE_UNSPECIFIED, 99 as PlanType])(
   "does not suggest an upgrade for unrecognized plan %s",
   (plan) => {

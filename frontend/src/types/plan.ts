@@ -9,7 +9,9 @@ import { legacyEntitlements } from "./legacyEntitlements";
 export function planTitleKey(plan?: PlanType, isSaaSMode = true) {
   switch (plan) {
     case PlanType.FREE:
-      return "subscription.plan.free.title";
+      return isSaaSMode
+        ? "subscription.plan.free.title"
+        : "subscription.plan.free.name";
     case PlanType.TEAM:
       return isSaaSMode
         ? "subscription.plan.team.title"

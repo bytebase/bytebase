@@ -4130,7 +4130,6 @@
         },
         "failed-to-update-setting": "Failed to update setting \"{{title}}\"",
         "id": "Workspace ID",
-        "id-description": "The unique, read-only workspace id.",
         "inactive-session-timeout": {
           "description": "How long a session can stay inactive before it expires. Users are signed out when they reach this limit.",
           "hours": "Hour(s)",
@@ -5219,6 +5218,8 @@
     }
   },
   "subscription": {
+    "activated-instances": "Activated instances",
+    "contact-sales": "Contact sales",
     "contact-to-upgrade": "Contact your Workspace admin to upgrade the plan.",
     "contact-us": "Contact us",
     "current": "Current plan",
@@ -5226,7 +5227,6 @@
     "disabled-feature": "Disabled Feature",
     "expired": "expired",
     "expires-at": "Expires at",
-    "inquire-enterprise-plan": "Inquire Enterprise Plan",
     "instance-assignment": {
       "assign-license": "Assign License",
       "license": "License",
@@ -5236,33 +5236,39 @@
       "project-instance-hint": "This list only includes workspace instances. To manage a project instance license, open its instance detail page.",
       "require-license": "Require instance license",
       "success-notification": "License assignment updated successfully",
-      "used-and-total-instance": "Active / Total Instance Limit",
-      "used-and-total-license": "Assigned / Total Instance License",
-      "used-and-total-user": "Active / Total User Limit"
+      "used-and-total-license": "Assigned / Total Instance License"
     },
+    "license-key": "License key",
     "load-failed": "Couldn't load subscription details.",
+    "manage-assignments": "Manage assignments",
     "overuse-modal": {
       "description": "You are using features unavailable in the {{plan}}. Upgrade now to ensure continued access:"
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> on {{currentPlan}} will be restricted. Upgrade now to ensure continued access.",
     "plan": {
       "cloud": {
+        "add": "Add seats",
         "billing-failed": "Couldn't verify your billing status. Refresh before trying again.",
         "cancel": "Cancel paid seats",
         "checkout": "Continue to checkout",
         "decrease": "Remove a seat",
         "description": "Review database changes and control access to sensitive data in a workspace hosted by Bytebase.",
+        "extra-seats": "Additional seats: {{seats}} × {{price}}",
         "features": "Included features",
         "in-use": "Seats in use: {{seats}}. Select at least this many seats.",
-        "included": "{{users}} users included. Up to {{instances}} instances.",
+        "included": "for the first {{users}} seats",
+        "included-seats": "Included seats: {{seats}}",
         "increase": "Add a seat",
+        "instances": "Up to {{instances}} instances, regardless of seat count.",
         "invalid-seat-count": "The billing provider rejected this seat count. Refresh and choose a different number of seats.",
-        "monthly": "Monthly total ({{seats}} paid)",
+        "manage": "Manage seats",
+        "monthly": "Monthly total",
         "paused": "Billing is paused. Only the included seats are available.",
         "payment-declined": "Payment failed. Check your payment method and refresh before trying again.",
         "pending": "Pending change to {{seats}} seats. Your current limit still applies.",
-        "price": "per additional user per month",
+        "price": "per additional seat per month",
         "price-unavailable": "Couldn't load Cloud pricing.",
+        "pricing": "Seat pricing",
         "prorate": "The additional seats will be charged now for the rest of this billing period.",
         "purchased": "Additional seats purchased: {{seats}}",
         "reduce": "The lower limit takes effect on {{date}}.",
@@ -5275,9 +5281,18 @@
         "unconfirmed": "Seat changes aren't confirmed yet. Refresh to check the latest status."
       },
       "enterprise": {
+        "everything": "Everything in Free",
+        "limits": "seat and instance limits",
+        "masking": "Data masking and custom roles",
+        "sso": "Enterprise SSO and SCIM",
         "title": "Enterprise"
       },
       "free": {
+        "docs": "View documentation",
+        "limits": "{{seats}} seats and {{instances}} instances",
+        "name": "Free",
+        "per-month": "per month",
+        "sql": "SQL review and AI-assisted SQL editor",
         "title": "Community"
       },
       "legacy-team": {
@@ -5287,7 +5302,7 @@
         "title": "Pro"
       }
     },
-    "plan-compare": "Compare features between different plans",
+    "plan-compare": "Compare plans",
     "plan-features": "{{plan}} Features",
     "purchase": {
       "accept-terms-prefix": "I accept the",
@@ -5338,7 +5353,9 @@
       "total-price": "Total Price",
       "update": "Update Subscription"
     },
+    "replace-license": "Replace license",
     "require-subscription": "This feature requires a subscription to {{requiredPlan}}. Purchase a Bytebase license to unlock it.",
+    "seats-used": "Seats used",
     "update": {
       "failure": {
         "description": "Please check if your license is valid.",

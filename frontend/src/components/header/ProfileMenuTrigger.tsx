@@ -77,7 +77,7 @@ export function ProfileMenuTrigger({
   const currentPlan = subscription?.plan ?? PlanType.FREE;
   const devLicenseOptions = [
     {
-      label: t("subscription.plan.free.title"),
+      label: t(planTitleKey(PlanType.FREE, isSaaSMode) ?? "common.unknown"),
       value: "",
       plan: PlanType.FREE,
     },

@@ -368,11 +368,12 @@ describe("getMaskingSetup", () => {
   });
 
   test.each([
-    [PlanType.FREE, false, "Community"],
+    [PlanType.FREE, false, "Free"],
+    [PlanType.FREE, true, "Community"],
     [PlanType.TEAM, false, "Team (legacy)"],
     [PlanType.TEAM, true, "Pro"],
   ])(
-    "names the current plan and required plan for unavailable masking on %s",
+    "names the current plan and required plan for unavailable masking on %s (SaaS: %s)",
     async (plan, isSaaSMode, title) => {
       await i18n.changeLanguage("en-US");
       mocks.state.isSaaSMode = () => isSaaSMode;
