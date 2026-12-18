@@ -982,7 +982,7 @@ func TestExportSharePointE2EMemoryProof(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	runExport := func(t *testing.T, label string, format v1pb.ExportFormat, rowCount int) (*v1pb.ExportResponse, *streamedFileStats, exportMemReport) {
+	runExport := func(t *testing.T, label string, format v1pb.ExportFormat, rowCount int) (*streamedFileStats, exportMemReport) {
 		t.Helper()
 		graph.resetRun()
 		stmt := fmt.Sprintf(
@@ -1035,7 +1035,7 @@ func TestExportSharePointE2EMemoryProof(t *testing.T) {
 			report.sampleCount,
 		)
 
-		return resp.Msg, stats, report
+		return stats, report
 	}
 
 	const maxPeakLiveHeapDelta = int64(100 << 20)
@@ -1050,7 +1050,7 @@ func TestExportSharePointE2EMemoryProof(t *testing.T) {
 		}
 		for _, format := range formats {
 			t.Run(format.String(), func(t *testing.T) {
-				_, stats, report := runExport(t, "100k-"+format.String(), format, wantRows)
+				stats, report := runExport(t, "100k-"+format.String(), format, wantRows)
 
 				switch format {
 				case v1pb.ExportFormat_CSV:
@@ -1095,8 +1095,8 @@ func TestExportSharePointE2EMemoryProof(t *testing.T) {
 	})
 
 	t.Run("O1_scaling_invariance_50k_vs_250k_rows", func(t *testing.T) {
-		_, stats50k, report50k := runExport(t, "scale-50k-CSV", v1pb.ExportFormat_CSV, 50_000)
-		_, stats250k, report250k := runExport(t, "scale-250k-CSV", v1pb.ExportFormat_CSV, 250_000)
+		stats50k, report50k := runExport(t, "scale-50k-CSV", v1pb.ExportFormat_CSV, 50_000)
+		stats250k, report250k := runExport(t, "scale-250k-CSV", v1pb.ExportFormat_CSV, 250_000)
 
 		require.Equal(t, int64(50_000), stats50k.newlineCount)
 		require.Equal(t, int64(250_000), stats250k.newlineCount)
