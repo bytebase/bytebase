@@ -866,6 +866,9 @@ func (s *SQLService) GetQueryHistory(ctx context.Context, req *connect.Request[v
 // target databases; every other source database keeps its span-level IAM check,
 // which blocks cross-database exfiltration like `SELECT * FROM db_b.t` through
 // a grant on `db_a`. Cross-project resources are not supported.
+//
+// The check serves one request on one database: its first statement loads the
+// IAM policies, and every statement is authorized against them.
 func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage, export bool) query.AccessCheck {
 	var grantedTargets map[string]struct{}
 	if accessGrant != nil && accessGrant.Payload != nil {
@@ -874,9 +877,36 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 			grantedTargets[t] = struct{}{}
 		}
 	}
+	var workspacePolicy, projectPolicy *store.IamPolicyMessage
 	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
-		return s.accessCheckWithGrantedTargets(ctx, instance, database, user, spans, isExplain, statements, grantedTargets, export, requestSchema, multiStatement)
+		if projectPolicy == nil {
+			var err error
+			if workspacePolicy, projectPolicy, err = s.getQueryIamPolicies(ctx, database.ProjectID); err != nil {
+				return err
+			}
+		}
+		return s.accessCheckWithGrantedTargets(ctx, instance, database, user, spans, isExplain, statements, workspacePolicy, projectPolicy, grantedTargets, export, requestSchema, multiStatement)
 	}
+}
+
+func (s *SQLService) getQueryIamPolicies(ctx context.Context, projectID string) (workspacePolicy, projectPolicy *store.IamPolicyMessage, err error) {
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: workspaceID, ResourceID: &projectID})
+	if err != nil {
+		return nil, nil, err
+	}
+	if project == nil {
+		return nil, nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project %q not found", projectID))
+	}
+	workspacePolicy, err = s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
+	if err != nil {
+		return nil, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workspace iam policy"))
+	}
+	projectPolicy, err = s.store.GetProjectIamPolicy(ctx, workspaceID, project.ResourceID)
+	if err != nil {
+		return nil, nil, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+	}
+	return workspacePolicy, projectPolicy, nil
 }
 
 var errReadOnlyStatementsOnly = errors.New("Support read-only command statements only")
@@ -925,29 +955,13 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	spans []*omnianalysis.ResolvedSpan,
 	isExplain bool,
 	statements []omnianalysis.QuerySpanStatement,
+	workspacePolicy *store.IamPolicyMessage,
+	projectPolicy *store.IamPolicyMessage,
 	grantedTargets map[string]struct{},
 	export bool,
 	requestSchema string,
 	multiStatement bool,
 ) error {
-	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &database.ProjectID})
-	if err != nil {
-		return err
-	}
-	if project == nil {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project %q not found", database.ProjectID))
-	}
-
-	workspacePolicy, err := s.store.GetWorkspaceIamPolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workspace iam policy"))
-	}
-
-	projectPolicy, err := s.store.GetProjectIamPolicy(ctx, common.GetWorkspaceIDFromContext(ctx), project.ResourceID)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.New(err.Error()))
-	}
-
 	readPermission := func(perm permission.Permission) permission.Permission {
 		if export && (perm == permission.SQLSelect || perm == permission.SQLInfo) {
 			return permission.SQLExport
