@@ -128,12 +128,6 @@ vi.mock("@/components/EditEnvironmentSheet", () => ({
   EditEnvironmentSheet: () => null,
 }));
 
-vi.mock("@/components/PermissionGuard", () => ({
-  PermissionGuard: ({ children }: { children: React.ReactNode }) => (
-    <>{children}</>
-  ),
-}));
-
 vi.mock("@/components/database", async () => {
   const React = await import("react");
   return {
@@ -251,6 +245,11 @@ vi.mock("@/types", async () => {
 
 vi.mock("@/stores/app", () => {
   const appState = {
+    projectPoliciesByName: {},
+    hasProjectPermission: (_project: unknown, permission: string) =>
+      mocks.projectPermissions.has(permission),
+    hasWorkspacePermission: (permission: string) =>
+      mocks.workspacePermissions.has(permission),
     removeDatabaseMetadataCache: mocks.removeDatabaseMetadataCache,
     get databasesByName() {
       return mocks.databasesByName;
@@ -757,7 +756,10 @@ describe("ProjectDatabasesPage", () => {
     vi.useRealTimers();
   });
 
-  test("opens a synced project instance database in SQL Editor", async () => {
+  test("opens a synced project instance database in SQL Editor without standing query access", async () => {
+    mocks.projectPermissions.add("bb.projects.get");
+    mocks.projectPermissions.add("bb.databases.list");
+    mocks.projectPermissions.add("bb.projects.getIamPolicy");
     mocks.routerCurrentQuery = { syncingInstance: "prod" };
     mocks.fetchInstanceList.mockResolvedValueOnce({
       instances: [{ name: "instances/prod", title: "Prod" }],
@@ -825,6 +827,7 @@ describe("ProjectDatabasesPage", () => {
         "db.project-instance-synced-sql-editor-action"
       )
     ) as HTMLAnchorElement;
+    expect(sqlEditorButton).not.toHaveAttribute("aria-disabled");
     expect(sqlEditorButton.className).toContain("bg-accent");
     expect(sqlEditorButton).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "gap-1.5", "whitespace-normal", "wrap-anywhere", "[&>svg]:size-3.5");
     expect(sqlEditorButton.querySelector(":scope > svg")).not.toBeNull();
@@ -849,6 +852,33 @@ describe("ProjectDatabasesPage", () => {
     act(() => {
       root.unmount();
     });
+  });
+
+  test.each(["bb.projects.getIamPolicy", "bb.databases.list"])("blocks the synced database shortcut without %s", async (missing) => {
+    mocks.projectPermissions.add("bb.projects.get");
+    mocks.projectPermissions.add("bb.databases.list");
+    mocks.projectPermissions.add("bb.projects.getIamPolicy");
+    mocks.projectPermissions.delete(missing);
+    mocks.projectPermissions.add("bb.sql.select");
+    mocks.routerCurrentQuery = { intro: "project-instance-synced" };
+    mocks.visibleDatabases = [
+      { name: "projects/demo/instances/prod/databases/app", project: "projects/demo" },
+    ];
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<ProjectDatabasesPage projectId="demo" />);
+    });
+    const link = within(container).getByRole("link", {
+      name: "db.project-instance-synced-sql-editor-action",
+    });
+    expect(link).toHaveAttribute("aria-disabled", "true");
+    act(() => {
+      fireEvent.click(link);
+    });
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(mocks.captureMetric).not.toHaveBeenCalled();
+    act(() => root.unmount());
   });
 
   test("only offers a database change for the change scenario", async () => {

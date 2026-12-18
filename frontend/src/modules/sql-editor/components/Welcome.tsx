@@ -13,6 +13,7 @@ import {
   PROJECT_V1_ROUTE_INSTANCE_CREATE,
   SQL_EDITOR_DATABASE_MODULE,
   SQL_EDITOR_INSTANCE_MODULE,
+  SQL_EDITOR_REQUIRED_PERMISSIONS,
   SQL_EDITOR_SAVED_QUERY_MODULE,
 } from "@/app/router/handles";
 import {
@@ -141,7 +142,10 @@ export function Welcome({
     ["bb.instances.create"],
     project
   );
-  const [canConnect] = usePermissionCheck(["bb.sql.select"], project);
+  const [canConnect] = usePermissionCheck(
+    SQL_EDITOR_REQUIRED_PERMISSIONS,
+    project
+  );
   const [canBrowseSavedQueries] = usePermissionCheck(
     ["bb.savedQueries.search"],
     project
@@ -436,7 +440,10 @@ export function Welcome({
   );
 
   const connectDatabaseAction = (
-    <PermissionGuard permissions={["bb.sql.select"]} project={project}>
+    <PermissionGuard
+      permissions={SQL_EDITOR_REQUIRED_PERMISSIONS}
+      project={project}
+    >
       <Button
         type="button"
         appearance={databaseState === "empty" ? "outline" : "solid"}

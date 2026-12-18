@@ -4,7 +4,7 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { DatabaseSQLEditorButton } from "./DatabaseSQLEditorButton";
 
 const mocks = vi.hoisted(() => ({
-  hasProjectPermission: vi.fn(() => false),
+  hasProjectPermission: vi.fn((_project: unknown, _permission: string) => false),
   hasWorkspacePermission: vi.fn(() => false),
   push: vi.fn(),
   resolve: vi.fn(() => ({
@@ -59,18 +59,26 @@ const database = {
   project: "projects/proj",
 } as Database;
 
+const editorPermissions = [
+  "bb.projects.get",
+  "bb.databases.list",
+  "bb.projects.getIamPolicy",
+];
+
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.hasProjectPermission.mockReturnValue(false);
+  mocks.hasProjectPermission.mockImplementation((_project, permission) =>
+    editorPermissions.includes(permission)
+  );
   mocks.routeName = "workspace.project.database.detail";
 });
 
 describe("DatabaseSQLEditorButton", () => {
-  test("renders the shared database link in a new tab outside SQL Editor", () => {
-    mocks.hasProjectPermission.mockReturnValue(true);
+  test("opens the database in a new tab without standing query access", () => {
     render(<DatabaseSQLEditorButton database={database} />);
 
     const link = screen.getByRole("link", { name: "database.open-sql-editor" });
+    expect(link).not.toHaveAttribute("aria-disabled");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
     expect(mocks.resolve).toHaveBeenCalledWith({
@@ -81,19 +89,19 @@ describe("DatabaseSQLEditorButton", () => {
         database: "customers",
       },
     });
-    expect(mocks.hasProjectPermission).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "projects/proj" }),
-      "bb.sql.select"
-    );
   });
 
-  test("disables the link when project query access is missing", () => {
+  test.each(editorPermissions)("disables the link without %s even with query access", (missing) => {
+    mocks.hasProjectPermission.mockImplementation(
+      (_project, permission) => permission !== missing
+    );
+    mocks.routeName = "sql-editor.database";
     render(<DatabaseSQLEditorButton database={database} />);
 
     const link = screen.getByRole("link", { name: "database.open-sql-editor" });
     expect(link).toHaveAttribute("aria-disabled", "true");
 
-    fireEvent.click(link);
+    expect(fireEvent.click(link)).toBe(false);
     expect(mocks.push).not.toHaveBeenCalled();
   });
 });

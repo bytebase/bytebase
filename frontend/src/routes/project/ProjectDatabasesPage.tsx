@@ -9,6 +9,7 @@ import { router, useCurrentRoute } from "@/app/router";
 import {
   PROJECT_V1_ROUTE_DATABASES,
   PROJECT_V1_ROUTE_INSTANCE_CREATE,
+  SQL_EDITOR_REQUIRED_PERMISSIONS,
 } from "@/app/router/handles";
 import { markListScrollRestorationEntry } from "@/app/router/NavigationScrollRestoration";
 import {
@@ -804,20 +805,29 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
               )}
               {databaseNextAction.showSqlEditor && (
                 <PermissionGuard
-                  permissions={["bb.sql.select"]}
+                  permissions={SQL_EDITOR_REQUIRED_PERMISSIONS}
                   project={project}
                 >
-                  <span
-                    className="inline-flex min-w-0 max-w-full"
-                    onClickCapture={handleOpenFirstDatabaseInSQLEditor}
-                  >
-                    <SQLEditorButton
-                      size="sm"
-                      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere [&>svg]:size-3.5"
-                      database={visibleDatabases[0]}
-                      label={t("db.project-instance-synced-sql-editor-action")}
-                    />
-                  </span>
+                  {({ disabled }) => (
+                    <span
+                      className="inline-flex min-w-0 max-w-full"
+                      onClickCapture={
+                        disabled
+                          ? undefined
+                          : handleOpenFirstDatabaseInSQLEditor
+                      }
+                    >
+                      <SQLEditorButton
+                        size="sm"
+                        className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere [&>svg]:size-3.5"
+                        database={visibleDatabases[0]}
+                        disabled={disabled}
+                        label={t(
+                          "db.project-instance-synced-sql-editor-action"
+                        )}
+                      />
+                    </span>
+                  )}
                 </PermissionGuard>
               )}
               {databaseNextAction.showMarkSensitiveData && (

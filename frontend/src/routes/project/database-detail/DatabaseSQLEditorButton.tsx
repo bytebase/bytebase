@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useCurrentRoute } from "@/app/router";
+import { SQL_EDITOR_REQUIRED_PERMISSIONS } from "@/app/router/handles";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { SQLEditorButton } from "@/components/SQLEditorButton";
 import { useProjectByName } from "@/hooks/useProjectByName";
@@ -17,7 +18,10 @@ export function DatabaseSQLEditorButton({
   const project = useProjectByName(database.project);
 
   return (
-    <PermissionGuard permissions={["bb.sql.select"]} project={project}>
+    <PermissionGuard
+      permissions={SQL_EDITOR_REQUIRED_PERMISSIONS}
+      project={project}
+    >
       {({ disabled: permissionDisabled }) => (
         <SQLEditorButton
           database={database}
