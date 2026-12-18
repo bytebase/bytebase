@@ -429,3 +429,80 @@ func runMigration3_25_0SQL(ctx context.Context, db *sql.DB) error {
 	}
 	return tx.Commit()
 }
+
+func TestMigration3_27_0_OAuth2RefreshTokenRotation(t *testing.T) {
+	ctx := context.Background()
+	_, db := testcontainer.NewPgDatabase(t)
+	_, err := db.ExecContext(ctx, `
+		CREATE TABLE oauth2_refresh_token (
+			token_hash text PRIMARY KEY,
+			client_id text NOT NULL,
+			user_email text NOT NULL,
+			workspace text,
+			config jsonb NOT NULL DEFAULT '{}',
+			expires_at timestamptz NOT NULL,
+			created_at timestamptz NOT NULL DEFAULT now()
+		);
+		INSERT INTO oauth2_refresh_token (token_hash, client_id, user_email, workspace, config, expires_at) VALUES
+			('existing-hash-1', 'client-a', 'alice@example.com', 'ws-1', '{}', now() + interval '1 day'),
+			('existing-hash-2', 'client-a', 'bob@example.com', 'ws-1', '{}', now() + interval '1 day');
+	`)
+	require.NoError(t, err)
+
+	statement, err := migrator.MigrationFS.ReadFile("migration/3.27/0000##oauth2_refresh_token_rotation.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(statement))
+	require.NoError(t, err)
+
+	// Existing rows receive distinct non-empty family IDs and null optional columns.
+	families := map[string]struct{}{}
+	for _, tokenHash := range []string{"existing-hash-1", "existing-hash-2"} {
+		var familyID string
+		var parentHash, tokenEncrypted sql.NullString
+		var rotatedAt sql.NullTime
+		require.NoError(t, db.QueryRowContext(ctx, `
+			SELECT family_id, parent_hash, rotated_at, token_encrypted
+			FROM oauth2_refresh_token
+			WHERE token_hash = $1
+		`, tokenHash).Scan(&familyID, &parentHash, &rotatedAt, &tokenEncrypted))
+		require.NotEmpty(t, familyID)
+		require.False(t, parentHash.Valid)
+		require.False(t, rotatedAt.Valid)
+		require.False(t, tokenEncrypted.Valid)
+		families[familyID] = struct{}{}
+	}
+	require.Len(t, families, 2, "each pre-existing refresh token must get its own family_id")
+
+	// Legacy rolling-deploy inserts without the new columns continue to succeed.
+	_, err = db.ExecContext(ctx, `
+		INSERT INTO oauth2_refresh_token (token_hash, client_id, user_email, workspace, config, expires_at)
+		VALUES ('legacy-replica-hash', 'client-a', 'carol@example.com', 'ws-1', '{}', now() + interval '1 day')
+	`)
+	require.NoError(t, err)
+	var legacyFamilyID string
+	var legacyRotatedAt sql.NullTime
+	require.NoError(t, db.QueryRowContext(ctx, `
+		SELECT family_id, rotated_at FROM oauth2_refresh_token WHERE token_hash = 'legacy-replica-hash'
+	`).Scan(&legacyFamilyID, &legacyRotatedAt))
+	require.NotEmpty(t, legacyFamilyID)
+	require.False(t, legacyRotatedAt.Valid)
+	require.NotContains(t, families, legacyFamilyID)
+
+	// Partial unique index rejects a second active row in the same family,
+	// while permitting multiple rotated rows alongside one active row.
+	const testFamily = "family-rotation-check"
+	_, err = db.ExecContext(ctx, `
+		INSERT INTO oauth2_refresh_token (token_hash, client_id, user_email, workspace, config, expires_at, family_id, rotated_at)
+		VALUES
+			('rot-1', 'client-a', 'alice@example.com', 'ws-1', '{}', now() + interval '1 day', $1, now() - interval '2 minutes'),
+			('rot-2', 'client-a', 'alice@example.com', 'ws-1', '{}', now() + interval '1 day', $1, now() - interval '1 minute'),
+			('active-1', 'client-a', 'alice@example.com', 'ws-1', '{}', now() + interval '1 day', $1, NULL)
+	`, testFamily)
+	require.NoError(t, err)
+
+	_, err = db.ExecContext(ctx, `
+		INSERT INTO oauth2_refresh_token (token_hash, client_id, user_email, workspace, config, expires_at, family_id, rotated_at)
+		VALUES ('active-2', 'client-a', 'alice@example.com', 'ws-1', '{}', now() + interval '1 day', $1, NULL)
+	`, testFamily)
+	require.ErrorContains(t, err, "idx_oauth2_refresh_token_active_family")
+}

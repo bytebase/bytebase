@@ -35,8 +35,9 @@ const (
 	// accessTokenExpiry aliases the shared constant so the /mcp middleware's
 	// legacy-audience migration window (one access-token lifetime from process
 	// start) stays exactly as long as the tokens it exists for.
-	accessTokenExpiry  = auth.OAuth2AccessTokenDuration
-	refreshTokenExpiry = 30 * 24 * time.Hour
+	accessTokenExpiry         = auth.OAuth2AccessTokenDuration
+	refreshTokenExpiry        = 30 * 24 * time.Hour
+	refreshTokenReuseInterval = 30 * time.Second
 
 	// maxOAuth2BodyBytes caps request bodies on the OAuth2 POST routes. Echo's
 	// default JSON deserializer buffers the whole body in memory before
@@ -53,6 +54,24 @@ type Service struct {
 
 	// mcpCeiling is narrowed to an interface so a test can make the read fail.
 	mcpCeiling mcpCeilingReader
+
+	// Optional overrides for deterministic tests; zero values use production defaults.
+	reuseInterval time.Duration
+	now           func() time.Time
+}
+
+func (s *Service) getReuseInterval() time.Duration {
+	if s.reuseInterval > 0 {
+		return s.reuseInterval
+	}
+	return refreshTokenReuseInterval
+}
+
+func (s *Service) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 func NewService(stores *store.Store, profile *config.Profile, secret string) *Service {

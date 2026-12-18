@@ -763,7 +763,11 @@ CREATE TABLE oauth2_refresh_token (
     config jsonb NOT NULL DEFAULT '{}',
     expires_at timestamptz NOT NULL,
     -- When the row was issued.
-    created_at timestamptz NOT NULL DEFAULT now()
+    created_at timestamptz NOT NULL DEFAULT now(),
+    family_id text NOT NULL DEFAULT gen_random_uuid()::text,
+    parent_hash text,
+    rotated_at timestamptz,
+    token_encrypted text
 );
 
 CREATE INDEX idx_oauth2_authorization_code_expires_at ON oauth2_authorization_code(expires_at);
@@ -776,6 +780,10 @@ CREATE INDEX idx_oauth2_authorization_code_user_email ON oauth2_authorization_co
 CREATE INDEX idx_oauth2_refresh_token_user_email ON oauth2_refresh_token(user_email);
 CREATE INDEX idx_oauth2_authorization_code_client_id ON oauth2_authorization_code(client_id);
 CREATE INDEX idx_oauth2_refresh_token_client_id ON oauth2_refresh_token(client_id);
+CREATE INDEX idx_oauth2_refresh_token_family_id ON oauth2_refresh_token(family_id);
+CREATE UNIQUE INDEX idx_oauth2_refresh_token_active_family
+    ON oauth2_refresh_token(family_id)
+    WHERE rotated_at IS NULL;
 CREATE INDEX idx_oauth2_client_last_active_at ON oauth2_client(last_active_at);
 CREATE INDEX idx_oauth2_client_workspace ON oauth2_client(workspace);
 

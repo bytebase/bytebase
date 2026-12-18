@@ -193,9 +193,9 @@ func (f *tokenLoggingFixture) postForm(path string, form url.Values, userAgent s
 	return rec.Code, rec.Body.Bytes()
 }
 
-func (f *tokenLoggingFixture) seedRefreshToken(t *testing.T, rawToken, clientID, workspaceID, resource, scope string, expiresAt time.Time) {
+func (f *tokenLoggingFixture) seedRefreshToken(t *testing.T, rawToken, clientID, workspaceID, resource, scope string, expiresAt time.Time) *store.OAuth2RefreshTokenMessage {
 	t.Helper()
-	_, err := f.stores.CreateOAuth2RefreshToken(t.Context(), &store.OAuth2RefreshTokenMessage{
+	created, err := f.stores.CreateOAuth2RefreshToken(t.Context(), &store.OAuth2RefreshTokenMessage{
 		TokenHash: auth.HashToken(rawToken),
 		ClientID:  clientID,
 		UserEmail: f.user.Email,
@@ -207,6 +207,7 @@ func (f *tokenLoggingFixture) seedRefreshToken(t *testing.T, rawToken, clientID,
 		ExpiresAt: expiresAt,
 	})
 	require.NoError(t, err)
+	return created
 }
 
 func (f *tokenLoggingFixture) seedAuthCode(t *testing.T, rawCode, clientID, workspaceID, redirectURI, verifier, resource, scope string, expiresAt time.Time) {
@@ -238,7 +239,7 @@ func TestRefreshTokenLoggingSuccessAndFailures(t *testing.T) {
 		logs := captureOAuth2Logs(t)
 
 		rawRefresh := "bb_refresh_secret_value_for_success_rotation_1234567890"
-		f.seedRefreshToken(t, rawRefresh, f.clientID, f.workspaceID, testResource, "mcp:read-only", time.Now().Add(time.Hour))
+		seeded := f.seedRefreshToken(t, rawRefresh, f.clientID, f.workspaceID, testResource, "mcp:read-only", time.Now().Add(time.Hour))
 
 		status, body := f.postForm("/api/oauth2/token", url.Values{
 			"grant_type":    {"refresh_token"},
@@ -252,6 +253,11 @@ func TestRefreshTokenLoggingSuccessAndFailures(t *testing.T) {
 		require.NotEmpty(t, resp.AccessToken)
 		require.NotEmpty(t, resp.RefreshToken)
 
+		successorRow, err := f.stores.GetOAuth2RefreshToken(t.Context(), f.clientID, auth.HashToken(resp.RefreshToken))
+		require.NoError(t, err)
+		require.NotNil(t, successorRow)
+		require.NotEmpty(t, successorRow.TokenEncrypted)
+
 		issued := findLogByMsg(logs.entries(t), "OAuth2 token issued")
 		require.Len(t, issued, 1)
 		entry := issued[0]
@@ -261,6 +267,8 @@ func TestRefreshTokenLoggingSuccessAndFailures(t *testing.T) {
 		require.Equal(t, f.clientID, entry["client_id"])
 		require.Equal(t, f.workspaceID, entry["workspace"])
 		require.Equal(t, f.user.Email, entry["principal"])
+		require.Equal(t, seeded.FamilyID, entry["family_id"])
+		require.Nil(t, entry["replayed"])
 		require.Equal(t, tokenHashPrefix(auth.HashToken(rawRefresh)), entry["old_token_hash"])
 		require.Equal(t, tokenHashPrefix(auth.HashToken(resp.RefreshToken)), entry["new_token_hash"])
 		require.NotEqual(t, entry["old_token_hash"], entry["new_token_hash"])
@@ -270,6 +278,7 @@ func TestRefreshTokenLoggingSuccessAndFailures(t *testing.T) {
 		require.NotContains(t, rawLogs, rawRefresh)
 		require.NotContains(t, rawLogs, resp.RefreshToken)
 		require.NotContains(t, rawLogs, resp.AccessToken)
+		require.NotContains(t, rawLogs, successorRow.TokenEncrypted)
 	})
 
 	t.Run("refresh failure reasons", func(t *testing.T) {
@@ -370,16 +379,16 @@ func TestRefreshTokenLoggingSuccessAndFailures(t *testing.T) {
 		require.Equal(t, "invalid_grant", rejected[0]["oauth_error"])
 		require.Equal(t, "legacy_unbound_grant", rejected[0]["reason"])
 
-		// 6. consume_race (deterministic: consume token during ceiling check, between lookup and consume)
+		// 6. concurrent revocation race (revoke family during ceiling check, between lookup and rotation)
 		logs.reset()
-		rawRace := "bb_refresh_consume_race_token_eeeeeeee"
+		rawRace := "bb_refresh_revoke_race_token_eeeeeeee"
 		secrets = append(secrets, rawRace)
-		f.seedRefreshToken(t, rawRace, f.clientID, f.workspaceID, testResource, "mcp:read-only", time.Now().Add(time.Hour))
+		seededRace := f.seedRefreshToken(t, rawRace, f.clientID, f.workspaceID, testResource, "mcp:read-only", time.Now().Add(time.Hour))
 		origCeiling := f.svc.mcpCeiling
 		f.svc.mcpCeiling = fakeMCPCeilingReader{fn: func(ctx context.Context, _ string) (*storepb.MCPSetting, error) {
-			consumed, err := f.stores.ConsumeOAuth2RefreshToken(ctx, f.clientID, auth.HashToken(rawRace))
+			revokedFamily, err := f.stores.RevokeOAuth2RefreshTokenByHash(ctx, f.clientID, auth.HashToken(rawRace))
 			require.NoError(t, err)
-			require.True(t, consumed)
+			require.Equal(t, seededRace.FamilyID, revokedFamily)
 			return &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}, nil
 		}}
 		status, body = f.postForm("/api/oauth2/token", url.Values{
@@ -393,7 +402,8 @@ func TestRefreshTokenLoggingSuccessAndFailures(t *testing.T) {
 		require.Len(t, rejected, 1)
 		require.Equal(t, "WARN", rejected[0]["level"])
 		require.Equal(t, "invalid_grant", rejected[0]["oauth_error"])
-		require.Equal(t, "consume_race", rejected[0]["reason"])
+		require.Equal(t, "not_found", rejected[0]["reason"])
+		require.Equal(t, seededRace.FamilyID, rejected[0]["family_id"])
 		require.Equal(t, f.workspaceID, rejected[0]["workspace"])
 		require.Equal(t, f.user.Email, rejected[0]["principal"])
 		require.Equal(t, tokenHashPrefix(auth.HashToken(rawRace)), rejected[0]["token_hash"])
@@ -645,6 +655,7 @@ func TestAuthorizationCodeLoggingSuccessAndFailures(t *testing.T) {
 	require.Equal(t, f.clientID, issued[0]["client_id"])
 	require.Equal(t, f.workspaceID, issued[0]["workspace"])
 	require.Equal(t, f.user.Email, issued[0]["principal"])
+	require.NotEmpty(t, issued[0]["family_id"])
 	require.Nil(t, issued[0]["old_token_hash"])
 	require.Equal(t, tokenHashPrefix(auth.HashToken(resp.RefreshToken)), issued[0]["new_token_hash"])
 	require.Equal(t, testUA, issued[0]["user_agent"])
@@ -749,7 +760,7 @@ func TestRevokeLoggingSuccessAndFailures(t *testing.T) {
 
 	// 1. Success
 	rawToken := "bb_refresh_revoke_target_secret_99999999"
-	f.seedRefreshToken(t, rawToken, f.clientID, f.workspaceID, testResource, "mcp:read-only", time.Now().Add(time.Hour))
+	seededRevoke := f.seedRefreshToken(t, rawToken, f.clientID, f.workspaceID, testResource, "mcp:read-only", time.Now().Add(time.Hour))
 	status, body := f.postForm("/api/oauth2/revoke", url.Values{
 		"client_id": {f.clientID},
 		"token":     {rawToken},
@@ -761,6 +772,7 @@ func TestRevokeLoggingSuccessAndFailures(t *testing.T) {
 	require.Equal(t, "INFO", revoked[0]["level"])
 	require.Equal(t, "/api/oauth2/revoke", revoked[0]["path"])
 	require.Equal(t, f.clientID, revoked[0]["client_id"])
+	require.Equal(t, seededRevoke.FamilyID, revoked[0]["family_id"])
 	require.Equal(t, tokenHashPrefix(auth.HashToken(rawToken)), revoked[0]["token_hash"])
 	require.Equal(t, testUA, revoked[0]["user_agent"])
 	require.NotContains(t, logs.raw(), rawToken)
