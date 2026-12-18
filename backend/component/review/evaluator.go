@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"time"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/google/cel-go/cel"
@@ -27,12 +28,25 @@ import (
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
+const (
+	approvalSweepInterval = 5 * time.Minute
+	// approvalSweepWindow bounds the sweep to recently active issues, so that it
+	// stops retrying a finding that always fails and never starts the rollout of
+	// a long-abandoned issue.
+	approvalSweepWindow = 24 * time.Hour
+	// approvalSweepGrace leaves a just changed issue to the request or event
+	// that is still handling it: acting first could create the rollout before
+	// the request starts the AI review, which would then be skipped.
+	approvalSweepGrace = time.Minute
+)
+
 // Runner is the runner for finding approval templates for issues.
 type Runner struct {
 	store          *store.Store
 	bus            *bus.Bus
 	webhookManager *webhook.Manager
 	licenseService *enterprise.LicenseService
+	sweepInterval  time.Duration
 }
 
 // NewRunner creates a new runner.
@@ -42,13 +56,17 @@ func NewRunner(store *store.Store, bus *bus.Bus, webhookManager *webhook.Manager
 		bus:            bus,
 		webhookManager: webhookManager,
 		licenseService: licenseService,
+		sweepInterval:  approvalSweepInterval,
 	}
 }
 
-// Run runs the runner.
+// Run finds approval templates as events arrive. Events live in memory, so a
+// periodic sweep picks up the issues whose event was dropped or lost.
 func (r *Runner) Run(ctx context.Context, wg *sync.WaitGroup) {
 	defer wg.Done()
-	slog.Debug("Approval runner started (event-driven)")
+	ticker := time.NewTicker(r.sweepInterval)
+	defer ticker.Stop()
+	slog.Debug("Approval runner started", slog.Duration("sweepInterval", r.sweepInterval))
 
 	for {
 		select {
@@ -58,9 +76,29 @@ func (r *Runner) Run(ctx context.Context, wg *sync.WaitGroup) {
 				continue
 			}
 			r.processIssue(ctx, ref)
+		case <-ticker.C:
+			if err := r.licenseService.CheckReplicaLimit(ctx); err != nil {
+				slog.Debug("Approval sweep skipped due to HA license restriction", log.BBError(err))
+				continue
+			}
+			r.sweep(ctx)
 		case <-ctx.Done():
 			return
 		}
+	}
+}
+
+// sweep is safe to run on several replicas at once: only the one that commits
+// the approval finding notifies the approvers.
+func (r *Runner) sweep(ctx context.Context) {
+	now := time.Now()
+	refs, err := r.store.ListIssuesAwaitingApprovalFinding(ctx, now.Add(-approvalSweepWindow), now.Add(-approvalSweepGrace))
+	if err != nil {
+		slog.Error("failed to list issues awaiting approval finding", log.BBError(err))
+		return
+	}
+	for _, ref := range refs {
+		r.processIssue(ctx, bus.IssueRef{ProjectID: ref.ProjectID, UID: ref.UID})
 	}
 }
 

@@ -3,7 +3,9 @@ package review
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 
@@ -673,6 +675,123 @@ func TestProcessIssueSkipsDraft(t *testing.T) {
 	require.NotNil(t, gotPlan)
 	require.False(t, gotPlan.Config.GetHasRollout())
 	require.Empty(t, b.RolloutCreationChan)
+}
+
+func createIssueAwaitingApprovalFinding(ctx context.Context, t *testing.T, s *store.Store) *store.IssueMessage {
+	t.Helper()
+	_, err := s.UpsertSetting(ctx, &store.SettingMessage{
+		Name:      storepb.SettingName_WORKSPACE_APPROVAL,
+		Workspace: "default",
+		Value:     &storepb.WorkspaceApprovalSetting{},
+	})
+	require.NoError(t, err)
+	plan, err := s.CreatePlan(ctx, &store.PlanMessage{
+		ProjectID: "project-a",
+		Name:      "plan",
+		Config: &storepb.PlanConfig{
+			Specs: []*storepb.PlanConfig_Spec{{
+				Config: &storepb.PlanConfig_Spec_CreateDatabaseConfig{
+					CreateDatabaseConfig: &storepb.PlanConfig_CreateDatabaseConfig{
+						Target:      "instances/prod",
+						Database:    "app",
+						Environment: "prod",
+					},
+				},
+			}},
+		},
+	}, "creator@example.com")
+	require.NoError(t, err)
+	issue, err := s.CreateIssue(ctx, &store.IssueMessage{
+		ProjectID:    "project-a",
+		CreatorEmail: "creator@example.com",
+		Title:        "issue",
+		Type:         storepb.Issue_DATABASE_CHANGE,
+		Payload:      &storepb.Issue{},
+		PlanUID:      &plan.UID,
+	})
+	require.NoError(t, err)
+	return issue
+}
+
+func TestRunnerRecoversLostApprovalCheckEvent(t *testing.T) {
+	ctx := t.Context()
+	s := setupApprovalRunnerStore(ctx, t)
+	issue := createIssueAwaitingApprovalFinding(ctx, t, s)
+	_, err := s.GetDB().ExecContext(ctx, `UPDATE issue SET updated_at = now() - INTERVAL '2 minutes'`)
+	require.NoError(t, err)
+
+	b, err := bus.New()
+	require.NoError(t, err)
+	licenseService, err := enterprise.NewLicenseService(common.ReleaseModeDev, s, false, "")
+	require.NoError(t, err)
+	runner := NewRunner(s, b, nil, licenseService)
+	runner.sweepInterval = 10 * time.Millisecond
+
+	runCtx, stop := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go runner.Run(runCtx, &wg)
+	defer wg.Wait()
+	defer stop()
+
+	select {
+	case ref := <-b.RolloutCreationChan:
+		require.Equal(t, bus.PlanRef{ProjectID: issue.ProjectID, PlanID: *issue.PlanUID}, ref)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the issue is still waiting for its approval finding")
+	}
+	got, err := s.GetIssue(ctx, &store.FindIssueMessage{ProjectIDs: []string{issue.ProjectID}, UID: &issue.UID})
+	require.NoError(t, err)
+	require.True(t, got.Payload.GetApproval().GetApprovalFindingDone())
+}
+
+func TestConcurrentApprovalFindingsNotifyOnce(t *testing.T) {
+	ctx := t.Context()
+	s := setupApprovalRunnerStore(ctx, t)
+	issue := createIssueAwaitingApprovalFinding(ctx, t, s)
+
+	const replicas = 2
+	var evaluated sync.WaitGroup
+	evaluated.Add(replicas)
+	errs := make([]error, replicas)
+	events := make([][]Event, replicas)
+	var wg sync.WaitGroup
+	for i := range replicas {
+		evaluator := &ApprovalEvaluator{
+			workflow: NewWorkflow(s),
+			evaluateApproval: func(_ context.Context, issue *store.IssueMessage, _ *store.ProjectMessage, _ *storepb.WorkspaceApprovalSetting) error {
+				issue.Payload.Approval = &storepb.IssuePayloadApproval{ApprovalFindingDone: true}
+				return nil
+			},
+			beforeCommit: func() {
+				evaluated.Done()
+				evaluated.Wait()
+			},
+		}
+		wg.Go(func() {
+			result, err := evaluator.ApplyApprovalTemplate(ctx, ApplyApprovalTemplateInput{
+				Workspace: "default",
+				ProjectID: issue.ProjectID,
+				IssueUID:  issue.UID,
+			})
+			errs[i] = err
+			if result != nil {
+				events[i] = result.Events
+			}
+		})
+	}
+	wg.Wait()
+
+	winner, loser := 0, 1
+	if errs[winner] != nil {
+		winner, loser = loser, winner
+	}
+	require.NoError(t, errs[winner])
+	require.Equal(t, []Event{ApprovalRequestedEvent{}}, events[winner])
+	var workflowErr *Error
+	require.ErrorAs(t, errs[loser], &workflowErr)
+	require.Equal(t, ErrorConflict, workflowErr.Code)
+	require.Empty(t, events[loser])
 }
 
 func TestApplyApprovalTemplateResolvesProjectInstanceOutsideRequestContext(t *testing.T) {
