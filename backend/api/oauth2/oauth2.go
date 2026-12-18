@@ -229,9 +229,6 @@ func isAllowedHostedRedirectURI(u *url.URL) bool {
 	case "antigravity.google":
 		// Google Antigravity app, CLI and IDE.
 		return u.Path == "/oauth-callback"
-	case "antigravity.google.com":
-		// Google Antigravity Remote Agents.
-		return u.Path == "/oauth/callback"
 	case "www.cursor.com":
 		// Cursor IDE and Cursor CLI (cursor-agent) route MCP OAuth through this
 		// fixed cloud callback. The cursor:// scheme above predates this flow and

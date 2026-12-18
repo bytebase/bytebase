@@ -6,8 +6,8 @@ The workspace MCP settings page tells a user how to connect one AI tool to this 
 **The section becomes three numbered steps: add Bytebase to your AI tool, sign in, try a prompt.
 Step 1 shows one way per tool, the easiest one that works for that tool. Every other way lives in
 the setup guide in the docs.**
-No proto, store or migration change. The one backend change is the list of sign-in callbacks
-Bytebase accepts (D12).
+No proto, store or migration change. The one backend change tightens the rule for hosted sign-in
+callbacks (see "Sign-in callbacks").
 
 The mock-ups and the four prototype variants are kept outside the repo.
 
@@ -98,8 +98,8 @@ prefix, with no `.` or `..` segments and no percent-encoding, so the path checke
 browser requests.
 
 Antigravity documents two callbacks: `https://antigravity.google/oauth-callback` for the app, CLI and
-IDE, and `https://antigravity.google.com/oauth/callback` for Remote Agents. Only the first was on the
-list, so a registration with the second failed with `invalid_redirect_uri`.
+IDE, and `https://antigravity.google.com/oauth/callback` for Remote Agents. The first is on the list;
+the second is not (D12).
 
 ## Decisions
 
@@ -202,11 +202,12 @@ again. Step 2 says where Authenticate is and that the code from the browser goes
 Rejected: keeping Gemini CLI beside Antigravity, which is two tabs for one vendor's tool; and
 `agy mcp add`, which needs the CLI, while the app does not put `agy` on the path.
 
-**D12 · Every callback a tool documents is accepted.** A tab promises the tool works, and a callback
-that is not accepted fails at registration, before the user sees a sign-in page. When a vendor
-documents more than one callback for a tool, all of them go on the list with the same rules, or the
-tool gets no tab. For Antigravity this adds host `antigravity.google.com` with the exact path
-`/oauth/callback`.
+**D12 · A callback goes on the list when a tab's steps lead to it and it has been tested.** A tab
+promises that what it walks through works, so the callback its steps reach must be accepted. Any
+other callback a vendor documents for the same tool stays off the list until a change tests it,
+since each one widens where a code can be sent. The Antigravity tab walks through the app, whose
+callback is accepted. Remote Agents' callback stays off: no Remote Agent has been run, and they run
+on Google's servers, so they reach only a Bytebase on the public internet.
 
 ## Copy
 
@@ -262,8 +263,10 @@ now" link, stays the way to fix it.
 - **This needs `@bytebase/bytebase-mcp` 0.1.1.** Version 0.1.0 does not give Bytebase tools to Code and
   Cowork sessions ([BYT-10611](https://linear.app/bytebase/issue/BYT-10611)).
 - **Windows is not tested.** Quitting there goes through the system tray icon.
-- **Antigravity's CLI, IDE and Remote Agents are not tested.** The app was tested end to end. The
-  Remote Agents callback is accepted from this change on; no Remote Agent has been run.
+- **Antigravity's CLI and IDE are not tested.** The app was tested end to end; the CLI and IDE use
+  the same callback.
+- **Antigravity Remote Agents cannot sign in.** Their callback is not accepted (D12), so their
+  registration fails with `invalid_redirect_uri`.
 - **A pasted code can be phished.** Antigravity's app callback shows the code to the user, so
   someone who sends a user a consent link for a client they registered can ask for that code. No
   callback rule prevents it; a warning on the consent page for such callbacks is a follow-up.
@@ -280,9 +283,9 @@ now" link, stays the way to fix it.
      entry starts the npm package with this instance's address; the Antigravity entry is a valid file
      with this instance's endpoint in `serverUrl`; the VS Code link carries the endpoint; step 2
      follows the selected tool; one test per row of "States".
-   - `backend/api/oauth2/oauth2.go`, `isAllowedHostedRedirectURI`: both Antigravity callbacks (D12),
-     with tests for each and for near misses: another path, another port, a lookalike host, `..`
-     segments.
+   - `backend/api/oauth2/oauth2.go`, `isAllowedHostedRedirectURI`: rejects percent-encoding in a
+     hosted callback's path, with tests on several hosts; the Remote Agents callback stays rejected
+     (D12).
    - `frontend/tests/e2e/workspace/workspace-mcp-policy.spec.ts`: the assertion that read the
      removed description now reads the "Sign in" step.
 2. **The setup guide**, in the docs repository ([bytebase/bytebase.com#307](https://github.com/bytebase/bytebase.com/pull/307)),
