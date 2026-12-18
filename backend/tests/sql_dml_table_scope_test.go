@@ -377,6 +377,25 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		ra.Equal(before+2, countRows(t, "public.b"), "both INSERTs should execute under the database-level grant")
 	})
 
+	// Each statement of a script is authorized on its own: the statements before
+	// a refused one run, and it and the ones after it do not.
+	t.Run("LaterStatementDenied", func(t *testing.T) {
+		ra := require.New(t)
+		email, token := newLimitedUser(t)
+		setProjectBindings(t, readBinding(email))
+
+		before := countRows(t, "public.t_granted")
+		resp, qErr := runAs(token, "SELECT count(*) FROM public.t_src; SELECT 2; INSERT INTO public.t_granted (id) VALUES (1); SELECT 4;")
+		assertDeniedOn(t, resp, qErr, dbFullName)
+		ra.Len(resp.Results, 3)
+		ra.Equal([]string{"bb.sql.dml"}, resp.Results[2].GetPermissionDenied().GetRequiredPermissions())
+		for _, allowed := range resp.Results[:2] {
+			ra.Empty(allowed.Error)
+			ra.Len(allowed.Rows, 1)
+		}
+		ra.Equal(before, countRows(t, "public.t_granted"), "the refused INSERT must not run")
+	})
+
 	// 8. Empty-target fail-safe fallback (SUP-222). The DML/DDL access check resolves
 	//    this statement's write targets via ExtractChangedResources; when that yields
 	//    ZERO table targets it falls back to checkDatabaseAccess, which must stay

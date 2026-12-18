@@ -4226,6 +4226,13 @@
     },
     "mcp": {
       "connect": {
+        "antigravity": {
+          "add": "If it already lists servers under <code>{{key}}</code>, put the <code>{{name}}</code> entry right after the <code>{{brace}}</code> of <code>{{key}}</code>, followed by a comma. Otherwise paste this as the whole file. Save it.",
+          "copy-path": "In Antigravity, click <ui>{{plugins}}</ui>, then <ui>{{installed}}</ui>. Next to <ui>{{servers}}</ui>, click the copy icon <icon></icon> (<ui>{{copy}}</ui>).",
+          "guide": "Antigravity setup guide",
+          "open-file": "Open the file at that path in a text editor.",
+          "restart": "Quit Antigravity and open it again."
+        },
         "copy-off": "Copy is off until the External URL is set.",
         "copy-prompt": "Copy the prompt",
         "copy-setup": "Copy the setup for {{tool}}",
@@ -4246,12 +4253,12 @@
         "prompt-title": "Ask your AI tool",
         "setup-guide": "Setup guide",
         "sign-in": {
+          "antigravity": "In Antigravity, open {{path}} and click {{authenticate}} next to bytebase. In the browser window that opens, sign in to Bytebase and click {{allow}}. Paste the code it shows into Antigravity and click {{submit}}.",
           "claude-code": "In Claude Code, run /mcp, select bytebase, and choose Authenticate. In the browser window that opens, sign in to Bytebase and click {{allow}}.",
           "claude-desktop": "Open Claude Desktop again. In the browser window that opens, sign in to Bytebase and click {{allow}}.",
           "codex": "The command opens a browser window. Sign in to Bytebase and click {{allow}}. If no window opened, run codex mcp login bytebase.",
           "copilot-cli": "Start Copilot CLI. In the browser window that opens, sign in to Bytebase and click {{allow}}. If no window opens, run /mcp auth bytebase in Copilot CLI.",
-          "default": "The first time your AI tool uses Bytebase, a browser window opens. Sign in to Bytebase and click {{allow}}.",
-          "gemini-cli": "In Gemini CLI, run /mcp auth bytebase. In the browser window that opens, sign in to Bytebase and click {{allow}}."
+          "default": "The first time your AI tool uses Bytebase, a browser window opens. Sign in to Bytebase and click {{allow}}."
         },
         "step": {
           "add": "Add Bytebase to your AI tool",

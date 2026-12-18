@@ -176,6 +176,70 @@ func TestExportRequiresExportPermission(t *testing.T) {
 	})
 }
 
+// A statement is authorized against access the user held at one moment: a role or
+// group changed after the binding was removed must not add to that binding.
+func TestLaterStatementKeepsFirstStatementAccess(t *testing.T) {
+	t.Parallel()
+	const email = "reader@example.com"
+	member := common.FormatUserEmail(email)
+	read := readsTable("db", "t1")
+	write := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}
+	for _, tc := range []struct {
+		name   string
+		change func(context.Context, *testing.T, *store.Store)
+	}{
+		{
+			name: "the role gains the permission",
+			change: func(ctx context.Context, t *testing.T, stores *store.Store) {
+				_, err := stores.UpdateRole(ctx, &store.UpdateRoleMessage{
+					ResourceID: "reader", Workspace: "default",
+					Permissions: &map[permission.Permission]bool{permission.SQLSelect: true, permission.SQLDml: true},
+				})
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "the user joins the group",
+			change: func(ctx context.Context, t *testing.T, stores *store.Store) {
+				_, err := stores.UpdateGroup(ctx, &store.UpdateGroupMessage{
+					ID: "writers", Workspace: "default",
+					Payload: &storepb.GroupPayload{Members: []*storepb.GroupMember{{Member: member}}},
+				})
+				require.NoError(t, err)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+			f := newExportAccessFixture(ctx, t)
+			stores := f.service.store
+			group, err := stores.CreateGroup(ctx, &store.GroupMessage{ID: "writers", Workspace: "default", Title: "writers", Payload: &storepb.GroupPayload{}})
+			require.NoError(t, err)
+			_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject("project-a"), func(policy *storepb.IamPolicy) error {
+				policy.Bindings = append(policy.Bindings, &storepb.Binding{Role: "roles/writer", Members: []string{common.FormatGroupEmail(group.ID)}})
+				return nil
+			})
+			require.NoError(t, err)
+
+			access := f.service.accessCheckWithGrant(nil, false)
+			check := func(statement string, span *omnianalysis.ResolvedSpan) error {
+				return access(ctx, f.instance, f.database, &store.UserMessage{Email: email}, []*omnianalysis.ResolvedSpan{span}, false, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", true)
+			}
+			require.NoError(t, check("SELECT * FROM t1", read))
+			_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject("project-a"), func(policy *storepb.IamPolicy) error {
+				policy.Bindings = nil
+				return nil
+			})
+			require.NoError(t, err)
+			tc.change(ctx, t, stores)
+			requireDenied(t, check("INSERT INTO t1 VALUES (1)", write), permission.SQLDml, "instances/test/databases/db")
+			require.NoError(t, check("SELECT * FROM t1", read), "the removal applies from the next request")
+			requireDenied(t, f.check(ctx, email, false, nil, "SELECT * FROM t1", read), permission.SQLSelect, "instances/test/databases/db/tables/t1")
+		})
+	}
+}
+
 func TestExplainOfWriteOnLegacyACLEngine(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")

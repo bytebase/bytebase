@@ -3,6 +3,7 @@ package export
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/csv"
 	"encoding/json"
 	"io"
 	"math"
@@ -206,6 +207,27 @@ func TestExportCSV(t *testing.T) {
 		a.NoError(err)
 		a.Equal(test.want, string(got))
 	}
+}
+
+func TestCSVHeaderQuoting(t *testing.T) {
+	columns := []string{"id", "CONCAT(first_name, ' ', last_name)", `say "hi"`, "a,b", "two\nlines"}
+	values := make([]*v1pb.RowValue, len(columns))
+	for i := range values {
+		values[i] = &v1pb.RowValue{Kind: &v1pb.RowValue_Int64Value{Int64Value: int64(i)}}
+	}
+	got, err := CSV(&v1pb.QueryResult{
+		ColumnNames: columns,
+		Rows:        []*v1pb.QueryRow{{Values: values}},
+	})
+	require.NoError(t, err)
+	require.Equal(t,
+		"id,\"CONCAT(first_name, ' ', last_name)\",\"say \"\"hi\"\"\",\"a,b\",\"two\nlines\"\n0,1,2,3,4",
+		string(got))
+
+	records, err := csv.NewReader(bytes.NewReader(got)).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, records, 2)
+	require.Equal(t, columns, records[0])
 }
 
 func referenceJSONExport(t *testing.T, result *v1pb.QueryResult) string {
