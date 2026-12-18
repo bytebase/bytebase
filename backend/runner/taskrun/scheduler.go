@@ -197,29 +197,22 @@ func (s *Scheduler) runTaskCompletionListener(ctx context.Context) {
 	}
 }
 
-// planTasksComplete reports whether every task has reached a state that counts
-// as finishing the pipeline: a task run that is DONE or SKIPPED, or a task the
-// user skipped. FAILED and CANCELED do not count, so a pipeline holding one is
-// not complete until it is retried into DONE or skipped.
-func planTasksComplete(tasks []*store.TaskMessage) bool {
-	for _, task := range tasks {
-		switch {
-		case task.LatestTaskRunStatus == storepb.TaskRun_DONE,
-			task.LatestTaskRunStatus == storepb.TaskRun_SKIPPED,
-			task.Payload.GetSkipped():
-		default:
-			return false
-		}
-	}
-	return true
-}
-
 // checkPlanCompletion checks if all tasks in a plan are complete and successful.
 // If so, sends PIPELINE_COMPLETED webhook and auto-resolves issues for deferred rollout plans.
 // Deferred rollout plans (createDatabaseConfig) auto-resolve when tasks complete.
 // Called when tasks are marked DONE/SKIPPED, or when tasks are skipped/canceled via API.
 func (s *Scheduler) checkPlanCompletion(ctx context.Context, ref bus.PlanRef) {
 	planID := ref.PlanID
+	// This runs after every task, so read the plan only once it is complete.
+	complete, err := s.store.IsPlanComplete(ctx, ref.ProjectID, planID)
+	if err != nil {
+		slog.Error("failed to check plan completion", log.BBError(err))
+		return
+	}
+	if !complete {
+		return
+	}
+
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{ProjectID: ref.ProjectID, UID: &planID})
 	if err != nil || plan == nil {
 		slog.Error("failed to get plan for completion check", log.BBError(err))
@@ -230,10 +223,6 @@ func (s *Scheduler) checkPlanCompletion(ctx context.Context, ref bus.PlanRef) {
 	tasks, err := s.store.ListTasks(ctx, &store.TaskFind{ProjectID: ref.ProjectID, PlanID: &planID})
 	if err != nil {
 		slog.Error("failed to list tasks for plan completion check", log.BBError(err))
-		return
-	}
-
-	if !planTasksComplete(tasks) {
 		return
 	}
 

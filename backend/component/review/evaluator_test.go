@@ -462,6 +462,51 @@ func TestUnfoldSpecTargetsDirectTargetDoesNotListProjectDatabases(t *testing.T) 
 	require.Equal(t, "app", targets[0].database.DatabaseName)
 }
 
+func TestUnfoldSpecTargetsResolvesEveryTarget(t *testing.T) {
+	ctx := context.Background()
+	s := setupApprovalRunnerStore(ctx, t)
+	_, err := s.GetDB().ExecContext(ctx, `
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-b', 'default', 'Project B');
+		INSERT INTO instance (resource_id, workspace, project) VALUES
+			('prod', 'default', NULL), ('staging', 'default', NULL), ('team', 'default', 'project-a');
+		INSERT INTO db (instance, name, project) VALUES
+			('prod', 'app', 'project-a'), ('staging', 'app', 'project-a'),
+			('team', 'app', 'project-a'), ('prod', 'other', 'project-b');
+	`)
+	require.NoError(t, err)
+
+	const prodApp, stagingApp, teamApp = "instances/prod/databases/app", "instances/staging/databases/app", "projects/project-a/instances/team/databases/app"
+	for _, tc := range []struct {
+		name    string
+		targets []string
+		wantErr string
+	}{
+		{name: "request order, with a duplicate", targets: []string{teamApp, stagingApp, prodApp, stagingApp}},
+		{name: "missing", targets: []string{prodApp, "instances/prod/databases/missing"}, wantErr: `database "instances/prod/databases/missing" not found`},
+		{name: "in another project", targets: []string{"instances/prod/databases/other"}, wantErr: `database "instances/prod/databases/other" not found`},
+		{name: "names another project", targets: []string{"projects/project-b/instances/team/databases/app"}, wantErr: `does not belong to project "project-a"`},
+		{name: "not canonical", targets: []string{"instances/team/databases/app"}, wantErr: "is not canonical for its instance"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			targets, err := unfoldSpecTargets(ctx, s, []*storepb.PlanConfig_Spec{{
+				Config: &storepb.PlanConfig_Spec_ChangeDatabaseConfig{
+					ChangeDatabaseConfig: &storepb.PlanConfig_ChangeDatabaseConfig{Targets: tc.targets},
+				},
+			}}, "project-a", nil, nil)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			var got []string
+			for _, target := range targets {
+				got = append(got, target.database.ResourceName())
+			}
+			require.Equal(t, tc.targets, got)
+		})
+	}
+}
+
 func TestBuildCELVariablesForDatabaseChangeCreatesMissingPlanCheckRun(t *testing.T) {
 	ctx := context.Background()
 	s := setupApprovalRunnerStore(ctx, t)

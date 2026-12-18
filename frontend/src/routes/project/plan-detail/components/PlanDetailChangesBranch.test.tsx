@@ -52,7 +52,6 @@ const mocks = vi.hoisted(() => ({
     batchGetOrFetchDatabases: vi.fn(async () => []),
     fetchDatabases: vi.fn(),
     getDatabaseByName: vi.fn(),
-    getOrFetchDatabaseByName: vi.fn(async () => ({})),
   },
   dbGroupStore: {
     fetchDBGroupListByProjectName: vi.fn(),
@@ -1469,7 +1468,7 @@ describe("PlanDetailChangesBranch", () => {
   });
 
   it("does not show target loading when switching between cached changes", () => {
-    mocks.databaseStore.getOrFetchDatabaseByName.mockImplementation(
+    mocks.databaseStore.batchGetOrFetchDatabases.mockImplementation(
       () => new Promise(() => {})
     );
 
@@ -1565,9 +1564,42 @@ describe("PlanDetailChangesBranch", () => {
     expect(container.textContent).not.toContain("plan.select-targets");
   });
 
+  it("loads the other targets when a database group fails to load", async () => {
+    mocks.databaseStore.getDatabaseByName.mockReturnValue({ name: "" });
+    mocks.dbGroupStore.getOrFetchDBGroupByName.mockImplementation((async (
+      name: string
+    ) => {
+      if (name.endsWith("/deleted")) throw new Error("group not found");
+      return { name, matchedDatabases: [{ name: DB_WIDGETS }, { name: DB_COGS }] };
+    }) as never);
+
+    act(() => {
+      root.render(
+        <StatefulSpecHarness
+          targets={[
+            [
+              DB_WIDGETS,
+              "projects/foo/databaseGroups/deleted",
+              "projects/foo/databaseGroups/group-a",
+            ],
+            [],
+          ]}
+        />
+      );
+    });
+    await flush();
+
+    // The repeated name sets this request apart from the change reference's,
+    // which asks for each database once.
+    expect(mocks.databaseStore.batchGetOrFetchDatabases).toHaveBeenCalledWith(
+      [DB_WIDGETS, DB_WIDGETS, DB_COGS],
+      true
+    );
+  });
+
   it("shows target loading while a change target is not cached", () => {
     mocks.databaseStore.getDatabaseByName.mockReturnValue({ name: "" });
-    mocks.databaseStore.getOrFetchDatabaseByName.mockImplementation(
+    mocks.databaseStore.batchGetOrFetchDatabases.mockImplementation(
       () => new Promise(() => {})
     );
 

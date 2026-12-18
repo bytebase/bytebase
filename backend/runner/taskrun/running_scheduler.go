@@ -74,18 +74,8 @@ func (s *Scheduler) scheduleRunningTaskRuns(ctx context.Context) (retErr error) 
 		return errors.Wrapf(err, "failed to claim available task runs")
 	}
 
-	var processingErr error
 	for _, c := range claimed {
-		taskRunCtx := taskRunLogContext(ctx, c.ProjectID, c.TaskRunUID)
-		if err := s.executeTaskRun(taskRunCtx, c.ProjectID, c.TaskRunUID, c.TaskUID); err != nil {
-			if processingErr == nil {
-				processingErr = err
-			}
-			slog.ErrorContext(taskRunCtx, "failed to execute task run", log.BBError(err))
-		}
-	}
-	if processingErr != nil {
-		return errors.Wrap(processingErr, "failed to process one or more available task runs")
+		s.runs.Go(func() { s.executeTaskRun(ctx, c.ProjectID, c.TaskRunUID, c.TaskUID) })
 	}
 
 	result = productmetrics.ResultSuccess
@@ -93,13 +83,26 @@ func (s *Scheduler) scheduleRunningTaskRuns(ctx context.Context) (retErr error) 
 }
 
 // executeTaskRun executes a task run that is already in RUNNING status.
-func (s *Scheduler) executeTaskRun(ctx context.Context, projectID string, taskRunUID, taskUID int64) error {
+func (s *Scheduler) executeTaskRun(ctx context.Context, projectID string, taskRunUID, taskUID int64) {
+	ctx = taskRunLogContext(ctx, projectID, taskRunUID)
+	defer func() {
+		if r := recover(); r != nil {
+			err, ok := r.(error)
+			if !ok {
+				err = errors.Errorf("%v", r)
+			}
+			slog.ErrorContext(ctx, "Task scheduler V2 executeTaskRun PANIC RECOVER", log.BBError(err), log.BBStack("panic-stack"))
+		}
+	}()
+
 	task, err := s.store.GetTaskByID(ctx, projectID, taskUID)
 	if err != nil {
-		return errors.Wrapf(err, "failed to get task")
+		slog.ErrorContext(ctx, "failed to get task", log.BBError(err))
+		return
 	}
 	if task == nil {
-		return errors.Errorf("task %v not found", taskUID)
+		slog.ErrorContext(ctx, "task not found", slog.Int64("taskUID", taskUID))
+		return
 	}
 
 	// Validate task freshness before execution.
@@ -116,36 +119,21 @@ func (s *Scheduler) executeTaskRun(ctx context.Context, projectID string, taskRu
 				Detail: err.Error(),
 			},
 		}
-		if _, patchErr := s.store.UpdateTaskRunStatus(ctx, taskRunStatusPatch); patchErr != nil {
-			if common.ErrorCode(patchErr) == common.Conflict {
-				return nil
-			}
-			return errors.Wrapf(patchErr, "failed to mark task run as failed after drift detection")
+		if _, patchErr := s.store.UpdateTaskRunStatus(ctx, taskRunStatusPatch); patchErr != nil && common.ErrorCode(patchErr) != common.Conflict {
+			slog.ErrorContext(ctx, "failed to mark task run as failed after drift detection", log.BBError(patchErr))
 		}
-		return nil
+		return
 	}
 
 	executor, ok := s.executorMap[task.Type]
 	if !ok {
-		return errors.Errorf("executor not found for task type: %v", task.Type)
+		slog.ErrorContext(ctx, "executor not found for task type", slog.String("type", task.Type.String()))
+		return
 	}
-
-	s.runs.Go(func() { s.runTaskRunOnce(ctx, taskRunUID, task, executor) })
-	return nil
+	s.runTaskRunOnce(ctx, taskRunUID, task, executor)
 }
 
 func (s *Scheduler) runTaskRunOnce(ctx context.Context, taskRunUID int64, task *store.TaskMessage, executor Executor) {
-	ctx = taskRunLogContext(ctx, task.ProjectID, taskRunUID)
-
-	defer func() {
-		if r := recover(); r != nil {
-			err, ok := r.(error)
-			if !ok {
-				err = errors.Errorf("%v", r)
-			}
-			slog.ErrorContext(ctx, "Task scheduler V2 runTaskRunOnce PANIC RECOVER", log.BBError(err), log.BBStack("panic-stack"))
-		}
-	}()
 	taskRunRef := bus.TaskRunRef{ProjectID: task.ProjectID, ID: taskRunUID}
 	defer func() {
 		s.bus.RunningTaskRunsCancelFunc.Delete(taskRunRef)
@@ -301,23 +289,15 @@ func (s *Scheduler) validateTaskFreshness(ctx context.Context, task *store.TaskM
 		return errors.Errorf("target database %q on instance %q has been deleted", task.GetDatabaseName(), task.InstanceID)
 	}
 
-	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{ProjectID: task.ProjectID, UID: &task.PlanID})
-	if err != nil {
-		return errors.Wrapf(err, "failed to get plan for drift validation")
-	}
-	if plan == nil {
-		return errors.Errorf("plan %d not found", task.PlanID)
-	}
-
-	return checkTaskDrift(task, database, plan)
+	return checkTaskDrift(task, database)
 }
 
 // checkTaskDrift performs the actual drift comparison logic.
 // Returns nil if no drift, or an error describing the drift.
-func checkTaskDrift(task *store.TaskMessage, database *store.DatabaseMessage, plan *store.PlanMessage) error {
+func checkTaskDrift(task *store.TaskMessage, database *store.DatabaseMessage) error {
 	// Check project drift.
-	if database.ProjectID != plan.ProjectID {
-		return errors.Errorf("target database belongs to project %q, but plan belongs to project %q", database.ProjectID, plan.ProjectID)
+	if database.ProjectID != task.ProjectID {
+		return errors.Errorf("target database belongs to project %q, but plan belongs to project %q", database.ProjectID, task.ProjectID)
 	}
 
 	// Check environment drift.
@@ -326,21 +306,4 @@ func checkTaskDrift(task *store.TaskMessage, database *store.DatabaseMessage, pl
 	}
 
 	return nil
-}
-
-// isSequentialTask returns whether the task should be executed sequentially.
-// Only release-based DATABASE_MIGRATE tasks are sequential to ensure ordered
-// schema changes. Non-release migrations can run concurrently on the same database.
-func isSequentialTask(task *store.TaskMessage) bool {
-	//exhaustive:enforce
-	switch task.Type {
-	case storepb.Task_DATABASE_MIGRATE:
-		return task.Payload.GetRelease() != ""
-	case storepb.Task_DATABASE_CREATE:
-		return false
-	case storepb.Task_TASK_TYPE_UNSPECIFIED:
-		return false
-	default:
-		return false
-	}
 }

@@ -80,3 +80,49 @@ func TestUpdateTaskRunStartAtRequiresRunning(t *testing.T) {
 
 	require.Equal(t, otherProject, listTaskRunsByID(t, fixture, "project-b"))
 }
+
+func TestUpdatePendingTaskRuns(t *testing.T) {
+	t.Parallel()
+	fixture := newTaskRunClaimFixture(t, collidingTaskRunsSQL+`
+		UPDATE task_run SET payload = '{"skipPriorBackup": true}';
+	`)
+	before, otherProject := listTaskRunsByID(t, fixture, "project-a"), listTaskRunsByID(t, fixture, "project-b")
+	var all []*store.TaskRunMessage
+	for _, taskRun := range before {
+		all = append(all, taskRun)
+	}
+	// requireOnlyPendingChanged returns 101, the one task run that was pending.
+	requireOnlyPendingChanged := func() *store.TaskRunMessage {
+		t.Helper()
+		after := listTaskRunsByID(t, fixture, "project-a")
+		for id := int64(102); id <= 105; id++ {
+			require.Equal(t, before[id], after[id])
+		}
+		require.Equal(t, otherProject, listTaskRunsByID(t, fixture, "project-b"))
+		require.True(t, after[101].PayloadProto.GetSkipPriorBackup())
+		return after[101]
+	}
+
+	info := &storepb.SchedulerInfo{WaitingCause: &storepb.SchedulerInfo_WaitingCause{
+		Cause: &storepb.SchedulerInfo_WaitingCause_ParallelTasksLimit{ParallelTasksLimit: true},
+	}}
+	require.NoError(t, fixture.store.SetTaskRunsSchedulerInfo(fixture.ctx, all, info))
+	waiting := requireOnlyPendingChanged()
+	require.Equal(t, storepb.TaskRun_PENDING, waiting.Status)
+	require.True(t, waiting.PayloadProto.GetSchedulerInfo().GetWaitingCause().GetParallelTasksLimit())
+
+	// A task run that a cancel holds is left for the next cycle, without waiting.
+	tx, err := fixture.store.GetDB().BeginTx(fixture.ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(fixture.ctx, `SELECT 1 FROM task_run WHERE project = 'project-a' AND id = 101 FOR UPDATE`)
+	require.NoError(t, err)
+	require.NoError(t, fixture.store.PromoteTaskRuns(fixture.ctx, all))
+	require.Equal(t, storepb.TaskRun_PENDING, requireOnlyPendingChanged().Status)
+	require.NoError(t, tx.Rollback())
+
+	require.NoError(t, fixture.store.PromoteTaskRuns(fixture.ctx, all))
+	promoted := requireOnlyPendingChanged()
+	require.Equal(t, storepb.TaskRun_AVAILABLE, promoted.Status)
+	require.Nil(t, promoted.PayloadProto.GetSchedulerInfo())
+}
