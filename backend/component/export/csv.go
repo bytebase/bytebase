@@ -45,7 +45,7 @@ func (e *csvEncoder) WriteHeader(columns []string) error {
 				return err
 			}
 		}
-		if _, err := e.bw.WriteString(col); err != nil {
+		if err := writeCSVHeaderName(e.bw, col); err != nil {
 			return err
 		}
 	}
@@ -143,6 +143,16 @@ func (e *csvEncoder) writeCell(value *v1pb.RowValue) error {
 	default:
 		return nil
 	}
+}
+
+// writeCSVHeaderName quotes a column name only when it contains a delimiter,
+// quote or line break, such as MySQL's unaliased `CONCAT(a, b)`.
+func writeCSVHeaderName(bw *bufio.Writer, name string) error {
+	if !strings.ContainsAny(name, ",\"\r\n") {
+		_, err := bw.WriteString(name)
+		return err
+	}
+	return writeCSVQuoted(bw, name)
 }
 
 func writeCSVQuoted(bw *bufio.Writer, s string) error {
