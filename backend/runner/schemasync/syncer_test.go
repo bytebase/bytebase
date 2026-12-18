@@ -8,6 +8,7 @@ import (
 	"time"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/pkg/errors"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
@@ -22,6 +23,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/productmetrics"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -420,6 +422,102 @@ func TestSyncCyclesReadEachProjectOnce(t *testing.T) {
 	require.NoError(t, syncer.syncQueuedDatabases(ctx))
 	require.Zero(t, metadataSelectCount(t)-before)
 	require.Equal(t, uint64(2), runnerRunCount(t, metrics, productmetrics.RunnerDatabaseSync, productmetrics.ResultSuccess))
+}
+
+func TestSyncQueuedDatabasesKeepsRequestsMadeDuringDrain(t *testing.T) {
+	ctx := context.Background()
+	stores := setupSyncerStore(ctx, t)
+	const activeCount, archivedCount = MaximumOutstanding + 50, 20
+	_, err := stores.GetDB().ExecContext(ctx, `
+		INSERT INTO project (resource_id, workspace, name, deleted) VALUES ('project-b', 'default', 'Project B', TRUE);
+		INSERT INTO instance (resource_id, workspace, metadata) VALUES ('instance-a', 'default', '{"dataSources":[{"id":"admin","type":"ADMIN"}]}');
+	`)
+	require.NoError(t, err)
+	_, err = stores.GetDB().ExecContext(ctx, `
+		INSERT INTO db (instance, name, project)
+		SELECT 'instance-a', 'active' || i, 'project-a' FROM generate_series(1, $1::int) i
+		UNION ALL
+		SELECT 'instance-a', 'archived' || i, 'project-b' FROM generate_series(1, $2::int) i
+	`, activeCount, archivedCount)
+	require.NoError(t, err)
+
+	opened := make(chan struct{}, activeCount+archivedCount)
+	release := make(chan struct{})
+	syncer := newSyncerWithDriver(t, stores, func() (db.Driver, error) {
+		opened <- struct{}{}
+		<-release
+		return &poolTestDriver{}, nil
+	})
+	databases, err := stores.ListDatabases(ctx, &store.FindDatabaseMessage{})
+	require.NoError(t, err)
+	syncer.SyncDatabasesAsync(databases)
+
+	drained := make(chan error, 1)
+	go func() { drained <- syncer.syncQueuedDatabases(ctx) }()
+	// Every worker is busy, so the drain is waiting partway through the queue.
+	for range MaximumOutstanding {
+		<-opened
+	}
+	_, err = stores.GetDB().ExecContext(ctx, "UPDATE project SET deleted = FALSE WHERE resource_id = 'project-b'")
+	require.NoError(t, err)
+	projectID := "project-b"
+	restored, err := stores.ListDatabases(ctx, &store.FindDatabaseMessage{ProjectID: &projectID})
+	require.NoError(t, err)
+	require.Len(t, restored, archivedCount)
+	syncer.SyncDatabasesAsync(restored)
+	close(release)
+
+	require.NoError(t, <-drained)
+	require.Equal(t, archivedCount, queuedDatabaseCount(syncer))
+	require.NoError(t, syncer.syncQueuedDatabases(ctx))
+	require.Zero(t, queuedDatabaseCount(syncer))
+	require.Len(t, opened, activeCount+archivedCount-MaximumOutstanding)
+}
+
+func TestTrySyncAllStopsInstancesOfProjectArchivedMidRound(t *testing.T) {
+	ctx := context.Background()
+	stores := setupSyncerStore(ctx, t)
+	const instanceCount = MaximumOutstanding + 50
+	_, err := stores.GetDB().ExecContext(ctx, `
+		INSERT INTO instance (resource_id, workspace, project, metadata)
+		SELECT 'instance-' || i, 'default', 'project-a', '{"activation":true,"syncInterval":"60s","dataSources":[{"id":"admin","type":"ADMIN"}]}'
+		FROM generate_series(1, $1::int) i
+	`, instanceCount)
+	require.NoError(t, err)
+
+	opened := make(chan struct{}, instanceCount)
+	release := make(chan struct{})
+	syncer := newSyncerWithDriver(t, stores, func() (db.Driver, error) {
+		opened <- struct{}{}
+		<-release
+		return nil, errors.New("unreachable")
+	})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		syncer.trySyncAll(ctx)
+	}()
+	for range MaximumOutstanding {
+		<-opened
+	}
+	_, err = stores.GetDB().ExecContext(ctx, "UPDATE project SET deleted = TRUE WHERE resource_id = 'project-a'")
+	require.NoError(t, err)
+	close(release)
+	<-done
+	// One more instance may already have been checked and be waiting for a worker.
+	require.LessOrEqual(t, len(opened), 1)
+}
+
+func newSyncerWithDriver(t *testing.T, stores *store.Store, open func() (db.Driver, error)) *Syncer {
+	t.Helper()
+	licenseService, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
+	require.NoError(t, err)
+	factory := dbfactory.New(stores, licenseService)
+	factory.OpenDriver = func(context.Context, storepb.Engine, db.ConnectionConfig) (db.Driver, error) {
+		return open()
+	}
+	return NewSyncer(stores, factory, nil, nil)
 }
 
 func queuedDatabaseCount(syncer *Syncer) int {

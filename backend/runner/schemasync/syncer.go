@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -161,7 +162,6 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 	}
 	now := time.Now()
 	intervals := map[string]time.Duration{}
-	activeProjects := map[string]bool{}
 	for _, instance := range instances {
 		instance := instance
 		interval := s.getOrDefaultSyncInterval(ctx, instance)
@@ -176,7 +176,8 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		if now.Before(nextSyncTime) {
 			continue
 		}
-		canSchedule, err := s.canScheduleInstanceSync(ctx, instance, activeProjects)
+		// This loop waits for free workers, so read the project again for each instance.
+		canSchedule, err := s.canScheduleInstanceSync(ctx, instance, map[string]bool{})
 		if err != nil {
 			syncFailed.Store(true)
 			slog.Error("Failed to determine whether instance sync can be scheduled",
@@ -210,6 +211,7 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		slog.Error("Failed to retrieve databases", log.BBError(err))
 		return
 	}
+	activeProjects := map[string]bool{}
 	for _, database := range databases {
 		database := database
 		if database.Deleted {
@@ -270,12 +272,10 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 		}
 	}()
 
-	queueEmpty := true
-	s.databaseSyncMap.Range(func(_, _ any) bool {
-		queueEmpty = false
-		return false
-	})
-	if queueEmpty {
+	// Drain a snapshot and drop entries with CompareAndDelete, so that a request made
+	// during the drain is not dropped because of a project read before it.
+	queued := maps.Collect(s.databaseSyncMap.Range)
+	if len(queued) == 0 {
 		result = productmetrics.ResultSuccess
 		return nil
 	}
@@ -292,16 +292,16 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 	activeProjects := map[string]bool{}
 	dbwp := pool.New().WithMaxGoroutines(MaximumOutstanding)
 	var syncFailed atomic.Bool
-	s.databaseSyncMap.Range(func(key, value any) bool {
+	for key, value := range queued {
 		database, ok := value.(*store.DatabaseMessage)
 		if !ok {
-			return true
+			continue
 		}
 
 		instance, ok := instanceMap[database.InstanceID]
 		if !ok {
-			s.databaseSyncMap.Delete(key)
-			return true
+			s.databaseSyncMap.CompareAndDelete(key, value)
+			continue
 		}
 		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database, activeProjects)
 		if err != nil {
@@ -310,12 +310,13 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 				slog.String("instance", database.InstanceID),
 				slog.String("database", database.DatabaseName),
 				log.BBError(err))
-			return true
+			continue
+		}
+		if !canSchedule {
+			s.databaseSyncMap.CompareAndDelete(key, value)
+			continue
 		}
 		s.databaseSyncMap.Delete(key)
-		if !canSchedule {
-			return true
-		}
 		dbwp.Go(func() {
 			slog.Debug("Sync database schema", slog.String("instance", database.InstanceID), slog.String("database", database.DatabaseName))
 			if err := s.SyncDatabaseSchema(ctx, database); err != nil {
@@ -344,8 +345,7 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 				}
 			}
 		})
-		return true
-	})
+	}
 	dbwp.Wait()
 
 	if syncFailed.Load() {
