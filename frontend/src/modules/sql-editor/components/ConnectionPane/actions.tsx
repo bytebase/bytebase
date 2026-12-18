@@ -20,6 +20,7 @@ import { useAppStore } from "@/stores/app";
 import type {
   BatchQueryContext,
   SQLEditorConnection,
+  SQLEditorTab,
   SQLEditorTabMode,
   SQLEditorTreeNode,
 } from "@/types";
@@ -56,6 +57,23 @@ export type ConnectionMenuItem = {
 };
 
 const DEFAULT_TAB_MODE: SQLEditorTabMode = "SAVED_QUERY";
+
+// Schema expansion and other view updates can replace the tab mid-selection.
+export function hasSameSelectionInputs(
+  before: SQLEditorTab | undefined,
+  after: SQLEditorTab | undefined
+): boolean {
+  if (!before || !after) return before === after;
+  return (
+    before.id === after.id &&
+    before.mode === after.mode &&
+    before.savedQuery === after.savedQuery &&
+    before.statement === after.statement &&
+    before.title === after.title &&
+    isEqual(before.connection, after.connection) &&
+    isEqual(before.batchQueryContext, after.batchQueryContext)
+  );
+}
 
 // A menu callback or group lookup can outlive the active project or admin grant.
 export function canSelectDatabase(
@@ -123,16 +141,11 @@ export async function setConnection(options: {
     } else {
       const isCurrent = () => {
         const latest = getSQLEditorTabsState();
-        const tab = latest.tabsById.get(currentTab.id);
+        const tab = latest.tabsById.get(latest.currentTabId);
         const liveSheet = getSheet();
         return (
           !options.signal?.aborted &&
-          latest.currentTabId === currentTab.id &&
-          tab?.savedQuery === savedQuery &&
-          tab.statement === currentTab.statement &&
-          tab.title === currentTab.title &&
-          isEqual(tab.connection, currentTab.connection) &&
-          isEqual(tab.batchQueryContext, currentTab.batchQueryContext) &&
+          hasSameSelectionInputs(currentTab, tab) &&
           canSelectDatabase(projectName, mode) &&
           !!liveSheet &&
           isSavedQueryReadableV1(liveSheet) &&

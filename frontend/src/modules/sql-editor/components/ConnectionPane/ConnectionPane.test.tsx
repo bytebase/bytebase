@@ -16,6 +16,7 @@ globalThis.ResizeObserver = class ResizeObserver {
 
 const mocks = vi.hoisted(() => {
   const tabStore = {
+    localRevision: 0,
     supportBatchMode: true,
     isInBatchMode: false,
     currentTab: {
@@ -32,6 +33,8 @@ const mocks = vi.hoisted(() => {
       mode: string;
       title: string;
       savedQuery?: string;
+      statement?: string;
+      treeState?: { database: string; keys: string[] };
       connection: { database: string; instance: string };
       batchQueryContext: { databases: string[]; databaseGroups: string[] };
     },
@@ -169,6 +172,7 @@ vi.mock("@/modules/sql-editor/store/tab", () => ({
   useIsInBatchMode: () => mocks.tabStore.isInBatchMode,
   useCurrentSQLEditorTab: () => mocks.tabStore.currentTab,
   getSQLEditorTabsState: () => ({
+    localRevision: mocks.tabStore.localRevision,
     updateBatchQueryContext: mocks.tabStore.updateBatchQueryContext,
     setCurrentTabId: mocks.tabStore.setCurrentTabId,
     updateTab: mocks.tabStore.updateTab,
@@ -518,6 +522,7 @@ beforeEach(async () => {
   mocks.features.batchQuery = true;
   mocks.features.databaseGroups = true;
   mocks.tabStore.supportBatchMode = true;
+  mocks.tabStore.localRevision = 0;
   mocks.tabStore.isInBatchMode = false;
   mocks.tabStore.currentTab = {
     id: "t-1",
@@ -777,7 +782,18 @@ describe("ConnectionPane", () => {
     unmount();
   });
 
-  test.each(["allowed", "project changed", "not ready", "tab changed"])("applies a pending group selection only to the current worksheet: %s", async (state) => {
+  test.each([
+    "unchanged",
+    "schema initialized",
+    "project changed",
+    "not ready",
+    "tab changed",
+    "SQL edited",
+    "connection changed",
+    "batch changed",
+    "worksheet changed",
+    "mode changed",
+  ])("checks pending group selection inputs: %s", async (state) => {
     const name = "instances/prod/databases/app";
     mocks.tabStore.currentTab.connection = { database: name, instance: "instances/prod" };
     mocks.tabStore.currentTab.batchQueryContext.databaseGroups = ["projects/p/databaseGroups/old"];
@@ -786,23 +802,47 @@ describe("ConnectionPane", () => {
     );
     render();
     mocks.tabStore.updateBatchQueryContext.mockClear();
-    mocks.appStore.fetchDBGroup.mockResolvedValueOnce({
-      name: "projects/p/databaseGroups/g",
-      matchedDatabases: [{ name }],
+    const lookup = Promise.withResolvers<unknown>();
+    mocks.appStore.fetchDBGroup.mockReturnValueOnce(lookup.promise);
+    mocks.appStore.batchGetOrFetchDatabases.mockResolvedValue([
+      { name, project: "projects/p" },
+    ]);
+    act(() => {
+      container.querySelector<HTMLButtonElement>(
+        "[data-testid='db-group-table']"
+      )!.click();
     });
-    mocks.appStore.batchGetOrFetchDatabases.mockResolvedValueOnce([{ name, project: "projects/p" }]);
     await act(async () => {
-      container.querySelector<HTMLButtonElement>("[data-testid='db-group-table']")!.click();
       if (state === "project changed") {
         mocks.editorStore.project = "projects/other";
       } else if (state === "not ready") {
         mocks.editorStore.projectContextReady = false;
-      } else if (state === "tab changed") {
-        mocks.tabStore.currentTab = { ...mocks.tabStore.currentTab, id: "t-2" };
+      } else if (state !== "unchanged") {
+        const tab = structuredClone(mocks.tabStore.currentTab);
+        if (state === "schema initialized") {
+          tab.treeState = { database: name, keys: ["public"] };
+        }
+        if (state === "tab changed") tab.id = "t-2";
+        if (state === "SQL edited") tab.statement = "SELECT 2";
+        if (state === "connection changed") {
+          tab.connection.database = "instances/prod/databases/other";
+        }
+        if (state === "batch changed") tab.batchQueryContext.databaseGroups = [];
+        if (state === "worksheet changed") {
+          tab.savedQuery = "projects/p/savedQueries/q";
+        }
+        if (state === "mode changed") tab.mode = "ADMIN";
+        mocks.tabStore.currentTab = tab;
+        mocks.tabStore.localRevision++;
       }
+      lookup.resolve({
+        name: "projects/p/databaseGroups/g",
+        matchedDatabases: [{ name }],
+      });
     });
     expect(mocks.appStore.fetchDBGroup).toHaveBeenCalledWith("projects/p/databaseGroups/g", expect.anything());
-    if (state === "allowed") {
+    const applied = state === "unchanged" || state === "schema initialized";
+    if (applied) {
       expect(mocks.appStore.hasProjectPermission).not.toHaveBeenCalled();
       expect(mocks.tabStore.updateBatchQueryContext).toHaveBeenCalledWith({
         databases: [],
@@ -813,7 +853,7 @@ describe("ConnectionPane", () => {
       expect(mocks.tabStore.updateBatchQueryContext).not.toHaveBeenCalled();
     }
     expect(mocks.tabStore.updateTab).not.toHaveBeenCalled();
-    expect(mocks.uiStore.showConnectionPanel).toBe(state !== "allowed");
+    expect(mocks.uiStore.showConnectionPanel).toBe(!applied);
     expect(mocks.appStore.notify).not.toHaveBeenCalled();
     unmount();
   });

@@ -70,7 +70,12 @@ import {
   instanceV1Name,
 } from "@/utils";
 import { normalizeBatchQueryContext } from "@/utils/sqlEditor";
-import { canSelectDatabase, type RunSelection, setConnection } from "./actions";
+import {
+  canSelectDatabase,
+  hasSameSelectionInputs,
+  type RunSelection,
+  setConnection,
+} from "./actions";
 import {
   ConnectionContextMenu,
   type ConnectionContextMenuHandle,
@@ -426,13 +431,14 @@ function ConnectionPaneInner({
     (ctx: BatchQueryContext, removing = false) =>
       runSelection<"applied" | "empty" | "cancelled">(async (signal) => {
         if (!canSelectDatabase(projectName)) return "cancelled";
-        const { currentTabId, localRevision } = getSQLEditorTabsState();
+        const { currentTabId, tabsById } = getSQLEditorTabsState();
+        const initialTab = tabsById.get(currentTabId);
         const queryable = await getFirstSelectedDatabase(ctx, signal);
         const tabsState = getSQLEditorTabsState();
+        const activeTab = tabsState.tabsById.get(tabsState.currentTabId);
         if (
           signal.aborted ||
-          tabsState.currentTabId !== currentTabId ||
-          tabsState.localRevision !== localRevision ||
+          !hasSameSelectionInputs(initialTab, activeTab) ||
           !canSelectDatabase(projectName) ||
           queryable === "unresolved" ||
           (queryable && queryable.project !== projectName)
@@ -441,9 +447,7 @@ function ConnectionPaneInner({
         // An empty group cannot establish a connection, but must not keep a removed target active.
         if (!queryable && !removing) return "empty";
         const batchQueryContext = normalizeBatchQueryContext(ctx);
-        const currentConnection = getConnectionForSQLEditorTab(
-          tabsState.tabsById.get(tabsState.currentTabId)
-        );
+        const currentConnection = getConnectionForSQLEditorTab(activeTab);
         if (
           !currentConnection.database?.name ||
           currentConnection.database?.name !== queryable?.name
