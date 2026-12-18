@@ -166,6 +166,8 @@ func (s *RevisionService) createRevisions(
 	}
 
 	var createdRevisions []*v1pb.Revision
+	// A release payload lists every file, so read each release once per request.
+	releases := map[string]*store.ReleaseMessage{}
 	for i, revision := range revisions {
 		if revision.TaskRun != "" {
 			projectID, planID, stageID, taskID, taskRunID, err := common.GetProjectIDPlanIDStageIDTaskIDTaskRunID(revision.TaskRun)
@@ -212,15 +214,19 @@ func (s *RevisionService) createRevisions(
 			if projectID != database.ProjectID {
 				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("release %q not found", revision.Release))
 			}
-			release, err := s.store.GetRelease(ctx, &store.FindReleaseMessage{
-				ProjectID: &projectID,
-				ReleaseID: &releaseID,
-			})
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get release"))
-			}
-			if release == nil {
-				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("release %q not found", revision.Release))
+			release, ok := releases[releaseID]
+			if !ok {
+				release, err = s.store.GetRelease(ctx, &store.FindReleaseMessage{
+					ProjectID: &projectID,
+					ReleaseID: &releaseID,
+				})
+				if err != nil {
+					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get release"))
+				}
+				if release == nil {
+					return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("release %q not found", revision.Release))
+				}
+				releases[releaseID] = release
 			}
 			foundFile := false
 			for _, f := range release.Payload.Files {
