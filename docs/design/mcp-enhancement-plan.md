@@ -18,7 +18,7 @@ priorities.
 | Step | Works today | Blocks or hurts |
 |---|---|---|
 | Admin allows it | On by default, in Read-only | **Blocks:** an admin cannot leave a project out. **Hurts:** Read-only also refuses proposing a change, and the only other choice allows direct writes too |
-| Set up the AI tool | One command or a few steps for the main tools | **Hurts:** some tools people use have no steps on the page, and the registries do not list Bytebase |
+| Set up the AI tool | One command or a few steps for the main tools | **Hurts:** some tools people use have no steps on the page, Antigravity setup is a hand-edited file, and the registries do not list Bytebase |
 | Sign in and agree | Claude, Claude Code, Codex, ChatGPT and the Google Antigravity app connect | **Blocks:** the Antigravity app shows only an error, and the page has no steps for it. **Hurts:** the consent page is long, its buttons can be off screen, and the AI tool's name is easy to miss |
 | Read data | Works | **Hurts:** the database picker can open folded, so it looks empty |
 | Change data and approve | Works in a client that shows forms | **Blocks:** an unattended agent cannot approve. **Hurts:** Claude Desktop's Code tab shows no form, so approvals and admin changes are refused with a link to the console |
@@ -70,6 +70,7 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
   action is fixed as always asking.
 - **A user sets skips per connection, in the connection's address.** The consent page shows the result.
 - **Serving protocol 2026-07-28 is P1.**
+- **An Antigravity plugin and server listing is P1.**
 - **Priority follows the user journey.** What blocks the journey, or blocks MCP use from growing, is P0.
   What hurts the experience badly, or may come to block, is P1.
 - **Priority belongs to each enhancement,** not to a group of them.
@@ -94,6 +95,7 @@ ranked here.
 | Allowed projects ([BYT-10805](https://linear.app/bytebase/issue/BYT-10805)) | Admin allows it | P0 | A customer cannot roll MCP out without it |
 | Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Change and approve | P0 | A customer's unattended agents stop at every approval |
 | Setup for each AI tool ([BYT-10593](https://linear.app/bytebase/issue/BYT-10593)) | Set up | P1 | Tools people use are missing from the page |
+| Antigravity plugin and server list | Set up | P1 | Setup is a hand-edited config file, while other database tools install from Antigravity's Marketplace |
 | Customized mode | Admin allows it | P1 | Agents cannot propose changes unless the admin also allows direct writes |
 | Consent page layout | Sign in | P1 | The buttons can be off screen, and the AI tool's name is easy to miss |
 | Connection choices | Sign in | P1 | Every connection gets all that the workspace allows |
@@ -231,6 +233,9 @@ and agrees.
   `https://antigravity.google.com/oauth/callback`
   ([Antigravity docs](https://antigravity.google/docs/mcp)), which `isAllowedHostedRedirectURI` does not
   allow. No one has run a Remote Agent against Bytebase.
+- **Antigravity setup is by hand.** The user finds a config file, adds an entry and restarts the app.
+  Antigravity's Marketplace lists plugins for other database tools, which install from inside the
+  app, and none for Bytebase.
 - **The page leaves out connectors.** A connector is the simplest way into Claude when the instance is
   reachable from the internet, as Bytebase Cloud is. Only the docs describe it.
 - **A tool can break without anyone noticing.** Nothing checks each tool end to end, and a sign-in that
@@ -254,6 +259,32 @@ anyone clicks Authenticate. Client registrations cannot be used to count failed 
 - **Offer the connector** beside the config entry when the instance is on Bytebase Cloud. Add a tab for
   a tool only once it passes.
 - **Log a sign-in that fails,** with the client's name, so the next broken tool is found by us first.
+
+### Antigravity plugin and server list (P1)
+
+An Antigravity plugin is a folder with a manifest and an MCP server entry
+([Antigravity docs](https://antigravity.google/docs/build-plugins)).
+
+- **Ship a Bytebase plugin.** Its server address is a value the plugin asks for when the user turns it
+  on, so one plugin serves every self-hosted instance. Sign-in is unchanged.
+- **Offer it two ways.** From a public repository, which needs nothing from Google, and from
+  Antigravity's Marketplace. Google admits a plugin to the Marketplace through a partner form and
+  serves its own copy, so each update goes through Google.
+- **Allow the Remote Agents callback before the Marketplace submission,** once a Remote Agent sign-in
+  passes. Google's checklist asks a server that limits callback addresses to allow both of
+  Antigravity's.
+- **Lead the Antigravity tab with the plugin** once it is listed. The config entry stays for users who
+  cannot use the Marketplace.
+
+On app 2.41.3 a test plugin asked for the address, then connected to it. A full sign-in through a
+plugin, and the address surviving a plugin update, are not tested.
+
+Open:
+
+- The address value has no default. Bytebase Cloud users would type its address, unless Cloud gets a
+  plugin of its own.
+- Antigravity's list of MCP servers to add is served by Google, and its docs do not say how a server
+  gets on it. The partner form is where to ask.
 
 ### Registry listing (P1)
 
@@ -527,9 +558,10 @@ estimate until each design doc has its own slice plan.
 | 11 | Connection choices: design doc and enforcement | P1 | 4 and 9 |
 | 12 | Connection choices: Connect section and consent page | P1 | 5, 10 and 11 |
 | 13 | Tool labels for registries | P1 | Any time |
+| 14 | Antigravity plugin: design doc, plugin, and the Remote Agents callback once tested | P1 | 1 |
 
 The picker's display has an owner and its own issue. Confirming in Claude Desktop is counted after its
-trial.
+trial. The Antigravity Marketplace listing is a submission to Google, not a pull request.
 
 Skipping confirmations comes before connection choices, so it brings the sign-in change that lets an
 address carry options. Connection choices then reuses it. Pull requests 2 to 5 and 9 to 12 are mostly
