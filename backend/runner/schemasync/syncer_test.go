@@ -2,6 +2,7 @@ package schemasync
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -35,6 +36,7 @@ func TestSyncCyclesRecordEmptySuccess(t *testing.T) {
 	require.NoError(t, syncer.syncQueuedDatabases(ctx))
 	panicSyncer := &Syncer{productMetrics: metrics}
 	panicSyncer.trySyncAll(ctx)
+	panicSyncer.SyncDatabaseAsync(&store.DatabaseMessage{InstanceID: "instance-a", DatabaseName: "app"})
 	require.Error(t, panicSyncer.syncQueuedDatabases(ctx))
 	require.Equal(t, uint64(1), runnerRunCount(t, metrics, productmetrics.RunnerInstanceSync, productmetrics.ResultSuccess))
 	require.Equal(t, uint64(1), runnerRunCount(t, metrics, productmetrics.RunnerDatabaseSync, productmetrics.ResultSuccess))
@@ -286,7 +288,7 @@ func TestCanScheduleInstanceSyncRequiresActiveProject(t *testing.T) {
 		Workspace:  "default",
 		Delete:     &archived,
 	}))
-	canSchedule, err := syncer.canScheduleInstanceSync(ctx, instance)
+	canSchedule, err := syncer.canScheduleInstanceSync(ctx, instance, map[string]bool{})
 	require.NoError(t, err)
 	require.False(t, canSchedule)
 
@@ -296,7 +298,7 @@ func TestCanScheduleInstanceSyncRequiresActiveProject(t *testing.T) {
 		Workspace:  "default",
 		Delete:     &archived,
 	}))
-	canSchedule, err = syncer.canScheduleInstanceSync(ctx, instance)
+	canSchedule, err = syncer.canScheduleInstanceSync(ctx, instance, map[string]bool{})
 	require.NoError(t, err)
 	require.True(t, canSchedule)
 }
@@ -341,29 +343,113 @@ func TestSyncQueuedDatabasesProjectLookupFailureRecordsFailure(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	database, err := stores.UpsertDatabase(ctx, &store.DatabaseMessage{
-		ProjectID:    "project-a",
-		InstanceID:   "instance-a",
-		DatabaseName: "app",
-		Metadata:     &storepb.DatabaseMetadata{},
-	})
+	_, err = stores.GetDB().ExecContext(ctx, `
+		UPDATE project SET setting = '[]' WHERE resource_id = 'project-a';
+		INSERT INTO project (resource_id, workspace, name, deleted) VALUES ('project-b', 'default', 'Project B', TRUE);
+	`)
 	require.NoError(t, err)
 
 	metrics := productmetrics.New(nil, nil)
 	syncer := NewSyncer(stores, nil, nil, metrics)
-	syncer.SyncDatabaseAsync(database)
-	_, err = stores.GetDB().ExecContext(ctx, "ALTER TABLE project RENAME TO unavailable_project")
-	require.NoError(t, err)
+	syncer.SyncDatabasesAsync([]*store.DatabaseMessage{
+		{ProjectID: "project-a", InstanceID: "instance-a", DatabaseName: "unreadable1"},
+		{ProjectID: "project-a", InstanceID: "instance-a", DatabaseName: "unreadable2"},
+		{ProjectID: "project-b", InstanceID: "instance-a", DatabaseName: "archived"},
+	})
 
 	require.Error(t, syncer.syncQueuedDatabases(ctx))
 	require.Equal(t, uint64(1), runnerRunCount(t, metrics, productmetrics.RunnerDatabaseSync, productmetrics.ResultFailure))
 	require.Zero(t, runnerRunCount(t, metrics, productmetrics.RunnerDatabaseSync, productmetrics.ResultSuccess))
-	queued := 0
-	syncer.databaseSyncMap.Range(func(_, _ any) bool {
-		queued++
+	var queued []string
+	syncer.databaseSyncMap.Range(func(_, value any) bool {
+		queued = append(queued, value.(*store.DatabaseMessage).DatabaseName)
 		return true
 	})
-	require.Equal(t, 1, queued)
+	require.ElementsMatch(t, []string{"unreadable1", "unreadable2"}, queued)
+}
+
+func TestSyncCyclesReadEachProjectOnce(t *testing.T) {
+	ctx := context.Background()
+	stores := setupSyncerStore(ctx, t)
+	projectID := "project-a"
+	_, err := stores.CreateInstance(ctx, &store.InstanceMessage{
+		ResourceID: "instance-a",
+		Workspace:  "default",
+		ProjectID:  &projectID,
+		Metadata: &storepb.Instance{
+			Activation:   true,
+			SyncInterval: durationpb.New(time.Hour),
+			LastSyncTime: timestamppb.Now(),
+			Engine:       storepb.Engine_POSTGRES,
+			DataSources:  []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
+		},
+	})
+	require.NoError(t, err)
+	const databaseCount = 20
+	for i := range databaseCount {
+		_, err = stores.UpsertDatabase(ctx, &store.DatabaseMessage{
+			ProjectID:    projectID,
+			InstanceID:   "instance-a",
+			DatabaseName: fmt.Sprintf("app%d", i),
+			Metadata:     &storepb.DatabaseMetadata{},
+		})
+		require.NoError(t, err)
+	}
+	metrics := productmetrics.New(nil, nil)
+	syncer := NewSyncer(stores, nil, nil, metrics)
+
+	before := metadataSelectCount(t)
+	syncer.trySyncAll(ctx)
+	require.Equal(t, databaseCount, queuedDatabaseCount(syncer))
+	// The advisory lock, instances, databases, and the project.
+	require.Equal(t, uint64(4), metadataSelectCount(t)-before)
+
+	archived := true
+	require.NoError(t, stores.UpdateProjects(ctx, &store.UpdateProjectMessage{
+		ResourceID: projectID,
+		Workspace:  "default",
+		Delete:     &archived,
+	}))
+	before = metadataSelectCount(t)
+	require.NoError(t, syncer.syncQueuedDatabases(ctx))
+	require.Zero(t, queuedDatabaseCount(syncer))
+	// Instances and the project.
+	require.Equal(t, uint64(2), metadataSelectCount(t)-before)
+
+	before = metadataSelectCount(t)
+	require.NoError(t, syncer.syncQueuedDatabases(ctx))
+	require.Zero(t, metadataSelectCount(t)-before)
+	require.Equal(t, uint64(2), runnerRunCount(t, metrics, productmetrics.RunnerDatabaseSync, productmetrics.ResultSuccess))
+}
+
+func queuedDatabaseCount(syncer *Syncer) int {
+	count := 0
+	syncer.databaseSyncMap.Range(func(_, _ any) bool {
+		count++
+		return true
+	})
+	return count
+}
+
+// metadataSelectCount returns how many SELECTs this process has sent to the metadata database.
+func metadataSelectCount(t *testing.T) uint64 {
+	t.Helper()
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+	var count uint64
+	for _, family := range families {
+		if family.GetName() != "bytebase_metadata_db_query_duration_seconds" {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			for _, label := range metric.GetLabel() {
+				if label.GetName() == "operation" && label.GetValue() == "select" {
+					count += metric.GetHistogram().GetSampleCount()
+				}
+			}
+		}
+	}
+	return count
 }
 
 func setupSyncerStore(ctx context.Context, t *testing.T) *store.Store {
