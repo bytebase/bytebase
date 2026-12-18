@@ -67,6 +67,58 @@ func TestSearchMyAccessGrantsQueryHash(t *testing.T) {
 	require.Empty(t, response.Msg.AccessGrants)
 }
 
+func TestValidateAccessGrantTargets(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	_, err := stores.GetDB().ExecContext(ctx, `
+		UPDATE instance SET metadata = '{"engine": "POSTGRES"}' WHERE resource_id = 'prod';
+		UPDATE instance SET metadata = '{"engine": "MONGODB"}' WHERE resource_id = 'staging';
+	`)
+	require.NoError(t, err)
+	service := &AccessGrantService{store: stores}
+
+	notFound := func(name, project string) string {
+		return fmt.Sprintf("not_found: database %q not found in project %q", name, project)
+	}
+	notCanonical := func(name string) string {
+		return fmt.Sprintf("invalid_argument: target %q is not canonical for its instance", name)
+	}
+	for _, tc := range []struct {
+		name       string
+		project    string
+		targets    []string
+		wantEngine storepb.Engine
+		wantErr    string
+	}{
+		{name: "valid, with a duplicate", targets: []string{prodApp, teamApp, stagingApp, prodApp}, wantEngine: storepb.Engine_POSTGRES},
+		{name: "engine of the first target", targets: []string{stagingApp, prodApp}, wantEngine: storepb.Engine_MONGODB},
+		{name: "missing before malformed", targets: []string{prodApp, prodMissing, "malformed"}, wantErr: notFound(prodMissing, "project-a")},
+		{name: "malformed before missing", targets: []string{prodApp, "malformed", prodMissing}, wantErr: `invalid_argument: invalid target "malformed": invalid request "malformed"`},
+		{name: "name exists on another instance only", targets: []string{prodOrders, stagingOrders}, wantErr: notFound(stagingOrders, "project-a")},
+		{name: "another project", targets: []string{prodHidden, prodMissing}, wantErr: notFound(prodHidden, "project-a")},
+		{name: "another workspace", targets: []string{foreignApp}, wantErr: notFound(foreignApp, "project-a")},
+		{name: "deleted database", targets: []string{prodDropped}, wantErr: notFound(prodDropped, "project-a")},
+		{name: "archived instance", targets: []string{archivedApp}, wantErr: notFound(archivedApp, "project-a")},
+		{name: "project instance without its project", targets: []string{teamAppBare, prodMissing}, wantErr: notCanonical(teamAppBare)},
+		{name: "missing before not canonical", targets: []string{prodMissing, teamAppBare}, wantErr: notFound(prodMissing, "project-a")},
+		{name: "workspace instance through a project", targets: []string{"projects/project-a/" + prodApp}, wantErr: notCanonical("projects/project-a/" + prodApp)},
+		{name: "target naming another project", targets: []string{teamAppWrong}, wantErr: notFound(teamAppWrong, "project-a")},
+		{name: "project instance through another project", project: "project-b", targets: []string{teamAppWrong}, wantErr: notFound(teamAppWrong, "project-b")},
+	} {
+		project := tc.project
+		if project == "" {
+			project = "project-a"
+		}
+		_, engine, err := service.validateAccessGrantTargets(ctx, project, tc.targets)
+		if tc.wantErr != "" {
+			require.EqualError(t, err, tc.wantErr, tc.name)
+			continue
+		}
+		require.NoError(t, err, tc.name)
+		require.Equal(t, tc.wantEngine, engine, tc.name)
+	}
+}
+
 func TestIsReadOnlyStatementForAccessGrantRejectsDocumentEngineWriteStatements(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

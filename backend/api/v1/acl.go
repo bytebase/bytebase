@@ -533,11 +533,37 @@ func populateRawResources(ctx context.Context, stores *store.Store, request any,
 		return nil, err
 	}
 
+	// A batch reads its databases in one query and resolves a repeated name once.
+	// Every name that query does not settle goes through its own resolver.
+	resolved := map[string]*common.Resource{}
+	if len(rawNames) > 1 {
+		databases, err := listDatabasesByName(ctx, stores, rawNames, true)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		activeProjects := map[string]bool{}
+		for _, database := range databases {
+			projectID := database.ProjectID
+			if owner := database.InstanceProjectID; owner != nil {
+				if !activeProjects[*owner] && ensureProjectIsActive(ctx, stores, *owner) != nil {
+					continue
+				}
+				activeProjects[*owner] = true
+				projectID = *owner
+			}
+			resolved[database.ResourceName()] = &common.Resource{Type: common.ResourceTypeProject, ID: projectID}
+		}
+	}
+
 	var resources []*common.Resource
 	for _, name := range rawNames {
-		resource, err := resolveRawResourceWithArchivedProject(ctx, stores, name, allowsArchivedProjectResourceResolution(method))
-		if err != nil {
-			return nil, err
+		resource, ok := resolved[name]
+		if !ok {
+			resource, err = resolveRawResourceWithArchivedProject(ctx, stores, name, allowsArchivedProjectResourceResolution(method))
+			if err != nil {
+				return nil, err
+			}
+			resolved[name] = resource
 		}
 		if resource != nil {
 			resources = append(resources, resource)

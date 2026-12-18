@@ -9,6 +9,7 @@ import (
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -74,47 +75,75 @@ func TestCloudVCSProviderUserLimit(t *testing.T) {
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(touch(11)))
 }
 
-// TestCheckReleaseDatabaseTarget pins how a release check confines its
-// database targets to the project it runs in. A target naming another project
-// is malformed for this request; everything else that is not the project's
-// own live database under its canonical name is simply not found, so the
-// answer never says what lives in a project the caller cannot see. That the
-// check runs end to end on a project instance is TestProjectInstanceWorkflowTargets
-// in backend/tests.
-func TestCheckReleaseDatabaseTarget(t *testing.T) {
-	projectA, projectB := "project-a", "project-b"
-	canonical := common.FormatProjectDatabase(projectA, "project-instance", "app")
-	owned := func() *store.DatabaseMessage {
-		return &store.DatabaseMessage{ProjectID: projectA, InstanceID: "project-instance", DatabaseName: "app", InstanceProjectID: &projectA}
-	}
-	live := &store.InstanceMessage{ResourceID: "project-instance", ProjectID: &projectA}
+// A target that names another project is malformed. Anything else that is not the
+// project's own live database under its canonical name is not found, so the answer
+// never says what lives in a project the caller cannot see.
+func TestCheckReleaseTargets(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	// The revisions differ from the checked file, so each target reports one
+	// result without running the review.
+	_, err := stores.GetDB().ExecContext(ctx, `
+		INSERT INTO db_schema (instance, db_name) SELECT instance, name FROM db;
+		INSERT INTO revision (instance, db_name, version, payload)
+			SELECT instance, name, '1', '{"type": "VERSIONED", "sheetSha256": "applied"}' FROM db;
+	`)
+	require.NoError(t, err)
+	_, err = stores.CreateDatabaseGroup(ctx, &store.DatabaseGroupMessage{
+		ProjectID:  "project-a",
+		ResourceID: "apps",
+		Title:      "apps",
+		Expression: &expr.Expr{Expression: `resource.database_name == "app"`},
+	})
+	require.NoError(t, err)
+	const group = "projects/project-a/databaseGroups/apps"
+	service := NewReleaseService(stores, nil)
 
-	require.Equal(t, connect.CodeInvalidArgument,
-		connect.CodeOf(checkReleaseTargetProject(projectA, common.FormatProjectDatabase(projectB, "project-instance", "app"), &projectB)))
-	require.NoError(t, checkReleaseTargetProject(projectA, canonical, &projectA))
-	require.NoError(t, checkReleaseTargetProject(projectA, common.FormatDatabase("workspace-instance", "shared"), nil))
-
-	require.NoError(t, checkReleaseDatabase(projectA, canonical, owned()))
-	require.NoError(t, checkReleaseDatabaseInstance(canonical, owned(), live))
-
+	notFound := func(name string) string { return "not_found: database " + name + " not found" }
 	for _, tc := range []struct {
-		name     string
-		target   string
-		database *store.DatabaseMessage
-		instance *store.InstanceMessage
+		name    string
+		project string
+		targets []string
+		want    []string
+		wantErr string
 	}{
-		{"the workspace form of a project instance's database", common.FormatDatabase("project-instance", "app"), owned(), live},
-		{"a database in another project", canonical, &store.DatabaseMessage{ProjectID: projectB, InstanceID: "project-instance", DatabaseName: "app", InstanceProjectID: &projectA}, live},
-		{"an archived instance", canonical, owned(), &store.InstanceMessage{ResourceID: "project-instance", ProjectID: &projectA, Deleted: true}},
+		{name: "in target order with duplicates", targets: []string{stagingApp, teamApp, prodApp, stagingApp}, want: []string{stagingApp, teamApp, prodApp, stagingApp}},
+		{name: "group between databases", targets: []string{prodOrders, group, stagingApp}, want: []string{prodOrders, prodApp, stagingApp, teamApp, stagingApp}},
+		{name: "missing before unsupported", targets: []string{prodApp, prodMissing, "malformed"}, wantErr: notFound(prodMissing)},
+		{name: "unsupported before missing", targets: []string{prodApp, "malformed", prodMissing}, wantErr: `invalid_argument: unsupported target "malformed"`},
+		{name: "missing before a missing group", targets: []string{prodMissing, group + "-missing"}, wantErr: notFound(prodMissing)},
+		{name: "missing group before missing", targets: []string{group + "-missing", prodMissing}, wantErr: `not_found: database group "apps-missing" not found`},
+		{name: "name exists on another instance only", targets: []string{prodOrders, stagingOrders}, wantErr: notFound(stagingOrders)},
+		{name: "another project", targets: []string{prodHidden}, wantErr: notFound(prodHidden)},
+		{name: "another workspace", targets: []string{foreignApp}, wantErr: notFound(foreignApp)},
+		{name: "deleted database", targets: []string{prodDropped}, wantErr: notFound(prodDropped)},
+		{name: "archived instance", targets: []string{archivedApp}, wantErr: notFound(archivedApp)},
+		{name: "project instance without its project", targets: []string{teamAppBare}, wantErr: notFound(teamAppBare)},
+		{name: "project instance through another project", project: "project-b", targets: []string{teamAppWrong}, wantErr: notFound(teamAppWrong)},
+		{name: "target naming another project before missing", targets: []string{teamAppWrong, prodMissing}, wantErr: `invalid_argument: database target "` + teamAppWrong + `" does not belong to project "project-a"`},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			err := checkReleaseDatabase(projectA, tc.target, tc.database)
-			if err == nil {
-				err = checkReleaseDatabaseInstance(tc.target, tc.database, tc.instance)
-			}
-			require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
-			require.EqualError(t, err, "not_found: database "+tc.target+" not found")
-		})
+		project := tc.project
+		if project == "" {
+			project = "project-a"
+		}
+		resp, err := service.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+			Parent:  common.FormatProject(project),
+			Targets: tc.targets,
+			Release: &v1pb.Release{
+				Type:  v1pb.Release_VERSIONED,
+				Files: []*v1pb.Release_File{{Path: "1.sql", Version: "1", Statement: []byte("SELECT 1")}},
+			},
+		}))
+		if tc.wantErr != "" {
+			require.EqualError(t, err, tc.wantErr, tc.name)
+			continue
+		}
+		require.NoError(t, err, tc.name)
+		var got []string
+		for _, result := range resp.Msg.Results {
+			got = append(got, result.Target)
+		}
+		require.Equal(t, tc.want, got, tc.name)
 	}
 }
 

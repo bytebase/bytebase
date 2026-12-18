@@ -151,14 +151,14 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *con
 
 	// Validate every target before creating any access-grant or issue rows.
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	project, instance, err := s.validateAccessGrantTargets(ctx, projectID, ag.Targets)
+	project, engine, err := s.validateAccessGrantTargets(ctx, projectID, ag.Targets)
 	if err != nil {
 		return nil, err
 	}
 	if err := refuseAccessGrantWithoutJIT(project); err != nil {
 		return nil, err
 	}
-	if ok, err := isReadOnlyStatementForAccessGrant(ctx, instance.Metadata.GetEngine(), ag.Query); err != nil {
+	if ok, err := isReadOnlyStatementForAccessGrant(ctx, engine, ag.Query); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid query"))
 	} else if !ok {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("only read-only statements are allowed in access grants"))
@@ -307,55 +307,44 @@ func refuseAccessGrantWithoutJIT(project *store.ProjectMessage) error {
 			`a project owner can turn on "Allow access grants" in the project settings`, project.ResourceID))
 }
 
-func (s *AccessGrantService) validateAccessGrantTargets(ctx context.Context, projectID string, targets []string) (*store.ProjectMessage, *store.InstanceMessage, error) {
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+// validateAccessGrantTargets returns the project and the engine of the first target.
+func (s *AccessGrantService) validateAccessGrantTargets(ctx context.Context, projectID string, targets []string) (*store.ProjectMessage, storepb.Engine, error) {
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
-		Workspace:  workspaceID,
+		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project %q", projectID))
+		return nil, 0, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project %q", projectID))
 	}
 	if project == nil || project.Deleted {
-		return nil, nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
+		return nil, 0, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
 	}
 
-	var firstInstance *store.InstanceMessage
-	for _, target := range targets {
+	databases, err := listDatabasesByName(ctx, s.store, targets, false)
+	if err != nil {
+		return nil, 0, connect.NewError(connect.CodeInternal, err)
+	}
+	var engine storepb.Engine
+	for i, target := range targets {
 		targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target)
 		if err != nil {
-			return nil, nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid target %q", target))
+			return nil, 0, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid target %q", target))
 		}
 		if targetProjectID != nil && *targetProjectID != projectID {
-			return nil, nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found in project %q", target, projectID))
+			return nil, 0, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found in project %q", target, projectID))
 		}
-		database, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
-			Workspace:    workspaceID,
-			InstanceID:   &instanceID,
-			DatabaseName: &databaseName,
-		})
-		if err != nil {
-			return nil, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database"))
-		}
+		database := databases[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseName}]
 		if database == nil || database.ProjectID != projectID {
-			return nil, nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found in project %q", target, projectID))
+			return nil, 0, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found in project %q", target, projectID))
 		}
-		instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{Workspace: workspaceID, ResourceID: &instanceID})
-		if err != nil {
-			return nil, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get instance %q", instanceID))
+		if validateInstanceOwner(targetProjectID, instanceID, database.InstanceProjectID) != nil {
+			return nil, 0, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("target %q is not canonical for its instance", target))
 		}
-		if instance == nil || instance.Deleted {
-			return nil, nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", instanceID))
-		}
-		if (targetProjectID == nil) != (instance.ProjectID == nil) ||
-			targetProjectID != nil && *targetProjectID != *instance.ProjectID {
-			return nil, nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("target %q is not canonical for its instance", target))
-		}
-		if firstInstance == nil {
-			firstInstance = instance
+		if i == 0 {
+			engine = database.Engine
 		}
 	}
-	return project, firstInstance, nil
+	return project, engine, nil
 }
 
 // ActivateAccessGrant activates a pending access grant.
