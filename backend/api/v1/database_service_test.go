@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -14,6 +15,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -166,18 +168,62 @@ func TestSearchDatabases(t *testing.T) {
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
-func TestBatchGetDatabases(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
+// newDatabaseBatchFixture seeds one database named app on each kind of instance
+// a batch can name: workspace, project-owned, archived, owned by an archived
+// project, and in another workspace.
+func newDatabaseBatchFixture(t *testing.T) (context.Context, *store.Store) {
+	t.Helper()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
 	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
-		INSERT INTO workspace (resource_id) VALUES ('default');
-		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A'), ('project-b', 'default', 'Project B');
-		INSERT INTO instance (resource_id, workspace) VALUES ('prod', 'default');
-		INSERT INTO db (instance, name, project) VALUES ('prod', 'a1', 'project-a'), ('prod', 'a2', 'project-a'), ('prod', 'b1', 'project-b');
+		INSERT INTO workspace (resource_id) VALUES ('default'), ('other');
+		INSERT INTO project (resource_id, workspace, name, deleted) VALUES
+			('project-a', 'default', 'Project A', FALSE),
+			('project-b', 'default', 'Project B', FALSE),
+			('project-archived', 'default', 'Archived', TRUE),
+			('project-other', 'other', 'Other', FALSE);
+		INSERT INTO instance (resource_id, workspace, project, deleted) VALUES
+			('prod', 'default', NULL, FALSE),
+			('staging', 'default', NULL, FALSE),
+			('archived', 'default', NULL, TRUE),
+			('team', 'default', 'project-a', FALSE),
+			('orphan', 'default', 'project-archived', FALSE),
+			('foreign', 'other', NULL, FALSE);
+		INSERT INTO db (instance, name, project, deleted) VALUES
+			('prod', 'app', 'project-a', FALSE),
+			('prod', 'orders', 'project-a', FALSE),
+			('prod', 'dropped', 'project-a', TRUE),
+			('prod', 'hidden', 'project-b', FALSE),
+			('staging', 'app', 'project-a', FALSE),
+			('archived', 'app', 'project-a', FALSE),
+			('team', 'app', 'project-a', FALSE),
+			('orphan', 'app', 'project-archived', FALSE),
+			('foreign', 'app', 'project-other', FALSE);
 	`)
 	require.NoError(t, err)
-	_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject("project-a"), func(policy *storepb.IamPolicy) error {
+	return ctx, stores
+}
+
+const (
+	prodApp       = "instances/prod/databases/app"
+	prodOrders    = "instances/prod/databases/orders"
+	prodDropped   = "instances/prod/databases/dropped"
+	prodHidden    = "instances/prod/databases/hidden"
+	prodMissing   = "instances/prod/databases/missing"
+	stagingApp    = "instances/staging/databases/app"
+	stagingOrders = "instances/staging/databases/orders"
+	archivedApp   = "instances/archived/databases/app"
+	teamApp       = "projects/project-a/instances/team/databases/app"
+	orphanApp     = "projects/project-archived/instances/orphan/databases/app"
+	foreignApp    = "instances/foreign/databases/app"
+	teamAppBare   = "instances/team/databases/app"
+	teamAppWrong  = "projects/project-b/instances/team/databases/app"
+)
+
+func TestBatchGetDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	_, err := stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject("project-a"), func(policy *storepb.IamPolicy) error {
 		policy.Bindings = []*storepb.Binding{{Role: "roles/projectDeveloper", Members: []string{"users/dev@example.com"}}}
 		return nil
 	})
@@ -186,34 +232,41 @@ func TestBatchGetDatabases(t *testing.T) {
 	require.NoError(t, err)
 	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
 
-	const (
-		a1      = "instances/prod/databases/a1"
-		a2      = "instances/prod/databases/a2"
-		hidden  = "instances/prod/databases/b1"
-		missing = "instances/prod/databases/missing"
-	)
+	notFound := func(name string) string { return `database "` + name + `" not found` }
 	for _, tc := range []struct {
 		name       string
+		parent     string
 		names      []string
 		wantCode   connect.Code
 		wantErr    string
 		wantDenied bool
 	}{
-		{name: "granted, in request order", names: []string{a2, a1}},
+		{name: "granted, in request order with duplicates", names: []string{stagingApp, teamApp, prodOrders, prodApp, stagingApp}},
+		{name: "deleted database and archived instance", names: []string{prodDropped, archivedApp}},
 		{name: "none", names: nil},
-		{name: "hidden", names: []string{a1, hidden}, wantCode: connect.CodeNotFound, wantErr: `database "` + hidden + `" not found`, wantDenied: true},
-		{name: "missing", names: []string{a1, missing}, wantCode: connect.CodeNotFound, wantErr: `database "` + missing + `" not found`},
-		{name: "hidden before missing", names: []string{hidden, missing}, wantCode: connect.CodeNotFound, wantErr: `database "` + hidden + `" not found`, wantDenied: true},
-		{name: "hidden before malformed", names: []string{hidden, "malformed"}, wantCode: connect.CodeNotFound, wantErr: `database "` + hidden + `" not found`, wantDenied: true},
-		{name: "missing before hidden", names: []string{missing, hidden}, wantCode: connect.CodeNotFound, wantErr: `database "` + missing + `" not found`},
+		{name: "hidden", names: []string{prodApp, prodHidden}, wantCode: connect.CodeNotFound, wantErr: notFound(prodHidden), wantDenied: true},
+		{name: "missing", names: []string{prodApp, prodMissing}, wantCode: connect.CodeNotFound, wantErr: notFound(prodMissing)},
+		{name: "name exists on another instance only", names: []string{prodOrders, stagingOrders}, wantCode: connect.CodeNotFound, wantErr: notFound(stagingOrders)},
+		{name: "another workspace", names: []string{prodApp, foreignApp}, wantCode: connect.CodeNotFound, wantErr: notFound(foreignApp)},
+		{name: "hidden before missing", names: []string{prodHidden, prodMissing}, wantCode: connect.CodeNotFound, wantErr: notFound(prodHidden), wantDenied: true},
+		{name: "hidden before malformed", names: []string{prodHidden, "malformed"}, wantCode: connect.CodeNotFound, wantErr: notFound(prodHidden), wantDenied: true},
+		{name: "missing before hidden", names: []string{prodMissing, prodHidden}, wantCode: connect.CodeNotFound, wantErr: notFound(prodMissing)},
+		{name: "malformed before missing", names: []string{"malformed", prodMissing}, wantCode: connect.CodeInvalidArgument, wantErr: `failed to parse "malformed"`},
+		{name: "project instance without its project", names: []string{prodApp, teamAppBare, prodMissing}, wantCode: connect.CodeInvalidArgument, wantErr: `instance "team" must be addressed through its project`},
+		{name: "project instance through another project", names: []string{teamAppWrong}, wantCode: connect.CodeInvalidArgument, wantErr: `project in database resource name does not own instance "team"`},
+		{name: "project instance of an archived project", names: []string{orphanApp}, wantCode: connect.CodeInvalidArgument, wantErr: `project "project-archived" not found`},
+		{name: "outside the parent instance", parent: "instances/prod", names: []string{prodApp, stagingApp}, wantCode: connect.CodeInvalidArgument, wantErr: `database "app" does not belong to parent instance`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			denied := false
-			callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
-			callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: "dev@example.com"})
+			callerCtx := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "dev@example.com"})
 			callerCtx = common.WithSetPermissionDenied(callerCtx, func() { denied = true })
-			resp, err := service.BatchGetDatabases(callerCtx, connect.NewRequest(&v1pb.BatchGetDatabasesRequest{Parent: "-", Names: tc.names}))
+			parent := tc.parent
+			if parent == "" {
+				parent = "-"
+			}
+			resp, err := service.BatchGetDatabases(callerCtx, connect.NewRequest(&v1pb.BatchGetDatabasesRequest{Parent: parent, Names: tc.names}))
 			require.Equal(t, tc.wantDenied, denied)
 			if tc.wantErr != "" {
 				require.Equal(t, tc.wantCode, connect.CodeOf(err))
@@ -224,9 +277,37 @@ func TestBatchGetDatabases(t *testing.T) {
 			var names []string
 			for _, database := range resp.Msg.Databases {
 				names = append(names, database.Name)
+				require.Equal(t, database.InstanceResource.Name+"/databases/", database.Name[:strings.LastIndex(database.Name, "/")+1])
 			}
 			require.Equal(t, tc.names, names)
 		})
+	}
+}
+
+func TestBatchSyncDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	service := &DatabaseService{store: stores, schemaSyncer: &schemasync.Syncer{}}
+
+	for _, tc := range []struct {
+		name    string
+		parent  string
+		names   []string
+		wantErr string
+	}{
+		{name: "skips databases it cannot find", parent: "-", names: []string{prodMissing, prodDropped, archivedApp, foreignApp, teamApp, prodApp}},
+		{name: "project instance without its project", parent: "-", names: []string{prodApp, teamAppBare, "malformed"}, wantErr: `instance "team" must be addressed through its project`},
+		{name: "malformed", parent: "-", names: []string{prodApp, "malformed", teamAppBare}, wantErr: `failed to parse "malformed"`},
+		{name: "archived project", parent: "-", names: []string{orphanApp}, wantErr: `project "project-archived" not found`},
+		{name: "outside the parent instance", parent: "instances/prod", names: []string{prodApp, stagingApp}, wantErr: `database "app" does not belong to parent instance`},
+	} {
+		_, err := service.BatchSyncDatabases(ctx, connect.NewRequest(&v1pb.BatchSyncDatabasesRequest{Parent: tc.parent, Names: tc.names}))
+		if tc.wantErr == "" {
+			require.NoError(t, err, tc.name)
+			continue
+		}
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), tc.name)
+		require.ErrorContains(t, err, tc.wantErr, tc.name)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 
@@ -33,6 +34,44 @@ func TestValidateSpecsRejectsShapesBeforeAnyLookup(t *testing.T) {
 
 	_, err = validateSpecs(ctx, nil, "project-a", []*v1pb.Plan_Spec{{Id: "spec-1"}})
 	require.ErrorContains(t, err, "invalid spec type")
+}
+
+func TestValidateSpecsDatabaseTargets(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	for _, tc := range []struct {
+		name     string
+		project  string
+		targets  []string
+		wantCode connect.Code
+		wantErr  string
+	}{
+		{name: "valid, with a duplicate", targets: []string{stagingApp, teamApp, prodApp, stagingApp}},
+		{name: "missing", targets: []string{prodApp, prodMissing, prodHidden}, wantCode: connect.CodeNotFound, wantErr: `database "` + prodMissing + `" not found`},
+		{name: "name exists on another instance only", targets: []string{prodOrders, stagingOrders}, wantCode: connect.CodeNotFound, wantErr: `database "` + stagingOrders + `" not found`},
+		{name: "another project before missing", targets: []string{prodHidden, prodMissing}, wantCode: connect.CodeInvalidArgument, wantErr: `database "` + prodHidden + `" (project "project-b") does not belong to plan project "project-a"`},
+		{name: "deleted database", targets: []string{prodDropped}, wantCode: connect.CodeNotFound, wantErr: `database "` + prodDropped + `" not found`},
+		{name: "archived instance", targets: []string{archivedApp}, wantCode: connect.CodeNotFound, wantErr: `database "` + archivedApp + `" not found`},
+		{name: "another workspace", targets: []string{foreignApp}, wantCode: connect.CodeNotFound, wantErr: `database "` + foreignApp + `" not found`},
+		{name: "project instance without its project", targets: []string{teamAppBare}, wantCode: connect.CodeNotFound, wantErr: `instance "instances/team" not found`},
+		{name: "project instance through another project", project: "project-b", targets: []string{teamAppWrong}, wantCode: connect.CodeNotFound, wantErr: `instance "projects/project-b/instances/team" not found`},
+		{name: "project instance of an archived project", project: "project-archived", targets: []string{orphanApp}, wantCode: connect.CodeNotFound, wantErr: `project "project-archived" not found`},
+	} {
+		project := tc.project
+		if project == "" {
+			project = "project-a"
+		}
+		_, err := validateSpecs(ctx, stores, project, []*v1pb.Plan_Spec{{
+			Id:     "spec",
+			Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{Targets: tc.targets}},
+		}})
+		if tc.wantErr == "" {
+			require.NoError(t, err, tc.name)
+			continue
+		}
+		require.Equal(t, tc.wantCode, connect.CodeOf(err), tc.name)
+		require.ErrorContains(t, err, tc.wantErr, tc.name)
+	}
 }
 
 // TestBuildV1PlansScopesRelationsByProject pins the join the plan list depends

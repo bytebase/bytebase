@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -69,16 +70,24 @@ func (s *DatabaseService) getInstanceForDatabaseResource(ctx context.Context, pr
 	if instance == nil {
 		return nil, errors.Errorf("instance %q not found", instanceID)
 	}
-	if projectID == nil && instance.ProjectID != nil {
-		return nil, errors.Errorf("instance %q must be addressed through its project", instanceID)
-	}
-	if projectID != nil && (instance.ProjectID == nil || *projectID != *instance.ProjectID) {
-		return nil, errors.Errorf("project in database resource name does not own instance %q", instanceID)
+	if err := validateInstanceOwner(projectID, instanceID, instance.ProjectID); err != nil {
+		return nil, err
 	}
 	if err := ensureProjectInstanceIsActive(ctx, s.store, instance); err != nil {
 		return nil, err
 	}
 	return instance, nil
+}
+
+// validateInstanceOwner checks that a resource name addresses the instance through the project that owns it, if any.
+func validateInstanceOwner(projectID *string, instanceID string, ownerProjectID *string) error {
+	if projectID == nil && ownerProjectID != nil {
+		return errors.Errorf("instance %q must be addressed through its project", instanceID)
+	}
+	if projectID != nil && (ownerProjectID == nil || *projectID != *ownerProjectID) {
+		return errors.Errorf("project in database resource name does not own instance %q", instanceID)
+	}
+	return nil
 }
 
 func (s *DatabaseService) findDatabaseForResource(
@@ -107,24 +116,88 @@ func (s *DatabaseService) findDatabaseForResource(
 	return database, instance, nil
 }
 
+// validateDatabaseOwner checks the owner of the database's instance as
+// findDatabaseForResource does. It reads each project once: activeProjects
+// records the ones already checked.
+func (s *DatabaseService) validateDatabaseOwner(ctx context.Context, projectID *string, database *store.DatabaseMessage, activeProjects map[string]bool) error {
+	if err := validateInstanceOwner(projectID, database.InstanceID, database.InstanceProjectID); err != nil {
+		return err
+	}
+	if projectID == nil || activeProjects[*projectID] {
+		return nil
+	}
+	if err := ensureProjectIsActive(ctx, s.store, *projectID); err != nil {
+		return err
+	}
+	activeProjects[*projectID] = true
+	return nil
+}
+
+// listDatabasesByName reads the named databases in one query. Malformed names
+// and missing databases have no entry.
+func listDatabasesByName(ctx context.Context, stores *store.Store, names []string, showDeleted bool) (map[store.DatabaseKey]*store.DatabaseMessage, error) {
+	keys := []store.DatabaseKey{}
+	for _, name := range names {
+		if _, instanceID, databaseID, err := common.GetDatabaseResourceName(name); err == nil {
+			keys = append(keys, store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseID})
+		}
+	}
+	databases, err := stores.ListDatabases(ctx, &store.FindDatabaseMessage{
+		Workspace:   common.GetWorkspaceIDFromContext(ctx),
+		Keys:        &keys,
+		ShowDeleted: showDeleted,
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get databases")
+	}
+	databaseByKey := map[store.DatabaseKey]*store.DatabaseMessage{}
+	for _, database := range databases {
+		databaseByKey[store.DatabaseKey{InstanceID: database.InstanceID, DatabaseName: database.DatabaseName}] = database
+	}
+	return databaseByKey, nil
+}
+
+// listDatabaseInstances reads the instance of every database in one query, keyed by instance ID.
+func listDatabaseInstances(ctx context.Context, stores *store.Store, databases []*store.DatabaseMessage) (map[string]*store.InstanceMessage, error) {
+	instanceIDs := []string{}
+	for _, database := range databases {
+		instanceIDs = append(instanceIDs, database.InstanceID)
+	}
+	instances, err := stores.ListInstances(ctx, &store.FindInstanceMessage{
+		Workspace:   common.GetWorkspaceIDFromContext(ctx),
+		ResourceIDs: &instanceIDs,
+		ShowDeleted: true,
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to list instances")
+	}
+	instanceByID := map[string]*store.InstanceMessage{}
+	for _, instance := range instances {
+		instanceByID[instance.ResourceID] = instance
+	}
+	for _, instanceID := range instanceIDs {
+		if instanceByID[instanceID] == nil {
+			return nil, errors.Errorf("instance %q not found", instanceID)
+		}
+	}
+	return instanceByID, nil
+}
+
 // GetDatabase gets a database.
 func (s *DatabaseService) GetDatabase(ctx context.Context, req *connect.Request[v1pb.GetDatabaseRequest]) (*connect.Response[v1pb.Database], error) {
 	projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(req.Msg.Name)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse %q", req.Msg.Name))
 	}
-	databaseMessage, _, err := s.findDatabaseForResource(ctx, projectID, instanceID, databaseID, true)
+	databaseMessage, instance, err := s.findDatabaseForResource(ctx, projectID, instanceID, databaseID, true)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	if databaseMessage == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", req.Msg.Name))
 	}
-	database, err := s.convertToDatabase(ctx, databaseMessage, s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx)))
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert database"))
-	}
-	return connect.NewResponse(database), nil
+	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
+	return connect.NewResponse(convertToDatabase(databaseMessage, instance, activated)), nil
 }
 
 type databaseParent struct {
@@ -181,21 +254,29 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *connect.Re
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	found, err := listDatabasesByName(ctx, s.store, req.Msg.Names, true)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	instances, err := listDatabaseInstances(ctx, s.store, slices.Collect(maps.Values(found)))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
 	databases := make([]*v1pb.Database, 0, len(req.Msg.Names))
 	// The databases of one request usually share a project, so each project is checked once.
-	granted := map[string]bool{}
+	granted, activeProjects := map[string]bool{}, map[string]bool{}
 	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
 	for _, name := range req.Msg.Names {
 		projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(name)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse %q", name))
 		}
-		databaseMessage, _, err := s.findDatabaseForResource(ctx, projectID, instanceID, databaseID, true)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
-		}
+		databaseMessage := found[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseID}]
 		if databaseMessage == nil {
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", name))
+		}
+		if err := s.validateDatabaseOwner(ctx, projectID, databaseMessage, activeProjects); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		}
 		if err := validateDatabaseParent(projectID, instanceID, databaseID, databaseMessage, parent); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -214,11 +295,7 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *connect.Re
 			common.SetPermissionDenied(ctx)
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", name))
 		}
-		database, err := s.convertToDatabase(ctx, databaseMessage, activated)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert database"))
-		}
-		databases = append(databases, database)
+		databases = append(databases, convertToDatabase(databaseMessage, instances[instanceID], activated))
 	}
 	return connect.NewResponse(&v1pb.BatchGetDatabasesResponse{Databases: databases}), nil
 }
@@ -421,14 +498,14 @@ func (s *DatabaseService) listDatabasePage(ctx context.Context, find *store.Find
 		}
 	}
 
+	instances, err := listDatabaseInstances(ctx, s.store, databaseMessages)
+	if err != nil {
+		return nil, "", connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert database"))
+	}
 	var databases []*v1pb.Database
 	activated := s.licenseService.InstanceActivation(ctx, find.Workspace)
 	for _, databaseMessage := range databaseMessages {
-		database, err := s.convertToDatabase(ctx, databaseMessage, activated)
-		if err != nil {
-			return nil, "", connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert database"))
-		}
-		databases = append(databases, database)
+		databases = append(databases, convertToDatabase(databaseMessage, instances[databaseMessage.InstanceID], activated))
 	}
 	return databases, nextPageToken, nil
 }
@@ -518,11 +595,8 @@ func (s *DatabaseService) UpdateDatabase(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("%v", err.Error()))
 	}
 
-	database, err := s.convertToDatabase(ctx, updatedDatabase, s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx)))
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert database"))
-	}
-	return connect.NewResponse(database), nil
+	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
+	return connect.NewResponse(convertToDatabase(updatedDatabase, instance, activated)), nil
 }
 
 // SyncDatabase syncs the schema of a database.
@@ -553,18 +627,23 @@ func (s *DatabaseService) BatchSyncDatabases(ctx context.Context, req *connect.R
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	found, err := listDatabasesByName(ctx, s.store, req.Msg.Names, false)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	activeProjects := map[string]bool{}
 	databases := make([]*store.DatabaseMessage, 0, len(req.Msg.Names))
 	for _, name := range req.Msg.Names {
 		projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(name)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse %q", name))
 		}
-		databaseMessage, _, err := s.findDatabaseForResource(ctx, projectID, instanceID, databaseID, false)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
-		}
+		databaseMessage := found[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseID}]
 		if databaseMessage == nil {
 			continue
+		}
+		if err := s.validateDatabaseOwner(ctx, projectID, databaseMessage, activeProjects); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		}
 		if err := validateDatabaseParent(projectID, instanceID, databaseID, databaseMessage, parent); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -1105,19 +1184,7 @@ func (s *DatabaseService) getDiffSchemaInstance(ctx context.Context, request *v1
 	return instance, nil
 }
 
-func (s *DatabaseService) convertToDatabase(ctx context.Context, database *store.DatabaseMessage, activated func(*store.InstanceMessage) bool) (*v1pb.Database, error) {
-	instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{
-		Workspace:  common.GetWorkspaceIDFromContext(ctx),
-		ResourceID: &database.InstanceID,
-	})
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to find instance")
-	}
-	if instance == nil {
-		return nil, errors.Errorf("instance %q not found", database.InstanceID)
-	}
-
-	instanceResource := convertToV1InstanceResource(instance, activated(instance))
+func convertToDatabase(database *store.DatabaseMessage, instance *store.InstanceMessage, activated func(*store.InstanceMessage) bool) *v1pb.Database {
 	return &v1pb.Database{
 		Name:                 formatDatabaseResourceName(instance, database),
 		State:                convertDeletedToState(database.Deleted),
@@ -1127,11 +1194,11 @@ func (s *DatabaseService) convertToDatabase(ctx context.Context, database *store
 		EffectiveEnvironment: buildEnvironmentName(database.EffectiveEnvironmentID),
 		Release:              database.Metadata.GetRelease(),
 		Labels:               database.Metadata.Labels,
-		InstanceResource:     instanceResource,
+		InstanceResource:     convertToV1InstanceResource(instance, activated(instance)),
 		BackupAvailable:      database.Metadata.GetBackupAvailable(),
 		SyncStatus:           convertSyncStatus(database.Metadata.GetSyncStatus()),
 		SyncError:            database.Metadata.GetSyncError(),
-	}, nil
+	}
 }
 
 func convertSyncStatus(status storepb.SyncStatus) v1pb.SyncStatus {

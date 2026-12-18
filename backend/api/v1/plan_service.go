@@ -703,6 +703,11 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 		databaseGroup = dg
 	}
 
+	databases, err := listDatabasesByName(ctx, s, databaseNames, false)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	projectActive := false
 	for _, name := range databaseNames {
 		targetProjectID, instanceID, dbName, err := common.GetDatabaseResourceName(name)
 		if err != nil {
@@ -711,29 +716,24 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 		if targetProjectID != nil && *targetProjectID != projectID {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database %q (project %q) does not belong to plan project %q", name, *targetProjectID, projectID))
 		}
-		db, err := s.GetDatabase(ctx, &store.FindDatabaseMessage{
-			Workspace:    common.GetWorkspaceIDFromContext(ctx),
-			InstanceID:   &instanceID,
-			DatabaseName: &dbName,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database %q: %v", name, err))
-		}
+		db := databases[store.DatabaseKey{InstanceID: instanceID, DatabaseName: dbName}]
 		if db == nil {
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", name))
 		}
-		instanceName := common.FormatInstance(instanceID)
-		if targetProjectID != nil {
-			instanceName = common.FormatProjectInstance(*targetProjectID, instanceID)
+		if validateInstanceOwner(targetProjectID, instanceID, db.InstanceProjectID) != nil {
+			instanceName := common.FormatInstance(instanceID)
+			if targetProjectID != nil {
+				instanceName = common.FormatProjectInstance(*targetProjectID, instanceID)
+			}
+			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", instanceName))
 		}
-		instance, err := getInstanceMessage(ctx, s, instanceName)
-		if err != nil {
-			return nil, err
+		// A project-scoped target names the plan's own project, so one check covers them all.
+		if targetProjectID != nil && !projectActive {
+			if err := ensureProjectIsActive(ctx, s, projectID); err != nil {
+				return nil, err
+			}
+			projectActive = true
 		}
-		if instance.Deleted {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q has been deleted", instanceName))
-		}
-
 		if db.ProjectID != projectID {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database %q (project %q) does not belong to plan project %q", name, db.ProjectID, projectID))
 		}
