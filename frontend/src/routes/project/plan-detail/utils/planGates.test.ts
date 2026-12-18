@@ -23,6 +23,7 @@ import {
   countFindings,
   countOpenDiscussions,
   emptyFindings,
+  everyReviewerPassed,
   findingSetOf,
   findingsRow,
   inFindingGroup,
@@ -497,6 +498,25 @@ describe("run rows", () => {
       expect(row?.error).toBe("cannot derive targets");
     }
   );
+
+  test("a run that timed out keeps its reason in a result and still holds the rollout", () => {
+    const row = planCheckRunRow([
+      create(PlanCheckRunSchema, {
+        status: PlanCheckRun_Status.FAILED,
+        results: [
+          create(PlanCheckRun_ResultSchema, {
+            status: Advice_Level.ERROR,
+            title: "Plan check run timed out",
+            content: "exceeded the maximum execution time",
+          }),
+        ],
+      }),
+    ]);
+    expect(row?.conclusion).toBe("failed");
+    expect(row?.holdsRollout).toBe(true);
+    expect(row?.error).toBe("exceeded the maximum execution time");
+    expect(everyReviewerPassed(row ? [row] : [])).toBe(false);
+  });
 
   test("a finished run has no run row", () => {
     expect(
