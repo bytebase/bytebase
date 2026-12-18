@@ -371,6 +371,26 @@ message MCPSetting {
   // served, and under READ_ONLY the SQL clamp decides, per statement, whether
   // it only reads.
   Capability capability = 1;
+
+  // Which projects MCP may reach.
+  enum ProjectScope {
+    PROJECT_SCOPE_UNSPECIFIED = 0;
+    // Every project, including projects created later.
+    ALL_PROJECTS = 1;
+    // Only the projects in allowed_projects. A project created later is
+    // excluded until an admin adds it.
+    SELECTED_PROJECTS = 2;
+  }
+
+  // Read as ALL_PROJECTS or SELECTED_PROJECTS, never PROJECT_SCOPE_UNSPECIFIED.
+  // Writing PROJECT_SCOPE_UNSPECIFIED is rejected.
+  ProjectScope project_scope = 2;
+
+  // The projects MCP may reach under SELECTED_PROJECTS.
+  // Format: projects/{project}
+  // Saving SELECTED_PROJECTS needs at least one, and every project added must
+  // be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out.
+  repeated string allowed_projects = 3;
 }
 
 message SQLEditorThemeSetting {

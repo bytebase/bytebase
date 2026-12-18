@@ -875,6 +875,9 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 		}
 	}
 	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
+		if err := s.refuseStatementOutsideMCPProjects(ctx, instance, spans); err != nil {
+			return err
+		}
 		return s.accessCheckWithGrantedTargets(ctx, instance, database, user, spans, isExplain, statements, grantedTargets, export, requestSchema, multiStatement)
 	}
 }

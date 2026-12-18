@@ -396,25 +396,56 @@ func convertToWorkspaceProfileSetting(storeSetting *storepb.WorkspaceProfileSett
 	}
 }
 
-// convertToStoreMCPCapability crosses the two Capability enums by number.
-// TestMCPCapabilityEnumsAgree pins that they stay aligned.
+// convertToStoreMCPCapability maps the API mode to the stored one by name.
+// The store enum has PROJECT_LIMITED, which is not a mode, so the two do not
+// convert by number. Anything but the three modes maps to UNSPECIFIED.
 func convertToStoreMCPCapability(c v1pb.MCPSetting_Capability) storepb.MCPSetting_Capability {
-	return storepb.MCPSetting_Capability(c)
+	switch c {
+	case v1pb.MCPSetting_DISABLED:
+		return storepb.MCPSetting_DISABLED
+	case v1pb.MCPSetting_READ_ONLY:
+		return storepb.MCPSetting_READ_ONLY
+	case v1pb.MCPSetting_READ_WRITE:
+		return storepb.MCPSetting_READ_WRITE
+	default:
+		return storepb.MCPSetting_CAPABILITY_UNSPECIFIED
+	}
 }
 
-// convertToV1MCPCapability crosses the two Capability enums the other way, by
-// number. Same pin.
+// convertToV1MCPCapability maps a stored mode to the API one by name. A
+// stored number no mode has passes through as that number, so the policy page
+// can say what is stored; PROJECT_LIMITED is never a mode and maps to
+// UNSPECIFIED.
 func convertToV1MCPCapability(c storepb.MCPSetting_Capability) v1pb.MCPSetting_Capability {
-	return v1pb.MCPSetting_Capability(c)
+	switch c {
+	case storepb.MCPSetting_DISABLED:
+		return v1pb.MCPSetting_DISABLED
+	case storepb.MCPSetting_READ_ONLY:
+		return v1pb.MCPSetting_READ_ONLY
+	case storepb.MCPSetting_READ_WRITE:
+		return v1pb.MCPSetting_READ_WRITE
+	case storepb.MCPSetting_PROJECT_LIMITED:
+		return v1pb.MCPSetting_CAPABILITY_UNSPECIFIED
+	default:
+		return v1pb.MCPSetting_Capability(c)
+	}
 }
 
 func convertToMCPSetting(s *storepb.MCPSetting) *v1pb.MCPSetting {
 	if s == nil {
 		return nil
 	}
-	return &v1pb.MCPSetting{
-		Capability: convertToV1MCPCapability(s.Capability),
+	setting := &v1pb.MCPSetting{
+		Capability:   convertToV1MCPCapability(store.MCPMode(s)),
+		ProjectScope: v1pb.MCPSetting_ALL_PROJECTS,
 	}
+	if projects, limited := store.MCPAllowedProjects(s); limited {
+		setting.ProjectScope = v1pb.MCPSetting_SELECTED_PROJECTS
+		for _, id := range projects {
+			setting.AllowedProjects = append(setting.AllowedProjects, common.FormatProject(id))
+		}
+	}
+	return setting
 }
 
 func convertToStoreSQLEditorThemeSetting(theme *v1pb.SQLEditorThemeSetting) *storepb.SQLEditorThemeSetting {

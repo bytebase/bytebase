@@ -8,6 +8,7 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // MCPCeilingVerdict is what a read of a workspace's MCP capability ceiling
@@ -55,7 +56,7 @@ func ClassifyMCPCeiling(settings *storepb.MCPSetting, err error) MCPCeilingVerdi
 	if settings == nil {
 		return MCPCeilingUnavailable
 	}
-	switch settings.Capability {
+	switch store.MCPMode(settings) {
 	case storepb.MCPSetting_DISABLED:
 		return MCPCeilingDisabled
 	case storepb.MCPSetting_READ_ONLY, storepb.MCPSetting_READ_WRITE:
@@ -170,7 +171,8 @@ func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, proce
 	default:
 		return &MCPCeilingRefusal{Verdict: verdict, Reason: fmt.Sprintf("%s is refused: %s", procedure, verdict.Refusal())}
 	}
-	served, known := mcpServingClasses[settings.Capability]
+	mode := store.MCPMode(settings)
+	served, known := mcpServingClasses[mode]
 	if !known {
 		// Unreachable: a capability no mode serves is MCPCeilingUnserved, which
 		// the switch above already refused. Kept because the serving table and
@@ -185,7 +187,7 @@ func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, proce
 		"%s is a %v method and this workspace's MCP capability ceiling is %v, which serves %s. "+
 			"Ask a workspace admin to raise the MCP ceiling under %s, "+
 			"or perform this action signed in to the Bytebase console instead",
-		procedure, class, settings.Capability, describeServedClasses(served), MCPCeilingLocation)}
+		procedure, class, mode, describeServedClasses(served), MCPCeilingLocation)}
 }
 
 // describeServedClasses renders a mode's serving list for a denial message.

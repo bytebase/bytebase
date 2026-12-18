@@ -150,7 +150,7 @@ func matchDatabases(databases []databaseEntry, database, instance, project strin
 		}
 		// Only the search skips projects silently; ListDatabases refuses a named project the caller cannot list.
 		if project == "" {
-			suggestion += ". Databases in archived projects, or in projects where you lack bb.databases.get, are not listed"
+			suggestion += ". Databases in archived projects, in projects where you lack bb.databases.get, or in projects this workspace keeps out of MCP, are not listed"
 		}
 		return nil, &toolError{
 			Code:       "DATABASE_NOT_FOUND",

@@ -11,6 +11,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // SQLService/Query is classified READ, but on the engines.QueryNewACL
@@ -40,7 +41,7 @@ func mcpReadOnlyClampApplies(ctx context.Context) (bool, error) {
 		return false, connect.NewError(connect.CodeInternal, errors.New(
 			"this MCP request cannot be checked against the workspace MCP capability ceiling, so it fails closed"))
 	}
-	return settings.Capability == storepb.MCPSetting_READ_ONLY, nil
+	return store.MCPMode(settings) == storepb.MCPSetting_READ_ONLY, nil
 }
 
 // refuseNonReadOnlyStatement refuses a request nonReadReason does not show to be

@@ -837,6 +837,24 @@ export declare type MCPSetting = Message<"bytebase.v1.MCPSetting"> & {
    * @generated from field: bytebase.v1.MCPSetting.Capability capability = 1;
    */
   capability: MCPSetting_Capability;
+
+  /**
+   * Read as ALL_PROJECTS or SELECTED_PROJECTS, never PROJECT_SCOPE_UNSPECIFIED.
+   * Writing PROJECT_SCOPE_UNSPECIFIED is rejected.
+   *
+   * @generated from field: bytebase.v1.MCPSetting.ProjectScope project_scope = 2;
+   */
+  projectScope: MCPSetting_ProjectScope;
+
+  /**
+   * The projects MCP may reach under SELECTED_PROJECTS.
+   * Format: projects/{project}
+   * Saving SELECTED_PROJECTS needs at least one, and every project added must
+   * be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out.
+   *
+   * @generated from field: repeated string allowed_projects = 3;
+   */
+  allowedProjects: string[];
 };
 
 /**
@@ -888,6 +906,38 @@ export enum MCPSetting_Capability {
  * Describes the enum bytebase.v1.MCPSetting.Capability.
  */
 export declare const MCPSetting_CapabilitySchema: GenEnum<MCPSetting_Capability>;
+
+/**
+ * Which projects MCP may reach.
+ *
+ * @generated from enum bytebase.v1.MCPSetting.ProjectScope
+ */
+export enum MCPSetting_ProjectScope {
+  /**
+   * @generated from enum value: PROJECT_SCOPE_UNSPECIFIED = 0;
+   */
+  PROJECT_SCOPE_UNSPECIFIED = 0,
+
+  /**
+   * Every project, including projects created later.
+   *
+   * @generated from enum value: ALL_PROJECTS = 1;
+   */
+  ALL_PROJECTS = 1,
+
+  /**
+   * Only the projects in allowed_projects. A project created later is
+   * excluded until an admin adds it.
+   *
+   * @generated from enum value: SELECTED_PROJECTS = 2;
+   */
+  SELECTED_PROJECTS = 2,
+}
+
+/**
+ * Describes the enum bytebase.v1.MCPSetting.ProjectScope.
+ */
+export declare const MCPSetting_ProjectScopeSchema: GenEnum<MCPSetting_ProjectScope>;
 
 /**
  * @generated from message bytebase.v1.SQLEditorThemeSetting

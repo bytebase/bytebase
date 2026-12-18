@@ -184,6 +184,7 @@
     - [EnvironmentSetting.Environment.TagsEntry](#bytebase-store-EnvironmentSetting-Environment-TagsEntry)
     - [ExportSetting](#bytebase-store-ExportSetting)
     - [MCPSetting](#bytebase-store-MCPSetting)
+    - [MCPSetting.ProjectLimit](#bytebase-store-MCPSetting-ProjectLimit)
     - [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting)
     - [SQLEditorThemeSetting.TokensEntry](#bytebase-store-SQLEditorThemeSetting-TokensEntry)
     - [SemanticTypeSetting](#bytebase-store-SemanticTypeSetting)
@@ -356,7 +357,7 @@
     - [WorkspacePayload](#bytebase-store-WorkspacePayload)
   
     - [WorkspacePayload.PricingVersion](#bytebase-store-WorkspacePayload-PricingVersion)
-
+  
 - [Scalar Value Types](#scalar-value-types)
 
 
@@ -3060,7 +3061,24 @@ sign-in configuration.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The maximum capability available to MCP sessions in this workspace, acting as an admin-set ceiling. Enforced server-side at three points: the /mcp endpoint decides whether a connection is admitted at all, the ceiling gate on the internal MCP chain decides, per request, which method classes are served, and under READ_ONLY the SQL clamp decides, per statement, whether it only reads. |
+| capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The maximum capability available to MCP sessions in this workspace, acting as an admin-set ceiling. Enforced server-side at three points: the /mcp endpoint decides whether a connection is admitted at all, the ceiling gate on the internal MCP chain decides, per request, which method classes are served, and under READ_ONLY the SQL clamp decides, per statement, whether it only reads. Read the mode through store.MCPMode, never directly. |
+| project_limit | [MCPSetting.ProjectLimit](#bytebase-store-MCPSetting-ProjectLimit) |  | Present exactly when capability is PROJECT_LIMITED: MCP may reach only the listed projects. |
+
+
+
+
+
+
+<a name="bytebase-store-MCPSetting-ProjectLimit"></a>
+
+### MCPSetting.ProjectLimit
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The mode: DISABLED, READ_ONLY or READ_WRITE. |
+| projects | [string](#string) | repeated | Project resource IDs. |
 
 
 
@@ -3374,6 +3392,7 @@ Capability is the ceiling: a session runs at this level or lower.
 | DISABLED | 1 | MCP connections are rejected. |
 | READ_ONLY | 3 | MCP may inspect metadata and run read-only queries. (Enforced from P1b.) |
 | READ_WRITE | 4 | MCP may perform mutations, still bounded by the user&#39;s RBAC. |
+| PROJECT_LIMITED | 5 | Stored in place of the mode when project_limit is set, which then holds the mode. Releases before the limit do not know this value and refuse MCP instead of serving every project. Never a mode the API accepts. |
 
 
 

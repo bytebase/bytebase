@@ -1,6 +1,6 @@
 # MCP allowed projects
 
-Status: proposal · 2026-12-18 · [BYT-10805](https://linear.app/bytebase/issue/BYT-10805) · part of the
+Status: implemented in this pull request · 2026-12-18 · [BYT-10805](https://linear.app/bytebase/issue/BYT-10805) · part of the
 [MCP enhancement plan](https://github.com/bytebase/bytebase/pull/22430), pull request 2
 
 A workspace admin can let MCP reach only some projects. **MCP may not read or write a project the
@@ -76,8 +76,8 @@ message MCPSetting {
 projects when none is stored), so saving one does not erase another. The merge and the checks run in
 one store transaction that holds the setting row's lock and reads the listed projects on the same
 connection, so two saves at once cannot drop a list, and a save cannot restore a project a purge
-just removed. After
-the merge:
+just removed. A mask that names none of the three is refused, so a save that changes nothing cannot
+create a row. After the merge:
 
 - When the mask has the scope or the list, `SELECTED_PROJECTS` needs at least one project, and every
   project it adds must be an active project of this workspace. Duplicates are dropped. A save of the
@@ -260,7 +260,8 @@ stop it: a rollout can run without an issue when the project does not require is
 a reviewer. So under selected projects, MCP may not create or update a plan, check a release or a
 plan, approve an issue, create a rollout, or run a task, when any target is on a shared instance or
 is now owned by a project that is not allowed. A target is judged by its project now, since a plan's
-database may have moved since it was planned.
+database may have moved since it was planned. Approving, rolling out and running a task are judged
+by every target of the plan.
 
 ### Invariants
 
@@ -353,9 +354,10 @@ save a list.
    `proto/v1/v1/setting_service.proto`, `proto/store/store/setting.proto`,
    `backend/store/setting.go` and `project.go`, `backend/api/auth/mcp_ceiling.go`,
    `backend/api/v1/setting_service.go`, its converter, `actuator_service.go`, `mcp_sql_clamp.go`,
-   `sql_service.go`, a new `mcp_project_limit.go`, `backend/server/grpc_routes.go`,
-   `backend/api/mcp/tool_resolve.go`, the plan, release, issue and rollout services for R7, and
-   generated code. About 1100 hand-written lines.
+   `sql_service.go`, new `mcp_project_limit.go` (R1 to R4, R6), `mcp_project_limit_statement.go`
+   (R5) and `mcp_project_limit_change.go` (R7), `backend/store/setting_mcp.go`,
+   `backend/server/grpc_routes.go`, `backend/api/mcp/tool_resolve.go`, and generated code. About
+   1300 hand-written lines and 900 lines of tests.
 2. **Settings page** (plan pull request 3). The switch and the list on the MCP page. Depends on 1.
 
 ## Test plan

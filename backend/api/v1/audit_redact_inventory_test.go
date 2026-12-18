@@ -759,6 +759,7 @@ var auditRecordedFields = []string{
 	"bytebase.v1.LoginRequest.email",
 	"bytebase.v1.LoginRequest.idp_name",
 	"bytebase.v1.LoginRequest.workspace",
+	"bytebase.v1.MCPSetting.allowed_projects",
 	"bytebase.v1.MaskingExemptionPolicy.Exemption.members",
 	"bytebase.v1.MaskingReason.algorithm",
 	"bytebase.v1.MaskingReason.context",

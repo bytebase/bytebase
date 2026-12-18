@@ -201,6 +201,10 @@ message MCPSetting {
     READ_ONLY = 3;
     // MCP may perform mutations, still bounded by the user's RBAC.
     READ_WRITE = 4;
+    // Stored in place of the mode when project_limit is set, which then holds
+    // the mode. Releases before the limit do not know this value and refuse
+    // MCP instead of serving every project. Never a mode the API accepts.
+    PROJECT_LIMITED = 5;
   }
 
   // The maximum capability available to MCP sessions in this workspace, acting
@@ -208,8 +212,19 @@ message MCPSetting {
   // endpoint decides whether a connection is admitted at all, the ceiling gate
   // on the internal MCP chain decides, per request, which method classes are
   // served, and under READ_ONLY the SQL clamp decides, per statement, whether
-  // it only reads.
+  // it only reads. Read the mode through store.MCPMode, never directly.
   Capability capability = 1;
+
+  // Present exactly when capability is PROJECT_LIMITED: MCP may reach only
+  // the listed projects.
+  ProjectLimit project_limit = 2;
+
+  message ProjectLimit {
+    // The mode: DISABLED, READ_ONLY or READ_WRITE.
+    Capability capability = 1;
+    // Project resource IDs.
+    repeated string projects = 2;
+  }
 }
 
 message SQLEditorThemeSetting {

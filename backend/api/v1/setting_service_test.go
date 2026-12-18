@@ -7,12 +7,14 @@ import (
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	colorpb "google.golang.org/genproto/googleapis/type/color"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/bytebase/bytebase/backend/component/config"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 func TestValidateDomains(t *testing.T) {
@@ -204,29 +206,133 @@ func TestValidateAnnouncementTheme(t *testing.T) {
 	}
 }
 
-func TestValidateMCPCapability(t *testing.T) {
+func TestMergeMCPSetting(t *testing.T) {
 	t.Parallel()
+	const (
+		capabilityPath = "value.mcp.capability"
+		scopePath      = "value.mcp.project_scope"
+		listPath       = "value.mcp.allowed_projects"
+	)
+	readWrite := &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}
+	limited := store.NewMCPSetting(storepb.MCPSetting_READ_ONLY, []string{"a", "gone"}, true)
+	active := map[string]bool{"a": true, "b": true}
 	cases := []struct {
-		name       string
-		capability storepb.MCPSetting_Capability
-		wantErr    bool
+		name    string
+		current *storepb.MCPSetting
+		payload *v1pb.MCPSetting
+		paths   []string
+		want    *storepb.MCPSetting
+		wantErr string
 	}{
-		{"unspecified rejected", storepb.MCPSetting_CAPABILITY_UNSPECIFIED, true},
-		{"disabled", storepb.MCPSetting_DISABLED, false},
-		{"read only", storepb.MCPSetting_READ_ONLY, false},
-		{"read write", storepb.MCPSetting_READ_WRITE, false},
-		{"reserved value rejected", storepb.MCPSetting_Capability(2), true},
-		{"unknown value rejected", storepb.MCPSetting_Capability(99), true},
+		{
+			name:    "mode alone keeps all projects",
+			current: readWrite,
+			payload: &v1pb.MCPSetting{Capability: v1pb.MCPSetting_READ_ONLY},
+			paths:   []string{capabilityPath},
+			want:    &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY},
+		},
+		{
+			name:    "mode alone keeps a list whose project is gone",
+			current: limited,
+			payload: &v1pb.MCPSetting{Capability: v1pb.MCPSetting_DISABLED},
+			paths:   []string{capabilityPath},
+			want:    store.NewMCPSetting(storepb.MCPSetting_DISABLED, []string{"a", "gone"}, true),
+		},
+		{
+			name:    "selected projects with duplicates",
+			current: readWrite,
+			payload: &v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_SELECTED_PROJECTS, AllowedProjects: []string{"projects/a", "projects/b", "projects/a"}},
+			paths:   []string{scopePath, listPath},
+			want:    store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{"a", "b"}, true),
+		},
+		{
+			name:    "a listed project already stored may be gone",
+			current: limited,
+			payload: &v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_SELECTED_PROJECTS, AllowedProjects: []string{"projects/gone", "projects/b"}},
+			paths:   []string{scopePath, listPath},
+			want:    store.NewMCPSetting(storepb.MCPSetting_READ_ONLY, []string{"gone", "b"}, true),
+		},
+		{
+			name:    "back to all projects drops the list",
+			current: limited,
+			payload: &v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_ALL_PROJECTS},
+			paths:   []string{scopePath},
+			want:    &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY},
+		},
+		{
+			name:    "an added project must be active",
+			current: readWrite,
+			payload: &v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_SELECTED_PROJECTS, AllowedProjects: []string{"projects/archived"}},
+			paths:   []string{scopePath, listPath},
+			wantErr: "not an active project",
+		},
+		{
+			name:    "selected needs a project",
+			current: readWrite,
+			payload: &v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_SELECTED_PROJECTS},
+			paths:   []string{scopePath, listPath},
+			wantErr: "at least one project",
+		},
+		{
+			name:    "a list is refused under all projects",
+			current: readWrite,
+			payload: &v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_ALL_PROJECTS, AllowedProjects: []string{"projects/a"}},
+			paths:   []string{scopePath, listPath},
+			wantErr: "must be empty",
+		},
+		{
+			name:    "an unspecified scope is refused",
+			current: readWrite,
+			payload: &v1pb.MCPSetting{},
+			paths:   []string{scopePath},
+			wantErr: "project_scope",
+		},
+		{
+			name:    "an unspecified mode is refused",
+			current: readWrite,
+			payload: &v1pb.MCPSetting{},
+			paths:   []string{capabilityPath},
+			wantErr: "capability",
+		},
+		{
+			name:    "a number no mode has is refused",
+			current: readWrite,
+			payload: &v1pb.MCPSetting{Capability: v1pb.MCPSetting_Capability(5)},
+			paths:   []string{capabilityPath},
+			wantErr: "capability",
+		},
+		{
+			name:    "a stored mode this build cannot serve needs a mode in the save",
+			current: &storepb.MCPSetting{Capability: storepb.MCPSetting_PROJECT_LIMITED},
+			payload: &v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_ALL_PROJECTS},
+			paths:   []string{scopePath},
+			wantErr: "capability",
+		},
+		{
+			name:    "an unknown path is refused",
+			current: readWrite,
+			payload: &v1pb.MCPSetting{},
+			paths:   []string{"value.mcp.other"},
+			wantErr: "update mask",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := validateMCPCapability(tc.capability)
-			if tc.wantErr {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
+			got, err := func() (*storepb.MCPSetting, error) {
+				change, err := parseMCPSettingChange(tc.payload, tc.paths)
+				if err != nil {
+					return nil, err
+				}
+				return mergeMCPSetting(tc.current, change, active)
+			}()
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+				return
 			}
+			require.NoError(t, err)
+			require.True(t, proto.Equal(tc.want, got), "got %v", got)
 		})
 	}
 }
