@@ -3030,10 +3030,16 @@
     "cannot-create": "无法创建变更计划",
     "checks": {
       "completed": "已完成计划检查",
+      "couldnt-run": "无法运行：{{error}}",
       "failed-to-run": "运行计划检查失败",
       "no-check-results": "暂无检查结果",
-      "no-results-match-filters": "没有符合筛选条件的结果",
+      "no-findings-on_one": "{{count}} 个数据库未发现问题",
+      "no-findings-on_other": "{{count}} 个数据库未发现问题",
       "self": "检查",
+      "sql-review-unavailable": "这些数据库不支持 SQL 审核",
+      "sql-review-unavailable-for": "{{engine}} 不支持 SQL 审核",
+      "sql-review-unavailable-on_one": "{{count}} 个数据库不支持 SQL 审核",
+      "sql-review-unavailable-on_other": "{{count}} 个数据库不支持 SQL 审核",
       "started": "已开始计划检查"
     },
     "create-plan": "创建计划",
@@ -3135,11 +3141,6 @@
       "deployed-with-skipped_other": "已部署，{{count}} 个任务已跳过",
       "gate-automated-review-passed": "自动审核已通过",
       "gate-checks-failed": "部分检查未通过",
-      "gate-checks-failed-sub": "{{failing}} 项失败，{{passed}} 项通过",
-      "gate-checks-passed": "所有检查已通过",
-      "gate-checks-passed-sub": "{{count}} 项通过",
-      "gate-checks-running": "检查运行中",
-      "gate-checks-running-sub": "{{running}} 项运行中，{{passed}} 项通过",
       "gate-no-open-discussions": "没有未解决的讨论",
       "gate-review-approved": "变更已批准",
       "gate-review-pending": "审批中",
@@ -3234,15 +3235,9 @@
         "confirm-unresolved-threads_one": "{{count}} 个未解决的讨论",
         "confirm-unresolved-threads_other": "{{count}} 个未解决的讨论",
         "creating-rollout-automatically": "正在自动创建发布...",
-        "errors-passed-not-created_one": "{{count}} 项 P0，{{passed}} 项通过。未自动创建发布。",
-        "errors-passed-not-created_other": "{{count}} 项 P0，{{passed}} 项通过。未自动创建发布。",
         "gate-approval": "工单审批",
         "gate-no-failed-checks": "无失败的检查",
         "gates-blocked": "项目所设置的条件未满足，无法部署。",
-        "n-checks-failed_one": "{{count}} 项检查失败",
-        "n-checks-failed_other": "{{count}} 项检查失败",
-        "n-checks-passed_one": "{{count}} 项检查通过",
-        "n-checks-passed_other": "{{count}} 项检查通过",
         "rollout-auto-creates": "审批通过后自动创建发布",
         "rollout-blocked-by-failed-checks": "在检查通过前不会自动创建发布",
         "rollout-not-created": "发布未自动创建",
@@ -5404,7 +5399,6 @@
         "self": "影响行数"
       },
       "sql-review": {
-        "description": "分析 SQL 语句中的潜在问题并提供建议，包括内置规则和自定义规则。",
         "self": "基于规则的 SQL 审核"
       }
     },

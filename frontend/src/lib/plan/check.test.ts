@@ -193,14 +193,30 @@ describe("classifyPlanCheckResult", () => {
 
   test.each([
     ["an advise ERROR", result(ADVISE, Advice_Level.ERROR), "p0"],
-    ["a report ERROR (syntax error)", result(REPORT, Advice_Level.ERROR, 201), "p0"],
+    [
+      "a report ERROR (syntax error)",
+      result(REPORT, Advice_Level.ERROR, 201),
+      "p0",
+    ],
     ["a failed gh-ost dry run", result(GHOST, Advice_Level.ERROR), "p0"],
     ["an advise WARNING", result(ADVISE, Advice_Level.WARNING), "p1"],
     ["a report estimate", result(REPORT, Advice_Level.SUCCESS), "estimate"],
-    ["an incomplete estimate", result(REPORT, Advice_Level.WARNING, 218), "estimate"],
-    ["an advise skipped for the engine", result(ADVISE, Advice_Level.SUCCESS, 3), "not-reviewed"],
+    [
+      "an incomplete estimate",
+      result(REPORT, Advice_Level.WARNING, 218),
+      "estimate",
+    ],
+    [
+      "an advise skipped for the engine",
+      result(ADVISE, Advice_Level.SUCCESS, 3),
+      "not-reviewed",
+    ],
     ["a clean advise", result(ADVISE, Advice_Level.SUCCESS), "clean"],
-    ["a gh-ost dry run that succeeded", result(GHOST, Advice_Level.SUCCESS), "clean"],
+    [
+      "a gh-ost dry run that succeeded",
+      result(GHOST, Advice_Level.SUCCESS),
+      "clean",
+    ],
   ])("%s is %s", (_, input, want) => {
     expect(classifyPlanCheckResult(input)).toBe(want);
   });
@@ -319,7 +335,11 @@ describe("getPlanCheckDisplay", () => {
   });
 
   test("one syntax error reported by both checks counts once", () => {
-    const syntax = { code: 201, content: "syntax error at or near TABL", line: 1 };
+    const syntax = {
+      code: 201,
+      content: "syntax error at or near TABL",
+      line: 1,
+    };
     expect(
       getPlanCheckDisplay(
         done(
@@ -354,7 +374,10 @@ describe("getPlanCheckDisplayWithFallback", () => {
       state: "stopped",
       error: "",
     });
-    expect(fromCounts({ CANCELED: 1 })).toEqual({ state: "stopped", error: "" });
+    expect(fromCounts({ CANCELED: 1 })).toEqual({
+      state: "stopped",
+      error: "",
+    });
     expect(fromCounts({ DONE: 1, ERROR: 2, WARNING: 1, SUCCESS: 3 })).toEqual({
       state: "done",
       p0: 2,
@@ -371,10 +394,12 @@ describe("getPlanCheckDisplayWithFallback", () => {
   });
 
   test("prefers the run once it has loaded", () => {
-    const run = create(PlanCheckRunSchema, { status: PlanCheckRun_Status.RUNNING });
-    expect(getPlanCheckDisplayWithFallback([run], { DONE: 1, ERROR: 1 })).toEqual(
-      { state: "running" }
-    );
+    const run = create(PlanCheckRunSchema, {
+      status: PlanCheckRun_Status.RUNNING,
+    });
+    expect(
+      getPlanCheckDisplayWithFallback([run], { DONE: 1, ERROR: 1 })
+    ).toEqual({ state: "running" });
   });
 });
 

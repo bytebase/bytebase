@@ -2,23 +2,24 @@ import { create } from "@bufbuild/protobuf";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
+import { Engine } from "@/types/proto-es/v1/common_pb";
 import { IssueSchema } from "@/types/proto-es/v1/issue_service_pb";
 import { type PlanCheckRun_Result, PlanCheckRun_ResultSchema } from "@/types/proto-es/v1/plan_service_pb";
 import { Advice_Level } from "@/types/proto-es/v1/sql_service_pb";
 
-const mocks = vi.hoisted(() => ({ page: {} as Record<string, unknown>, open: vi.fn() }));
+const mocks = vi.hoisted(() => ({ page: {} as Record<string, unknown>, open: vi.fn(), checksDisplay: { state: "done", p0: 1, p1: 0, findings: [], clean: [], notReviewed: [] } as unknown, databasesByName: {} as Record<string, unknown> }));
 vi.mock("@/api", () => ({ issueServiceClientConnect: {} }));
 vi.mock("@/hooks/useAppState", () => ({ useCurrentUser: () => ({ email: "member@example.com" }) }));
 vi.mock("@/hooks/usePrincipal", () => ({ usePrincipal: () => null, principalLabel: () => "Member" }));
 vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
 vi.mock("@/stores/app", () => {
-  const getState = () => ({ roleList: [], workspaceResourceName: () => "workspaces/example", workspace: { name: "workspaces/example" }, currentUser: { name: "users/member@example.com", email: "member@example.com", workspace: "workspaces/example" }, serverInfo: { aiEnabled: true }, settingsByName: {} });
+  const getState = () => ({ roleList: [], workspaceResourceName: () => "workspaces/example", workspace: { name: "workspaces/example" }, currentUser: { name: "users/member@example.com", email: "member@example.com", workspace: "workspaces/example" }, serverInfo: { aiEnabled: true }, settingsByName: {}, databasesByName: mocks.databasesByName });
   return { useAppStore: Object.assign((select: (state: unknown) => unknown) => select(getState()), { getState }) };
 });
 vi.mock("../../shell/PlanDetailContext", () => ({ usePlanDetailContext: () => mocks.page }));
 vi.mock("../../hooks/usePlanReviewState", () => ({ usePlanReviewState: () => null }));
 vi.mock("../review/ReviewApprovalFlow", () => ({ deriveSteps: () => [], ReviewApprovalFlow: () => null }));
-vi.mock("../review/bypassDeploy", () => ({ BypassAndDeploySheet: () => null, useBypassDeploy: () => ({ weight: "none", planCheckSummary: { total: 1, error: 1, warning: 0, running: 0, success: 0 } }) }));
+vi.mock("../review/bypassDeploy", () => ({ BypassAndDeploySheet: () => null, useBypassDeploy: () => ({ weight: "none", planCheckSummary: { total: 1, error: 1, warning: 0, running: 0, success: 0 }, checksDisplay: mocks.checksDisplay }) }));
 vi.mock("@/components/plan-check/PlanCheckSection", () => ({ PlanCheckResultsDrawer: ({ open, renderResultAction }: { open: boolean; renderResultAction?: (result: PlanCheckRun_Result) => ReactNode }) => open ? <div data-testid="checks-drawer">{renderResultAction?.(create(PlanCheckRun_ResultSchema, { status: Advice_Level.ERROR, title: "Check failed", content: "Check execution failed" }))}</div> : null }));
 vi.mock("@/modules/agent/logic/instanceConnectionHelp", () => ({ openAgentWithPrompt: (...args: unknown[]) => mocks.open(...args) }));
 import { PlanStatusAction } from "./PlanStatusAction";
@@ -51,4 +52,34 @@ test("suppresses help when the Plan belongs to another project", () => {
   openChecks();
   expect(screen.getByTestId("checks-drawer")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Ask Agent" })).toBeNull();
+});
+
+const gateRow = () => {
+  render(<PlanStatusAction issue={create(IssueSchema)} reason="checks-failing" />);
+  fireEvent.click(screen.getByRole("button", { name: "Checks failing" }));
+  return screen.getByTestId("checks-gate-row");
+};
+
+test("the checks gate shows a P1 as amber and counts no passes", () => {
+  mocks.checksDisplay = { state: "done", p0: 0, p1: 1, findings: [], clean: [], notReviewed: [] };
+  const row = gateRow();
+  expect(row).toHaveTextContent("1 P1");
+  expect(row).not.toHaveTextContent(/passed/i);
+  expect(row.querySelector("svg")).toHaveClass("text-warning");
+});
+
+test("the checks gate says when SQL review is not available", () => {
+  mocks.databasesByName = { "instances/ch/databases/events": { instanceResource: { engine: Engine.CLICKHOUSE } } };
+  mocks.checksDisplay = { state: "done", p0: 0, p1: 0, findings: [], clean: [], notReviewed: ["instances/ch/databases/events"] };
+  const row = gateRow();
+  expect(row).toHaveTextContent("SQL review isn't available for ClickHouse");
+  expect(row).not.toHaveTextContent(/passed/i);
+});
+
+test("the checks gate says no findings when the checks found nothing", () => {
+  mocks.checksDisplay = { state: "done", p0: 0, p1: 0, findings: [], clean: ["instances/prod/databases/a"], notReviewed: [] };
+  const row = gateRow();
+  expect(row).toHaveTextContent("No findings");
+  expect(row).not.toHaveTextContent(/passed/i);
+  expect(row.querySelector("svg")).toHaveClass("text-success");
 });

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { PlanCheckSection } from "@/components/plan-check/PlanCheckSection";
-import { getPlanCheckSummaryWithFallback } from "@/lib/plan/check";
+import { getPlanCheckDisplayWithFallback } from "@/lib/plan/check";
 import { AgentDiagnosticHelpButton } from "@/modules/agent/components/AgentDiagnosticHelpButton";
 import { getPlanCheckDiagnosticContext } from "@/modules/agent/logic/planCheckDiagnostics";
 import { usePlanCheckActions } from "../hooks/usePlanCheckActions";
@@ -17,16 +17,16 @@ export function PlanDetailAggregateChecks() {
   const page = usePlanDetailContext();
   const { allowRunChecks, isRunningChecks, refreshChecks, runChecks } =
     usePlanCheckActions();
-  const summary = useMemo(
+  const display = useMemo(
     () =>
-      getPlanCheckSummaryWithFallback(
+      getPlanCheckDisplayWithFallback(
         page.planCheckRuns,
         page.plan.planCheckRunStatusCount
       ),
     [page.plan.planCheckRunStatusCount, page.planCheckRuns]
   );
 
-  if (summary.total === 0 && !allowRunChecks) {
+  if (display.state === "none" && !allowRunChecks) {
     return null;
   }
 
@@ -64,7 +64,7 @@ export function PlanDetailAggregateChecks() {
         renderTarget={(target) => (
           <PlanTargetDisplay showEnvironment target={target} />
         )}
-        summaryOverride={summary}
+        display={display}
       />
     </div>
   );

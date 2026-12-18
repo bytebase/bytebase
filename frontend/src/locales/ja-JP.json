@@ -3030,10 +3030,16 @@
     "cannot-create": "プランを作成できません",
     "checks": {
       "completed": "プランチェックが完了しました",
+      "couldnt-run": "実行できませんでした: {{error}}",
       "failed-to-run": "プランチェックの実行に失敗しました",
       "no-check-results": "チェック結果はありません",
-      "no-results-match-filters": "フィルターに一致する結果はありません",
+      "no-findings-on_one": "{{count}} 件のデータベースで検出事項なし",
+      "no-findings-on_other": "{{count}} 件のデータベースで検出事項なし",
       "self": "チェック",
+      "sql-review-unavailable": "これらのデータベースでは SQL レビューを利用できません",
+      "sql-review-unavailable-for": "{{engine}} では SQL レビューを利用できません",
+      "sql-review-unavailable-on_one": "{{count}} 件のデータベースで SQL レビューを利用できません",
+      "sql-review-unavailable-on_other": "{{count}} 件のデータベースで SQL レビューを利用できません",
       "started": "プランチェックを開始しました"
     },
     "create-plan": "プランを作成",
@@ -3135,11 +3141,6 @@
       "deployed-with-skipped_other": "デプロイ済み、{{count}} 件のタスクをスキップ",
       "gate-automated-review-passed": "自動レビューに合格",
       "gate-checks-failed": "一部のチェックが失敗しました",
-      "gate-checks-failed-sub": "{{failing}} 件失敗、{{passed}} 件成功",
-      "gate-checks-passed": "すべてのチェックに合格",
-      "gate-checks-passed-sub": "{{count}} 件成功",
-      "gate-checks-running": "チェックを実行中",
-      "gate-checks-running-sub": "{{running}} 件実行中、{{passed}} 件成功",
       "gate-no-open-discussions": "未解決のディスカッションはありません",
       "gate-review-approved": "変更が承認されました",
       "gate-review-pending": "レビュー中",
@@ -3234,15 +3235,9 @@
         "confirm-unresolved-threads_one": "未解決のスレッド {{count}} 件",
         "confirm-unresolved-threads_other": "未解決のスレッド {{count}} 件",
         "creating-rollout-automatically": "ロールアウトを自動作成中...",
-        "errors-passed-not-created_one": "P0 {{count}} 件、{{passed}} 件合格。ロールアウトは自動作成されませんでした。",
-        "errors-passed-not-created_other": "P0 {{count}} 件、{{passed}} 件合格。ロールアウトは自動作成されませんでした。",
         "gate-approval": "課題の承認",
         "gate-no-failed-checks": "失敗したプランチェックなし",
         "gates-blocked": "必須のプロジェクトゲートが満たされていないため、デプロイはブロックされています。",
-        "n-checks-failed_one": "{{count}} 件のチェックに失敗",
-        "n-checks-failed_other": "{{count}} 件のチェックに失敗",
-        "n-checks-passed_one": "{{count}} 件のチェックに合格",
-        "n-checks-passed_other": "{{count}} 件のチェックに合格",
         "rollout-auto-creates": "承認後にロールアウトが自動作成されます",
         "rollout-blocked-by-failed-checks": "チェックが通過するまでロールアウトは自動作成されません",
         "rollout-not-created": "ロールアウトは自動作成されませんでした",
@@ -5404,7 +5399,6 @@
         "self": "影響行数"
       },
       "sql-review": {
-        "description": "SQL ステートメントを分析して潜在的な問題を検出し、推奨事項を提示します。組み込みルールとカスタムルールが含まれます。",
         "self": "ルールベースの SQL レビュー"
       }
     },

@@ -8,7 +8,16 @@ import {
 } from "@/types/proto-es/v1/common_pb";
 import type { Issue, IssueComment } from "@/types/proto-es/v1/issue_service_pb";
 import { IssueComment_Approval_Status } from "@/types/proto-es/v1/issue_service_pb";
-import type { Plan } from "@/types/proto-es/v1/plan_service_pb";
+import { create } from "@bufbuild/protobuf";
+import { Engine } from "@/types/proto-es/v1/common_pb";
+import {
+  type Plan,
+  PlanCheckRun_Result_Type,
+  PlanCheckRun_ResultSchema,
+  PlanCheckRun_Status,
+  PlanCheckRunSchema,
+} from "@/types/proto-es/v1/plan_service_pb";
+import { Advice_Level } from "@/types/proto-es/v1/sql_service_pb";
 import type { PlanDetailPageState } from "../../shell/hooks/types";
 import { PlanDetailProvider } from "../../shell/PlanDetailContext";
 import { PlanReviewSection } from "./PlanReviewSection";
@@ -88,6 +97,11 @@ vi.mock("@/stores/app", () => ({
         batchGetOrFetchUsers: mocks.batchGetOrFetchUsers,
         batchGetOrFetchGroups: mocks.batchGetOrFetchGroups,
         loadProjectIamPolicy: mocks.loadProjectIamPolicy,
+        databasesByName: {
+          "instances/ch/databases/events": {
+            instanceResource: { engine: Engine.CLICKHOUSE },
+          },
+        },
       }),
     {
       getState: () => ({
@@ -664,6 +678,60 @@ describe("PlanReviewSection — five review states", () => {
     expect(container.textContent).toContain(
       "plan.review.footer.all-gates-passed"
     );
+
+    unmount();
+  });
+
+  test("footer reads a P1-only plan as the Checks row does, never as passed", () => {
+    const issue = makeIssue({ approvalStatus: ApprovalStatus.PENDING });
+    const plan = makePlan({ planCheckRunStatusCount: { WARNING: 1, SUCCESS: 3 } });
+    const { container, render, unmount } = renderIntoContainer(
+      <PlanDetailProvider value={makePageState(issue, plan)}>
+        <PlanReviewSection />
+      </PlanDetailProvider>
+    );
+
+    render();
+
+    expect(container.textContent).toContain(
+      'plan.findings.n-priority:{"count":1,"priority":"P1"}'
+    );
+    expect(container.textContent).not.toContain("n-checks-passed");
+    expect(container.textContent).toContain(
+      "plan.review.footer.auto-rollout-after-approval"
+    );
+
+    unmount();
+  });
+
+  test("footer says SQL review isn't available for an unsupported plan", () => {
+    const issue = makeIssue({ approvalStatus: ApprovalStatus.PENDING });
+    const plan = makePlan({ planCheckRunStatusCount: { SUCCESS: 1 } });
+    const run = create(PlanCheckRunSchema, {
+      status: PlanCheckRun_Status.DONE,
+      results: [
+        create(PlanCheckRun_ResultSchema, {
+          type: PlanCheckRun_Result_Type.STATEMENT_ADVISE,
+          status: Advice_Level.SUCCESS,
+          target: "instances/ch/databases/events",
+          code: 3,
+        }),
+      ],
+    });
+    const { container, render, unmount } = renderIntoContainer(
+      <PlanDetailProvider
+        value={makePageState(issue, plan, { planCheckRuns: [run] })}
+      >
+        <PlanReviewSection />
+      </PlanDetailProvider>
+    );
+
+    render();
+
+    expect(container.textContent).toContain(
+      'plan.checks.sql-review-unavailable-for:{"engine":"ClickHouse"}'
+    );
+    expect(container.textContent).not.toContain("n-checks-passed");
 
     unmount();
   });

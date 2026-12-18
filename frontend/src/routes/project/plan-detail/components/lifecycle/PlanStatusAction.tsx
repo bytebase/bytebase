@@ -23,6 +23,10 @@ import {
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { issueServiceClientConnect } from "@/api";
+import {
+  PlanCheckDisplayIcon,
+  usePlanCheckDisplayText,
+} from "@/components/plan-check/PlanCheckDisplayLabel";
 import { PlanCheckResultsDrawer } from "@/components/plan-check/PlanCheckSection";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +36,7 @@ import {
 } from "@/components/ui/popover";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { principalLabel, usePrincipal } from "@/hooks/usePrincipal";
+import type { PlanCheckDisplay } from "@/lib/plan/check";
 import { displayRoleTitleFromList } from "@/lib/role";
 import { cn } from "@/lib/utils";
 import { AgentDiagnosticHelpButton } from "@/modules/agent/components/AgentDiagnosticHelpButton";
@@ -48,7 +53,6 @@ import {
 } from "../../hooks/usePlanReviewState";
 import { focusPlanPhase } from "../../shell/focusPhase";
 import { usePlanDetailContext } from "../../shell/PlanDetailContext";
-import type { PlanCheckSummary } from "../../utils/phaseSummary";
 import { rowNeedsAttention } from "../../utils/planGates";
 import { reviewerLabel } from "../../utils/reviewLabels";
 import { BypassAndDeploySheet, useBypassDeploy } from "../review/bypassDeploy";
@@ -162,7 +166,7 @@ export function PlanStatusAction({
                   setOpen(false);
                   setChecksDrawerOpen(true);
                 }}
-                summary={bypass.planCheckSummary}
+                display={bypass.checksDisplay}
               />
             )}
           </div>
@@ -346,46 +350,24 @@ function ReviewGateRow({
 // Static (non-expandable) row: the header already summarizes the checks, so the
 // only affordance is a View Details link into the full drawer.
 function ChecksGateRow({
-  summary,
+  display,
   onViewDetails,
 }: {
-  summary: PlanCheckSummary;
+  display: PlanCheckDisplay;
   onViewDetails: () => void;
 }) {
   const { t } = useTranslation();
-
-  let icon: ReactNode;
-  let title: string;
-  let subtitle: string;
-  if (summary.error > 0) {
-    icon = <CircleX className="size-5 shrink-0 text-error" />;
-    title = t("plan.lifecycle.gate-checks-failed");
-    subtitle = t("plan.lifecycle.gate-checks-failed-sub", {
-      failing: summary.error,
-      passed: summary.success,
-    });
-  } else if (summary.running > 0) {
-    icon = (
-      <Loader2 className="size-5 shrink-0 animate-spin text-control-light" />
-    );
-    title = t("plan.lifecycle.gate-checks-running");
-    subtitle = t("plan.lifecycle.gate-checks-running-sub", {
-      running: summary.running,
-      passed: summary.success,
-    });
-  } else {
-    icon = <CircleCheck className="size-5 shrink-0 text-success" />;
-    title = t("plan.lifecycle.gate-checks-passed");
-    subtitle = t("plan.lifecycle.gate-checks-passed-sub", {
-      count: summary.success,
-    });
-  }
+  const text = usePlanCheckDisplayText(display);
+  const hasDetails = display.state !== "none";
 
   return (
-    <div className="flex items-center gap-3 px-4 py-3">
-      {icon}
-      <GateLabel subtitle={subtitle} title={title} />
-      {summary.total > 0 && (
+    <div
+      className="flex items-center gap-3 px-4 py-3"
+      data-testid="checks-gate-row"
+    >
+      <PlanCheckDisplayIcon className="size-5" display={display} />
+      <GateLabel subtitle={text} title={t("plan.checks.self")} />
+      {hasDetails && (
         <Button
           appearance="secondary"
           size="xs"

@@ -23,7 +23,12 @@ export interface PlanCheckSummary {
 
 // How the plan page reads one result: P0 and P1 are findings, an estimate
 // describes the SQL, and the rest say whether the SQL review ran.
-export type PlanCheckClass = "p0" | "p1" | "estimate" | "not-reviewed" | "clean";
+export type PlanCheckClass =
+  | "p0"
+  | "p1"
+  | "estimate"
+  | "not-reviewed"
+  | "clean";
 
 // The advise check's code for an engine without a rule-based SQL review.
 const UNSUPPORTED_CODE = 3;
@@ -112,7 +117,11 @@ export const getPlanCheckDisplay = (
   const results = planCheckRuns.flatMap((run) => run.results);
   const byTarget = new Map<
     string,
-    { p0: PlanCheckRun_Result[]; p1: PlanCheckRun_Result[]; notReviewed: boolean }
+    {
+      p0: PlanCheckRun_Result[];
+      p1: PlanCheckRun_Result[];
+      notReviewed: boolean;
+    }
   >();
   let p0 = 0;
   let p1 = 0;

@@ -6,9 +6,10 @@ import {
   Loader2,
   MessagesSquare,
 } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { usePlanCheckDisplayText } from "@/components/plan-check/PlanCheckDisplayLabel";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
 import type { Plan } from "@/types/proto-es/v1/plan_service_pb";
 import { BypassAndDeploySheet, useBypassDeploy } from "./bypassDeploy";
@@ -22,39 +23,31 @@ export function ReviewReadinessFooter({
 }) {
   const { t } = useTranslation();
   const bypass = useBypassDeploy(issue, plan);
-  const { state, checks, weight, creating, triggerDeploy } = bypass;
+  const { state, checks, checksDisplay, weight, creating, triggerDeploy } =
+    bypass;
+  const checksDisplayText = usePlanCheckDisplayText(checksDisplay);
 
   if (state.kind === "hidden") return null;
 
-  // Each non-zero count is its own "·"-separated segment with a leading dot, so
-  // empty buckets (e.g. "0 checks passed") are dropped rather than shown.
-  const checkSegments: { key: string; node: ReactNode }[] = [];
-  if (checks.error > 0) {
-    checkSegments.push({
-      key: "failed",
-      node: (
-        <span className="whitespace-nowrap text-error">
-          {t("plan.review.footer.n-checks-failed", { count: checks.error })}
-        </span>
-      ),
-    });
-  }
-  if (checks.success > 0) {
-    checkSegments.push({
-      key: "passed",
-      node: (
-        <span className="whitespace-nowrap">
-          {t("plan.review.footer.n-checks-passed", { count: checks.success })}
-        </span>
-      ),
-    });
-  }
-  const checkCounts = checkSegments.map((segment) => (
-    <Fragment key={segment.key}>
+  const checksText =
+    checksDisplay.state === "none" ? undefined : (
+      <span
+        className={cn(
+          "whitespace-nowrap",
+          (checksDisplay.state === "stopped" ||
+            (checksDisplay.state === "done" && checksDisplay.p0 > 0)) &&
+            "text-error"
+        )}
+      >
+        {checksDisplayText}
+      </span>
+    );
+  const checkCounts = checksText && (
+    <>
       <span>·</span>
-      {segment.node}
-    </Fragment>
-  ));
+      {checksText}
+    </>
+  );
 
   return (
     <div
@@ -101,10 +94,8 @@ export function ReviewReadinessFooter({
               {t("plan.review.footer.approved-but-checks-failed")}
             </div>
             <div className="text-xs text-control-placeholder">
-              {t("plan.review.footer.errors-passed-not-created", {
-                count: checks.error,
-                passed: checks.success,
-              })}
+              {checksDisplayText} ·{" "}
+              {t("plan.review.footer.rollout-not-created")}
             </div>
           </div>
         </>
