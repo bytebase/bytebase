@@ -715,6 +715,7 @@ func (s *Store) updatePendingTaskRuns(ctx context.Context, taskRuns []*TaskRunMe
 		WHERE (project, id) IN (
 			SELECT project, id FROM task_run
 			WHERE (project, id) IN (SELECT * FROM unnest(?::TEXT[], ?::BIGINT[])) AND status = ?
+			ORDER BY project, id
 			FOR UPDATE SKIP LOCKED
 		)
 	`, set, projects, ids, storepb.TaskRun_PENDING.String()).ToSQL()
