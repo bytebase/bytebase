@@ -2192,23 +2192,27 @@ function parseStatement(statement: string): {
   };
 }
 
+// A target that fails to load is still listed by its name, and must not keep
+// the others from loading.
 async function fetchTargets(targets: string[]) {
   const groups = await Promise.all(
     targets.filter(isValidDatabaseGroupName).map((target) =>
-      useAppStore.getState().getOrFetchDBGroupByName(target, {
-        silent: true,
-        view: DatabaseGroupView.FULL,
-      })
+      useAppStore
+        .getState()
+        .getOrFetchDBGroupByName(target, {
+          silent: true,
+          view: DatabaseGroupView.FULL,
+        })
+        .catch(() => undefined)
     )
   );
   const databaseNames = [
     ...targets.filter(isValidDatabaseName),
     ...groups.flatMap((group) =>
-      (group.matchedDatabases ?? []).map((database) => database.name)
+      (group?.matchedDatabases ?? []).map((database) => database.name)
     ),
   ];
   if (databaseNames.length > 0) {
-    // A target that fails to load is still listed by its name.
     await useAppStore
       .getState()
       .batchGetOrFetchDatabases(databaseNames, true)
