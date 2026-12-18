@@ -183,18 +183,41 @@ func storedPlanTargetsIfFound(ctx context.Context, s *store.Store, name string) 
 
 // issuePlanTargets returns every target of the issue's plan.
 func issuePlanTargets(ctx context.Context, s *store.Store, name string) ([]string, error) {
+	targets, _, err := issuePlanTargetsIfFound(ctx, s, name)
+	return targets, err
+}
+
+func issuePlanTargetsIfFound(ctx context.Context, s *store.Store, name string) ([]string, bool, error) {
 	projectID, uid, err := common.GetProjectIDIssueUID(name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, false, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	issue, err := s.GetIssue(ctx, &store.FindIssueMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectIDs: []string{projectID}, UID: &uid})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, false, connect.NewError(connect.CodeInternal, err)
 	}
-	if issue == nil || issue.PlanUID == nil {
+	if issue == nil {
+		return nil, false, nil
+	}
+	if issue.PlanUID == nil {
+		return nil, true, nil
+	}
+	targets, err := storedPlanTargets(ctx, s, common.FormatPlan(projectID, *issue.PlanUID))
+	return targets, true, err
+}
+
+// newIssuePlanTargets returns the targets of the plan a new issue in projectID
+// is created for. The handler reads the plan's ID in projectID and ignores the
+// project the plan name carries.
+func newIssuePlanTargets(ctx context.Context, s *store.Store, projectID, plan string) ([]string, error) {
+	if plan == "" {
 		return nil, nil
 	}
-	return storedPlanTargets(ctx, s, common.FormatPlan(projectID, *issue.PlanUID))
+	_, planID, err := common.GetProjectIDPlanID(plan)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	return storedPlanTargets(ctx, s, common.FormatPlan(projectID, planID))
 }
 
 func requestAs[T any](msg any) (T, error) {
@@ -259,26 +282,36 @@ func batchRunTasksTargets(ctx context.Context, s *store.Store, msg any) ([]strin
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	var targets []string
+	names := map[int64]string{}
+	var ids []int64
 	for _, name := range r.GetTasks() {
 		_, _, _, taskID, err := common.GetProjectIDPlanIDStageIDTaskID(name)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		}
-		tasks, err := s.ListTasks(ctx, &store.TaskFind{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, PlanID: &planID, ID: &taskID})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+		if _, ok := names[taskID]; !ok {
+			names[taskID] = name
+			ids = append(ids, taskID)
 		}
-		if len(tasks) == 0 {
-			targets = append(targets, name)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	tasks, err := s.ListTasks(ctx, &store.TaskFind{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, PlanID: &planID, IDs: &ids})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	var targets []string
+	for _, task := range tasks {
+		delete(names, task.ID)
+		if task.DatabaseName != nil {
+			targets = append(targets, common.FormatDatabase(task.InstanceID, *task.DatabaseName))
+		} else {
+			targets = append(targets, common.FormatInstance(task.InstanceID))
 		}
-		for _, task := range tasks {
-			if task.DatabaseName != nil {
-				targets = append(targets, common.FormatDatabase(task.InstanceID, *task.DatabaseName))
-			} else {
-				targets = append(targets, common.FormatInstance(task.InstanceID))
-			}
-		}
+	}
+	for _, name := range names {
+		targets = append(targets, name)
 	}
 	return targets, nil
 }
@@ -296,25 +329,29 @@ func createIssueTargets(ctx context.Context, s *store.Store, msg any) ([]string,
 	if err != nil {
 		return nil, err
 	}
-	if r.GetIssue().GetPlan() == "" {
-		return nil, nil
+	projectID, err := common.GetProjectID(r.GetParent())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	return storedPlanTargets(ctx, s, r.GetIssue().GetPlan())
+	return newIssuePlanTargets(ctx, s, projectID, r.GetIssue().GetPlan())
 }
 
-// updateIssueTargets judges the stored issue's plan, and the plan an
-// allow_missing update would create the issue with.
+// updateIssueTargets judges the stored issue's plan, or, when allow_missing
+// creates the issue, the plan it is created for.
 func updateIssueTargets(ctx context.Context, s *store.Store, msg any) ([]string, error) {
 	r, err := requestAs[*v1pb.UpdateIssueRequest](msg)
 	if err != nil {
 		return nil, err
 	}
-	targets, err := issuePlanTargets(ctx, s, r.GetIssue().GetName())
-	if err != nil || r.GetIssue().GetPlan() == "" {
+	targets, found, err := issuePlanTargetsIfFound(ctx, s, r.GetIssue().GetName())
+	if err != nil || found {
 		return targets, err
 	}
-	sent, err := storedPlanTargets(ctx, s, r.GetIssue().GetPlan())
-	return append(targets, sent...), err
+	projectID, _, err := common.GetProjectIDIssueUID(r.GetIssue().GetName())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	return newIssuePlanTargets(ctx, s, projectID, r.GetIssue().GetPlan())
 }
 
 func runReviewTargets(ctx context.Context, s *store.Store, msg any) ([]string, error) {
@@ -336,7 +373,7 @@ func updateIssueCommentTargets(ctx context.Context, s *store.Store, msg any) ([]
 	if err != nil {
 		return nil, err
 	}
-	if !hasPath(r.GetUpdateMask(), "thread_state") {
+	if !hasPath(r.GetUpdateMask(), "thread_state") || r.GetIssueComment().GetThreadState() != v1pb.IssueComment_RESOLVED {
 		return nil, nil
 	}
 	return issuePlanTargets(ctx, s, r.GetParent())
