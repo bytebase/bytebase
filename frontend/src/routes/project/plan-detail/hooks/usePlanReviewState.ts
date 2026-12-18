@@ -110,7 +110,7 @@ export function usePlanReviewState(): PlanReviewState | undefined {
 }
 
 // The plan checks' rows: the SQL review advice and the gh-ost dry run by
-// their results, and the run itself while it has none to show.
+// their results, and the run itself while it is unfinished or stopped.
 function planCheckRows(
   planCheckRuns: readonly PlanCheckRun[]
 ): AutomatedReviewRow[] {

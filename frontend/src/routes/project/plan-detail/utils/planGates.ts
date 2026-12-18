@@ -298,9 +298,9 @@ export const statementReportFails = (runs: readonly PlanCheckRun[]): boolean =>
     )
   );
 
-// The plan check run while it has no results to show: queued, running, or
-// stopped before producing any, as when its targets cannot be derived. The
-// server creates the rollout only once the current run is DONE.
+// The plan check run while it is queued or running, and whenever it stopped,
+// including a time-out that keeps its reason in one ERROR result. The server
+// creates the rollout only once the current run is DONE.
 export function planCheckRunRow(
   runs: readonly PlanCheckRun[]
 ): AutomatedReviewRow | undefined {
