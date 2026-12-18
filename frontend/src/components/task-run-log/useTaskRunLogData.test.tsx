@@ -11,7 +11,10 @@ import {
 import type { Sheet } from "@/types/proto-es/v1/sheet_service_pb";
 import { silentContextKey } from "@/api/context-key";
 import type { UseTaskRunLogDataResult } from "./useTaskRunLogData";
-import { useTaskRunLogData } from "./useTaskRunLogData";
+import {
+  useFinishedTaskRunLogEntries,
+  useTaskRunLogData,
+} from "./useTaskRunLogData";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -547,5 +550,74 @@ describe("useTaskRunLogData run lookup", () => {
     await hook.flush();
     expect(mocks.getTaskRun).not.toHaveBeenCalled();
     hook.unmount();
+  });
+});
+
+describe("useFinishedTaskRunLogEntries", () => {
+  const renderBoth = (taskRunName: string, status: TaskRun_Status) => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    let finished: ReturnType<typeof useFinishedTaskRunLogEntries> | undefined;
+    const Probe = () => {
+      finished = useFinishedTaskRunLogEntries(taskRunName, status);
+      useTaskRunLogData(taskRunName, status);
+      return null;
+    };
+    act(() => {
+      root.render(<Probe />);
+    });
+    return {
+      finished: () => finished as ReturnType<typeof useFinishedTaskRunLogEntries>,
+      unmount: () => act(() => root.unmount()),
+    };
+  };
+  const flush = () =>
+    act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+  test("shares one request with the log viewer for a finished run", async () => {
+    mocks.rolloutsByName = { [ROLLOUT_NAME]: makeRolloutWithTask() };
+    mocks.getSheetByName.mockReturnValue(makeSheet("select 1", 8));
+    const entries = [
+      create(TaskRunLogEntrySchema, {
+        type: TaskRunLogEntry_Type.COMMAND_EXECUTE,
+        commandExecute: { statement: "select 1" },
+      }),
+    ];
+    mocks.getTaskRunLog.mockResolvedValue({ entries });
+
+    const view = renderBoth(`${TASK_NAME}/taskRuns/shared`, TaskRun_Status.DONE);
+    expect(view.finished().status).toBe("loading");
+    await flush();
+
+    expect(mocks.getTaskRunLog).toHaveBeenCalledTimes(1);
+    expect(view.finished()).toEqual({ entries, status: "success" });
+    view.unmount();
+  });
+
+  test("a request a running run started does not answer for its finished log", async () => {
+    const taskRunName = `${TASK_NAME}/taskRuns/running-then-done`;
+    mocks.getTaskRunLog.mockReturnValueOnce(new Promise(() => {}));
+    const running = renderHook(taskRunName, TaskRun_Status.RUNNING);
+    mocks.getTaskRunLog.mockResolvedValue({ entries: [] });
+
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    let finished: ReturnType<typeof useFinishedTaskRunLogEntries> | undefined;
+    const Probe = () => {
+      finished = useFinishedTaskRunLogEntries(taskRunName, TaskRun_Status.DONE);
+      return null;
+    };
+    act(() => {
+      root.render(<Probe />);
+    });
+    await flush();
+
+    expect(mocks.getTaskRunLog).toHaveBeenCalledTimes(2);
+    expect(finished?.status).toBe("success");
+    act(() => root.unmount());
+    running.unmount();
   });
 });

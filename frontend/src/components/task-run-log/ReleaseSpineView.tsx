@@ -92,6 +92,8 @@ export interface ReleaseSpineViewProps {
   diagnosticHelp?: ReactNode;
   // The task was skipped: no file is about to apply.
   skipped?: boolean;
+  // A declarative release: one file and no count line.
+  declarative?: boolean;
 }
 
 const STATUS_VARIANT: Record<
@@ -121,11 +123,12 @@ export function ReleaseSpineView({
   revisionsLink,
   diagnosticHelp,
   skipped,
+  declarative = false,
 }: ReleaseSpineViewProps) {
   const { t } = useTranslation();
   const spine = useMemo(
-    () => buildReleaseSpine({ files, entries, run, state, rerun }),
-    [files, entries, run, state, rerun]
+    () => buildReleaseSpine({ files, entries, run, state, rerun, declarative }),
+    [files, entries, run, state, rerun, declarative]
   );
   const [loads, setLoads] = useState<SpineLoads>({});
   const items = useMemo(() => windowSpine(spine.items, loads), [spine, loads]);
@@ -299,16 +302,19 @@ export function ReleaseSpineView({
     const file = { version: section.version, path: section.path };
     const note = deletedNote(section);
     const help = diagnosticTarget === section ? diagnosticHelp : undefined;
+    // Below 640px the path takes a second line. A help button needs the
+    // room, and a declarative release's long version leaves the path none.
+    const stacked = Boolean(help) || declarative;
     const pathLink = (
       <span
         className={cn(
           "flex min-w-0 items-center gap-x-1",
-          help && "col-start-1 row-start-2 items-start sm:items-center"
+          stacked && "col-start-1 row-start-2 items-start sm:items-center"
         )}
       >
         <FilePath
           label={section.path || section.version}
-          wrap={Boolean(help)}
+          wrap={stacked}
           onOpen={
             onOpenFile
               ? () => onOpenFile(file, openContextOf(section))
@@ -357,10 +363,16 @@ export function ReleaseSpineView({
         >
           <Chevron open={open} />
           <span className="tabular-nums text-control">{section.version}</span>
-          <Badge variant={STATUS_VARIANT[section.status]}>
-            {note && section.status === "applied"
-              ? t("task-run.spine.status.applied-again")
-              : statusLabel(section.status)}
+          <Badge
+            variant={
+              section.upToDate ? "default" : STATUS_VARIANT[section.status]
+            }
+          >
+            {section.upToDate
+              ? t("task-run.spine.status.up-to-date")
+              : note && section.status === "applied"
+                ? t("task-run.spine.status.applied-again")
+                : statusLabel(section.status)}
           </Badge>
         </CollapsibleTrigger>
         {/* Outside the toggle: a focusable icon cannot nest in a button. */}
@@ -377,11 +389,11 @@ export function ReleaseSpineView({
         <div
           className={cn(
             "flex items-center gap-x-2 px-3 py-1.5",
-            help && "grid grid-cols-[minmax(0,1fr)_auto] gap-y-1 sm:flex"
+            stacked && "grid grid-cols-[minmax(0,1fr)_auto] gap-y-1 sm:flex"
           )}
           data-testid={`spine-file-${section.version}-row`}
         >
-          {help ? (
+          {stacked ? (
             <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-x-2 sm:shrink-0">
               {identity}
             </div>
@@ -389,7 +401,7 @@ export function ReleaseSpineView({
             identity
           )}
           {pathLink}
-          <span className={cn("flex-1", help && "hidden sm:block")} />
+          <span className={cn("flex-1", stacked && "hidden sm:block")} />
           {help ? (
             <div className="col-start-2 row-start-1 shrink-0 justify-self-end font-sans">
               {help}
@@ -399,7 +411,7 @@ export function ReleaseSpineView({
             <span
               className={cn(
                 "shrink-0 tabular-nums text-control-light",
-                help &&
+                stacked &&
                   "col-start-2 row-start-2 self-start justify-self-end sm:self-auto"
               )}
             >
@@ -619,9 +631,11 @@ export function ReleaseSpineView({
       className="flex w-full flex-col gap-y-1.5 text-xs"
       data-testid="release-spine"
     >
-      <div className="text-control-light" data-testid="spine-count">
-        {countLine(counts, t)}
-      </div>
+      {declarative ? null : (
+        <div className="text-control-light" data-testid="spine-count">
+          {countLine(counts, t)}
+        </div>
+      )}
       <div className="w-full overflow-hidden rounded-sm border border-block-border bg-control-bg/50 font-mono">
         {items.map(renderItem)}
         {showFailedFallback

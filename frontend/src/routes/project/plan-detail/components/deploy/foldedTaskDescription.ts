@@ -2,6 +2,7 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { TFunction } from "i18next";
 import {
   firstLineOf,
+  parseDeclarativeReleaseError,
   parseReleaseFileError,
 } from "@/components/task-run-log/model";
 import { StatementType } from "@/types/proto-es/v1/common_pb";
@@ -177,10 +178,13 @@ export function foldedTaskDescription({
     case Task_Status.FAILED: {
       const error = latestTaskRun?.detail ?? "";
       const fileError = isRelease ? parseReleaseFileError(error) : undefined;
+      const message =
+        fileError?.message ??
+        (isRelease ? parseDeclarativeReleaseError(error) : undefined) ??
+        error;
       return {
         version: fileError?.version,
-        text:
-          firstLineOf(fileError?.message ?? error) || statusLabel(task.status),
+        text: firstLineOf(message) || statusLabel(task.status),
         tone: "error",
       };
     }

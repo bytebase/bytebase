@@ -127,6 +127,9 @@ export interface SpineFileSection {
   error?: string;
   // The failed section has no failed command row to show the error on.
   noStatement?: boolean;
+  // A declarative release's done section that ran no statement: the database
+  // already matched the schema.
+  upToDate?: boolean;
   // The database had a revision of this version that was deleted, so the
   // version runs again. Noted at rollout creation with who and when; after it,
   // only the run tells, and neither is known.

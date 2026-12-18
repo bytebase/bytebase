@@ -12,7 +12,10 @@ import { cn } from "@/lib/utils";
 import type { Engine } from "@/types/proto-es/v1/common_pb";
 import { Release_Type } from "@/types/proto-es/v1/release_service_pb";
 import type { Task, TaskRun } from "@/types/proto-es/v1/rollout_service_pb";
-import { Task_Status } from "@/types/proto-es/v1/rollout_service_pb";
+import {
+  Task_Status,
+  TaskRun_Status,
+} from "@/types/proto-es/v1/rollout_service_pb";
 import { relativeTimeReading } from "@/utils/datetime";
 import {
   isReleaseBasedTask,
@@ -20,6 +23,7 @@ import {
 } from "@/utils/v1/issue/rollout";
 import { useOpenReleaseFile } from "../release/ReleaseFileViewer";
 import { DeployLatestTaskRunInfo } from "./DeployLatestTaskRunInfo";
+import { DeployTaskGeneratedSql } from "./DeployTaskGeneratedSql";
 import { DeployTaskPlannedFiles } from "./DeployTaskPlannedFiles";
 import { DeployTaskSkippedReason } from "./DeployTaskSkippedReason";
 import { revisionsLinkOf } from "./revisionsLink";
@@ -64,6 +68,7 @@ export function DeployTaskBody({
   const isReleaseTask = isReleaseBasedTask(task);
   const releaseName = releaseNameOfTaskV1(task);
   const release = useReleaseByName(releaseName ?? "");
+  const declarative = release?.type === Release_Type.DECLARATIVE;
   const releaseState =
     task.payload.case === "databaseUpdate"
       ? task.payload.value.releaseState
@@ -99,16 +104,21 @@ export function DeployTaskBody({
                 },
                 context,
                 stageTitle,
+                declarative,
               },
               release.vcsSource
             )
         : undefined,
-    [openViewer, release, stageTitle]
+    [openViewer, release, stageTitle, declarative]
   );
   const revisionsLink = useMemo<RevisionsLinkTarget | undefined>(() => {
-    if (!isReleaseTask || !projectId) return undefined;
+    // Only a versioned release writes revisions; a declarative run writes
+    // none, so its task has no link.
+    if (release?.type !== Release_Type.VERSIONED || !projectId) {
+      return undefined;
+    }
     return revisionsLinkOf(task.target, projectId);
-  }, [isReleaseTask, task.target, projectId]);
+  }, [release, task.target, projectId]);
   // The one state line that matters for a waiting task.
   const waitingComment = latestTaskRun
     ? getTaskRunWaitingMessage(latestTaskRun, t)
@@ -162,6 +172,10 @@ export function DeployTaskBody({
             </div>
           )}
         </div>
+      ) : declarative && latestTaskRun?.status === TaskRun_Status.DONE ? (
+        // Only a done run's log holds the whole script; a failed one stops at
+        // the failed statement, which its log opens at.
+        <DeployTaskGeneratedSql taskRun={latestTaskRun} />
       ) : !latestTaskRun && spineFiles.length > 0 && releaseState ? (
         <DeployTaskPlannedFiles
           computedAgo={computedAgo}

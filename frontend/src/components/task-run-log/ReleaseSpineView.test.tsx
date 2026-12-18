@@ -326,3 +326,57 @@ test("read-only consumers without help retain the empty-spine behavior", () => {
   expect(view.container.textContent).toBe("");
   view.unmount();
 });
+
+const renderDeclarative = (props: Partial<ReleaseSpineViewProps>) => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() =>
+    root.render(
+      createElement(ReleaseSpineView, {
+        files: [{ version: "20261127.175506", path: "schema/*.sql" }],
+        entries: [],
+        getSectionLabel: () => "",
+        declarative: true,
+        ...props,
+      })
+    )
+  );
+  return {
+    container,
+    unmount: () => {
+      act(() => root.unmount());
+      container.remove();
+    },
+  };
+};
+
+test("a declarative run has no count line and names its file by the release's path", () => {
+  const view = renderDeclarative({
+    entries: [
+      releaseFile(1, "20261127.175506", ""),
+      command(2, 3),
+      databaseSync(4, 5),
+    ],
+    run: { status: TaskRun_Status.DONE, error: "" },
+  });
+  const { container } = view;
+  expect(within(container).queryByTestId("spine-count")).toBeNull();
+  expect(
+    within(container).getByTestId("spine-file-20261127.175506-row").textContent
+  ).toContain("Applied");
+  expect(container.textContent).toContain("schema/*.sql");
+  view.unmount();
+});
+
+test("a declarative run that ran no statement reads Already up to date", () => {
+  const view = renderDeclarative({
+    entries: [releaseFile(1, "20261127.175506", ""), databaseSync(4, 5)],
+    run: { status: TaskRun_Status.DONE, error: "" },
+  });
+  expect(
+    within(view.container).getByTestId("spine-file-20261127.175506-row")
+      .textContent
+  ).toContain("Already up to date");
+  view.unmount();
+});
