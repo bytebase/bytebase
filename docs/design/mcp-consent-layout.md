@@ -1,6 +1,6 @@
 # MCP consent page: the decision stays on screen
 
-Status: accepted · 2026-11-30, title amended 2026-12-18 · implementation follows in this PR
+Status: implemented in this PR · 2026-12-18 (accepted 2026-11-30, title amended 2026-12-18)
 
 The OAuth consent page for MCP sessions (`/oauth2/consent`) ends with Deny and Allow access. On load
 they sit below the bottom of the window at every size measured. **The buttons, with the Read-write
