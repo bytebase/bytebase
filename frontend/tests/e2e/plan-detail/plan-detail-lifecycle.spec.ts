@@ -691,9 +691,9 @@ test.describe("Review advance is persona-scoped (R1/R2)", () => {
     await expect(
       dbaPage.getByText("Review in progress", { exact: true }),
     ).toBeVisible({ timeout: 10_000 });
-    await expect(
-      dbaPage.getByText("All checks passed", { exact: true }),
-    ).toBeVisible();
+    await expect(dbaPage.getByTestId("checks-gate-row")).toContainText(
+      "No findings",
+    );
   });
 });
 
@@ -764,9 +764,9 @@ test.describe("Approved with a failing ERROR check shows the checks-failing pill
     const pill = planPage.headerStatusPill(/check(s)? failing/i);
     await expect(pill).toBeVisible({ timeout: 15_000 });
     await pill.click();
-    await expect(
-      page.getByText("Some checks were not successful", { exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("checks-gate-row")).toContainText(/1 P0/, {
+      timeout: 10_000,
+    });
   });
 });
 

@@ -5,7 +5,11 @@
 // and no open thread.
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { markdownSummary } from "@/components/MarkdownEditor";
-import { classifyPlanCheckResult } from "@/lib/plan/check";
+import {
+  classifyPlanCheckResult,
+  isStoppedPlanCheckRun,
+  stoppedPlanCheckRunError,
+} from "@/lib/plan/check";
 import { isThreadRoot } from "@/stores/app/issueComment";
 import { ApprovalStatus, IssueStatus } from "@/types/proto-es/v1/common_pb";
 import {
@@ -302,19 +306,18 @@ export function planCheckRunRow(
 ): AutomatedReviewRow | undefined {
   const run = runs.find(
     (candidate) =>
-      candidate.status !== PlanCheckRun_Status.DONE &&
-      candidate.results.length === 0
+      isStoppedPlanCheckRun(candidate) ||
+      (candidate.status !== PlanCheckRun_Status.DONE &&
+        candidate.results.length === 0)
   );
   if (!run) return undefined;
-  const stopped =
-    run.status === PlanCheckRun_Status.FAILED ||
-    run.status === PlanCheckRun_Status.CANCELED;
+  const stopped = isStoppedPlanCheckRun(run);
   return {
     reviewer: "checks",
     conclusion: stopped ? "failed" : "running",
     findings: emptyFindings(),
     holdsRollout: true,
-    error: run.error || undefined,
+    error: stoppedPlanCheckRunError(run) || undefined,
     time: run.createTime,
   };
 }

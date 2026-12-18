@@ -111,30 +111,33 @@ const duplicateReportErrorFilter = (results: PlanCheckRun_Result[]) => {
   };
 };
 
+export const isStoppedPlanCheckRun = (run: PlanCheckRun): boolean =>
+  run.status === PlanCheckRun_Status.FAILED ||
+  run.status === PlanCheckRun_Status.CANCELED;
+
+// Why a run stopped. A run failed for exceeding the time limit keeps its
+// reason in an ERROR result instead of in `error`.
+export const stoppedPlanCheckRunError = (run: PlanCheckRun): string =>
+  run.error ||
+  run.results.find((result) => result.status === Advice_Level.ERROR)?.content ||
+  "";
+
 export const getPlanCheckDisplay = (
   planCheckRuns: PlanCheckRun[]
 ): PlanCheckDisplay => {
   if (planCheckRuns.length === 0) return { state: "none" };
-  const isStopped = (status: PlanCheckRun_Status) =>
-    status === PlanCheckRun_Status.FAILED ||
-    status === PlanCheckRun_Status.CANCELED;
   // A queued run arrives as STATUS_UNSPECIFIED, so anything not finished runs.
   if (
     planCheckRuns.some(
-      (run) => run.status !== PlanCheckRun_Status.DONE && !isStopped(run.status)
+      (run) =>
+        run.status !== PlanCheckRun_Status.DONE && !isStoppedPlanCheckRun(run)
     )
   ) {
     return { state: "running" };
   }
-  const stopped = planCheckRuns.find((run) => isStopped(run.status));
+  const stopped = planCheckRuns.find(isStoppedPlanCheckRun);
   if (stopped) {
-    // A run failed for exceeding the time limit keeps its reason in a result.
-    const error =
-      stopped.error ||
-      stopped.results.find((result) => result.status === Advice_Level.ERROR)
-        ?.content ||
-      "";
-    return { state: "stopped", error };
+    return { state: "stopped", error: stoppedPlanCheckRunError(stopped) };
   }
 
   const results = planCheckRuns.flatMap((run) => run.results);

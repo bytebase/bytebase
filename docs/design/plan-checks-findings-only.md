@@ -64,7 +64,8 @@ What follows from it:
 
 **D1 · The row shows P0 and P1 only, or one sentence.** In order, the first that applies:
 "No checks" with no run; "Running" for a run that is queued or running, which has no results yet;
-"Couldn't run" and the error for a stopped run; the P0 and P1 counts, each opening the drawer at its
+"Couldn't run" and the error for a stopped run (failed or canceled; a run failed for exceeding the
+time limit keeps its error in its one ERROR result, and it holds the rollout like any stopped run); the P0 and P1 counts, each opening the drawer at its
 level; "SQL review isn't available for ClickHouse" when no database got a review and nothing was
 found; "No findings", which opens the drawer. The engine's name comes from the databases'
 instances; with several such engines, or before the instances load, the row reads "SQL review isn't
