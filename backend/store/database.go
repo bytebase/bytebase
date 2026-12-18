@@ -70,6 +70,12 @@ type BatchUpdateDatabases struct {
 	EnvironmentID *string
 }
 
+// DatabaseKey is the primary key of a database.
+type DatabaseKey struct {
+	InstanceID   string
+	DatabaseName string
+}
+
 // FindDatabaseMessage is the message for finding databases.
 type FindDatabaseMessage struct {
 	// Workspace filters databases by the parent instance's workspace.
@@ -82,6 +88,8 @@ type FindDatabaseMessage struct {
 	DatabaseName           *string
 	DatabaseNames          []string
 	Engine                 *storepb.Engine
+	// Keys finds databases by primary key. An empty set matches no database.
+	Keys *[]DatabaseKey
 	// When this is used, we will return databases from archived instances or environments.
 	// This is used for existing tasks with archived databases.
 	ShowDeleted bool
@@ -148,6 +156,13 @@ func (s *Store) ListDatabases(ctx context.Context, find *FindDatabaseMessage) ([
 	}
 	if len(find.DatabaseNames) > 0 {
 		where.And("db.name = ANY(?)", find.DatabaseNames)
+	}
+	if v := find.Keys; v != nil {
+		instances, names := make([]string, 0, len(*v)), make([]string, 0, len(*v))
+		for _, key := range *v {
+			instances, names = append(instances, key.InstanceID), append(names, key.DatabaseName)
+		}
+		where.And("(db.instance, db.name) IN (SELECT * FROM unnest(?::TEXT[], ?::TEXT[]))", instances, names)
 	}
 	if v := find.Engine; v != nil {
 		where.And("instance.metadata->>'engine' = ?", v.String())

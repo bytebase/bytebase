@@ -1630,15 +1630,19 @@ func ensureProjectInstanceIsActive(ctx context.Context, stores *store.Store, ins
 	if instance.ProjectID == nil {
 		return nil
 	}
+	return ensureProjectIsActive(ctx, stores, *instance.ProjectID)
+}
+
+func ensureProjectIsActive(ctx context.Context, stores *store.Store, projectID string) error {
 	project, err := stores.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
-		ResourceID: instance.ProjectID,
+		ResourceID: &projectID,
 	})
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get instance project"))
 	}
 	if project == nil || project.Deleted {
-		return connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", *instance.ProjectID))
+		return connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
 	}
 	return nil
 }
