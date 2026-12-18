@@ -53,6 +53,11 @@ func TestIsAllowedDynamicClientRedirectURI(t *testing.T) {
 		// Antigravity.
 		{name: "antigravity callback", uri: "https://antigravity.google/oauth-callback", want: true},
 		{name: "antigravity wrong path", uri: "https://antigravity.google/evil", want: false},
+		{name: "antigravity remote path on app host", uri: "https://antigravity.google/oauth/callback", want: false},
+		{name: "antigravity remote agents callback", uri: "https://antigravity.google.com/oauth/callback", want: false},
+		{name: "antigravity encoded letter", uri: "https://antigravity.google/oauth%2Dcallback", want: false},
+		{name: "claude encoded slash", uri: "https://claude.ai/api/mcp%2Fauth_callback", want: false},
+		{name: "chatgpt encoded slash in connector id", uri: "https://chatgpt.com/connector/oauth/abc%2F..%2Fevil", want: false},
 
 		// Cursor IDE / cursor-agent CLI — fixed cloud MCP OAuth callback.
 		{name: "cursor.com callback", uri: "https://www.cursor.com/agents/mcp/oauth/callback", want: true},

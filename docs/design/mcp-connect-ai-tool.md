@@ -1,12 +1,13 @@
 # MCP settings page: connect your AI tool
 
-Status: implemented; D4 revised 2026-11-30 · [BYT-10594](https://linear.app/bytebase/issue/BYT-10594)
+Status: implemented; D4 revised 2026-11-30; D11 and D12 added 2026-12-16; D12 revised 2026-12-18 · [BYT-10594](https://linear.app/bytebase/issue/BYT-10594), [BYT-10613](https://linear.app/bytebase/issue/BYT-10613)
 
 The workspace MCP settings page tells a user how to connect one AI tool to this Bytebase instance.
 **The section becomes three numbered steps: add Bytebase to your AI tool, sign in, try a prompt.
 Step 1 shows one way per tool, the easiest one that works for that tool. Every other way lives in
 the setup guide in the docs.**
-Frontend only: no proto, API, store or migration change.
+No proto, store or migration change. The one backend change tightens the rule for hosted sign-in
+callbacks (see "Sign-in callbacks").
 
 The mock-ups and the four prototype variants are kept outside the repo.
 
@@ -37,7 +38,7 @@ The page can only offer what the tool supports. How each fact was checked is in 
 | Claude Desktop | The config file `claude_desktop_config.json` takes only servers that Claude starts with a command. An entry with a URL and no command is skipped, and the app says so in a dialog. A connector takes a URL but connects from Anthropic's servers. An MCP Bundle (`.mcpb`) installs with a double-click. | The package opens the browser when Claude Desktop starts it | Read in the app's code, build of 2026-11-21. The dialog was not triggered. |
 | Codex | `codex mcp add <name> --url <url>`. The CLI, the IDE extension and the desktop app share one config file. | The add command signs in at once (its `--oauth-client-registration` option is "for the immediate login only"); `codex mcp login <name>` if no browser window opened | `codex mcp add --help` and `codex mcp login --help`, CLI 0.171.0; OpenAI's Codex MCP docs |
 | Copilot CLI | `copilot mcp add --transport http <name> <url>` | Before 1.0.116, starting the CLI opens the browser. From 1.0.116 it waits for `/mcp auth <name>`. | Copilot CLI release notes, 1.0.116-0; its MCP docs |
-| Gemini CLI | `gemini mcp add --transport http <name> <url>` | `/mcp auth <name>` | Gemini CLI MCP docs. Its successor is tracked in [BYT-10613](https://linear.app/bytebase/issue/BYT-10613). |
+| Antigravity | No command in the app. The app, the CLI and the IDE read one global file, `~/.gemini/config/mcp_config.json`, and an entry takes the URL in `serverUrl`. The app has no field for a custom server. | The server shows an error until the user clicks Authenticate. The browser sign-in ends on Google's page with a code, which the user pastes back into the app. | The app, 2.41.1 on macOS, against a local Bytebase; [Antigravity MCP docs](https://antigravity.google/docs/mcp) |
 | VS Code | A link that starts with `vscode:mcp/install?` and carries the server as URL-encoded JSON opens VS Code on that server's page, with an Install button. `code --add-mcp '<json>'` does the same from a terminal. | VS Code asks to sign in the first time it uses the server | `code --help`, VS Code 1.145.2, for the command. The link handler was read in the installed app's code; the link was not clicked through. |
 
 For Claude Desktop this leaves one path that works against a private instance today: a command
@@ -72,6 +73,33 @@ Read in the app's code and seen in its logs, version 6.28899.6 on macOS.
 
 The example has to give a valid file from each state it is sent. For both `mcpServers` states it is one
 rule: put `bytebase` right after the `{` of `mcpServers`, with a comma only if a server follows.
+
+## Antigravity and its config file
+
+Seen in the app, version 2.41.1 on macOS.
+
+| What the user does | What Antigravity does |
+|---|---|
+| Opens **Plugins > Installed** | Lists **MCP Servers**, with two icon buttons: copy (tooltip **Copy Config File Path**) and **+**. **+** offers only Google's catalog and does not open the file. |
+| Edits the file while the app runs | Nothing. It reads the file when it starts. |
+| Quits and opens the app again | Lists the new server. Quitting does not write the file. |
+| Leaves the file empty | Treats it as no servers |
+| Starts the app with a Bytebase entry | Registers a client at once, before anyone clicks Authenticate, and shows the server as unauthorized |
+
+Google's docs call the page "Customizations". The app calls it Plugins, and the page says what the app
+shows.
+
+## Sign-in callbacks
+
+A tool signs in through dynamic client registration, and registration names the callback that
+receives the code. Bytebase accepts a callback on localhost, a native-app scheme, or a hosted
+callback on its list: an exact `https` host, the default port, and an exact path or a fixed path
+prefix, with no `.` or `..` segments and no percent-encoding, so the path checked is the path the
+browser requests.
+
+Antigravity documents two callbacks: `https://antigravity.google/oauth-callback` for the app, CLI and
+IDE, and `https://antigravity.google.com/oauth/callback` for Remote Agents. The first is on the list;
+the second is not (D12).
 
 ## Decisions
 
@@ -144,6 +172,7 @@ other way link to their own part of the guide.
 | Setup guide | `https://docs.bytebase.com/integrations/mcp/setup` |
 | See an example, on Claude Desktop | `https://docs.bytebase.com/integrations/mcp/setup#claude-desktop` |
 | VS Code setup guide, on VS Code | `https://docs.bytebase.com/integrations/mcp/setup#vs-code` |
+| Antigravity setup guide, on Antigravity | `https://docs.bytebase.com/integrations/mcp/setup#antigravity` |
 
 **D8 · A control that carries the External URL is off until the URL is set.** See "States". A tool
 set up with the placeholder address cannot reach Bytebase, and the failure shows later, in the tool,
@@ -157,7 +186,32 @@ and the two words come from the consent page's own string, so the two cannot dri
 terminal", the file name, "Add to your AI tool's MCP config", "Ask your AI tool". The copy button
 sits in the strip, so it never covers the text, and a long command wraps instead of being cut off.
 
+**D11 · Antigravity replaces Gemini CLI.** Google presents Antigravity CLI as the successor to Gemini
+CLI, and one Antigravity entry covers its app, CLI and IDE. The tab gives four steps: copy the config
+file path from **Plugins > Installed**, open the file, paste the entry and save, quit and open the app
+again. Step 2 says where Authenticate is and that the code from the browser goes back into the app.
+
+- *The entry is a whole file.* An empty file is the common case and the app accepts it. When
+  `mcpServers` already lists servers, the step says where the `bytebase` entry goes, before the
+  paste it overrides (D4's rule). Unlike Claude Desktop's file, this one holds nothing else.
+- *The app is the surface the tab describes.* The CLI and the IDE read the same file, so step 1 should
+  work for them; neither was tested. The tab links to the guide's Antigravity part (D7), which gives `agy mcp add` and sign-in
+  from the CLI's `/mcp`.
+- *Reopening is a step.* The app reads the file only when it starts.
+
+Rejected: keeping Gemini CLI beside Antigravity, which is two tabs for one vendor's tool; and
+`agy mcp add`, which needs the CLI, while the app does not put `agy` on the path.
+
+**D12 · A callback goes on the list when a tab's steps lead to it and it has been tested.** A tab
+promises that what it walks through works, so the callback its steps reach must be accepted. Any
+other callback a vendor documents for the same tool stays off the list until a change tests it,
+since each one widens where a code can be sent. The Antigravity tab walks through the app, whose
+callback is accepted. Remote Agents' callback stays off: no Remote Agent has been run, and they run
+on Google's servers, so they reach only a Bytebase on the public internet.
+
 ## Copy
+
+A step that points at a control with no visible label draws its icon and names its tooltip.
 
 | Place | Text |
 |---|---|
@@ -170,7 +224,7 @@ sits in the strip, so it never covers the text, and a long command wraps instead
 | Step 2, Claude Desktop | Open Claude Desktop again. In the browser window that opens, sign in to Bytebase and click Allow access. |
 | Step 2, Codex | The command opens a browser window. Sign in to Bytebase and click Allow access. If no window opened, run codex mcp login bytebase. |
 | Step 2, Copilot CLI | Start Copilot CLI. In the browser window that opens, sign in to Bytebase and click Allow access. If no window opens, run /mcp auth bytebase in Copilot CLI. |
-| Step 2, Gemini CLI | In Gemini CLI, run /mcp auth bytebase. In the browser window that opens, sign in to Bytebase and click Allow access. |
+| Step 2, Antigravity | In Antigravity, open **Plugins > Installed** and click **Authenticate** next to bytebase. In the browser window that opens, sign in to Bytebase and click Allow access. Paste the code it shows into Antigravity and click **Submit**. |
 | Step 3 | Try a prompt |
 | Claude Desktop, 1 | In Claude Desktop, click your name in the lower-left corner, then **Settings > Desktop app > Extensions**. Under **Local MCP servers**, click **Edit config**. A folder opens. |
 | Claude Desktop, 2 | Quit Claude Desktop completely. Closing its window leaves it running. |
@@ -178,10 +232,14 @@ sits in the strip, so it never covers the text, and a long command wraps instead
 | Claude Desktop, inside 3 | If it is empty, holds only `{}`, or already has `mcpServers`, follow the example instead of step 4. (See an example) |
 | Claude Desktop, 4 | Paste this right after the first `{` and save the file. |
 | Claude Desktop, below | Requires Node.js 20 or later. |
+| Antigravity, 1 | In Antigravity, click **Plugins**, then **Installed**. Next to **MCP Servers**, click the copy icon (**Copy Config File Path**). |
+| Antigravity, 2 | Open the file at that path in a text editor. |
+| Antigravity, 3 | If it already lists servers under `mcpServers`, put the `bytebase` entry right after the `{` of `mcpServers`, followed by a comma. Otherwise paste this as the whole file. Save it. |
+| Antigravity, 4 | Quit Antigravity and open it again. |
 
-Claude Desktop's menu path, section title, button and file name are the app's own words. The section
-is named because Edit config is a button inside it and not one more menu item. They are constants in the
-component and are not translated.
+Claude Desktop's and Antigravity's menu paths, section titles, buttons and file names are the apps'
+own words. The Claude Desktop section is named because Edit config is a button inside it and not one
+more menu item. They are constants in the component and are not translated.
 
 ## States
 
@@ -205,8 +263,16 @@ now" link, stays the way to fix it.
 - **This needs `@bytebase/bytebase-mcp` 0.1.1.** Version 0.1.0 does not give Bytebase tools to Code and
   Cowork sessions ([BYT-10611](https://linear.app/bytebase/issue/BYT-10611)).
 - **Windows is not tested.** Quitting there goes through the system tray icon.
-- **The links into the setup guide lead nowhere until the guide is published.** The page and its two
-  parts were checked on the docs preview. See "Scope".
+- **Antigravity's CLI and IDE are not tested.** The app was tested end to end; the CLI and IDE use
+  the same callback.
+- **Antigravity Remote Agents cannot sign in.** Their callback is not accepted (D12), so their
+  registration fails with `invalid_redirect_uri`.
+- **A pasted code can be phished.** Antigravity's app callback shows the code to the user, so
+  someone who sends a user a consent link for a client they registered can ask for that code. No
+  callback rule prevents it; a warning on the consent page for such callbacks is a follow-up.
+- **The links into the setup guide lead nowhere until the guide is published.** The page and its
+  Claude Desktop and VS Code parts were checked on the docs preview; its Antigravity part is not
+  written yet. See "Scope".
 
 ## Scope
 
@@ -214,19 +280,24 @@ now" link, stays the way to fix it.
    - `frontend/src/routes/workspace/mcp/MCPConnectSection.tsx` holds the section;
      `frontend/src/routes/workspace/MCPPage.tsx` only composes the page.
    - `MCPConnectSection.test.tsx`: no command uses a flag its CLI does not have; the Claude Desktop
-     entry starts the npm package with this instance's address; the VS Code link carries the
-     endpoint; step 2 follows the selected tool; one test per row of "States".
+     entry starts the npm package with this instance's address; the Antigravity entry is a valid file
+     with this instance's endpoint in `serverUrl`; the VS Code link carries the endpoint; step 2
+     follows the selected tool; one test per row of "States".
+   - `backend/api/oauth2/oauth2.go`, `isAllowedHostedRedirectURI`: rejects percent-encoding in a
+     hosted callback's path, with tests on several hosts; the Remote Agents callback stays rejected
+     (D12).
    - `frontend/tests/e2e/workspace/workspace-mcp-policy.spec.ts`: the assertion that read the
      removed description now reads the "Sign in" step.
 2. **The setup guide**, in the docs repository ([bytebase/bytebase.com#307](https://github.com/bytebase/bytebase.com/pull/307)),
    at `/integrations/mcp/setup`. A part per tool with the other ways to connect, a before-and-after
-   example of the Claude Desktop file, the `code --add-mcp` command, and troubleshooting. It has to
-   be published before this change ships, so the three links in D7 land on a page that exists.
+   example of the Claude Desktop file, the `code --add-mcp` command, and troubleshooting. For D11 it
+   gains an Antigravity part, with `agy mcp add` and sign-in from the CLI's `/mcp`, and keeps the
+   Gemini CLI command that leaves the page. It has to
+   be published before this change ships, so the links in D7 land on a page that exists.
 3. **An npm release** of `@bytebase/bytebase-mcp` with the Claude Desktop fixes.
 
 ## Not in this PR
 
 - The bundle and its release.
-- Replacing the Gemini CLI tab with its successor ([BYT-10613](https://linear.app/bytebase/issue/BYT-10613)).
 - A Cursor tab.
 - Showing the connector on Bytebase Cloud, where it works and needs no Node.js. It is in the guide.
