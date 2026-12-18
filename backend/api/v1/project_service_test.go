@@ -787,3 +787,43 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 		require.Equal(t, want, got, email)
 	}
 }
+
+func TestProjectResponsesCarryTheirOwnWebhooks(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	db, stores, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES
+			('project-a', 'default', 'Project A'),
+			('project-b', 'default', 'Project B'),
+			('project-c', 'default', 'Project C');
+		INSERT INTO project_webhook (project, payload) VALUES
+			('project-a', '{"title": "a"}'),
+			('project-b', '{"title": "b"}');
+	`)
+	require.NoError(t, err)
+	service := &ProjectService{store: stores}
+
+	// Background runners read projects this way, filling the cache GetProject reads.
+	_, err = stores.GetProjectByResourceID(ctx, "project-a")
+	require.NoError(t, err)
+	get, err := service.GetProject(ctx, connect.NewRequest(&v1pb.GetProjectRequest{Name: "projects/project-a"}))
+	require.NoError(t, err)
+	require.Len(t, get.Msg.Webhooks, 1)
+
+	list, err := service.ListProjects(ctx, connect.NewRequest(&v1pb.ListProjectsRequest{}))
+	require.NoError(t, err)
+	got := map[string][]string{}
+	for _, project := range list.Msg.Projects {
+		got[project.Name] = nil
+		for _, webhook := range project.Webhooks {
+			got[project.Name] = append(got[project.Name], webhook.Title)
+		}
+	}
+	require.Equal(t, map[string][]string{
+		"projects/project-a": {"a"},
+		"projects/project-b": {"b"},
+		"projects/project-c": nil,
+	}, got)
+}
