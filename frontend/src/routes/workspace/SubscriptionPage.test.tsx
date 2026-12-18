@@ -354,7 +354,7 @@ describe("SubscriptionPage", () => {
     expect(free).toHaveTextContent("subscription.current");
     expect(
       page.getByRole("link", { name: "subscription.plan.free.docs" })
-    ).toHaveAttribute("href", "https://www.bytebase.com/docs/");
+    ).toHaveAttribute("href", "https://docs.bytebase.com/");
     fireEvent.click(upload());
     expect(upload()).toBeDisabled();
     expect(enterprise).toBeInTheDocument();

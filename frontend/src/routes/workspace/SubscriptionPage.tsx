@@ -602,7 +602,7 @@ function SelfHostedPlans({
       action: (
         <a
           className={buttonVariants({ appearance: "outline" })}
-          href="https://www.bytebase.com/docs/"
+          href="https://docs.bytebase.com/"
           target="_blank"
           rel="noopener noreferrer"
         >
