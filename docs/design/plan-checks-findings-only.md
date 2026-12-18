@@ -172,7 +172,7 @@ only an ERROR stops the rollout. So `planCheckRow` concludes `open` with any ERR
   plan check as for the AI review.
 - `rowNeedsAttention`, read by the dot on the Review step and the gate row's "Needs attention"
   count, counts an open row only when it holds the rollout: a rule-based P1 alone asks nothing of
-  anyone. (Proposed; Peter to confirm.)
+  anyone, while any P0 and an AI review P1 keep the dot.
 
 When every SQL review result is "not reviewed", the row concludes `unsupported`: a slashed circle
 and "Not available for ClickHouse"; it holds nothing, needs no attention, and reads "Review policy:
@@ -290,7 +290,7 @@ One PR: this doc, then the implementation.
    (`AutomatedReviewGateRow`), `PlanDetailDeployWaiting.tsx`, `phaseSummary.ts`, `ProjectPlanDetailPage.tsx`. Tests: every row of
    the Review section table, checking icon, text and `holdsRollout` together; the gate row for a
    P1 only, an unsupported row alone and beside a clean review, and all clean; the dot and the
-   "Needs attention" count; the Deploy waiting list's empty line; the collapsed lines.
+   "Needs attention" count for a rule-based P1 alone, a rule-based P0, and an AI review P1; the Deploy waiting list's empty line; the collapsed lines.
 6. **Strings** in all five locales under `frontend/src/locales/`; `common.success` and
    `plan.summary.n-passed` stay only where other pages use them.
 
