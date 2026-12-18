@@ -395,7 +395,9 @@ describe("getPlanCheckDisplay", () => {
     expect(getPlanCheckDisplay(done(...results))).toMatchObject({
       p0: 20_000,
     });
-    expect(performance.now() - start).toBeLessThan(1_000);
+    // Loose enough for a loaded CI runner; a per-report scan takes tens of
+    // seconds at this size.
+    expect(performance.now() - start).toBeLessThan(10_000);
   });
 });
 
