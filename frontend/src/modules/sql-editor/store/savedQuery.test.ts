@@ -62,6 +62,7 @@ const stubWebTerminalSlice = (): WebTerminalSlice => ({
 });
 
 const mocks = vi.hoisted(() => ({
+  writable: vi.fn(() => true),
   savedQueryStore: {
     getSavedQueryByName: vi.fn(),
     patchSavedQuery: vi.fn(),
@@ -72,6 +73,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/stores", () => ({}));
+
+vi.mock("@/utils/v1/savedQuery", async (original) => ({
+  ...(await original<typeof import("@/utils/v1/savedQuery")>()),
+  isSavedQueryWritableV1: mocks.writable,
+}));
 
 vi.mock("@/stores/app", () => ({
   useAppStore: { getState: () => mocks.savedQueryStore },
@@ -104,6 +110,7 @@ const makeStore = (): StoreApi<SQLEditorStoreState> =>
   }));
 
 beforeEach(() => {
+  mocks.writable.mockReturnValue(true);
   Object.values(mocks).forEach((store) => {
     Object.values(store).forEach((v) => {
       if (typeof v === "function" && "mockReset" in v) {
@@ -146,6 +153,172 @@ describe("saved query save slice — autoSaveController", () => {
 });
 
 describe("saved query save slice — maybeUpdateSavedQuery", () => {
+  test.each(["autosave", "connection"])(
+    "keeps the new target when %s starts first on the same worksheet",
+    async (first) => {
+      const { maybeUpdateSavedQuery } = makeStore().getState();
+      const savedQuery = "projects/p/savedQueries/q";
+      const old = "instances/cosmos/databases/old";
+      const database = "instances/cosmos/databases/new";
+      const tab = getSQLEditorTabsState().addTab({
+        savedQuery,
+        statement: "SELECT 42",
+        status: "SAVING",
+        connection: { instance: "instances/cosmos", database: old },
+        batchQueryContext: { databases: [old] },
+      });
+      const pending = Promise.withResolvers<{ name: string }>();
+      const { getSavedQueryByName, patchSavedQuery } = mocks.savedQueryStore;
+      getSavedQueryByName.mockReturnValue({ name: savedQuery, database: old });
+      patchSavedQuery
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValue({ name: savedQuery });
+      const opts = { tabId: tab.id, savedQuery, statement: tab.statement };
+      const autosave = () => maybeUpdateSavedQuery({ ...opts, database: old });
+      const change = () =>
+        maybeUpdateSavedQuery({
+          ...opts,
+          database,
+          connectionChange: {
+            mode: "SAVED_QUERY",
+            batchQueryContext: { databases: [] },
+            isCurrent: () => true,
+          },
+        });
+      const earlier = first === "autosave" ? autosave() : change();
+      await vi.waitFor(() => expect(patchSavedQuery).toHaveBeenCalledOnce());
+      const later = first === "autosave" ? change() : autosave();
+      await Promise.resolve();
+      expect(patchSavedQuery).toHaveBeenCalledOnce();
+      pending.resolve({ name: savedQuery });
+      await Promise.all([earlier, later]);
+      expect(
+        patchSavedQuery.mock.calls.map(([patch]) => patch.database)
+      ).toEqual(first === "autosave" ? [old, database] : [database]);
+      expect(getSQLEditorTabsState().tabsById.get(tab.id)).toMatchObject({
+        connection: { database },
+        batchQueryContext: { databases: [] },
+        status: "CLEAN",
+      });
+    }
+  );
+
+  test("a rejected save releases the queue and the next save rechecks write permission", async () => {
+    const savedQuery = "projects/p/savedQueries/q";
+    const tab = getSQLEditorTabsState().addTab({
+      savedQuery,
+      statement: "SELECT 1",
+      status: "DIRTY",
+    });
+    const { maybeUpdateSavedQuery } = makeStore().getState();
+    const opts = {
+      tabId: tab.id,
+      savedQuery,
+      database: tab.connection.database,
+      statement: tab.statement,
+    };
+    const first = Promise.withResolvers<void>();
+    mocks.savedQueryStore.getSavedQueryByName.mockReturnValue({
+      name: savedQuery,
+    });
+    mocks.savedQueryStore.patchSavedQuery.mockReturnValueOnce(first.promise);
+    const earlier = maybeUpdateSavedQuery(opts);
+    const later = maybeUpdateSavedQuery(opts);
+    mocks.writable.mockReturnValue(false);
+    first.reject(new Error("denied"));
+    await expect(earlier).rejects.toThrow("denied");
+    expect(await later).toBeUndefined();
+    expect(mocks.savedQueryStore.patchSavedQuery).toHaveBeenCalledOnce();
+    expect(getSQLEditorTabsState().tabsById.get(tab.id)).toEqual(tab);
+  });
+
+  test("a stale autosave cannot cache or mark newer SQL clean", async () => {
+    const savedQuery = "projects/p/savedQueries/q";
+    const tab = getSQLEditorTabsState().addTab({
+      savedQuery,
+      statement: "SELECT 1",
+      status: "SAVING",
+    });
+    mocks.savedQueryStore.getSavedQueryByName.mockReturnValue({
+      name: savedQuery,
+    });
+    mocks.savedQueryStore.patchSavedQuery.mockImplementation(
+      async (_patch, _mask, _signal, isCurrent) => {
+        getSQLEditorTabsState().updateTab(tab.id, {
+          statement: "SELECT 2",
+          status: "DIRTY",
+        });
+        expect(isCurrent()).toBe(false);
+        return { name: savedQuery };
+      }
+    );
+    await makeStore().getState().maybeUpdateSavedQuery({
+      tabId: tab.id,
+      savedQuery,
+      database: tab.connection.database,
+      statement: tab.statement,
+    });
+    expect(getSQLEditorTabsState().tabsById.get(tab.id)).toMatchObject({
+      statement: "SELECT 2",
+      status: "DIRTY",
+    });
+  });
+
+  test.each(["before patch", "during patch", "allowed"])(
+    "commits a saved connection and its batch together only while authorized: %s",
+    async (timing) => {
+      const savedQuery = "projects/p/savedQueries/q";
+      const tab = getSQLEditorTabsState().addTab({
+        savedQuery,
+        status: "DIRTY",
+        statement: "SELECT 42",
+        connection: {
+          database: "instances/cosmos/databases/old",
+          instance: "instances/cosmos",
+        },
+      });
+      const database = "instances/cosmos/databases/new";
+      const batchQueryContext = {
+        databases: [database, "instances/cosmos/databases/other"],
+      };
+      let allowed = true;
+      mocks.savedQueryStore.getSavedQueryByName.mockReturnValue({
+        name: savedQuery,
+      });
+      mocks.savedQueryStore.patchSavedQuery.mockImplementation(async () => {
+        if (timing === "during patch") allowed = false;
+        return { name: savedQuery };
+      });
+      const result = makeStore()
+        .getState()
+        .maybeUpdateSavedQuery({
+          tabId: tab.id,
+          savedQuery,
+          database,
+          statement: tab.statement,
+          connectionChange: {
+            mode: "SAVED_QUERY",
+            batchQueryContext,
+            isCurrent: () => allowed,
+          },
+        });
+      if (timing === "before patch") allowed = false;
+      if (timing === "allowed") {
+        expect(await result).toMatchObject({
+          connection: { database },
+          batchQueryContext,
+          status: "CLEAN",
+        });
+      } else {
+        expect(await result).toBeUndefined();
+        expect(getSQLEditorTabsState().tabsById.get(tab.id)).toEqual(tab);
+      }
+      expect(mocks.savedQueryStore.patchSavedQuery).toHaveBeenCalledTimes(
+        timing === "before patch" ? 0 : 1
+      );
+    }
+  );
+
   test("preserves the selected Cosmos DB container when saving the saved query", async () => {
     const store = makeStore();
     const tab = getSQLEditorTabsState().addTab({
@@ -183,6 +356,46 @@ describe("saved query save slice — maybeUpdateSavedQuery", () => {
 });
 
 describe("saved query save slice — createSavedQuery", () => {
+  test("preserves edits and a connection change while the first save is pending", async () => {
+    const tab = getSQLEditorTabsState().addTab({
+      connection: {
+        instance: "instances/cosmos",
+        database: "instances/cosmos/databases/a",
+      },
+      statement: "SELECT 1",
+      status: "SAVING",
+    });
+    const response = Promise.withResolvers<{ name: string }>();
+    const create = mocks.savedQueryStore.createSavedQuery;
+    create.mockReturnValueOnce(response.promise);
+    const pending = makeStore().getState().createSavedQuery({
+      tabId: tab.id,
+      database: tab.connection.database,
+      statement: tab.statement,
+    });
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce());
+    const changes = {
+      connection: {
+        instance: "instances/cosmos",
+        database: "instances/cosmos/databases/b",
+      },
+      statement: "SELECT 2",
+      batchQueryContext: {
+        databases: [],
+        databaseGroups: ["projects/p/databaseGroups/g"],
+      },
+    };
+    getSQLEditorTabsState().updateTab(tab.id, changes);
+    const savedQuery = "projects/p/savedQueries/new";
+    response.resolve({ name: savedQuery });
+    await pending;
+    expect(getSQLEditorTabsState().tabsById.get(tab.id)).toMatchObject({
+      ...changes,
+      savedQuery,
+      status: "DIRTY",
+    });
+  });
+
   test("keeps a newer database selection after a first save response", async () => {
     const store = makeStore();
     const tab = getSQLEditorTabsState().addTab({
