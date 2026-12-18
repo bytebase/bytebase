@@ -268,7 +268,9 @@ async function openChecks(
   await planPage.expandSection("Changes");
   await page
     .locator("#plan-phase-changes")
-    .getByRole("button", { name: checksLabel, exact: true })
+    .getByTestId("plan-check-row")
+    .getByRole("button")
+    .first()
     .click();
   const drawer = page.getByRole("dialog", { name: checksLabel, exact: true });
   await expect(drawer).toBeVisible();

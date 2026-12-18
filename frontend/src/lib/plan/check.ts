@@ -77,44 +77,68 @@ const startPositionKey = (result: PlanCheckRun_Result): string | undefined => {
   return position ? `${position.line}:${position.column}` : undefined;
 };
 
-const sameError = (a: PlanCheckRun_Result, b: PlanCheckRun_Result) =>
-  a.target === b.target &&
-  a.sheetSha256 === b.sheetSha256 &&
-  a.code === b.code &&
-  a.content === b.content &&
-  startPositionKey(a) === startPositionKey(b);
+const errorKey = (result: PlanCheckRun_Result): string | undefined => {
+  const position = startPositionKey(result);
+  if (result.status !== Advice_Level.ERROR || position === undefined) {
+    return undefined;
+  }
+  return JSON.stringify([
+    result.target,
+    result.sheetSha256,
+    result.code,
+    result.content,
+    position,
+  ]);
+};
 
 // The statement report and the SQL review both report one parse failure. The
 // report's copy is left out only when the review's carries the same position.
-const isDuplicateReportError = (
-  result: PlanCheckRun_Result,
-  results: PlanCheckRun_Result[]
-) =>
-  result.type === PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT &&
-  result.status === Advice_Level.ERROR &&
-  startPositionKey(result) !== undefined &&
-  results.some(
-    (other) =>
-      other.type === PlanCheckRun_Result_Type.STATEMENT_ADVISE &&
-      other.status === Advice_Level.ERROR &&
-      sameError(result, other)
+const duplicateReportErrorFilter = (results: PlanCheckRun_Result[]) => {
+  const adviseErrors = new Set(
+    results
+      .filter(
+        (result) => result.type === PlanCheckRun_Result_Type.STATEMENT_ADVISE
+      )
+      .map(errorKey)
+      .filter((key) => key !== undefined)
   );
+  return (result: PlanCheckRun_Result) => {
+    if (result.type !== PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT) {
+      return false;
+    }
+    const key = errorKey(result);
+    return key !== undefined && adviseErrors.has(key);
+  };
+};
 
 export const getPlanCheckDisplay = (
   planCheckRuns: PlanCheckRun[]
 ): PlanCheckDisplay => {
   if (planCheckRuns.length === 0) return { state: "none" };
-  if (planCheckRuns.some((run) => run.status === PlanCheckRun_Status.RUNNING)) {
+  const isStopped = (status: PlanCheckRun_Status) =>
+    status === PlanCheckRun_Status.FAILED ||
+    status === PlanCheckRun_Status.CANCELED;
+  // A queued run arrives as STATUS_UNSPECIFIED, so anything not finished runs.
+  if (
+    planCheckRuns.some(
+      (run) => run.status !== PlanCheckRun_Status.DONE && !isStopped(run.status)
+    )
+  ) {
     return { state: "running" };
   }
-  const stopped = planCheckRuns.find(
-    (run) =>
-      run.status === PlanCheckRun_Status.FAILED ||
-      run.status === PlanCheckRun_Status.CANCELED
-  );
-  if (stopped) return { state: "stopped", error: stopped.error };
+  const stopped = planCheckRuns.find((run) => isStopped(run.status));
+  if (stopped) {
+    // A run failed for exceeding the time limit keeps its reason in a result.
+    const error =
+      stopped.error ||
+      stopped.results.find((result) => result.status === Advice_Level.ERROR)
+        ?.content ||
+      "";
+    return { state: "stopped", error };
+  }
 
   const results = planCheckRuns.flatMap((run) => run.results);
+  const isDuplicateReportError = duplicateReportErrorFilter(results);
   const byTarget = new Map<
     string,
     {
@@ -132,7 +156,7 @@ export const getPlanCheckDisplay = (
       byTarget.set(result.target, entry);
     }
     const kind = classifyPlanCheckResult(result);
-    if (kind === "p0" && !isDuplicateReportError(result, results)) {
+    if (kind === "p0" && !isDuplicateReportError(result)) {
       entry.p0.push(result);
       p0++;
     } else if (kind === "p1") {

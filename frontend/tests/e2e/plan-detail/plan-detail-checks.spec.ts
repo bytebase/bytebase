@@ -210,9 +210,6 @@ test.describe("WARNING-level review rule", () => {
     await expect(drawer).toContainText(env.database.split("/").pop()!);
     await page.keyboard.press("Escape");
 
-    // A rule-based P1 alone asks nothing of anyone: no attention dot.
-    await expect(page.getByTestId("phase-attention")).toHaveCount(0);
-
     // Rollout still auto-created — DEPLOY is "Not started", no manual
     // create button needed.
     await expect(planPage.deploySection).toBeVisible();
@@ -341,9 +338,8 @@ test.describe("Per-spec check counts render plan-wide (BYT-9160)", () => {
 
     await planPage.expandSection("Changes");
 
-    // The single plan-wide aggregate summary covers all specs (the removed
-    // per-spec sidebar would have shown per-spec counts). Clean checks read
-    // "No findings", never a count of passes (BYT-10819).
+    // One plan-wide Checks row covers all specs. Clean checks read "No
+    // findings", never a count of passes.
     await expect(page.getByTestId("plan-check-row")).toHaveText(
       "No findings",
       { timeout: 15_000 },

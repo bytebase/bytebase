@@ -117,7 +117,7 @@ export async function openSqlFixDiagnostic({ page, provider, env, fixture, width
   const changes = page.locator("#plan-phase-changes");
   const editSql = changes.getByRole("button", { name: "Edit", exact: true }).filter({ hasText: /^Edit$/ });
   if (expectEditable) await expect(editSql).toBeEnabled();
-  await changes.getByRole("button", { name: "Checks", exact: true }).click();
+  await changes.getByTestId("plan-check-row").getByRole("button").first().click();
   const checks = page.getByRole("dialog", { name: "Checks", exact: true });
   await expect(checks).toBeVisible();
   await checks.getByRole("button", { name: "Ask Agent", exact: true }).first().click();

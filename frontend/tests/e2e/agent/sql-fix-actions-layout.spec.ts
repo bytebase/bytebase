@@ -206,7 +206,7 @@ for (const width of [320, 390, 1440]) {
         .getByRole("button", { name: "Edit", exact: true })
         .filter({ hasText: /^Edit$/ });
       await expect(editSql).toBeEnabled();
-      await changes.getByRole("button", { name: "Checks", exact: true }).click();
+      await changes.getByTestId("plan-check-row").getByRole("button").first().click();
       const checks = page.getByRole("dialog", { name: "Checks", exact: true });
       await expect(checks).toBeVisible();
       const effectfulCalls: string[] = [];
