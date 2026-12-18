@@ -92,7 +92,7 @@ func TestIsPlanComplete(t *testing.T) {
 	requireComplete("project-a", 999, true)
 	requireComplete("project-b", 101, false)
 	for _, status := range []string{"PENDING", "AVAILABLE", "RUNNING", "CANCELED", "FAILED"} {
-		_, err := db.ExecContext(ctx, `UPDATE task_run SET status = $1 WHERE id = 102`, status)
+		_, err := db.ExecContext(ctx, `UPDATE task_run SET status = $1 WHERE project = 'project-a' AND id = 102`, status)
 		require.NoError(t, err)
 		requireComplete("project-a", 101, false)
 	}
@@ -101,7 +101,7 @@ func TestIsPlanComplete(t *testing.T) {
 	_, err = db.ExecContext(ctx, `INSERT INTO task_run (id, project, task_id, attempt, status) VALUES (103, 'project-a', 102, 1, 'DONE')`)
 	require.NoError(t, err)
 	requireComplete("project-a", 101, true)
-	_, err = db.ExecContext(ctx, `UPDATE task_run SET status = 'FAILED' WHERE id = 103`)
+	_, err = db.ExecContext(ctx, `UPDATE task_run SET status = 'FAILED' WHERE project = 'project-a' AND id = 103`)
 	require.NoError(t, err)
 	requireComplete("project-a", 101, false)
 
