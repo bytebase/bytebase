@@ -192,6 +192,7 @@ describe("AIAugmentationSection", () => {
     ["Azure OpenAI", AISetting_Provider.AZURE_OPENAI],
     ["Gemini", AISetting_Provider.GEMINI],
     ["Claude", AISetting_Provider.CLAUDE],
+    ["Groq", AISetting_Provider.GROQ],
   ])("protects the %s API key while preserving updates", async (_name, provider) => {
     mocks.aiSetting = create(AISettingSchema, {
       enabled: true,
