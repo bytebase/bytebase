@@ -21,6 +21,31 @@
 }
 
 /*
+  Window heights the MCP consent page lays out by, in
+  docs/design/mcp-consent-layout.md (D1, D6).
+*/
+@custom-variant pinnable (@media (height >= 30rem));
+@custom-variant tall (@media (height >= 40rem));
+@custom-variant roomy (@media (height >= 56rem));
+@custom-variant snug-phone (@media (width < 40rem) and (height < 44rem));
+
+/*
+  Shades the edge of a scroller that still hides something. The local layers
+  travel with the content and cover the shade at either end.
+*/
+@utility scroll-shade {
+  background:
+    linear-gradient(rgb(var(--color-background)) 30%, transparent) top / 100%
+    2rem no-repeat local,
+    linear-gradient(transparent, rgb(var(--color-background)) 70%) bottom / 100%
+    2rem no-repeat local,
+    linear-gradient(rgb(var(--color-overlay) / 0.1), transparent) top / 100%
+    0.5rem no-repeat scroll,
+    linear-gradient(transparent, rgb(var(--color-overlay) / 0.1)) bottom / 100%
+    0.5rem no-repeat scroll;
+}
+
+/*
   Colors for dark theme
   Only used by Web Terminal now
 */

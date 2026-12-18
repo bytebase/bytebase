@@ -3,7 +3,12 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { MCPConsentPolicyCard } from "./MCPConsentPolicyCard";
+import {
+  MCP_CONSENT_ACTION_CLASS,
+  MCPConsentActions,
+  MCPConsentCard,
+  MCPConsentLines,
+} from "./MCPConsentCard";
 
 /** Why this page cannot say what approving would grant. */
 export type UndisclosedReason = "unknown" | "undisclosable";
@@ -11,7 +16,7 @@ export type UndisclosedReason = "unknown" | "undisclosable";
 interface Props {
   readonly reason: UndisclosedReason;
   /** The workspace row, so a SaaS user can switch to one that permits MCP. */
-  readonly workspaceCard: ReactNode;
+  readonly workspaceFact: ReactNode;
   /** Omitted where re-reading returns the same answer. See retryFor. */
   readonly onRetry?: () => void;
   readonly retrying: boolean;
@@ -32,7 +37,7 @@ interface Props {
  */
 export function MCPConsentUndisclosed({
   reason,
-  workspaceCard,
+  workspaceFact,
   onRetry,
   retrying,
   onDismiss,
@@ -42,38 +47,48 @@ export function MCPConsentUndisclosed({
   const key = `oauth2.consent.mcp.undisclosed.${reason}`;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="text-center text-balance flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold text-main">
-          {t(`${key}.title`)}
-        </h1>
-        <p className="text-control">{t(`${key}.description`)}</p>
-      </div>
-
-      <div className="flex flex-col gap-4">
-        {workspaceCard}
-
-        {/* Announce why Allow is absent once the policy read settles. */}
-        <Alert
-          variant="error"
-          description={t(`${key}.line`)}
-          actions={
-            onRetry ? (
-              <AlertActions>
-                <AlertRetryButton
-                  disabled={dismissing || retrying}
-                  onClick={onRetry}
-                >
-                  {t(`${key}.retry`)}
-                </AlertRetryButton>
-              </AlertActions>
-            ) : undefined
-          }
-        />
-
-        {/* No mode: this panel exists because there is no ceiling to name. */}
-        <MCPConsentPolicyCard
-          label={t("oauth2.consent.mcp.undisclosed.policy-label")}
+    <MCPConsentCard
+      title={t(`${key}.title`)}
+      description={t(`${key}.description`)}
+      // No mode: this card exists because there is no ceiling to name.
+      label={t("oauth2.consent.mcp.undisclosed.policy-label")}
+      facts={workspaceFact}
+      footer={
+        <MCPConsentActions>
+          <Button
+            appearance="outline"
+            size="lg"
+            className={MCP_CONSENT_ACTION_CLASS}
+            disabled={dismissing || retrying}
+            onClick={onDismiss}
+          >
+            {t("common.close")}
+          </Button>
+        </MCPConsentActions>
+      }
+    >
+      {/* Announce why Allow is absent once the policy read settles. */}
+      <Alert
+        variant="error"
+        description={t(`${key}.line`)}
+        actions={
+          onRetry ? (
+            <AlertActions>
+              <AlertRetryButton
+                disabled={dismissing || retrying}
+                onClick={onRetry}
+              >
+                {t(`${key}.retry`)}
+              </AlertRetryButton>
+            </AlertActions>
+          ) : undefined
+        }
+      />
+      <div className="flex flex-col gap-2">
+        <p className="text-sm text-control-light">
+          {t("oauth2.consent.mcp.undisclosed.policy-label")}
+        </p>
+        <MCPConsentLines
           lines={[
             {
               key: "nothing-approved",
@@ -83,15 +98,6 @@ export function MCPConsentUndisclosed({
           ]}
         />
       </div>
-
-      <Button
-        appearance="outline"
-        size="lg"
-        disabled={dismissing || retrying}
-        onClick={onDismiss}
-      >
-        {t("common.close")}
-      </Button>
-    </div>
+    </MCPConsentCard>
   );
 }
