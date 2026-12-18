@@ -5246,7 +5246,6 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> trên {{currentPlan}} sẽ bị hạn chế. Nâng cấp ngay để đảm bảo quyền truy cập liên tục.",
     "plan": {
       "cloud": {
-        "audit-days": "Lịch sử kiểm toán: {{days}} ngày",
         "billing-failed": "Không thể xác nhận trạng thái thanh toán. Hãy làm mới trước khi thử lại.",
         "cancel": "Hủy chỗ trả phí",
         "checkout": "Tiếp tục thanh toán",

@@ -5246,7 +5246,6 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> は {{currentPlan}} で制限されます。通常どおり使用できるように、できるだけ早くアップグレードしてください。",
     "plan": {
       "cloud": {
-        "audit-days": "監査履歴（過去 {{days}} 日間）",
         "billing-failed": "請求状況を確認できませんでした。更新してから再試行してください。",
         "cancel": "有料シートを解約",
         "checkout": "支払いに進む",
