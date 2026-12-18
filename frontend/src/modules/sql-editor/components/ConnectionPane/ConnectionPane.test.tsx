@@ -1,6 +1,8 @@
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { SQLEditorTreeNode } from "@/types";
+import type { RunSelection } from "./actions";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -29,6 +31,7 @@ const mocks = vi.hoisted(() => {
       id: string;
       mode: string;
       title: string;
+      savedQuery?: string;
       connection: { database: string; instance: string };
       batchQueryContext: { databases: string[]; databaseGroups: string[] };
     },
@@ -44,7 +47,12 @@ const mocks = vi.hoisted(() => {
   // Plan-feature flags consumed via `useSQLEditorFeature`. Default ON for
   // render-path tests; individual tests flip to false to exercise gating.
   const features = { batchQuery: true, databaseGroups: true };
-  const uiStore = { showConnectionPanel: true, asidePanelTab: "SCHEMA", setAsidePanelTab: vi.fn() };
+  const uiStore = {
+    showConnectionPanel: true,
+    asidePanelTab: "SCHEMA",
+    setAsidePanelTab: vi.fn(),
+    maybeUpdateSavedQuery: vi.fn(),
+  };
   const databaseStore = {
     batchGetOrFetchDatabases: vi.fn().mockResolvedValue([]),
     getDatabaseByName: vi.fn(() => undefined),
@@ -59,6 +67,7 @@ const mocks = vi.hoisted(() => {
     nodeKeysByTarget: vi.fn(() => []),
   };
   const appStore = {
+    getSavedQueryByName: (name: string) => ({ name }),
     projectsByName: { [project.name]: project },
     projectPoliciesByName: {},
     hasFeature: () => false,
@@ -122,6 +131,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/modules/sql-editor/hooks/useSQLEditorState", () => ({
+  useSQLEditorAllowAdmin: () => false,
   // FEATURE_BATCH_QUERY === 1, FEATURE_DATABASE_GROUPS === 2 (see the
   // subscription_service_pb mock below).
   useSQLEditorFeature: (feature: number) =>
@@ -211,6 +221,8 @@ vi.mock("@/modules/sql-editor/model/events", () => ({
 }));
 
 vi.mock("@/types", () => ({
+  instanceOfSQLEditorTreeNode: () => true,
+  isConnectableSQLEditorTreeNode: () => true,
   isValidDatabaseGroupName: () => true,
   isValidDatabaseName: (name: string) => !!name,
   isValidProjectName: () => true,
@@ -257,6 +269,9 @@ vi.mock(
 );
 
 vi.mock("@/utils", () => ({
+  instanceV1HasAlterSchema: () => false,
+  isSavedQueryReadableV1: () => true,
+  isSavedQueryWritableV1: () => true,
   extractDatabaseResourceName: (n: string) => ({
     instance: "instances/x",
     databaseName: n.split("/").pop() ?? "",
@@ -287,8 +302,10 @@ vi.mock("@/components/ui/feature-modal", () => ({
 }));
 
 vi.mock("@/components/ui/radio-group", () => ({
-  RadioGroup: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="radio-group">{children}</div>
+  RadioGroup: ({ children, disabled }: React.ComponentProps<"fieldset">) => (
+    <fieldset data-testid="radio-group" disabled={disabled}>
+      {children}
+    </fieldset>
   ),
   RadioGroupItem: ({ children }: { children?: React.ReactNode }) => (
     <label>{children}</label>
@@ -363,17 +380,43 @@ vi.mock("@/components/ui/tooltip", () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+const databaseNode = {
+  key: "target",
+  meta: {
+    type: "database",
+    target: { name: "instances/x/databases/c", project: "projects/p" },
+  },
+} as SQLEditorTreeNode<"database">;
+
 vi.mock("@/components/ui/tree", () => ({
-  Tree: ({ data }: { data: unknown[] }) => (
-    <div data-testid="tree" data-len={data.length} />
+  Tree: ({ data, renderNode }: {
+    data: unknown[];
+    renderNode: (props: unknown) => ReactElement;
+  }) => (
+    <div data-testid="tree" data-len={data.length}>
+      {mocks.tabStore.currentTab?.savedQuery &&
+        renderNode({ node: { data: { data: databaseNode }, level: 0 } })}
+    </div>
   ),
 }));
 
 vi.mock("@/app/router", () => ({ router: {} }));
 
-vi.mock("./ConnectionContextMenu", () => ({
-  ConnectionContextMenu: () => <div data-testid="context-menu" />,
-}));
+vi.mock("./ConnectionContextMenu", async () => {
+  const { useConnectionMenu } = await import("./actions");
+  return {
+    ConnectionContextMenu: ({ runSelection }: { runSelection: RunSelection }) => {
+      const { handleSelect } = useConnectionMenu(databaseNode, runSelection);
+      return (
+        <button
+          type="button"
+          data-testid="context-menu"
+          onClick={() => handleSelect("connect")}
+        />
+      );
+    },
+  };
+});
 
 vi.mock("@/components/DatabaseGroupTable", () => ({
   DatabaseGroupTable: ({ onRowClick, onSelectedDatabaseGroupNamesChange }: {
@@ -489,6 +532,51 @@ beforeEach(async () => {
 });
 
 describe("ConnectionPane", () => {
+  test.each(["row", "context menu"])(
+    "locks batch controls during a pending %s switch and releases them on failure",
+    async (source) => {
+      const databases = ["instances/x/databases/a", "instances/x/databases/b"];
+      mocks.tabStore.isInBatchMode = true;
+      mocks.tabStore.currentTab.savedQuery = "projects/p/savedQueries/q";
+      mocks.tabStore.currentTab.connection = {
+        instance: "instances/x",
+        database: databases[0],
+      };
+      mocks.tabStore.currentTab.batchQueryContext.databases = databases;
+      const pending = Promise.withResolvers<undefined>();
+      mocks.uiStore.maybeUpdateSavedQuery.mockReturnValueOnce(pending.promise);
+      const { container, render, unmount } = renderIntoContainer(
+        <ConnectionPane show onMissingFeature={() => {}} />
+      );
+      render();
+      const radio = container.querySelector<HTMLFieldSetElement>(
+        "[data-testid='radio-group']"
+      )!;
+      const checkbox = container.querySelector<HTMLButtonElement>(
+        "[data-testid='check-group']"
+      )!;
+      act(() => {
+        if (source === "row") {
+          container.querySelector("[data-node-key='target']")!.dispatchEvent(
+            new MouseEvent("mouseup", { bubbles: true })
+          );
+        } else {
+          container.querySelector<HTMLButtonElement>(
+            "[data-testid='context-menu']"
+          )!.click();
+        }
+      });
+      expect(mocks.uiStore.maybeUpdateSavedQuery).toHaveBeenCalledOnce();
+      expect(radio.disabled).toBe(true);
+      expect(checkbox.disabled).toBe(true);
+      await act(async () => pending.resolve(undefined));
+      expect(radio.disabled).toBe(false);
+      expect(checkbox.disabled).toBe(false);
+      expect(mocks.uiStore.showConnectionPanel).toBe(true);
+      unmount();
+    }
+  );
+
   test("blocks further group checkbox changes until the selection resolves", async () => {
     const { container, render, unmount } = renderIntoContainer(
       <ConnectionPane show onMissingFeature={() => {}} />

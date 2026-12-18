@@ -7,7 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { SQLEditorTreeNode } from "@/types";
-import { useConnectionMenu } from "./actions";
+import { type RunSelection, useConnectionMenu } from "./actions";
 
 export type ConnectionContextMenuHandle = {
   show: (node: SQLEditorTreeNode, e: React.MouseEvent) => void;
@@ -27,14 +27,14 @@ type Target = {
  */
 export const ConnectionContextMenu = forwardRef<
   ConnectionContextMenuHandle,
-  { beginSelection: () => AbortSignal }
->(function ConnectionContextMenu({ beginSelection }, ref) {
+  { runSelection: RunSelection }
+>(function ConnectionContextMenu({ runSelection }, ref) {
   const [target, setTarget] = useState<Target | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const { items, handleSelect } = useConnectionMenu(
     target?.node ?? null,
-    beginSelection
+    runSelection
   );
 
   useImperativeHandle(

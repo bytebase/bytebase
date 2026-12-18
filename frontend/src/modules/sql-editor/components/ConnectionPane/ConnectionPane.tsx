@@ -70,7 +70,7 @@ import {
   instanceV1Name,
 } from "@/utils";
 import { normalizeBatchQueryContext } from "@/utils/sqlEditor";
-import { canSelectDatabase, setConnection } from "./actions";
+import { canSelectDatabase, type RunSelection, setConnection } from "./actions";
 import {
   ConnectionContextMenu,
   type ConnectionContextMenuHandle,
@@ -176,11 +176,16 @@ function ConnectionPaneInner({
   const [switchingConnection, setSwitchingConnection] = useState(false);
   // Row clicks, menu commands and batch changes all supersede the previous selection.
   const selection = useRef<AbortController | undefined>(undefined);
-  const beginSelection = useCallback(() => {
+  const runSelection = useCallback<RunSelection>(async (select) => {
     selection.current?.abort();
     selection.current = new AbortController();
-    setSwitchingConnection(false);
-    return selection.current.signal;
+    const { signal } = selection.current;
+    setSwitchingConnection(true);
+    try {
+      return await select(signal);
+    } finally {
+      if (!signal.aborted) setSwitchingConnection(false);
+    }
   }, []);
   useLayoutEffect(() => {
     if (show) setSwitchingConnection(false);
@@ -404,28 +409,24 @@ function ConnectionPaneInner({
       if (node.disabled || node.meta.type !== "database") return;
       const database = (node as SQLEditorTreeNode<"database">).meta
         .target as Database;
-      const signal = beginSelection();
-      const accepted = await setConnection({
-        database,
-        mode: currentTab?.mode,
-        newTab: false,
-        signal,
+      return runSelection(async (signal) => {
+        const accepted = await setConnection({
+          database,
+          mode: currentTab?.mode,
+          newTab: false,
+          signal,
+        });
+        if (accepted && !signal.aborted) setShowConnectionPanel(false);
       });
-      if (accepted && !signal.aborted) setShowConnectionPanel(false);
     },
-    [beginSelection, currentTab?.mode, setShowConnectionPanel]
+    [runSelection, currentTab?.mode, setShowConnectionPanel]
   );
 
   const onBatchQueryContextChange = useCallback(
-    async (
-      ctx: BatchQueryContext,
-      removing = false
-    ): Promise<"applied" | "empty" | "cancelled"> => {
-      const signal = beginSelection();
-      if (!canSelectDatabase(projectName)) return "cancelled";
-      const { currentTabId, localRevision } = getSQLEditorTabsState();
-      setSwitchingConnection(true);
-      try {
+    (ctx: BatchQueryContext, removing = false) =>
+      runSelection<"applied" | "empty" | "cancelled">(async (signal) => {
+        if (!canSelectDatabase(projectName)) return "cancelled";
+        const { currentTabId, localRevision } = getSQLEditorTabsState();
         const queryable = await getFirstSelectedDatabase(ctx, signal);
         const tabsState = getSQLEditorTabsState();
         if (
@@ -459,11 +460,8 @@ function ConnectionPaneInner({
           getSQLEditorTabsState().updateBatchQueryContext(batchQueryContext);
         }
         return "applied";
-      } finally {
-        if (!signal.aborted) setSwitchingConnection(false);
-      }
-    },
-    [beginSelection, projectName]
+      }),
+    [runSelection, projectName]
   );
 
   const handleToggleDatabase = useCallback(
@@ -685,10 +683,7 @@ function ConnectionPaneInner({
         )}
       </Tabs>
 
-      <ConnectionContextMenu
-        ref={contextMenuRef}
-        beginSelection={beginSelection}
-      />
+      <ConnectionContextMenu ref={contextMenuRef} runSelection={runSelection} />
 
       <DatabaseHoverPanel offsetX={10} offsetY={4} margin={4} />
 

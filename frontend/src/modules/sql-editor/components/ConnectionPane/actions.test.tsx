@@ -422,7 +422,8 @@ describe("setConnection", () => {
 });
 
 describe("useConnectionMenu", () => {
-  const beginSelection = () => new AbortController().signal;
+  const runSelection: import("./actions").RunSelection = (select) =>
+    select(new AbortController().signal);
   test.each(["connect", "connect-in-new-tab"] as const)(
     "%s replaces previous databases and groups with only the chosen target",
     async (key) => {
@@ -437,7 +438,7 @@ describe("useConnectionMenu", () => {
       mocks.currentTabId = previous.id;
       mocks.tabsById.set(previous.id, previous);
       mocks.updateTab.mockReturnValueOnce(previous);
-      const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), beginSelection));
+      const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), runSelection));
       await act(async () => { hook.value.handleSelect(key); });
       const expected = {
         connection: { database: "instances/prod/databases/bb", instance: "instances/prod" },
@@ -461,7 +462,7 @@ describe("useConnectionMenu", () => {
     async (allowed) => {
       const key = "connect-in-admin-mode";
       mocks.allowAdmin = true;
-      const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), beginSelection));
+      const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), runSelection));
       expect(hook.value.items.some((item) => item.key === key)).toBe(true);
       mocks.hasProjectPermission.mockImplementation(
         (_project, permission) => allowed && permission === "bb.sql.admin"
@@ -486,21 +487,21 @@ describe("useConnectionMenu", () => {
   );
 
   test("returns empty array when node is null", () => {
-    const hook = renderHook(() => useConnectionMenu(null, beginSelection));
+    const hook = renderHook(() => useConnectionMenu(null, runSelection));
     expect(hook.value.items).toEqual([]);
     hook.unmount();
   });
 
   test("returns empty array when node is disabled", () => {
     const hook = renderHook(() =>
-      useConnectionMenu(makeDatabaseNode({ disabled: true }), beginSelection)
+      useConnectionMenu(makeDatabaseNode({ disabled: true }), runSelection)
     );
     expect(hook.value.items).toEqual([]);
     hook.unmount();
   });
 
   test("includes connect + new-tab + view-detail + alter-schema for a plain database node", () => {
-    const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), beginSelection));
+    const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), runSelection));
     const keys = hook.value.items.map((i) => i.key);
     expect(keys).toContain("connect");
     expect(keys).toContain("connect-in-new-tab");
@@ -512,7 +513,7 @@ describe("useConnectionMenu", () => {
 
   test("adds connect-in-admin-mode when editorStore.allowAdmin is true", () => {
     mocks.allowAdmin = true;
-    const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), beginSelection));
+    const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), runSelection));
     const keys = hook.value.items.map((i) => i.key);
     expect(keys).toContain("connect-in-admin-mode");
     hook.unmount();
@@ -522,7 +523,7 @@ describe("useConnectionMenu", () => {
     // Render via a React component so the menu item's handler runs in act
     // scope.
     function Harness() {
-      const { items } = useConnectionMenu(makeDatabaseNode(), beginSelection);
+      const { items } = useConnectionMenu(makeDatabaseNode(), runSelection);
       return (
         <button
           type="button"

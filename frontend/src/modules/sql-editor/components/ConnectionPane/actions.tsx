@@ -37,6 +37,10 @@ import {
   isSavedQueryWritableV1,
 } from "@/utils";
 
+export type RunSelection = <T>(
+  select: (signal: AbortSignal) => Promise<T>
+) => Promise<T>;
+
 type ActionKey =
   | "connect"
   | "connect-in-new-tab"
@@ -162,7 +166,7 @@ export async function setConnection(options: {
  */
 export function useConnectionMenu(
   node: SQLEditorTreeNode | null,
-  beginSelection: () => AbortSignal
+  runSelection: RunSelection
 ) {
   const { t } = useTranslation();
   const project = useSQLEditorEditorState((s) => s.project);
@@ -179,15 +183,16 @@ export function useConnectionMenu(
 
     if (isConnectableSQLEditorTreeNode(node)) {
       const database = target as Database;
-      const connect = async (newTab: boolean, mode?: SQLEditorTabMode) => {
-        const signal = beginSelection();
-        if (
-          (await setConnection({ database, newTab, mode, signal })) &&
-          !signal.aborted
-        ) {
-          setShowConnectionPanel(false);
-        }
-      };
+      const connect = (newTab: boolean, mode?: SQLEditorTabMode) =>
+        runSelection(async (signal) => {
+          const accepted = await setConnection({
+            database,
+            newTab,
+            mode,
+            signal,
+          });
+          if (accepted && !signal.aborted) setShowConnectionPanel(false);
+        });
       if (instanceOfSQLEditorTreeNode(node)) {
         out.push({
           key: "connect",
@@ -240,7 +245,7 @@ export function useConnectionMenu(
       }
     }
     return out;
-  }, [node, allowAdmin, t, setShowConnectionPanel, beginSelection]);
+  }, [node, allowAdmin, t, setShowConnectionPanel, runSelection]);
 
   const handleSelect = useCallback(
     (key: ActionKey) => {
