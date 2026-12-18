@@ -20,19 +20,6 @@ import (
 // GetProjectByResourceID gets a project by its globally unique resource ID without workspace filter.
 // For use by runners that resolve workspace from the loaded entity.
 func (s *Store) GetProjectByResourceID(ctx context.Context, resourceID string) (*ProjectMessage, error) {
-	if v, ok := s.projectCache.Get(resourceID); ok && s.enableCache {
-		return v, nil
-	}
-	if s.enableCache {
-		// Keep the database read and cache publication ordered with project
-		// invalidation for the same reason as ListProjects.
-		s.projectPublishMu.Lock()
-		defer s.projectPublishMu.Unlock()
-		if v, ok := s.projectCache.Get(resourceID); ok {
-			return v, nil
-		}
-	}
-
 	q := qb.Q().Space("SELECT resource_id, workspace, name, setting, deleted FROM project WHERE resource_id = ?", resourceID)
 	query, args, err := q.ToSQL()
 	if err != nil {
@@ -58,17 +45,12 @@ func (s *Store) GetProjectByResourceID(ctx context.Context, resourceID string) (
 		return nil, err
 	}
 	project.Setting = setting
-	s.projectCache.Add(project.ResourceID, &project)
 	return &project, nil
 }
 
 // GetInstanceByResourceID gets an instance by its globally unique resource ID without workspace filter.
 // For use by runners that resolve workspace from the loaded entity.
 func (s *Store) GetInstanceByResourceID(ctx context.Context, resourceID string) (*InstanceMessage, error) {
-	if v, ok := s.instanceCache.Get(getInstanceCacheKey(resourceID)); ok && s.enableCache {
-		return v, nil
-	}
-
 	q := qb.Q().Space(`
 		SELECT
 			instance.resource_id,
@@ -117,7 +99,6 @@ func (s *Store) GetInstanceByResourceID(ctx context.Context, resourceID string) 
 	if err := s.deobfuscateInstances(ctx, []*InstanceMessage{&instance}); err != nil {
 		return nil, err
 	}
-	s.instanceCache.Add(getInstanceCacheKey(instance.ResourceID), &instance)
 	return &instance, nil
 }
 
@@ -187,9 +168,6 @@ func (s *Store) ListAllInstances(ctx context.Context, showDeleted bool) ([]*Inst
 
 	if err := s.deobfuscateInstances(ctx, instances); err != nil {
 		return nil, err
-	}
-	for _, instance := range instances {
-		s.instanceCache.Add(getInstanceCacheKey(instance.ResourceID), instance)
 	}
 	return instances, nil
 }

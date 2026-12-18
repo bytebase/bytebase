@@ -946,7 +946,7 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *connect.Request
 		Payload: updatedPayload,
 	}
 
-	if _, err := s.store.UpdateProjectWebhook(ctx, project.ResourceID, webhook.ResourceID, update); err != nil {
+	if _, err := s.store.UpdateProjectWebhook(ctx, webhook.ResourceID, update); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
@@ -993,7 +993,7 @@ func (s *ProjectService) RemoveWebhook(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("webhook %q not found", webhookID))
 	}
 
-	if err := s.store.DeleteProjectWebhook(ctx, project.ResourceID, webhook.ResourceID); err != nil {
+	if err := s.store.DeleteProjectWebhook(ctx, webhook.ResourceID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 

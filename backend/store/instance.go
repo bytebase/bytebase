@@ -137,16 +137,6 @@ func (s *Store) GetInstance(ctx context.Context, find *FindInstanceMessage) (*In
 		return nil, errors.New("project ID and workspace-only scope cannot both be set")
 	}
 
-	if find.ResourceID != nil {
-		if v, ok := s.instanceCache.Get(getInstanceCacheKey(*find.ResourceID)); ok && s.enableCache && v.Workspace == find.Workspace {
-			if (find.ProjectID == nil && !find.WorkspaceOnly) ||
-				(find.WorkspaceOnly && v.ProjectID == nil) ||
-				(find.ProjectID != nil && v.ProjectID != nil && *find.ProjectID == *v.ProjectID) {
-				return v, nil
-			}
-		}
-	}
-
 	// We will always return the resource regardless of its deleted state.
 	find.ShowDeleted = true
 
@@ -161,9 +151,7 @@ func (s *Store) GetInstance(ctx context.Context, find *FindInstanceMessage) (*In
 		return nil, errors.Errorf("find %d instances with find instance message %+v, expected 1", len(instances), find)
 	}
 
-	instance := instances[0]
-	s.instanceCache.Add(getInstanceCacheKey(instance.ResourceID), instance)
-	return instance, nil
+	return instances[0], nil
 }
 
 // ListInstances lists all instance.
@@ -267,9 +255,6 @@ func (s *Store) ListInstances(ctx context.Context, find *FindInstanceMessage) ([
 	if err := s.deobfuscateInstances(ctx, instanceMessages); err != nil {
 		return nil, err
 	}
-	for _, instance := range instanceMessages {
-		s.instanceCache.Add(getInstanceCacheKey(instance.ResourceID), instance)
-	}
 	return instanceMessages, nil
 }
 
@@ -355,15 +340,13 @@ func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMess
 		return nil, &InstanceCommitError{Err: err}
 	}
 
-	instance := &InstanceMessage{
+	return &InstanceMessage{
 		EnvironmentID: instanceCreate.EnvironmentID,
 		ProjectID:     instanceCreate.ProjectID,
 		ResourceID:    instanceCreate.ResourceID,
 		Workspace:     instanceCreate.Workspace,
 		Metadata:      instanceCreate.Metadata,
-	}
-	s.instanceCache.Add(getInstanceCacheKey(instance.ResourceID), instance)
-	return instance, nil
+	}, nil
 }
 
 // UpdateInstance updates an instance.
@@ -508,7 +491,6 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 		if err := commit(); err != nil {
 			return nil, err
 		}
-		s.instanceCache.Remove(getInstanceCacheKey(*v))
 		find := &FindInstanceMessage{Workspace: workspace, ResourceID: v}
 		if project.Valid {
 			find.ProjectID = &project.String
@@ -543,9 +525,8 @@ func (s *Store) updateInstanceLifecycle(ctx context.Context, tx *sql.Tx, commit 
 		return nil, common.Errorf(common.Conflict, "instance %s has %d active task run(s); cancel them or wait for them to finish before %s", resourceID, activeTaskRunCount, operation)
 	}
 
-	var movedDatabases []instanceDatabaseTarget
 	if destinationProjectID := patch.MoveDatabasesToProjectID; destinationProjectID != nil {
-		movedDatabases, err = lockInstanceDatabases(ctx, tx, resourceID)
+		projectIDs, err := lockInstanceDatabases(ctx, tx, resourceID)
 		if err != nil {
 			return nil, err
 		}
@@ -562,10 +543,7 @@ func (s *Store) updateInstanceLifecycle(ctx context.Context, tx *sql.Tx, commit 
 			return nil, common.Errorf(common.Invalid, "cannot transfer databases while archiving project instance %s", resourceID)
 		}
 
-		projectIDs := append([]string(nil), *destinationProjectID)
-		for _, database := range movedDatabases {
-			projectIDs = append(projectIDs, database.projectID)
-		}
+		projectIDs = append(projectIDs, *destinationProjectID)
 		slices.Sort(projectIDs)
 		projectIDs = slices.Compact(projectIDs)
 		for _, projectID := range projectIDs {
@@ -596,10 +574,6 @@ func (s *Store) updateInstanceLifecycle(ctx context.Context, tx *sql.Tx, commit 
 		return nil, errors.Wrap(err, "failed to commit instance lifecycle transaction")
 	}
 
-	s.instanceCache.Remove(getInstanceCacheKey(resourceID))
-	for _, database := range movedDatabases {
-		s.removeDatabaseCache(ctx, resourceID, database.name)
-	}
 	find := &FindInstanceMessage{Workspace: workspace, ResourceID: patch.ResourceID}
 	if project.Valid {
 		find.ProjectID = &project.String
@@ -609,14 +583,10 @@ func (s *Store) updateInstanceLifecycle(ctx context.Context, tx *sql.Tx, commit 
 	return s.GetInstance(ctx, find)
 }
 
-type instanceDatabaseTarget struct {
-	name      string
-	projectID string
-}
-
-func lockInstanceDatabases(ctx context.Context, tx *sql.Tx, resourceID string) ([]instanceDatabaseTarget, error) {
+// lockInstanceDatabases locks the instance's databases and returns the project of each.
+func lockInstanceDatabases(ctx context.Context, tx *sql.Tx, resourceID string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT name, project
+		SELECT project
 		FROM db
 		WHERE instance = $1
 		ORDER BY instance, name
@@ -626,18 +596,18 @@ func lockInstanceDatabases(ctx context.Context, tx *sql.Tx, resourceID string) (
 		return nil, errors.Wrapf(err, "failed to lock databases for instance %s", resourceID)
 	}
 	defer rows.Close()
-	var databases []instanceDatabaseTarget
+	var projectIDs []string
 	for rows.Next() {
-		var database instanceDatabaseTarget
-		if err := rows.Scan(&database.name, &database.projectID); err != nil {
+		var projectID string
+		if err := rows.Scan(&projectID); err != nil {
 			return nil, errors.Wrap(err, "failed to scan instance database")
 		}
-		databases = append(databases, database)
+		projectIDs = append(projectIDs, projectID)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, errors.Wrap(err, "failed to read instance databases")
 	}
-	return databases, nil
+	return projectIDs, nil
 }
 
 // GetActiveTaskRunCountForInstance returns the number of task runs that would
@@ -1115,23 +1085,7 @@ func (s *Store) DeleteInstance(ctx context.Context, workspace string, resourceID
 		return errors.Wrap(err, "failed to commit transaction")
 	}
 
-	// Publish cache invalidation only after the purge commits. Descendant cache
-	// keys carry the instance ID, so invalidation does not need to read every
-	// database row before deleting it.
-	s.instanceCache.Remove(getInstanceCacheKey(resourceID))
-	unscopedDatabaseCachePrefix := getDatabaseCacheKey("", resourceID, "")
-	workspaceDatabaseCachePrefix := getDatabaseCacheKey(workspace, resourceID, "")
-	for _, key := range s.databaseCache.Keys() {
-		if strings.HasPrefix(key, unscopedDatabaseCachePrefix) || strings.HasPrefix(key, workspaceDatabaseCachePrefix) {
-			s.databaseCache.Remove(key)
-		}
-	}
-	dbSchemaCachePrefix := getDBSchemaCacheKey(resourceID, "")
-	for _, key := range s.dbSchemaCache.Keys() {
-		if strings.HasPrefix(key, dbSchemaCachePrefix) {
-			s.dbSchemaCache.Remove(key)
-		}
-	}
+	s.dbSchemaCache.Purge()
 
 	return nil
 }
