@@ -6,9 +6,9 @@ import {
   SQL_EDITOR_INSTANCE_MODULE,
   SQL_EDITOR_PROJECT_MODULE,
   SQL_EDITOR_QUERY_HISTORY_MODULE,
-  SQL_EDITOR_REQUIRED_PERMISSIONS,
   SQL_EDITOR_SAVED_QUERY_MODULE,
 } from "@/app/router/handles";
+import type { Permission } from "@/types";
 
 // `SQLEditorLayout` is a "layout as a page": the React component inspects the
 // current route itself and decides what to render. It does NOT render an
@@ -43,7 +43,11 @@ export const sqlEditorRoutes: RouteObject[] = [
     handle: {
       name: "sql-editor",
       layoutAsPage: true,
-      requiredPermissionList: () => SQL_EDITOR_REQUIRED_PERMISSIONS,
+      requiredPermissionList: (): Permission[] => [
+        "bb.projects.get",
+        "bb.databases.list",
+        "bb.projects.getIamPolicy",
+      ],
     },
     element: <SqlEditorLayoutRoute />,
     children: [

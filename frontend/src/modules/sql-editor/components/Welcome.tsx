@@ -13,7 +13,6 @@ import {
   PROJECT_V1_ROUTE_INSTANCE_CREATE,
   SQL_EDITOR_DATABASE_MODULE,
   SQL_EDITOR_INSTANCE_MODULE,
-  SQL_EDITOR_REQUIRED_PERMISSIONS,
   SQL_EDITOR_SAVED_QUERY_MODULE,
 } from "@/app/router/handles";
 import {
@@ -140,10 +139,6 @@ export function Welcome({
 
   const [canCreateInstance] = usePermissionCheck(
     ["bb.instances.create"],
-    project
-  );
-  const [canConnect] = usePermissionCheck(
-    SQL_EDITOR_REQUIRED_PERMISSIONS,
     project
   );
   const [canBrowseSavedQueries] = usePermissionCheck(
@@ -383,7 +378,6 @@ export function Welcome({
     const tabs = getSQLEditorTabsState();
     const editor = getSQLEditorEditorState();
     if (
-      !canConnect ||
       !projectName ||
       !editor.projectContextReady ||
       editor.project !== projectName ||
@@ -399,7 +393,6 @@ export function Welcome({
     const app = useAppStore.getState();
     const tabs = getSQLEditorTabsState();
     if (
-      !canConnect ||
       JSON.stringify([
         getSQLEditorEditorState().project,
         app.currentUser?.name,
@@ -440,25 +433,16 @@ export function Welcome({
   );
 
   const connectDatabaseAction = (
-    <PermissionGuard
-      permissions={SQL_EDITOR_REQUIRED_PERMISSIONS}
-      project={project}
+    <Button
+      type="button"
+      appearance={databaseState === "empty" ? "outline" : "solid"}
+      data-testid="connect-database"
+      disabled={databaseState === "loading" || databaseState === "empty"}
+      onClick={handleQueryDatabase}
     >
-      <Button
-        type="button"
-        appearance={databaseState === "empty" ? "outline" : "solid"}
-        data-testid="connect-database"
-        disabled={
-          !canConnect ||
-          databaseState === "loading" ||
-          databaseState === "empty"
-        }
-        onClick={handleQueryDatabase}
-      >
-        <Database size={16} />
-        {t("sql-editor.landing.query-database")}
-      </Button>
-    </PermissionGuard>
+      <Database size={16} />
+      {t("sql-editor.landing.query-database")}
+    </Button>
   );
 
   return (
@@ -553,7 +537,6 @@ export function Welcome({
                       .slice(0, 5)
                   : []
               }
-              canQuery={canConnect}
               onSelectDatabase={handleSelectDatabase}
               onBrowse={onChangeConnection}
             >

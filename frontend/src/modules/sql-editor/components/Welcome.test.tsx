@@ -69,7 +69,7 @@ vi.mock("./WelcomeAccessGrants", () => ({ WelcomeAccessGrants: ({ onViewAll }: {
 vi.mock("@/modules/sql-editor/hooks/useSqlEditorAgentOverlay", () => ({ useSqlEditorAgentOverlay: vi.fn() }));
 vi.mock("./WelcomeDatabases", () => ({ WelcomeDatabases: (props: WelcomeDatabasesProps) => {
   mocks.databaseProps = props;
-  return <>{props.children}<button disabled={!props.canQuery} onClick={() => props.onSelectDatabase(props.databases[0])}>Quick pick</button></>;
+  return <>{props.children}<button onClick={() => props.onSelectDatabase(props.databases[0])}>Quick pick</button></>;
 } }));
 vi.mock("./SQLEditorSidebarContext", () => ({ useOpenSQLEditorSidebar: () => mocks.openSidebar }));
 
@@ -934,33 +934,10 @@ describe("Welcome", () => {
     unmount();
   });
 
-  test.each(["bb.databases.list", "bb.projects.getIamPolicy"])("blocks the database picker and quick picks without %s", async (missing) => {
-    mocks.projectName = "projects/test";
-    const database = create(DatabaseSchema$, {
-      name: "instances/main/databases/app",
-      project: mocks.projectName,
-      state: State.ACTIVE,
-    });
-    mocks.fetchDatabases.mockResolvedValue({ databases: [database] });
-    mocks.deniedPermissions.add(missing);
-    const { container, render, unmount } = renderIntoContainer(
-      <Welcome onChangeConnection={() => {}} />
-    );
-    render();
-    await flushEffects();
-
-    expect(
-      container.querySelector('[data-testid="connect-database"]')
-    ).toBeDisabled();
-    expect(within(container).getByRole("button", { name: "Quick pick" })).toBeDisabled();
-    act(() => mocks.databaseProps?.onSelectDatabase(database));
-    expect(mocks.addTab).not.toHaveBeenCalled();
-    unmount();
-  });
-
   test("opens the connection panel without standing query access", async () => {
     mocks.projectName = "projects/test";
     mocks.deniedPermissions.add("bb.sql.select");
+    mocks.deniedPermissions.add("bb.projects.getIamPolicy");
     mocks.fetchDatabases.mockResolvedValue({
       databases: [{ name: "databases/db" }],
     });
@@ -1078,6 +1055,7 @@ describe("Welcome", () => {
   test("reuses bounded discovery for quick picks and opens a fresh draft without standing query access", async () => {
     mocks.projectName = "projects/test";
     mocks.deniedPermissions.add("bb.sql.select");
+    mocks.deniedPermissions.add("bb.databases.list");
     const database = create(DatabaseSchema$, { name: "instances/main/databases/app", project: mocks.projectName, state: State.ACTIVE });
     mocks.fetchDatabases.mockResolvedValue({ databases: [database] });
     const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={() => {}} />);

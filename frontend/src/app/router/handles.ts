@@ -1,7 +1,5 @@
 // Route-name constants and metadata for the React Router configuration.
 
-import type { Permission } from "@/types/iam";
-
 // --- Workspace ---
 export const WORKSPACE_ROOT_MODULE = "workspace.root";
 export const WORKSPACE_ROUTE_LANDING = "workspace.landing";
@@ -56,13 +54,6 @@ export const SQL_EDITOR_INSTANCE_MODULE = "sql-editor.instance";
 export const SQL_EDITOR_DATABASE_MODULE = "sql-editor.database";
 export const SQL_EDITOR_SAVED_QUERY_MODULE = "sql-editor.saved-query";
 export const SQL_EDITOR_QUERY_HISTORY_MODULE = "sql-editor.query-history";
-
-// Opening the editor doesn't run SQL. An Access Grant can authorize the query.
-export const SQL_EDITOR_REQUIRED_PERMISSIONS: Permission[] = [
-  "bb.projects.get",
-  "bb.databases.list",
-  "bb.projects.getIamPolicy",
-];
 
 // --- Settings and account ---
 export const SETTING_ROUTE = "setting";

@@ -4,7 +4,7 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { DatabaseSQLEditorButton } from "./DatabaseSQLEditorButton";
 
 const mocks = vi.hoisted(() => ({
-  hasProjectPermission: vi.fn((_project: unknown, _permission: string) => false),
+  hasProjectPermission: vi.fn(() => false),
   hasWorkspacePermission: vi.fn(() => false),
   push: vi.fn(),
   resolve: vi.fn(() => ({
@@ -59,26 +59,19 @@ const database = {
   project: "projects/proj",
 } as Database;
 
-const editorPermissions = [
-  "bb.projects.get",
-  "bb.databases.list",
-  "bb.projects.getIamPolicy",
-];
-
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.hasProjectPermission.mockImplementation((_project, permission) =>
-    editorPermissions.includes(permission)
-  );
   mocks.routeName = "workspace.project.database.detail";
 });
 
 describe("DatabaseSQLEditorButton", () => {
-  test("opens the database in a new tab without standing query access", () => {
+  test("opens the database in a new tab without checking cached permissions", () => {
     render(<DatabaseSQLEditorButton database={database} />);
 
     const link = screen.getByRole("link", { name: "database.open-sql-editor" });
     expect(link).not.toHaveAttribute("aria-disabled");
+    expect(mocks.hasProjectPermission).not.toHaveBeenCalled();
+    expect(mocks.hasWorkspacePermission).not.toHaveBeenCalled();
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
     expect(mocks.resolve).toHaveBeenCalledWith({
@@ -91,12 +84,9 @@ describe("DatabaseSQLEditorButton", () => {
     });
   });
 
-  test.each(editorPermissions)("disables the link without %s even with query access", (missing) => {
-    mocks.hasProjectPermission.mockImplementation(
-      (_project, permission) => permission !== missing
-    );
+  test("respects an explicit disabled state", () => {
     mocks.routeName = "sql-editor.database";
-    render(<DatabaseSQLEditorButton database={database} />);
+    render(<DatabaseSQLEditorButton database={database} disabled />);
 
     const link = screen.getByRole("link", { name: "database.open-sql-editor" });
     expect(link).toHaveAttribute("aria-disabled", "true");

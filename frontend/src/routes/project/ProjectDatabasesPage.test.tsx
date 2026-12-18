@@ -757,9 +757,6 @@ describe("ProjectDatabasesPage", () => {
   });
 
   test("opens a synced project instance database in SQL Editor without standing query access", async () => {
-    mocks.projectPermissions.add("bb.projects.get");
-    mocks.projectPermissions.add("bb.databases.list");
-    mocks.projectPermissions.add("bb.projects.getIamPolicy");
     mocks.routerCurrentQuery = { syncingInstance: "prod" };
     mocks.fetchInstanceList.mockResolvedValueOnce({
       instances: [{ name: "instances/prod", title: "Prod" }],
@@ -852,33 +849,6 @@ describe("ProjectDatabasesPage", () => {
     act(() => {
       root.unmount();
     });
-  });
-
-  test.each(["bb.projects.getIamPolicy", "bb.databases.list"])("blocks the synced database shortcut without %s", async (missing) => {
-    mocks.projectPermissions.add("bb.projects.get");
-    mocks.projectPermissions.add("bb.databases.list");
-    mocks.projectPermissions.add("bb.projects.getIamPolicy");
-    mocks.projectPermissions.delete(missing);
-    mocks.projectPermissions.add("bb.sql.select");
-    mocks.routerCurrentQuery = { intro: "project-instance-synced" };
-    mocks.visibleDatabases = [
-      { name: "projects/demo/instances/prod/databases/app", project: "projects/demo" },
-    ];
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    await act(async () => {
-      root.render(<ProjectDatabasesPage projectId="demo" />);
-    });
-    const link = within(container).getByRole("link", {
-      name: "db.project-instance-synced-sql-editor-action",
-    });
-    expect(link).toHaveAttribute("aria-disabled", "true");
-    act(() => {
-      fireEvent.click(link);
-    });
-    expect(mocks.routerPush).not.toHaveBeenCalled();
-    expect(mocks.captureMetric).not.toHaveBeenCalled();
-    act(() => root.unmount());
   });
 
   test("only offers a database change for the change scenario", async () => {
