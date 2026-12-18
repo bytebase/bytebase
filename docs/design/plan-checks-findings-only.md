@@ -95,11 +95,11 @@ entirely, as the prototype's first cut did, which hides a P0 that blocks the rol
 **D3 · The server marks "not reviewed"; the page does not read titles.** The advise executor's
 result for an unsupported engine carries `code.Unsupported` (3, an existing V1 advice code) instead
 of 0, and so does its "OK" for an engine that runs the advise check without a rule-based reviewer
-(CockroachDB, DynamoDB). "Not reviewed" has one predicate on both paths: the engine has no
-`v1review.Reviewer` (`parser.Capability`), which is what `CheckRelease` already tests. Where that
-predicate skips the SQL review, `CheckRelease` adds the same result to `advices`: SUCCESS with
+(CockroachDB, DynamoDB). "Not reviewed" has one predicate on both paths: the engine lacks the
+advise check or a `v1review.Reviewer` (`parser.Capability`); `CheckRelease` already tests the
+second. Where that predicate skips the SQL review, `CheckRelease` adds the same result to `advices`: SUCCESS with
 `code.Unsupported`. The API does not change; bytebase-action prints and counts only WARNING and
-ERROR advices, so its pull request output does not change either. Rejected: matching "is not
+ERROR advices (its Azure log is changed to match), so its pull request output does not change either. Rejected: matching "is not
 supported for" in the title (English, and the prototype's shortcut); a frontend table of engines
 with SQL review, which would drift from `backend/common/engines`; and new `CheckResult` fields,
 which change the API for a fact the advice code already carries.
