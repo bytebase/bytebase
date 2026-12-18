@@ -1,6 +1,8 @@
 import { levelPriority } from "@/components/sql-review/LevelPriorityBadge";
 import {
+  getPlanCheckDisplayWithFallback,
   getPlanCheckSummaryWithFallback,
+  type PlanCheckDisplay,
   type PlanCheckSummary,
 } from "@/lib/plan/check";
 import {
@@ -76,14 +78,50 @@ const extractPrincipalEmail = (principal: string): string =>
 
 // Under SQL Review V2 the checks are reviewers in the Review section, so the
 // Changes summary leaves them out.
+// The Checks row as the collapsed Changes line reads it: nothing while
+// running or before any check, and never a count of passes.
+const changesCheckText = (checks: PlanCheckDisplay, t: T): string => {
+  switch (checks.state) {
+    case "none":
+    case "running":
+      return "";
+    case "stopped":
+      return t("plan.summary.checks-couldnt-run");
+  }
+  if (checks.p0 + checks.p1 > 0) {
+    return (
+      [
+        ["error", checks.p0],
+        ["warning", checks.p1],
+      ] as const
+    )
+      .filter(([, count]) => count > 0)
+      .map(([level, count]) =>
+        t("plan.findings.n-priority", {
+          count,
+          priority: levelPriority(level),
+        })
+      )
+      .join(", ");
+  }
+  if (checks.notReviewed.length > 0 && checks.clean.length === 0) {
+    return t("plan.summary.sql-review-unavailable");
+  }
+  return t("plan.automated-review.no-findings");
+};
+
 export const buildChangesSummary = (
   plan: Plan,
   t: T,
   {
     includeChecks = true,
+    checks: checksDisplay,
     stageTitle = (stage) => stage.split("/").at(-1) ?? stage,
   }: {
     includeChecks?: boolean;
+    // The Checks row's summary, from the run when it is loaded; the plan's
+    // status counts otherwise.
+    checks?: PlanCheckDisplay;
     // A stage's environment title, as the Progress row shows it.
     stageTitle?: (stage: string) => string;
   } = {}
@@ -126,32 +164,12 @@ export const buildChangesSummary = (
     parts.push(targetParts.join(` ${t("common.and")} `));
   }
 
-  const checks = getPlanCheckSummary(plan);
-  if (includeChecks && checks.total > 0) {
-    const checkParts: string[] = [];
-    if (checks.success > 0) {
-      checkParts.push(t("plan.summary.n-passed", { n: checks.success }));
-    }
-    // Errors and warnings read as the review priorities they show as.
-    if (checks.error > 0) {
-      checkParts.push(
-        t("plan.findings.n-priority", {
-          count: checks.error,
-          priority: levelPriority("error"),
-        })
-      );
-    }
-    if (checks.warning > 0) {
-      checkParts.push(
-        t("plan.findings.n-priority", {
-          count: checks.warning,
-          priority: levelPriority("warning"),
-        })
-      );
-    }
-    if (checkParts.length > 0) {
-      parts.push(checkParts.join(", "));
-    }
+  if (includeChecks) {
+    const checks =
+      checksDisplay ??
+      getPlanCheckDisplayWithFallback([], plan.planCheckRunStatusCount);
+    const text = changesCheckText(checks, t);
+    if (text) parts.push(text);
   }
 
   return parts.join(" · ");

@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_SQL_REVIEW } from "@/app/router/handles";
 import { HumanizeTs } from "@/components/HumanizeTs";
+import { useNotReviewedEngine } from "@/components/plan-check/PlanCheckDisplayLabel";
 import { PlanCheckResultsDrawer } from "@/components/plan-check/PlanCheckSection";
 import {
   LevelPriorityBadge,
@@ -521,6 +522,7 @@ function ConclusionIcon({ row }: { row: AutomatedReviewRow }) {
         <Loader2 className={cn(className, "animate-spin text-control-light")} />
       );
     case "off":
+    case "unsupported":
       return <CircleSlash className={cn(className, "text-control-light")} />;
     default:
       return <CircleDashed className={cn(className, "text-control-light")} />;
@@ -630,6 +632,7 @@ function ConclusionText({
   const { t } = useTranslation();
   const { findings } = row;
   const isReview = row.reviewer === "review";
+  const notReviewedEngine = useNotReviewedEngine(row.notReviewed ?? []);
   const overriddenNames = useGroupNames(
     comments,
     isReview,
@@ -749,30 +752,29 @@ function ConclusionText({
       break;
     case "passed":
       parts.push(
-        !isReview && row.targets
-          ? t("plan.automated-review.passed-on", { count: row.targets })
+        row.reviewer === "ghost"
+          ? t("plan.automated-review.ghost-passed")
           : t("plan.automated-review.no-findings")
       );
-      if (row.warnings) {
-        parts.push(
-          <AdviceCounts
-            errors={0}
-            key="advice"
-            onOpen={onOpenChecks}
-            warnings={row.warnings}
-          />
-        );
-      }
+      break;
+    case "unsupported":
+      parts.push(
+        notReviewedEngine
+          ? t("plan.automated-review.unavailable-for", {
+              engine: notReviewedEngine,
+            })
+          : t("plan.automated-review.unavailable")
+      );
       break;
     case "open":
     case "resolved":
       if (!isReview) {
         parts.push(
           <AdviceCounts
-            errors={row.findings.open}
+            errors={row.findings.p0}
             key="advice"
             onOpen={onOpenChecks}
-            warnings={row.warnings ?? 0}
+            warnings={row.findings.p1}
           />
         );
         break;

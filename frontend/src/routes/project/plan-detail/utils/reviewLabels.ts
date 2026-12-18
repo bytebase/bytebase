@@ -48,9 +48,6 @@ export const findingGroupLabel = (t: T, group: FindingGroup): string => {
   }
 };
 
-export const isPlanCheckRow = (row: AutomatedReviewRow): boolean =>
-  row.reviewer !== "review";
-
 // A part of the collapsed Review summary: text, or a reviewer whose open
 // findings the page draws as it does where the rollout waits on them.
 export type ReviewSummaryPart = string | AutomatedReviewRow;
@@ -93,6 +90,9 @@ export const reviewSummaryPart = (
       break;
     case "off":
       status = t("plan.automated-review.off");
+      break;
+    case "unsupported":
+      status = t("plan.automated-review.not-available");
       break;
     default:
       status = t("plan.automated-review.running");

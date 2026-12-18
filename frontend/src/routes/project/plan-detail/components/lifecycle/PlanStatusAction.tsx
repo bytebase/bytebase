@@ -14,6 +14,7 @@ import {
   ChevronRight,
   CircleAlert,
   CircleCheck,
+  CircleSlash,
   CircleX,
   Clock3,
   Loader2,
@@ -54,7 +55,7 @@ import {
 import { focusPlanPhase } from "../../shell/focusPhase";
 import { usePlanDetailContext } from "../../shell/PlanDetailContext";
 import { rowNeedsAttention } from "../../utils/planGates";
-import { reviewerLabel } from "../../utils/reviewLabels";
+import { reviewerLabel, reviewSummaryPart } from "../../utils/reviewLabels";
 import { BypassAndDeploySheet, useBypassDeploy } from "../review/bypassDeploy";
 import { deriveSteps, ReviewApprovalFlow } from "../review/ReviewApprovalFlow";
 import { ReviewGateLabel } from "../review/ReviewGateLabel";
@@ -514,6 +515,12 @@ function AutomatedReviewGateRow({
   const { t } = useTranslation();
   const held = state.rows.filter((row) => row.holdsRollout);
   const overridden = state.rows.find((row) => row.findings.overridden > 0);
+  // With nothing held, what the rows found still sets the icon: an open row
+  // (a rule-based P1), then a SQL review that reviewed nothing.
+  const open = state.rows.find((row) => row.conclusion === "open");
+  const unsupported = state.rows.find(
+    (row) => row.conclusion === "unsupported"
+  );
   const attention = state.rows.filter(rowNeedsAttention).length;
   let icon: ReactNode;
   if (held.some((row) => row.conclusion === "failed")) {
@@ -531,6 +538,10 @@ function AutomatedReviewGateRow({
     icon = <CircleAlert className="size-5 shrink-0 text-warning" />;
   } else if (overridden) {
     icon = <TriangleAlert className="size-5 shrink-0 text-warning" />;
+  } else if (open) {
+    icon = <CircleAlert className="size-5 shrink-0 text-warning" />;
+  } else if (unsupported) {
+    icon = <CircleSlash className="size-5 shrink-0 text-control-light" />;
   } else {
     icon = <CircleCheck className="size-5 shrink-0 text-success" />;
   }
@@ -542,11 +553,18 @@ function AutomatedReviewGateRow({
       count: overridden.findings.overridden,
       reviewer: reviewerLabel(t, overridden.reviewer),
     });
+  } else if (open) {
+    title = <ReviewGateLabel row={open} />;
+  } else if (unsupported) {
+    title = reviewSummaryPart(t, unsupported) as string;
   } else {
     title = t("plan.lifecycle.gate-automated-review-passed");
   }
   return (
-    <div className="flex items-center gap-3 px-4 py-3">
+    <div
+      className="flex items-center gap-3 px-4 py-3"
+      data-testid="automated-review-gate-row"
+    >
       {icon}
       <GateLabel
         subtitle={

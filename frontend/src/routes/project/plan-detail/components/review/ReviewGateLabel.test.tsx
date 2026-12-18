@@ -40,17 +40,17 @@ describe("ReviewGateLabel", () => {
     ]);
   });
 
-  test("counts a plan check's errors as P0 in text", () => {
+  test("draws a plan check's open findings by priority, as the review's", () => {
     const { container } = render(
       <ReviewGateLabel
         row={row({
-          reviewer: "ghost",
-          findings: { ...emptyFindings(), open: 2 },
+          reviewer: "policy",
+          findings: { ...emptyFindings(), open: 3, p0: 1, p1: 2 },
         })}
       />
     );
-    expect(container.textContent).toBe("Online migration dry run: 2 P0");
-    expect(screen.queryByTestId("priority-counts")).toBeNull();
+    expect(container.textContent).toBe("Review policy: P01P12");
+    expect(screen.getByTestId("priority-counts")).toBeInTheDocument();
   });
 
   test("says why a reviewer without open findings holds the rollout", () => {
