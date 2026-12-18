@@ -1857,8 +1857,8 @@ type mcpDenialRequestReview struct {
 // The decision is keyed on (method, field), not on the field name alone. A name
 // exempted globally is an exemption for every future method that happens to
 // reuse it, which is the same silent admission the exercise is trying to close:
-// `schema` looks inert next to `name` and `parent`, and on DiffSchema it is the
-// caller's entire DDL body.
+// `query` looks inert next to `name` and `parent`, and on ListIssues it is free
+// text the caller wrote.
 //
 // This exists because the first sweep was done by reading, and reading missed
 // ListInstanceDatabase — whose request carries an entire Instance, and with it
@@ -1906,8 +1906,7 @@ var mcpDenialRequestsUnderReview = map[string]mcpDenialRequestReview{
 		"recorded: the caller's own proposed schema, which is the subject of the call",
 	},
 	v1connect.DatabaseServiceDiffSchemaProcedure: {
-		[]string{"changelog", "schema"},
-		"recorded: the caller's own proposed schema, or the changelog it named",
+		[]string{"changelog", "database"}, "recorded: resource names",
 	},
 	v1connect.DatabaseServiceGetSchemaStringProcedure: {
 		[]string{"metadata", "object", "schema", "type"},
@@ -1983,10 +1982,9 @@ var mcpDenialRequestsUnderReview = map[string]mcpDenialRequestReview{
 // — `page_token` is an opaque cursor on every method that has one, by
 // definition.
 //
-// Nothing else is exempt by name, and the near misses are the reason. `schema`
-// looks like vocabulary and is DiffSchema's entire DDL body; `query` looks like
-// `filter` and is free text the caller wrote. A field means whatever its own
-// RPC decided, so it is reviewed per method above.
+// Nothing else is exempt by name, and the near misses are the reason. `query`
+// looks like `filter` and is free text the caller wrote. A field means whatever
+// its own RPC decided, so it is reviewed per method above.
 var mcpAIPRequestFields = map[string]bool{
 	"name": true, "parent": true, "filter": true, "order_by": true,
 	"page_size": true, "page_token": true, "show_deleted": true, "view": true,

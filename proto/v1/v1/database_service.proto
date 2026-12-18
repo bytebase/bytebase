@@ -511,15 +511,20 @@ message DiffSchemaRequest {
     (google.api.resource_reference) = {type: "bytebase.com/Database"}
   ];
 
+  // The schema to migrate to. Its database must be in the same project as name.
   oneof target {
-    // The target schema.
-    string schema = 2;
-
     // The resource name of the changelog
     // Format:
     // instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{project}/instances/{instance}/databases/{database}/changelogs/{changelog}
     string changelog = 3;
+
+    // The database whose latest synced schema is the target.
+    // Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+    string database = 4;
   }
+
+  reserved 2;
+  reserved "schema";
 }
 
 message DiffSchemaResponse {

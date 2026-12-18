@@ -59,14 +59,6 @@ func GetMultiFileDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.
 	return define(omnianalysis.WithoutSchemas(metadata, backupSchemas(engine)))
 }
 
-func GetDatabaseMetadata(engine storepb.Engine, schemaText string) (*metadatapb.DatabaseSchemaMetadata, error) {
-	extractor, ok := Capability[omnianalysis.MetadataExtractor](engine)
-	if !ok {
-		return nil, notSupportedError(engine, "")
-	}
-	return extractor.ExtractMetadata(context.Background(), schemaText)
-}
-
 // CheckSDL returns the advices on each declarative schema file, or nil for an
 // engine whose declarative releases are not checked.
 func CheckSDL(engine storepb.Engine, files []omnianalysis.SDLFile) [][]*storepb.Advice {

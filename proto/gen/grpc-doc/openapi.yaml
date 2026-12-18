@@ -1835,11 +1835,13 @@ paths:
                   title: changelog
                 - type: object
                   properties:
-                    schema:
+                    database:
                       type: string
-                      title: schema
-                      description: The target schema.
-                  title: schema
+                      title: database
+                      description: |-
+                        The database whose latest synced schema is the target.
+                         Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+                  title: database
               unevaluatedProperties: false
               not:
                 allOf:
@@ -1847,13 +1849,13 @@ paths:
                       - required:
                           - changelog
                       - required:
-                          - schema
+                          - database
                   - not:
                       oneOf:
                         - required:
                             - changelog
                         - required:
-                            - schema
+                            - database
               title: DiffSchemaRequest
         required: true
       responses:
@@ -9698,11 +9700,13 @@ paths:
                   title: changelog
                 - type: object
                   properties:
-                    schema:
+                    database:
                       type: string
-                      title: schema
-                      description: The target schema.
-                  title: schema
+                      title: database
+                      description: |-
+                        The database whose latest synced schema is the target.
+                         Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+                  title: database
               unevaluatedProperties: false
               not:
                 allOf:
@@ -9710,13 +9714,13 @@ paths:
                       - required:
                           - changelog
                       - required:
-                          - schema
+                          - database
                   - not:
                       oneOf:
                         - required:
                             - changelog
                         - required:
-                            - schema
+                            - database
               title: DiffSchemaRequest
         required: true
       responses:
@@ -12125,11 +12129,13 @@ paths:
                   title: changelog
                 - type: object
                   properties:
-                    schema:
+                    database:
                       type: string
-                      title: schema
-                      description: The target schema.
-                  title: schema
+                      title: database
+                      description: |-
+                        The database whose latest synced schema is the target.
+                         Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+                  title: database
               unevaluatedProperties: false
               not:
                 allOf:
@@ -12137,13 +12143,13 @@ paths:
                       - required:
                           - changelog
                       - required:
-                          - schema
+                          - database
                   - not:
                       oneOf:
                         - required:
                             - changelog
                         - required:
-                            - schema
+                            - database
               title: DiffSchemaRequest
         required: true
       responses:
@@ -20048,11 +20054,13 @@ paths:
                   title: changelog
                 - type: object
                   properties:
-                    schema:
+                    database:
                       type: string
-                      title: schema
-                      description: The target schema.
-                  title: schema
+                      title: database
+                      description: |-
+                        The database whose latest synced schema is the target.
+                         Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+                  title: database
               unevaluatedProperties: false
               not:
                 allOf:
@@ -20060,13 +20068,13 @@ paths:
                       - required:
                           - changelog
                       - required:
-                          - schema
+                          - database
                   - not:
                       oneOf:
                         - required:
                             - changelog
                         - required:
-                            - schema
+                            - database
               title: DiffSchemaRequest
         required: true
       responses:
@@ -30957,11 +30965,13 @@ components:
           title: changelog
         - type: object
           properties:
-            schema:
+            database:
               type: string
-              title: schema
-              description: The target schema.
-          title: schema
+              title: database
+              description: |-
+                The database whose latest synced schema is the target.
+                 Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+          title: database
       unevaluatedProperties: false
       not:
         allOf:
@@ -30969,13 +30979,13 @@ components:
               - required:
                   - changelog
               - required:
-                  - schema
+                  - database
           - not:
               oneOf:
                 - required:
                     - changelog
                 - required:
-                    - schema
+                    - database
       properties:
         name:
           type: string

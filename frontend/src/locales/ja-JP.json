@@ -1413,7 +1413,6 @@
     "sync-complete-for-instance": "インスタンス '{{0}}' の同期が完了しました",
     "sync-database": "データベース同期",
     "sync-schema": {
-      "copy-schema": "スキーマをコピー",
       "description": "Bytebase は、1 つまたは複数のターゲットデータベースへのスキーマ同期をサポートしています。（MySQL、PostgreSQL、Oracle、MSSQL、TiDB のみ）",
       "generated-ddl-statement": "生成された DDL ステートメント",
       "message": {
@@ -3933,7 +3932,6 @@
     },
     "partitions": "パーティション",
     "preview": "プレビュー",
-    "raw-sql": "生 SQL",
     "schema": {
       "duplicate-name": "スキーマ名は既に存在します",
       "name-placeholder": "スキーマ名",

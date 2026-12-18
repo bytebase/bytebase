@@ -562,17 +562,11 @@ export declare type DiffSchemaRequest = Message<"bytebase.v1.DiffSchemaRequest">
   name: string;
 
   /**
+   * The schema to migrate to. Its database must be in the same project as name.
+   *
    * @generated from oneof bytebase.v1.DiffSchemaRequest.target
    */
   target: {
-    /**
-     * The target schema.
-     *
-     * @generated from field: string schema = 2;
-     */
-    value: string;
-    case: "schema";
-  } | {
     /**
      * The resource name of the changelog
      * Format:
@@ -582,6 +576,15 @@ export declare type DiffSchemaRequest = Message<"bytebase.v1.DiffSchemaRequest">
      */
     value: string;
     case: "changelog";
+  } | {
+    /**
+     * The database whose latest synced schema is the target.
+     * Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+     *
+     * @generated from field: string database = 4;
+     */
+    value: string;
+    case: "database";
   } | { case: undefined; value?: undefined };
 };
 

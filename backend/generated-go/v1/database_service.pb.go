@@ -1512,10 +1512,12 @@ type DiffSchemaRequest struct {
 	// database: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
 	// changelog: instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{project}/instances/{instance}/databases/{database}/changelogs/{changelog}
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The schema to migrate to. Its database must be in the same project as name.
+	//
 	// Types that are valid to be assigned to Target:
 	//
-	//	*DiffSchemaRequest_Schema
 	//	*DiffSchemaRequest_Changelog
+	//	*DiffSchemaRequest_Database
 	Target        isDiffSchemaRequest_Target `protobuf_oneof:"target"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1565,15 +1567,6 @@ func (x *DiffSchemaRequest) GetTarget() isDiffSchemaRequest_Target {
 	return nil
 }
 
-func (x *DiffSchemaRequest) GetSchema() string {
-	if x != nil {
-		if x, ok := x.Target.(*DiffSchemaRequest_Schema); ok {
-			return x.Schema
-		}
-	}
-	return ""
-}
-
 func (x *DiffSchemaRequest) GetChangelog() string {
 	if x != nil {
 		if x, ok := x.Target.(*DiffSchemaRequest_Changelog); ok {
@@ -1583,13 +1576,17 @@ func (x *DiffSchemaRequest) GetChangelog() string {
 	return ""
 }
 
-type isDiffSchemaRequest_Target interface {
-	isDiffSchemaRequest_Target()
+func (x *DiffSchemaRequest) GetDatabase() string {
+	if x != nil {
+		if x, ok := x.Target.(*DiffSchemaRequest_Database); ok {
+			return x.Database
+		}
+	}
+	return ""
 }
 
-type DiffSchemaRequest_Schema struct {
-	// The target schema.
-	Schema string `protobuf:"bytes,2,opt,name=schema,proto3,oneof"`
+type isDiffSchemaRequest_Target interface {
+	isDiffSchemaRequest_Target()
 }
 
 type DiffSchemaRequest_Changelog struct {
@@ -1599,9 +1596,15 @@ type DiffSchemaRequest_Changelog struct {
 	Changelog string `protobuf:"bytes,3,opt,name=changelog,proto3,oneof"`
 }
 
-func (*DiffSchemaRequest_Schema) isDiffSchemaRequest_Target() {}
+type DiffSchemaRequest_Database struct {
+	// The database whose latest synced schema is the target.
+	// Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+	Database string `protobuf:"bytes,4,opt,name=database,proto3,oneof"`
+}
 
 func (*DiffSchemaRequest_Changelog) isDiffSchemaRequest_Target() {}
+
+func (*DiffSchemaRequest_Database) isDiffSchemaRequest_Target() {}
 
 type DiffSchemaResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -8581,13 +8584,13 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x16SDL_FORMAT_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vSINGLE_FILE\x10\x01\x12\x0e\n" +
 	"\n" +
-	"MULTI_FILE\x10\x02\"\x8b\x01\n" +
+	"MULTI_FILE\x10\x02\"\x9d\x01\n" +
 	"\x11DiffSchemaRequest\x122\n" +
 	"\x04name\x18\x01 \x01(\tB\x1e\xe2A\x01\x02\xfaA\x17\n" +
-	"\x15bytebase.com/DatabaseR\x04name\x12\x18\n" +
-	"\x06schema\x18\x02 \x01(\tH\x00R\x06schema\x12\x1e\n" +
-	"\tchangelog\x18\x03 \x01(\tH\x00R\tchangelogB\b\n" +
-	"\x06target\"(\n" +
+	"\x15bytebase.com/DatabaseR\x04name\x12\x1e\n" +
+	"\tchangelog\x18\x03 \x01(\tH\x00R\tchangelog\x12\x1c\n" +
+	"\bdatabase\x18\x04 \x01(\tH\x00R\bdatabaseB\b\n" +
+	"\x06targetJ\x04\b\x02\x10\x03R\x06schema\"(\n" +
 	"\x12DiffSchemaResponse\x12\x12\n" +
 	"\x04diff\x18\x01 \x01(\tR\x04diff\"\x97\x01\n" +
 	"\x13DiffMetadataRequest\x122\n" +
@@ -9604,8 +9607,8 @@ func file_v1_database_service_proto_init() {
 	file_v1_common_proto_init()
 	file_v1_instance_service_proto_init()
 	file_v1_database_service_proto_msgTypes[17].OneofWrappers = []any{
-		(*DiffSchemaRequest_Schema)(nil),
 		(*DiffSchemaRequest_Changelog)(nil),
+		(*DiffSchemaRequest_Database)(nil),
 	}
 	file_v1_database_service_proto_msgTypes[21].OneofWrappers = []any{}
 	file_v1_database_service_proto_msgTypes[25].OneofWrappers = []any{}
