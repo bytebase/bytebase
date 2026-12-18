@@ -21,6 +21,159 @@ export interface PlanCheckSummary {
   warning: number;
 }
 
+// How the plan page reads one result: P0 and P1 are findings, an estimate
+// describes the SQL, and the rest say whether the SQL review ran.
+export type PlanCheckClass = "p0" | "p1" | "estimate" | "not-reviewed" | "clean";
+
+// The advise check's code for an engine without a rule-based SQL review.
+const UNSUPPORTED_CODE = 3;
+
+export const classifyPlanCheckResult = (
+  result: PlanCheckRun_Result
+): PlanCheckClass => {
+  if (result.status === Advice_Level.ERROR) return "p0";
+  if (result.type === PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT) {
+    return "estimate";
+  }
+  if (result.status === Advice_Level.WARNING) return "p1";
+  if (
+    result.type === PlanCheckRun_Result_Type.STATEMENT_ADVISE &&
+    result.code === UNSUPPORTED_CODE
+  ) {
+    return "not-reviewed";
+  }
+  return "clean";
+};
+
+export interface PlanCheckDatabaseFindings {
+  target: string;
+  // P0s, then P1s.
+  results: PlanCheckRun_Result[];
+}
+
+// What the Checks row and its drawer show. It counts findings only: a clean
+// or unreviewed database is listed, never counted as a pass.
+export type PlanCheckDisplay =
+  | { state: "none" }
+  | { state: "running" }
+  | { state: "stopped"; error: string }
+  | {
+      state: "done";
+      p0: number;
+      p1: number;
+      findings: PlanCheckDatabaseFindings[];
+      clean: string[];
+      notReviewed: string[];
+    };
+
+const startPositionKey = (result: PlanCheckRun_Result): string | undefined => {
+  if (result.report?.case !== "sqlReviewReport") return undefined;
+  const position = result.report.value.startPosition;
+  return position ? `${position.line}:${position.column}` : undefined;
+};
+
+const sameError = (a: PlanCheckRun_Result, b: PlanCheckRun_Result) =>
+  a.target === b.target &&
+  a.sheetSha256 === b.sheetSha256 &&
+  a.code === b.code &&
+  a.content === b.content &&
+  startPositionKey(a) === startPositionKey(b);
+
+// The statement report and the SQL review both report one parse failure. The
+// report's copy is left out only when the review's carries the same position.
+const isDuplicateReportError = (
+  result: PlanCheckRun_Result,
+  results: PlanCheckRun_Result[]
+) =>
+  result.type === PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT &&
+  result.status === Advice_Level.ERROR &&
+  startPositionKey(result) !== undefined &&
+  results.some(
+    (other) =>
+      other.type === PlanCheckRun_Result_Type.STATEMENT_ADVISE &&
+      other.status === Advice_Level.ERROR &&
+      sameError(result, other)
+  );
+
+export const getPlanCheckDisplay = (
+  planCheckRuns: PlanCheckRun[]
+): PlanCheckDisplay => {
+  if (planCheckRuns.length === 0) return { state: "none" };
+  if (planCheckRuns.some((run) => run.status === PlanCheckRun_Status.RUNNING)) {
+    return { state: "running" };
+  }
+  const stopped = planCheckRuns.find(
+    (run) =>
+      run.status === PlanCheckRun_Status.FAILED ||
+      run.status === PlanCheckRun_Status.CANCELED
+  );
+  if (stopped) return { state: "stopped", error: stopped.error };
+
+  const results = planCheckRuns.flatMap((run) => run.results);
+  const byTarget = new Map<
+    string,
+    { p0: PlanCheckRun_Result[]; p1: PlanCheckRun_Result[]; notReviewed: boolean }
+  >();
+  let p0 = 0;
+  let p1 = 0;
+  for (const result of results) {
+    let entry = byTarget.get(result.target);
+    if (!entry) {
+      entry = { p0: [], p1: [], notReviewed: false };
+      byTarget.set(result.target, entry);
+    }
+    const kind = classifyPlanCheckResult(result);
+    if (kind === "p0" && !isDuplicateReportError(result, results)) {
+      entry.p0.push(result);
+      p0++;
+    } else if (kind === "p1") {
+      entry.p1.push(result);
+      p1++;
+    } else if (kind === "not-reviewed") {
+      entry.notReviewed = true;
+    }
+  }
+
+  const findings: PlanCheckDatabaseFindings[] = [];
+  const clean: string[] = [];
+  const notReviewed: string[] = [];
+  for (const [target, entry] of byTarget) {
+    if (entry.p0.length + entry.p1.length > 0) {
+      findings.push({ target, results: [...entry.p0, ...entry.p1] });
+    } else if (entry.notReviewed) {
+      notReviewed.push(target);
+    } else {
+      clean.push(target);
+    }
+  }
+  return { state: "done", p0, p1, findings, clean, notReviewed };
+};
+
+// The plan's status counts stand in only until its run loads. They count
+// statuses, so an incomplete estimate reads as a P1 and an engine without SQL
+// review as clean.
+export const getPlanCheckDisplayWithFallback = (
+  planCheckRuns: PlanCheckRun[],
+  statusCount: Record<string, number> | undefined
+): PlanCheckDisplay => {
+  if (planCheckRuns.length > 0) return getPlanCheckDisplay(planCheckRuns);
+  const counts = statusCount ?? {};
+  const count = (key: string) => counts[key] || 0;
+  if (count("AVAILABLE") + count("RUNNING") > 0) return { state: "running" };
+  if (count("FAILED") + count("CANCELED") > 0) {
+    return { state: "stopped", error: "" };
+  }
+  if (Object.values(counts).every((value) => !value)) return { state: "none" };
+  return {
+    state: "done",
+    p0: count(Advice_Level[Advice_Level.ERROR]),
+    p1: count(Advice_Level[Advice_Level.WARNING]),
+    findings: [],
+    clean: [],
+    notReviewed: [],
+  };
+};
+
 export interface ResultGroup {
   key: string;
   type: PlanCheckRun_Result_Type;
@@ -225,20 +378,44 @@ export const getFilteredResultGroups = ({
   return groups;
 };
 
+// The advice code CheckRelease reports for an incomplete row estimate.
+const ESTIMATE_INCOMPLETE_CODE = 218;
+
+// Turns CheckRelease's results into a plan check run, so checks before creation
+// read as they do after it: each estimate becomes a statement report, and a
+// database with no finding gets the advise result the plan check would write.
 export const transformReleaseCheckResultsToPlanCheckRuns = (
   results: CheckReleaseResponse_CheckResult[]
 ): PlanCheckRun[] => {
   const allResults: PlanCheckRun_Result[] = [];
 
   for (const result of results) {
-    if (result.advices.length === 0) {
-      // checkRelease succeeded for this target with no advices. Emit a
-      // synthetic SUCCESS result so the summary shows a Success badge —
-      // otherwise a clean run looks identical to "checks never ran".
+    const incomplete = result.advices.find(
+      (advice) => advice.code === ESTIMATE_INCOMPLETE_CODE
+    );
+    const advices = result.advices.filter((advice) => advice !== incomplete);
+    // CheckRelease returns 0 for no rows and for no estimate alike, so a zero
+    // shows no estimate unless it is marked incomplete.
+    if (result.affectedRows > 0n || incomplete) {
+      allResults.push(
+        create(PlanCheckRun_ResultSchema, {
+          code: incomplete?.code ?? 0,
+          content: incomplete?.content ?? "",
+          report: {
+            case: "sqlSummaryReport",
+            value: { affectedRows: result.affectedRows },
+          },
+          status: incomplete ? Advice_Level.WARNING : Advice_Level.SUCCESS,
+          target: result.target,
+          title: incomplete?.title ?? "OK",
+          type: PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT,
+        })
+      );
+    }
+    if (advices.length === 0) {
       allResults.push(
         create(PlanCheckRun_ResultSchema, {
           code: 0,
-          content: "",
           status: Advice_Level.SUCCESS,
           target: result.target,
           title: "OK",
@@ -247,7 +424,7 @@ export const transformReleaseCheckResultsToPlanCheckRuns = (
       );
       continue;
     }
-    for (const advice of result.advices) {
+    for (const advice of advices) {
       allResults.push(
         create(PlanCheckRun_ResultSchema, {
           code: advice.code,
