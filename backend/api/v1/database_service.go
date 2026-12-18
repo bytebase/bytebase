@@ -142,6 +142,9 @@ func listDatabasesByName(ctx context.Context, stores *store.Store, names []strin
 			keys = append(keys, store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseID})
 		}
 	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
 	databases, err := stores.ListDatabases(ctx, &store.FindDatabaseMessage{
 		Workspace:   common.GetWorkspaceIDFromContext(ctx),
 		Keys:        &keys,
@@ -662,6 +665,15 @@ func (s *DatabaseService) BatchUpdateDatabases(ctx context.Context, req *connect
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	var names []string
+	for _, updateReq := range req.Msg.GetRequests() {
+		names = append(names, updateReq.GetDatabase().GetName())
+	}
+	found, err := listDatabasesByName(ctx, s.store, names, false)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	activeProjects := map[string]bool{}
 	for _, updateReq := range req.Msg.GetRequests() {
 		if updateReq.Database == nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("database must be set"))
@@ -670,14 +682,15 @@ func (s *DatabaseService) BatchUpdateDatabases(ctx context.Context, req *connect
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse %q", updateReq.Database.Name))
 		}
-		database, _, err := s.findDatabaseForResource(ctx, projectID, instanceID, databaseID, false)
-		if err != nil {
+		database := found[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseID}]
+		if database == nil {
+			continue
+		}
+		if err := s.validateDatabaseOwner(ctx, projectID, database, activeProjects); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		}
-		if database != nil {
-			if err := validateDatabaseParent(projectID, instanceID, databaseID, database, parent); err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, err)
-			}
+		if err := validateDatabaseParent(projectID, instanceID, databaseID, database, parent); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		}
 	}
 	response := &v1pb.BatchUpdateDatabasesResponse{}

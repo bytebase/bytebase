@@ -30,11 +30,6 @@ import (
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
-type releaseCheckTarget struct {
-	database *store.DatabaseMessage
-	name     string
-}
-
 // checkReleaseTargetProject refuses a database target that spells another
 // project: it asks for nothing this project could hold, so it is malformed
 // for this request rather than merely absent.
@@ -45,22 +40,12 @@ func checkReleaseTargetProject(projectID, target string, targetProjectID *string
 	return nil
 }
 
-// checkReleaseDatabase refuses a target whose database is missing or belongs
-// to another project. One error for both: a distinct one would confirm what
-// lives in a project the caller cannot see.
+// checkReleaseDatabase refuses a target whose database is missing, belongs to
+// another project, or has a different canonical name — a project instance's
+// database is not reachable through the workspace form. One error for all: a
+// distinct one would confirm what lives in a project the caller cannot see.
 func checkReleaseDatabase(projectID, target string, database *store.DatabaseMessage) error {
-	if database == nil || database.ProjectID != projectID {
-		return connect.NewError(connect.CodeNotFound, errors.Errorf("database %v not found", target))
-	}
-	return nil
-}
-
-// checkReleaseDatabaseInstance refuses a target whose instance is gone or whose
-// name is not the database's own canonical one — a project instance's database
-// is not reachable through the workspace form. The same error as
-// checkReleaseDatabase, for the same reason.
-func checkReleaseDatabaseInstance(target string, database *store.DatabaseMessage, instance *store.InstanceMessage) error {
-	if instance == nil || instance.Deleted || database.ResourceName() != target {
+	if database == nil || database.ProjectID != projectID || database.ResourceName() != target {
 		return connect.NewError(connect.CodeNotFound, errors.Errorf("database %v not found", target))
 	}
 	return nil
@@ -104,35 +89,22 @@ func (s *ReleaseService) CheckRelease(ctx context.Context, req *connect.Request[
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("targets cannot be empty"))
 	}
 
-	var targets []*releaseCheckTarget
+	databases, err := listDatabasesByName(ctx, s.store, request.Targets, false)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	var targets []*store.DatabaseMessage
 	for _, target := range request.Targets {
 		// Handle database target.
 		if targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target); err == nil {
 			if err := checkReleaseTargetProject(projectID, target, targetProjectID); err != nil {
 				return nil, err
 			}
-			database, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
-				Workspace:    workspaceID,
-				InstanceID:   &instanceID,
-				DatabaseName: &databaseName,
-			})
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to found database %v", target))
-			}
+			database := databases[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseName}]
 			if err := checkReleaseDatabase(projectID, target, database); err != nil {
 				return nil, err
 			}
-			instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{
-				Workspace:  workspaceID,
-				ResourceID: &instanceID,
-			})
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, err)
-			}
-			if err := checkReleaseDatabaseInstance(target, database, instance); err != nil {
-				return nil, err
-			}
-			targets = append(targets, &releaseCheckTarget{database: database, name: target})
+			targets = append(targets, database)
 			continue
 		}
 
@@ -163,12 +135,7 @@ func (s *ReleaseService) CheckRelease(ctx context.Context, req *connect.Request[
 			if err != nil {
 				return nil, err
 			}
-			for _, database := range matches {
-				targets = append(targets, &releaseCheckTarget{
-					database: database,
-					name:     database.ResourceName(),
-				})
-			}
+			targets = append(targets, matches...)
 			continue
 		}
 
@@ -314,7 +281,7 @@ func truncateVCSProviderUserMetadata(value string) string {
 	return string([]rune(value)[:maxVCSProviderUserFieldLength])
 }
 
-func (s *ReleaseService) checkReleaseVersioned(ctx context.Context, project *store.ProjectMessage, files []*v1pb.Release_File, targets []*releaseCheckTarget, customRules string) (*v1pb.CheckReleaseResponse, error) {
+func (s *ReleaseService) checkReleaseVersioned(ctx context.Context, project *store.ProjectMessage, files []*v1pb.Release_File, targets []*store.DatabaseMessage, customRules string) (*v1pb.CheckReleaseResponse, error) {
 	resp := &v1pb.CheckReleaseResponse{}
 	var errorAdviceCount, warningAdviceCount int
 
@@ -323,20 +290,13 @@ func (s *ReleaseService) checkReleaseVersioned(ctx context.Context, project *sto
 		releaseFileVersions = append(releaseFileVersions, file.Version)
 	}
 
+	instances, err := listDatabaseInstances(ctx, s.store, targets)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 loop:
-	for _, target := range targets {
-		database := target.database
-		instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{
-			Workspace:  common.GetWorkspaceIDFromContext(ctx),
-			ResourceID: &database.InstanceID,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get instance"))
-		}
-		if instance == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", database.InstanceID))
-		}
-
+	for _, database := range targets {
+		instance := instances[database.InstanceID]
 		engine := instance.Metadata.GetEngine()
 		// Get the database metadata
 		dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
@@ -382,7 +342,7 @@ loop:
 					// Add a warning advice if SHA256 mismatch
 					checkResult := &v1pb.CheckReleaseResponse_CheckResult{
 						File:   file.Path,
-						Target: target.name,
+						Target: database.ResourceName(),
 						Advices: []*v1pb.Advice{
 							{
 								Status:  v1pb.Advice_WARNING,
@@ -402,7 +362,7 @@ loop:
 			checkResult, err := func() (*v1pb.CheckReleaseResponse_CheckResult, error) {
 				checkResult := &v1pb.CheckReleaseResponse_CheckResult{
 					File:   file.Path,
-					Target: target.name,
+					Target: database.ResourceName(),
 				}
 				// statement is guaranteed to be populated by loadReleaseFileStatements
 				statement := string(file.Statement)
@@ -466,7 +426,7 @@ loop:
 			if err != nil {
 				checkResult = &v1pb.CheckReleaseResponse_CheckResult{
 					File:   file.Path,
-					Target: target.name,
+					Target: database.ResourceName(),
 					Advices: []*v1pb.Advice{
 						{
 							Status:  v1pb.Advice_ERROR,
@@ -491,7 +451,7 @@ loop:
 	return resp, nil
 }
 
-func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v1pb.Release_File, targets []*releaseCheckTarget, customRules string) (*v1pb.CheckReleaseResponse, error) {
+func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v1pb.Release_File, targets []*store.DatabaseMessage, customRules string) (*v1pb.CheckReleaseResponse, error) {
 	var results []*v1pb.CheckReleaseResponse_CheckResult
 	var errorAdviceCount, warningAdviceCount int
 
@@ -504,19 +464,12 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 	}
 	combinedTargetSDL := combinedSDLBuilder.String()
 
-	for _, target := range targets {
-		database := target.database
-		instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{
-			Workspace:  common.GetWorkspaceIDFromContext(ctx),
-			ResourceID: &database.InstanceID,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get instance"))
-		}
-		if instance == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", database.InstanceID))
-		}
-
+	instances, err := listDatabaseInstances(ctx, s.store, targets)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	for _, database := range targets {
+		instance := instances[database.InstanceID]
 		engine := instance.Metadata.GetEngine()
 		revisions, err := s.store.ListRevisions(ctx, &store.FindRevisionMessage{
 			InstanceID:   database.InstanceID,
@@ -541,7 +494,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 				if slices.Compare(fv, rv) <= 0 {
 					checkResult := &v1pb.CheckReleaseResponse_CheckResult{
 						File:   file.Path,
-						Target: target.name,
+						Target: database.ResourceName(),
 						Advices: []*v1pb.Advice{
 							{
 								Status:  v1pb.Advice_WARNING,
@@ -583,7 +536,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 		for i, file := range files {
 			checkResult := &v1pb.CheckReleaseResponse_CheckResult{
 				File:   file.Path,
-				Target: target.name,
+				Target: database.ResourceName(),
 			}
 
 			if syntaxAdvices != nil {

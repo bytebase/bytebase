@@ -1,13 +1,16 @@
 package v1
 
 import (
+	"cmp"
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
@@ -308,6 +311,57 @@ func TestBatchSyncDatabases(t *testing.T) {
 		}
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), tc.name)
 		require.ErrorContains(t, err, tc.wantErr, tc.name)
+	}
+}
+
+func TestBatchUpdateDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	service := &DatabaseService{store: stores, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+
+	for i, tc := range []struct {
+		name    string
+		parent  string
+		names   []string
+		wantErr string
+		// wantWritten is set when the batch fails after updating its first database.
+		wantWritten bool
+	}{
+		{name: "in request order with duplicates", names: []string{stagingApp, teamApp, prodApp, stagingApp}, wantWritten: true},
+		{name: "missing database keeps the updates before it", names: []string{prodApp, prodMissing}, wantErr: `not_found: database "` + prodMissing + `" not found`, wantWritten: true},
+		{name: "archived instance", names: []string{archivedApp}, wantErr: `not_found: database "` + archivedApp + `" not found`},
+		{name: "another workspace", names: []string{foreignApp}, wantErr: `not_found: database "` + foreignApp + `" not found`},
+		{name: "malformed", names: []string{prodApp, "malformed", teamAppBare}, wantErr: `invalid_argument: failed to parse "malformed": invalid request "malformed"`},
+		{name: "project instance without its project", names: []string{prodApp, teamAppBare, "malformed"}, wantErr: `invalid_argument: instance "team" must be addressed through its project`},
+		{name: "archived project", names: []string{prodApp, orphanApp}, wantErr: `invalid_argument: not_found: project "project-archived" not found`},
+		{name: "outside the parent instance", parent: "instances/prod", names: []string{prodApp, stagingApp}, wantErr: `invalid_argument: database "app" does not belong to parent instance`},
+		{name: "no database", names: []string{prodApp, ""}, wantErr: "invalid_argument: database must be set"},
+	} {
+		label := strconv.Itoa(i)
+		request := &v1pb.BatchUpdateDatabasesRequest{Parent: cmp.Or(tc.parent, "-")}
+		for _, name := range tc.names {
+			update := &v1pb.UpdateDatabaseRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"labels"}}}
+			if name != "" {
+				update.Database = &v1pb.Database{Name: name, Labels: map[string]string{"case": label}}
+			}
+			request.Requests = append(request.Requests, update)
+		}
+		resp, err := service.BatchUpdateDatabases(ctx, connect.NewRequest(request))
+		if tc.wantErr != "" {
+			require.EqualError(t, err, tc.wantErr, tc.name)
+		} else {
+			require.NoError(t, err, tc.name)
+			var names []string
+			for _, database := range resp.Msg.Databases {
+				names = append(names, database.Name)
+			}
+			require.Equal(t, tc.names, names, tc.name)
+		}
+		found, err := listDatabasesByName(ctx, stores, tc.names[:1], false)
+		require.NoError(t, err, tc.name)
+		for _, database := range found {
+			require.Equal(t, tc.wantWritten, database.Metadata.Labels["case"] == label, tc.name)
+		}
 	}
 }
 
