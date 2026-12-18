@@ -412,8 +412,8 @@ func convertToStoreMCPCapability(c v1pb.MCPSetting_Capability) storepb.MCPSettin
 }
 
 // convertToV1MCPCapability maps a stored mode to the API one by name. A
-// stored number no mode has passes through as that number, so the policy page
-// can say what is stored.
+// stored number with no name passes through as that number, so the policy page
+// can say what is stored; PROJECT_LIMITED is not a mode and maps to UNSPECIFIED.
 func convertToV1MCPCapability(c storepb.MCPSetting_Capability) v1pb.MCPSetting_Capability {
 	switch c {
 	case storepb.MCPSetting_DISABLED:

@@ -180,7 +180,7 @@ name a project in a field the resolver does not read, and each has an extractor:
 A `project` term in a list's `filter` names that project too, wherever the method takes one
 (`InstanceService/ListInstances`, `GroupService/ListGroups` and any other). So does every resource
 name anywhere in the request, a string field whose value starts with `projects/`, except the
-wildcard `projects/-`. Many handlers drop the project such a name carries and read the ID or hash
+wildcard `projects/-` and free text whose project part holds a space. Many handlers drop the project such a name carries and read the ID or hash
 under the request's own project: a batch's task names, an issue's `plan`, a plan spec's or a
 release file's `sheet`, a revision's `sheet`. The handler then reads nothing of the named project,
 but the request names it, so it is refused.
@@ -240,6 +240,11 @@ request project's IAM policy, not to the project that owns them (`accessCheckWit
   is allowed, and a database it does not track belongs to no project.
 - On a shared instance, a statement whose databases Bytebase cannot place is refused. That is:
   - an engine with no span analysis (ClickHouse, Databricks, DynamoDB, Hive, Redis);
+  - a read or plain `EXPLAIN` whose analysis reports no table. The analysis drops relations it
+    cannot resolve (a schema-qualified `public.pg_stat_statements`, an unqualified
+    `pg_stat_io`, every Redshift `EXPLAIN`), and such a span cannot be told from `SELECT 1`, so
+    both are refused;
+  - a plain `EXPLAIN` on Oracle, whose analysis reports a view's tables only for a `SELECT`;
   - a catalog read (`SelectInfoSchema`), except on PostgreSQL and SQL Server (D4), since MySQL's
     `information_schema` and every other engine's catalog describe the other databases;
   - on PostgreSQL and SQL Server, a catalog read that reads a server-wide object, an object outside
@@ -377,8 +382,9 @@ catalog read's rows, which needs a rewrite per engine.
   behind a foreign or federated table, or follow a server named inside a function argument
   (`dblink`, `OPENROWSET`), or report what a built-in function returns (`DB_NAME`,
   `pg_database_size`), and Oracle's analysis leaves out a table it has no synced metadata for
-  and the link reads of a write. On PostgreSQL it also drops a catalog view it does not know, such
-  as an unqualified `pg_stat_progress_vacuum` or `pg_stat_io`, which then reads nothing.
+  and the link reads of a write. PostgreSQL's analysis also drops a relation it cannot resolve
+  without an error, so a server-wide view joined with a table
+  (`SELECT … FROM t, public.pg_stat_statements`) reports only the table.
   A read of an excluded database through one of these on a shared instance is not seen by R5. The
   existing per-database check has the same gap. The fix belongs in omni: report each as an error,
   which R5 already refuses.
@@ -413,6 +419,6 @@ Tests sit in the package that owns the logic, against PostgreSQL.
 | Store | The mode accessor across every stored shape (no row, mode only, a limit, `PROJECT_LIMITED` without a limit, a limit under a real mode, a limit without its mode); a limited setting's JSON has `capability: PROJECT_LIMITED`; purge removes the project from the list in the same transaction and leaves other workspaces' lists alone; the instance's project list query with colliding database names on two instances and two workspaces; two concurrent saves of different fields both land, and a purge and a save in either order keep the purged project out, each with one waiting on the other's lock | `backend/store` |
 | Settings API | Round trip of each scope; every validation rule; merge keeps the other fields; the audit before-image is the locked row; actuator info has the scope and no list; an MCP session cannot read or write the setting | `backend/api/v1` |
 | Interceptor | R1 to R4 per entry, with a request in and out of the list; a name nested in the request (a sheet, an issue plan, a task) whose project is not allowed; R6 refuses a workspace resolution of a project-scoped method; `CreateInstance` refused; under all projects nothing is read; the method table matches the proto's READ and WRITE annotations | `backend/api/v1` |
-| Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view and a materialized view refused on PostgreSQL and placed on MySQL, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a MySQL-family plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |
+| Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view and a materialized view refused on PostgreSQL and placed on MySQL, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a read that reports no table refused on a shared instance and placed on one that is not, a Redshift and an Oracle plain `EXPLAIN` refused, a user table named like a shared catalog (`reporting.pg_roles`) placed, a MySQL-family plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |
 | Change check | R7 per method (plan create, update and `allow_missing` create, plan and release checks, issue create, update, approval and review run, resolving a review thread, rollout creation, task run by the tasks' own targets): a target on a shared instance refused, a target moved to an excluded project refused, a gone database group refused, an allowed target on an unshared instance passes in both database name forms | `backend/api/v1` |
 | End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; tightening the list bites an open session's next call | `backend/tests` |

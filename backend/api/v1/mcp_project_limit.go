@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode"
 
 	"connectrpc.com/connect"
 	celast "github.com/google/cel-go/common/ast"
@@ -410,7 +411,9 @@ func namedProjects(msg any) []string {
 	}
 	var projects []string
 	add := func(name string) {
-		if id := projectOfName(name); id != "" && id != "-" {
+		// Free text (a comment, a title) can start like a name, but a project
+		// ID never holds a space.
+		if id := projectOfName(name); id != "" && id != "-" && !strings.ContainsFunc(id, unicode.IsSpace) {
 			projects = append(projects, id)
 		}
 	}

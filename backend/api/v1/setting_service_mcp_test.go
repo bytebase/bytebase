@@ -262,32 +262,34 @@ func TestUpdateMCPSettingAuditsTheLockedRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	service, stores := setupSemanticTypeTestService(t, true, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
-	callerCtx := settingCallerContext("admin@example.com", false)
-	request := func(capability v1pb.MCPSetting_Capability) *connect.Request[v1pb.UpdateSettingRequest] {
-		return connect.NewRequest(&v1pb.UpdateSettingRequest{
+	var audited []*anypb.Any
+	callerCtx := withSetServiceData(settingCallerContext("admin@example.com", false), func(a *anypb.Any) { audited = append(audited, a) })
+	save := func(capability v1pb.MCPSetting_Capability) {
+		t.Helper()
+		_, err := service.UpdateSetting(callerCtx, connect.NewRequest(&v1pb.UpdateSettingRequest{
 			AllowMissing: true,
 			Setting: &v1pb.Setting{
 				Name:  common.SettingNamePrefix + v1pb.Setting_MCP.String(),
 				Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{Capability: capability}}},
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.capability"}},
-		})
+		}))
+		require.NoError(t, err)
 	}
-	var audited []*anypb.Any
-	auditCtx := withSetServiceData(callerCtx, func(a *anypb.Any) { audited = append(audited, a) })
 
-	_, err := service.updateMCPSetting(auditCtx, request(v1pb.MCPSetting_READ_ONLY), "default")
-	require.NoError(t, err)
+	save(v1pb.MCPSetting_DISABLED)
 	require.Empty(t, audited, "a save that creates the row has no before-image")
+	_, err := stores.GetSetting(ctx, "default", storepb.SettingName_MCP)
+	require.NoError(t, err)
+	// Another save lands after UpdateSetting's cached read and before the lock.
+	_, err = stores.GetDB().ExecContext(ctx, `UPDATE setting SET value = '{"capability":"READ_ONLY"}' WHERE workspace = 'default' AND name = 'MCP'`)
+	require.NoError(t, err)
 
-	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{Workspace: "default", Name: storepb.SettingName_MCP, Value: &storepb.MCPSetting{Capability: storepb.MCPSetting_DISABLED}})
-	require.NoError(t, err)
-	_, err = service.updateMCPSetting(auditCtx, request(v1pb.MCPSetting_READ_WRITE), "default")
-	require.NoError(t, err)
-	require.Len(t, audited, 1)
+	save(v1pb.MCPSetting_READ_WRITE)
+	require.NotEmpty(t, audited)
 	before := &v1pb.Setting{}
-	require.NoError(t, audited[0].UnmarshalTo(before))
-	require.Equal(t, v1pb.MCPSetting_DISABLED, before.GetValue().GetMcp().GetCapability())
+	require.NoError(t, audited[len(audited)-1].UnmarshalTo(before))
+	require.Equal(t, v1pb.MCPSetting_READ_ONLY, before.GetValue().GetMcp().GetCapability(), "the before-image is the row the save locked")
 }
 
 func TestUpdateMCPSettingProjectScope(t *testing.T) {

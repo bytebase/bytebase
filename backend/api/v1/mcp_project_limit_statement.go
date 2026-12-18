@@ -76,6 +76,10 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 			if !catalogReadPlaceable(engine, span.SourceColumns) {
 				unplaced = true
 			}
+		case (span.Type == omnianalysis.Select || span.Type == omnianalysis.Explain) && len(span.SourceColumns) == 0:
+			// The analysis drops relations it cannot resolve, so reporting no
+			// table does not show the statement reads none.
+			unplaced = true
 		case span.Type == omnianalysis.Explain && explainHidesViews(engine),
 			span.Type != omnianalysis.Select && span.Type != omnianalysis.Explain:
 			// The analysis reports no reads through a view here.
@@ -144,7 +148,7 @@ func catalogReadPlaceable(engine storepb.Engine, objects omnianalysis.ColumnSet)
 // system object outside the catalog, or a server-wide view an extension
 // installs in an ordinary schema.
 func objectUnplaceable(engine storepb.Engine, object omnianalysis.ColumnResource) bool {
-	if engine == storepb.Engine_POSTGRES && pgServerWideObject(object) {
+	if engine == storepb.Engine_POSTGRES && pgServerWideStatistics(object) {
 		return true
 	}
 	return systemObject(engine, object) && !catalogObjectPlaceable(engine, object)
@@ -200,7 +204,7 @@ func viewsHideTables(engine storepb.Engine) bool {
 // database.
 func explainHidesViews(engine storepb.Engine) bool {
 	switch engine {
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
+	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_ORACLE:
 		return true
 	default:
 		return false
@@ -250,7 +254,7 @@ var (
 		"pg_subscription": true, "pg_parameter_acl": true, "pg_roles": true, "pg_user": true,
 		"pg_shadow": true, "pg_group": true, "pg_locks": true, "pg_prepared_xacts": true,
 		"pg_replication_slots": true, "pg_hba_file_rules": true, "pg_ident_file_mappings": true,
-		"pg_file_settings": true, "pg_buffercache": true,
+		"pg_file_settings": true,
 	}
 	// pgPerDatabaseStatistics are the statistics views of one database's tables,
 	// indexes, sequences and functions; every other pg_stat view is server-wide.
@@ -280,8 +284,14 @@ var (
 )
 
 func pgServerWideObject(object omnianalysis.ColumnResource) bool {
+	return pgServerWideCatalogs[strings.ToLower(object.Table)] || pgServerWideStatistics(object)
+}
+
+// pgServerWideStatistics reports a view of the whole server's statistics. An
+// extension installs these in any schema (public.pg_stat_statements).
+func pgServerWideStatistics(object omnianalysis.ColumnResource) bool {
 	name := strings.ToLower(object.Table)
-	if pgServerWideCatalogs[name] {
+	if name == "pg_buffercache" {
 		return true
 	}
 	if strings.HasPrefix(name, "pg_stat_") || strings.HasPrefix(name, "pg_statio_") {
