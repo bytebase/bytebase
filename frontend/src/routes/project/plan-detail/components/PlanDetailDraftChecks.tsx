@@ -1,11 +1,9 @@
 import { create } from "@bufbuild/protobuf";
 import { SHA256 } from "crypto-js";
-import { CircleQuestionMark } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { releaseServiceClientConnect } from "@/api";
 import { PlanCheckSection } from "@/components/plan-check/PlanCheckSection";
-import { Tooltip } from "@/components/ui/tooltip";
 import {
   expandSpecTargets,
   transformReleaseCheckResultsToPlanCheckRuns,
@@ -87,12 +85,6 @@ export function PlanDetailDraftChecks({
     () => transformReleaseCheckResultsToPlanCheckRuns(checkResults ?? []),
     [checkResults]
   );
-  const affectedRows = useMemo(() => {
-    return (checkResults ?? []).reduce(
-      (acc, result) => acc + result.affectedRows,
-      0n
-    );
-  }, [checkResults]);
 
   const runChecks = async () => {
     if (selectedSpec.config.case !== "changeDatabaseConfig") return;
@@ -130,17 +122,6 @@ export function PlanDetailDraftChecks({
       setIsRunningChecks(false);
     }
   };
-
-  const trailingSummary =
-    checkResults && affectedRows > 0n ? (
-      <Tooltip content={t("task.check-type.affected-rows.description")}>
-        <span className="flex items-center gap-1 text-sm text-control-light">
-          <span>{t("task.check-type.affected-rows.self")}</span>
-          <span>{String(affectedRows)}</span>
-          <CircleQuestionMark className="h-3.5 w-3.5 opacity-80" />
-        </span>
-      </Tooltip>
-    ) : null;
 
   return (
     <PlanCheckSection
@@ -187,7 +168,6 @@ export function PlanDetailDraftChecks({
         <PlanTargetDisplay showEnvironment target={target} />
       )}
       runDisabled={(content?.length ?? 0) === 0}
-      trailingSummary={trailingSummary}
     />
   );
 }
