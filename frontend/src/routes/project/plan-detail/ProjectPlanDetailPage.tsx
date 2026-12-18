@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useOnKeyChange } from "@/hooks/useOnKeyChange";
+import { getPlanCheckDisplayWithFallback } from "@/lib/plan/check";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { ApprovalStatus, IssueStatus } from "@/types/proto-es/v1/common_pb";
@@ -523,6 +524,10 @@ function PlanPhaseRail({
         onToggle={() => page.togglePhase("changes")}
         summary={buildChangesSummary(page.plan, t, {
           includeChecks: !reviewState,
+          checks: getPlanCheckDisplayWithFallback(
+            page.planCheckRuns,
+            page.plan.planCheckRunStatusCount
+          ),
           stageTitle,
         })}
       >

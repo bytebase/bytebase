@@ -6,9 +6,11 @@ vi.mock("@/utils/featureGates", () => ({
   sqlReviewV2Enabled: () => mocks.sqlReviewV2,
 }));
 
-import { reviewerLabel, reviewerName } from "./reviewLabels";
+import { emptyFindings } from "./planGates";
+import { reviewerLabel, reviewerName, reviewSummaryPart } from "./reviewLabels";
 
-const t = (key: string) => key;
+const t = (key: string, options?: Record<string, unknown>) =>
+  options ? `${key}:${JSON.stringify(options)}` : key;
 
 beforeEach(() => {
   mocks.sqlReviewV2 = true;
@@ -38,4 +40,20 @@ describe("reviewerLabel", () => {
       expect(reviewerLabel(t, "policy")).toBe(label);
     }
   );
+});
+
+describe("reviewSummaryPart", () => {
+  test("says the rule-based SQL review is not available when it reviewed nothing", () => {
+    expect(
+      reviewSummaryPart(t, {
+        reviewer: "policy",
+        conclusion: "unsupported",
+        findings: emptyFindings(),
+        holdsRollout: false,
+        notReviewed: ["instances/ch/databases/events"],
+      })
+    ).toBe(
+      'plan.automated-review.summary-part:{"reviewer":"plan.automated-review.policy","status":"plan.automated-review.not-available"}'
+    );
+  });
 });

@@ -127,6 +127,18 @@ describe("countFindings", () => {
 });
 
 describe("rowNeedsAttention", () => {
+  test("an AI review P1 needs attention: its open thread holds the rollout", () => {
+    const row = reviewRow({
+      run: run(ReviewRun_State.SUCCEEDED),
+      stale: false,
+      loadFailed: false,
+      findings: findings({ open: 1, p1: 1 }),
+      off: false,
+    });
+    expect(row.conclusion).toBe("open");
+    expect(rowNeedsAttention(row)).toBe(true);
+  });
+
   test("a P0 resolved without a change needs attention though it holds nothing", () => {
     const row = reviewRow({
       run: run(ReviewRun_State.SUCCEEDED),
@@ -326,24 +338,115 @@ describe("planCheckRow", () => {
     expect(planCheckRow("ghost", runs)).toBeUndefined();
   });
 
-  test("errors are open findings, warnings pass", () => {
-    const runs = [
-      checkRun(PlanCheckRun_Status.DONE, [
-        [PlanCheckRun_Result_Type.STATEMENT_ADVISE, Advice_Level.ERROR, "db1"],
-        [
-          PlanCheckRun_Result_Type.STATEMENT_ADVISE,
-          Advice_Level.WARNING,
-          "db2",
-        ],
-        [PlanCheckRun_Result_Type.GHOST_SYNC, Advice_Level.SUCCESS, "db1"],
-      ]),
-    ];
-    const policy = planCheckRow("policy", runs);
-    expect(policy?.conclusion).toBe("open");
-    expect(policy?.findings.open).toBe(1);
-    expect(policy?.warnings).toBe(1);
-    expect(policy?.targets).toBe(2);
-    expect(planCheckRow("ghost", runs)?.conclusion).toBe("passed");
+  const { STATEMENT_ADVISE: ADVISE, GHOST_SYNC: GHOST } =
+    PlanCheckRun_Result_Type;
+  const { ERROR, WARNING, SUCCESS } = Advice_Level;
+
+  test.each([
+    [
+      "policy",
+      ADVISE,
+      [ERROR],
+      { conclusion: "open", p0: 1, p1: 0, holds: true },
+    ],
+    [
+      "policy",
+      ADVISE,
+      [WARNING],
+      { conclusion: "open", p0: 0, p1: 1, holds: false },
+    ],
+    [
+      "policy",
+      ADVISE,
+      [ERROR, WARNING],
+      { conclusion: "open", p0: 1, p1: 1, holds: true },
+    ],
+    [
+      "policy",
+      ADVISE,
+      [SUCCESS],
+      { conclusion: "passed", p0: 0, p1: 0, holds: false },
+    ],
+    [
+      "ghost",
+      GHOST,
+      [ERROR],
+      { conclusion: "open", p0: 1, p1: 0, holds: true },
+    ],
+    [
+      "ghost",
+      GHOST,
+      [WARNING],
+      { conclusion: "open", p0: 0, p1: 1, holds: false },
+    ],
+    [
+      "ghost",
+      GHOST,
+      [ERROR, WARNING],
+      { conclusion: "open", p0: 1, p1: 1, holds: true },
+    ],
+    [
+      "ghost",
+      GHOST,
+      [SUCCESS],
+      { conclusion: "passed", p0: 0, p1: 0, holds: false },
+    ],
+  ] as const)(
+    "%s with %j concludes by its highest open priority",
+    (reviewer, type, levels, expected) => {
+      const row = planCheckRow(reviewer, [
+        checkRun(
+          PlanCheckRun_Status.DONE,
+          levels.map((level, index) => [type, level, `db${index}`])
+        ),
+      ]);
+      expect(row?.conclusion).toBe(expected.conclusion);
+      expect(row?.findings.p0).toBe(expected.p0);
+      expect(row?.findings.p1).toBe(expected.p1);
+      expect(row?.findings.open).toBe(expected.p0 + expected.p1);
+      expect(row?.holdsRollout).toBe(expected.holds);
+    }
+  );
+
+  test("is unsupported when no database got a SQL review", () => {
+    const notReviewed = (target: string) =>
+      create(PlanCheckRun_ResultSchema, {
+        type: ADVISE,
+        status: SUCCESS,
+        target,
+        code: 3,
+      });
+    const run = create(PlanCheckRunSchema, {
+      status: PlanCheckRun_Status.DONE,
+      results: [notReviewed("ch1"), notReviewed("ch2")],
+    });
+    const row = planCheckRow("policy", [run]);
+    expect(row?.conclusion).toBe("unsupported");
+    expect(row?.notReviewed).toEqual(["ch1", "ch2"]);
+    expect(row?.holdsRollout).toBe(false);
+    expect(row && rowNeedsAttention(row)).toBe(false);
+
+    run.results.push(
+      create(PlanCheckRun_ResultSchema, {
+        type: ADVISE,
+        status: SUCCESS,
+        target: "pg",
+      })
+    );
+    expect(planCheckRow("policy", [run])?.conclusion).toBe("passed");
+  });
+
+  test.each([
+    ["a rule-based P1 alone", [WARNING], false],
+    ["a rule-based P0", [ERROR], true],
+  ] as const)("%s needs attention: %s", (_, levels, expected) => {
+    const row = planCheckRow("policy", [
+      checkRun(
+        PlanCheckRun_Status.DONE,
+        levels.map((level) => [ADVISE, level, "db1"])
+      ),
+    ]);
+    expect(row && rowNeedsAttention(row)).toBe(expected);
   });
 });
 
