@@ -172,6 +172,10 @@ func pruneMCPAllowedProjectsTx(ctx context.Context, tx *sql.Tx, workspace string
 // instance, a database of a project not in projects. Deleted databases count:
 // the database may still exist on the server.
 func (s *Store) InstanceHoldsDatabaseOutside(ctx context.Context, workspace, instance string, projects []string) (bool, error) {
+	if projects == nil {
+		// A nil slice is sent as NULL, and ANY(NULL) matches nothing.
+		projects = []string{}
+	}
 	query, args, err := qb.Q().Space(`
 		SELECT EXISTS (
 			SELECT 1 FROM db

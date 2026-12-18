@@ -91,20 +91,20 @@ var mcpProjectLimitTable = map[string]mcpProjectLimitEntry{
 	v1connect.InstanceServiceBatchSyncInstancesProcedure: {workspace: true, sharedInstance: true},
 
 	v1connect.IssueServiceGetIssueProcedure:                mcpLimitProject,
-	v1connect.IssueServiceCreateIssueProcedure:             mcpLimitProject,
+	v1connect.IssueServiceCreateIssueProcedure:             {changes: createIssueTargets},
 	v1connect.IssueServiceListIssuesProcedure:              {workspace: true, filter: filterIssues},
 	v1connect.IssueServiceSearchIssuesProcedure:            {workspace: true, projects: parentProject, filter: filterIssues},
-	v1connect.IssueServiceUpdateIssueProcedure:             mcpLimitProject,
+	v1connect.IssueServiceUpdateIssueProcedure:             {changes: updateIssueTargets},
 	v1connect.IssueServiceListIssueCommentsProcedure:       mcpLimitProject,
 	v1connect.IssueServiceGetIssueCommentProcedure:         mcpLimitProject,
 	v1connect.IssueServiceCreateIssueCommentProcedure:      mcpLimitProject,
-	v1connect.IssueServiceUpdateIssueCommentProcedure:      mcpLimitProject,
+	v1connect.IssueServiceUpdateIssueCommentProcedure:      {changes: updateIssueCommentTargets},
 	v1connect.IssueServiceBatchUpdateIssuesStatusProcedure: mcpLimitProject,
 	v1connect.IssueServiceApproveIssueProcedure:            {changes: approveIssueTargets},
 	v1connect.IssueServiceRejectIssueProcedure:             mcpLimitProject,
 	v1connect.IssueServiceRequestIssueProcedure:            mcpLimitProject,
 	v1connect.IssueServiceGetReviewRunProcedure:            mcpLimitProject,
-	v1connect.IssueServiceRunReviewProcedure:               mcpLimitProject,
+	v1connect.IssueServiceRunReviewProcedure:               {changes: runReviewTargets},
 
 	v1connect.OrgPolicyServiceGetPolicyProcedure:    mcpLimitWorkspace,
 	v1connect.OrgPolicyServiceListPoliciesProcedure: {workspace: true, filter: filterPolicies},
@@ -194,8 +194,6 @@ var mcpProjectLimitTable = map[string]mcpProjectLimitEntry{
 }
 
 // mcpProjectLimitInterceptor holds MCP to the projects the workspace allows.
-// It sits between the MCP gate, which stamps the setting on the context, and
-// ACL, so an excluded project gets the same answer whatever the caller's roles.
 // Under all projects it does nothing and reads nothing.
 type mcpProjectLimitInterceptor struct {
 	store *store.Store

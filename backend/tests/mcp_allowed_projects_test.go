@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
@@ -46,12 +47,14 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 		return resp.Msg
 	}
 	allowed, excluded := createProject("allowed"), createProject("excluded")
+	// The server is shared, so the instance syncs only the databases this test creates.
 
-	mysqlContainer := provisionMySQLInstance(t)
+	mysqlContainer := testcontainer.SharedLowerCaseMySQLContainer(t)
 	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
 		InstanceId: shortInstanceID(),
 		Instance: &v1pb.Instance{
 			Title: "shared", Engine: v1pb.Engine_MYSQL, Environment: new("environments/prod"), Activation: true,
+			SyncDatabases: &v1pb.SyncDatabases{},
 			DataSources: []*v1pb.DataSource{{
 				Type: v1pb.DataSourceType_ADMIN, Id: "admin", Host: mysqlContainer.GetHost(), Port: mysqlContainer.GetPort(),
 				Username: "root", Password: "root-password",
@@ -69,7 +72,8 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 		ctl.changeDatabase(ctx, t, project, resp.Msg, "CREATE TABLE t (id INT PRIMARY KEY); INSERT INTO t VALUES (1);")
 		return resp.Msg
 	}
-	allowedDB, excludedDB := databaseIn(allowed, "allowed_db"), databaseIn(excluded, "excluded_db")
+	allowedName, excludedName := uniqueDB("allowed"), uniqueDB("excluded")
+	allowedDB, excludedDB := databaseIn(allowed, allowedName), databaseIn(excluded, excludedName)
 
 	a.NoError(ctl.limitMCPToProjects(ctx, allowed.Name))
 	token, _ := mintMCPOAuthToken(t, ctl, ctl.authInterceptor.token)
@@ -81,18 +85,18 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	a.NoError(err)
 	a.Empty(resp.Msg.Results[0].Error)
 
-	result := queryDatabaseOnSession(ctx, t, session, "allowed_db", "SELECT * FROM t")
+	result := queryDatabaseOnSession(ctx, t, session, allowedName, "SELECT * FROM t")
 	a.False(result.isError, result.text)
 	a.Equal(1, result.output.RowCount)
 
-	result = queryDatabaseOnSession(ctx, t, session, "allowed_db", "SELECT * FROM excluded_db.t")
+	result = queryDatabaseOnSession(ctx, t, session, allowedName, "SELECT * FROM "+excludedName+".t")
 	a.True(result.isError || result.output.RowCount == 0, result.text)
 	a.Contains(result.text, "keeps out of MCP")
 
-	result = queryDatabaseOnSession(ctx, t, session, "allowed_db", "SELECT table_name FROM information_schema.tables")
+	result = queryDatabaseOnSession(ctx, t, session, allowedName, "SELECT table_name FROM information_schema.tables")
 	a.Contains(result.text, "cannot tell which databases")
 
-	result = queryDatabaseOnSession(ctx, t, session, "excluded_db", "SELECT * FROM t")
+	result = queryDatabaseOnSession(ctx, t, session, excludedName, "SELECT * FROM t")
 	a.True(result.isError, result.text)
 	a.NotContains(result.text, `"rowCount":1`)
 

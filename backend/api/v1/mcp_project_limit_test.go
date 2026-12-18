@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -42,7 +43,13 @@ func newMCPProjectLimitFixture(ctx context.Context, t *testing.T) *mcpProjectLim
 		})
 		require.NoError(t, err)
 	}
+	_, err = stores.CreateInstance(ctx, &store.InstanceMessage{
+		ResourceID: "own", Workspace: "default", ProjectID: new("allowed"),
+		Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+	})
+	require.NoError(t, err)
 	for _, d := range []struct{ instance, name, project string }{
+		{"own", "books", "allowed"},
 		{"solo", "ledger", "allowed"},
 		{"solo", "orders", "allowed"},
 		{"shared", "orders", "allowed"},
@@ -74,6 +81,17 @@ func newMCPProjectLimitFixture(ctx context.Context, t *testing.T) *mcpProjectLim
 		}, "agent@example.com")
 		require.NoError(t, err)
 	}
+	// Each plan gets an issue with the plan's ID. The solo plan also holds a
+	// task on the shared instance, as a group whose members changed since the
+	// rollout leaves it.
+	_, err = db.ExecContext(ctx, `
+    INSERT INTO issue (id, creator, project, plan_id, name, status, type)
+      SELECT id, 'agent@example.com', project, id, name, 'OPEN', 'DATABASE_CHANGE' FROM plan WHERE project = 'allowed';
+    INSERT INTO task (id, project, plan_id, instance, environment, db_name, type)
+      SELECT 1, project, id, 'shared', 'prod', 'orders', 'DATABASE_MIGRATE' FROM plan WHERE project = 'allowed' AND name = 'instances/solo/databases/orders';
+    INSERT INTO task (id, project, plan_id, instance, environment, db_name, type)
+      SELECT 2, project, id, 'solo', 'prod', 'orders', 'DATABASE_MIGRATE' FROM plan WHERE project = 'allowed' AND name = 'instances/solo/databases/orders';`)
+	require.NoError(t, err)
 	return &mcpProjectLimitInterceptor{store: stores}
 }
 
@@ -83,6 +101,9 @@ func TestMCPProjectLimitCheck(t *testing.T) {
 	in := newMCPProjectLimitFixture(ctx, t)
 	allowed := &mcpProjectLimit{workspace: "default", projects: []string{"allowed"}}
 	withDefault := &mcpProjectLimit{workspace: "default", projects: []string{"allowed", "default-default"}}
+	soloStage := storedPlan(t, in, "instances/solo/databases/orders") + "/rollout/stages/prod"
+	soloIssue := strings.Replace(storedPlan(t, in, "instances/solo/databases/orders"), "/plans/", "/issues/", 1)
+	sharedIssue := strings.Replace(storedPlan(t, in, "instances/shared/databases/orders"), "/plans/", "/issues/", 1)
 
 	cases := []struct {
 		name      string
@@ -132,7 +153,7 @@ func TestMCPProjectLimitCheck(t *testing.T) {
 		{"a batch names a task of an excluded project", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
 			&v1pb.BatchRunTasksRequest{Parent: "projects/allowed/plans/101/rollout/stages/prod", Tasks: []string{"projects/excluded/plans/101/rollout/stages/prod/tasks/1"}}, connect.CodePermissionDenied},
 		{"a batch names tasks of the parent's project", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
-			&v1pb.BatchRunTasksRequest{Parent: "projects/allowed/plans/101/rollout/stages/prod", Tasks: []string{"projects/allowed/plans/101/rollout/stages/prod/tasks/1"}}, 0},
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{soloStage + "/tasks/2"}}, 0},
 		{"syncing a shared instance", withDefault, v1connect.InstanceServiceSyncInstanceProcedure,
 			&v1pb.SyncInstanceRequest{Name: "instances/shared"}, connect.CodePermissionDenied},
 		{"syncing an instance that holds a deleted excluded database", withDefault, v1connect.InstanceServiceSyncInstanceProcedure,
@@ -169,8 +190,38 @@ func TestMCPProjectLimitCheck(t *testing.T) {
 			&v1pb.CreateRolloutRequest{Parent: storedPlan(t, in, "instances/solo/databases/orders")}, 0},
 		{"a rollout of a stored plan on a shared instance", allowed, v1connect.RolloutServiceCreateRolloutProcedure,
 			&v1pb.CreateRolloutRequest{Parent: storedPlan(t, in, "instances/shared/databases/orders")}, connect.CodePermissionDenied},
-		{"tasks of a stored plan on a shared instance", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
-			&v1pb.BatchRunTasksRequest{Parent: storedPlan(t, in, "instances/shared/databases/orders") + "/rollout/stages/prod"}, connect.CodePermissionDenied},
+		{"a task that holds a shared instance under a plan that does not", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{soloStage + "/tasks/1"}}, connect.CodePermissionDenied},
+		{"a task named under another plan runs from the parent's plan", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{strings.Replace(soloStage, "/plans/", "/plans/9", 1) + "/tasks/1"}}, connect.CodePermissionDenied},
+		{"a task the parent's plan does not hold", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{soloStage + "/tasks/77"}}, connect.CodePermissionDenied},
+		{"a task on an instance that is not shared", allowed, v1connect.RolloutServiceBatchRunTasksProcedure,
+			&v1pb.BatchRunTasksRequest{Parent: soloStage, Tasks: []string{soloStage + "/tasks/2"}}, 0},
+		{"a database on a project's own instance", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: changePlan("projects/allowed/instances/own/databases/books")}, 0},
+		{"a release checked against a project's own instance", allowed, v1connect.ReleaseServiceCheckReleaseProcedure,
+			&v1pb.CheckReleaseRequest{Parent: "projects/allowed", Targets: []string{"projects/allowed/instances/own/databases/books"}}, 0},
+		{"a database group that is gone", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: changePlan("projects/allowed/databaseGroups/gone")}, connect.CodePermissionDenied},
+		{"a plan an update creates", allowed, v1connect.PlanServiceUpdatePlanProcedure,
+			&v1pb.UpdatePlanRequest{AllowMissing: true, Plan: withName(changePlan("instances/shared/databases/orders"), "projects/allowed/plans/999"), UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
+		{"an issue for a plan on a shared instance", allowed, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/allowed", Issue: &v1pb.Issue{Plan: storedPlan(t, in, "instances/shared/databases/orders")}}, connect.CodePermissionDenied},
+		{"an issue for a plan on an instance that is not shared", allowed, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/allowed", Issue: &v1pb.Issue{Plan: storedPlan(t, in, "instances/solo/databases/orders")}}, 0},
+		{"an update to an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceUpdateIssueProcedure,
+			&v1pb.UpdateIssueRequest{Issue: &v1pb.Issue{Name: sharedIssue, Title: "t"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
+		{"approving an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceApproveIssueProcedure,
+			&v1pb.ApproveIssueRequest{Name: sharedIssue}, connect.CodePermissionDenied},
+		{"approving an issue whose plan is on an instance that is not shared", allowed, v1connect.IssueServiceApproveIssueProcedure,
+			&v1pb.ApproveIssueRequest{Name: soloIssue}, 0},
+		{"running the review of an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceRunReviewProcedure,
+			&v1pb.RunReviewRequest{Name: sharedIssue + common.ReviewRunSuffix}, connect.CodePermissionDenied},
+		{"resolving a review thread of an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceUpdateIssueCommentProcedure,
+			&v1pb.UpdateIssueCommentRequest{Parent: sharedIssue, IssueComment: &v1pb.IssueComment{Name: sharedIssue + "/issueComments/1"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"thread_state"}}}, connect.CodePermissionDenied},
+		{"editing a comment of an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceUpdateIssueCommentProcedure,
+			&v1pb.UpdateIssueCommentRequest{Parent: sharedIssue, IssueComment: &v1pb.IssueComment{Name: sharedIssue + "/issueComments/1"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"comment"}}}, 0},
 		{"a release checked against a shared instance", allowed, v1connect.ReleaseServiceCheckReleaseProcedure,
 			&v1pb.CheckReleaseRequest{Parent: "projects/allowed", Targets: []string{"instances/shared/databases/orders"}}, connect.CodePermissionDenied},
 		{"a method with no entry", withDefault, "/bytebase.v1.InstanceService/NotServed",
@@ -394,6 +445,10 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, Document: struct{}{}}}, cannotPlace},
 		{"a span error on a shared instance", limited, "shared",
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, NotFoundError: &omnianalysis.ResourceNotFoundError{}}}, cannotPlace},
+		{"a lookup error on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, LookupError: errors.New("lookup failed")}}, cannotPlace},
+		{"unresolved columns on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, UnresolvedColumnsError: &omnianalysis.UnresolvedColumnsError{}}}, cannotPlace},
 		{"all projects checks nothing", allProjects, "shared",
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("payroll")}}, ok},
 		{"a console request checks nothing", console, "shared",

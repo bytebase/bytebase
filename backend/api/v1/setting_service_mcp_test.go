@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"sync"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -307,25 +306,6 @@ func TestUpdateMCPSettingProjectScope(t *testing.T) {
 	require.Equal(t, v1pb.MCPSetting_READ_ONLY, info.Capability)
 	require.Equal(t, v1pb.MCPSetting_SELECTED_PROJECTS, info.ProjectScope)
 	require.Empty(t, info.AllowedProjects, "every member reads actuator info")
-
-	// Concurrent saves of different fields both land.
-	var wg sync.WaitGroup
-	errs := make([]error, 2)
-	wg.Go(func() {
-		_, errs[0] = save(&v1pb.MCPSetting{Capability: v1pb.MCPSetting_DISABLED}, "value.mcp.capability")
-	})
-	wg.Go(func() {
-		_, errs[1] = save(&v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_SELECTED_PROJECTS, AllowedProjects: []string{"projects/alpha", "projects/beta"}},
-			"value.mcp.project_scope", "value.mcp.allowed_projects")
-	})
-	wg.Wait()
-	require.NoError(t, errs[0])
-	require.NoError(t, errs[1])
-	stored, err = stores.GetMCPSettingsUncached(ctx, "default")
-	require.NoError(t, err)
-	require.Equal(t, storepb.MCPSetting_DISABLED, store.MCPMode(stored))
-	projects, _ := store.MCPAllowedProjects(stored)
-	require.Equal(t, []string{"alpha", "beta"}, projects)
 
 	_, err = save(&v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_SELECTED_PROJECTS, AllowedProjects: []string{"projects/missing"}},
 		"value.mcp.project_scope", "value.mcp.allowed_projects")

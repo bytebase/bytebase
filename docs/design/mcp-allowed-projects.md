@@ -257,11 +257,16 @@ databases its statement reads, so on MySQL `INSERT INTO allowed.t SELECT * FROM 
 proposed into an allowed project, would be checked as a change to `allowed` only. Review does not
 stop it: a rollout can run without an issue when the project does not require issue approval
 (`rejectMCPOriginatedIssuelessRollout`), and an issue no approval rule matches is approved without
-a reviewer. So under selected projects, MCP may not create or update a plan, check a release or a
-plan, approve an issue, create a rollout, or run a task, when any target is on a shared instance or
-is now owned by a project that is not allowed. A target is judged by its project now, since a plan's
-database may have moved since it was planned. Approving, rolling out and running a task are judged
-by every target of the plan.
+a reviewer. So under selected projects, MCP may not make a call that can lead to a change running
+when any target is on a shared instance or is now owned by a project that is not allowed. Those
+calls are the ones that write a plan or start its checks (create or update a plan, including one
+`allow_missing` creates; run plan checks; check a release) and the ones that can move an issue
+toward a rollout (create or update an issue, approve it, run its review, resolve a review thread,
+create a rollout, run tasks). An issue call is judged by every target of
+the issue's plan, and running tasks by the targets the named tasks hold in the parent's plan, since
+a task keeps the target it was created with; a named task the plan does not hold is refused. A target is judged by its project now, since a plan's database may have
+moved since it was planned. A target the check cannot read (a name in no known form, a database
+group that is gone) is refused.
 
 ### Invariants
 
@@ -370,5 +375,5 @@ Tests sit in the package that owns the logic, against PostgreSQL.
 | Settings API | Round trip of each scope; every validation rule; merge keeps the other fields; two concurrent saves keep both; actuator info has the scope and no list; an MCP session cannot read or write the setting | `backend/api/v1` |
 | Interceptor | R1 to R4 per entry, with a request in and out of the list; R6 refuses a workspace resolution of a project-scoped method; `CreateInstance` refused; under all projects nothing is read; the method table matches the proto's READ and WRITE annotations | `backend/api/v1` |
 | Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, an unshared instance passing untracked names | `backend/api/v1` |
-| Change check | R7 per method (plan create and update, plan and release checks, issue approval, rollout creation, task run): a target on a shared instance refused, a target moved to an excluded project refused, an allowed target on an unshared instance passes | `backend/api/v1` |
+| Change check | R7 per method (plan create, update and `allow_missing` create, plan and release checks, issue create, update, approval and review run, resolving a review thread, rollout creation, task run by the tasks' own targets): a target on a shared instance refused, a target moved to an excluded project refused, a gone database group refused, an allowed target on an unshared instance passes in both database name forms | `backend/api/v1` |
 | End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; tightening the list bites an open session's next call | `backend/tests` |
