@@ -128,7 +128,7 @@ step 2 of the result (D12), for state-based only.
   change.
 
 Setup does not compute how the other databases differ from the export database. That is one diff per
-database (`diffSchemaViaSDL` in `backend/api/v1/database_service.go`, one request each, as the Sync
+database (`DiffSchema` in `backend/api/v1/database_service.go`, one request each, as the Sync
 Schema page does), and a group can hold thousands. The review comment on the pull request shows the
 SQL for each database ([BYT-10578](https://linear.app/bytebase/issue/BYT-10578)).
 

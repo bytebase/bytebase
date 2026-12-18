@@ -158,10 +158,7 @@ func TestWalkThrough(t *testing.T) {
 func TestUnsupportedEngineErrors(t *testing.T) {
 	const missing = storepb.Engine(99913)
 
-	_, err := GetDatabaseMetadata(missing, "")
-	require.EqualError(t, err, "engine 99913 is not supported")
-
-	_, err = GetMultiFileDatabaseDefinition(missing, &metadatapb.DatabaseSchemaMetadata{})
+	_, err := GetMultiFileDatabaseDefinition(missing, &metadatapb.DatabaseSchemaMetadata{})
 	require.EqualError(t, err, "engine 99913 is not supported for multi-file database definition")
 
 	_, err = SDLDropAdvices(missing, "", nil, "")
@@ -199,10 +196,6 @@ func TestDefinerCapabilities(t *testing.T) {
 		"function":          func(e storepb.Engine) error { return supported(Definitions(e).Function != nil) },
 		"procedure":         func(e storepb.Engine) error { return supported(Definitions(e).Procedure != nil) },
 		"sequence":          func(e storepb.Engine) error { return supported(Definitions(e).Sequence != nil) },
-		"metadata": func(e storepb.Engine) error {
-			_, err := GetDatabaseMetadata(e, "")
-			return err
-		},
 		"metadata migration": func(e storepb.Engine) error {
 			_, err := DiffMigration(e, nil, nil, "")
 			return err
@@ -232,12 +225,12 @@ func TestDefinerCapabilities(t *testing.T) {
 	for engine, want := range map[storepb.Engine][]string{
 		storepb.Engine_POSTGRES:    append(postgresFamily, "SDL check", "walk-through"),
 		storepb.Engine_COCKROACHDB: postgresFamily,
-		storepb.Engine_MYSQL:       {"database", "multi-file", "table", "view", "function", "procedure", "metadata", "metadata migration", "SDL migration", "SDL drop advices", "SDL check", "walk-through"},
-		storepb.Engine_MARIADB:     {"database", "table", "view", "function", "procedure", "sequence", "metadata", "metadata migration", "walk-through"},
-		storepb.Engine_OCEANBASE:   {"database", "table", "view", "function", "procedure", "metadata", "metadata migration", "walk-through"},
-		storepb.Engine_TIDB:        {"database", "table", "view", "function", "procedure", "metadata", "metadata migration", "walk-through"},
-		storepb.Engine_ORACLE:      {"database", "table", "view", "materialized view", "function", "procedure", "metadata", "metadata migration"},
-		storepb.Engine_MSSQL:       {"database", "table", "view", "function", "procedure", "metadata", "metadata migration"},
+		storepb.Engine_MYSQL:       {"database", "multi-file", "table", "view", "function", "procedure", "metadata migration", "SDL migration", "SDL drop advices", "SDL check", "walk-through"},
+		storepb.Engine_MARIADB:     {"database", "table", "view", "function", "procedure", "sequence", "metadata migration", "walk-through"},
+		storepb.Engine_OCEANBASE:   {"database", "table", "view", "function", "procedure", "metadata migration", "walk-through"},
+		storepb.Engine_TIDB:        {"database", "table", "view", "function", "procedure", "metadata migration", "walk-through"},
+		storepb.Engine_ORACLE:      {"database", "table", "view", "materialized view", "function", "procedure", "metadata migration"},
+		storepb.Engine_MSSQL:       {"database", "table", "view", "function", "procedure", "metadata migration"},
 		storepb.Engine_REDSHIFT:    {"database", "table", "view"},
 		storepb.Engine_CLICKHOUSE:  {"database", "table", "view"},
 		storepb.Engine_TRINO:       {"database"},

@@ -1413,7 +1413,6 @@
     "sync-complete-for-instance": "Sincronización completada para la instancia '{{0}}'",
     "sync-database": "Sincronizar base de datos",
     "sync-schema": {
-      "copy-schema": "Copiar esquema",
       "description": "Bytebase admite la sincronización de un esquema a una o varias bases de datos de destino. (Solo MySQL, PostgreSQL, Oracle, MSSQL, TiDB)",
       "generated-ddl-statement": "Sentencia DDL generada",
       "message": {
@@ -3933,7 +3932,6 @@
     },
     "partitions": "Particiones",
     "preview": "Previsualización",
-    "raw-sql": "SQL sin procesar",
     "schema": {
       "duplicate-name": "El nombre del esquema ya existe",
       "name-placeholder": "Nombre del esquema",

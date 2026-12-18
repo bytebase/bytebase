@@ -911,17 +911,6 @@ func (s *DatabaseService) DiffSchema(ctx context.Context, req *connect.Request[v
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get engine"))
 	}
 
-	// PG/CockroachDB/MySQL raw schema text still needs the omni SDL diff path. Metadata
-	// targets such as changelogs use parser.DiffMigration's metadata path.
-	if shouldDiffSchemaViaSDL(instance.Metadata.GetEngine(), req.Msg) {
-		migrationSQL, err := s.diffSchemaViaSDL(ctx, req.Msg, instance)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to compute schema diff"))
-		}
-		return connect.NewResponse(&v1pb.DiffSchemaResponse{Diff: migrationSQL}), nil
-	}
-
-	// Metadata-backed diff path.
 	sourceDBSchema, err := s.getSourceDBMetadata(ctx, req.Msg)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get source schema"))
@@ -986,13 +975,16 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *connect.Request
 	}), nil
 }
 
-// validateDiffSchemaTargetProject confines the changelog target to the source's
-// project. The ACL interceptor authorizes request.name only, so nothing else
-// checks the changelog.
+// validateDiffSchemaTargetProject confines the target to the source's project.
+// The ACL interceptor authorizes request.name only, so nothing else checks the
+// target.
 func (s *DatabaseService) validateDiffSchemaTargetProject(ctx context.Context, request *v1pb.DiffSchemaRequest) error {
-	changelog := request.GetChangelog()
-	if changelog == "" {
-		return nil
+	targetName := request.GetChangelog()
+	if targetName == "" {
+		targetName = request.GetDatabase()
+	}
+	if targetName == "" {
+		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("target changelog or database is required"))
 	}
 	source, err := s.getDiffSchemaDatabase(ctx, request.GetName())
 	if err != nil {
@@ -1001,21 +993,21 @@ func (s *DatabaseService) validateDiffSchemaTargetProject(ctx context.Context, r
 	if source == nil {
 		return connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", request.GetName()))
 	}
-	target, err := s.getDiffSchemaDatabase(ctx, changelog)
+	target, err := s.getDiffSchemaDatabase(ctx, targetName)
 	if err != nil {
 		return err
 	}
-	return checkDiffSchemaTargetProject(source.ProjectID, target, changelog)
+	return checkDiffSchemaTargetProject(source.ProjectID, target, targetName)
 }
 
-// checkDiffSchemaTargetProject confines a changelog target to the source
-// database's project. The ACL interceptor authorizes request.name only, so without this
-// a changelog under another project's database would hand over that project's
-// schema. One error for a missing and a foreign changelog: a distinct one
-// would confirm what lives in a project the caller cannot see.
-func checkDiffSchemaTargetProject(projectID string, target *store.DatabaseMessage, changelog string) error {
+// checkDiffSchemaTargetProject confines a target to the source database's
+// project. The ACL interceptor authorizes request.name only, so without this a
+// target in another project would hand over that project's schema. One error
+// for a missing and a foreign target: a distinct one would confirm what lives
+// in a project the caller cannot see.
+func checkDiffSchemaTargetProject(projectID string, target *store.DatabaseMessage, targetName string) error {
 	if target == nil || target.ProjectID != projectID {
-		return connect.NewError(connect.CodeNotFound, errors.Errorf("changelog %q not found", changelog))
+		return connect.NewError(connect.CodeNotFound, errors.Errorf("target %q not found", targetName))
 	}
 	return nil
 }
@@ -1041,27 +1033,6 @@ func (s *DatabaseService) getDiffSchemaDatabase(ctx context.Context, name string
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database %q", name))
 	}
 	return database, nil
-}
-
-// shouldDiffSchemaViaSDL reports whether a raw-schema-text DiffSchema target, detected by
-// oneof presence, should take the omni SDL diff path, which only engines that export SDL
-// have. Changelog targets fall through to the metadata diff.
-func shouldDiffSchemaViaSDL(engine storepb.Engine, req *v1pb.DiffSchemaRequest) bool {
-	if _, ok := parser.Capability[omnianalysis.SDLMigrator](engine); !ok {
-		return false
-	}
-	_, ok := req.GetTarget().(*v1pb.DiffSchemaRequest_Schema)
-	return ok
-}
-
-// diffSchemaViaSDL diffs against the request's schema text, where an empty text is an
-// empty schema. MySQL rejects a server older than 8.0.
-func (s *DatabaseService) diffSchemaViaSDL(ctx context.Context, req *v1pb.DiffSchemaRequest, instance *store.InstanceMessage) (string, error) {
-	sourceMetadata, err := s.getSourceDBMetadata(ctx, req)
-	if err != nil {
-		return "", err
-	}
-	return parser.SDLMigration(instance.Metadata.GetEngine(), req.GetSchema(), sourceMetadata, instance.Metadata.GetVersion())
 }
 
 // getChangelogMetadata returns the schema a changelog recorded, or the
@@ -1125,7 +1096,12 @@ func (s *DatabaseService) getSourceDBMetadata(ctx context.Context, request *v1pb
 		return s.getChangelogMetadata(ctx, request.Name)
 	}
 
-	projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(request.Name)
+	return s.getCurrentMetadata(ctx, request.Name)
+}
+
+// getCurrentMetadata returns the latest synced schema of the named database.
+func (s *DatabaseService) getCurrentMetadata(ctx context.Context, name string) (*store.DatabaseMetadata, error) {
+	projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(name)
 	if err != nil {
 		return nil, err
 	}
@@ -1136,37 +1112,10 @@ func (s *DatabaseService) getSourceDBMetadata(ctx context.Context, request *v1pb
 }
 
 func (s *DatabaseService) getTargetDBMetadata(ctx context.Context, request *v1pb.DiffSchemaRequest) (*store.DatabaseMetadata, error) {
-	// If the change history id is set, use the schema of the change history as the target.
 	if changelog := request.GetChangelog(); changelog != "" {
 		return s.getChangelogMetadata(ctx, changelog)
 	}
-
-	// If schema is provided, we need to parse it using GetDatabaseMetadata
-	schemaStr := request.GetSchema()
-	if schemaStr != "" {
-		instance, err := s.getDiffSchemaInstance(ctx, request)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to get engine")
-		}
-		engine := instance.Metadata.GetEngine()
-
-		// Parse the schema string into metadata
-		metadata, err := parser.GetDatabaseMetadata(engine, schemaStr)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to parse target schema")
-		}
-
-		// Create DatabaseSchema from the parsed metadata
-		return store.NewDatabaseMetadata(
-			metadata,
-			[]byte(schemaStr),
-			&storepb.DatabaseConfig{},
-			engine,
-			store.IsObjectCaseSensitive(instance),
-		), nil
-	}
-
-	return nil, errors.Errorf("must set the schema or change history id as the target")
+	return s.getCurrentMetadata(ctx, request.GetDatabase())
 }
 
 // getDiffSchemaInstance returns the instance of the database or changelog the

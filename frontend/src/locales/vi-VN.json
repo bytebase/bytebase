@@ -1413,7 +1413,6 @@
     "sync-complete-for-instance": "Đồng bộ hoàn tất cho instance '{{0}}'",
     "sync-database": "Đồng bộ cơ sở dữ liệu",
     "sync-schema": {
-      "copy-schema": "Sao chép schema",
       "description": "Bytebase hỗ trợ đồng bộ một schema tới một hoặc nhiều cơ sở dữ liệu đích. (Chỉ MySQL, PostgreSQL, Oracle, MSSQL, TiDB)",
       "generated-ddl-statement": "Câu lệnh DDL được tạo",
       "message": {
@@ -3933,7 +3932,6 @@
     },
     "partitions": "Phân vùng",
     "preview": "Xem trước",
-    "raw-sql": "SQL thô",
     "schema": {
       "duplicate-name": "Tên schema đã tồn tại",
       "name-placeholder": "Tên schema",

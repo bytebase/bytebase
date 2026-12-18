@@ -6,8 +6,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
+	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -365,88 +367,6 @@ func TestBatchUpdateDatabases(t *testing.T) {
 	}
 }
 
-func TestShouldDiffSchemaViaSDL(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name   string
-		engine storepb.Engine
-		req    *v1pb.DiffSchemaRequest
-		want   bool
-	}{
-		{
-			name:   "postgres raw schema text uses SDL",
-			engine: storepb.Engine_POSTGRES,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: "CREATE TABLE t(id int);"},
-			},
-			want: true,
-		},
-		{
-			name:   "postgres empty raw schema text uses SDL",
-			engine: storepb.Engine_POSTGRES,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: ""},
-			},
-			want: true,
-		},
-		{
-			name:   "postgres changelog target uses metadata diff",
-			engine: storepb.Engine_POSTGRES,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Changelog{Changelog: "instances/prod/databases/app/changelogs/123"},
-			},
-			want: false,
-		},
-		{
-			name:   "cockroach raw schema text uses SDL",
-			engine: storepb.Engine_COCKROACHDB,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: "CREATE TABLE t(id int);"},
-			},
-			want: true,
-		},
-		{
-			name:   "mysql raw schema text uses SDL",
-			engine: storepb.Engine_MYSQL,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: "CREATE TABLE t(id int);"},
-			},
-			want: true,
-		},
-		{
-			name:   "mysql changelog target uses metadata diff",
-			engine: storepb.Engine_MYSQL,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Changelog{Changelog: "instances/prod/databases/app/changelogs/123"},
-			},
-			want: false,
-		},
-		{
-			name:   "mariadb raw schema text does NOT use SDL",
-			engine: storepb.Engine_MARIADB,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: "CREATE TABLE t(id int);"},
-			},
-			want: false,
-		},
-		{
-			name:   "oceanbase raw schema text does NOT use SDL",
-			engine: storepb.Engine_OCEANBASE,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: "CREATE TABLE t(id int);"},
-			},
-			want: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tt.want, shouldDiffSchemaViaSDL(tt.engine, tt.req))
-		})
-	}
-}
-
 func TestFormatDatabaseResourceName(t *testing.T) {
 	t.Parallel()
 	database := &store.DatabaseMessage{InstanceID: "instance-a", DatabaseName: "app"}
@@ -597,23 +517,70 @@ func ptrValue[T any](v T) *T {
 	return &v
 }
 
-// TestCheckDiffSchemaTargetProject pins the gate DiffSchema puts on a changelog
-// target. The ACL interceptor authorizes request.name only, so without it a
-// changelog under another project's database would hand over that project's
-// schema. A foreign changelog is indistinguishable from one that does not
-// exist, or the error itself answers the question.
-func TestCheckDiffSchemaTargetProject(t *testing.T) {
+func TestDiffSchema(t *testing.T) {
 	t.Parallel()
-	source := &store.DatabaseMessage{ProjectID: "project-a", InstanceID: "shared-instance", DatabaseName: "app-a"}
+	ctx, stores := newDatabaseBatchFixture(t)
+	_, err := stores.GetDB().ExecContext(ctx, `
+		UPDATE instance SET metadata = '{"engine": "POSTGRES"}';
+		INSERT INTO sync_history (resource_id, instance, db_name, metadata, raw_dump) VALUES
+			('recorded', 'prod', 'orders', '{"name": "orders", "schemas": [{"name": "public"}]}', '');
+		INSERT INTO changelog (resource_id, instance, db_name, status, sync_history) VALUES
+			('recorded', 'prod', 'orders', 'DONE', 'recorded'),
+			('hidden', 'prod', 'hidden', 'DONE', NULL);
+	`)
+	require.NoError(t, err)
+	for _, database := range []struct{ instance, name, table string }{
+		{"prod", "app", "app_table"},
+		{"prod", "orders", "orders_table"},
+		{"prod", "hidden", "hidden_table"},
+		{"staging", "app", "staging_table"},
+	} {
+		_, err := stores.UpsertDBSchema(ctx, database.instance, database.name, &metadatapb.DatabaseSchemaMetadata{
+			Name: database.name,
+			Schemas: []*metadatapb.SchemaMetadata{{
+				Name:   "public",
+				Tables: []*metadatapb.TableMetadata{{Name: database.table, Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}}}},
+			}},
+		}, nil, time.Now())
+		require.NoError(t, err)
+	}
+	service := &DatabaseService{store: stores}
 
-	require.NoError(t, checkDiffSchemaTargetProject(source.ProjectID, source, "instances/shared-instance/databases/app-a/changelogs/1"))
-
-	foreign := checkDiffSchemaTargetProject(source.ProjectID,
-		&store.DatabaseMessage{ProjectID: "project-b", InstanceID: "shared-instance", DatabaseName: "app-b"},
-		"instances/shared-instance/databases/app-b/changelogs/2")
-	require.Equal(t, connect.CodeNotFound, connect.CodeOf(foreign))
-	require.NotContains(t, foreign.Error(), "project-b")
-
-	missing := checkDiffSchemaTargetProject(source.ProjectID, nil, "instances/shared-instance/databases/no-such-db/changelogs/1")
-	require.Equal(t, connect.CodeOf(foreign), connect.CodeOf(missing))
+	database := func(name string) *v1pb.DiffSchemaRequest {
+		return &v1pb.DiffSchemaRequest{Name: prodApp, Target: &v1pb.DiffSchemaRequest_Database{Database: name}}
+	}
+	changelog := func(name string) *v1pb.DiffSchemaRequest {
+		return &v1pb.DiffSchemaRequest{Name: prodApp, Target: &v1pb.DiffSchemaRequest_Changelog{Changelog: name}}
+	}
+	for _, tc := range []struct {
+		name     string
+		request  *v1pb.DiffSchemaRequest
+		wantCode connect.Code
+		wantErr  string
+		wantDiff []string
+	}{
+		{name: "database", request: database(prodOrders), wantDiff: []string{`DROP TABLE "public"."app_table"`, `CREATE TABLE "public"."orders_table"`}},
+		{name: "database on another instance", request: database(stagingApp), wantDiff: []string{`DROP TABLE "public"."app_table"`, `CREATE TABLE "public"."staging_table"`}},
+		{name: "changelog", request: changelog(prodOrders + "/changelogs/recorded"), wantDiff: []string{`DROP TABLE "public"."app_table"`}},
+		{name: "no target", request: &v1pb.DiffSchemaRequest{Name: prodApp}, wantCode: connect.CodeInvalidArgument, wantErr: "target changelog or database is required"},
+		// A foreign target reads the same as a missing one.
+		{name: "database in another project", request: database(prodHidden), wantCode: connect.CodeNotFound, wantErr: `target "` + prodHidden + `" not found`},
+		{name: "changelog in another project", request: changelog(prodHidden + "/changelogs/hidden"), wantCode: connect.CodeNotFound, wantErr: `target "` + prodHidden + `/changelogs/hidden" not found`},
+		{name: "database in another workspace", request: database(foreignApp), wantCode: connect.CodeNotFound, wantErr: `target "` + foreignApp + `" not found`},
+		{name: "missing database", request: database(prodMissing), wantCode: connect.CodeNotFound, wantErr: `target "` + prodMissing + `" not found`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			resp, err := service.DiffSchema(ctx, connect.NewRequest(tc.request))
+			if tc.wantErr != "" {
+				require.Equal(t, tc.wantCode, connect.CodeOf(err))
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			for _, want := range tc.wantDiff {
+				require.Contains(t, resp.Msg.Diff, want)
+			}
+		})
+	}
 }

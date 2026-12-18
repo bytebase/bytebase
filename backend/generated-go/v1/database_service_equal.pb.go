@@ -321,10 +321,10 @@ func (x *DiffSchemaRequest) Equal(y *DiffSchemaRequest) bool {
 	if x.Name != y.Name {
 		return false
 	}
-	if x.GetSchema() != y.GetSchema() {
+	if x.GetChangelog() != y.GetChangelog() {
 		return false
 	}
-	if x.GetChangelog() != y.GetChangelog() {
+	if x.GetDatabase() != y.GetDatabase() {
 		return false
 	}
 	return true

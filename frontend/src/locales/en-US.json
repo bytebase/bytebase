@@ -1413,7 +1413,6 @@
     "sync-complete-for-instance": "Sync complete for instance '{{0}}'",
     "sync-database": "Sync Database",
     "sync-schema": {
-      "copy-schema": "Copy schema",
       "description": "Bytebase supports synchronizing a schema to one or multiple target databases. (MySQL, PostgreSQL, Oracle, MSSQL, TiDB only)",
       "generated-ddl-statement": "Generated DDL statement",
       "message": {
@@ -3933,7 +3932,6 @@
     },
     "partitions": "Partitions",
     "preview": "Preview",
-    "raw-sql": "Raw SQL",
     "schema": {
       "duplicate-name": "Schema name already exists",
       "name-placeholder": "Schema name",

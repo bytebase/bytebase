@@ -1413,7 +1413,6 @@
     "sync-complete-for-instance": "实例 '{{0}}' 同步完成",
     "sync-database": "同步数据库",
     "sync-schema": {
-      "copy-schema": "粘贴 Schema 文本",
       "description": "Bytebase 支持将一个指定的 Schema 同步到一个或多个目标数据库。（支持 MySQL, PostgreSQL, Oracle, MSSQL 以及 TiDB）",
       "generated-ddl-statement": "生成的 DDL 语句",
       "message": {
@@ -3933,7 +3932,6 @@
     },
     "partitions": "分区",
     "preview": "预览",
-    "raw-sql": "原始 SQL",
     "schema": {
       "duplicate-name": "Schema 名称已存在",
       "name-placeholder": "Schema 名称",
