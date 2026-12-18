@@ -1,19 +1,25 @@
+import { create } from "@bufbuild/protobuf";
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { SQLEditorTreeNode } from "@/types";
+import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+  editor: { project: "projects/p", projectContextReady: true },
+  hasProjectPermission: vi.fn((_project: unknown, _permission: string) => false),
   allowAdmin: false,
   sqlEditorEventsEmit: vi.fn().mockResolvedValue(undefined),
   setShowConnectionPanel: vi.fn(),
   setAsidePanelTab: vi.fn(),
   createSavedQuery: vi.fn().mockResolvedValue(undefined),
   maybeUpdateSavedQuery: vi.fn().mockResolvedValue(undefined),
+  isSavedQueryWritableV1: vi.fn(() => true),
+  isSavedQueryReadableV1: vi.fn(() => true),
   canCreateSavedQueryInProject: vi.fn(() => true),
   addTab: vi.fn(() => ({ id: "local-tab" })),
   updateTab: vi.fn(),
@@ -34,11 +40,11 @@ vi.mock("@/modules/sql-editor/hooks/useSQLEditorState", () => ({
 
 vi.mock("@/modules/sql-editor/store/editor", () => ({
   useSQLEditorEditorState: (selector: (s: { project: string }) => unknown) =>
-    selector({ project: "projects/p" }),
+    selector(mocks.editor),
   // `tab.ts` (pulled in via `getSQLEditorTabsState`) subscribes to the
   // editor store at import time; provide a no-op subscriber + getter so
   // the real tabs store module initializes cleanly.
-  getSQLEditorEditorState: () => ({ project: "projects/p" }),
+  getSQLEditorEditorState: () => mocks.editor,
   subscribeSQLEditorEditorState: () => () => {},
 }));
 
@@ -79,6 +85,8 @@ vi.mock("@/modules/sql-editor/store/tab", () => ({
 }));
 
 vi.mock("@/utils", () => ({
+  isSavedQueryWritableV1: mocks.isSavedQueryWritableV1,
+  isSavedQueryReadableV1: mocks.isSavedQueryReadableV1,
   canCreateSavedQueryInProject: mocks.canCreateSavedQueryInProject,
   extractDatabaseResourceName: (name: string) => ({
     instance: "instances/prod",
@@ -103,7 +111,14 @@ vi.mock("@/types", async () => {
 vi.mock("@/stores/app", () => {
   const useAppStore = Object.assign(
     (selector?: (state: unknown) => unknown) => (selector ? selector({}) : {}),
-    { getState: () => ({}), subscribe: () => () => {} }
+    {
+      getState: () => ({
+        projectsByName: { "projects/p": { name: "projects/p" } },
+        getSavedQueryByName: (name: string) => ({ name }),
+        hasProjectPermission: mocks.hasProjectPermission,
+      }),
+      subscribe: () => () => {},
+    }
   );
   return { useAppStore };
 });
@@ -166,7 +181,12 @@ const makeDatabaseNode = (
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.editor.project = "projects/p";
+  mocks.editor.projectContextReady = true;
+  mocks.hasProjectPermission.mockReturnValue(false);
   mocks.allowAdmin = false;
+  mocks.isSavedQueryWritableV1.mockReturnValue(true);
+  mocks.isSavedQueryReadableV1.mockReturnValue(true);
   mocks.canCreateSavedQueryInProject.mockReturnValue(true);
   mocks.addTab.mockReturnValue({ id: "local-tab" });
   mocks.createSavedQuery.mockResolvedValue(undefined);
@@ -177,6 +197,102 @@ beforeEach(async () => {
 });
 
 describe("setConnection", () => {
+  const database = create(DatabaseSchema$, {
+    name: "instances/prod/databases/db1",
+    project: "projects/p",
+  });
+
+  test.each(["viewer", "unreadable"])("does not patch a %s worksheet on connection change", async (access) => {
+    const { setConnection } = await import("./actions");
+    const tab = {
+      id: "saved",
+      mode: "SAVED_QUERY",
+      savedQuery: "projects/p/savedQueries/q",
+      statement: "SELECT 42",
+    };
+    mocks.currentTabId = tab.id;
+    mocks.tabsById.set(tab.id, tab);
+    mocks.isSavedQueryWritableV1.mockReturnValue(false);
+    mocks.isSavedQueryReadableV1.mockReturnValue(access === "viewer");
+    const batchQueryContext = { databases: [database.name, "instances/prod/databases/db2"] };
+    const accepted = await setConnection({ database, newTab: false, batchQueryContext });
+    expect(mocks.maybeUpdateSavedQuery).not.toHaveBeenCalled();
+    expect(mocks.updateTab).not.toHaveBeenCalled();
+    expect(accepted).toBe(access === "viewer");
+    if (access === "viewer") {
+      expect(mocks.addTab).toHaveBeenCalledWith(expect.objectContaining({
+        statement: tab.statement,
+        connection: { instance: "instances/prod", database: database.name },
+        batchQueryContext,
+        status: "CLEAN",
+      }));
+      expect(mocks.addTab.mock.calls[0]).not.toEqual([expect.objectContaining({ savedQuery: tab.savedQuery })]);
+    } else {
+      expect(mocks.addTab).not.toHaveBeenCalled();
+    }
+  });
+
+  test.each(["project changed", "read revoked", "write revoked", "superseded", "edited"])(
+    "invalidates an in-flight saved worksheet connection when %s",
+    async (reason) => {
+      const { setConnection } = await import("./actions");
+      const tab = {
+        id: "saved",
+        mode: "SAVED_QUERY",
+        savedQuery: "projects/p/savedQueries/q",
+        statement: "SELECT 42",
+      };
+      mocks.currentTabId = tab.id;
+      mocks.tabsById.set(tab.id, tab);
+      const controller = new AbortController();
+      const save = Promise.withResolvers<undefined>();
+      mocks.maybeUpdateSavedQuery.mockReturnValueOnce(save.promise);
+      const result = setConnection({ database, newTab: false, signal: controller.signal });
+      const { connectionChange } = mocks.maybeUpdateSavedQuery.mock.calls[0][0];
+      expect(connectionChange.isCurrent()).toBe(true);
+      expect(connectionChange.batchQueryContext).toEqual({ databases: [] });
+      if (reason === "project changed") mocks.editor.project = "projects/other";
+      if (reason === "read revoked") mocks.isSavedQueryReadableV1.mockReturnValue(false);
+      if (reason === "write revoked") mocks.isSavedQueryWritableV1.mockReturnValue(false);
+      if (reason === "superseded") controller.abort();
+      if (reason === "edited") {
+        const edited = {...tab, statement: "SELECT 43"};
+        mocks.tabsById.set(tab.id, edited);
+      }
+      expect(connectionChange.isCurrent()).toBe(false);
+      save.resolve(undefined);
+      expect(await result).toBe(false);
+      expect(mocks.setAsidePanelTab).not.toHaveBeenCalled();
+      expect(mocks.updateTab).not.toHaveBeenCalled();
+    }
+  );
+
+  test.each(["not ready", "different project"])("does not change a dirty worksheet when the project is %s", async (state) => {
+    if (state === "not ready") mocks.editor.projectContextReady = false;
+    else mocks.editor.project = "projects/other";
+    const tab = {
+      id: "draft",
+      mode: "SAVED_QUERY",
+      statement: "SELECT 42",
+      status: "DIRTY",
+      connection: { instance: "instances/prod", database: "instances/prod/databases/original" },
+    };
+    mocks.currentTabId = tab.id;
+    mocks.tabsById.set(tab.id, tab);
+    const before = structuredClone(tab);
+    const { setConnection } = await import("./actions");
+    await act(async () => {
+      setConnection({
+        database,
+        newTab: false,
+        batchQueryContext: { databases: [database.name] },
+      });
+    });
+    expect(mocks.tabsById.get(tab.id)).toEqual(before);
+    expect(mocks.updateTab).not.toHaveBeenCalled();
+    expect(mocks.setAsidePanelTab).not.toHaveBeenCalled();
+  });
+
   test("opens a local tab instead of creating without the permission", async () => {
     // "Connect in new tab" would otherwise POST a saved query and 403 for a
     // role that can query but not create, leaving no connected tab at all.
@@ -185,7 +301,7 @@ describe("setConnection", () => {
 
     await act(async () => {
       setConnection({
-        database: { name: "instances/prod/databases/db1" } as never,
+        database,
         newTab: true,
       });
       await Promise.resolve();
@@ -201,7 +317,7 @@ describe("setConnection", () => {
 
     await act(async () => {
       setConnection({
-        database: { name: "instances/prod/databases/db1" } as never,
+        database,
         newTab: true,
       });
       await Promise.resolve();
@@ -221,7 +337,7 @@ describe("setConnection", () => {
 
     await act(async () => {
       setConnection({
-        database: { name: "instances/prod/databases/db1" } as never,
+        database,
         mode: "DATA_EXPLORER",
         newTab: false,
       });
@@ -247,7 +363,7 @@ describe("setConnection", () => {
 
     await act(async () => {
       setConnection({
-        database: { name: "instances/prod/databases/db1" } as never,
+        database,
         newTab: false,
       });
       await Promise.resolve();
@@ -255,6 +371,8 @@ describe("setConnection", () => {
 
     expect(mocks.maybeUpdateSavedQuery).not.toHaveBeenCalled();
     expect(mocks.updateTab).toHaveBeenCalledWith("local-tab", {
+      mode: "SAVED_QUERY",
+      batchQueryContext: { databases: [] },
       connection: {
         instance: "instances/prod",
         database: "instances/prod/databases/db1",
@@ -264,22 +382,85 @@ describe("setConnection", () => {
 });
 
 describe("useConnectionMenu", () => {
+  const beginSelection = () => new AbortController().signal;
+  test.each(["connect", "connect-in-new-tab"] as const)(
+    "%s replaces previous databases and groups with only the chosen target",
+    async (key) => {
+      const previous = {
+        id: "previous",
+        mode: "SAVED_QUERY",
+        batchQueryContext: {
+          databases: ["instances/prod/databases/old"],
+          databaseGroups: ["projects/p/databaseGroups/all"],
+        },
+      };
+      mocks.currentTabId = previous.id;
+      mocks.tabsById.set(previous.id, previous);
+      mocks.updateTab.mockReturnValueOnce(previous);
+      const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), beginSelection));
+      await act(async () => { hook.value.handleSelect(key); });
+      const expected = {
+        connection: { database: "instances/prod/databases/bb", instance: "instances/prod" },
+        batchQueryContext: { databases: [] },
+        mode: "SAVED_QUERY",
+      };
+      if (key === "connect") {
+        expect(mocks.updateTab).toHaveBeenCalledExactlyOnceWith(previous.id, expected);
+      } else {
+        expect(mocks.addTab).toHaveBeenCalledExactlyOnceWith(expected);
+        expect(mocks.updateTab).not.toHaveBeenCalled();
+      }
+      expect(mocks.hasProjectPermission).not.toHaveBeenCalled();
+      expect(mocks.setShowConnectionPanel).toHaveBeenCalledWith(false);
+      hook.unmount();
+    }
+  );
+
+  test.each([true, false])(
+    "checks only live admin permission for admin mode: %s",
+    async (allowed) => {
+      const key = "connect-in-admin-mode";
+      mocks.allowAdmin = true;
+      const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), beginSelection));
+      expect(hook.value.items.some((item) => item.key === key)).toBe(true);
+      mocks.hasProjectPermission.mockImplementation(
+        (_project, permission) => allowed && permission === "bb.sql.admin"
+      );
+      await act(async () => {
+        hook.value.handleSelect(key);
+      });
+      expect(mocks.hasProjectPermission).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ name: "projects/p" }), "bb.sql.admin"
+      );
+      if (allowed) {
+        expect(mocks.addTab).toHaveBeenCalledWith(expect.objectContaining({ mode: "ADMIN" }));
+        expect(mocks.setShowConnectionPanel).toHaveBeenCalledWith(false);
+      } else {
+        expect(mocks.addTab).not.toHaveBeenCalled();
+        expect(mocks.setShowConnectionPanel).not.toHaveBeenCalled();
+      }
+      expect(mocks.updateTab).not.toHaveBeenCalled();
+      expect(mocks.maybeUpdateSavedQuery).not.toHaveBeenCalled();
+      hook.unmount();
+    }
+  );
+
   test("returns empty array when node is null", () => {
-    const hook = renderHook(() => useConnectionMenu(null));
+    const hook = renderHook(() => useConnectionMenu(null, beginSelection));
     expect(hook.value.items).toEqual([]);
     hook.unmount();
   });
 
   test("returns empty array when node is disabled", () => {
     const hook = renderHook(() =>
-      useConnectionMenu(makeDatabaseNode({ disabled: true }))
+      useConnectionMenu(makeDatabaseNode({ disabled: true }), beginSelection)
     );
     expect(hook.value.items).toEqual([]);
     hook.unmount();
   });
 
   test("includes connect + new-tab + view-detail + alter-schema for a plain database node", () => {
-    const hook = renderHook(() => useConnectionMenu(makeDatabaseNode()));
+    const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), beginSelection));
     const keys = hook.value.items.map((i) => i.key);
     expect(keys).toContain("connect");
     expect(keys).toContain("connect-in-new-tab");
@@ -291,7 +472,7 @@ describe("useConnectionMenu", () => {
 
   test("adds connect-in-admin-mode when editorStore.allowAdmin is true", () => {
     mocks.allowAdmin = true;
-    const hook = renderHook(() => useConnectionMenu(makeDatabaseNode()));
+    const hook = renderHook(() => useConnectionMenu(makeDatabaseNode(), beginSelection));
     const keys = hook.value.items.map((i) => i.key);
     expect(keys).toContain("connect-in-admin-mode");
     hook.unmount();
@@ -301,7 +482,7 @@ describe("useConnectionMenu", () => {
     // Render via a React component so the menu item's handler runs in act
     // scope.
     function Harness() {
-      const { items } = useConnectionMenu(makeDatabaseNode());
+      const { items } = useConnectionMenu(makeDatabaseNode(), beginSelection);
       return (
         <button
           type="button"

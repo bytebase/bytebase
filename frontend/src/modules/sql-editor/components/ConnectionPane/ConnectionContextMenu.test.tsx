@@ -89,7 +89,7 @@ describe("ConnectionContextMenu", () => {
     });
     const ref = createRef<Handle>();
     const { container, render, unmount } = renderIntoContainer(
-      <ConnectionContextMenu ref={ref} />
+      <ConnectionContextMenu ref={ref} beginSelection={() => new AbortController().signal} />
     );
     render();
     expect(container.textContent).toBe("");
@@ -111,7 +111,7 @@ describe("ConnectionContextMenu", () => {
     });
     const ref = createRef<Handle>();
     const { container, render, unmount } = renderIntoContainer(
-      <ConnectionContextMenu ref={ref} />
+      <ConnectionContextMenu ref={ref} beginSelection={() => new AbortController().signal} />
     );
     render();
     // Force a show to pass a node to the hook.
