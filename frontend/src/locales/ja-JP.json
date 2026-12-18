@@ -4130,7 +4130,6 @@
         },
         "failed-to-update-setting": "設定「{{title}}」の更新に失敗しました",
         "id": "ワークスペースID",
-        "id-description": "一意の読み取り専用ワークスペース ID",
         "inactive-session-timeout": {
           "description": "ユーザーの活動が検出されない場合のセッション有効期限です。ユーザーが制限時間に達すると、強制的にログアウトされます。",
           "hours": "時間",
@@ -5218,6 +5217,8 @@
     }
   },
   "subscription": {
+    "activated-instances": "有効なインスタンス",
+    "contact-sales": "営業に問い合わせる",
     "contact-to-upgrade": "プランのアップグレードについては、ワークスペース管理者にお問い合わせください。",
     "contact-us": "お問い合わせ",
     "current": "現在のプラン",
@@ -5225,7 +5226,6 @@
     "disabled-feature": "無効な機能",
     "expired": "期限切れ",
     "expires-at": "有効期限",
-    "inquire-enterprise-plan": "Enterprise版のお問い合わせ",
     "instance-assignment": {
       "assign-license": "ライセンスの割り当て",
       "license": "ライセンス",
@@ -5235,34 +5235,40 @@
       "project-instance-hint": "この一覧にはワークスペースのインスタンスのみが表示されます。プロジェクトのインスタンスのライセンスを管理するには、そのインスタンスの詳細ページを開いてください。",
       "require-license": "インスタンスライセンスが必要です",
       "success-notification": "ライセンスの割り当てが正常に更新されました",
-      "used-and-total-instance": "アクティブ/合計インスタンス制限",
-      "used-and-total-license": "割り当てられた/合計インスタンスライセンス",
-      "used-and-total-user": "アクティブ/合計ユーザー制限"
+      "used-and-total-license": "割り当てられた/合計インスタンスライセンス"
     },
+    "license-key": "ライセンスキー",
     "load-failed": "サブスクリプション情報を読み込めませんでした。",
+    "manage-assignments": "割り当てを管理",
     "overuse-modal": {
       "description": "{{plan}} では使用できない機能を使用しています。通常どおり使用できるように、できるだけ早くアップグレードしてください："
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> は {{currentPlan}} で制限されます。通常どおり使用できるように、できるだけ早くアップグレードしてください。",
     "plan": {
       "cloud": {
+        "add": "シートを追加",
         "audit-days": "監査履歴（過去 {{days}} 日間）",
         "billing-failed": "請求状況を確認できませんでした。更新してから再試行してください。",
         "cancel": "有料シートを解約",
         "checkout": "支払いに進む",
         "decrease": "シートを 1 つ減らす",
         "description": "Bytebase がホストするワークスペースで、データベースの変更をレビューし、機密データへのアクセスを管理できます。",
+        "extra-seats": "追加シート: {{seats}} × {{price}}",
         "features": "利用できる機能",
         "in-use": "使用中の {{seats}} シート以上を選択してください。",
-        "included": "{{users}} ユーザー分を含みます。インスタンスは最大 {{instances}} 台です。",
+        "included": "最初の {{users}} シート分",
+        "included-seats": "無料シート数: {{seats}}",
         "increase": "シートを 1 つ追加",
+        "instances": "シート数にかかわらず、最大 {{instances}} インスタンスまで。",
         "invalid-seat-count": "決済サービスがこのシート数を受け付けませんでした。ページを更新し、別のシート数を選択してください。",
-        "monthly": "月額合計（有料 {{seats}} シート）",
+        "manage": "シートを管理",
+        "monthly": "月額合計",
         "paused": "請求は一時停止中です。無料シートのみ利用できます。",
         "payment-declined": "支払いに失敗しました。支払い方法を確認し、ページを更新してからもう一度お試しください。",
         "pending": "{{seats}} シートへの変更を確認中です。現在の上限が引き続き適用されます。",
-        "price": "（追加ユーザー 1 人あたりの月額）",
+        "price": "/ 追加シート / 月",
         "price-unavailable": "Cloud の料金を読み込めませんでした。",
+        "pricing": "シート料金",
         "prorate": "追加シートは、現在の請求期間の残り日数に応じて今すぐ課金されます。",
         "purchased": "購入済みの追加シート: {{seats}}",
         "reduce": "上限の引き下げは {{date}} に適用されます。",
@@ -5275,9 +5281,18 @@
         "unconfirmed": "シートの変更はまだ確認されていません。更新して最新の状態をご確認ください。"
       },
       "enterprise": {
+        "everything": "無料版のすべての機能",
+        "limits": "シート数とインスタンス数の上限",
+        "masking": "データマスキングとカスタムロール",
+        "sso": "エンタープライズ SSO と SCIM",
         "title": "エンタープライズ"
       },
       "free": {
+        "docs": "ドキュメントを見る",
+        "limits": "{{seats}} シート、{{instances}} インスタンス",
+        "name": "無料版",
+        "per-month": "月額",
+        "sql": "SQL レビューと AI 支援 SQL エディタ",
         "title": "コミュニティ"
       },
       "legacy-team": {
@@ -5287,7 +5302,7 @@
         "title": "プロ"
       }
     },
-    "plan-compare": "異なるプラン間の機能を比較する",
+    "plan-compare": "プランを比較",
     "plan-features": "{{plan}} の機能",
     "purchase": {
       "accept-terms-prefix": "以下に同意します：",
@@ -5338,7 +5353,9 @@
       "total-price": "合計金額",
       "update": "サブスクリプションを更新"
     },
+    "replace-license": "ライセンスを更新",
     "require-subscription": "この機能は、{{requiredPlan}} のサブスクリプションが必要です。この機能のロックを解除するには、Bytebase ライセンスを購入してください。",
+    "seats-used": "使用中のシート",
     "update": {
       "failure": {
         "description": "ライセンスが有効かどうかを確認してください",

@@ -4130,7 +4130,6 @@
         },
         "failed-to-update-setting": "无法更新设置“{{title}}”",
         "id": "工作空间 ID",
-        "id-description": "唯一且只读的工作空间 ID",
         "inactive-session-timeout": {
           "description": "未检测到用户活动时的会话过期时间。用户达到限制时将被强制退出登录。",
           "hours": "小时",
@@ -5218,6 +5217,8 @@
     }
   },
   "subscription": {
+    "activated-instances": "已激活实例",
+    "contact-sales": "联系销售",
     "contact-to-upgrade": "请联系工作空间管理员升级套餐。",
     "contact-us": "联系我们",
     "current": "当前版本",
@@ -5225,7 +5226,6 @@
     "disabled-feature": "禁用功能",
     "expired": "已过期",
     "expires-at": "过期时间",
-    "inquire-enterprise-plan": "企业版询价",
     "instance-assignment": {
       "assign-license": "分配证书",
       "license": "证书",
@@ -5235,34 +5235,40 @@
       "project-instance-hint": "此列表仅包含工作空间实例。要管理项目实例的证书，请前往该实例的详情页。",
       "require-license": "需要实例证书",
       "success-notification": "证书分配更新成功",
-      "used-and-total-instance": "活跃/总实例限制",
-      "used-and-total-license": "已分配 / 总实例证书",
-      "used-and-total-user": "活跃/总用户限制"
+      "used-and-total-license": "已分配 / 总实例证书"
     },
+    "license-key": "许可证密钥",
     "load-failed": "无法加载订阅信息。",
+    "manage-assignments": "管理分配",
     "overuse-modal": {
       "description": "您正在使用{{plan}}不可用的功能。请尽快升级以确保正常使用："
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan>在{{currentPlan}}将会受限，请尽快升级以确保正常使用。",
     "plan": {
       "cloud": {
+        "add": "添加席位",
         "audit-days": "可查看最近 {{days}} 天的审计记录",
         "billing-failed": "无法确认账单状态。请刷新后重试。",
         "cancel": "取消付费席位",
         "checkout": "前往结账",
         "decrease": "减少一个席位",
         "description": "在 Bytebase 托管的工作空间中审核数据库变更，管控敏感数据访问。",
+        "extra-seats": "额外席位：{{seats}} × {{price}}",
         "features": "包含的功能",
         "in-use": "已使用 {{seats}} 个席位，所选席位数不能少于此数量。",
-        "included": "含 {{users}} 个用户，最多可接入 {{instances}} 个实例。",
+        "included": "前 {{users}} 个席位免费",
+        "included-seats": "免费席位：{{seats}}",
         "increase": "增加一个席位",
+        "instances": "无论席位数量多少，最多可接入 {{instances}} 个实例。",
         "invalid-seat-count": "支付服务商不接受此席位数。请刷新后选择其他席位数。",
-        "monthly": "月费合计（{{seats}} 个付费席位）",
+        "manage": "管理席位",
+        "monthly": "月费合计",
         "paused": "付费订阅已暂停，仅可使用免费席位。",
         "payment-declined": "付款失败。请检查付款方式，刷新后再试。",
         "pending": "正在等待确认变更至 {{seats}} 个席位，当前上限暂时不变。",
-        "price": "/ 月 / 额外用户",
+        "price": "/ 月 / 额外席位",
         "price-unavailable": "无法加载 Cloud 价格。",
+        "pricing": "席位定价",
         "prorate": "新增席位将按当前账期剩余时间立即计费。",
         "purchased": "已购买额外席位：{{seats}}",
         "reduce": "席位上限将于 {{date}} 下调。",
@@ -5275,9 +5281,18 @@
         "unconfirmed": "席位变更尚未确认。请刷新以查看最新状态。"
       },
       "enterprise": {
+        "everything": "免费版的所有功能",
+        "limits": "席位和实例上限",
+        "masking": "数据脱敏和自定义角色",
+        "sso": "企业单点登录和 SCIM",
         "title": "企业版"
       },
       "free": {
+        "docs": "查看文档",
+        "limits": "{{seats}} 个席位和 {{instances}} 个实例",
+        "name": "免费版",
+        "per-month": "每月",
+        "sql": "SQL 审核与 AI 辅助 SQL 编辑器",
         "title": "社区版"
       },
       "legacy-team": {
@@ -5287,7 +5302,7 @@
         "title": "专业版"
       }
     },
-    "plan-compare": "比较不同版本的功能，寻找适合您的方案",
+    "plan-compare": "对比套餐",
     "plan-features": "{{plan}}功能",
     "purchase": {
       "accept-terms-prefix": "我接受",
@@ -5338,7 +5353,9 @@
       "total-price": "总价",
       "update": "更新订阅"
     },
+    "replace-license": "更换证书",
     "require-subscription": "这个功能需要{{requiredPlan}}订阅，请购买 Bytebase 证书来解锁该功能。",
+    "seats-used": "已用席位",
     "update": {
       "failure": {
         "description": "请检查证书是否有效",

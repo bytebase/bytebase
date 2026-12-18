@@ -4130,7 +4130,6 @@
         },
         "failed-to-update-setting": "Không cập nhật được cài đặt \"{{title}}\"",
         "id": "ID không gian làm việc",
-        "id-description": "ID không gian làm việc duy nhất, chỉ đọc.",
         "inactive-session-timeout": {
           "description": "Thời gian hết hạn phiên nếu không phát hiện hoạt động từ người dùng. Người dùng sẽ bị buộc phải đăng xuất khi đạt đến giới hạn.",
           "hours": "Giờ",
@@ -5218,6 +5217,8 @@
     }
   },
   "subscription": {
+    "activated-instances": "Phiên bản đã kích hoạt",
+    "contact-sales": "Liên hệ bán hàng",
     "contact-to-upgrade": "Liên hệ với quản trị viên Không gian làm việc của bạn để nâng cấp gói.",
     "contact-us": "Liên hệ chúng tôi",
     "current": "Gói hiện tại",
@@ -5225,7 +5226,6 @@
     "disabled-feature": "Tính năng bị vô hiệu hóa",
     "expired": "đã hết hạn",
     "expires-at": "Hết hạn vào",
-    "inquire-enterprise-plan": "Yêu cầu gói Doanh nghiệp",
     "instance-assignment": {
       "assign-license": "Gán giấy phép",
       "license": "Giấy phép",
@@ -5235,34 +5235,40 @@
       "project-instance-hint": "Danh sách này chỉ bao gồm các phiên bản trong không gian làm việc. Để quản lý giấy phép của một phiên bản dự án, hãy mở trang chi tiết của phiên bản đó.",
       "require-license": "Yêu cầu giấy phép phiên bản",
       "success-notification": "Đã cập nhật thành công gán giấy phép",
-      "used-and-total-instance": "Giới hạn phiên bản đang hoạt động / Tổng số",
-      "used-and-total-license": "Giấy phép phiên bản đã gán / Tổng số",
-      "used-and-total-user": "Giới hạn người dùng đang hoạt động / Tổng số"
+      "used-and-total-license": "Giấy phép phiên bản đã gán / Tổng số"
     },
+    "license-key": "Khóa giấy phép",
     "load-failed": "Không thể tải thông tin gói đăng ký.",
+    "manage-assignments": "Quản lý phân bổ",
     "overuse-modal": {
       "description": "Bạn đang sử dụng các tính năng không có trong {{plan}}. Nâng cấp ngay để đảm bảo quyền truy cập liên tục:"
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> trên {{currentPlan}} sẽ bị hạn chế. Nâng cấp ngay để đảm bảo quyền truy cập liên tục.",
     "plan": {
       "cloud": {
+        "add": "Thêm chỗ",
         "audit-days": "Lịch sử kiểm toán: {{days}} ngày",
         "billing-failed": "Không thể xác nhận trạng thái thanh toán. Hãy làm mới trước khi thử lại.",
         "cancel": "Hủy chỗ trả phí",
         "checkout": "Tiếp tục thanh toán",
         "decrease": "Bớt một chỗ",
         "description": "Xem xét các thay đổi cơ sở dữ liệu và kiểm soát quyền truy cập dữ liệu nhạy cảm trong không gian làm việc do Bytebase lưu trữ.",
+        "extra-seats": "Chỗ bổ sung: {{seats}} × {{price}}",
         "features": "Tính năng đi kèm",
         "in-use": "Đang dùng {{seats}} chỗ. Vui lòng chọn ít nhất số chỗ này.",
-        "included": "Bao gồm {{users}} người dùng. Tối đa {{instances}} phiên bản.",
+        "included": "cho {{users}} chỗ đầu tiên",
+        "included-seats": "Chỗ miễn phí: {{seats}}",
         "increase": "Thêm một chỗ",
+        "instances": "Tối đa {{instances}} phiên bản, bất kể số chỗ.",
         "invalid-seat-count": "Nhà cung cấp dịch vụ thanh toán đã từ chối số chỗ này. Hãy làm mới trang và chọn số chỗ khác.",
-        "monthly": "Tổng mỗi tháng ({{seats}} chỗ trả phí)",
+        "manage": "Quản lý chỗ",
+        "monthly": "Tổng mỗi tháng",
         "paused": "Thanh toán đang tạm dừng. Chỉ có thể sử dụng các chỗ miễn phí.",
         "payment-declined": "Thanh toán không thành công. Hãy kiểm tra phương thức thanh toán và làm mới trang trước khi thử lại.",
         "pending": "Đang chờ xác nhận thay đổi thành {{seats}} chỗ. Giới hạn hiện tại vẫn được áp dụng.",
-        "price": "mỗi tháng cho mỗi người dùng bổ sung",
+        "price": "mỗi chỗ bổ sung mỗi tháng",
         "price-unavailable": "Không thể tải giá Cloud.",
+        "pricing": "Giá mỗi chỗ",
         "prorate": "Các chỗ bổ sung sẽ được tính phí ngay cho phần còn lại của kỳ thanh toán này.",
         "purchased": "Chỗ bổ sung đã mua: {{seats}}",
         "reduce": "Giới hạn thấp hơn có hiệu lực vào {{date}}.",
@@ -5275,9 +5281,18 @@
         "unconfirmed": "Thay đổi số chỗ chưa được xác nhận. Làm mới để kiểm tra trạng thái mới nhất."
       },
       "enterprise": {
+        "everything": "Mọi tính năng của gói miễn phí",
+        "limits": "giới hạn chỗ và phiên bản",
+        "masking": "Che dữ liệu và vai trò tùy chỉnh",
+        "sso": "SSO doanh nghiệp và SCIM",
         "title": "Doanh nghiệp"
       },
       "free": {
+        "docs": "Xem tài liệu",
+        "limits": "{{seats}} chỗ và {{instances}} phiên bản",
+        "name": "Miễn phí",
+        "per-month": "mỗi tháng",
+        "sql": "Đánh giá SQL và trình soạn thảo SQL hỗ trợ AI",
         "title": "Cộng đồng"
       },
       "legacy-team": {
@@ -5287,7 +5302,7 @@
         "title": "Pro"
       }
     },
-    "plan-compare": "So sánh tính năng giữa các gói khác nhau",
+    "plan-compare": "So sánh các gói",
     "plan-features": "Tính năng của {{plan}}",
     "purchase": {
       "accept-terms-prefix": "Tôi chấp nhận",
@@ -5338,7 +5353,9 @@
       "total-price": "Tổng giá",
       "update": "Cập nhật đăng ký"
     },
+    "replace-license": "Thay giấy phép",
     "require-subscription": "Tính năng này yêu cầu đăng ký {{requiredPlan}}, vui lòng mua giấy phép Bytebase để mở khóa.",
+    "seats-used": "Chỗ đã dùng",
     "update": {
       "failure": {
         "description": "Vui lòng kiểm tra xem giấy phép của bạn có hợp lệ không.",

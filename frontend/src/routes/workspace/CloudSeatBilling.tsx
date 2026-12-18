@@ -1,6 +1,6 @@
 import { ErrorInfoSchema } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
 import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
-import { Minus, Plus } from "lucide-react";
+import { ArrowRight, Minus, Plus } from "lucide-react";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { subscriptionServiceClientConnect as client } from "@/api";
@@ -233,16 +233,47 @@ interface BillingProps {
   used: number;
 }
 
+export function CloudSeatPricing({
+  rate,
+  userLimit,
+  title,
+}: Pick<BillingProps, "rate" | "userLimit"> & { title?: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 className="text-base font-semibold text-main">
+        {title ?? t("subscription.plan.cloud.pricing")}
+      </h3>
+      <p className="text-sm text-control-light">
+        {formatUSD(rate.unitPrice)} {t("subscription.plan.cloud.price")}
+      </p>
+      {userLimit > rate.freeCount && (
+        <p className="text-sm text-main">
+          {t("subscription.plan.cloud.purchased", {
+            seats: userLimit - rate.freeCount,
+          })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function CloudSeatBilling(props: BillingProps) {
   const { t } = useTranslation();
   const { state, run } = useCloudBilling(props.rate.freeCount);
+  const pricing = (
+    <CloudSeatPricing rate={props.rate} userLimit={props.userLimit} />
+  );
   if (state === "loading" || state === "confirming") {
     return (
-      <p role="status" className="text-sm text-control-light">
-        {state === "confirming"
-          ? t("subscription.purchase.pending-title")
-          : t("common.loading")}
-      </p>
+      <>
+        {pricing}
+        <p role="status" className="text-sm text-control-light">
+          {state === "confirming"
+            ? t("subscription.purchase.pending-title")
+            : t("common.loading")}
+        </p>
+      </>
     );
   }
   if (
@@ -251,21 +282,24 @@ export function CloudSeatBilling(props: BillingProps) {
   ) {
     const status = typeof state === "string" ? state : "pending";
     return (
-      <Alert
-        variant={
-          status === "declined" || status === "invalidSeats"
-            ? "error"
-            : "warning"
-        }
-        title={t(billingMessages[status])}
-        actions={
-          <AlertActions>
-            <AlertRetryButton onClick={() => run({ type: "refresh" })}>
-              {t("common.refresh")}
-            </AlertRetryButton>
-          </AlertActions>
-        }
-      />
+      <>
+        {pricing}
+        <Alert
+          variant={
+            status === "declined" || status === "invalidSeats"
+              ? "error"
+              : "warning"
+          }
+          title={t(billingMessages[status])}
+          actions={
+            <AlertActions>
+              <AlertRetryButton onClick={() => run({ type: "refresh" })}>
+                {t("common.refresh")}
+              </AlertRetryButton>
+            </AlertActions>
+          }
+        />
+      </>
     );
   }
   return <SeatForm {...props} payment={state.payment} run={run} />;
@@ -305,9 +339,22 @@ function SeatForm({
     (seats >= used || retryReduction) &&
     (max === undefined || seats <= max) &&
     seats !== userLimit;
+  const extraSeats = Math.max(0, (seats ?? 0) - rate.freeCount);
+  const monthlyTotal = formatUSD(extraSeats * rate.unitPrice);
   const canEdit = !paused && !scheduled && !canceling && !renewing;
   return (
-    <div className="flex flex-col gap-3 border-t border-block-border pt-4 text-sm">
+    <div className="flex flex-col gap-4 text-sm">
+      <CloudSeatPricing
+        rate={rate}
+        userLimit={userLimit}
+        title={
+          canEdit
+            ? active
+              ? t("subscription.plan.cloud.manage")
+              : t("subscription.plan.cloud.add")
+            : undefined
+        }
+      />
       {payment?.periodEnd && (
         <p className="text-control-light">
           {t("subscription.purchase.billing-period")}: {payment.periodStart} -{" "}
@@ -388,20 +435,33 @@ function SeatForm({
             </div>
           </FormField>
           {seats !== null && (
-            <div
-              aria-live="polite"
-              className="flex flex-wrap items-baseline justify-between gap-2"
-            >
-              <span>
-                {t("subscription.plan.cloud.monthly", {
-                  seats: Math.max(0, seats - rate.freeCount),
-                })}
-              </span>
-              <span className="text-base font-semibold tabular-nums">
-                {formatUSD(
-                  Math.max(0, seats - rate.freeCount) * rate.unitPrice
-                )}
-              </span>
+            <div className="flex flex-col gap-2 tabular-nums">
+              <div className="flex justify-between gap-2 text-control-light">
+                <span>
+                  {t("subscription.plan.cloud.included-seats", {
+                    seats: rate.freeCount,
+                  })}
+                </span>
+                <span>{formatUSD(0)}</span>
+              </div>
+              <div className="flex justify-between gap-2 text-control-light">
+                <span>
+                  {t("subscription.plan.cloud.extra-seats", {
+                    seats: extraSeats,
+                    price: formatUSD(rate.unitPrice),
+                  })}
+                </span>
+                <span>{monthlyTotal}</span>
+              </div>
+              <div
+                aria-live="polite"
+                className="flex flex-wrap items-baseline justify-between gap-2 border-t border-block-border pt-3"
+              >
+                <span className="font-semibold">
+                  {t("subscription.plan.cloud.monthly")}
+                </span>
+                <span className="text-2xl font-bold">{monthlyTotal}</span>
+              </div>
             </div>
           )}
           {seats !== null && seats < used && (
@@ -460,11 +520,16 @@ function SeatForm({
               );
             }}
           >
-            {retry
-              ? t("common.retry")
-              : active
-                ? t("subscription.purchase.update")
-                : t("subscription.plan.cloud.checkout")}
+            {retry ? (
+              t("common.retry")
+            ) : active ? (
+              t("subscription.purchase.update")
+            ) : (
+              <>
+                {t("subscription.plan.cloud.checkout")}
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </>
+            )}
           </Button>
         </>
       )}

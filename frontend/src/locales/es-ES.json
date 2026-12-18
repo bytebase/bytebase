@@ -4130,7 +4130,6 @@
         },
         "failed-to-update-setting": "No se pudo actualizar la configuración \"{{title}}\"",
         "id": "ID del espacio de trabajo",
-        "id-description": "La identificación única del espacio de trabajo de solo lectura.",
         "inactive-session-timeout": {
           "description": "Tiempo de expiración de la sesión si no se detecta actividad del usuario. Los usuarios serán forzados a cerrar sesión cuando alcancen el límite.",
           "hours": "Horas",
@@ -5218,6 +5217,8 @@
     }
   },
   "subscription": {
+    "activated-instances": "Instancias activadas",
+    "contact-sales": "Contactar con ventas",
     "contact-to-upgrade": "Contacta al administrador de tu espacio de trabajo para actualizar el plan.",
     "contact-us": "Contáctenos",
     "current": "Plan actual",
@@ -5225,7 +5226,6 @@
     "disabled-feature": "Función deshabilitada",
     "expired": "expirado",
     "expires-at": "Expira el",
-    "inquire-enterprise-plan": "Consulta el Plan de Empresas",
     "instance-assignment": {
       "assign-license": "Asignar licencia",
       "license": "Licencia",
@@ -5235,34 +5235,40 @@
       "project-instance-hint": "Esta lista solo incluye instancias del espacio de trabajo. Para administrar la licencia de una instancia de proyecto, abra su página de detalles.",
       "require-license": "Requerir licencia de instancia",
       "success-notification": "Actualizar correctamente la asignación de licencia",
-      "used-and-total-instance": "Límite de instancias activas/totales",
-      "used-and-total-license": "Licencia asignada / total",
-      "used-and-total-user": "Límite de usuarios activos/totales"
+      "used-and-total-license": "Licencia asignada / total"
     },
+    "license-key": "Clave de licencia",
     "load-failed": "No se pudieron cargar los detalles de la suscripción.",
+    "manage-assignments": "Gestionar asignaciones",
     "overuse-modal": {
       "description": "Está utilizando funciones no disponibles en {{plan}}. Actualice ahora para garantizar el acceso continuo:"
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> puede estar restringido en {{currentPlan}}, actualice ahora para asegurar un uso adecuado.",
     "plan": {
       "cloud": {
+        "add": "Añadir puestos",
         "audit-days": "Historial de auditoría: {{days}} días",
         "billing-failed": "No se pudo verificar el estado de facturación. Actualiza antes de volver a intentarlo.",
         "cancel": "Cancelar plazas de pago",
         "checkout": "Continuar al pago",
         "decrease": "Quitar una plaza",
         "description": "Revisa los cambios en las bases de datos y controla el acceso a datos sensibles en un espacio de trabajo alojado por Bytebase.",
+        "extra-seats": "Puestos adicionales: {{seats}} × {{price}}",
         "features": "Funciones incluidas",
         "in-use": "Hay {{seats}} plazas en uso. Selecciona al menos esa cantidad.",
-        "included": "{{users}} usuarios incluidos. Hasta {{instances}} instancias.",
+        "included": "por los primeros {{users}} puestos",
+        "included-seats": "Puestos incluidos: {{seats}}",
         "increase": "Añadir una plaza",
+        "instances": "Hasta {{instances}} instancias, independientemente de los puestos.",
         "invalid-seat-count": "El proveedor de pagos rechazó esta cantidad de plazas. Actualiza la página y selecciona otra cantidad.",
-        "monthly": "Total mensual ({{seats}} de pago)",
+        "manage": "Gestionar puestos",
+        "monthly": "Total mensual",
         "paused": "La facturación está en pausa. Solo se pueden usar las plazas incluidas.",
         "payment-declined": "El pago falló. Comprueba tu método de pago y actualiza la página antes de volver a intentarlo.",
         "pending": "Cambio a {{seats}} plazas pendiente. Se mantiene el límite actual.",
-        "price": "al mes por cada usuario adicional",
+        "price": "por puesto adicional al mes",
         "price-unavailable": "No se pudo cargar el precio de Cloud.",
+        "pricing": "Precio por puesto",
         "prorate": "Se cobrarán ahora las plazas adicionales de forma proporcional al resto del período.",
         "purchased": "Plazas adicionales compradas: {{seats}}",
         "reduce": "El límite inferior se aplicará el {{date}}.",
@@ -5275,9 +5281,18 @@
         "unconfirmed": "Los cambios de plazas aún no se han confirmado. Actualiza para consultar el estado."
       },
       "enterprise": {
+        "everything": "Todo lo del plan gratuito",
+        "limits": "límites de puestos e instancias",
+        "masking": "Enmascaramiento de datos y roles personalizados",
+        "sso": "SSO empresarial y SCIM",
         "title": "Empresarial"
       },
       "free": {
+        "docs": "Ver documentación",
+        "limits": "{{seats}} puestos y {{instances}} instancias",
+        "name": "Gratis",
+        "per-month": "al mes",
+        "sql": "Revisión y editor de SQL con IA",
         "title": "Comunitario"
       },
       "legacy-team": {
@@ -5287,7 +5302,7 @@
         "title": "Pro"
       }
     },
-    "plan-compare": "Compara características entre los diferentes planes",
+    "plan-compare": "Comparar planes",
     "plan-features": "{{plan}} función",
     "purchase": {
       "accept-terms-prefix": "Acepto los",
@@ -5338,7 +5353,9 @@
       "total-price": "Precio total",
       "update": "Actualizar suscripción"
     },
+    "replace-license": "Reemplazar licencia",
     "require-subscription": "Esta función requiere una suscripción a {{requiredPlan}}. Compre una licencia de Bytebase para desbloquearla.",
+    "seats-used": "Puestos en uso",
     "update": {
       "failure": {
         "description": "Por favor, comprueba si tu licencia es válida.",
