@@ -19,6 +19,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { subscriptionServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { HumanizeTs } from "@/components/HumanizeTs";
 import { InstanceAssignmentSheet } from "@/components/InstanceAssignmentSheet";
 import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { Alert, AlertActions } from "@/components/ui/alert";
@@ -49,6 +50,7 @@ import {
   type PurchasePlan,
   PurchasePlanAdditional_Type,
 } from "@/types/proto-es/v1/subscription_service_pb";
+import { getTimeForPbTimestampProtoEs } from "@/types/timestamp";
 import {
   CloudSeatBilling,
   CloudSeatPricing,
@@ -78,7 +80,6 @@ export function SubscriptionPage({
     currentPlan,
     isFreePlan,
     isExpired,
-    expireAt,
     instanceCountLimit,
     instanceLicenseCount,
     hasUnifiedInstanceLicense,
@@ -138,6 +139,9 @@ export function SubscriptionPage({
   const showAssignments =
     !hasUnifiedInstanceLicense &&
     (currentPlan === PlanType.TEAM || currentPlan === PlanType.ENTERPRISE);
+  const canManageAssignments = allowManageInstanceLicenses && showAssignments;
+  const canUploadLicense =
+    showSelfHostedPlans && allowManage && !editingLicense;
   const formatLimit = (limit: number) =>
     effectiveLimit(limit) === Number.MAX_VALUE
       ? t("common.unlimited")
@@ -187,69 +191,60 @@ export function SubscriptionPage({
 
   return (
     <WorkspacePageLayout className="@container">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold text-main">
-              {t("settings.sidebar.subscription")}
-            </h1>
-            {isExpired && (
-              <Badge variant="destructive">{t("subscription.expired")}</Badge>
-            )}
-          </div>
-          {!isCloud && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-control-light">
-              {isSelfHosted && (
-                <div className="flex min-w-0 flex-wrap items-center gap-1">
-                  {t("settings.general.workspace.id")}
-                  <code className="select-all break-all">{workspaceId}</code>
-                  <Tooltip
-                    content={t("common.copy-workspace-id")}
-                    render={
-                      <IconButton
-                        icon={Copy}
-                        appearance="secondary"
-                        size="xs"
-                        onClick={handleCopy}
-                        aria-label={t("common.copy-workspace-id")}
-                      />
-                    }
-                  >
-                    {null}
-                  </Tooltip>
-                  <span
-                    className={cn("text-success", !copied && "invisible")}
-                    aria-hidden={!copied}
-                  >
-                    {t("common.copied")}
-                  </span>
-                </div>
+      <h1 className="sr-only">{t("settings.sidebar.subscription")}</h1>
+      {(isSelfHosted || canManageAssignments) && (
+        <header className="flex flex-wrap items-center gap-3">
+          {isSelfHosted && (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <span className="font-medium text-control-light">
+                {t("settings.general.workspace.id")}
+              </span>
+              <div className="flex min-w-0 items-center gap-1 rounded-sm bg-control-bg py-1 pr-1 pl-2">
+                <code className="select-all break-all text-main">
+                  {workspaceId}
+                </code>
+                <Tooltip
+                  content={
+                    copied ? t("common.copied") : t("common.copy-workspace-id")
+                  }
+                  render={
+                    <IconButton
+                      icon={copied ? Check : Copy}
+                      iconClassName={copied ? "text-success" : undefined}
+                      appearance="secondary"
+                      size="xs"
+                      className="shrink-0 hover:bg-control-bg-hover"
+                      onClick={handleCopy}
+                      aria-label={t("common.copy-workspace-id")}
+                    />
+                  }
+                >
+                  {null}
+                </Tooltip>
+              </div>
+              <span className="sr-only" role="status">
+                {copied && t("common.copied")}
+              </span>
+            </div>
+          )}
+          {(canManageAssignments || canUploadLicense) && (
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {canManageAssignments && (
+                <Button appearance="outline" onClick={onManageInstanceLicenses}>
+                  <SlidersHorizontal className="size-4" aria-hidden="true" />
+                  {t("subscription.manage-assignments")}
+                </Button>
               )}
-              {!isFreePlan && (
-                <span>
-                  {t("subscription.expires-at")}: {expireAt || "N/A"}
-                </span>
+              {canUploadLicense && (
+                <Button onClick={() => setEditingLicense(true)}>
+                  <Upload className="size-4" aria-hidden="true" />
+                  {licenseAction}
+                </Button>
               )}
             </div>
           )}
-        </div>
-        {allowManage && !isCloud && (
-          <div className="flex flex-wrap items-center gap-2">
-            {allowListInstances && showAssignments && (
-              <Button appearance="outline" onClick={onManageInstanceLicenses}>
-                <SlidersHorizontal className="size-4" aria-hidden="true" />
-                {t("subscription.manage-assignments")}
-              </Button>
-            )}
-            {showSelfHostedPlans && !editingLicense && (
-              <Button onClick={() => setEditingLicense(true)}>
-                <Upload className="size-4" aria-hidden="true" />
-                {licenseAction}
-              </Button>
-            )}
-          </div>
-        )}
-      </header>
+        </header>
+      )}
 
       {showSelfHostedPlans && allowManage && editingLicense && (
         <LicenseForm
@@ -269,7 +264,24 @@ export function SubscriptionPage({
           icon={Layers}
           label={t("subscription.current")}
           value={planLabel}
-        />
+          detail={
+            !isCloud &&
+            !isFreePlan &&
+            subscription?.expiresTime && (
+              <>
+                {!isExpired && `${t("subscription.expires-at")}: `}
+                <HumanizeTs
+                  mode="operational"
+                  tsMs={getTimeForPbTimestampProtoEs(subscription.expiresTime)}
+                />
+              </>
+            )
+          }
+        >
+          {isExpired && (
+            <Badge variant="destructive">{t("subscription.expired")}</Badge>
+          )}
+        </SummaryItem>
         <SummaryItem
           icon={Users}
           label={t("subscription.seats-used")}
@@ -366,12 +378,16 @@ function SummaryItem({
   label,
   value,
   limit,
+  detail,
   children,
 }: {
   icon: LucideIcon;
   label: string;
   children?: ReactNode;
-} & ({ value: string; limit?: never } | { value: number; limit: number })) {
+} & (
+  | { value: string; limit?: never; detail?: ReactNode }
+  | { value: number; limit: number; detail?: never }
+)) {
   const { t } = useTranslation();
   const unlimited = limit === Number.MAX_VALUE;
   return (
@@ -395,6 +411,11 @@ function SummaryItem({
           </span>
         )}
       </dd>
+      {detail && (
+        <dd className="col-span-full text-pretty text-right text-xs text-control-light @2xl:text-left">
+          {detail}
+        </dd>
+      )}
       {typeof value === "number" &&
         limit !== undefined &&
         !unlimited &&
