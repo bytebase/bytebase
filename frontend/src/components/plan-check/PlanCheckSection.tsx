@@ -168,9 +168,11 @@ function PlanCheckRow({
     return (
       <RowLink onClick={() => onOpen()}>
         <CircleX className="size-4 shrink-0 text-error" />
-        {display.error
-          ? t("plan.checks.couldnt-run", { error: display.error })
-          : t("plan.automated-review.failed")}
+        <span className="truncate">
+          {display.error
+            ? t("plan.checks.couldnt-run", { error: display.error })
+            : t("plan.automated-review.failed")}
+        </span>
       </RowLink>
     );
   }
@@ -222,7 +224,7 @@ function RowLink({
   return (
     <Button
       appearance="secondary"
-      className="group h-auto min-w-0 justify-start gap-x-1.5 p-0 text-left font-normal text-control hover:bg-transparent"
+      className="group h-auto max-w-full min-w-0 justify-start gap-x-1.5 p-0 text-left font-normal text-control hover:bg-transparent"
       onClick={onClick}
       size="xs"
       type="button"
@@ -339,12 +341,15 @@ export function PlanCheckResultsDrawer({
     [includeRunFailure, planCheckRuns, t]
   );
   const done = display.state === "done" ? display : undefined;
+  // The level filter shows only while both levels are present; a refresh that
+  // removes one also drops the filter, so no finding is hidden.
+  const filterStatus =
+    done && done.p0 > 0 && done.p1 > 0 ? selectedStatus : undefined;
   const databases = (done?.findings ?? [])
     .map(({ target, results }) => ({
       target,
       results: results.filter(
-        (result) =>
-          selectedStatus === undefined || result.status === selectedStatus
+        (result) => filterStatus === undefined || result.status === filterStatus
       ),
     }))
     .filter(({ results }) => results.length > 0);
@@ -387,7 +392,7 @@ export function PlanCheckResultsDrawer({
                   [Advice_Level.WARNING, "warning", done.p1],
                 ] as const
               ).map(([status, level, count]) => {
-                const isSelected = selectedStatus === status;
+                const isSelected = filterStatus === status;
                 return (
                   <Button
                     appearance="secondary"

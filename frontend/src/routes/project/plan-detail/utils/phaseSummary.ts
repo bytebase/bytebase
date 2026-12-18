@@ -76,8 +76,6 @@ const targetsForSpec = (spec: Plan["specs"][number]): string[] => {
 const extractPrincipalEmail = (principal: string): string =>
   principal.replace(/^users\//, "");
 
-// Under SQL Review V2 the checks are reviewers in the Review section, so the
-// Changes summary leaves them out.
 // The Checks row as the collapsed Changes line reads it: nothing while
 // running or before any check, and never a count of passes.
 const changesCheckText = (checks: PlanCheckDisplay, t: T): string => {
@@ -102,7 +100,7 @@ const changesCheckText = (checks: PlanCheckDisplay, t: T): string => {
           priority: levelPriority(level),
         })
       )
-      .join(", ");
+      .join(t("plan.findings.separator"));
   }
   if (checks.notReviewed.length > 0 && checks.clean.length === 0) {
     return t("plan.summary.sql-review-unavailable");
@@ -164,6 +162,8 @@ export const buildChangesSummary = (
     parts.push(targetParts.join(` ${t("common.and")} `));
   }
 
+  // Under SQL Review V2 the checks are reviewers in the Review section, so the
+  // Changes summary leaves them out.
   if (includeChecks) {
     const checks =
       checksDisplay ??

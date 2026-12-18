@@ -7,11 +7,11 @@ import {
   MessagesSquare,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { usePlanCheckDisplayText } from "@/components/plan-check/PlanCheckDisplayLabel";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
 import type { Plan } from "@/types/proto-es/v1/plan_service_pb";
+import { usePlanCheckDisplayText } from "../PlanCheckDisplaySummary";
 import { BypassAndDeploySheet, useBypassDeploy } from "./bypassDeploy";
 
 export function ReviewReadinessFooter({
@@ -33,7 +33,7 @@ export function ReviewReadinessFooter({
     checksDisplay.state === "none" ? undefined : (
       <span
         className={cn(
-          "whitespace-nowrap",
+          "max-w-full truncate",
           (checksDisplay.state === "stopped" ||
             (checksDisplay.state === "done" && checksDisplay.p0 > 0)) &&
             "text-error"

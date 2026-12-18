@@ -24,10 +24,6 @@ import {
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { issueServiceClientConnect } from "@/api";
-import {
-  PlanCheckDisplayIcon,
-  usePlanCheckDisplayText,
-} from "@/components/plan-check/PlanCheckDisplayLabel";
 import { PlanCheckResultsDrawer } from "@/components/plan-check/PlanCheckSection";
 import { Button } from "@/components/ui/button";
 import {
@@ -56,6 +52,10 @@ import { focusPlanPhase } from "../../shell/focusPhase";
 import { usePlanDetailContext } from "../../shell/PlanDetailContext";
 import { rowNeedsAttention } from "../../utils/planGates";
 import { reviewerLabel, reviewSummaryPart } from "../../utils/reviewLabels";
+import {
+  PlanCheckDisplayIcon,
+  usePlanCheckDisplayText,
+} from "../PlanCheckDisplaySummary";
 import { BypassAndDeploySheet, useBypassDeploy } from "../review/bypassDeploy";
 import { deriveSteps, ReviewApprovalFlow } from "../review/ReviewApprovalFlow";
 import { ReviewGateLabel } from "../review/ReviewGateLabel";

@@ -1,6 +1,6 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import { type PlanCheckRun_Result, PlanCheckRun_Result_Type, PlanCheckRun_ResultSchema, PlanCheckRun_Status, PlanCheckRunSchema } from "@/types/proto-es/v1/plan_service_pb";
 import { Advice_Level } from "@/types/proto-es/v1/sql_service_pb";
@@ -23,6 +23,10 @@ const done = (...results: PlanCheckRun_Result[]) => create(PlanCheckRunSchema, {
 const run = () => done(result(Advice_Level.ERROR), result(Advice_Level.WARNING), result(Advice_Level.SUCCESS, B));
 const section = (planCheckRuns = [run()], props: Partial<Parameters<typeof PlanCheckSection>[0]> = {}) => render(<PlanCheckSection planCheckRuns={planCheckRuns} canRun={false} isRunning={false} onRun={() => {}} {...props} />);
 const row = () => screen.getByTestId("plan-check-row");
+
+beforeEach(() => {
+  mocks.databasesByName = {};
+});
 
 test.each([undefined, "Unsaved SQL checks"])("keeps the check heading scoped to the displayed SQL: %s", (title) => {
   section([], { title });
@@ -54,6 +58,17 @@ test("names the engine when no database got a SQL review", () => {
   mocks.databasesByName = { [CH]: { instanceResource: { engine: Engine.CLICKHOUSE } } };
   section([done(result(Advice_Level.SUCCESS, CH, { code: 3 }))]);
   expect(row()).toHaveTextContent("plan.checks.sql-review-unavailable-for ClickHouse");
+});
+
+test.each([
+  ["before the instances load", [CH]],
+  ["on several engines", [CH, A]],
+])("names no engine %s", (_, targets) => {
+  mocks.databasesByName = { [CH]: { instanceResource: { engine: Engine.CLICKHOUSE } }, [A]: { instanceResource: { engine: Engine.DYNAMODB } } };
+  if (targets.length === 1) mocks.databasesByName = {};
+  section([done(...targets.map((target) => result(Advice_Level.SUCCESS, target, { code: 3 })))]);
+  expect(row()).toHaveTextContent("plan.checks.sql-review-unavailable");
+  expect(row()).not.toHaveTextContent("sql-review-unavailable-for");
 });
 
 test("reads the reviewed databases when only some were not reviewed", () => {
@@ -90,6 +105,13 @@ test.each([{ planCheckRuns: [] }, { planCheckRuns: [create(PlanCheckRunSchema, {
   const action = vi.fn();
   render(<PlanCheckResultsDrawer open onOpenChange={() => {}} planCheckRuns={planCheckRuns} renderResultAction={action} />);
   expect(action).not.toHaveBeenCalled();
+});
+
+test("a running run's drawer is empty", () => {
+  render(<PlanCheckResultsDrawer open onOpenChange={() => {}} planCheckRuns={[create(PlanCheckRunSchema, { status: PlanCheckRun_Status.RUNNING, createTime: { seconds: 1n } })]} />);
+  expect(screen.getByText("plan.checks.no-check-results")).toBeInTheDocument();
+  expect(screen.queryByTestId(/^plan-check-database-/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /^P[01]/ })).toBeNull();
 });
 
 test("preserves refresh on open and supports missing diagnostic context", () => {
@@ -133,6 +155,11 @@ test("opens at the level the row was clicked at", () => {
   drawer([done(result(Advice_Level.ERROR, B, { title: "b-p0" }), result(Advice_Level.WARNING, A, { title: "a-p1" }))], { initialStatus: Advice_Level.ERROR });
   expect(screen.getByText("b-p0")).toBeInTheDocument();
   expect(screen.queryByText("a-p1")).toBeNull();
+});
+
+test("drops a level filter whose level is gone, so no finding is hidden", () => {
+  drawer([done(result(Advice_Level.ERROR, B, { title: "b-p0" }))], { initialStatus: Advice_Level.WARNING });
+  expect(screen.getByText("b-p0")).toBeInTheDocument();
 });
 
 test("pages ten databases at a time", () => {

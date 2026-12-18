@@ -266,6 +266,14 @@ describe("getPlanCheckDisplay", () => {
         create(PlanCheckRunSchema, { status: PlanCheckRun_Status.RUNNING }),
       ])
     ).toEqual({ state: "running" });
+    // A queued run arrives without a status.
+    expect(
+      getPlanCheckDisplay([
+        create(PlanCheckRunSchema, {
+          status: PlanCheckRun_Status.STATUS_UNSPECIFIED,
+        }),
+      ])
+    ).toEqual({ state: "running" });
     expect(
       getPlanCheckDisplay([
         create(PlanCheckRunSchema, {
@@ -279,6 +287,23 @@ describe("getPlanCheckDisplay", () => {
         create(PlanCheckRunSchema, { status: PlanCheckRun_Status.CANCELED }),
       ]).state
     ).toBe("stopped");
+    expect(
+      getPlanCheckDisplay([
+        create(PlanCheckRunSchema, {
+          status: PlanCheckRun_Status.FAILED,
+          results: [
+            create(PlanCheckRun_ResultSchema, {
+              status: Advice_Level.ERROR,
+              title: "Plan check run timed out",
+              content: "exceeded the maximum execution time",
+            }),
+          ],
+        }),
+      ])
+    ).toEqual({
+      state: "stopped",
+      error: "exceeded the maximum execution time",
+    });
   });
 
   test("a P1 beside an estimate counts the P1 only", () => {
@@ -358,6 +383,19 @@ describe("getPlanCheckDisplay", () => {
         )
       )
     ).toMatchObject({ p0: 2 });
+  });
+
+  test("a syntax error on every database of a large group stays fast", () => {
+    const syntax = { code: 201, content: "syntax error", line: 1 };
+    const results = Array.from({ length: 20_000 }, (_, i) => [
+      advise(`instances/prod/databases/d${i}`, Advice_Level.ERROR, syntax),
+      report(`instances/prod/databases/d${i}`, Advice_Level.ERROR, syntax),
+    ]).flat();
+    const start = performance.now();
+    expect(getPlanCheckDisplay(done(...results))).toMatchObject({
+      p0: 20_000,
+    });
+    expect(performance.now() - start).toBeLessThan(1_000);
   });
 });
 

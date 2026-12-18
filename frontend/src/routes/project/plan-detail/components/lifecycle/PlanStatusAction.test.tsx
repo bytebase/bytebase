@@ -28,6 +28,8 @@ import { PlanStatusAction } from "./PlanStatusAction";
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.reviewState = null;
+  mocks.checksDisplay = { state: "done", p0: 1, p1: 0, findings: [], clean: [], notReviewed: [] };
+  mocks.databasesByName = {};
   mocks.page = { projectId: "example", plan: { name: "projects/example/plans/42" }, planCheckRuns: [{ name: "projects/example/plans/42/planCheckRun" }] };
 });
 
