@@ -96,14 +96,13 @@ entirely, as the prototype's first cut did, which hides a P0 that blocks the rol
 result for an unsupported engine carries `code.Unsupported` (3, an existing V1 advice code) instead
 of 0, and so does its "OK" for an engine that runs the advise check without a rule-based reviewer
 (CockroachDB, DynamoDB). "Not reviewed" has one predicate on both paths: the engine has no
-`v1review.Reviewer` (`parser.Capability`), which is what `CheckRelease` already tests. `CheckRelease` gets two output fields on `CheckResult`: `affected_rows_estimated`, true when
-`affected_rows` is an estimate (false where the engine has no statement report or a syntax error
-stopped it, where 0 meant "none" and "unknown" alike), and `sql_review_unsupported`, true where that
-predicate skipped the SQL review. The defaults, false, are what an older server meant, apart
-from these two facts. Rejected: matching "is not supported for" in the title (English, and the
-prototype's shortcut); a frontend table of engines with SQL review, which would drift from
-`backend/common/engines`; and adding a SUCCESS advice to `CheckRelease` for an unsupported engine,
-which bytebase-action would print into pull requests.
+`v1review.Reviewer` (`parser.Capability`), which is what `CheckRelease` already tests. Where that
+predicate skips the SQL review, `CheckRelease` adds the same result to `advices`: SUCCESS with
+`code.Unsupported`. The API does not change; bytebase-action prints and counts only WARNING and
+ERROR advices, so its pull request output does not change either. Rejected: matching "is not
+supported for" in the title (English, and the prototype's shortcut); a frontend table of engines
+with SQL review, which would drift from `backend/common/engines`; and new `CheckResult` fields,
+which change the API for a fact the advice code already carries.
 
 A result stored before this change keeps code 0 and reads as clean until the checks run again,
 which is what it reads today.
@@ -121,11 +120,13 @@ Draft check results count only while both the content and the targets match what
 as the unsaved SQL checks already require: an edit or a target change hides them, Checks and strip
 alike, until the next run. After creation, editing hides
 the strip as today, since the run describes the saved SQL. Before creation, the transform turns
-each `CheckResult` with `affected_rows_estimated` into one statement report result: WARNING with
-the code 218 advice's content when the estimate is incomplete, SUCCESS otherwise. The code 218
+each `CheckResult` with a nonzero `affected_rows` or a code 218 advice into one statement report
+result: WARNING with the code 218 advice's content when the estimate is incomplete, SUCCESS
+otherwise. `CheckRelease` returns 0 both for no rows and for no estimate, so a draft shows no strip
+for either, as the draft's "Affected rows" trailer does today. The code 218
 advice itself is dropped from the findings, so an incomplete estimate never shows as both a P1 and
-"Incomplete". A database left with no advice gets the clean advise result, or the not-reviewed one
-(code 3) when `sql_review_unsupported` is set. A syntax error before creation stays a P0 in Checks; the strip has no entry for it,
+"Incomplete". A database left with no advice gets the clean advise result; the not-reviewed one
+(code 3) arrives as an advice and passes through. A syntax error before creation stays a P0 in Checks; the strip has no entry for it,
 because `CheckRelease` reports it as advice, not as a report. The strip's Rerun shows only for the plan
 check run; for draft results, the draft checks' own Run button reruns them. Rejected: keeping "Affected rows N" as a
 trailer on the row, which is the record count problem again in a different word.
@@ -267,10 +268,10 @@ Invariants:
 
 One PR: this doc, then the implementation.
 
-1. **Server facts (D3).** The advise executor's unsupported result carries `code.Unsupported`;
-   `CheckResult` gets `affected_rows_estimated` and `sql_review_unsupported`, set in
-   `checkReleaseVersioned`. Files: `backend/runner/plancheck/statement_advise_executor.go`,
-   `proto/v1/v1/release_service.proto` and generated code, `backend/api/v1/release_service_check.go`.
+1. **Server facts (D3).** The advise executor's unsupported result carries `code.Unsupported`, and
+   `checkReleaseVersioned` adds it as an advice where it skips the SQL review. No proto change.
+   Files: `backend/runner/plancheck/statement_advise_executor.go`,
+   `backend/api/v1/release_service_check.go`.
    Tests: the executor's results for an engine without advise and one without a reviewer
    (CockroachDB), and `CheckRelease` on a supported and an unsupported engine.
 2. **Classification and display summary (D2, D8, D9).** Files: `frontend/src/lib/plan/check.ts`.
