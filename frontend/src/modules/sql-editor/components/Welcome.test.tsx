@@ -69,7 +69,7 @@ vi.mock("./WelcomeAccessGrants", () => ({ WelcomeAccessGrants: ({ onViewAll }: {
 vi.mock("@/modules/sql-editor/hooks/useSqlEditorAgentOverlay", () => ({ useSqlEditorAgentOverlay: vi.fn() }));
 vi.mock("./WelcomeDatabases", () => ({ WelcomeDatabases: (props: WelcomeDatabasesProps) => {
   mocks.databaseProps = props;
-  return <>{props.children}<button disabled={!props.canQuery} onClick={() => props.onSelectDatabase(props.databases[0])}>Quick pick</button></>;
+  return <>{props.children}<button onClick={() => props.onSelectDatabase(props.databases[0])}>Quick pick</button></>;
 } }));
 vi.mock("./SQLEditorSidebarContext", () => ({ useOpenSQLEditorSidebar: () => mocks.openSidebar }));
 
@@ -86,15 +86,6 @@ vi.mock("@/app/router", async (importOriginal) => ({
     push: mocks.navigatePush,
     resolve: mocks.navigateResolve,
   }),
-}));
-
-vi.mock("@/app/router/handles", () => ({
-  SQL_EDITOR_HOME_MODULE: "sql-editor.home",
-  PROJECT_V1_ROUTE_INSTANCE_CREATE: "workspace.project.instance.create",
-  SQL_EDITOR_PROJECT_MODULE: "sql-editor.project",
-  SQL_EDITOR_DATABASE_MODULE: "sql-editor.database",
-  SQL_EDITOR_INSTANCE_MODULE: "sql-editor.instance",
-  SQL_EDITOR_SAVED_QUERY_MODULE: "sql-editor.saved-query",
 }));
 
 vi.mock("@/utils/v1/project", () => ({
@@ -943,26 +934,10 @@ describe("Welcome", () => {
     unmount();
   });
 
-  test("keeps the database action visible but disabled without query permission", async () => {
+  test("opens the connection panel without standing query access", async () => {
     mocks.projectName = "projects/test";
-    mocks.fetchDatabases.mockResolvedValue({
-      databases: [{ name: "databases/db" }],
-    });
     mocks.deniedPermissions.add("bb.sql.select");
-    const { container, render, unmount } = renderIntoContainer(
-      <Welcome onChangeConnection={() => {}} />
-    );
-    render();
-    await flushEffects();
-
-    expect(
-      container.querySelector('[data-testid="connect-database"]')
-    ).toBeDisabled();
-    unmount();
-  });
-
-  test("opens the connection panel when a database is available", async () => {
-    mocks.projectName = "projects/test";
+    mocks.deniedPermissions.add("bb.projects.getIamPolicy");
     mocks.fetchDatabases.mockResolvedValue({
       databases: [{ name: "databases/db" }],
     });
@@ -1077,8 +1052,10 @@ describe("Welcome", () => {
     unmount();
   });
 
-  test("reuses bounded discovery for database quick picks and opens a fresh connected draft", async () => {
+  test("reuses bounded discovery for quick picks and opens a fresh draft without standing query access", async () => {
     mocks.projectName = "projects/test";
+    mocks.deniedPermissions.add("bb.sql.select");
+    mocks.deniedPermissions.add("bb.databases.list");
     const database = create(DatabaseSchema$, { name: "instances/main/databases/app", project: mocks.projectName, state: State.ACTIVE });
     mocks.fetchDatabases.mockResolvedValue({ databases: [database] });
     const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={() => {}} />);

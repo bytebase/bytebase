@@ -4,6 +4,7 @@ import {
   PROJECT_V1_ROUTE_DETAIL,
   PROJECT_V1_ROUTE_ISSUES,
   PROJECT_V1_ROUTE_PLAN_DETAIL_SPECS,
+  SQL_EDITOR_DATABASE_MODULE,
   WORKSPACE_ROUTE_404,
   WORKSPACE_ROUTE_MCP,
 } from "@/app/router/handles";
@@ -139,6 +140,23 @@ describe("react route table reachability", () => {
     expect((issues?.handle as { name?: string })?.name).toBe(
       PROJECT_V1_ROUTE_ISSUES
     );
+  });
+
+  it("opens the database editor URL without standing query access", () => {
+    const pathname = "/sql-editor/projects/orders/instances/prod/databases/app";
+    const matches = matchRoutes(routes, pathname) ?? [];
+    const route = buildReactRoute(
+      { pathname, search: "", hash: "" },
+      matches.map((match) => ({ handle: match.route.handle })),
+      matches.at(-1)?.params ?? {}
+    );
+
+    expect(route.name).toBe(SQL_EDITOR_DATABASE_MODULE);
+    expect(route.requiredPermissions).toEqual([
+      "bb.projects.get",
+      "bb.databases.list",
+      "bb.projects.getIamPolicy",
+    ]);
   });
 
   it("marks SQL Editor layout leaves with an explicit null element", () => {
