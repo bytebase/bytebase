@@ -4226,6 +4226,13 @@
     },
     "mcp": {
       "connect": {
+        "antigravity": {
+          "add": "如果文件的 <code>{{key}}</code> 中已有服务器，请把 <code>{{name}}</code> 条目放在 <code>{{key}}</code> 的 <code>{{brace}}</code> 之后，并在后面加一个逗号。否则，把下面的内容粘贴为整个文件。最后保存。",
+          "copy-path": "在 Antigravity 中点击 <ui>{{plugins}}</ui>，然后点击 <ui>{{installed}}</ui>。在 <ui>{{servers}}</ui> 旁点击复制图标 <icon></icon>（<ui>{{copy}}</ui>）。",
+          "guide": "Antigravity 设置指南",
+          "open-file": "用文本编辑器打开该路径下的文件。",
+          "restart": "退出 Antigravity，然后重新打开。"
+        },
         "copy-off": "设置外部 URL 之前无法复制。",
         "copy-prompt": "复制提示词",
         "copy-setup": "复制 {{tool}} 的配置",
@@ -4246,12 +4253,12 @@
         "prompt-title": "向 AI 工具提问",
         "setup-guide": "设置指南",
         "sign-in": {
+          "antigravity": "在 Antigravity 中打开 {{path}}，点击 bytebase 旁的 {{authenticate}}。在打开的浏览器窗口中登录 Bytebase，然后点击“{{allow}}”。把页面显示的代码粘贴到 Antigravity，然后点击 {{submit}}。",
           "claude-code": "在 Claude Code 中运行 /mcp，选择 bytebase，然后选择 Authenticate。在打开的浏览器窗口中登录 Bytebase，然后点击“{{allow}}”。",
           "claude-desktop": "重新打开 Claude Desktop。在打开的浏览器窗口中登录 Bytebase，然后点击“{{allow}}”。",
           "codex": "该命令会打开浏览器窗口。登录 Bytebase，然后点击“{{allow}}”。如果没有打开窗口，请运行 codex mcp login bytebase。",
           "copilot-cli": "启动 Copilot CLI。在打开的浏览器窗口中登录 Bytebase，然后点击“{{allow}}”。如果没有打开窗口，请在 Copilot CLI 中运行 /mcp auth bytebase。",
-          "default": "AI 工具首次使用 Bytebase 时会打开浏览器窗口。登录 Bytebase，然后点击“{{allow}}”。",
-          "gemini-cli": "在 Gemini CLI 中运行 /mcp auth bytebase。在打开的浏览器窗口中登录 Bytebase，然后点击“{{allow}}”。"
+          "default": "AI 工具首次使用 Bytebase 时会打开浏览器窗口。登录 Bytebase，然后点击“{{allow}}”。"
         },
         "step": {
           "add": "把 Bytebase 添加到你的 AI 工具",
