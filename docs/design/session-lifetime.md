@@ -12,8 +12,8 @@ Two session settings give admins less protection than they suggest.
 
 1. **Access tokens can live too long.** Access tokens are stateless by design: Bytebase keeps no record
    of them and cannot revoke one, so a token's lifetime is the only limit on a stolen one. The default
-   is 1 hour, but the server sets no upper limit on `access_token_duration`, so an admin can set 7 days, and then
-   logging out does not stop a stolen token for a week.
+   is 1 hour, but the server sets no upper limit on `access_token_duration`, so an admin can set 7
+   days, and then logging out does not stop a stolen token for a week.
 2. **The inactivity timeout does not work reliably.** Only the browser enforces
    `inactive_session_timeout`, so closing the tab skips it. In an open tab, the permission check that
    `AuthGate` makes every 5 minutes counts as user activity and keeps resetting the timer. This comes
@@ -107,8 +107,8 @@ open tabs. The browser cannot act once it is closed, so the server handles the r
 Active users notice nothing. Idle users get a 3-minute warning, then have to log in again. Nothing
 changes in workspaces that leave the timeout off.
 
-With a 1-hour inactivity timeout and the default 7-day login length. The admin picks the timeout:
-with 1 hour, users log in again each morning; with 24 hours, only after a day away.
+The admin picks the timeout: with 1 hour, users log in again each morning; with 24 hours, only after a
+day away. With a 1-hour timeout and the default 7-day login length:
 
 | Situation | Today | After this change |
 | --- | --- | --- |
