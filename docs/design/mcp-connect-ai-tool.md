@@ -1,6 +1,6 @@
 # MCP settings page: connect your AI tool
 
-Status: implemented; D4 revised 2026-11-30; D11 and D12 added 2026-12-16 · [BYT-10594](https://linear.app/bytebase/issue/BYT-10594), [BYT-10613](https://linear.app/bytebase/issue/BYT-10613)
+Status: implemented; D4 revised 2026-11-30; D11 and D12 added 2026-12-16; D12 revised 2026-12-18 · [BYT-10594](https://linear.app/bytebase/issue/BYT-10594), [BYT-10613](https://linear.app/bytebase/issue/BYT-10613)
 
 The workspace MCP settings page tells a user how to connect one AI tool to this Bytebase instance.
 **The section becomes three numbered steps: add Bytebase to your AI tool, sign in, try a prompt.

@@ -451,7 +451,7 @@ function AntigravitySetup({ toolTitle, block, urlReady }: BlockProps) {
               icon: (
                 <Copy
                   aria-hidden
-                  className="inline size-3.5 align-[-0.125em] text-main"
+                  className="inline size-3.5 align-text-bottom text-main"
                 />
               ),
             }}
