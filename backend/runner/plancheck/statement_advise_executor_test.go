@@ -109,3 +109,20 @@ func TestSessionUser(t *testing.T) {
 	require.Equal(t, "owner", SessionUser(tenant, pg, "owner"), "tenant mode runs the change as the database owner")
 	require.Empty(t, SessionUser(plain, mysql, "owner"), "only PostgreSQL has ownership checks")
 }
+
+func TestNoAdviceResult(t *testing.T) {
+	for _, tc := range []struct {
+		engine storepb.Engine
+		code   int32
+	}{
+		{storepb.Engine_POSTGRES, 0},
+		{storepb.Engine_MYSQL, 0},
+		// CockroachDB runs the advise check but has no rule-based reviewer.
+		{storepb.Engine_COCKROACHDB, 3},
+		{storepb.Engine_CLICKHOUSE, 3},
+	} {
+		result := noAdviceResult(tc.engine)
+		require.Equal(t, storepb.Advice_SUCCESS, result.Status, tc.engine)
+		require.Equal(t, tc.code, result.Code, tc.engine)
+	}
+}

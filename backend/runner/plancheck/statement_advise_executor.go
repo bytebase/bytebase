@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	odriver "github.com/bytebase/omni/driver"
+	"github.com/bytebase/omni/v1review"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 
@@ -42,14 +44,7 @@ func (e *StatementAdviseExecutor) RunForTarget(ctx context.Context, target *Chec
 		return nil, err
 	}
 	if !engines.Supports(instance.Metadata.GetEngine(), engines.StatementAdvise) {
-		return []*storepb.PlanCheckRunResult_Result{
-			{
-				Status:  storepb.Advice_SUCCESS,
-				Code:    common.Ok.Int32(),
-				Title:   fmt.Sprintf("Statement advise is not supported for %s", instance.Metadata.GetEngine()),
-				Content: "",
-			},
-		}, nil
+		return []*storepb.PlanCheckRunResult_Result{NotReviewedResult(instance.Metadata.GetEngine())}, nil
 	}
 
 	results, err := e.runReview(ctx, instance, database, fullSheet.Statement, enablePriorBackup, enableGhost)
@@ -58,17 +53,39 @@ func (e *StatementAdviseExecutor) RunForTarget(ctx context.Context, target *Chec
 	}
 
 	if len(results) == 0 {
-		return []*storepb.PlanCheckRunResult_Result{
-			{
-				Status:  storepb.Advice_SUCCESS,
-				Title:   "OK",
-				Content: "",
-				Code:    common.Ok.Int32(),
-				Report:  nil,
-			},
-		}, nil
+		return []*storepb.PlanCheckRunResult_Result{noAdviceResult(instance.Metadata.GetEngine())}, nil
 	}
 	return results, nil
+}
+
+// SQLReviewed reports whether the engine has a rule-based SQL reviewer. The
+// plan check and CheckRelease both skip the SQL review where it has none.
+func SQLReviewed(engine storepb.Engine) bool {
+	_, ok := parser.Capability[v1review.Reviewer](engine)
+	return ok
+}
+
+// noAdviceResult is the advise result for a database no rule fired on. Its
+// code tells a clean review from one that never ran.
+func noAdviceResult(engine storepb.Engine) *storepb.PlanCheckRunResult_Result {
+	if !SQLReviewed(engine) {
+		return NotReviewedResult(engine)
+	}
+	return &storepb.PlanCheckRunResult_Result{
+		Status: storepb.Advice_SUCCESS,
+		Title:  "OK",
+		Code:   common.Ok.Int32(),
+	}
+}
+
+// NotReviewedResult is the advise result for a database whose engine has no
+// rule-based SQL review. CheckRelease reports it as an advice too.
+func NotReviewedResult(engine storepb.Engine) *storepb.PlanCheckRunResult_Result {
+	return &storepb.PlanCheckRunResult_Result{
+		Status: storepb.Advice_SUCCESS,
+		Title:  fmt.Sprintf("SQL review is not supported for %s", engine),
+		Code:   int32(code.Unsupported),
+	}
 }
 
 func (e *StatementAdviseExecutor) runReview(
