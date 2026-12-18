@@ -764,11 +764,7 @@ function CloudPlanCard({
             <h3 className="sr-only">{t("subscription.plan.cloud.features")}</h3>
             <Highlights
               items={included.map((feature) =>
-                feature === PlanFeature.FEATURE_AUDIT_LOG && auditDays > 0
-                  ? t("subscription.plan.cloud.audit-days", { days: auditDays })
-                  : t(
-                      `dynamic.subscription.features.${PlanFeature[feature]}.title`
-                    )
+                t(`dynamic.subscription.features.${PlanFeature[feature]}.title`)
               )}
             />
           </>

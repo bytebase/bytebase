@@ -511,7 +511,7 @@ describe("SubscriptionPage", () => {
     ).toEqual([
       "dynamic.subscription.features.FEATURE_APPROVAL_WORKFLOW.title",
       "dynamic.subscription.features.FEATURE_DATA_MASKING.title",
-      "subscription.plan.cloud.audit-days 7",
+      "dynamic.subscription.features.FEATURE_AUDIT_LOG.title",
     ]);
     expect(container).toHaveTextContent("4/18");
     expect(container).toHaveTextContent("subscription.plan.cloud.purchased 8");
@@ -564,6 +564,23 @@ describe("SubscriptionPage", () => {
     afterEach(() => {
       act(() => root.unmount());
       container.remove();
+    });
+
+    test("hides the Cloud audit log when retention is zero", async () => {
+      mocks.subscription.subscription = create(SubscriptionSchema, {
+        plan: PlanType.CLOUD,
+        entitlements: {
+          auditLogRetentionDays: 0,
+          features: [
+            PlanFeature.FEATURE_AUDIT_LOG,
+            PlanFeature.FEATURE_DATA_MASKING,
+          ],
+        },
+      });
+      await render();
+      expect(
+        Array.from(container.querySelectorAll("li"), (node) => node.textContent)
+      ).toEqual(["dynamic.subscription.features.FEATURE_DATA_MASKING.title"]);
     });
 
     test("previews only extra seats, requires terms, and submits a single monthly checkout for the total", async () => {

@@ -5247,7 +5247,6 @@
     "plan": {
       "cloud": {
         "add": "添加席位",
-        "audit-days": "可查看最近 {{days}} 天的审计记录",
         "billing-failed": "无法确认账单状态。请刷新后重试。",
         "cancel": "取消付费席位",
         "checkout": "前往结账",

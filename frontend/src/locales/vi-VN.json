@@ -5247,7 +5247,6 @@
     "plan": {
       "cloud": {
         "add": "Thêm chỗ",
-        "audit-days": "Lịch sử kiểm toán: {{days}} ngày",
         "billing-failed": "Không thể xác nhận trạng thái thanh toán. Hãy làm mới trước khi thử lại.",
         "cancel": "Hủy chỗ trả phí",
         "checkout": "Tiếp tục thanh toán",

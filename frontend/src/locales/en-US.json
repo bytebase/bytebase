@@ -5247,7 +5247,6 @@
     "plan": {
       "cloud": {
         "add": "Add seats",
-        "audit-days": "Audit history: {{days}} days",
         "billing-failed": "Couldn't verify your billing status. Refresh before trying again.",
         "cancel": "Cancel paid seats",
         "checkout": "Continue to checkout",
