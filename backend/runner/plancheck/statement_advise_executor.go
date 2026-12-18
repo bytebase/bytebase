@@ -43,39 +43,70 @@ func (e *StatementAdviseExecutor) RunForTarget(ctx context.Context, target *Chec
 	if err != nil {
 		return nil, err
 	}
-	if !engines.Supports(instance.Metadata.GetEngine(), engines.StatementAdvise) {
-		return []*storepb.PlanCheckRunResult_Result{NotReviewedResult(instance.Metadata.GetEngine())}, nil
+	engine := instance.Metadata.GetEngine()
+	if !engines.Supports(engine, engines.StatementAdvise) {
+		return adviseResults(engine, nil), nil
 	}
 
-	results, err := e.runReview(ctx, instance, database, fullSheet.Statement, enablePriorBackup, enableGhost)
+	adviceList, err := e.runReview(ctx, instance, database, fullSheet.Statement, enablePriorBackup, enableGhost)
 	if err != nil {
 		return nil, err
 	}
-
-	if len(results) == 0 {
-		return []*storepb.PlanCheckRunResult_Result{noAdviceResult(instance.Metadata.GetEngine())}, nil
-	}
-	return results, nil
+	return adviseResults(engine, adviceList), nil
 }
 
-// SQLReviewed reports whether the engine has a rule-based SQL reviewer. The
-// plan check and CheckRelease both skip the SQL review where it has none.
+// SQLReviewed reports whether the engine runs the advise check with a
+// rule-based SQL reviewer. Where it does not, the plan check and CheckRelease
+// both report that the SQL review did not run.
 func SQLReviewed(engine storepb.Engine) bool {
+	if !engines.Supports(engine, engines.StatementAdvise) {
+		return false
+	}
 	_, ok := parser.Capability[v1review.Reviewer](engine)
 	return ok
 }
 
-// noAdviceResult is the advise result for a database no rule fired on. Its
-// code tells a clean review from one that never ran.
-func noAdviceResult(engine storepb.Engine) *storepb.PlanCheckRunResult_Result {
-	if !SQLReviewed(engine) {
-		return NotReviewedResult(engine)
+// adviseResults is what the advise check stores for a database: its WARNING
+// and ERROR advices, or one SUCCESS result whose code tells a clean review
+// from an engine without a rule-based reviewer.
+func adviseResults(engine storepb.Engine, adviceList []*storepb.Advice) []*storepb.PlanCheckRunResult_Result {
+	var results []*storepb.PlanCheckRunResult_Result
+	for _, advice := range adviceList {
+		status := storepb.Advice_SUCCESS
+		switch advice.Status {
+		case storepb.Advice_SUCCESS:
+			continue
+		case storepb.Advice_WARNING:
+			status = storepb.Advice_WARNING
+		case storepb.Advice_ERROR:
+			status = storepb.Advice_ERROR
+		default:
+			// Other status types
+		}
+		results = append(results, &storepb.PlanCheckRunResult_Result{
+			Status:  status,
+			Title:   advice.Title,
+			Content: advice.Content,
+			Code:    advice.Code,
+			Report: &storepb.PlanCheckRunResult_Result_SqlReviewReport_{
+				SqlReviewReport: &storepb.PlanCheckRunResult_Result_SqlReviewReport{
+					StartPosition: advice.StartPosition,
+					EndPosition:   advice.EndPosition,
+				},
+			},
+		})
 	}
-	return &storepb.PlanCheckRunResult_Result{
+	if len(results) > 0 {
+		return results
+	}
+	if !SQLReviewed(engine) {
+		return []*storepb.PlanCheckRunResult_Result{NotReviewedResult(engine)}
+	}
+	return []*storepb.PlanCheckRunResult_Result{{
 		Status: storepb.Advice_SUCCESS,
 		Title:  "OK",
 		Code:   common.Ok.Int32(),
-	}
+	}}
 }
 
 // NotReviewedResult is the advise result for a database whose engine has no
@@ -95,7 +126,7 @@ func (e *StatementAdviseExecutor) runReview(
 	statement string,
 	enablePriorBackup bool,
 	enableGhost bool,
-) ([]*storepb.PlanCheckRunResult_Result, error) {
+) ([]*storepb.Advice, error) {
 	dbMetadata, err := e.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 		Workspace:    instance.Workspace,
 		InstanceID:   database.InstanceID,
@@ -138,52 +169,7 @@ func (e *StatementAdviseExecutor) runReview(
 	checkContext := ReviewContext(e.store, project, instance, database, dbMetadata, finalMetadata, prober)
 	checkContext.EnablePriorBackup = enablePriorBackup
 	checkContext.EnableGhost = enableGhost
-	adviceList, err := parser.SQLReviewCheck(ctx, statement, reviewConfig.SqlReviewRules, checkContext)
-	if err != nil {
-		return nil, err
-	}
-
-	var results []*storepb.PlanCheckRunResult_Result
-	for _, advice := range adviceList {
-		status := storepb.Advice_SUCCESS
-		switch advice.Status {
-		case storepb.Advice_SUCCESS:
-			continue
-		case storepb.Advice_WARNING:
-			status = storepb.Advice_WARNING
-		case storepb.Advice_ERROR:
-			status = storepb.Advice_ERROR
-		default:
-			// Other status types
-		}
-
-		results = append(results, &storepb.PlanCheckRunResult_Result{
-			Status:  status,
-			Title:   advice.Title,
-			Content: advice.Content,
-			Code:    advice.Code,
-			Report: &storepb.PlanCheckRunResult_Result_SqlReviewReport_{
-				SqlReviewReport: &storepb.PlanCheckRunResult_Result_SqlReviewReport{
-					StartPosition: advice.StartPosition,
-					EndPosition:   advice.EndPosition,
-				},
-			},
-		})
-	}
-
-	if len(results) == 0 {
-		return []*storepb.PlanCheckRunResult_Result{
-			{
-				Status:  storepb.Advice_SUCCESS,
-				Title:   "OK",
-				Content: "",
-				Code:    common.Ok.Int32(),
-				Report:  nil,
-			},
-		}, nil
-	}
-
-	return results, nil
+	return parser.SQLReviewCheck(ctx, statement, reviewConfig.SqlReviewRules, checkContext)
 }
 
 // ReviewContext is the SQL review context of a change to database: its synced

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
@@ -110,19 +111,27 @@ func TestSessionUser(t *testing.T) {
 	require.Empty(t, SessionUser(plain, mysql, "owner"), "only PostgreSQL has ownership checks")
 }
 
-func TestNoAdviceResult(t *testing.T) {
+func TestAdviseResults(t *testing.T) {
+	warning := &storepb.Advice{Status: storepb.Advice_WARNING, Code: 401, Title: "w"}
 	for _, tc := range []struct {
-		engine storepb.Engine
-		code   int32
+		name    string
+		engine  storepb.Engine
+		advices []*storepb.Advice
+		status  storepb.Advice_Status
+		code    int32
 	}{
-		{storepb.Engine_POSTGRES, 0},
-		{storepb.Engine_MYSQL, 0},
+		{"a clean review", storepb.Engine_POSTGRES, nil, storepb.Advice_SUCCESS, 0},
+		{"only passing advices", storepb.Engine_MYSQL, []*storepb.Advice{{Status: storepb.Advice_SUCCESS}}, storepb.Advice_SUCCESS, 0},
 		// CockroachDB runs the advise check but has no rule-based reviewer.
-		{storepb.Engine_COCKROACHDB, 3},
-		{storepb.Engine_CLICKHOUSE, 3},
+		{"an engine without a reviewer", storepb.Engine_COCKROACHDB, nil, storepb.Advice_SUCCESS, int32(code.Unsupported)},
+		{"an engine without the advise check", storepb.Engine_CLICKHOUSE, nil, storepb.Advice_SUCCESS, int32(code.Unsupported)},
+		{"a finding without a reviewer", storepb.Engine_COCKROACHDB, []*storepb.Advice{warning}, storepb.Advice_WARNING, 401},
 	} {
-		result := noAdviceResult(tc.engine)
-		require.Equal(t, storepb.Advice_SUCCESS, result.Status, tc.engine)
-		require.Equal(t, tc.code, result.Code, tc.engine)
+		t.Run(tc.name, func(t *testing.T) {
+			results := adviseResults(tc.engine, tc.advices)
+			require.Len(t, results, 1)
+			require.Equal(t, tc.status, results[0].Status)
+			require.Equal(t, tc.code, results[0].Code)
+		})
 	}
 }
