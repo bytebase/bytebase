@@ -671,6 +671,72 @@ describe("useSQLEditorTabsStore", () => {
     unsubscribe();
   });
 
+  test.each([true, false])(
+    "restores group-only targets only for the original database: %s",
+    async (sameDatabase) => {
+      const batchQueryContext = {
+        databases: [],
+        databaseGroups: ["projects/aaa/databaseGroups/team"],
+      };
+      const tab = getSQLEditorTabsState().addTab({
+        savedQuery: "projects/aaa/savedQueries/group",
+        connection: {
+          instance: "instances/mysql-instance",
+          database: sameDatabase
+            ? "instances/mysql-instance/databases/bytebase"
+            : "instances/mysql-instance/databases/old",
+        },
+        batchQueryContext,
+      });
+      getSQLEditorTabsState().reset();
+      await getSQLEditorTabsState().initProject(mocks.project);
+      expect(
+        getSQLEditorTabsState().tabsById.get(tab.id)?.batchQueryContext
+      ).toEqual(sameDatabase ? batchQueryContext : { databases: [] });
+    }
+  );
+
+  test("restores only batch targets consistent with the current worksheet database", async () => {
+    const key = storageKeySqlEditorTabs("", mocks.project, "ed@bytebase.com");
+    const old = "instances/mysql-instance/databases/old";
+    const current = "instances/mysql-instance/databases/bytebase";
+    const group = "projects/aaa/databaseGroups/team";
+    const contexts = [
+      { databases: [old] },
+      { databases: [current, old] },
+      { databases: [current], databaseGroups: [group] },
+      { databases: [old, "instances/mysql-instance/databases/other"] },
+      { databases: [old], databaseGroups: [group] },
+      { databases: [], databaseGroups: [group] },
+    ];
+    storage.set(
+      key,
+      JSON.stringify(
+        contexts.map((batchQueryContext, index) => ({
+          id: String(index),
+          savedQuery: `projects/aaa/savedQueries/sheet-${index}`,
+          mode: "SAVED_QUERY",
+          batchQueryContext,
+        }))
+      )
+    );
+
+    await getSQLEditorTabsState().initProject(mocks.project);
+
+    const state = getSQLEditorTabsState();
+    expect(state.tabsById.get("0")?.connection.database).toBe(current);
+    const empty = { databases: [] };
+    const expected = [empty, contexts[1], contexts[2], empty, empty, empty];
+    expect(
+      Array.from(state.tabsById.values(), (tab) => tab.batchQueryContext)
+    ).toEqual(expected);
+    expect(JSON.parse(storage.get(key)!)).toEqual(
+      expected.map((batchQueryContext) =>
+        expect.objectContaining({ batchQueryContext })
+      )
+    );
+  });
+
   test("initProject ignores persisted saved queries from other projects", async () => {
     storage.set(
       storageKeySqlEditorTabs("", "projects/aaa", "ed@bytebase.com"),

@@ -26,6 +26,7 @@ import {
   storageKeySqlEditorTabs,
   workspaceCacheScope,
 } from "@/utils";
+import { normalizeBatchQueryContext } from "@/utils/sqlEditor";
 import {
   getSQLEditorEditorState,
   subscribeSQLEditorEditorState,
@@ -49,6 +50,7 @@ export type PersistentTab = Pick<
   (typeof PERSISTENT_TAB_FIELDS)[number]
 > & {
   connection?: SQLEditorTab["connection"];
+  batchPrimaryDatabase?: string;
   dataExplorer?: Pick<NonNullable<SQLEditorTab["dataExplorer"]>, "filter">;
 };
 
@@ -151,6 +153,9 @@ const normalizePersistedTab = (
             : "",
       },
     };
+  }
+  if (rest.batchQueryContext) {
+    rest.batchQueryContext = normalizeBatchQueryContext(rest.batchQueryContext);
   }
   return { ...rest, savedQuery, mode };
 };
@@ -577,9 +582,21 @@ const hydrateProjectTabs = async (
     const connection = await extractSavedQueryConnection(savedQuery);
     if (!isCurrent()) return;
 
+    // Explicit selections start with the primary database. Group-only batches
+    // need a separate record of the connection they were saved against.
+    const batch = persisted.batchQueryContext;
+    const primary = batch?.databases?.[0] ?? persisted.batchPrimaryDatabase;
+    if (
+      (batch?.databases?.length || batch?.databaseGroups?.length) &&
+      (!primary || primary !== connection.database)
+    ) {
+      persisted.batchQueryContext = { databases: [] };
+      delete persisted.batchPrimaryDatabase;
+    }
+    const { batchPrimaryDatabase: _primary, ...restored } = persisted;
     const fullTab: SQLEditorTab = {
       ...defaultSQLEditorTab(),
-      ...omitBy(persisted, isUndefined),
+      ...omitBy(restored, isUndefined),
       connection,
       savedQuery: savedQuery.name,
       title: savedQuery.title,
@@ -652,6 +669,11 @@ const upsertOpenTabDraft = (
     persistent.dataExplorer = {
       filter: tab.dataExplorer?.filter ?? "",
     };
+  } else if (
+    !tab.batchQueryContext.databases?.length &&
+    tab.batchQueryContext.databaseGroups?.length
+  ) {
+    persistent.batchPrimaryDatabase = tab.connection.database;
   }
   const position = state.openTmpTabList.findIndex((item) => item.id === tab.id);
   if (position >= 0) {
