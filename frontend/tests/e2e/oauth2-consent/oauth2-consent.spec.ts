@@ -171,6 +171,32 @@ test.beforeAll(async () => {
 
 test.afterAll(() => setMode("READ_ONLY"));
 
+test.describe("OAuth2 consent title", () => {
+  test.beforeAll(() => setMode("READ_ONLY"));
+
+  for (const [registered, shown] of [
+    ["E2E consent layout", "E2E consent layout"],
+    ["Claude Code (e2e)", "Claude Code"],
+  ]) {
+    test(`D10: names the client registered as ${registered}`, async ({ page }) => {
+      await openConsent(page, {
+        width: 375,
+        height: 667,
+        url: registered === "E2E consent layout" ? consentURL : await registerConsent(registered),
+      });
+      const card = cardOf(page);
+      await expect(card.getByRole("heading", { level: 1 })).toHaveText(
+        enUS.oauth2.consent.title.replace("{{clientName}}", shown)
+      );
+      for (const label of [enUS.common.deny, enUS.oauth2.consent["allow-access"]]) {
+        await expect(
+          card.getByRole("button", { name: label, exact: true })
+        ).toBeInViewport({ ratio: 1 });
+      }
+    });
+  }
+});
+
 test.describe("OAuth2 consent card", () => {
   for (const viewport of VIEWPORTS) {
     test(`keeps its width unless the viewport is narrower, at ${viewport.width}px`, async ({
@@ -271,6 +297,7 @@ for (const mode of MODES) {
         for (const window of [
           { width: 320, height: 480 },
           { width: 320, height: 640 },
+          { width: 375, height: 667 },
           { width: 1280, height: 667 },
         ]) {
           test(`I1, I4: a client name of ${kind} moves nothing at ${window.width}x${window.height}, ${locale}`, async ({
@@ -291,13 +318,23 @@ for (const mode of MODES) {
               .all()) {
               await expect(button).toBeInViewport({ ratio: 1 });
             }
-            await expect(
-              card.getByText(
-                messages.oauth2.consent.description
-                  .replace("{{clientName}}", "")
-                  .trim()
-              )
-            ).toBeInViewport();
+            // D4: the name takes at most two lines, and the words of the title
+            // around it stay on screen.
+            const title = card.getByRole("heading", { level: 1 });
+            for (const words of messages.oauth2.consent.title.split(
+              "{{clientName}}"
+            )) {
+              if (words.trim()) {
+                await expect(title).toContainText(words.trim());
+              }
+            }
+            await expect(title).toBeInViewport({ ratio: 1 });
+            const shownName = title.locator("bdi");
+            const [nameHeight, lineHeight] = await shownName.evaluate((node) => [
+              node.getBoundingClientRect().height,
+              Number.parseFloat(getComputedStyle(node).lineHeight),
+            ]);
+            expect(nameHeight).toBeLessThanOrEqual(2 * lineHeight + 1);
             expect(await sidewaysScroll(page)).toBe(0);
             if (window.height >= 640) {
               // The name leaves the list reachable with the buttons in view:

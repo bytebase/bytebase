@@ -334,8 +334,7 @@ export function OAuth2ConsentPage() {
   return (
     <MCPConsentCard
       framed
-      title={t("oauth2.consent.title")}
-      description={<RequestSentence clientName={clientName} />}
+      title={<ClientTitle clientName={clientName} />}
       label={t("oauth2.consent.mcp.policy-label")}
       facts={
         <>
@@ -403,7 +402,7 @@ export function OAuth2ConsentPage() {
   );
 }
 
-// Stands in for the name while the sentence is translated, so the name can be
+// Stands in for the name while the title is translated, so the name can be
 // laid out on its own in every locale's word order.
 const NAME_SLOT = "\uFFFC";
 
@@ -411,9 +410,9 @@ const NAME_SLOT = "\uFFFC";
  * Names the client without letting it shape the page: a registered name can be
  * 200 bytes of anything.
  */
-function RequestSentence({ clientName }: { readonly clientName: string }) {
+function ClientTitle({ clientName }: { readonly clientName: string }) {
   const { t } = useTranslation();
-  const [before, after = ""] = t("oauth2.consent.description", {
+  const [before, after = ""] = t("oauth2.consent.title", {
     clientName: NAME_SLOT,
   }).split(NAME_SLOT);
   return (

@@ -2921,7 +2921,6 @@
   "oauth2": {
     "consent": {
       "allow-access": "Permitir acceso",
-      "description": "{{clientName}} está solicitando acceso a tu cuenta",
       "error-client-not-found": "Cliente no encontrado",
       "error-load-failed": "Error al cargar la información del cliente",
       "error-missing-params": "Faltan parámetros obligatorios de OAuth2",
@@ -2960,7 +2959,7 @@
         },
         "write-caution": "Una sesión de IA con acceso de escritura hace cambios reales. En los clientes que no pueden pedir confirmación, las consultas de escritura se ejecutan sin preguntar. Apruébela solo en una máquina que usted controle."
       },
-      "title": "Solicitud de autorización",
+      "title": "Conectar {{clientName}} a Bytebase",
       "workspace-label": "Concediendo acceso al workspace"
     }
   },
