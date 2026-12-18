@@ -210,3 +210,36 @@ func TestListWorkspacesByEmailEvaluatesBindingConditions(t *testing.T) {
 		}
 	}
 }
+
+func TestLookupsHonorWorkspace(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('ws-a'), ('ws-b');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'ws-a', 'Project A');
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'ws-a');
+		INSERT INTO db (instance, name, project) VALUES ('instance-a', 'db', 'project-a');
+		INSERT INTO db_schema (instance, db_name) VALUES ('instance-a', 'db');
+	`)
+	require.NoError(t, err)
+
+	// The owner's first read caches the schema, and its second shows that the
+	// other workspace's miss leaves the entry usable.
+	for _, tc := range []struct {
+		workspace string
+		found     bool
+	}{{"ws-a", true}, {"ws-b", false}, {"ws-a", true}} {
+		project, err := s.GetProject(ctx, &store.FindProjectMessage{Workspace: tc.workspace, ResourceID: new("project-a")})
+		require.NoError(t, err)
+		require.Equal(t, tc.found, project != nil, "project from %s", tc.workspace)
+
+		instance, err := s.GetInstance(ctx, &store.FindInstanceMessage{Workspace: tc.workspace, ResourceID: new("instance-a")})
+		require.NoError(t, err)
+		require.Equal(t, tc.found, instance != nil, "instance from %s", tc.workspace)
+
+		schema, err := s.GetDBSchemaSnapshot(ctx, tc.workspace, "instance-a", "db")
+		require.NoError(t, err)
+		require.Equal(t, tc.found, schema != nil, "schema from %s", tc.workspace)
+	}
+}

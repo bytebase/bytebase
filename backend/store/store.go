@@ -28,15 +28,9 @@ type Store struct {
 	// Cache.
 	authSecret     atomic.Pointer[string]
 	userEmailCache *expirable.LRU[string, *UserMessage]
-	instanceCache  *lru.Cache[string, *InstanceMessage]
-	databaseCache  *lru.Cache[string, *DatabaseMessage]
-	projectCache   *lru.Cache[string, *ProjectMessage]
 	policyCache    *expirable.LRU[string, *PolicyMessage]
 	settingCache   *expirable.LRU[string, *SettingMessage]
 
-	// projectPublishMu prevents a cache fill that read an old database snapshot
-	// from publishing after a concurrent project update invalidates the cache.
-	projectPublishMu sync.Mutex
 	// settingPublishMu serializes all setting cache publications (writer
 	// republishes, cache-miss fills, invalidations). Publishers re-read the
 	// row under the mutex, so whichever publishes last publishes current
@@ -75,18 +69,6 @@ func New(ctx context.Context, pgURL string, enableCache bool) (*Store, error) {
 }
 
 func newStore(ctx context.Context, pgURL string, enableCache bool, outOfBandCacheLifetime time.Duration) (*Store, error) {
-	instanceCache, err := lru.New[string, *InstanceMessage](32768)
-	if err != nil {
-		return nil, err
-	}
-	databaseCache, err := lru.New[string, *DatabaseMessage](32768)
-	if err != nil {
-		return nil, err
-	}
-	projectCache, err := lru.New[string, *ProjectMessage](32768)
-	if err != nil {
-		return nil, err
-	}
 	rolesCache := expirable.NewLRU[string, *RoleMessage](128, nil, time.Minute)
 	sheetFullCache, err := lru.New[string, *SheetMessage](10)
 	if err != nil {
@@ -108,9 +90,6 @@ func newStore(ctx context.Context, pgURL string, enableCache bool, outOfBandCach
 		enableCache:   enableCache,
 
 		// Cache.
-		instanceCache:     instanceCache,
-		databaseCache:     databaseCache,
-		projectCache:      projectCache,
 		rolesCache:        rolesCache,
 		sheetFullCache:    sheetFullCache,
 		groupCache:        groupCache,
@@ -159,10 +138,6 @@ func (s *Store) removeGroupMembersCache(workspace string, group *GroupMessage) {
 	s.groupMembersCache.Remove(cacheKey)
 }
 
-func getInstanceCacheKey(instanceID string) string {
-	return instanceID
-}
-
 func getSettingCacheKey(workspace string, name storepb.SettingName) string {
 	return fmt.Sprintf("workspaces/%s/settings/%s", workspace, name.String())
 }
@@ -190,10 +165,6 @@ func getMemberGroupsCacheKey(workspace, userName string) string {
 
 func getPolicyCacheKey(workspace string, resourceType storepb.Policy_Resource, resource string, policyType storepb.Policy_Type) string {
 	return fmt.Sprintf("workspaces/%s/policies/%s/%s/%s", workspace, resourceType.String(), resource, policyType.String())
-}
-
-func getDatabaseCacheKey(workspace, instanceID, databaseName string) string {
-	return fmt.Sprintf("workspaces/%s/%s/%s", workspace, instanceID, databaseName)
 }
 
 func getDBSchemaCacheKey(instanceID, databaseName string) string {
