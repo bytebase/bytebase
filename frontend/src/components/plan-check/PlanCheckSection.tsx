@@ -1,17 +1,23 @@
 import {
   CheckCircle,
-  CircleQuestionMark,
-  FileCode,
+  ChevronRight,
+  CircleCheck,
+  CircleSlash,
+  CircleX,
   Loader2,
   Play,
-  SearchCode,
-  Shield,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { LevelPriorityBadge } from "@/components/sql-review/LevelPriorityBadge";
 import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Sheet,
   SheetBody,
@@ -19,11 +25,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Tooltip } from "@/components/ui/tooltip";
 import {
   getFilteredResultGroups,
-  getPlanCheckSummary,
-  type PlanCheckSummary,
+  getPlanCheckDisplay,
+  type PlanCheckDisplay,
 } from "@/lib/plan/check";
 import { cn } from "@/lib/utils";
 import {
@@ -35,21 +40,23 @@ import {
 import {
   type PlanCheckRun,
   type PlanCheckRun_Result,
-  PlanCheckRun_Result_Type,
+  PlanCheckRun_Status,
 } from "@/types/proto-es/v1/plan_service_pb";
 import { SQLReviewRule_Type } from "@/types/proto-es/v1/review_config_service_pb";
 import { Advice_Level } from "@/types/proto-es/v1/sql_service_pb";
-import { extractDatabaseResourceName } from "@/utils/v1/database";
+import {
+  planCheckUnsupported,
+  useNotReviewedEngine,
+} from "./PlanCheckDisplayLabel";
 
 const PAGE_SIZE = 10;
 
 interface PlanCheckSectionProps {
   title?: string;
   planCheckRuns: PlanCheckRun[];
-  // When provided, the section uses this summary instead of computing one
-  // from planCheckRuns. Issue-detail uses this to fall back to
-  // plan.planCheckRunStatusCount when planCheckRuns are not yet loaded.
-  summaryOverride?: PlanCheckSummary;
+  // What the row shows when the runs alone cannot say, such as the plan's
+  // status counts before its run loads. Computed from planCheckRuns otherwise.
+  display?: PlanCheckDisplay;
   canRun: boolean;
   isRunning: boolean;
   runDisabled?: boolean;
@@ -57,8 +64,6 @@ interface PlanCheckSectionProps {
   // Called when the drawer opens. The parent owns the refreshed runs and feeds
   // them back through planCheckRuns; the callback result itself is ignored.
   onRefreshOnOpen?: () => Promise<unknown>;
-  // Optional trailing element rendered after status counts (e.g. affected rows).
-  trailingSummary?: ReactNode;
   renderTarget?: (target: string) => ReactNode;
   renderResultAction?: (result: PlanCheckRun_Result) => ReactNode;
   // If true, FAILED and CANCELED runs without error results render as a
@@ -71,13 +76,12 @@ interface PlanCheckSectionProps {
 export function PlanCheckSection({
   title,
   planCheckRuns,
-  summaryOverride,
+  display: displayOverride,
   canRun,
   isRunning,
   runDisabled,
   onRun,
   onRefreshOnOpen,
-  trailingSummary,
   renderTarget,
   renderResultAction,
   includeRunFailure = false,
@@ -85,12 +89,16 @@ export function PlanCheckSection({
 }: PlanCheckSectionProps) {
   const { t } = useTranslation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerStatus, setDrawerStatus] = useState<Advice_Level>();
 
-  const summary = useMemo(
-    () => summaryOverride ?? getPlanCheckSummary(planCheckRuns),
-    [summaryOverride, planCheckRuns]
+  const display = useMemo(
+    () => displayOverride ?? getPlanCheckDisplay(planCheckRuns),
+    [displayOverride, planCheckRuns]
   );
-  const hasAnyChecks = summary.total > 0;
+  const openDrawer = (status?: Advice_Level) => {
+    setDrawerStatus(status);
+    setDrawerOpen(true);
+  };
 
   return (
     <div className="flex flex-col gap-y-1">
@@ -109,28 +117,16 @@ export function PlanCheckSection({
         )}
       </div>
 
-      {hasAnyChecks ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <Button
-            appearance="secondary"
-            size="xs"
-            aria-label={t("plan.navigator.checks")}
-            className="h-auto cursor-pointer justify-start p-0 text-left"
-            onClick={() => setDrawerOpen(true)}
-            type="button"
-          >
-            <PlanCheckSummaryRow summary={summary} />
-          </Button>
-          {trailingSummary}
-        </div>
-      ) : (
-        <span className="text-sm text-control-placeholder">
-          {t("plan.overview.no-checks")}
-        </span>
-      )}
+      <div
+        className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-control"
+        data-testid="plan-check-row"
+      >
+        <PlanCheckRow display={display} onOpen={openDrawer} />
+      </div>
 
       <PlanCheckResultsDrawer
         includeRunFailure={includeRunFailure}
+        initialStatus={drawerStatus}
         onOpenChange={setDrawerOpen}
         onRefreshOnOpen={onRefreshOnOpen}
         open={drawerOpen}
@@ -142,109 +138,124 @@ export function PlanCheckSection({
   );
 }
 
-type StatusEntry = {
-  count: number;
-  label: ReactNode;
-  status: Advice_Level;
-  textClass: string;
-};
-
-// Errors and warnings show as the review priorities they map to, then the
-// count; passed checks keep their icon and label.
-function getStatusEntries(
-  summary: PlanCheckSummary,
-  t: ReturnType<typeof useTranslation>["t"]
-): StatusEntry[] {
-  const entries: StatusEntry[] = [
-    {
-      count: summary.error,
-      label: <LevelPriorityBadge level="error" />,
-      status: Advice_Level.ERROR,
-      textClass: "text-control",
-    },
-    {
-      count: summary.warning,
-      label: <LevelPriorityBadge level="warning" />,
-      status: Advice_Level.WARNING,
-      textClass: "text-control",
-    },
-    {
-      count: summary.success,
-      label: (
-        <>
-          <CheckCircle className="size-4" />
-          <span>{t("common.success")}</span>
-        </>
-      ),
-      status: Advice_Level.SUCCESS,
-      textClass: "text-success",
-    },
-  ];
-  return entries.filter((entry) => entry.count > 0);
-}
-
-function PlanCheckSummaryRow({ summary }: { summary: PlanCheckSummary }) {
+function PlanCheckRow({
+  display,
+  onOpen,
+}: {
+  display: PlanCheckDisplay;
+  onOpen: (status?: Advice_Level) => void;
+}) {
   const { t } = useTranslation();
-  const entries = getStatusEntries(summary, t);
+  const notReviewed = display.state === "done" ? display.notReviewed : [];
+  const engine = useNotReviewedEngine(notReviewed);
+
+  if (display.state === "none") {
+    return (
+      <span className="text-control-placeholder">
+        {t("plan.overview.no-checks")}
+      </span>
+    );
+  }
+  if (display.state === "running") {
+    return (
+      <span className="flex items-center gap-x-1.5">
+        <Loader2 className="size-4 animate-spin text-control-light" />
+        {t("common.running")}
+      </span>
+    );
+  }
+  if (display.state === "stopped") {
+    return (
+      <RowLink onClick={() => onOpen()}>
+        <CircleX className="size-4 shrink-0 text-error" />
+        {display.error
+          ? t("plan.checks.couldnt-run", { error: display.error })
+          : t("plan.automated-review.failed")}
+      </RowLink>
+    );
+  }
+  if (display.p0 + display.p1 > 0) {
+    return (
+      <>
+        {display.p0 > 0 && (
+          <PriorityLink
+            count={display.p0}
+            level="error"
+            onClick={() => onOpen(Advice_Level.ERROR)}
+          />
+        )}
+        {display.p1 > 0 && (
+          <PriorityLink
+            count={display.p1}
+            level="warning"
+            onClick={() => onOpen(Advice_Level.WARNING)}
+          />
+        )}
+      </>
+    );
+  }
+  if (planCheckUnsupported(display)) {
+    return (
+      <RowLink onClick={() => onOpen()}>
+        <CircleSlash className="size-4 shrink-0 text-control-light" />
+        {engine
+          ? t("plan.checks.sql-review-unavailable-for", { engine })
+          : t("plan.checks.sql-review-unavailable")}
+      </RowLink>
+    );
+  }
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-3 text-sm">
-      {summary.running > 0 && (
-        <span className="flex items-center gap-1 text-control">
-          <Loader2 className="size-4 animate-spin" />
-          <span>{t("common.running")}</span>
-          <span>{summary.running}</span>
-        </span>
-      )}
-      {entries.map(({ count, label, status, textClass }) => (
-        <span className={cn("flex items-center gap-1", textClass)} key={status}>
-          {label}
-          <span>{count}</span>
-        </span>
-      ))}
-    </div>
+    <RowLink onClick={() => onOpen()}>
+      <CircleCheck className="size-4 shrink-0 text-success" />
+      {t("plan.automated-review.no-findings")}
+    </RowLink>
   );
 }
 
-function PlanCheckFilterPills({
-  onSelect,
-  selectedStatus,
-  summary,
+function RowLink({
+  children,
+  onClick,
 }: {
-  onSelect: (status: Advice_Level | undefined) => void;
-  selectedStatus?: Advice_Level;
-  summary: PlanCheckSummary;
+  children: ReactNode;
+  onClick: () => void;
 }) {
-  const { t } = useTranslation();
-  const entries = getStatusEntries(summary, t);
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-      {summary.running > 0 && (
-        <div className="flex items-center gap-1 px-2 py-1 text-control">
-          <Loader2 className="h-5 w-5 animate-spin" />
-          <span>{t("common.running")}</span>
-        </div>
-      )}
-      {entries.map(({ count, label, status, textClass }) => {
-        const isSelected = selectedStatus === status;
-        return (
-          <Button
-            appearance="secondary"
-            size="xs"
-            className={cn(
-              "flex cursor-pointer items-center gap-1 rounded-sm px-2 py-1 transition-colors",
-              textClass,
-              isSelected ? "bg-control-bg" : "hover:bg-control-bg"
-            )}
-            key={status}
-            onClick={() => onSelect(isSelected ? undefined : status)}
-            type="button"
-          >
-            {label}
-            <span>{count}</span>
-          </Button>
-        );
-      })}
-    </div>
+    <Button
+      appearance="secondary"
+      className="group h-auto min-w-0 justify-start gap-x-1.5 p-0 text-left font-normal text-control hover:bg-transparent"
+      onClick={onClick}
+      size="xs"
+      type="button"
+    >
+      <span className="contents underline-offset-2 group-hover:underline">
+        {children}
+      </span>
+    </Button>
+  );
+}
+
+function PriorityLink({
+  count,
+  level,
+  onClick,
+}: {
+  count: number;
+  level: "error" | "warning";
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      appearance="secondary"
+      className="group h-auto gap-x-1 p-0 font-normal hover:bg-transparent"
+      onClick={onClick}
+      size="xs"
+      type="button"
+    >
+      <LevelPriorityBadge level={level} />
+      <span className="text-sm text-control tabular-nums underline-offset-2 group-hover:underline">
+        {count}
+      </span>
+    </Button>
   );
 }
 
@@ -260,13 +271,19 @@ interface PlanCheckResultsDrawerProps {
   initialStatus?: Advice_Level;
 }
 
+const defaultRenderTarget = (target: string) => (
+  <DatabaseTargetDisplay showEnvironment target={target} />
+);
+
+// The findings by database. Databases without findings fold into one line,
+// databases the SQL review skipped into another.
 export function PlanCheckResultsDrawer({
   open,
   onOpenChange,
   planCheckRuns,
   onRefreshOnOpen,
   includeRunFailure = false,
-  renderTarget,
+  renderTarget = defaultRenderTarget,
   renderResultAction,
   initialStatus,
 }: PlanCheckResultsDrawerProps) {
@@ -301,27 +318,52 @@ export function PlanCheckResultsDrawer({
     setDisplayCount(PAGE_SIZE);
   }, [selectedStatus]);
 
-  const summary = useMemo(
-    () => getPlanCheckSummary(planCheckRuns),
+  const display = useMemo(
+    () => getPlanCheckDisplay(planCheckRuns),
     [planCheckRuns]
   );
-  const filteredResultGroups = useMemo(
+  const stoppedResults = useMemo(
     () =>
       getFilteredResultGroups({
         includeRunFailure,
-        planCheckRuns,
+        planCheckRuns: planCheckRuns.filter(
+          (run) =>
+            run.status === PlanCheckRun_Status.FAILED ||
+            run.status === PlanCheckRun_Status.CANCELED
+        ),
         runCanceledContent: t("common.canceled"),
         runCanceledTitle: t("common.canceled"),
         runFailureContent: t("common.failed"),
         runFailureTitle: t("common.failed"),
-        selectedStatus,
-      }),
-    [includeRunFailure, planCheckRuns, selectedStatus, t]
+      }).flatMap((group) => group.results),
+    [includeRunFailure, planCheckRuns, t]
   );
-  const displayedResultGroups = filteredResultGroups.slice(0, displayCount);
-  const remainingCount = Math.max(
-    filteredResultGroups.length - displayCount,
-    0
+  const done = display.state === "done" ? display : undefined;
+  const databases = (done?.findings ?? [])
+    .map(({ target, results }) => ({
+      target,
+      results: results.filter(
+        (result) =>
+          selectedStatus === undefined || result.status === selectedStatus
+      ),
+    }))
+    .filter(({ results }) => results.length > 0);
+  const displayedDatabases = databases.slice(0, displayCount);
+  const remainingCount = Math.max(databases.length - displayCount, 0);
+  const databaseCount =
+    (done?.findings.length ?? 0) +
+    (done?.clean.length ?? 0) +
+    (done?.notReviewed.length ?? 0);
+  const foldOpen = (done?.findings.length ?? 0) === 0 && databaseCount <= 3;
+  const time = planCheckRuns[0]?.createTime;
+  const isEmpty = stoppedResults.length === 0 && databaseCount === 0 && !time;
+
+  const card = (result: PlanCheckRun_Result, key: string) => (
+    <PlanCheckResultCard
+      action={renderResultAction?.(result)}
+      key={key}
+      result={result}
+    />
   );
 
   return (
@@ -331,99 +373,142 @@ export function PlanCheckResultsDrawer({
           <SheetTitle>{t("plan.navigator.checks")}</SheetTitle>
         </SheetHeader>
         <SheetBody className="gap-y-4">
-          {summary.total > 0 && (
-            <PlanCheckFilterPills
-              onSelect={setSelectedStatus}
-              selectedStatus={selectedStatus}
-              summary={summary}
+          {time && (
+            <HumanizeTs
+              className="text-sm text-control-light"
+              tsMs={getTimeForPbTimestampProtoEs(time)}
             />
           )}
-          {isRefreshing && filteredResultGroups.length === 0 ? (
+          {done && done.p0 > 0 && done.p1 > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  [Advice_Level.ERROR, "error", done.p0],
+                  [Advice_Level.WARNING, "warning", done.p1],
+                ] as const
+              ).map(([status, level, count]) => {
+                const isSelected = selectedStatus === status;
+                return (
+                  <Button
+                    appearance="secondary"
+                    aria-pressed={isSelected}
+                    className={cn(
+                      "gap-x-1 text-control",
+                      isSelected && "bg-control-bg"
+                    )}
+                    key={level}
+                    onClick={() =>
+                      setSelectedStatus(isSelected ? undefined : status)
+                    }
+                    size="sm"
+                    type="button"
+                  >
+                    <LevelPriorityBadge level={level} />
+                    <span className="tabular-nums">{count}</span>
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+          {isRefreshing && isEmpty ? (
             <div className="flex flex-col items-center justify-center py-12 text-control-light">
               <Loader2 className="mb-4 h-12 w-12 animate-spin opacity-50" />
             </div>
-          ) : filteredResultGroups.length === 0 ? (
+          ) : isEmpty || display.state === "running" ? (
             <div className="flex flex-col items-center justify-center py-12 text-control-light">
-              <CheckCircle className="mb-4 h-12 w-12 opacity-50" />
-              <div className="text-lg">
-                {selectedStatus !== undefined
-                  ? t("plan.checks.no-results-match-filters")
-                  : t("plan.checks.no-check-results")}
-              </div>
+              <div className="text-lg">{t("plan.checks.no-check-results")}</div>
             </div>
           ) : (
             <>
-              <div className="divide-y">
-                {displayedResultGroups.map((group) => {
-                  const description = getCheckTypeDescription(group.type, t);
-                  return (
-                    <div className="px-2 py-4" key={group.key}>
-                      <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
-                        <div className="flex items-center gap-3">
-                          <CheckTypeIcon type={group.type} />
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium">
-                              {getCheckTypeLabel(group.type, t)}
-                            </span>
-                            {description && (
-                              <Tooltip content={description}>
-                                <CircleQuestionMark className="h-4 w-4 text-control-light" />
-                              </Tooltip>
-                            )}
-                            <HumanizeTs
-                              className="text-xs text-control-light"
-                              tsMs={getTimeForPbTimestampProtoEs(
-                                group.createTime
-                              )}
-                            />
-                          </div>
-                        </div>
-                        {group.target && (
-                          <div className="min-w-0 max-w-[50%] truncate text-sm text-control-light">
-                            {renderTarget
-                              ? renderTarget(group.target)
-                              : formatCheckTarget(group.target)}
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex flex-col gap-y-2 pl-8">
-                        {group.results.map((result, index) => (
-                          <PlanCheckResultCard
-                            action={
-                              result.status === Advice_Level.ERROR ||
-                              result.status === Advice_Level.WARNING
-                                ? renderResultAction?.(result)
-                                : undefined
-                            }
-                            key={`${group.key}-${index}`}
-                            result={result}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              {stoppedResults.map((result, index) =>
+                card(result, `stopped-${index}`)
+              )}
+              {displayedDatabases.map(({ target, results }) => (
+                <div
+                  className="flex flex-col gap-y-2"
+                  data-testid={`plan-check-database-${target}`}
+                  key={target}
+                >
+                  <div className="min-w-0">{renderTarget(target)}</div>
+                  {results.map((result, index) =>
+                    card(result, `${target}-${index}`)
+                  )}
+                </div>
+              ))}
               {remainingCount > 0 && (
-                <div className="flex justify-center py-4">
+                <div className="flex justify-center">
                   <Button
-                    appearance="secondary"
-                    size="md"
-                    className="h-auto cursor-pointer p-0 text-sm text-accent hover:underline"
+                    appearance="link"
                     onClick={() =>
                       setDisplayCount((count) => count + PAGE_SIZE)
                     }
+                    size="sm"
                     type="button"
                   >
                     {t("common.load-more")} ({remainingCount})
                   </Button>
                 </div>
               )}
+              {done && done.clean.length > 0 && (
+                <DatabaseFold
+                  defaultOpen={foldOpen}
+                  icon={<CircleCheck className="size-4 text-success" />}
+                  label={t("plan.checks.no-findings-on", {
+                    count: done.clean.length,
+                  })}
+                  renderTarget={renderTarget}
+                  targets={done.clean}
+                />
+              )}
+              {done && done.notReviewed.length > 0 && (
+                <DatabaseFold
+                  defaultOpen={foldOpen}
+                  icon={<CircleSlash className="size-4 text-control-light" />}
+                  label={t("plan.checks.sql-review-unavailable-on", {
+                    count: done.notReviewed.length,
+                  })}
+                  renderTarget={renderTarget}
+                  targets={done.notReviewed}
+                />
+              )}
             </>
           )}
         </SheetBody>
       </SheetContent>
     </Sheet>
+  );
+}
+
+function DatabaseFold({
+  defaultOpen,
+  icon,
+  label,
+  renderTarget,
+  targets,
+}: {
+  defaultOpen: boolean;
+  icon: ReactNode;
+  label: string;
+  renderTarget: (target: string) => ReactNode;
+  targets: string[];
+}) {
+  return (
+    <Collapsible defaultOpen={defaultOpen}>
+      <CollapsibleTrigger className="group rounded-xs py-1 text-sm text-control">
+        <ChevronRight className="size-4 shrink-0 text-control-light transition-transform group-data-[panel-open]:rotate-90" />
+        {icon}
+        {label}
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="flex flex-col gap-y-1 py-1 pl-6">
+          {targets.map((target) => (
+            <div className="min-w-0" key={target}>
+              {renderTarget(target)}
+            </div>
+          ))}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
@@ -449,7 +534,10 @@ export function PlanCheckResultCard({
   );
 
   return (
-    <div className="flex items-start gap-3 rounded-sm border border-control-border bg-control-bg px-3 py-2">
+    <div
+      className="flex items-start gap-3 rounded-sm border border-control-border bg-control-bg px-3 py-2"
+      data-testid="plan-check-result"
+    >
       <div className="mt-0.5 shrink-0">{statusIcon(result.status)}</div>
       <div className="flex min-w-0 flex-1 flex-col gap-y-1">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
@@ -486,53 +574,6 @@ export function PlanCheckResultCard({
   );
 }
 
-function CheckTypeIcon({
-  className,
-  type,
-}: {
-  className?: string;
-  type: PlanCheckRun_Result_Type;
-}) {
-  const Icon =
-    type === PlanCheckRun_Result_Type.STATEMENT_ADVISE
-      ? SearchCode
-      : type === PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT
-        ? FileCode
-        : type === PlanCheckRun_Result_Type.GHOST_SYNC
-          ? Shield
-          : FileCode;
-  return <Icon className={cn("h-5 w-5 text-control-light", className)} />;
-}
-
-function getCheckTypeLabel(
-  type: PlanCheckRun_Result_Type,
-  t: ReturnType<typeof useTranslation>["t"]
-) {
-  if (type === PlanCheckRun_Result_Type.STATEMENT_ADVISE) {
-    return t("task.check-type.sql-review.self");
-  }
-  if (type === PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT) {
-    return t("task.check-type.affected-rows.self");
-  }
-  if (type === PlanCheckRun_Result_Type.GHOST_SYNC) {
-    return t("task.online-migration.self");
-  }
-  return t("plan.navigator.checks");
-}
-
-function getCheckTypeDescription(
-  type: PlanCheckRun_Result_Type,
-  t: ReturnType<typeof useTranslation>["t"]
-) {
-  if (type === PlanCheckRun_Result_Type.STATEMENT_ADVISE) {
-    return t("task.check-type.sql-review.description");
-  }
-  if (type === PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT) {
-    return t("task.check-type.affected-rows.description");
-  }
-  return "";
-}
-
 function statusIcon(status: Advice_Level) {
   if (status === Advice_Level.ERROR) {
     return <LevelPriorityBadge level="error" />;
@@ -543,18 +584,6 @@ function statusIcon(status: Advice_Level) {
   return <CheckCircle className="h-4 w-4 text-success" />;
 }
 
-function formatCheckTarget(target: string): string {
-  if (!target) return "";
-  try {
-    return extractDatabaseResourceName(target).databaseName;
-  } catch {
-    return target;
-  }
-}
-
-// Resolves SQL-review rule codes to their localized rule titles. Non-SQL-review
-// results pass through unchanged. Mirrors what was previously duplicated inside
-// IssueDetailChecks so all surfaces get localized titles.
 function resolveResultTitle(
   title: string,
   code: number,

@@ -5,7 +5,7 @@ import { planServiceClientConnect } from "@/api";
 import { PlanCheckSection } from "@/components/plan-check/PlanCheckSection";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { useProjectByName } from "@/hooks/useProjectByName";
-import { getPlanCheckSummaryWithFallback } from "@/lib/plan/check";
+import { getPlanCheckDisplayWithFallback } from "@/lib/plan/check";
 import { AgentDiagnosticHelpButton } from "@/modules/agent/components/AgentDiagnosticHelpButton";
 import { getPlanCheckDiagnosticContext } from "@/modules/agent/logic/planCheckDiagnostics";
 import { pushNotification } from "@/stores";
@@ -34,9 +34,9 @@ export function IssueDetailChecks() {
   const project = useProjectByName(projectName);
   void projectsByName;
 
-  const summary = useMemo(
+  const display = useMemo(
     () =>
-      getPlanCheckSummaryWithFallback(
+      getPlanCheckDisplayWithFallback(
         page.planCheckRuns,
         page.plan?.planCheckRunStatusCount
       ),
@@ -137,7 +137,7 @@ export function IssueDetailChecks() {
         });
         return context ? <AgentDiagnosticHelpButton context={context} /> : null;
       }}
-      summaryOverride={summary}
+      display={display}
     />
   );
 }

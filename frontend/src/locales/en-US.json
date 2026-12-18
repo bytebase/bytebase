@@ -3030,10 +3030,16 @@
     "cannot-create": "Cannot create plan",
     "checks": {
       "completed": "Plan checks completed",
+      "couldnt-run": "Couldn't run: {{error}}",
       "failed-to-run": "Failed to run plan checks",
       "no-check-results": "No check results",
-      "no-results-match-filters": "No results match your filters",
+      "no-findings-on_one": "No findings on {{count}} database",
+      "no-findings-on_other": "No findings on {{count}} databases",
       "self": "Checks",
+      "sql-review-unavailable": "SQL review isn't available for these databases",
+      "sql-review-unavailable-for": "SQL review isn't available for {{engine}}",
+      "sql-review-unavailable-on_one": "SQL review isn't available on {{count}} database",
+      "sql-review-unavailable-on_other": "SQL review isn't available on {{count}} databases",
       "started": "Plan checks started"
     },
     "create-plan": "Create Plan",
@@ -3135,11 +3141,6 @@
       "deployed-with-skipped_other": "Deployed, {{count}} tasks skipped",
       "gate-automated-review-passed": "Automated review passed",
       "gate-checks-failed": "Some checks were not successful",
-      "gate-checks-failed-sub": "{{failing}} failing, {{passed}} passed",
-      "gate-checks-passed": "All checks passed",
-      "gate-checks-passed-sub": "{{count}} passed",
-      "gate-checks-running": "Checks are running",
-      "gate-checks-running-sub": "{{running}} running, {{passed}} passed",
       "gate-no-open-discussions": "No open discussions",
       "gate-review-approved": "Changes approved",
       "gate-review-pending": "Review in progress",
@@ -3234,15 +3235,9 @@
         "confirm-unresolved-threads_one": "{{count}} unresolved thread",
         "confirm-unresolved-threads_other": "{{count}} unresolved threads",
         "creating-rollout-automatically": "creating rollout automatically...",
-        "errors-passed-not-created_one": "{{count}} P0, {{passed}} passed. Rollout was not created automatically.",
-        "errors-passed-not-created_other": "{{count}} P0, {{passed}} passed. Rollout was not created automatically.",
         "gate-approval": "Issue approval",
         "gate-no-failed-checks": "No failed plan checks",
         "gates-blocked": "Required project gates are not met — deployment is blocked.",
-        "n-checks-failed_one": "{{count}} check failed",
-        "n-checks-failed_other": "{{count}} checks failed",
-        "n-checks-passed_one": "{{count}} check passed",
-        "n-checks-passed_other": "{{count}} checks passed",
         "rollout-auto-creates": "Rollout auto-creates after approval",
         "rollout-blocked-by-failed-checks": "rollout won't be created automatically until checks pass",
         "rollout-not-created": "Rollout was not created automatically",
@@ -5411,7 +5406,6 @@
         "self": "Affected rows"
       },
       "sql-review": {
-        "description": "Analyze the SQL statement for potential issues and provide recommendations. Includes built-in rules and your custom rules.",
         "self": "Rule-based SQL review"
       }
     },

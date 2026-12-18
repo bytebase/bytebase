@@ -3030,10 +3030,16 @@
     "cannot-create": "Không thể tạo kế hoạch",
     "checks": {
       "completed": "Đã hoàn thành kiểm tra kế hoạch",
+      "couldnt-run": "Không thể chạy: {{error}}",
       "failed-to-run": "Không thể chạy kiểm tra kế hoạch",
       "no-check-results": "Không có kết quả kiểm tra",
-      "no-results-match-filters": "Không có kết quả khớp với bộ lọc",
+      "no-findings-on_one": "Không có phát hiện trên {{count}} cơ sở dữ liệu",
+      "no-findings-on_other": "Không có phát hiện trên {{count}} cơ sở dữ liệu",
       "self": "Kiểm tra",
+      "sql-review-unavailable": "Không có SQL review cho các cơ sở dữ liệu này",
+      "sql-review-unavailable-for": "Không có SQL review cho {{engine}}",
+      "sql-review-unavailable-on_one": "Không có SQL review trên {{count}} cơ sở dữ liệu",
+      "sql-review-unavailable-on_other": "Không có SQL review trên {{count}} cơ sở dữ liệu",
       "started": "Đã bắt đầu kiểm tra kế hoạch"
     },
     "create-plan": "Tạo kế hoạch",
@@ -3135,11 +3141,6 @@
       "deployed-with-skipped_other": "Đã triển khai, {{count}} tác vụ bị bỏ qua",
       "gate-automated-review-passed": "Đánh giá tự động đã đạt",
       "gate-checks-failed": "Một số kiểm tra không thành công",
-      "gate-checks-failed-sub": "{{failing}} thất bại, {{passed}} thành công",
-      "gate-checks-passed": "Tất cả kiểm tra đã qua",
-      "gate-checks-passed-sub": "{{count}} thành công",
-      "gate-checks-running": "Đang chạy kiểm tra",
-      "gate-checks-running-sub": "{{running}} đang chạy, {{passed}} thành công",
       "gate-no-open-discussions": "Không có thảo luận đang mở",
       "gate-review-approved": "Đã duyệt thay đổi",
       "gate-review-pending": "Đang xem xét",
@@ -3234,15 +3235,9 @@
         "confirm-unresolved-threads_one": "{{count}} luồng chưa giải quyết",
         "confirm-unresolved-threads_other": "{{count}} luồng chưa giải quyết",
         "creating-rollout-automatically": "đang tự động tạo bản triển khai...",
-        "errors-passed-not-created_one": "{{count}} P0, {{passed}} đạt. Bản triển khai không được tạo tự động.",
-        "errors-passed-not-created_other": "{{count}} P0, {{passed}} đạt. Bản triển khai không được tạo tự động.",
         "gate-approval": "Phê duyệt vấn đề",
         "gate-no-failed-checks": "Không có kiểm tra kế hoạch thất bại",
         "gates-blocked": "Các cổng bắt buộc của dự án chưa được đáp ứng — việc triển khai bị chặn.",
-        "n-checks-failed_one": "{{count}} kiểm tra thất bại",
-        "n-checks-failed_other": "{{count}} kiểm tra thất bại",
-        "n-checks-passed_one": "{{count}} kiểm tra đạt",
-        "n-checks-passed_other": "{{count}} kiểm tra đạt",
         "rollout-auto-creates": "Bản triển khai tự động tạo sau khi phê duyệt",
         "rollout-blocked-by-failed-checks": "bản triển khai sẽ không được tạo tự động cho đến khi các kiểm tra đạt",
         "rollout-not-created": "Bản triển khai chưa được tạo tự động",
@@ -5411,7 +5406,6 @@
         "self": "Số dòng bị ảnh hưởng"
       },
       "sql-review": {
-        "description": "Phân tích câu lệnh SQL để tìm các vấn đề tiềm ẩn và đưa ra khuyến nghị. Bao gồm các quy tắc tích hợp sẵn và các quy tắc tùy chỉnh của bạn.",
         "self": "Đánh giá SQL dựa trên quy tắc"
       }
     },

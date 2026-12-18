@@ -745,9 +745,9 @@ test("hides unsaved check results once their exact SQL changes", async () => {
   mocks.checkRelease.mockResolvedValue({ results: [create(CheckReleaseResponse_CheckResultSchema, { advices: [{ status: Advice_Level.WARNING, title: "Warning", content: "Original SQL evidence" }] })] });
   fireEvent.click(view.getByRole("button", { name: "common.edit" }));
   fireEvent.click(view.getByRole("button", { name: "plan.run" }));
-  await waitFor(() => expect(view.queryByRole("button", { name: "plan.navigator.checks" })).toBeInTheDocument());
+  await waitFor(() => expect(view.getByTestId("plan-check-row")).toHaveTextContent("P1"));
   fireEvent.click(view.getByRole("button", { name: "Make small draft" }));
-  expect(view.queryByRole("button", { name: "plan.navigator.checks" })).toBeNull();
+  expect(view.getByTestId("plan-check-row")).not.toHaveTextContent("P1");
   expect(view.getByText("plan.overview.no-checks")).toBeInTheDocument();
 });
 

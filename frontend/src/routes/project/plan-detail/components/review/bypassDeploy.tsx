@@ -5,7 +5,7 @@
 // enforces "require issue approval"; "require no failed checks" is enforced
 // only here, before allowing a bypass.
 import { create } from "@bufbuild/protobuf";
-import { Loader2 } from "lucide-react";
+import { CircleX, Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rolloutServiceClientConnect } from "@/api";
@@ -21,10 +21,18 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { getPlanCheckSummaryWithFallback } from "@/lib/plan/check";
+import {
+  getPlanCheckDisplayWithFallback,
+  getPlanCheckSummaryWithFallback,
+  type PlanCheckDisplay,
+} from "@/lib/plan/check";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
-import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
+import {
+  type Issue,
+  type ReviewRun,
+  ReviewRun_State,
+} from "@/types/proto-es/v1/issue_service_pb";
 import type { Plan } from "@/types/proto-es/v1/plan_service_pb";
 import { CreateRolloutRequestSchema } from "@/types/proto-es/v1/rollout_service_pb";
 import { useReviewHold, withReviewRun } from "../../hooks/useSqlReviewV2";
@@ -62,6 +70,8 @@ export interface BypassDeploy {
   needAck: boolean;
   confirmDisabled: boolean;
   planCheckSummary: PlanCheckSummary;
+  checksDisplay: PlanCheckDisplay;
+  reviewRun: ReviewRun | null | undefined;
 }
 
 export function useBypassDeploy(issue: Issue, plan: Plan): BypassDeploy {
@@ -129,6 +139,15 @@ export function useBypassDeploy(issue: Issue, plan: Plan): BypassDeploy {
         reviewRun
       ),
     [page.planCheckRuns, plan.planCheckRunStatusCount, reviewRun]
+  );
+
+  const checksDisplay = useMemo(
+    () =>
+      getPlanCheckDisplayWithFallback(
+        page.planCheckRuns,
+        plan.planCheckRunStatusCount
+      ),
+    [page.planCheckRuns, plan.planCheckRunStatusCount]
   );
 
   const openConfirm = () => {
@@ -249,6 +268,8 @@ export function useBypassDeploy(issue: Issue, plan: Plan): BypassDeploy {
     needAck,
     confirmDisabled,
     planCheckSummary,
+    checksDisplay,
+    reviewRun,
   };
 }
 
@@ -272,7 +293,8 @@ export function BypassAndDeploySheet({
     setConfirmOpen,
     confirmDisabled,
     creating,
-    planCheckSummary,
+    checksDisplay,
+    reviewRun,
   } = bypass;
 
   return (
@@ -333,8 +355,25 @@ export function BypassAndDeploySheet({
             isRunning={false}
             onRun={() => {}}
             planCheckRuns={page.planCheckRuns}
-            summaryOverride={planCheckSummary}
+            display={checksDisplay}
           />
+          {(reviewRun?.state === ReviewRun_State.RUNNING ||
+            reviewRun?.state === ReviewRun_State.FAILED) && (
+            <div className="flex items-center gap-x-1.5 text-sm text-control">
+              {reviewRun.state === ReviewRun_State.RUNNING ? (
+                <Loader2 className="size-4 shrink-0 animate-spin text-control-light" />
+              ) : (
+                <CircleX className="size-4 shrink-0 text-error" />
+              )}
+              {t("plan.automated-review.summary-part", {
+                reviewer: t("plan.automated-review.self"),
+                status:
+                  reviewRun.state === ReviewRun_State.RUNNING
+                    ? t("plan.automated-review.reviewing")
+                    : t("plan.automated-review.failed"),
+              })}
+            </div>
+          )}
         </SheetBody>
         <SheetFooter className="justify-between">
           {!gatesBlocked && needAck ? (
