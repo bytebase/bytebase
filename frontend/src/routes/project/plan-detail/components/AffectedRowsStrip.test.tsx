@@ -123,6 +123,16 @@ describe("AffectedRowsStrip", () => {
     expect(mocks.runChecks).toHaveBeenCalledTimes(1);
   });
 
+  test("leaves rerunning draft results to the draft checks' own Run", () => {
+    render(
+      <AffectedRowsStrip
+        draft
+        summary={{ targets: [target("a", { status: "incomplete" })] }}
+      />
+    );
+    expect(screen.queryByText("plan.affected-rows.rerun")).toBeNull();
+  });
+
   test("hides rerun from people who cannot run checks", () => {
     mocks.allowRunChecks = false;
     renderStrip([target("a", { status: "incomplete" })]);

@@ -9,6 +9,11 @@ import { getElementByRef } from "@/modules/agent/dom/snapshotIndex";
 import {
   Plan_ChangeDatabaseConfigSchema,
   Plan_SpecSchema,
+  type PlanCheckRun,
+  PlanCheckRun_Result_Type,
+  PlanCheckRun_ResultSchema,
+  PlanCheckRun_Status,
+  PlanCheckRunSchema,
   PlanSchema,
 } from "@/types/proto-es/v1/plan_service_pb";
 import { type Sheet, SheetSchema } from "@/types/proto-es/v1/sheet_service_pb";
@@ -159,8 +164,12 @@ vi.mock("@/components/monaco", async () => ({
     </>
   ),
 }));
+vi.mock("../hooks/usePlanCheckActions", () => ({
+  usePlanCheckActions: () => ({ allowRunChecks: true, isRunningChecks: false, runChecks: vi.fn() }),
+}));
 vi.mock("@/stores", () => ({
   environmentNamePrefix: "environments/",
+  projectNamePrefix: "projects/",
   pushNotification: vi.fn(),
 }));
 vi.mock("@/stores/app", () => {
@@ -284,7 +293,7 @@ test("shows the large-sheet warning as soon as the saved sheet changes", async (
   expect(getByTestId("statement").textContent).toContain("SELECT 2;");
 });
 
-const renderEditableSpec = (statement: string, targets = ["instances/main/databases/books"]) => {
+const renderEditableSpec = (statement: string, targets = ["instances/main/databases/books"], planCheckRuns?: PlanCheckRun[]) => {
   const sheetName = `projects/p/sheets/${"c".repeat(64)}`;
   const spec = create(Plan_SpecSchema, {
     id: "spec",
@@ -310,7 +319,7 @@ const renderEditableSpec = (statement: string, targets = ["instances/main/databa
     readonly: false,
     setEditing: vi.fn(),
   };
-  const view = render(<PlanDetailStatementSection spec={spec} />);
+  const view = render(<PlanDetailStatementSection planCheckRuns={planCheckRuns} spec={spec} />);
   return {
     ...view,
     spec,
@@ -740,6 +749,31 @@ test("runs checks for unsaved saved-Plan SQL only after the member clicks", asyn
   expect(mocks.updatePlan).not.toHaveBeenCalled();
 });
 
+const estimateRun = (rows: bigint) => create(PlanCheckRunSchema, { name: "projects/p/plans/42/planCheckRun", status: PlanCheckRun_Status.DONE, results: [create(PlanCheckRun_ResultSchema, { type: PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT, status: Advice_Level.SUCCESS, target: "instances/main/databases/books", report: { case: "sqlSummaryReport", value: { affectedRows: rows } } })] });
+
+test("shows the estimate under saved SQL when the checks sit under the changes", async () => {
+  const view = renderEditableSpec("UPDATE t SET a = 1;", undefined, [estimateRun(1204n)]);
+  await waitFor(() => expect(view.getByTestId("affected-rows")).toHaveTextContent("plan.affected-rows.on"));
+});
+
+test("shows the estimate of unsaved SQL checks without a rerun, and hides it after an edit", async () => {
+  const view = renderEditableSpec("SELECT 1;", undefined, [estimateRun(1204n)]);
+  mocks.checkRelease.mockResolvedValue({ results: [create(CheckReleaseResponse_CheckResultSchema, { target: "instances/main/databases/books", affectedRows: 7n, advices: [{ status: Advice_Level.WARNING, code: 218, title: "Incomplete", content: "EXPLAIN failed" }] })] });
+  fireEvent.click(view.getByRole("button", { name: "common.edit" }));
+  expect(view.queryByTestId("affected-rows")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "plan.run" }));
+  await waitFor(() => expect(view.getByTestId("affected-rows")).toHaveTextContent("plan.affected-rows.incomplete"));
+  expect(view.getByTestId("affected-rows")).not.toHaveTextContent("plan.affected-rows.rerun");
+  expect(view.getByTestId("plan-check-row")).not.toHaveTextContent("P1");
+  fireEvent.click(view.getByRole("button", { name: "Make small draft" }));
+  expect(view.queryByTestId("affected-rows")).toBeNull();
+});
+
+test("shows the estimate of draft checks before the plan is created", () => {
+  const view = renderPlanCreationSpec("instances/main/databases/books", "UPDATE t SET a = 1;", undefined, [estimateRun(42n)]);
+  expect(view.getByTestId("affected-rows")).toHaveTextContent("plan.affected-rows.on");
+});
+
 test("hides unsaved check results once their exact SQL changes", async () => {
   const view = renderEditableSpec("SELECT 1;");
   mocks.checkRelease.mockResolvedValue({ results: [create(CheckReleaseResponse_CheckResultSchema, { advices: [{ status: Advice_Level.WARNING, title: "Warning", content: "Original SQL evidence" }] })] });
@@ -759,7 +793,8 @@ test("the statement being read pins no line over its gray ground", () => {
 const renderPlanCreationSpec = (
   database: string,
   initialSQL = "",
-  targets = [database]
+  targets = [database],
+  planCheckRuns?: PlanCheckRun[]
 ) => {
   const sheetName = "projects/p/sheets/-agent-draft-test";
   mocks.localSheetNames.push(sheetName);
@@ -784,7 +819,7 @@ const renderPlanCreationSpec = (
     setEditing: vi.fn(),
   };
   return {
-    ...render(<PlanDetailStatementSection spec={spec} />),
+    ...render(<PlanDetailStatementSection planCheckRuns={planCheckRuns} spec={spec} />),
     sheet,
   };
 };
