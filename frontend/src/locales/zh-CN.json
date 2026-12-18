@@ -4136,6 +4136,7 @@
           "self": "非活动会话超时"
         },
         "log": "日志",
+        "log-replica-restart": "请重启 Bytebase，使新的日志设置在所有副本上生效。",
         "logo": "Logo",
         "logo-aspect": "Logo 建议为 5:2 的宽:高比例（例如 100 x 40 像素）",
         "logo-upload-tip": "支持 {{extension}} 类型文件，不能大于 {{size}} MiB",
