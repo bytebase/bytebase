@@ -499,30 +499,6 @@ func unfoldSpecTargets(ctx context.Context, stores *store.Store, specs []*storep
 		}
 		return nil
 	}
-	getDatabase := func(target string) (*store.DatabaseMessage, error) {
-		targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to parse database target %q", target)
-		}
-		if targetProjectID != nil && *targetProjectID != projectID {
-			return nil, errors.Errorf("database target %q does not belong to project %q", target, projectID)
-		}
-		databases, err := stores.ListDatabases(ctx, &store.FindDatabaseMessage{
-			ProjectID:    &projectID,
-			InstanceID:   &instanceID,
-			DatabaseName: &databaseName,
-		})
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to get database %q", target)
-		}
-		if len(databases) == 0 {
-			return nil, errors.Errorf("database %q not found", target)
-		}
-		if databases[0].ResourceName() != target {
-			return nil, errors.Errorf("database target %q is not canonical for its instance", target)
-		}
-		return databases[0], nil
-	}
 
 	var targets []specTarget
 	appendTargets := func(dbTargets []string, sheetSha256 string) error {
@@ -538,10 +514,32 @@ func unfoldSpecTargets(ctx context.Context, stores *store.Store, specs []*storep
 		if err != nil {
 			return err
 		}
+		keys := make([]store.DatabaseKey, 0, len(unfolded))
 		for _, target := range unfolded {
-			db, err := getDatabase(target)
+			targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target)
 			if err != nil {
-				return err
+				return errors.Wrapf(err, "failed to parse database target %q", target)
+			}
+			if targetProjectID != nil && *targetProjectID != projectID {
+				return errors.Errorf("database target %q does not belong to project %q", target, projectID)
+			}
+			keys = append(keys, store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseName})
+		}
+		databases, err := stores.ListDatabases(ctx, &store.FindDatabaseMessage{ProjectID: &projectID, Keys: &keys})
+		if err != nil {
+			return errors.Wrap(err, "failed to list target databases")
+		}
+		databaseByKey := make(map[store.DatabaseKey]*store.DatabaseMessage, len(databases))
+		for _, database := range databases {
+			databaseByKey[store.DatabaseKey{InstanceID: database.InstanceID, DatabaseName: database.DatabaseName}] = database
+		}
+		for i, target := range unfolded {
+			db := databaseByKey[keys[i]]
+			if db == nil {
+				return errors.Errorf("database %q not found", target)
+			}
+			if db.ResourceName() != target {
+				return errors.Errorf("database target %q is not canonical for its instance", target)
 			}
 			targets = append(targets, specTarget{
 				database:    db,
@@ -752,9 +750,10 @@ func buildCELVariablesForDatabaseChange(ctx context.Context, stores *store.Store
 	statementTypeCache := map[statementTypeKey][]storepb.StatementType{}
 
 	var celVarsList []map[string]any
+	statements := map[string]string{"": ""}
 	for _, target := range targets {
-		taskStatement := ""
-		if target.sheetSha256 != "" {
+		taskStatement, ok := statements[target.sheetSha256]
+		if !ok {
 			sheet, err := stores.GetSheetFull(ctx, target.sheetSha256)
 			if err != nil {
 				return nil, approvalInputVersion, true, errors.Wrapf(err, "failed to get statement in sheet %v", target.sheetSha256)
@@ -763,6 +762,7 @@ func buildCELVariablesForDatabaseChange(ctx context.Context, stores *store.Store
 				return nil, approvalInputVersion, true, errors.Errorf("sheet %v not found", target.sheetSha256)
 			}
 			taskStatement = sheet.Statement
+			statements[target.sheetSha256] = taskStatement
 		}
 
 		environmentID := ""

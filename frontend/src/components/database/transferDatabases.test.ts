@@ -5,13 +5,13 @@ import { DatabaseSchema$ as DatabaseSchema } from "@/types/proto-es/v1/database_
 import { transferDatabasesToProject } from "./transferDatabases";
 
 const mocks = vi.hoisted(() => ({
-  getDatabase: vi.fn(),
+  batchGetDatabases: vi.fn(),
   listDatabases: vi.fn(),
   batchUpdateDatabases: vi.fn(),
 }));
 vi.mock("@/api", () => ({
   databaseServiceClientConnect: {
-    getDatabase: mocks.getDatabase,
+    batchGetDatabases: mocks.batchGetDatabases,
     listDatabases: mocks.listDatabases,
   },
 }));
@@ -36,12 +36,15 @@ beforeEach(() => vi.resetAllMocks());
 
 describe("transferDatabasesToProject", () => {
   test("reads snapshotted targets and skips transfers already applied", async () => {
-    mocks.getDatabase.mockImplementation(async ({ name }) =>
-      name === first.name ? { ...first, project: destination } : second
-    );
+    mocks.batchGetDatabases.mockResolvedValue({
+      databases: [{ ...first, project: destination }, second],
+    });
     mocks.batchUpdateDatabases.mockResolvedValue(undefined);
     await transferDatabasesToProject([first, second], destination);
-    expect(mocks.getDatabase).toHaveBeenCalledTimes(2);
+    expect(mocks.batchGetDatabases).toHaveBeenCalledOnce();
+    expect(mocks.batchGetDatabases).toHaveBeenCalledWith(
+      expect.objectContaining({ parent: "-", names: [first.name, second.name] })
+    );
     expect(
       mocks.batchUpdateDatabases.mock.calls[0][0].requests.map(
         (r: { database: { name: string } }) => r.database.name
@@ -51,11 +54,12 @@ describe("transferDatabasesToProject", () => {
 
   test("does not replay partial success after a failed batch", async () => {
     let applied = false;
-    mocks.getDatabase.mockImplementation(async ({ name }) =>
-      name === first.name
-        ? { ...first, project: applied ? destination : first.project }
-        : second
-    );
+    mocks.batchGetDatabases.mockImplementation(async () => ({
+      databases: [
+        { ...first, project: applied ? destination : first.project },
+        second,
+      ],
+    }));
     mocks.batchUpdateDatabases
       .mockImplementationOnce(async () => {
         applied = true;
@@ -74,9 +78,8 @@ describe("transferDatabasesToProject", () => {
   });
 
   test("blocks a source-scope change instead of silently transferring a different scope", async () => {
-    mocks.getDatabase.mockResolvedValue({
-      ...first,
-      project: "projects/other",
+    mocks.batchGetDatabases.mockResolvedValue({
+      databases: [{ ...first, project: "projects/other" }],
     });
     await expect(
       transferDatabasesToProject([first], destination)
@@ -85,7 +88,7 @@ describe("transferDatabasesToProject", () => {
   });
 
   test("does not write when any target cannot be verified", async () => {
-    mocks.getDatabase.mockRejectedValue(new Error("unverified"));
+    mocks.batchGetDatabases.mockRejectedValue(new Error("unverified"));
     await expect(
       transferDatabasesToProject([first, second], destination)
     ).rejects.toThrow("unverified");
@@ -93,7 +96,9 @@ describe("transferDatabasesToProject", () => {
   });
 
   test("does not submit an empty batch when all transfers already succeeded", async () => {
-    mocks.getDatabase.mockResolvedValue({ ...first, project: destination });
+    mocks.batchGetDatabases.mockResolvedValue({
+      databases: [{ ...first, project: destination }],
+    });
     await transferDatabasesToProject([first], destination);
     expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
   });
@@ -103,7 +108,7 @@ describe("workspace transfer verification", () => {
   const workspace = "workspaces/test";
 
   beforeEach(() => {
-    mocks.getDatabase.mockRejectedValue(
+    mocks.batchGetDatabases.mockRejectedValue(
       new ConnectError("Database get is not granted", Code.PermissionDenied)
     );
   });
@@ -115,7 +120,7 @@ describe("workspace transfer verification", () => {
     });
     await transferDatabasesToProject([first], destination, workspace);
 
-    expect(mocks.getDatabase).not.toHaveBeenCalled();
+    expect(mocks.batchGetDatabases).not.toHaveBeenCalled();
     expect(mocks.listDatabases).toHaveBeenCalledWith(
       expect.objectContaining({
         parent: workspace,
@@ -154,7 +159,7 @@ describe("workspace transfer verification", () => {
     ).rejects.toThrow("lost response");
     await transferDatabasesToProject([first, second], destination, workspace);
 
-    expect(mocks.getDatabase).not.toHaveBeenCalled();
+    expect(mocks.batchGetDatabases).not.toHaveBeenCalled();
     expect(
       mocks.listDatabases.mock.calls.every(
         ([request]) => request.parent === workspace
@@ -202,7 +207,7 @@ describe("workspace transfer verification", () => {
       transferDatabasesToProject([first], destination, workspace)
     ).rejects.toThrow("List unavailable");
     expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
-    expect(mocks.getDatabase).not.toHaveBeenCalled();
+    expect(mocks.batchGetDatabases).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -250,7 +255,7 @@ describe("workspace transfer verification", () => {
       transferDatabasesToProject([{ ...first, name }], destination, workspace)
     ).rejects.toThrow("database.transfer-source-changed");
     expect(mocks.listDatabases).not.toHaveBeenCalled();
-    expect(mocks.getDatabase).not.toHaveBeenCalled();
+    expect(mocks.batchGetDatabases).not.toHaveBeenCalled();
     expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
   });
 
@@ -262,7 +267,7 @@ describe("workspace transfer verification", () => {
       transferDatabasesToProject([first], destination, workspace)
     ).rejects.toThrow("List denied");
     expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
-    expect(mocks.getDatabase).not.toHaveBeenCalled();
+    expect(mocks.batchGetDatabases).not.toHaveBeenCalled();
   });
 
   test("does not submit an empty update after verifying an already completed transfer", async () => {

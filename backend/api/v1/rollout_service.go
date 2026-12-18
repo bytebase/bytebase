@@ -517,6 +517,7 @@ func CreateRolloutAndPendingTasks(
 
 	// Check if we should auto-rollout
 	envPolicies := make(map[string]*storepb.RolloutPolicy)
+	var taskRuns []*store.TaskRunMessage
 	for _, task := range tasks {
 		// Skip if environment is empty (should not happen for rollout tasks usually)
 		if task.Environment == "" {
@@ -550,16 +551,15 @@ func CreateRolloutAndPendingTasks(
 		}
 
 		if policy.Automatic {
-			create := &store.TaskRunMessage{
+			taskRuns = append(taskRuns, &store.TaskRunMessage{
 				TaskUID:   task.ID,
 				ProjectID: task.ProjectID,
-			}
-
-			// System-generated task run for auto-rollout
-			if err := s.CreatePendingTaskRuns(ctx, "", create); err != nil {
-				return errors.Wrapf(err, "failed to create pending task runs for task %d", task.ID)
-			}
+			})
 		}
+	}
+	// System-generated task runs for auto-rollout.
+	if err := s.CreatePendingTaskRuns(ctx, "", taskRuns...); err != nil {
+		return errors.Wrap(err, "failed to create pending task runs")
 	}
 	return nil
 }

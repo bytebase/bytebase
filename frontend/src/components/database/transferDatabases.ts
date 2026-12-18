@@ -4,10 +4,10 @@ import { databaseServiceClientConnect } from "@/api";
 import i18n from "@/lib/i18n";
 import { useAppStore } from "@/stores/app";
 import {
+  BatchGetDatabasesRequestSchema,
   BatchUpdateDatabasesRequestSchema,
   type Database,
   DatabaseSchema$ as DatabaseSchema,
-  GetDatabaseRequestSchema,
   ListDatabasesRequestSchema,
   UpdateDatabaseRequestSchema,
 } from "@/types/proto-es/v1/database_service_pb";
@@ -51,15 +51,21 @@ export async function transferDatabasesToProject(
   workspaceName?: string
 ): Promise<void> {
   // Workspace transfers must also work with list/update-only custom roles.
-  const current = await Promise.all(
-    databases.map((database) =>
-      workspaceName === undefined
-        ? databaseServiceClientConnect.getDatabase(
-            create(GetDatabaseRequestSchema, { name: database.name })
+  const current =
+    workspaceName === undefined
+      ? (
+          await databaseServiceClientConnect.batchGetDatabases(
+            create(BatchGetDatabasesRequestSchema, {
+              parent: "-",
+              names: databases.map((database) => database.name),
+            })
           )
-        : findDatabaseInWorkspace(database.name, workspaceName)
-    )
-  );
+        ).databases
+      : await Promise.all(
+          databases.map((database) =>
+            findDatabaseInWorkspace(database.name, workspaceName)
+          )
+        );
   const remaining = current.filter((database, index) => {
     if (database.project === projectName) return false;
     if (database.project !== databases[index].project) {

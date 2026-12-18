@@ -31,6 +31,11 @@ type TaskRunMessage struct {
 	ProjectID    string
 	StartedAt    *time.Time
 	RunAt        *time.Time
+	// The task's target, and its release when it runs one.
+	InstanceID      string
+	InstanceDeleted bool
+	DatabaseName    *string
+	Release         string
 }
 
 // FindTaskRunMessage is the message for finding task runs.
@@ -110,9 +115,14 @@ func (s *Store) ListTaskRuns(ctx context.Context, find *FindTaskRunMessage) ([]*
 			task_run.payload,
 			task.plan_id,
 			task.environment,
-			task_run.project
+			task_run.project,
+			task.instance,
+			instance.deleted,
+			task.db_name,
+			COALESCE(task.payload->>'release', '')
 		FROM task_run
-		LEFT JOIN task ON task.project = task_run.project AND task.id = task_run.task_id
+		JOIN task ON task.project = task_run.project AND task.id = task_run.task_id
+		JOIN instance ON instance.resource_id = task.instance
 	`)
 	if where.Len() > 0 {
 		q.Space("WHERE ?", where)
@@ -160,6 +170,10 @@ func (s *Store) ListTaskRuns(ctx context.Context, find *FindTaskRunMessage) ([]*
 			&taskRun.PlanUID,
 			&taskRun.Environment,
 			&taskRun.ProjectID,
+			&taskRun.InstanceID,
+			&taskRun.InstanceDeleted,
+			&taskRun.DatabaseName,
+			&taskRun.Release,
 		); err != nil {
 			return nil, err
 		}
@@ -667,30 +681,48 @@ func (s *Store) FailStaleTaskRuns(ctx context.Context, stalenessThreshold time.D
 	return result.RowsAffected()
 }
 
-// UpdateTaskRunPayload updates the payload column for a task run.
-func (s *Store) UpdateTaskRunPayload(ctx context.Context, projectID string, taskRunID int64, payload *storepb.TaskRunPayload) error {
-	payloadBytes, err := protojson.Marshal(payload)
+// PromoteTaskRuns makes pending task runs available and clears why they waited.
+func (s *Store) PromoteTaskRuns(ctx context.Context, taskRuns []*TaskRunMessage) error {
+	return s.updatePendingTaskRuns(ctx, taskRuns,
+		qb.Q().Space("status = ?, payload = payload - 'schedulerInfo'", storepb.TaskRun_AVAILABLE.String()))
+}
+
+// SetTaskRunsSchedulerInfo records why pending task runs are waiting.
+func (s *Store) SetTaskRunsSchedulerInfo(ctx context.Context, taskRuns []*TaskRunMessage, info *storepb.SchedulerInfo) error {
+	payload, err := protojson.Marshal(&storepb.TaskRunPayload{SchedulerInfo: info})
 	if err != nil {
 		return errors.Wrapf(err, "failed to marshal task run payload")
 	}
-	payloadStr := string(payloadBytes)
-	if payloadStr == "" {
-		payloadStr = "{}"
+	return s.updatePendingTaskRuns(ctx, taskRuns, qb.Q().Space("payload = payload || ?::JSONB", string(payload)))
+}
+
+// updatePendingTaskRuns skips task runs that are no longer pending. SKIP LOCKED
+// also leaves out those being canceled, so a batch never waits on, or deadlocks
+// with, a batch cancel.
+func (s *Store) updatePendingTaskRuns(ctx context.Context, taskRuns []*TaskRunMessage, set *qb.Query) error {
+	if len(taskRuns) == 0 {
+		return nil
 	}
-
-	q := qb.Q().Space(`
+	var projects []string
+	var ids []int64
+	for _, taskRun := range taskRuns {
+		projects = append(projects, taskRun.ProjectID)
+		ids = append(ids, taskRun.ID)
+	}
+	query, args, err := qb.Q().Space(`
 		UPDATE task_run
-		SET payload = ?, updated_at = now()
-		WHERE id = ? AND project = ?
-	`, payloadStr, taskRunID, projectID)
-
-	query, args, err := q.ToSQL()
+		SET updated_at = now(), ?
+		WHERE (project, id) IN (
+			SELECT project, id FROM task_run
+			WHERE (project, id) IN (SELECT * FROM unnest(?::TEXT[], ?::BIGINT[])) AND status = ?
+			FOR UPDATE SKIP LOCKED
+		)
+	`, set, projects, ids, storepb.TaskRun_PENDING.String()).ToSQL()
 	if err != nil {
 		return errors.Wrapf(err, "failed to build sql")
 	}
-
 	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
-		return errors.Wrapf(err, "failed to update task run payload")
+		return errors.Wrapf(err, "failed to update pending task runs")
 	}
 	return nil
 }

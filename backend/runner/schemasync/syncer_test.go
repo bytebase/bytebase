@@ -310,9 +310,10 @@ func TestTrySyncAllProjectLookupFailureRecordsFailure(t *testing.T) {
 		Workspace:  "default",
 		ProjectID:  &projectID,
 		Metadata: &storepb.Instance{
-			Activation:  true,
-			Engine:      storepb.Engine_POSTGRES,
-			DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
+			Activation:   true,
+			SyncInterval: durationpb.New(time.Minute),
+			Engine:       storepb.Engine_POSTGRES,
+			DataSources:  []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
 		},
 	})
 	require.NoError(t, err)

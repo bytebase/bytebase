@@ -22,13 +22,13 @@ func TestCheckTaskDrift(t *testing.T) {
 		name        string
 		task        *store.TaskMessage
 		database    *store.DatabaseMessage
-		plan        *store.PlanMessage
 		wantErr     bool
 		errContains string
 	}{
 		{
 			name: "no drift",
 			task: &store.TaskMessage{
+				ProjectID:    "proj-1",
 				InstanceID:   "inst-1",
 				DatabaseName: &dbName,
 				Environment:  "prod",
@@ -38,14 +38,12 @@ func TestCheckTaskDrift(t *testing.T) {
 				ProjectID:              "proj-1",
 				EffectiveEnvironmentID: &prodEnv,
 			},
-			plan: &store.PlanMessage{
-				ProjectID: "proj-1",
-			},
 			wantErr: false,
 		},
 		{
 			name: "project drift",
 			task: &store.TaskMessage{
+				ProjectID:    "proj-original",
 				InstanceID:   "inst-1",
 				DatabaseName: &dbName,
 				Environment:  "prod",
@@ -54,9 +52,6 @@ func TestCheckTaskDrift(t *testing.T) {
 			database: &store.DatabaseMessage{
 				ProjectID:              "proj-other",
 				EffectiveEnvironmentID: &prodEnv,
-			},
-			plan: &store.PlanMessage{
-				ProjectID: "proj-original",
 			},
 			wantErr:     true,
 			errContains: "project",
@@ -64,6 +59,7 @@ func TestCheckTaskDrift(t *testing.T) {
 		{
 			name: "environment drift",
 			task: &store.TaskMessage{
+				ProjectID:    "proj-1",
 				InstanceID:   "inst-1",
 				DatabaseName: &dbName,
 				Environment:  "prod",
@@ -73,15 +69,13 @@ func TestCheckTaskDrift(t *testing.T) {
 				ProjectID:              "proj-1",
 				EffectiveEnvironmentID: &stagingEnv,
 			},
-			plan: &store.PlanMessage{
-				ProjectID: "proj-1",
-			},
 			wantErr:     true,
 			errContains: "environment",
 		},
 		{
 			name: "project and environment drift returns project error first",
 			task: &store.TaskMessage{
+				ProjectID:    "proj-original",
 				InstanceID:   "inst-1",
 				DatabaseName: &dbName,
 				Environment:  "prod",
@@ -91,15 +85,13 @@ func TestCheckTaskDrift(t *testing.T) {
 				ProjectID:              "proj-other",
 				EffectiveEnvironmentID: &stagingEnv,
 			},
-			plan: &store.PlanMessage{
-				ProjectID: "proj-original",
-			},
 			wantErr:     true,
 			errContains: "project",
 		},
 		{
 			name: "empty task environment skips env check",
 			task: &store.TaskMessage{
+				ProjectID:    "proj-1",
 				InstanceID:   "inst-1",
 				DatabaseName: &dbName,
 				Environment:  "",
@@ -109,14 +101,12 @@ func TestCheckTaskDrift(t *testing.T) {
 				ProjectID:              "proj-1",
 				EffectiveEnvironmentID: &stagingEnv,
 			},
-			plan: &store.PlanMessage{
-				ProjectID: "proj-1",
-			},
 			wantErr: false,
 		},
 		{
 			name: "nil effective environment skips env check",
 			task: &store.TaskMessage{
+				ProjectID:    "proj-1",
 				InstanceID:   "inst-1",
 				DatabaseName: &dbName,
 				Environment:  "prod",
@@ -126,16 +116,13 @@ func TestCheckTaskDrift(t *testing.T) {
 				ProjectID:              "proj-1",
 				EffectiveEnvironmentID: nil,
 			},
-			plan: &store.PlanMessage{
-				ProjectID: "proj-1",
-			},
 			wantErr: false,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := checkTaskDrift(tt.task, tt.database, tt.plan)
+			err := checkTaskDrift(tt.task, tt.database)
 			if tt.wantErr {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), tt.errContains)
@@ -301,7 +288,7 @@ func TestCancelClaimedTaskRuns(t *testing.T) {
 
 	// Claimed but not started: the cancel settles it, and the runner must skip it.
 	require.NoError(t, s.BatchCancelTaskRuns(ctx, "project-a", []int64{101}))
-	require.NoError(t, scheduler.executeTaskRun(ctx, "project-a", 101, 101))
+	scheduler.executeTaskRun(ctx, "project-a", 101, 101)
 
 	// Holding the rows keeps started_at unset, so a registered cancel function here
 	// proves that it is registered first.
@@ -311,7 +298,7 @@ func TestCancelClaimedTaskRuns(t *testing.T) {
 	_, err = tx.ExecContext(ctx, `SELECT 1 FROM task_run WHERE project = 'project-a' AND id IN (102, 103) FOR UPDATE`)
 	require.NoError(t, err)
 	startTaskRun := func(id int64) context.CancelFunc {
-		require.NoError(t, scheduler.executeTaskRun(ctx, "project-a", id, id))
+		scheduler.runs.Go(func() { scheduler.executeTaskRun(ctx, "project-a", id, id) })
 		var cancelTaskRun context.CancelFunc
 		require.Eventually(t, func() bool {
 			v, _ := b.RunningTaskRunsCancelFunc.Load(bus.TaskRunRef{ProjectID: "project-a", ID: id})

@@ -270,22 +270,13 @@ func GetUserIAMPolicyBindings(ctx context.Context, stores *store.Store, workspac
 					break
 				}
 				if strings.HasPrefix(member, common.GroupPrefix) {
-					group, err := stores.GetGroupByName(ctx, workspace, member)
+					groupMembers, err := stores.GetGroupMembersSnapshot(ctx, workspace, member)
 					if err != nil {
 						slog.Error("failed to get group", slog.String("group", member), log.BBError(err))
 						continue
 					}
-					if group == nil {
-						slog.Error("cannot found group", slog.String("group", member))
-						continue
-					}
-					for _, member := range group.Payload.Members {
-						if userMemberName == member.Member {
-							hasUser = true
-							break
-						}
-					}
-					if hasUser {
+					if groupMembers[userMemberName] {
+						hasUser = true
 						break
 					}
 				}

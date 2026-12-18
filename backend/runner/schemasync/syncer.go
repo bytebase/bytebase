@@ -160,8 +160,21 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		return
 	}
 	now := time.Now()
+	intervals := map[string]time.Duration{}
 	for _, instance := range instances {
 		instance := instance
+		interval := s.getOrDefaultSyncInterval(ctx, instance)
+		intervals[instance.ResourceID] = interval
+		if interval == defaultSyncInterval {
+			continue
+		}
+		lastSyncTime := getOrDefaultLastSyncTime(instance.Metadata.LastSyncTime)
+		// lastSyncTime + syncInterval > now
+		// Next round not started yet.
+		nextSyncTime := lastSyncTime.Add(interval)
+		if now.Before(nextSyncTime) {
+			continue
+		}
 		canSchedule, err := s.canScheduleInstanceSync(ctx, instance)
 		if err != nil {
 			syncFailed.Store(true)
@@ -171,17 +184,6 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 			continue
 		}
 		if !canSchedule {
-			continue
-		}
-		interval := s.getOrDefaultSyncInterval(ctx, instance)
-		if interval == defaultSyncInterval {
-			continue
-		}
-		lastSyncTime := getOrDefaultLastSyncTime(instance.Metadata.LastSyncTime)
-		// lastSyncTime + syncInterval > now
-		// Next round not started yet.
-		nextSyncTime := lastSyncTime.Add(interval)
-		if now.Before(nextSyncTime) {
 			continue
 		}
 
@@ -216,6 +218,18 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		if !ok {
 			continue
 		}
+		// The database inherits the sync interval from the instance.
+		interval := intervals[database.InstanceID]
+		if interval == defaultSyncInterval {
+			continue
+		}
+		lastSyncTime := getOrDefaultLastSyncTime(database.Metadata.LastSyncTime)
+		// lastSyncTime + syncInterval > now
+		// Next round not started yet.
+		nextSyncTime := lastSyncTime.Add(interval)
+		if now.Before(nextSyncTime) {
+			continue
+		}
 		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database)
 		if err != nil {
 			syncFailed.Store(true)
@@ -226,18 +240,6 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 			continue
 		}
 		if !canSchedule {
-			continue
-		}
-		// The database inherits the sync interval from the instance.
-		interval := s.getOrDefaultSyncInterval(ctx, instance)
-		if interval == defaultSyncInterval {
-			continue
-		}
-		lastSyncTime := getOrDefaultLastSyncTime(database.Metadata.LastSyncTime)
-		// lastSyncTime + syncInterval > now
-		// Next round not started yet.
-		nextSyncTime := lastSyncTime.Add(interval)
-		if now.Before(nextSyncTime) {
 			continue
 		}
 
@@ -370,6 +372,8 @@ func (s *Syncer) isProjectActive(ctx context.Context, projectID string) (bool, e
 	return !project.Deleted, nil
 }
 
+// SyncAllDatabases queues the databases. syncQueuedDatabases drops those whose
+// project is archived.
 func (s *Syncer) SyncAllDatabases(ctx context.Context, instance *store.InstanceMessage) {
 	find := &store.FindDatabaseMessage{}
 	if instance != nil {
@@ -392,25 +396,7 @@ func (s *Syncer) SyncAllDatabases(ctx context.Context, instance *store.InstanceM
 		return
 	}
 
-	for _, database := range databases {
-		if database.Deleted {
-			continue
-		}
-		if instance != nil {
-			canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database)
-			if err != nil {
-				slog.Error("Failed to determine whether database sync can be scheduled",
-					slog.String("instance", database.InstanceID),
-					slog.String("database", database.DatabaseName),
-					log.BBError(err))
-				continue
-			}
-			if !canSchedule {
-				continue
-			}
-		}
-		s.databaseSyncMap.Store(database.String(), database)
-	}
+	s.SyncDatabasesAsync(databases)
 }
 
 func (s *Syncer) SyncDatabaseAsync(database *store.DatabaseMessage) {
@@ -684,17 +670,17 @@ func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.In
 }
 
 func (s *Syncer) getOrDefaultSyncInterval(ctx context.Context, instance *store.InstanceMessage) time.Duration {
+	if !instance.Metadata.GetSyncInterval().IsValid() {
+		return defaultSyncInterval
+	}
+	if instance.Metadata.GetSyncInterval().GetSeconds() == 0 && instance.Metadata.GetSyncInterval().GetNanos() == 0 {
+		return defaultSyncInterval
+	}
 	activated := instance.Metadata.GetActivation()
 	if s.licenseService != nil {
 		activated = s.licenseService.IsInstanceEffectivelyActivated(ctx, instance.Workspace, instance)
 	}
 	if !activated {
-		return defaultSyncInterval
-	}
-	if !instance.Metadata.GetSyncInterval().IsValid() {
-		return defaultSyncInterval
-	}
-	if instance.Metadata.GetSyncInterval().GetSeconds() == 0 && instance.Metadata.GetSyncInterval().GetNanos() == 0 {
 		return defaultSyncInterval
 	}
 	return instance.Metadata.GetSyncInterval().AsDuration()

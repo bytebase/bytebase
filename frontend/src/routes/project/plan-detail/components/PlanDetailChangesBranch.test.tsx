@@ -52,7 +52,6 @@ const mocks = vi.hoisted(() => ({
     batchGetOrFetchDatabases: vi.fn(async () => []),
     fetchDatabases: vi.fn(),
     getDatabaseByName: vi.fn(),
-    getOrFetchDatabaseByName: vi.fn(async () => ({})),
   },
   dbGroupStore: {
     fetchDBGroupListByProjectName: vi.fn(),
@@ -1469,7 +1468,7 @@ describe("PlanDetailChangesBranch", () => {
   });
 
   it("does not show target loading when switching between cached changes", () => {
-    mocks.databaseStore.getOrFetchDatabaseByName.mockImplementation(
+    mocks.databaseStore.batchGetOrFetchDatabases.mockImplementation(
       () => new Promise(() => {})
     );
 
@@ -1567,7 +1566,7 @@ describe("PlanDetailChangesBranch", () => {
 
   it("shows target loading while a change target is not cached", () => {
     mocks.databaseStore.getDatabaseByName.mockReturnValue({ name: "" });
-    mocks.databaseStore.getOrFetchDatabaseByName.mockImplementation(
+    mocks.databaseStore.batchGetOrFetchDatabases.mockImplementation(
       () => new Promise(() => {})
     );
 

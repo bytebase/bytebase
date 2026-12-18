@@ -390,3 +390,45 @@ func createIssueServiceApprovalIssue(ctx context.Context, t *testing.T, stores *
 	require.NoError(t, err)
 	return plan, issue
 }
+
+func TestSetNextApproverRolesThroughGroups(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A'), ('project-b', 'default', 'Project B');
+		INSERT INTO user_group (id, workspace, email, name, payload) VALUES
+			('dba', 'default', 'dba@example.com', 'DBA', '{"members": [{"member": "users/dev@example.com"}]}'),
+			('no-email', 'default', NULL, 'No email', '{"members": [{"member": "users/dev@example.com"}]}'),
+			('others', 'default', 'others@example.com', 'Others', '{"members": [{"member": "users/other@example.com"}]}');
+	`)
+	require.NoError(t, err)
+	for resource, bindings := range map[string][]*storepb.Binding{
+		"project-a": {
+			{Role: "roles/projectOwner", Members: []string{"groups/others@example.com", "groups/dba@example.com"}},
+			{Role: "roles/projectReleaser", Members: []string{"groups/others@example.com", "groups/missing@example.com"}},
+		},
+		"project-b": {{Role: "roles/projectDeveloper", Members: []string{"groups/no-email"}}},
+	} {
+		_, err := stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject(resource), func(policy *storepb.IamPolicy) error {
+			policy.Bindings = bindings
+			return nil
+		})
+		require.NoError(t, err)
+	}
+
+	service := &IssueService{store: stores}
+	roles := func() []store.ProjectRole {
+		find := &store.FindIssueMessage{ProjectIDs: []string{"project-a", "project-b"}}
+		require.NoError(t, service.setNextApproverRoles(ctx, find, &store.UserMessage{Email: "dev@example.com", Type: storepb.PrincipalType_END_USER}))
+		return *find.NextApproverRoles
+	}
+	developer := store.ProjectRole{ProjectID: "project-b", Role: "roles/projectDeveloper"}
+	require.ElementsMatch(t, []store.ProjectRole{{ProjectID: "project-a", Role: "roles/projectOwner"}, developer}, roles())
+
+	// Leaving a group takes effect at once on the replica that made the change.
+	_, err = stores.UpdateGroup(ctx, &store.UpdateGroupMessage{ID: "dba", Workspace: "default", Payload: &storepb.GroupPayload{}})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []store.ProjectRole{developer}, roles())
+}
