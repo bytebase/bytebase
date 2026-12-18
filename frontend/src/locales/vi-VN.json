@@ -2921,7 +2921,6 @@
   "oauth2": {
     "consent": {
       "allow-access": "Cho phép truy cập",
-      "description": "{{clientName}} đang yêu cầu truy cập vào tài khoản của bạn",
       "error-client-not-found": "Không tìm thấy client",
       "error-load-failed": "Tải thông tin client thất bại",
       "error-missing-params": "Thiếu các tham số OAuth2 bắt buộc",
@@ -2960,7 +2959,7 @@
         },
         "write-caution": "Phiên AI có quyền ghi sẽ tạo ra thay đổi thật. Trong các ứng dụng không thể hỏi xác nhận, truy vấn ghi sẽ chạy mà không hỏi. Chỉ phê duyệt trên máy bạn kiểm soát."
       },
-      "title": "Yêu cầu ủy quyền",
+      "title": "Kết nối {{clientName}} với Bytebase",
       "workspace-label": "Cấp quyền truy cập vào workspace"
     }
   },

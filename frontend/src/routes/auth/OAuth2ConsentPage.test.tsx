@@ -234,6 +234,53 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
+  test.each([
+    ["Claude Code (bytebase)", "Claude Code"],
+    ["Claude via Bytebase MCP", "Claude Desktop"],
+    ["claude-ai via Bytebase MCP", "Claude Desktop"],
+    ["Cursor via Bytebase MCP", "Cursor via Bytebase MCP"],
+    ["Claude Code", "Claude Code"],
+    ["Claude Codex (bytebase)", "Claude Codex (bytebase)"],
+    ["Not Claude Code (bytebase)", "Not Claude Code (bytebase)"],
+    ["Google Antigravity", "Google Antigravity"],
+  ])("titles the card with the client registered as %s: %s", async (registered, shown) => {
+    mocks.currentRoute.value.query = {
+      client_id: "c1",
+      redirect_uri: "https://app/callback",
+      code_challenge: "ch",
+      code_challenge_method: "S256",
+    };
+    mocks.fetchImpl.mockResolvedValue({
+      ok: true,
+      json: async () => ({ client_name: registered }),
+    });
+    const { container, render, unmount } = renderIntoContainer(
+      <OAuth2ConsentPage />
+    );
+    render();
+    await flushPromises();
+    expect(within(container).getByRole("heading", { level: 1 })).toHaveTextContent(
+      `oauth2.consent.title:{"clientName":"${shown}"}`,
+      { normalizeWhitespace: false }
+    );
+    unmount();
+  });
+
+  test("names the client in the title only, and keeps the buttons' labels", async () => {
+    const { container, unmount } = await renderWithCeiling({ capability: 4 });
+    expect(container.textContent).not.toContain("oauth2.consent.description");
+    // "Acme Corp" is the workspace; the client is "Acme".
+    expect(container.textContent?.replaceAll("Acme Corp", "").split("Acme")).toHaveLength(2);
+    expect(within(container).getByRole("heading", { level: 1 })).toHaveTextContent("Acme");
+    expect(container.querySelector('button[type="submit"]')).toHaveTextContent(
+      /^oauth2\.consent\.allow-access$/
+    );
+    expect(within(container).getByRole("button", { name: "common.deny" })).toHaveTextContent(
+      /^common\.deny$/
+    );
+    unmount();
+  });
+
   test("renders error when client lookup fails", async () => {
     mocks.currentRoute.value.query = {
       client_id: "c1",
@@ -611,6 +658,69 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
+  test("the card reads who, where, mode, list, bound, caution, then the answers", async () => {
+    const { container, unmount } = await renderWithCeiling({ capability: 4 });
+    const text = container.textContent ?? "";
+    const positions = [
+      "oauth2.consent.title",
+      "Acme Corp",
+      "oauth2.consent.mcp.policy-label",
+      "settings.mcp.policy.mode.read-write.title",
+      "settings.mcp.ladder.row.read-databases.title",
+      "oauth2.consent.mcp.title-refused",
+      "settings.mcp.policy.bound",
+      "settings.mcp.policy.audit",
+      "oauth2.consent.mcp.write-caution",
+      "common.deny",
+      "oauth2.consent.allow-access",
+    ].map((part) => text.indexOf(part));
+    expect(positions).not.toContain(-1);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    unmount();
+  });
+
+  test("the caution moves with the buttons and describes Allow", async () => {
+    const { container, unmount } = await renderWithCeiling({ capability: 4 });
+    const form = container.querySelector('form[method="POST"]');
+    const caution = form?.querySelector('[role="alert"]');
+    expect(caution).toHaveTextContent("oauth2.consent.mcp.write-caution");
+    expect(form?.querySelector('button[type="submit"]')).toHaveAttribute(
+      "aria-describedby",
+      caution?.id
+    );
+    unmount();
+  });
+
+  test.each([
+    ["read-only", 3],
+    ["read-write", 4],
+  ])("a %s card pins the bound and audit lines with the buttons", async (_name, capability) => {
+    const { container, unmount } = await renderWithCeiling({ capability });
+    const form = container.querySelector('form[method="POST"]');
+    expect(form).toHaveTextContent("settings.mcp.policy.bound");
+    expect(form).toHaveTextContent("settings.mcp.policy.audit");
+    const text = form?.textContent ?? "";
+    expect(text.indexOf("settings.mcp.policy.audit")).toBeLessThan(
+      text.indexOf("common.deny")
+    );
+    unmount();
+  });
+
+  test("a read-only Allow is described by no caution", async () => {
+    const { container, unmount } = await renderWithCeiling({ capability: 3 });
+    expect(
+      container.querySelector('button[type="submit"]')
+    ).not.toHaveAttribute("aria-describedby");
+    unmount();
+  });
+
+  test("the client's name is isolated from the title around it", async () => {
+    const { container, unmount } = await renderWithCeiling({ capability: 3 });
+    const heading = within(container).getByRole("heading", { level: 1 });
+    expect(heading.querySelector("bdi")).toHaveTextContent(/^Acme$/);
+    unmount();
+  });
+
   // Codex, #21237: the disabled screen's only action was router.back(), so the
   // OAuth client sat waiting on a callback that never came. A deny POST returns
   // access_denied to the registered redirect_uri, which is the answer it is
@@ -686,11 +796,13 @@ describe("OAuth2ConsentPage", () => {
     expect(container.textContent).not.toContain("oauth2.consent.allow-access");
     expect(container.querySelector('form[method="POST"]')).toBeNull();
 
+    // Header, body, footer: the workspace above the error, Close below it.
     const alert = within(container).getByRole("alert");
-    const policyGroup = alert.parentElement;
-    expect(policyGroup).toHaveClass("gap-4");
-    expect(alert.previousElementSibling).toHaveTextContent("oauth2.consent.workspace-label");
+    const body = within(container).getByTestId("oauth2-consent-body");
+    expect(alert.parentElement).toBe(body);
+    expect(body.firstElementChild).toBe(alert);
     expect(alert.nextElementSibling).toHaveTextContent("oauth2.consent.mcp.undisclosed.policy-label");
+    expect(body.previousElementSibling).toHaveTextContent("oauth2.consent.workspace-label");
     const retry = within(alert).getByRole("button", {
       name: "oauth2.consent.mcp.undisclosed.unknown.retry",
     });
@@ -700,8 +812,7 @@ describe("OAuth2ConsentPage", () => {
     );
     expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw");
     const close = within(container).getByRole("button", { name: "common.close" });
-    expect(close.parentElement).toHaveClass("gap-6");
-    expect(close.previousElementSibling).toBe(policyGroup);
+    expect(body.nextElementSibling).toContainElement(close);
 
     const pending = Promise.withResolvers<{ mcpSetting: { capability: number } }>();
     mocks.refreshServerInfo.mockReturnValueOnce(pending.promise);

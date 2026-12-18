@@ -2921,7 +2921,6 @@
   "oauth2": {
     "consent": {
       "allow-access": "允许访问",
-      "description": "{{clientName}} 正在请求访问您的账户",
       "error-client-not-found": "未找到客户端",
       "error-load-failed": "加载客户端信息失败",
       "error-missing-params": "缺少必需的 OAuth2 参数",
@@ -2960,7 +2959,7 @@
         },
         "write-caution": "具有写权限的 AI 会话会造成真实变更。在无法请求确认的客户端中，写入查询会直接执行而不询问。请仅在你可控的机器上批准。"
       },
-      "title": "授权请求",
+      "title": "将 {{clientName}} 连接到 Bytebase",
       "workspace-label": "授权访问的工作空间"
     }
   },
