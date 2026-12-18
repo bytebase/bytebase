@@ -37,12 +37,15 @@ type Env struct {
 	Syncer  *schemasync.Syncer
 
 	schemas *requestSchemas
+	// maskingLicensed is whether the license covers masking, by instance.
+	maskingLicensed map[string]bool
 }
 
-// NewEnv returns the Env of one request, which loads each database's schema
-// once. A new request needs its own to read the current schemas.
+// NewEnv returns the Env of one request, which loads each database's schema and
+// checks the masking license once. A new request needs its own to read the
+// current ones.
 func NewEnv(stores *store.Store, license *enterprise.LicenseService, syncer *schemasync.Syncer) Env {
-	return Env{Store: stores, License: license, Syncer: syncer, schemas: newRequestSchemas(stores.GetDBSchema)}
+	return Env{Store: stores, License: license, Syncer: syncer, schemas: newRequestSchemas(stores.GetDBSchema), maskingLicensed: make(map[string]bool)}
 }
 
 // requestSchemas loads each database's schema once for the steps of a request.
@@ -245,11 +248,16 @@ func (e Env) maskingModes(ctx context.Context, instance *store.InstanceMessage, 
 	if (!columns && !documents) || queryContext.Explain || queryContext.SkipMasking {
 		return false, false, nil
 	}
-	err = e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance)
-	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-		return false, false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	licensed, ok := e.maskingLicensed[instance.ResourceID]
+	if !ok {
+		err := e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance)
+		if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+			return false, false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		}
+		licensed = err == nil
+		e.maskingLicensed[instance.ResourceID] = licensed
 	}
-	return columns && err == nil, documents && err == nil, nil
+	return columns && licensed, documents && licensed, nil
 }
 
 func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, resolveSpans spanResolver, originalStatement string, queryContext db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {

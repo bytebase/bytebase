@@ -866,6 +866,11 @@ func (s *SQLService) GetQueryHistory(ctx context.Context, req *connect.Request[v
 // target databases; every other source database keeps its span-level IAM check,
 // which blocks cross-database exfiltration like `SELECT * FROM db_b.t` through
 // a grant on `db_a`. Cross-project resources are not supported.
+//
+// The check serves one request on one database. Its first statement resolves the
+// user's bindings together with their roles' permissions, and every statement is
+// authorized against those. Reading a role or group again for a later statement
+// could combine it with a binding removed since and allow what was never granted.
 func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage, export bool) query.AccessCheck {
 	var grantedTargets map[string]struct{}
 	if accessGrant != nil && accessGrant.Payload != nil {
@@ -874,9 +879,54 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 			grantedTargets[t] = struct{}{}
 		}
 	}
+	var bindings []queryBinding
+	resolved := false
 	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
-		return s.accessCheckWithGrantedTargets(ctx, instance, database, user, spans, isExplain, statements, grantedTargets, export, requestSchema, multiStatement)
+		if !resolved {
+			var err error
+			if bindings, err = s.getQueryBindings(ctx, user, database.ProjectID); err != nil {
+				return err
+			}
+			resolved = true
+		}
+		return s.accessCheckWithGrantedTargets(ctx, instance, database, spans, isExplain, statements, bindings, grantedTargets, export, requestSchema, multiStatement)
 	}
+}
+
+// queryBinding is an IAM binding of the user: the permissions of its role, and
+// the condition they hold under.
+type queryBinding struct {
+	permissions map[permission.Permission]bool
+	condition   string
+}
+
+// getQueryBindings returns the user's bindings in the workspace and the project.
+func (s *SQLService) getQueryBindings(ctx context.Context, user *store.UserMessage, projectID string) ([]queryBinding, error) {
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: workspaceID, ResourceID: &projectID})
+	if err != nil {
+		return nil, err
+	}
+	if project == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project %q not found", projectID))
+	}
+	workspacePolicy, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workspace iam policy"))
+	}
+	projectPolicy, err := s.store.GetProjectIamPolicy(ctx, workspaceID, project.ResourceID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+	}
+	var bindings []queryBinding
+	for _, binding := range utils.GetUserIAMPolicyBindings(ctx, s.store, workspaceID, user, workspacePolicy.Policy, projectPolicy.Policy) {
+		permissions, err := s.iamManager.GetPermissions(ctx, workspaceID, binding.Role)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get permissions"))
+		}
+		bindings = append(bindings, queryBinding{permissions: permissions, condition: binding.Condition.GetExpression()})
+	}
+	return bindings, nil
 }
 
 var errReadOnlyStatementsOnly = errors.New("Support read-only command statements only")
@@ -921,33 +971,15 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	ctx context.Context,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	user *store.UserMessage,
 	spans []*omnianalysis.ResolvedSpan,
 	isExplain bool,
 	statements []omnianalysis.QuerySpanStatement,
+	bindings []queryBinding,
 	grantedTargets map[string]struct{},
 	export bool,
 	requestSchema string,
 	multiStatement bool,
 ) error {
-	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &database.ProjectID})
-	if err != nil {
-		return err
-	}
-	if project == nil {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project %q not found", database.ProjectID))
-	}
-
-	workspacePolicy, err := s.store.GetWorkspaceIamPolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workspace iam policy"))
-	}
-
-	projectPolicy, err := s.store.GetProjectIamPolicy(ctx, common.GetWorkspaceIDFromContext(ctx), project.ResourceID)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.New(err.Error()))
-	}
-
 	readPermission := func(perm permission.Permission) permission.Permission {
 		if export && (perm == permission.SQLSelect || perm == permission.SQLInfo) {
 			return permission.SQLExport
@@ -985,18 +1017,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		}
 		attributes[common.CELAttributeResourceEnvironmentID] = env
 
-		ok, err := s.hasDatabaseAccessRights(
-			ctx,
-			user,
-			perm,
-			attributes,
-			workspacePolicy.Policy,
-			projectPolicy.Policy,
-		)
-		if err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Errorf("failed to check access control for database: %q, error %v", databaseFullName, err))
-		}
-		if !ok {
+		if !hasDatabaseAccessRights(bindings, perm, attributes) {
 			// queryError does not implement Unwrap, and Query reports a refusal
 			// inside its response rather than as an RPC error, so connect.CodeOf
 			// cannot see this verdict. The mark is the only way it reaches the
@@ -1046,7 +1067,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// A plain EXPLAIN, typed or requested, executes nothing and is done here;
 		// an explain that executes is checked for what it executes, below.
 		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && newACL) {
-			if err := s.checkExplainAccess(ctx, user, instance, target, span, workspacePolicy.Policy, projectPolicy.Policy); err != nil {
+			if err := s.checkExplainAccess(ctx, instance, target, span, bindings); err != nil {
 				return err
 			}
 			// An engine that plans a statement only by running it, as
@@ -1092,7 +1113,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 				// An export grant satisfies only bb.sql.export; see grantSatisfies.
 				writeGrantedTargets = nil
 			}
-			deniedResources, err := s.authorizeWriteTargets(ctx, user, instance, target, perm, targets, writeGrantedTargets, databaseLevelOnly, workspacePolicy.Policy, projectPolicy.Policy)
+			deniedResources, err := s.authorizeWriteTargets(ctx, instance, target, perm, targets, writeGrantedTargets, databaseLevelOnly, bindings)
 			if err != nil {
 				return err
 			}
@@ -1149,18 +1170,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 				common.CELAttributeResourceSchemaName: column.Schema,
 				common.CELAttributeResourceTableName:  column.Table,
 			}
-			ok, err := s.hasDatabaseAccessRights(
-				ctx,
-				user,
-				perm,
-				attributes,
-				workspacePolicy.Policy,
-				projectPolicy.Policy,
-			)
-			if err != nil {
-				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to check access control for database: %q, error %v", column.Database, err))
-			}
-			if !ok {
+			if !hasDatabaseAccessRights(bindings, perm, attributes) {
 				resource := columnDatabaseFullName
 				if column.Schema != "" {
 					resource = fmt.Sprintf("%s/schemas/%s", resource, column.Schema)
@@ -1216,12 +1226,10 @@ func deniedResourcesError(ctx context.Context, resources []string, perm permissi
 // database's check.
 func (s *SQLService) checkExplainAccess(
 	ctx context.Context,
-	user *store.UserMessage,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
 	span *omnianalysis.ResolvedSpan,
-	workspacePolicy *storepb.IamPolicy,
-	projectPolicy *storepb.IamPolicy,
+	bindings []queryBinding,
 ) error {
 	targets := []writeTargetResource{{database: database.DatabaseName}}
 	var referenced []string
@@ -1240,7 +1248,7 @@ func (s *SQLService) checkExplainAccess(
 			targets = append(targets, writeTargetResource{database: tracked.DatabaseName})
 		}
 	}
-	deniedResources, err := s.authorizeWriteTargets(ctx, user, instance, database, permission.SQLExplain, targets, nil, true, workspacePolicy, projectPolicy)
+	deniedResources, err := s.authorizeWriteTargets(ctx, instance, database, permission.SQLExplain, targets, nil, true, bindings)
 	if err != nil {
 		return err
 	}
@@ -1304,14 +1312,13 @@ func (s *SQLService) findDatabaseAsTyped(ctx context.Context, instance *store.In
 // so omitting it would reintroduce a "no such attribute" error. SUP-222 / BYT-9698.
 func (s *SQLService) authorizeWriteTargets(
 	ctx context.Context,
-	user *store.UserMessage,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
 	perm permission.Permission,
 	targets []writeTargetResource,
 	grantedTargets map[string]struct{},
 	databaseLevelOnly bool,
-	iamPolicies ...*storepb.IamPolicy,
+	bindings []queryBinding,
 ) ([]string, error) {
 	// One timestamp per request so every target evaluates request.time consistently.
 	requestTime := time.Now()
@@ -1387,11 +1394,7 @@ func (s *SQLService) authorizeWriteTargets(
 		}
 
 		attributes := writeTargetAttributes(requestTime, databaseFullName, env, t, useDatabaseLevel)
-		allowed, err := s.hasDatabaseAccessRights(ctx, user, perm, attributes, iamPolicies...)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check access control for target %q: %v", deniedResource, err))
-		}
-		if !allowed {
+		if !hasDatabaseAccessRights(bindings, perm, attributes) {
 			deniedResources = append(deniedResources, deniedResource)
 		}
 	}
@@ -1701,24 +1704,13 @@ func validateQueryRequest(ctx context.Context, instance *store.InstanceMessage, 
 	return nil
 }
 
-func (s *SQLService) hasDatabaseAccessRights(
-	ctx context.Context,
-	user *store.UserMessage,
-	perm permission.Permission,
-	attributes map[string]any,
-	iamPolicies ...*storepb.IamPolicy,
-) (bool, error) {
-	bindings := utils.GetUserIAMPolicyBindings(ctx, s.store, common.GetWorkspaceIDFromContext(ctx), user, iamPolicies...)
+func hasDatabaseAccessRights(bindings []queryBinding, perm permission.Permission, attributes map[string]any) bool {
 	for _, binding := range bindings {
-		permissions, err := s.iamManager.GetPermissions(ctx, common.GetWorkspaceIDFromContext(ctx), binding.Role)
-		if err != nil {
-			return false, errors.Wrapf(err, "failed to get permissions")
-		}
-		if !permissions[perm] {
+		if !binding.permissions[perm] {
 			continue
 		}
 
-		expression := binding.Condition.GetExpression()
+		expression := binding.condition
 		// resource.environment_id only applies to DDL/DML permissions.
 		// For other permissions (e.g., SELECT), strip the environment condition
 		// to prevent it from incorrectly denying access.
@@ -1732,10 +1724,10 @@ func (s *SQLService) hasDatabaseAccessRights(
 			continue
 		}
 		if ok {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
+	return false
 }
 
 var envConditionRe = regexp.MustCompile(`resource\.environment_id\s+in\s+\[[^\]]*\]`)
