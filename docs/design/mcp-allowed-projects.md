@@ -178,15 +178,17 @@ name a project in a field the resolver does not read, and each has an extractor:
 | `WorkloadIdentityService/GetWorkloadIdentity` | `name` | The project in the identity's email; a workspace identity names none |
 
 A `project` term in a list's `filter` names that project too, wherever the method takes one
-(`InstanceService/ListInstances`, `GroupService/ListGroups` and any other). So does a name whose
-project the handler drops, reading the ID under the request's own project: every name in a batch's
-repeated field (`tasks`, `task_runs`) of `BatchRunTasks` and its siblings, and an issue's `plan` in
-`CreateIssue` and `UpdateIssue`.
+(`InstanceService/ListInstances`, `GroupService/ListGroups` and any other). So does every resource
+name anywhere in the request, a string field whose value starts with `projects/`, except the
+wildcard `projects/-`. Many handlers drop the project such a name carries and read the ID or hash
+under the request's own project: a batch's task names, an issue's `plan`, a plan spec's or a
+release file's `sheet`, a revision's `sheet`. The handler then reads nothing of the named project,
+but the request names it, so it is refused.
 
-Other references a request carries beyond its main resource are already held to that resource's
-project by their handlers: plan spec targets, sheets and releases (`validateSpecs`), release check
-targets (`checkReleaseTargetProject`), access grant targets (`validateAccessGrantTargets`), schema
-diff targets, saved query databases, revision sheets and task runs, comment roots.
+The content those references reach is held to the request's project by their handlers: plan spec
+targets, sheets and releases (`validateSpecs`), release check targets
+(`checkReleaseTargetProject`), access grant targets (`validateAccessGrantTargets`), schema diff
+targets, saved query databases, revision sheets and task runs, comment roots.
 
 **R2 · Lists across projects.** A list that returns items from several projects returns only those
 in allowed projects. The items' project comes from a field or a name prefix, never a second lookup:
@@ -229,7 +231,9 @@ request project's IAM policy, not to the project that owns them (`accessCheckWit
 `backend/api/v1/sql_service.go`). So under selected projects:
 
 - A table the analysis places in a tracked database must be in an allowed project. This holds for
-  `TablesBehindViews` and the database a `USE` switched to.
+  the tables behind a view (`TablesBehindViews`), on the engines whose analysis reports them
+  (MySQL, MariaDB, OceanBase, TiDB, Oracle, SQL Server, BigQuery, Spanner, Cassandra), and for the
+  database a `USE` switched to.
 - A read through an Oracle database link or a SQL Server linked server is refused on any instance,
   since it reaches another server.
 - On an instance that is not shared, nothing more is checked. Every database Bytebase records on it
@@ -238,18 +242,31 @@ request project's IAM policy, not to the project that owns them (`accessCheckWit
   - an engine with no span analysis (ClickHouse, Databricks, DynamoDB, Hive, Redis);
   - a catalog read (`SelectInfoSchema`), except on PostgreSQL and SQL Server (D4), since MySQL's
     `information_schema` and every other engine's catalog describe the other databases;
-  - on PostgreSQL and SQL Server, a catalog read that reads a server-wide object or reads none (a
-    `SHOW`, a `DBCC` report). Each other catalog object it reads is placed in its database like a
-    table. Server-wide are, on PostgreSQL, the shared catalogs and the views over them
+  - on PostgreSQL and SQL Server, a catalog read that reads a server-wide object, an object outside
+    the catalog schemas, or none (a `SHOW`, a `DBCC` report). The catalog schemas are `pg_catalog`
+    and `information_schema` on PostgreSQL, and `sys` and `INFORMATION_SCHEMA` on SQL Server; the
+    analysis also counts extension schemas (`cron`, `citus`) and SQL Server's role schemas
+    (`db_owner`) as system, and those hold tables and views like any other. PostgreSQL's
+    `information_schema` role views (`enabled_roles`, `applicable_roles`,
+    `administrable_role_authorizations`) list every role, like `pg_roles`. Each other catalog
+    object it reads is placed in its database like a table. An object in a catalog schema is judged
+    so whatever the span's type, so an `EXPLAIN ANALYZE` of a catalog read is judged as the read.
+    Server-wide are, on PostgreSQL, the shared catalogs and the views over them
     (`pg_database`, `pg_roles`, `pg_tablespace`), and the views of the whole server's activity,
     locks, replication and statistics (`pg_stat_activity`, `pg_locks`, any `pg_stat_*` view but the
-    per-table, per-index and per-function ones); on SQL Server, any object of a system database
+    per-table, per-index and per-function ones). A PostgreSQL extension installs such views in any
+    schema (`public.pg_stat_statements`), so a `pg_stat_*` name or `pg_buffercache` is server-wide
+    in any schema and on any span. On SQL Server, any object of a system database
     (`master`, `msdb`, `model`, `tempdb`), and in any database `sys.databases`, `sys.master_files`,
     the dynamic management views (`sys.dm_*`), `sys.server_*` and the compatibility views
     (`sys.sys*`);
   - a table in a database Bytebase does not track, matched as `findDatabaseAsTyped` matches it;
-  - a statement that writes (DML or DDL), since the analysis does not report what a write reads
-    through a view;
+  - a statement that writes (DML or DDL), and a plain `EXPLAIN` on MySQL, MariaDB and OceanBase,
+    since the analysis does not report what those read through a view;
+  - on every other engine, a read of a view or materialized view, since its analysis never reports
+    what a view reads, and a view can read a server-wide catalog or, on some engines, another
+    database. The view is found in the database's synced schema, and a database never synced is
+    refused the same way;
   - a span that reports its reads only as a document (MongoDB, Elasticsearch, Cosmos DB);
   - a span with a not-found, lookup or unresolved-columns error.
 
@@ -322,7 +339,9 @@ be listed, and gains "or in a project this workspace keeps out of MCP".
   statement.
 - A filtered list records the filtered response, where its method records responses. No row says
   that items were left out.
-- Saving the setting is an `UpdateSetting` row with the old and new values, as today.
+- Saving the setting is an `UpdateSetting` row with the old and new values, as today. The old value
+  is the locked row the save merged onto, as for the AI setting, so a concurrent save is not
+  attributed to it.
 
 ## Decisions
 
@@ -358,7 +377,8 @@ catalog read's rows, which needs a rewrite per engine.
   behind a foreign or federated table, or follow a server named inside a function argument
   (`dblink`, `OPENROWSET`), or report what a built-in function returns (`DB_NAME`,
   `pg_database_size`), and Oracle's analysis leaves out a table it has no synced metadata for
-  and the link reads of a write.
+  and the link reads of a write. On PostgreSQL it also drops a catalog view it does not know, such
+  as an unqualified `pg_stat_progress_vacuum` or `pg_stat_io`, which then reads nothing.
   A read of an excluded database through one of these on a shared instance is not seen by R5. The
   existing per-database check has the same gap. The fix belongs in omni: report each as an error,
   which R5 already refuses.
@@ -391,8 +411,8 @@ Tests sit in the package that owns the logic, against PostgreSQL.
 | Layer | What | Where |
 |---|---|---|
 | Store | The mode accessor across every stored shape (no row, mode only, a limit, `PROJECT_LIMITED` without a limit, a limit under a real mode, a limit without its mode); a limited setting's JSON has `capability: PROJECT_LIMITED`; purge removes the project from the list in the same transaction and leaves other workspaces' lists alone; the instance's project list query with colliding database names on two instances and two workspaces; two concurrent saves of different fields both land, and a purge and a save in either order keep the purged project out, each with one waiting on the other's lock | `backend/store` |
-| Settings API | Round trip of each scope; every validation rule; merge keeps the other fields; actuator info has the scope and no list; an MCP session cannot read or write the setting | `backend/api/v1` |
-| Interceptor | R1 to R4 per entry, with a request in and out of the list; R6 refuses a workspace resolution of a project-scoped method; `CreateInstance` refused; under all projects nothing is read; the method table matches the proto's READ and WRITE annotations | `backend/api/v1` |
-| Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, MySQL and Redshift refused | `backend/api/v1` |
+| Settings API | Round trip of each scope; every validation rule; merge keeps the other fields; the audit before-image is the locked row; actuator info has the scope and no list; an MCP session cannot read or write the setting | `backend/api/v1` |
+| Interceptor | R1 to R4 per entry, with a request in and out of the list; a name nested in the request (a sheet, an issue plan, a task) whose project is not allowed; R6 refuses a workspace resolution of a project-scoped method; `CreateInstance` refused; under all projects nothing is read; the method table matches the proto's READ and WRITE annotations | `backend/api/v1` |
+| Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view and a materialized view refused on PostgreSQL and placed on MySQL, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a MySQL-family plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |
 | Change check | R7 per method (plan create, update and `allow_missing` create, plan and release checks, issue create, update, approval and review run, resolving a review thread, rollout creation, task run by the tasks' own targets): a target on a shared instance refused, a target moved to an excluded project refused, a gone database group refused, an allowed target on an unshared instance passes in both database name forms | `backend/api/v1` |
 | End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; tightening the list bites an open session's next call | `backend/tests` |

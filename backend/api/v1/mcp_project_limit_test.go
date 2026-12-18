@@ -5,9 +5,11 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
+	omnimetadata "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/proto"
@@ -167,6 +169,20 @@ func TestMCPProjectLimitCheck(t *testing.T) {
 			&v1pb.BatchSyncInstancesRequest{Requests: []*v1pb.SyncInstanceRequest{{Name: "instances/solo"}, {Name: "instances/shared"}}}, connect.CodePermissionDenied},
 		{"creating an instance", withDefault, v1connect.InstanceServiceCreateInstanceProcedure,
 			&v1pb.CreateInstanceRequest{InstanceId: "new"}, connect.CodePermissionDenied},
+		{"a plan whose sheet names an excluded project", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{Id: "1", Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
+				ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{Targets: []string{"instances/solo/databases/orders"}, Sheet: "projects/excluded/sheets/abc"},
+			}}}}}, connect.CodePermissionDenied},
+		{"a plan whose sheet is in its own project", allowed, v1connect.PlanServiceCreatePlanProcedure,
+			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{Id: "1", Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
+				ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{Targets: []string{"instances/solo/databases/orders"}, Sheet: "projects/allowed/sheets/abc"},
+			}}}}}, 0},
+		{"a release whose file sheet names an excluded project", allowed, v1connect.ReleaseServiceCreateReleaseProcedure,
+			&v1pb.CreateReleaseRequest{Parent: "projects/allowed", Release: &v1pb.Release{Files: []*v1pb.Release_File{{Sheet: "projects/excluded/sheets/abc"}}}}, connect.CodePermissionDenied},
+		{"a revision whose sheet names an excluded project", allowed, v1connect.RevisionServiceBatchCreateRevisionsProcedure,
+			&v1pb.BatchCreateRevisionsRequest{Parent: "instances/solo/databases/orders", Requests: []*v1pb.CreateRevisionRequest{{Parent: "instances/solo/databases/orders", Revision: &v1pb.Revision{Sheet: "projects/excluded/sheets/abc"}}}}, connect.CodePermissionDenied},
+		{"a revision whose sheet is in its database's project", allowed, v1connect.RevisionServiceBatchCreateRevisionsProcedure,
+			&v1pb.BatchCreateRevisionsRequest{Parent: "instances/solo/databases/orders", Requests: []*v1pb.CreateRevisionRequest{{Parent: "instances/solo/databases/orders", Revision: &v1pb.Revision{Sheet: "projects/allowed/sheets/abc"}}}}, 0},
 		{"a plan on an instance that is not shared", allowed, v1connect.PlanServiceCreatePlanProcedure,
 			&v1pb.CreatePlanRequest{Parent: "projects/allowed", Plan: changePlan("instances/solo/databases/orders")}, 0},
 		{"a plan for an allowed database on a shared instance", allowed, v1connect.PlanServiceCreatePlanProcedure,
@@ -408,6 +424,17 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		return withMCPSettings(ctx, setting)
 	}
 	limited := mcpCtx(store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{"allowed"}, true))
+	// msdb on "shared" is left unsynced.
+	_, err := in.store.UpsertDBSchema(ctx, "shared", "orders", &omnimetadata.DatabaseSchemaMetadata{Name: "orders", Schemas: []*omnimetadata.SchemaMetadata{
+		{
+			Name:              "public",
+			Tables:            []*omnimetadata.TableMetadata{{Name: "t"}, {Name: "applicable_roles"}, {Name: "pg_toast_1262"}},
+			Views:             []*omnimetadata.ViewMetadata{{Name: "active_queries"}},
+			MaterializedViews: []*omnimetadata.MaterializedViewMetadata{{Name: "mv"}},
+		},
+		{Name: "", Views: []*omnimetadata.ViewMetadata{{Name: "v"}}},
+	}}, nil, time.Now())
+	require.NoError(t, err)
 	allProjects := mcpCtx(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
 	console := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{})
 
@@ -415,11 +442,11 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		return omnianalysis.ColumnSet{{Database: database, Table: "t"}: true}
 	}
 	instance := func(id string) *store.InstanceMessage {
-		return &store.InstanceMessage{ResourceID: id, Workspace: "default", Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL}}
+		return &store.InstanceMessage{ResourceID: id, Workspace: "default", Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, MysqlLowerCaseTableNames: 1}}
 	}
 	const (
 		ok          = ""
-		excluded    = "keeps out of MCP"
+		excluded    = "reads a database in a project"
 		link        = "linked server"
 		cannotPlace = "cannot tell which databases"
 	)
@@ -436,6 +463,12 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("payroll")}}, excluded},
 		{"a database name typed in another case", limited, "shared",
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("PAYROLL")}}, excluded},
+		{"an allowed database name typed in another case", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("ORDERS")}}, ok},
+		{"a plain explain on a shared MySQL instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: reads("orders")}}, cannotPlace},
+		{"a plain explain on a MySQL instance that is not shared", limited, "solo",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: reads("orders")}}, ok},
 		{"a view over an excluded database", limited, "shared",
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("orders"), TablesBehindViews: reads("payroll")}}, excluded},
 		{"a statement after USE of an excluded database", limited, "shared",
@@ -539,6 +572,58 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		{"SQL Server DBCC report reads no object", storepb.Engine_MSSQL, catalog(), cannotPlace},
 		{"MySQL information_schema", storepb.Engine_MYSQL,
 			catalog(omnianalysis.ColumnResource{Database: "information_schema", Table: "tables"}), cannotPlace},
+		{"PostgreSQL replication slots", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_replication_slots"}), cannotPlace},
+		{"PostgreSQL statement statistics in an extension's schema", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "pg_stat_statements"}: true}}}, cannotPlace},
+		{"PostgreSQL buffer cache in an extension's schema", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "pg_buffercache"}: true}}}, cannotPlace},
+		{"PostgreSQL plain explain", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "t"}: true}}}, ok},
+		{"SQL Server plain explain", storepb.Engine_MSSQL,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "dbo", Table: "t"}: true}}}, ok},
+		{"MariaDB plain explain", storepb.Engine_MARIADB,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "t"}: true}}}, cannotPlace},
+		{"OceanBase plain explain", storepb.Engine_OCEANBASE,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "t"}: true}}}, cannotPlace},
+		{"PostgreSQL view", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "active_queries"}: true}}}, cannotPlace},
+		{"PostgreSQL materialized view", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "mv"}: true}}}, cannotPlace},
+		{"PostgreSQL view named without its schema", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "active_queries"}: true}}}, cannotPlace},
+		{"PostgreSQL plain explain of a view", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "active_queries"}: true}}}, cannotPlace},
+		{"PostgreSQL read of a database never synced", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "msdb", Schema: "public", Table: "t"}: true}}}, cannotPlace},
+		{"MySQL view, whose tables the analysis reports", storepb.Engine_MYSQL,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "v"}: true}}}, ok},
+		{"PostgreSQL role views", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "information_schema", Table: "enabled_roles"}), cannotPlace},
+		{"PostgreSQL applicable roles", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "information_schema", Table: "applicable_roles"}), cannotPlace},
+		{"PostgreSQL administrable role authorizations", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "information_schema", Table: "administrable_role_authorizations"}), cannotPlace},
+		{"PostgreSQL user table named like a role view", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "applicable_roles"}: true}}}, ok},
+		{"PostgreSQL TOAST table", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_toast", Table: "pg_toast_1262"}), cannotPlace},
+		{"PostgreSQL extension schema", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "cron", Table: "job_run_details"}), cannotPlace},
+		{"SQL Server database files", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "sys", Table: "master_files"}), cannotPlace},
+		{"SQL Server role schema", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "db_owner", Table: "v"}), cannotPlace},
+		{"PostgreSQL EXPLAIN ANALYZE of server activity", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, ExplainAnalyze: true, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "pg_catalog", Table: "pg_stat_activity"}: true}}}, cannotPlace},
+		{"PostgreSQL EXPLAIN ANALYZE of an extension schema", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, ExplainAnalyze: true, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "cron", Table: "job"}: true}}}, cannotPlace},
+		{"PostgreSQL EXPLAIN ANALYZE of a per-database catalog", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, ExplainAnalyze: true, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "pg_catalog", Table: "pg_class"}: true}}}, ok},
+		{"PostgreSQL read of a user table", storepb.Engine_POSTGRES,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "t"}: true}}}, ok},
+		{"SQL Server read of a table in a role schema", storepb.Engine_MSSQL,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "db_owner", Table: "v"}: true}}}, cannotPlace},
 		{"Redshift catalog", storepb.Engine_REDSHIFT,
 			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_class"}), cannotPlace},
 	}

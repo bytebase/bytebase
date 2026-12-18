@@ -64,10 +64,10 @@ func NewMCPSetting(mode storepb.MCPSetting_Capability, projects []string, limite
 }
 
 // SaveMCPSetting writes the MCP setting under the row lock. apply receives the
-// setting in force — Read-write with every project when no row was stored —
-// and which of checkProjects are active projects of the workspace, read in the
+// setting in force — Read-write with every project when no row was stored, as
+// existed says — and which of checkProjects are active projects of the workspace, read in the
 // same transaction so a project purged concurrently is seen as gone.
-func (s *Store) SaveMCPSetting(ctx context.Context, workspace string, checkProjects []string, apply func(current *storepb.MCPSetting, active map[string]bool) (*storepb.MCPSetting, error)) (*SettingMessage, error) {
+func (s *Store) SaveMCPSetting(ctx context.Context, workspace string, checkProjects []string, apply func(current *storepb.MCPSetting, existed bool, active map[string]bool) (*storepb.MCPSetting, error)) (*SettingMessage, error) {
 	return s.writeSettingAtomic(ctx, workspace, storepb.SettingName_MCP, true, func(tx *sql.Tx, current proto.Message, existed bool) (proto.Message, error) {
 		setting, ok := current.(*storepb.MCPSetting)
 		if !ok {
@@ -80,7 +80,7 @@ func (s *Store) SaveMCPSetting(ctx context.Context, workspace string, checkProje
 		if err != nil {
 			return nil, err
 		}
-		return apply(setting, active)
+		return apply(setting, existed, active)
 	}, nil)
 }
 

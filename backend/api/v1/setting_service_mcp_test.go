@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -255,6 +256,38 @@ func TestSemanticTypesSettingV0BackwardCompatibility(t *testing.T) {
 		err := updateSemanticTypes(callerCtx, service, invalid...)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	}
+}
+
+func TestUpdateMCPSettingAuditsTheLockedRow(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	service, stores := setupSemanticTypeTestService(t, true, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	callerCtx := settingCallerContext("admin@example.com", false)
+	request := func(capability v1pb.MCPSetting_Capability) *connect.Request[v1pb.UpdateSettingRequest] {
+		return connect.NewRequest(&v1pb.UpdateSettingRequest{
+			AllowMissing: true,
+			Setting: &v1pb.Setting{
+				Name:  common.SettingNamePrefix + v1pb.Setting_MCP.String(),
+				Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{Capability: capability}}},
+			},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.capability"}},
+		})
+	}
+	var audited []*anypb.Any
+	auditCtx := withSetServiceData(callerCtx, func(a *anypb.Any) { audited = append(audited, a) })
+
+	_, err := service.updateMCPSetting(auditCtx, request(v1pb.MCPSetting_READ_ONLY), "default")
+	require.NoError(t, err)
+	require.Empty(t, audited, "a save that creates the row has no before-image")
+
+	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{Workspace: "default", Name: storepb.SettingName_MCP, Value: &storepb.MCPSetting{Capability: storepb.MCPSetting_DISABLED}})
+	require.NoError(t, err)
+	_, err = service.updateMCPSetting(auditCtx, request(v1pb.MCPSetting_READ_WRITE), "default")
+	require.NoError(t, err)
+	require.Len(t, audited, 1)
+	before := &v1pb.Setting{}
+	require.NoError(t, audited[0].UnmarshalTo(before))
+	require.Equal(t, v1pb.MCPSetting_DISABLED, before.GetValue().GetMcp().GetCapability())
 }
 
 func TestUpdateMCPSettingProjectScope(t *testing.T) {

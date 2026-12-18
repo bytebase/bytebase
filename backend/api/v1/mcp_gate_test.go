@@ -417,9 +417,7 @@ func TestLintCeilingAdmissionMatchesTheServingTable(t *testing.T) {
 }
 
 // TestMCPCapabilityEnumsAgree is what lets the lint above read one enum and the
-// gate read the other. The settings API writes the v1 mode and the setting row
-// stores the store mode. Every mode must cross both ways under the same name,
-// and PROJECT_LIMITED, which marks a stored limit, must never reach the API.
+// gate read the other.
 func TestMCPCapabilityEnumsAgree(t *testing.T) {
 	t.Parallel()
 	v1Values := v1pb.MCPSetting_Capability(0).Descriptor().Values()

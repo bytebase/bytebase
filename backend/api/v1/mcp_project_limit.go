@@ -25,8 +25,8 @@ type mcpProjectLimitEntry struct {
 	// workspace allows the request to resolve to the workspace: a list
 	// filtered on the way out (R2) or workspace configuration (R3).
 	workspace bool
-	// projects returns project names the resolver does not read: the field a
-	// method names its project in, or the names in a batch.
+	// projects returns project names that are not resource names, or that
+	// must name a project: a workload identity's email, a required parent.
 	projects func(msg any) []string
 	// sharedInstance refuses a request on an instance that holds a database
 	// of a project not allowed (R4).
@@ -91,10 +91,10 @@ var mcpProjectLimitTable = map[string]mcpProjectLimitEntry{
 	v1connect.InstanceServiceBatchSyncInstancesProcedure: {workspace: true, sharedInstance: true},
 
 	v1connect.IssueServiceGetIssueProcedure:                mcpLimitProject,
-	v1connect.IssueServiceCreateIssueProcedure:             {projects: issuePlanProjects, changes: createIssueTargets},
+	v1connect.IssueServiceCreateIssueProcedure:             {changes: createIssueTargets},
 	v1connect.IssueServiceListIssuesProcedure:              {workspace: true, filter: filterIssues},
 	v1connect.IssueServiceSearchIssuesProcedure:            {workspace: true, projects: parentProject, filter: filterIssues},
-	v1connect.IssueServiceUpdateIssueProcedure:             {projects: issuePlanProjects, changes: updateIssueTargets},
+	v1connect.IssueServiceUpdateIssueProcedure:             {changes: updateIssueTargets},
 	v1connect.IssueServiceListIssueCommentsProcedure:       mcpLimitProject,
 	v1connect.IssueServiceGetIssueCommentProcedure:         mcpLimitProject,
 	v1connect.IssueServiceCreateIssueCommentProcedure:      mcpLimitProject,
@@ -158,9 +158,9 @@ var mcpProjectLimitTable = map[string]mcpProjectLimitEntry{
 	v1connect.RolloutServiceListTaskRunsProcedure:           mcpLimitProject,
 	v1connect.RolloutServiceGetTaskRunProcedure:             mcpLimitProject,
 	v1connect.RolloutServiceGetTaskRunLogProcedure:          mcpLimitProject,
-	v1connect.RolloutServiceBatchRunTasksProcedure:          {projects: batchNameProjects, changes: batchRunTasksTargets},
-	v1connect.RolloutServiceBatchSkipTasksProcedure:         {projects: batchNameProjects},
-	v1connect.RolloutServiceBatchCancelTaskRunsProcedure:    {projects: batchNameProjects},
+	v1connect.RolloutServiceBatchRunTasksProcedure:          {changes: batchRunTasksTargets},
+	v1connect.RolloutServiceBatchSkipTasksProcedure:         mcpLimitProject,
+	v1connect.RolloutServiceBatchCancelTaskRunsProcedure:    mcpLimitProject,
 	v1connect.RolloutServicePreviewTaskRunRollbackProcedure: mcpLimitProject,
 
 	v1connect.SavedQueryServiceCreateSavedQueryProcedure:        mcpLimitProject,
@@ -291,7 +291,7 @@ func (in *mcpProjectLimitInterceptor) check(ctx context.Context, limit *mcpProje
 			}
 		}
 	}
-	names := filterTermProjects(msg)
+	names := append(filterTermProjects(msg), namedProjects(msg)...)
 	if entry.projects != nil {
 		names = append(names, entry.projects(msg)...)
 	}
@@ -399,43 +399,55 @@ func requiredNameProject(msg any) []string {
 	return []string{projectOfName(m.GetName())}
 }
 
-// issuePlanProjects returns the project an issue's plan names: the handler
-// reads the plan's ID under the issue's project and drops the one it carries.
-func issuePlanProjects(msg any) []string {
-	var plan string
-	switch r := msg.(type) {
-	case *v1pb.CreateIssueRequest:
-		plan = r.GetIssue().GetPlan()
-	case *v1pb.UpdateIssueRequest:
-		plan = r.GetIssue().GetPlan()
-	default:
-		return []string{""}
-	}
-	if plan == "" {
+// namedProjects returns the project of every resource name anywhere in a
+// request. Many handlers read a nested name's ID or hash under the request's
+// own project and drop the project it carries; R1 still holds the request to
+// it. The wildcard projects/- names none.
+func namedProjects(msg any) []string {
+	m, ok := msg.(proto.Message)
+	if !ok {
 		return nil
 	}
-	return []string{projectOfName(plan)}
-}
-
-// batchNameProjects returns the project of every task or task run a batch
-// names: the handler selects them by ID under the parent and drops the project
-// the name carries.
-func batchNameProjects(msg any) []string {
-	var names []string
-	switch r := msg.(type) {
-	case *v1pb.BatchRunTasksRequest:
-		names = r.GetTasks()
-	case *v1pb.BatchSkipTasksRequest:
-		names = r.GetTasks()
-	case *v1pb.BatchCancelTaskRunsRequest:
-		names = r.GetTaskRuns()
-	default:
-		return []string{""}
+	var projects []string
+	add := func(name string) {
+		if id := projectOfName(name); id != "" && id != "-" {
+			projects = append(projects, id)
+		}
 	}
-	projects := make([]string, 0, len(names))
-	for _, name := range names {
-		projects = append(projects, projectOfName(name))
+	var walk func(protoreflect.Message)
+	walk = func(m protoreflect.Message) {
+		m.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+			visit := func(v protoreflect.Value) {
+				switch {
+				case field.Kind() == protoreflect.StringKind:
+					add(v.String())
+				case field.Kind() == protoreflect.MessageKind || field.Kind() == protoreflect.GroupKind:
+					walk(v.Message())
+				default:
+				}
+			}
+			switch {
+			case field.IsList():
+				list := value.List()
+				for i := 0; i < list.Len(); i++ {
+					visit(list.Get(i))
+				}
+			case field.IsMap():
+				value.Map().Range(func(_ protoreflect.MapKey, v protoreflect.Value) bool {
+					if field.MapValue().Kind() == protoreflect.MessageKind {
+						walk(v.Message())
+					} else if field.MapValue().Kind() == protoreflect.StringKind {
+						add(v.String())
+					}
+					return true
+				})
+			default:
+				visit(value)
+			}
+			return true
+		})
 	}
+	walk(m.ProtoReflect())
 	return projects
 }
 

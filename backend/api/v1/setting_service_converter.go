@@ -396,9 +396,8 @@ func convertToWorkspaceProfileSetting(storeSetting *storepb.WorkspaceProfileSett
 	}
 }
 
-// convertToStoreMCPCapability maps the API mode to the stored one by name.
-// The store enum has PROJECT_LIMITED, which is not a mode, so the two do not
-// convert by number. Anything but the three modes maps to UNSPECIFIED.
+// convertToStoreMCPCapability maps the API mode to the stored one by name, since
+// the store enum has a value the API does not and the numbers can drift.
 func convertToStoreMCPCapability(c v1pb.MCPSetting_Capability) storepb.MCPSetting_Capability {
 	switch c {
 	case v1pb.MCPSetting_DISABLED:
@@ -414,8 +413,7 @@ func convertToStoreMCPCapability(c v1pb.MCPSetting_Capability) storepb.MCPSettin
 
 // convertToV1MCPCapability maps a stored mode to the API one by name. A
 // stored number no mode has passes through as that number, so the policy page
-// can say what is stored; PROJECT_LIMITED is never a mode and maps to
-// UNSPECIFIED.
+// can say what is stored.
 func convertToV1MCPCapability(c storepb.MCPSetting_Capability) v1pb.MCPSetting_Capability {
 	switch c {
 	case storepb.MCPSetting_DISABLED:

@@ -2,12 +2,15 @@ package v1
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -54,11 +57,28 @@ func (s *SettingService) updateMCPSetting(ctx context.Context, request *connect.
 		}
 	} else {
 		var mergeErr error
-		setting, err := s.store.SaveMCPSetting(ctx, workspaceID, change.projects, func(current *storepb.MCPSetting, active map[string]bool) (*storepb.MCPSetting, error) {
+		var lockedBefore *storepb.MCPSetting
+		setting, err := s.store.SaveMCPSetting(ctx, workspaceID, change.projects, func(current *storepb.MCPSetting, existed bool, active map[string]bool) (*storepb.MCPSetting, error) {
+			if existed {
+				lockedBefore = current
+			}
 			merged, err := mergeMCPSetting(current, change, active)
 			mergeErr = err
 			return merged, err
 		})
+		// The audit's before-image is the locked row the merge ran against, not
+		// UpdateSetting's earlier read, so a concurrent save is not attributed to
+		// this one.
+		if setServiceData, ok := getSetServiceDataFromContext(ctx); ok && lockedBefore != nil {
+			before, err := convertToSettingMessage(&store.SettingMessage{Name: storepb.SettingName_MCP, Workspace: workspaceID, Value: lockedBefore})
+			if err != nil {
+				slog.Warn("audit: failed to convert to v1.Setting", log.BBError(err))
+			} else if p, err := anypb.New(before); err != nil {
+				slog.Warn("audit: failed to convert to anypb.Any", log.BBError(err))
+			} else {
+				setServiceData(p)
+			}
+		}
 		if mergeErr != nil {
 			return nil, mergeErr
 		}

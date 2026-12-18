@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
+	pganalysis "github.com/bytebase/omni/pg/analysis"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
@@ -56,6 +57,10 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 		}
 		return nil
 	}
+	engine := instance.Metadata.GetEngine()
+	// Objects that may be views whose reads the analysis does not report; they
+	// are looked up only on a shared instance.
+	var maybeViews []omnianalysis.ColumnResource
 	for _, span := range spans {
 		if span == nil {
 			unplaced = true
@@ -68,11 +73,12 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 			span.FunctionNotSupportedError != nil:
 			unplaced = true
 		case span.Type == omnianalysis.SelectInfoSchema:
-			if !catalogReadDescribesItsDatabases(instance.Metadata.GetEngine(), span.SourceColumns) {
+			if !catalogReadPlaceable(engine, span.SourceColumns) {
 				unplaced = true
 			}
-		case span.Type != omnianalysis.Select && span.Type != omnianalysis.Explain:
-			// A write's reads through a view are not reported.
+		case span.Type == omnianalysis.Explain && explainHidesViews(engine),
+			span.Type != omnianalysis.Select && span.Type != omnianalysis.Explain:
+			// The analysis reports no reads through a view here.
 			unplaced = true
 		default:
 		}
@@ -86,20 +92,31 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 						"This statement reads through a database link or linked server, which reaches another server, and this workspace limits MCP to selected projects. A workspace admin chooses the projects MCP may reach under %s",
 						auth.MCPCeilingLocation))
 				}
+				if objectUnplaceable(engine, table) {
+					unplaced = true
+				}
+				if viewsHideTables(engine) && !systemObject(engine, table) {
+					maybeViews = append(maybeViews, table)
+				}
 				if err := place(table.Database); err != nil {
 					return err
 				}
 			}
 		}
 	}
-	if !unplaced {
+	if !unplaced && len(maybeViews) == 0 {
 		return nil
 	}
 	shared, err := s.store.InstanceHoldsDatabaseOutside(ctx, limit.workspace, instance.ResourceID, limit.projects)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}
-	if shared {
+	if shared && !unplaced {
+		if unplaced, err = s.readsAView(ctx, limit.workspace, instance, tracked, maybeViews); err != nil {
+			return err
+		}
+	}
+	if shared && unplaced {
 		return permissionDeniedError(ctx, errors.Errorf(
 			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project this workspace keeps out of MCP. Read a table with a plain SELECT, or use get_schema to read a schema. A workspace admin chooses the projects MCP may reach under %s",
 			auth.MCPCeilingLocation))
@@ -107,30 +124,120 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 	return nil
 }
 
-// catalogReadDescribesItsDatabases reports whether every catalog object a read
-// reads describes only the database it is in, so the read can be placed like a
-// table read (D4). Only a PostgreSQL or SQL Server connection reads just its
-// own database's catalog; a read of no object (SHOW, a DBCC report) is not
+// catalogReadPlaceable reports whether a catalog read can be placed like a
+// table read (D4): only a PostgreSQL or SQL Server connection reads just its
+// own database's catalog, and a read of no object (SHOW, a DBCC report) is not
 // placed.
-func catalogReadDescribesItsDatabases(engine storepb.Engine, objects omnianalysis.ColumnSet) bool {
+func catalogReadPlaceable(engine storepb.Engine, objects omnianalysis.ColumnSet) bool {
 	if len(objects) == 0 {
 		return false
 	}
 	for object := range objects {
-		switch engine {
-		case storepb.Engine_POSTGRES:
-			if pgServerWideObject(object) {
-				return false
-			}
-		case storepb.Engine_MSSQL:
-			if mssqlServerWideObject(object) {
-				return false
-			}
-		default:
+		if !catalogObjectPlaceable(engine, object) {
 			return false
 		}
 	}
 	return true
+}
+
+// objectUnplaceable reports an object of any span that cannot be placed: a
+// system object outside the catalog, or a server-wide view an extension
+// installs in an ordinary schema.
+func objectUnplaceable(engine storepb.Engine, object omnianalysis.ColumnResource) bool {
+	if engine == storepb.Engine_POSTGRES && pgServerWideObject(object) {
+		return true
+	}
+	return systemObject(engine, object) && !catalogObjectPlaceable(engine, object)
+}
+
+// readsAView reports whether an object is a view or materialized view in its
+// database's synced schema, or is in a database never synced.
+func (s *SQLService) readsAView(ctx context.Context, workspace string, instance *store.InstanceMessage, tracked map[string]*store.DatabaseMessage, objects []omnianalysis.ColumnResource) (bool, error) {
+	for _, object := range objects {
+		database := tracked[object.Database]
+		if database == nil {
+			// An object outside a tracked database was already judged unplaced.
+			continue
+		}
+		schema, err := s.store.GetDBSchemaSnapshot(ctx, workspace, instance.ResourceID, database.DatabaseName)
+		if err != nil {
+			return false, connect.NewError(connect.CodeInternal, err)
+		}
+		if schema == nil {
+			return true, nil
+		}
+		schemas := []string{object.Schema}
+		if object.Schema == "" {
+			schemas = schemas[:0]
+			for _, candidate := range schema.GetProto().GetSchemas() {
+				schemas = append(schemas, candidate.GetName())
+			}
+		}
+		for _, name := range schemas {
+			lookup := schema.Schema(name)
+			if lookup != nil && (lookup.View(object.Table) != nil || lookup.MaterializedView(object.Table) != nil) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// viewsHideTables reports an engine whose analysis never reports the tables
+// behind a view.
+func viewsHideTables(engine storepb.Engine) bool {
+	switch engine {
+	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB,
+		storepb.Engine_ORACLE, storepb.Engine_MSSQL, storepb.Engine_BIGQUERY, storepb.Engine_SPANNER, storepb.Engine_CASSANDRA:
+		return false
+	default:
+		return true
+	}
+}
+
+// explainHidesViews reports an engine whose analysis of a plain EXPLAIN does
+// not report the tables behind its views, where a view may read another
+// database.
+func explainHidesViews(engine storepb.Engine) bool {
+	switch engine {
+	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
+		return true
+	default:
+		return false
+	}
+}
+
+// systemObject mirrors the analysis's own test for a system object.
+func systemObject(engine storepb.Engine, object omnianalysis.ColumnResource) bool {
+	switch engine {
+	case storepb.Engine_POSTGRES:
+		return pganalysis.IsSystemSchema(object.Schema) ||
+			object.Schema == "" && (pganalysis.IsSystemTable(object.Table) || pganalysis.IsSystemView(object.Table))
+	case storepb.Engine_MSSQL:
+		return mssqlSystemDatabases[strings.ToLower(object.Database)] || mssqlSystemSchemas[strings.ToLower(object.Schema)]
+	default:
+		return false
+	}
+}
+
+// catalogObjectPlaceable reports whether a system object is a catalog object
+// that describes only its own database. The analysis also counts extension
+// schemas and SQL Server's role schemas as system; those hold ordinary tables
+// and views, so they are not placed.
+func catalogObjectPlaceable(engine storepb.Engine, object omnianalysis.ColumnResource) bool {
+	schema := strings.ToLower(object.Schema)
+	switch engine {
+	case storepb.Engine_POSTGRES:
+		if schema == "information_schema" && pgInformationSchemaRoleViews[strings.ToLower(object.Table)] {
+			return false
+		}
+		return (schema == "" || schema == "pg_catalog" || schema == "information_schema") && !pgServerWideObject(object)
+	case storepb.Engine_MSSQL:
+		return !mssqlSystemDatabases[strings.ToLower(object.Database)] &&
+			(schema == "" || schema == "sys" || schema == "information_schema") && !mssqlServerWideObject(object)
+	default:
+		return false
+	}
 }
 
 var (
@@ -143,7 +250,7 @@ var (
 		"pg_subscription": true, "pg_parameter_acl": true, "pg_roles": true, "pg_user": true,
 		"pg_shadow": true, "pg_group": true, "pg_locks": true, "pg_prepared_xacts": true,
 		"pg_replication_slots": true, "pg_hba_file_rules": true, "pg_ident_file_mappings": true,
-		"pg_file_settings": true,
+		"pg_file_settings": true, "pg_buffercache": true,
 	}
 	// pgPerDatabaseStatistics are the statistics views of one database's tables,
 	// indexes, sequences and functions; every other pg_stat view is server-wide.
@@ -151,6 +258,14 @@ var (
 
 	mssqlSystemDatabases = map[string]bool{
 		"master": true, "msdb": true, "model": true, "tempdb": true, "mssqlsystemresource": true, "distribution": true,
+	}
+	pgInformationSchemaRoleViews = map[string]bool{
+		"enabled_roles": true, "applicable_roles": true, "administrable_role_authorizations": true,
+	}
+	mssqlSystemSchemas = map[string]bool{
+		"sys": true, "information_schema": true, "db_owner": true, "db_accessadmin": true, "db_securityadmin": true,
+		"db_ddladmin": true, "db_backupoperator": true, "db_datareader": true, "db_datawriter": true,
+		"db_denydatareader": true, "db_denydatawriter": true,
 	}
 	// mssqlServerWideViews are the sys views that list every database, or the
 	// server's logins, endpoints and traces, outside the prefixes below.
@@ -165,9 +280,6 @@ var (
 )
 
 func pgServerWideObject(object omnianalysis.ColumnResource) bool {
-	if schema := strings.ToLower(object.Schema); schema != "" && schema != "pg_catalog" {
-		return false
-	}
 	name := strings.ToLower(object.Table)
 	if pgServerWideCatalogs[name] {
 		return true
@@ -179,10 +291,7 @@ func pgServerWideObject(object omnianalysis.ColumnResource) bool {
 }
 
 func mssqlServerWideObject(object omnianalysis.ColumnResource) bool {
-	if mssqlSystemDatabases[strings.ToLower(object.Database)] {
-		return true
-	}
-	if schema := strings.ToLower(object.Schema); schema != "" && schema != "sys" {
+	if strings.ToLower(object.Schema) == "information_schema" {
 		return false
 	}
 	name := strings.ToLower(object.Table)

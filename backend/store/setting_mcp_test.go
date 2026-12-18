@@ -76,7 +76,7 @@ func TestSaveMCPSettingReadsProjectsUnderTheLock(t *testing.T) {
 
 	var gotCurrent *storepb.MCPSetting
 	var gotActive map[string]bool
-	_, err = s.SaveMCPSetting(ctx, "default", []string{"active", "project-a", "missing"}, func(current *storepb.MCPSetting, active map[string]bool) (*storepb.MCPSetting, error) {
+	_, err = s.SaveMCPSetting(ctx, "default", []string{"active", "project-a", "missing"}, func(current *storepb.MCPSetting, _ bool, active map[string]bool) (*storepb.MCPSetting, error) {
 		gotCurrent, gotActive = current, active
 		return store.NewMCPSetting(storepb.MCPSetting_READ_ONLY, []string{"active"}, true), nil
 	})
@@ -172,7 +172,7 @@ func limitedMCPSetting(t *testing.T, fixture *storePostgresFixture) {
 
 // saveMCPMode saves mode and keeps whatever list it finds under the lock.
 func saveMCPMode(fixture *storePostgresFixture, mode storepb.MCPSetting_Capability, holding func()) error {
-	_, err := fixture.store.SaveMCPSetting(fixture.ctx, "default", nil, func(current *storepb.MCPSetting, _ map[string]bool) (*storepb.MCPSetting, error) {
+	_, err := fixture.store.SaveMCPSetting(fixture.ctx, "default", nil, func(current *storepb.MCPSetting, _ bool, _ map[string]bool) (*storepb.MCPSetting, error) {
 		holding()
 		projects, limited := store.MCPAllowedProjects(current)
 		return store.NewMCPSetting(mode, projects, limited), nil
@@ -260,7 +260,7 @@ func TestMCPSavesOfDifferentFieldsBothLand(t *testing.T) {
 	<-holding
 	listSaved := make(chan error, 1)
 	go func() {
-		_, err := fixture.store.SaveMCPSetting(fixture.ctx, "default", []string{"beta"}, func(current *storepb.MCPSetting, _ map[string]bool) (*storepb.MCPSetting, error) {
+		_, err := fixture.store.SaveMCPSetting(fixture.ctx, "default", []string{"beta"}, func(current *storepb.MCPSetting, _ bool, _ map[string]bool) (*storepb.MCPSetting, error) {
 			return store.NewMCPSetting(store.MCPMode(current), []string{"default", "beta"}, true), nil
 		})
 		listSaved <- err
