@@ -23,6 +23,7 @@ import type { BytebaseApiClient } from "../framework/api-client";
 const CONSENT = enUS.oauth2.consent;
 const MODE = enUS.settings.mcp.policy.mode;
 const CLIENT_NAME = "E2E MCP client";
+const CONSENT_TITLE = CONSENT.title.replace("{{clientName}}", CLIENT_NAME);
 
 test.setTimeout(120_000);
 
@@ -96,7 +97,7 @@ test.describe("Consent discloses the served ceiling and Allow issues a usable gr
     await page.goto(authorizeUrl(state, challenge));
 
     await expect(page).toHaveURL(/\/oauth2\/consent\?/);
-    await expect(page.getByRole("heading", { name: CONSENT.title })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("heading", { name: CONSENT_TITLE, exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(CLIENT_NAME).first()).toBeVisible();
     // The disclosure is the consent: the mode the workspace serves is named.
     await expect(page.getByText(MODE["read-only"].title, { exact: true }).first()).toBeVisible();
@@ -126,7 +127,7 @@ test.describe("Deny sends the client an access_denied error (X3)", () => {
     const { challenge } = pkce();
     const state = `deny-${Date.now()}`;
     await page.goto(authorizeUrl(state, challenge));
-    await expect(page.getByRole("heading", { name: CONSENT.title })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("heading", { name: CONSENT_TITLE, exact: true })).toBeVisible({ timeout: 20_000 });
 
     const callback = waitForCallback(page);
     await page.getByRole("button", { name: enUS.common.deny, exact: true }).click();

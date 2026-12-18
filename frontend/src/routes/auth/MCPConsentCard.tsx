@@ -7,8 +7,9 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
 interface CardProps {
-  readonly title: string;
-  readonly description: ReactNode;
+  readonly title: ReactNode;
+  /** Left out where the title says everything the header needs to. */
+  readonly description?: ReactNode;
   /** What the decision is about: the workspace, and the mode where one is known. */
   readonly facts: ReactNode;
   readonly footer: ReactNode;
@@ -55,7 +56,9 @@ export function MCPConsentCard({
             <BytebaseLogo className="h-5 snug-phone:hidden sm:h-7" />
             <div className="flex min-w-0 flex-col gap-1">
               <h1 className="text-xl font-semibold text-main">{title}</h1>
-              <p className="text-control text-pretty">{description}</p>
+              {description && (
+                <p className="text-control text-pretty">{description}</p>
+              )}
             </div>
           </div>
           <Separator />

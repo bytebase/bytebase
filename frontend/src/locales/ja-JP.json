@@ -2921,7 +2921,6 @@
   "oauth2": {
     "consent": {
       "allow-access": "アクセスを許可",
-      "description": "{{clientName}} があなたのアカウントへのアクセスを要求しています",
       "error-client-not-found": "クライアントが見つかりません",
       "error-load-failed": "クライアント情報の読み込みに失敗しました",
       "error-missing-params": "必須の OAuth2 パラメータが不足しています",
@@ -2960,7 +2959,7 @@
         },
         "write-caution": "書き込み権限のある AI セッションは実際に変更を加えます。確認を求められないクライアントでは、書き込みクエリは確認なしで実行されます。自分が管理しているマシンでのみ承認してください。"
       },
-      "title": "認証リクエスト",
+      "title": "{{clientName}} を Bytebase に接続",
       "workspace-label": "アクセスを許可するワークスペース"
     }
   },

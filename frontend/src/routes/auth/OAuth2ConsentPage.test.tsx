@@ -242,7 +242,8 @@ describe("OAuth2ConsentPage", () => {
     ["Claude Code", "Claude Code"],
     ["Claude Codex (bytebase)", "Claude Codex (bytebase)"],
     ["Not Claude Code (bytebase)", "Not Claude Code (bytebase)"],
-  ])("names the client registered as %s: %s", async (registered, shown) => {
+    ["Google Antigravity", "Google Antigravity"],
+  ])("titles the card with the client registered as %s: %s", async (registered, shown) => {
     mocks.currentRoute.value.query = {
       client_id: "c1",
       redirect_uri: "https://app/callback",
@@ -258,8 +259,24 @@ describe("OAuth2ConsentPage", () => {
     );
     render();
     await flushPromises();
-    expect(container.textContent).toContain(
-      `oauth2.consent.description:{"clientName":"${shown}"}`
+    expect(within(container).getByRole("heading", { level: 1 })).toHaveTextContent(
+      `oauth2.consent.title:{"clientName":"${shown}"}`,
+      { normalizeWhitespace: false }
+    );
+    unmount();
+  });
+
+  test("names the client in the title only, and keeps the buttons' labels", async () => {
+    const { container, unmount } = await renderWithCeiling({ capability: 4 });
+    expect(container.textContent).not.toContain("oauth2.consent.description");
+    // "Acme Corp" is the workspace; the client is "Acme".
+    expect(container.textContent?.replaceAll("Acme Corp", "").split("Acme")).toHaveLength(2);
+    expect(within(container).getByRole("heading", { level: 1 })).toHaveTextContent("Acme");
+    expect(container.querySelector('button[type="submit"]')).toHaveTextContent(
+      /^oauth2\.consent\.allow-access$/
+    );
+    expect(within(container).getByRole("button", { name: "common.deny" })).toHaveTextContent(
+      /^common\.deny$/
     );
     unmount();
   });
@@ -646,7 +663,6 @@ describe("OAuth2ConsentPage", () => {
     const text = container.textContent ?? "";
     const positions = [
       "oauth2.consent.title",
-      "oauth2.consent.description",
       "Acme Corp",
       "oauth2.consent.mcp.policy-label",
       "settings.mcp.policy.mode.read-write.title",
@@ -698,9 +714,10 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
-  test("the client's name is isolated from the sentence around it", async () => {
+  test("the client's name is isolated from the title around it", async () => {
     const { container, unmount } = await renderWithCeiling({ capability: 3 });
-    expect(container.querySelector("bdi")).toHaveTextContent(/^Acme$/);
+    const heading = within(container).getByRole("heading", { level: 1 });
+    expect(heading.querySelector("bdi")).toHaveTextContent(/^Acme$/);
     unmount();
   });
 
