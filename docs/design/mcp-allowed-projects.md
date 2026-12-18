@@ -236,8 +236,17 @@ request project's IAM policy, not to the project that owns them (`accessCheckWit
   is allowed, and a database it does not track belongs to no project.
 - On a shared instance, a statement whose databases Bytebase cannot place is refused. That is:
   - an engine with no span analysis (ClickHouse, Databricks, DynamoDB, Hive, Redis);
-  - a catalog read (`SelectInfoSchema`), since MySQL's `information_schema`, PostgreSQL's
-    `pg_database` and SQL Server's `sys.databases` describe the other databases;
+  - a catalog read (`SelectInfoSchema`), except on PostgreSQL and SQL Server (D4), since MySQL's
+    `information_schema` and every other engine's catalog describe the other databases;
+  - on PostgreSQL and SQL Server, a catalog read that reads a server-wide object or reads none (a
+    `SHOW`, a `DBCC` report). Each other catalog object it reads is placed in its database like a
+    table. Server-wide are, on PostgreSQL, the shared catalogs and the views over them
+    (`pg_database`, `pg_roles`, `pg_tablespace`), and the views of the whole server's activity,
+    locks, replication and statistics (`pg_stat_activity`, `pg_locks`, any `pg_stat_*` view but the
+    per-table, per-index and per-function ones); on SQL Server, any object of a system database
+    (`master`, `msdb`, `model`, `tempdb`), and in any database `sys.databases`, `sys.master_files`,
+    the dynamic management views (`sys.dm_*`), `sys.server_*` and the compatibility views
+    (`sys.sys*`);
   - a table in a database Bytebase does not track, matched as `findDatabaseAsTyped` matches it;
   - a statement that writes (DML or DDL), since the analysis does not report what a write reads
     through a view;
@@ -333,16 +342,22 @@ target when a plan is created or checked, an issue approved or a task run. That 
 at plan time and still misses a write's reads through views, so on a shared instance it would refuse
 the same changes.
 
-**D4 · Catalog reads are refused on shared instances.** Agents often explore through
-`information_schema`. On a shared instance that reads every database's tables on MySQL, so it is
-refused, and `get_schema` is the way to read a schema. Alternative: allow catalog reads and filter
-their rows, which needs a rewrite per engine.
+**D4 · Catalog reads on a shared instance are placed on PostgreSQL and SQL Server, and refused
+elsewhere.** Agents often explore through the catalog. A PostgreSQL or SQL Server connection reads
+its own database's catalog, so such a read is placed object by object, and only the server-wide
+objects are refused (R5). MySQL's `information_schema` lists every database's tables, as do the
+other engines' catalogs, so there a catalog read on a shared instance is refused, and `get_schema`
+is the way to read a schema. Redshift, a fork of PostgreSQL, is refused too: its `svv_all_tables`
+and `svv_redshift_tables` list every database's tables. Alternatives: refuse catalog reads on every
+engine, which blocks the common way an agent explores PostgreSQL and SQL Server; or filter a
+catalog read's rows, which needs a rewrite per engine.
 
 ## Not covered
 
 - **Reads the analysis does not report.** It does not look inside a function or procedure, or
   behind a foreign or federated table, or follow a server named inside a function argument
-  (`dblink`, `OPENROWSET`), and Oracle's analysis leaves out a table it has no synced metadata for
+  (`dblink`, `OPENROWSET`), or report what a built-in function returns (`DB_NAME`,
+  `pg_database_size`), and Oracle's analysis leaves out a table it has no synced metadata for
   and the link reads of a write.
   A read of an excluded database through one of these on a shared instance is not seen by R5. The
   existing per-database check has the same gap. The fix belongs in omni: report each as an error,
@@ -378,6 +393,6 @@ Tests sit in the package that owns the logic, against PostgreSQL.
 | Store | The mode accessor across every stored shape (no row, mode only, a limit, `PROJECT_LIMITED` without a limit, a limit under a real mode, a limit without its mode); a limited setting's JSON has `capability: PROJECT_LIMITED`; purge removes the project from the list in the same transaction and leaves other workspaces' lists alone; the instance's project list query with colliding database names on two instances and two workspaces; two concurrent saves of different fields both land, and a purge and a save in either order keep the purged project out, each with one waiting on the other's lock | `backend/store` |
 | Settings API | Round trip of each scope; every validation rule; merge keeps the other fields; actuator info has the scope and no list; an MCP session cannot read or write the setting | `backend/api/v1` |
 | Interceptor | R1 to R4 per entry, with a request in and out of the list; R6 refuses a workspace resolution of a project-scoped method; `CreateInstance` refused; under all projects nothing is read; the method table matches the proto's READ and WRITE annotations | `backend/api/v1` |
-| Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, an unshared instance passing untracked names | `backend/api/v1` |
+| Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, MySQL and Redshift refused | `backend/api/v1` |
 | Change check | R7 per method (plan create, update and `allow_missing` create, plan and release checks, issue create, update, approval and review run, resolving a review thread, rollout creation, task run by the tasks' own targets): a target on a shared instance refused, a target moved to an excluded project refused, a gone database group refused, an allowed target on an unshared instance passes in both database name forms | `backend/api/v1` |
 | End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; tightening the list bites an open session's next call | `backend/tests` |

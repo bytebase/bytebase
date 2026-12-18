@@ -54,6 +54,7 @@ func newMCPProjectLimitFixture(ctx context.Context, t *testing.T) *mcpProjectLim
 		{"solo", "orders", "allowed"},
 		{"shared", "orders", "allowed"},
 		{"shared", "payroll", "excluded"},
+		{"shared", "msdb", "allowed"},
 		{"stale", "orders", "allowed"},
 		{"stale", "payroll", "excluded"},
 	} {
@@ -478,6 +479,74 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := service.refuseStatementOutsideMCPProjects(tc.ctx, instance(tc.instance), tc.spans)
+			if tc.want == ok {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.want)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		})
+	}
+
+	catalog := func(objects ...omnianalysis.ColumnResource) []*omnianalysis.ResolvedSpan {
+		set := omnianalysis.ColumnSet{}
+		for _, object := range objects {
+			set[object] = true
+		}
+		return []*omnianalysis.ResolvedSpan{{Type: omnianalysis.SelectInfoSchema, SourceColumns: set}}
+	}
+	catalogCases := []struct {
+		name   string
+		engine storepb.Engine
+		spans  []*omnianalysis.ResolvedSpan
+		want   string
+	}{
+		{"PostgreSQL information_schema", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "information_schema", Table: "tables"}), ok},
+		{"PostgreSQL per-database catalog", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_class"}), ok},
+		{"PostgreSQL per-table statistics", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_stat_user_tables"}), ok},
+		{"PostgreSQL shared catalog named without a schema", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Table: "pg_database"}), cannotPlace},
+		{"PostgreSQL view over a shared catalog", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_roles"}), cannotPlace},
+		{"PostgreSQL server activity", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_stat_activity"}), cannotPlace},
+		{"PostgreSQL locks", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Table: "pg_locks"}), cannotPlace},
+		{"PostgreSQL one server-wide object among per-database ones", storepb.Engine_POSTGRES,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_class"}, omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_stat_database"}), cannotPlace},
+		{"PostgreSQL SHOW reads no object", storepb.Engine_POSTGRES, catalog(), cannotPlace},
+		{"SQL Server catalog view", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "sys", Table: "tables"}), ok},
+		{"SQL Server INFORMATION_SCHEMA", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "INFORMATION_SCHEMA", Table: "TABLES"}), ok},
+		{"SQL Server list of databases", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "sys", Table: "databases"}), cannotPlace},
+		{"SQL Server dynamic management view", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "sys", Table: "dm_exec_sessions"}), cannotPlace},
+		{"SQL Server server catalog", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "sys", Table: "server_principals"}), cannotPlace},
+		{"SQL Server compatibility view", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "SYS", Table: "SYSPROCESSES"}), cannotPlace},
+		{"SQL Server system database, though tracked in an allowed project", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "msdb", Schema: "dbo", Table: "backupset"}), cannotPlace},
+		{"SQL Server catalog of an excluded database", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "payroll", Schema: "sys", Table: "tables"}), excluded},
+		{"SQL Server catalog of an untracked database", storepb.Engine_MSSQL,
+			catalog(omnianalysis.ColumnResource{Database: "ghost", Schema: "sys", Table: "tables"}), cannotPlace},
+		{"SQL Server DBCC report reads no object", storepb.Engine_MSSQL, catalog(), cannotPlace},
+		{"MySQL information_schema", storepb.Engine_MYSQL,
+			catalog(omnianalysis.ColumnResource{Database: "information_schema", Table: "tables"}), cannotPlace},
+		{"Redshift catalog", storepb.Engine_REDSHIFT,
+			catalog(omnianalysis.ColumnResource{Database: "orders", Schema: "pg_catalog", Table: "pg_class"}), cannotPlace},
+	}
+	for _, tc := range catalogCases {
+		t.Run("catalog read: "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			shared := &store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: tc.engine}}
+			err := service.refuseStatementOutsideMCPProjects(limited, shared, tc.spans)
 			if tc.want == ok {
 				require.NoError(t, err)
 				return
