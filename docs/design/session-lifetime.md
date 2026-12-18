@@ -97,7 +97,9 @@ it. No schema change is needed.
   check no longer resets the timer.
 - When a tab opens or the computer wakes, check the last activity time before recording anything new. If
   the session is already past its limit, log out at once.
-- Keep the existing warning and its "Stay signed in" button.
+- Keep the existing warning and its "Stay signed in" button. It appears only when the timeout is on and
+  nobody has clicked or typed in any tab for the timeout minus 3 minutes. Tabs share one last-activity
+  time, so "Stay signed in" or any activity in one tab clears the warning in all of them within a second.
 
 **Why both checks.** The server cannot tell a person from a background request, so the browser handles
 open tabs. The browser cannot act once it is closed, so the server handles the rest.
