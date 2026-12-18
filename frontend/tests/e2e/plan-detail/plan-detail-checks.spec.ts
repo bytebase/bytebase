@@ -1,8 +1,9 @@
 // Plan detail — SQL review / plan checks.
 //
 // Covers:
-//   - WARNING-level rule produces an inline warning count but does NOT
-//     block rollout creation (auto-rollout still happens).
+//   - WARNING-level rule shows as P1 on the Checks row, never as a pass, with
+//     the estimate under the SQL, and does NOT block rollout creation
+//     (auto-rollout still happens).
 //   - ERROR-level rule with `requirePlanCheckNoError=true` blocks the
 //     auto-rollout; the Review readiness footer reports "Review approved, but
 //     plan checks failed" and NO "Manually create rollout" button is offered.
@@ -190,11 +191,27 @@ test.describe("WARNING-level review rule", () => {
       },
     ]);
 
-    // CHANGES summary line carries the warning count ("1 passed, 1 warning").
-    // Scope the search to the plan body and match a numeric warning count.
-    await expect(
-      page.getByText(/\d+\s+warning/i).first(),
-    ).toBeVisible({ timeout: 15_000 });
+    // BYT-10819: the Checks row counts the problem and never passes. The
+    // statement report's estimate is not a check result: it sits under the
+    // SQL instead.
+    await planPage.expandSection("Changes");
+    const checksRow = page.getByTestId("plan-check-row");
+    await expect(checksRow).toContainText(/P1\s*1/, { timeout: 15_000 });
+    await expect(checksRow).not.toContainText(/Success|passed|Affected rows/i);
+    await expect(checksRow).not.toContainText("P0");
+    await expect(page.getByTestId("affected-rows")).toContainText(
+      "Affected rows",
+    );
+
+    // The drawer lists the finding under its database.
+    await checksRow.getByRole("button", { name: /P1/ }).click();
+    const drawer = page.getByRole("dialog");
+    await expect(drawer.getByTestId("plan-check-result")).toHaveCount(1);
+    await expect(drawer).toContainText(env.database.split("/").pop()!);
+    await page.keyboard.press("Escape");
+
+    // A rule-based P1 alone asks nothing of anyone: no attention dot.
+    await expect(page.getByTestId("phase-attention")).toHaveCount(0);
 
     // Rollout still auto-created — DEPLOY is "Not started", no manual
     // create button needed.
@@ -324,11 +341,13 @@ test.describe("Per-spec check counts render plan-wide (BYT-9160)", () => {
 
     await planPage.expandSection("Changes");
 
-    // The single plan-wide aggregate summary renders a Success entry covering
-    // all specs (the removed per-spec sidebar would have shown per-spec counts).
-    await expect(page.getByText(/Success/).first()).toBeVisible({
-      timeout: 15_000,
-    });
+    // The single plan-wide aggregate summary covers all specs (the removed
+    // per-spec sidebar would have shown per-spec counts). Clean checks read
+    // "No findings", never a count of passes (BYT-10819).
+    await expect(page.getByTestId("plan-check-row")).toHaveText(
+      "No findings",
+      { timeout: 15_000 },
+    );
   });
 });
 

@@ -265,7 +265,6 @@ export class PlanDetailPage {
   getSectionToggle(sectionName: string): Locator {
     return this.page
       .getByText(sectionName, { exact: true })
-      .first()
       .locator("..")
       .getByText(/Hide details|Show details/)
       .first();
@@ -312,7 +311,7 @@ export class PlanDetailPage {
   // P0 (error), P1 (warning) and Success entries, each rendered only when its
   // count > 0, and opens the results drawer on click. Distinct from "Run checks".
   checksSummary(): Locator {
-    return this.page.getByRole("button", { name: "Checks", exact: true });
+    return this.page.getByTestId("plan-check-row");
   }
 
   // A thread card by its root comment text, in either surface. Scope with
