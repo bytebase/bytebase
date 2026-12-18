@@ -383,7 +383,7 @@ describe("SubscriptionPage", () => {
     ).toEqual([
       "dynamic.subscription.features.FEATURE_APPROVAL_WORKFLOW.title",
       "dynamic.subscription.features.FEATURE_DATA_MASKING.title",
-      "subscription.plan.cloud.audit-days 7",
+      "dynamic.subscription.features.FEATURE_AUDIT_LOG.title",
     ]);
     expect(container).toHaveTextContent("4/18");
     expect(container).toHaveTextContent("subscription.plan.cloud.purchased 8");

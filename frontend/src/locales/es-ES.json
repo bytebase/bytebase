@@ -5246,7 +5246,6 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> puede estar restringido en {{currentPlan}}, actualice ahora para asegurar un uso adecuado.",
     "plan": {
       "cloud": {
-        "audit-days": "Historial de auditoría: {{days}} días",
         "billing-failed": "No se pudo verificar el estado de facturación. Actualiza antes de volver a intentarlo.",
         "cancel": "Cancelar plazas de pago",
         "checkout": "Continuar al pago",

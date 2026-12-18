@@ -552,13 +552,9 @@ function CloudPlanCard({
                     className="mt-0.5 size-4 shrink-0 text-accent"
                     aria-hidden="true"
                   />
-                  {feature === PlanFeature.FEATURE_AUDIT_LOG && auditDays > 0
-                    ? t("subscription.plan.cloud.audit-days", {
-                        days: auditDays,
-                      })
-                    : t(
-                        `dynamic.subscription.features.${PlanFeature[feature]}.title`
-                      )}
+                  {t(
+                    `dynamic.subscription.features.${PlanFeature[feature]}.title`
+                  )}
                 </li>
               ))}
             </ul>

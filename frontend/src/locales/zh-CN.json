@@ -5246,7 +5246,6 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan>在{{currentPlan}}将会受限，请尽快升级以确保正常使用。",
     "plan": {
       "cloud": {
-        "audit-days": "可查看最近 {{days}} 天的审计记录",
         "billing-failed": "无法确认账单状态。请刷新后重试。",
         "cancel": "取消付费席位",
         "checkout": "前往结账",
