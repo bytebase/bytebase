@@ -19,7 +19,7 @@ priorities.
 |---|---|---|
 | Admin allows it | On by default, in Read-only | **Blocks:** an admin cannot leave a project out. **Hurts:** Read-only also refuses proposing a change, and the only other choice allows direct writes too |
 | Set up the AI tool | One command or a few steps for the main tools | **Hurts:** some tools people use have no steps on the page, and the registries do not list Bytebase |
-| Sign in and agree | Claude, Claude Code, Codex, ChatGPT and the Google Antigravity app connect | **Blocks:** Antigravity's Remote Agents are refused. **Hurts:** the consent page is long, and its buttons can be off screen |
+| Sign in and agree | Claude, Claude Code, Codex, ChatGPT and the Google Antigravity app connect | **Blocks:** Antigravity's Remote Agents are refused. **Hurts:** the consent page is long, its buttons can be off screen, and the AI tool's name is easy to miss |
 | Read data | Works | **Hurts:** the database picker can open folded, so it looks empty |
 | Change data and approve | Works in a client that shows forms | **Blocks:** an unattended agent cannot approve. **Hurts:** Claude Desktop's Code tab shows no form, so approvals and admin changes are refused with a link to the console |
 | Keep using it | Sign-in renews itself | **May block later:** clients are moving to a protocol version that Bytebase refuses |
@@ -94,7 +94,7 @@ ranked here.
 | Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Change and approve | P0 | A customer's unattended agents stop at every approval |
 | Setup for each AI tool ([BYT-10593](https://linear.app/bytebase/issue/BYT-10593)) | Set up | P1 | Tools people use are missing from the page |
 | Customized mode | Admin allows it | P1 | Agents cannot propose changes unless the admin also allows direct writes |
-| Consent page layout | Sign in | P1 | The buttons can be off screen |
+| Consent page layout | Sign in | P1 | The buttons can be off screen, and the AI tool's name is easy to miss |
 | Connection choices | Sign in | P1 | Every connection gets all that the workspace allows |
 | Confirming in Claude Desktop ([BYT-10624](https://linear.app/bytebase/issue/BYT-10624)) | Change and approve | P1 | The user has to leave for the console |
 | Picker and form display ([BYT-10573](https://linear.app/bytebase/issue/BYT-10573)) | Read data | P1 | A folded picker looks as if it has no options |
@@ -300,6 +300,13 @@ Confirmations have no single standard.
 
 A layout already built on a branch keeps Deny and Allow on screen at phone sizes. It lands first,
 because later enhancements change the same page.
+
+**The title names the AI tool,** as in "Connect Google Antigravity to Bytebase". Today every tool gets
+the title "Authorization Request", and the name is in the grey line under it. The buttons keep their
+fixed labels, Deny and Allow access, so they fit side by side at phone sizes in every language.
+
+The name is the one the tool registered with, and registering needs no sign-in. The page shows it as
+the name the tool gave, not as proof of who is asking.
 
 ### Connection choices (P1)
 
@@ -509,7 +516,7 @@ estimate until each design doc has its own slice plan.
 | 3 | Allowed projects: settings page | P0 | 2 |
 | 4 | Skipping confirmations: design doc, address options in sign-in, setting and enforcement | P0 | 2 |
 | 5 | Skipping confirmations: settings, Connect option and consent page | P0 | 3, 4 and 6 |
-| 6 | Consent page layout, already built on a branch | P1 | Any time, before 5 |
+| 6 | Consent page layout, already built on a branch, and its title | P1 | Any time, before 5 |
 | 7 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 4 |
 | 8 | Setup: tool tests, connector and failed sign-in log | P1 | 1 |
 | 9 | Customized: design doc, row table and enforcement | P1 | 2 |
