@@ -65,6 +65,7 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
   confirmations, projects and the full capability list.
 - **The consent page shows the result only.** It does not say what the address set, or what the admin
   ruled out.
+- **The consent page's title names the AI tool.** The buttons keep their fixed labels.
 - **An admin picks which confirmations may be skipped** from a list of every action that asks. No
   action is fixed as always asking.
 - **A user sets skips per connection, in the connection's address.** The consent page shows the result.
