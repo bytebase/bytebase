@@ -1,0 +1,360 @@
+{
+  "settings": {
+    "sensitive-data": {
+      "semantic-types": {
+        "template": {
+          "bb-default": {
+            "algorithm": {
+              "description": "ستُخفى كل القيم وتظهر على هيئة \"******\"",
+              "title": "القناع الكامل"
+            },
+            "description": "نوع افتراضي مع إخفاء كامل",
+            "title": "افتراضي"
+          },
+          "bb-default-partial": {
+            "algorithm": {
+              "description": "احتفظ بالبيانات الأصلية في الوسط فقط، واستبدل البداية والنهاية بـ \"**\".\nمثلاً، سيُخفى \"address\" على هيئة \"**dre**\".",
+              "title": "قناع النطاق"
+            },
+            "description": "نوع افتراضي جزئي مع إخفاء جزئي",
+            "title": "افتراضي جزئي"
+          }
+        }
+      }
+    }
+  },
+  "subscription": {
+    "features": {
+      "FEATURE_AI_QUERY_EXPLANATION": {
+        "desc": "احصل على شروح بالذكاء الاصطناعي لاستعلامات SQL المعقدة.",
+        "title": "شرح الاستعلام بالذكاء الاصطناعي"
+      },
+      "FEATURE_AI_QUERY_SUGGESTIONS": {
+        "desc": "احصل على اقتراحات استعلامات وتوصيات فهارس بالذكاء الاصطناعي.",
+        "title": "اقتراحات الاستعلام بالذكاء الاصطناعي"
+      },
+      "FEATURE_AI_SQL_REVIEW": {
+        "desc": "يراجع نموذج ذكاء اصطناعي SQL كل طلب وفق سياساتك، ويعلّق على المخاطر التي يجدها.",
+        "title": "مراجعة SQL بالذكاء الاصطناعي"
+      },
+      "FEATURE_API_INTEGRATION_GUIDANCE": {
+        "desc": "توثيق وإرشادات لتكاملات واجهة برمجة التطبيقات.",
+        "title": "إرشادات تكامل واجهة البرمجة"
+      },
+      "FEATURE_APPROVAL_WORKFLOW": {
+        "desc": "اضبط مستويات المخاطر ومسارات الموافقة لمختلف المهام.",
+        "title": "سير عمل الموافقة"
+      },
+      "FEATURE_AUDIT_LOG": {
+        "desc": "تتبّع كل العمليات التي ينفذها المستخدمون في مساحة العمل.",
+        "title": "سجل التدقيق"
+      },
+      "FEATURE_AUTOMATIC_BACKUP_BEFORE_DATA_CHANGES": {
+        "desc": "انسخ البيانات احتياطياً تلقائياً قبل إجراء التغييرات.",
+        "title": "النسخ الاحتياطي التلقائي"
+      },
+      "FEATURE_AUTO_COMPLETE": {
+        "desc": "إكمال تلقائي ذكي لـ SQL داخل المحرر.",
+        "title": "الإكمال التلقائي"
+      },
+      "FEATURE_BATCH_QUERY": {
+        "desc": "نفّذ الاستعلامات على عدة قواعد بيانات في الوقت نفسه.",
+        "title": "استعلام دفعي"
+      },
+      "FEATURE_COMMUNITY_SUPPORT": {
+        "desc": "احصل على المساعدة من مجتمع Bytebase.",
+        "title": "دعم المجتمع"
+      },
+      "FEATURE_COMPARE_AND_SYNC_SCHEMA": {
+        "desc": "قارن المخططات بين قواعد البيانات ومزامن الفروقات.",
+        "title": "مقارنة المخطط ومزامنته"
+      },
+      "FEATURE_CUSTOM_INSTANCE_CONNECTION_LIMIT": {
+        "desc": "اضبط الحد الأقصى لاتصالات قواعد البيانات.",
+        "title": "حد اتصالات مثيل مخصص"
+      },
+      "FEATURE_CUSTOM_INSTANCE_SYNC_TIME": {
+        "desc": "خصّص فترات مزامنة قواعد البيانات وإعداداتها.",
+        "title": "وقت مزامنة مثيل مخصص"
+      },
+      "FEATURE_CUSTOM_LOGO": {
+        "desc": "خصّص الشعار الخاص بمؤسستك.",
+        "title": "شعار مخصص"
+      },
+      "FEATURE_CUSTOM_MSA": {
+        "desc": "شروط اتفاقية خدمة رئيسية مخصصة.",
+        "title": "MSA مخصص"
+      },
+      "FEATURE_CUSTOM_ROLES": {
+        "desc": "حدّد أدواراً مخصصة بصلاحيات محددة لمؤسستك.",
+        "title": "أدوار مخصصة"
+      },
+      "FEATURE_DASHBOARD_ANNOUNCEMENT": {
+        "desc": "اعرض إعلانات مخصصة في لوحة التحكم.",
+        "title": "إعلان لوحة التحكم"
+      },
+      "FEATURE_DATABASE_CHANGE": {
+        "desc": "الوظيفة الأساسية لإدارة تغييرات قواعد البيانات.",
+        "title": "تغيير قاعدة البيانات"
+      },
+      "FEATURE_DATABASE_CHANGELOG": {
+        "desc": "تتبّع كل تغييرات المخطط والبيانات في قاعدة البيانات.",
+        "title": "سجل تغييرات قاعدة البيانات"
+      },
+      "FEATURE_DATABASE_GROUPS": {
+        "desc": "جمّع قواعد البيانات للعمليات الدفعية وإدارتها.",
+        "title": "مجموعات قواعد البيانات"
+      },
+      "FEATURE_DATA_CLASSIFICATION": {
+        "desc": "صنّف البيانات وعلّمها حسب مستويات الحساسية.",
+        "title": "تصنيف البيانات"
+      },
+      "FEATURE_DATA_EXPORT": {
+        "desc": "صدّر نتائج الاستعلام بصيغ متعددة.",
+        "title": "تصدير البيانات"
+      },
+      "FEATURE_DATA_MASKING": {
+        "desc": "حدّد أعمدة الجداول كبيانات حساسة، وأخفِ نتائج الاستعلام.",
+        "title": "إخفاء البيانات"
+      },
+      "FEATURE_DATA_OFFLINE_EXPORT": {
+        "desc": "صدّر البيانات للاستخدام والتحليل دون اتصال.",
+        "title": "تصدير البيانات دون اتصال"
+      },
+      "FEATURE_DECLARATIVE_SCHEMA_MIGRATION": {
+        "desc": "حدّد حالة المخطط المطلوبة، ودع Bytebase تتولى الترحيل.",
+        "title": "ترحيل المخطط التصريحي"
+      },
+      "FEATURE_DEDICATED_SUPPORT_WITH_SLA": {
+        "desc": "دعم بأولوية مع أوقات استجابة مضمونة.",
+        "title": "دعم مخصص مع SLA"
+      },
+      "FEATURE_DIRECTORY_SYNC": {
+        "desc": "زامن المستخدمين والمجموعات من Entra ID إلى Bytebase.",
+        "title": "مزامنة الدليل"
+      },
+      "FEATURE_DISALLOW_PASSWORD_SIGNIN": {
+        "desc": "اشترط مصادقة SSO فقط لتسجيل دخول المستخدمين.",
+        "title": "تعطيل تسجيل الدخول بكلمة المرور"
+      },
+      "FEATURE_DISALLOW_SELF_SERVICE_SIGNUP": {
+        "desc": "اشترط دعوة من المسؤول لتسجيل المستخدمين الجدد.",
+        "title": "تعطيل التسجيل الذاتي"
+      },
+      "FEATURE_EMAIL_SUPPORT": {
+        "desc": "دعم مباشر عبر البريد الإلكتروني من فريق Bytebase.",
+        "title": "الدعم عبر البريد الإلكتروني"
+      },
+      "FEATURE_ENTERPRISE_SSO": {
+        "desc": "تسجيل دخول موحّد مع موفّري SAML وOIDC وOAuth.",
+        "title": "SSO للمؤسسات"
+      },
+      "FEATURE_ENVIRONMENT_MANAGEMENT": {
+        "desc": "أدِر بيئات النشر المختلفة واضبطها.",
+        "title": "إدارة البيئات"
+      },
+      "FEATURE_ENVIRONMENT_TIERS": {
+        "desc": "حدّد مستويات البيئات مثل الإنتاج والتطوير.",
+        "title": "مستويات البيئات"
+      },
+      "FEATURE_EXTERNAL_SECRET_MANAGER": {
+        "desc": "استخدم Vault أو عنوان URL مخصصاً كسر خارجي لكلمة مرور قاعدة البيانات.",
+        "title": "مدير أسرار خارجي"
+      },
+      "FEATURE_GIT_BASED_SCHEMA_VERSION_CONTROL": {
+        "desc": "راجع تغييرات SQL في طلبات السحب بنظام VCS مع فحوص آلية.",
+        "title": "التحكم بإصدارات المخطط عبر Git"
+      },
+      "FEATURE_GOOGLE_AND_GITHUB_SSO": {
+        "desc": "سجّل الدخول بحسابات Google أو GitHub.",
+        "title": "SSO عبر Google وGitHub"
+      },
+      "FEATURE_IAM": {
+        "desc": "نظام تحكم دقيق في الوصول قائم على الأدوار.",
+        "title": "إدارة الهوية والوصول"
+      },
+      "FEATURE_IM_NOTIFICATIONS": {
+        "desc": "أرسل الإشعارات إلى منصات الرسائل الفورية مثل Slack وTeams.",
+        "title": "إشعارات الرسائل الفورية"
+      },
+      "FEATURE_INSTANCE_CONNECTION_IAM_AUTHENTICATION": {
+        "desc": "استخدم IAM لمزود السحابة للمصادقة على قاعدة البيانات.",
+        "title": "مصادقة IAM"
+      },
+      "FEATURE_INSTANCE_CONNECTION_OVER_SSH_TUNNEL": {
+        "desc": "اتصل بالمثيلات عبر أنفاق SSH لتعزيز الأمان.",
+        "title": "اتصال عبر نفق SSH"
+      },
+      "FEATURE_INSTANCE_READ_ONLY_CONNECTION": {
+        "desc": "اتصل بالنسخ المتماثلة لتنفيذ العمليات للقراءة فقط.",
+        "title": "اتصال للقراءة فقط"
+      },
+      "FEATURE_INSTANCE_SSL_CONNECTION": {
+        "desc": "أمّن اتصالات قواعد البيانات بتشفير SSL/TLS.",
+        "title": "اتصال SSL"
+      },
+      "FEATURE_JIT": {
+        "desc": "اسمح للمستخدمين بطلب منح وصول محدودة الزمن بعد الموافقة.",
+        "title": "منح الوصول"
+      },
+      "FEATURE_MULTI_DATABASE_BATCH_CHANGES": {
+        "desc": "طبّق التغيير نفسه على عدة قواعد بيانات عبر مختلف المستأجرين أو الأقسام.",
+        "title": "تغييرات دفعية على عدة قواعد بيانات"
+      },
+      "FEATURE_NATURAL_LANGUAGE_TO_SQL": {
+        "desc": "حوّل استعلامات اللغة الطبيعية إلى SQL باستخدام الذكاء الاصطناعي.",
+        "title": "من اللغة الطبيعية إلى SQL"
+      },
+      "FEATURE_ONE_CLICK_DATA_ROLLBACK": {
+        "desc": "تراجع بسرعة عن تغييرات البيانات بنقرة واحدة.",
+        "title": "التراجع عن البيانات بنقرة واحدة"
+      },
+      "FEATURE_ONLINE_SCHEMA_CHANGE": {
+        "desc": "نفّذ تغييرات المخطط على الجداول الكبيرة مع أقل قدر من الأقفال.",
+        "title": "تغيير المخطط عبر الإنترنت"
+      },
+      "FEATURE_PASSWORD_RESTRICTIONS": {
+        "desc": "فرض تعقيد كلمات المرور ومتطلبات الأمان.",
+        "title": "قيود كلمة المرور"
+      },
+      "FEATURE_PRE_DEPLOYMENT_SQL_REVIEW": {
+        "desc": "طبّق أفضل ممارسات SQL مع أكثر من 100 قاعدة فحص وفحوص تناسق المخطط.",
+        "title": "مراجعة SQL القائمة على القواعد"
+      },
+      "FEATURE_PROGRESSIVE_ENVIRONMENT_DEPLOYMENT": {
+        "desc": "انشر التغييرات تدريجياً عبر البيئات المختلفة.",
+        "title": "النشر التدريجي عبر البيئات"
+      },
+      "FEATURE_PROJECT_MANAGEMENT": {
+        "desc": "أدِر المشاريع ونظّمها بقدرات متقدمة.",
+        "title": "إدارة المشاريع"
+      },
+      "FEATURE_QUERY_HISTORY": {
+        "desc": "اطلع على كامل سجل تنفيذ الاستعلامات مع إمكانية البحث.",
+        "title": "سجل الاستعلامات"
+      },
+      "FEATURE_QUERY_POLICY": {
+        "desc": "اضبط قيود الاستعلام والصلاحيات المتقدمة.",
+        "title": "سياسة الاستعلام"
+      },
+      "FEATURE_REQUEST_ROLE_WORKFLOW": {
+        "desc": "يستطيع المستخدمون طلب أدوار المشروع عبر سير عمل للموافقة.",
+        "title": "سير عمل طلب الدور"
+      },
+      "FEATURE_RESTRICT_COPYING_DATA": {
+        "desc": "تحكم في صلاحية المستخدمين بنسخ البيانات من نتائج الاستعلام.",
+        "title": "تقييد نسخ البيانات"
+      },
+      "FEATURE_RISK_ASSESSMENT": {
+        "desc": "قيّم مستوى مخاطر تغييرات قواعد البيانات وصنّفه.",
+        "title": "تقييم المخاطر"
+      },
+      "FEATURE_ROADMAP_PRIORITIZATION": {
+        "desc": "أثّر في أولويات تطوير الميزات.",
+        "title": "ترتيب أولويات خارطة الطريق"
+      },
+      "FEATURE_ROLLOUT_POLICY": {
+        "desc": "تحكّم فيما إذا كانت مهمة تغيير المخطط تتطلب نشراً يدوياً.",
+        "title": "سياسة النشر"
+      },
+      "FEATURE_SAVED_AND_SHARED_SQL_SCRIPTS": {
+        "desc": "احفظ نصوص SQL وشاركها مع أعضاء الفريق.",
+        "title": "نصوص SQL المحفوظة والمشاركة"
+      },
+      "FEATURE_SCHEDULED_ROLLOUT_TIME": {
+        "desc": "جدوِل تغييرات قواعد البيانات لتُنفَّذ في وقت محدد.",
+        "title": "وقت نشر مجدول"
+      },
+      "FEATURE_SCHEMA_DIAGRAM": {
+        "desc": "اعرض مخطط قاعدة البيانات بمخططات تفاعلية.",
+        "title": "مخطط البنية"
+      },
+      "FEATURE_SCHEMA_EDITOR": {
+        "desc": "تعديل مرئي للمخطط بواجهة السحب والإفلات.",
+        "title": "محرر المخطط"
+      },
+      "FEATURE_SCIM": {
+        "desc": "نظام دعم إدارة الهويات عبر النطاقات.",
+        "title": "SCIM"
+      },
+      "FEATURE_SHAREPOINT_EXPORT": {
+        "desc": "ارفع عمليات تصدير محرر SQL إلى مكتبات مستندات SharePoint.",
+        "title": "تصدير إلى SharePoint"
+      },
+      "FEATURE_SQL_EDITOR_ADMIN_MODE": {
+        "desc": "الوصول إلى الوظائف الإدارية في محرر SQL.",
+        "title": "وضع المسؤول في محرر SQL"
+      },
+      "FEATURE_TERRAFORM_PROVIDER": {
+        "desc": "أدِر موارد Bytebase باستخدام Terraform.",
+        "title": "موفّر Terraform"
+      },
+      "FEATURE_TOKEN_DURATION_CONTROL": {
+        "desc": "اضبط مدة رمز الوصول ورمز التحديث.",
+        "title": "التحكم في مدة الرموز"
+      },
+      "FEATURE_TWO_FA": {
+        "desc": "أضف طبقة أمان إضافية بالتحقق عبر تطبيق المصادقة.",
+        "title": "المصادقة الثنائية"
+      },
+      "FEATURE_USER_EMAIL_DOMAIN_RESTRICTION": {
+        "desc": "قصر تسجيل الدخول على المستخدمين من نطاقات بريد إلكتروني محددة.",
+        "title": "تقييد نطاق البريد الإلكتروني"
+      },
+      "FEATURE_USER_GROUPS": {
+        "desc": "نظّم المستخدمين في مجموعات لتسهيل الإدارة.",
+        "title": "مجموعات المستخدمين"
+      },
+      "FEATURE_WATERMARK": {
+        "desc": "اعرض علامات مائية مرئية مع معلومات المستخدم على الصفحات.",
+        "title": "علامة مائية"
+      },
+      "FEATURE_WEB_BASED_SQL_EDITOR": {
+        "desc": "نفّذ استعلامات SQL مباشرة من واجهة الويب.",
+        "title": "محرر SQL عبر الويب"
+      }
+    },
+    "purchase": {
+      "features": {
+        "enterprise": {
+          "2fa": "المصادقة الثنائية وسياسات المصادقة المتقدمة",
+          "approval": "تقييم المخاطر وسير عمل الموافقة",
+          "audit-log": "تسجيل تدقيق كامل",
+          "branding": "هوية مخصصة وعلامات مائية",
+          "custom-limits": "حدود مخصصة للمستخدمين والمثيلات",
+          "everything": "كل ما في Pro، إضافةً إلى:",
+          "limits": "حدود مخصصة حسب الاحتياج",
+          "masking": "إخفاء البيانات وتصنيفها",
+          "roles": "أدوار مخصصة وسير عمل لطلب الأدوار",
+          "scim": "توفير المستخدمين عبر SCIM ومزامنة الدليل",
+          "secret": "تكامل مدير الأسرار الخارجي",
+          "sso": "SSO للمؤسسات (OAuth2 مخصص وOIDC وLDAP)",
+          "support": "دعم مخصص مع SLA"
+        },
+        "free": {
+          "backup": "نسخ احتياطي تلقائي وتراجع بنقرة واحدة",
+          "dcm": "إدارة كاملة لتغييرات قواعد البيانات",
+          "git": "التحكم بالإصدارات عبر Git وترحيل المخطط",
+          "iam": "ميزات IAM والأمان الأساسية",
+          "limits": "حتى 20 مستخدماً و10 مثيلات",
+          "schema": "مخططات قواعد البيانات وتصدير البيانات",
+          "sql-editor": "محرر SQL عبر الويب مع مساعدة الذكاء الاصطناعي",
+          "sql-review": "مراجعة SQL مع أكثر من 200 قاعدة",
+          "support": "دعم المجتمع"
+        },
+        "pro": {
+          "audit-log": "تسجيل تدقيق محدود",
+          "batch-query": "إمكانات الاستعلام الدفعي",
+          "db-groups": "مجموعات قواعد البيانات",
+          "everything": "كل ما في Free، إضافةً إلى:",
+          "groups": "إدارة مجموعات المستخدمين",
+          "limits": "مستخدمون غير محدودين بسعر 20$ للمستخدم شهرياً، و10 مثيلات",
+          "query-policy": "سياسات الاستعلام للحوكمة",
+          "read-only": "اتصالات المثيلات للقراءة فقط",
+          "sso": "SSO عبر Google وGitHub",
+          "support": "الدعم عبر البريد الإلكتروني"
+        }
+      }
+    }
+  }
+}
