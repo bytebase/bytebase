@@ -178,9 +178,10 @@ name a project in a field the resolver does not read, and each has an extractor:
 | `WorkloadIdentityService/GetWorkloadIdentity` | `name` | The project in the identity's email; a workspace identity names none |
 
 A `project` term in a list's `filter` names that project too, wherever the method takes one
-(`InstanceService/ListInstances`, `GroupService/ListGroups` and any other). So does every name in a
-batch's repeated field (`tasks`, `task_runs`), since `BatchRunTasks` and its siblings select tasks
-by ID under the parent and drop the project the name carries.
+(`InstanceService/ListInstances`, `GroupService/ListGroups` and any other). So does a name whose
+project the handler drops, reading the ID under the request's own project: every name in a batch's
+repeated field (`tasks`, `task_runs`) of `BatchRunTasks` and its siblings, and an issue's `plan` in
+`CreateIssue` and `UpdateIssue`.
 
 Other references a request carries beyond its main resource are already held to that resource's
 project by their handlers: plan spec targets, sheets and releases (`validateSpecs`), release check
@@ -263,7 +264,7 @@ calls are the ones that write a plan or start its checks (create or update a pla
 `allow_missing` creates; run plan checks; check a release) and the ones that can move an issue
 toward a rollout (create or update an issue, approve it, run its review, resolve a review thread,
 create a rollout, run tasks). An issue call is judged by every target of the plan the handler uses:
-the stored issue's plan, or, for an issue the call creates, the sent plan's ID in the issue's own
+the stored issue's plan, or, for an issue the call creates (`allow_missing` on an update), the sent plan's ID in the issue's own
 project, since the handler ignores the project the plan name carries. Reopening a thread releases
 nothing and is not judged. Running tasks is judged by the targets the named tasks hold in the
 parent's plan, read in one query, since a task keeps the target it was created with; a named task

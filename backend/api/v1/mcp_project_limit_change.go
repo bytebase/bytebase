@@ -344,7 +344,7 @@ func updateIssueTargets(ctx context.Context, s *store.Store, msg any) ([]string,
 		return nil, err
 	}
 	targets, found, err := issuePlanTargetsIfFound(ctx, s, r.GetIssue().GetName())
-	if err != nil || found {
+	if err != nil || found || !r.GetAllowMissing() {
 		return targets, err
 	}
 	projectID, _, err := common.GetProjectIDIssueUID(r.GetIssue().GetName())

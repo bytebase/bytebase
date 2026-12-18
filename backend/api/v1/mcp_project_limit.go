@@ -91,10 +91,10 @@ var mcpProjectLimitTable = map[string]mcpProjectLimitEntry{
 	v1connect.InstanceServiceBatchSyncInstancesProcedure: {workspace: true, sharedInstance: true},
 
 	v1connect.IssueServiceGetIssueProcedure:                mcpLimitProject,
-	v1connect.IssueServiceCreateIssueProcedure:             {changes: createIssueTargets},
+	v1connect.IssueServiceCreateIssueProcedure:             {projects: issuePlanProjects, changes: createIssueTargets},
 	v1connect.IssueServiceListIssuesProcedure:              {workspace: true, filter: filterIssues},
 	v1connect.IssueServiceSearchIssuesProcedure:            {workspace: true, projects: parentProject, filter: filterIssues},
-	v1connect.IssueServiceUpdateIssueProcedure:             {changes: updateIssueTargets},
+	v1connect.IssueServiceUpdateIssueProcedure:             {projects: issuePlanProjects, changes: updateIssueTargets},
 	v1connect.IssueServiceListIssueCommentsProcedure:       mcpLimitProject,
 	v1connect.IssueServiceGetIssueCommentProcedure:         mcpLimitProject,
 	v1connect.IssueServiceCreateIssueCommentProcedure:      mcpLimitProject,
@@ -397,6 +397,24 @@ func requiredNameProject(msg any) []string {
 		return []string{""}
 	}
 	return []string{projectOfName(m.GetName())}
+}
+
+// issuePlanProjects returns the project an issue's plan names: the handler
+// reads the plan's ID under the issue's project and drops the one it carries.
+func issuePlanProjects(msg any) []string {
+	var plan string
+	switch r := msg.(type) {
+	case *v1pb.CreateIssueRequest:
+		plan = r.GetIssue().GetPlan()
+	case *v1pb.UpdateIssueRequest:
+		plan = r.GetIssue().GetPlan()
+	default:
+		return []string{""}
+	}
+	if plan == "" {
+		return nil
+	}
+	return []string{projectOfName(plan)}
 }
 
 // batchNameProjects returns the project of every task or task run a batch
