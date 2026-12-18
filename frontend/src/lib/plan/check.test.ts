@@ -8,12 +8,17 @@ import {
   PlanCheckRun_Status,
   PlanCheckRunSchema,
 } from "@/types/proto-es/v1/plan_service_pb";
-import { Advice_Level } from "@/types/proto-es/v1/sql_service_pb";
+import { CheckReleaseResponse_CheckResultSchema } from "@/types/proto-es/v1/release_service_pb";
+import { Advice_Level, AdviceSchema } from "@/types/proto-es/v1/sql_service_pb";
 import {
+  classifyPlanCheckResult,
   getFilteredResultGroups,
+  getPlanCheckDisplay,
+  getPlanCheckDisplayWithFallback,
   getPlanCheckSummary,
   getPlanCheckSummaryWithFallback,
   planCheckRunListForSpec,
+  transformReleaseCheckResultsToPlanCheckRuns,
 } from "./check";
 
 describe("plan check helpers", () => {
@@ -173,5 +178,278 @@ describe("planCheckRunListForSpec", () => {
   test("gives each change on one database only its own sheet's results", () => {
     expect(titles(SHEET_A)).toEqual(["a", "old"]);
     expect(titles(SHEET_B)).toEqual(["b", "old"]);
+  });
+});
+
+describe("classifyPlanCheckResult", () => {
+  const ADVISE = PlanCheckRun_Result_Type.STATEMENT_ADVISE;
+  const REPORT = PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT;
+  const GHOST = PlanCheckRun_Result_Type.GHOST_SYNC;
+  const result = (
+    type: PlanCheckRun_Result_Type,
+    status: Advice_Level,
+    code = 0
+  ) => create(PlanCheckRun_ResultSchema, { type, status, code });
+
+  test.each([
+    ["an advise ERROR", result(ADVISE, Advice_Level.ERROR), "p0"],
+    ["a report ERROR (syntax error)", result(REPORT, Advice_Level.ERROR, 201), "p0"],
+    ["a failed gh-ost dry run", result(GHOST, Advice_Level.ERROR), "p0"],
+    ["an advise WARNING", result(ADVISE, Advice_Level.WARNING), "p1"],
+    ["a report estimate", result(REPORT, Advice_Level.SUCCESS), "estimate"],
+    ["an incomplete estimate", result(REPORT, Advice_Level.WARNING, 218), "estimate"],
+    ["an advise skipped for the engine", result(ADVISE, Advice_Level.SUCCESS, 3), "not-reviewed"],
+    ["a clean advise", result(ADVISE, Advice_Level.SUCCESS), "clean"],
+    ["a gh-ost dry run that succeeded", result(GHOST, Advice_Level.SUCCESS), "clean"],
+  ])("%s is %s", (_, input, want) => {
+    expect(classifyPlanCheckResult(input)).toBe(want);
+  });
+});
+
+describe("getPlanCheckDisplay", () => {
+  const A = "instances/prod/databases/a";
+  const B = "instances/prod/databases/b";
+  const C = "instances/prod/databases/c";
+  const advise = (
+    target: string,
+    status: Advice_Level,
+    extra: Partial<{ code: number; content: string; line: number }> = {}
+  ) =>
+    create(PlanCheckRun_ResultSchema, {
+      type: PlanCheckRun_Result_Type.STATEMENT_ADVISE,
+      target,
+      status,
+      code: extra.code ?? 0,
+      content: extra.content ?? "",
+      sheetSha256: "s1",
+      report:
+        extra.line === undefined
+          ? undefined
+          : {
+              case: "sqlReviewReport",
+              value: { startPosition: { line: extra.line, column: 1 } },
+            },
+    });
+  const report = (
+    target: string,
+    status = Advice_Level.SUCCESS,
+    extra: Partial<{ code: number; content: string; line: number }> = {}
+  ) =>
+    create(PlanCheckRun_ResultSchema, {
+      ...advise(target, status, extra),
+      type: PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT,
+    });
+  const done = (...results: ReturnType<typeof advise>[]) => [
+    create(PlanCheckRunSchema, { status: PlanCheckRun_Status.DONE, results }),
+  ];
+
+  test("no run, running, and stopped", () => {
+    expect(getPlanCheckDisplay([])).toEqual({ state: "none" });
+    expect(
+      getPlanCheckDisplay([
+        create(PlanCheckRunSchema, { status: PlanCheckRun_Status.RUNNING }),
+      ])
+    ).toEqual({ state: "running" });
+    expect(
+      getPlanCheckDisplay([
+        create(PlanCheckRunSchema, {
+          status: PlanCheckRun_Status.FAILED,
+          error: "database group not found",
+        }),
+      ])
+    ).toEqual({ state: "stopped", error: "database group not found" });
+    expect(
+      getPlanCheckDisplay([
+        create(PlanCheckRunSchema, { status: PlanCheckRun_Status.CANCELED }),
+      ]).state
+    ).toBe("stopped");
+  });
+
+  test("a P1 beside an estimate counts the P1 only", () => {
+    const p1 = advise(A, Advice_Level.WARNING);
+    expect(getPlanCheckDisplay(done(p1, report(A)))).toEqual({
+      state: "done",
+      p0: 0,
+      p1: 1,
+      findings: [{ target: A, results: [p1] }],
+      clean: [],
+      notReviewed: [],
+    });
+  });
+
+  test("an incomplete estimate is not a finding", () => {
+    const display = getPlanCheckDisplay(
+      done(
+        advise(A, Advice_Level.SUCCESS),
+        report(A, Advice_Level.WARNING, { code: 218 })
+      )
+    );
+    expect(display).toMatchObject({ p0: 0, p1: 0, clean: [A] });
+  });
+
+  test("sorts databases into findings, clean and not reviewed", () => {
+    const p0 = advise(A, Advice_Level.ERROR, { line: 3 });
+    const p1 = advise(A, Advice_Level.WARNING);
+    expect(
+      getPlanCheckDisplay(
+        done(
+          p1,
+          p0,
+          report(A),
+          advise(B, Advice_Level.SUCCESS),
+          report(B),
+          advise(C, Advice_Level.SUCCESS, { code: 3 })
+        )
+      )
+    ).toEqual({
+      state: "done",
+      p0: 1,
+      p1: 1,
+      findings: [{ target: A, results: [p0, p1] }],
+      clean: [B],
+      notReviewed: [C],
+    });
+  });
+
+  test("a database with only estimates, as under SQL Review V2, is clean", () => {
+    expect(getPlanCheckDisplay(done(report(A)))).toMatchObject({
+      clean: [A],
+      notReviewed: [],
+    });
+  });
+
+  test("one syntax error reported by both checks counts once", () => {
+    const syntax = { code: 201, content: "syntax error at or near TABL", line: 1 };
+    expect(
+      getPlanCheckDisplay(
+        done(
+          advise(A, Advice_Level.ERROR, syntax),
+          report(A, Advice_Level.ERROR, syntax)
+        )
+      )
+    ).toMatchObject({ p0: 1 });
+    // Without a position the two cannot be told to be the same error.
+    const noPosition = { code: 1, content: "Syntax error" };
+    expect(
+      getPlanCheckDisplay(
+        done(
+          advise(A, Advice_Level.ERROR, noPosition),
+          report(A, Advice_Level.ERROR, noPosition)
+        )
+      )
+    ).toMatchObject({ p0: 2 });
+  });
+});
+
+describe("getPlanCheckDisplayWithFallback", () => {
+  const fromCounts = (counts?: Record<string, number>) =>
+    getPlanCheckDisplayWithFallback([], counts);
+
+  test("reads the plan's status counts until the run loads", () => {
+    expect(fromCounts(undefined)).toEqual({ state: "none" });
+    expect(fromCounts({})).toEqual({ state: "none" });
+    expect(fromCounts({ AVAILABLE: 1 })).toEqual({ state: "running" });
+    expect(fromCounts({ RUNNING: 1 })).toEqual({ state: "running" });
+    expect(fromCounts({ FAILED: 1, ERROR: 1 })).toEqual({
+      state: "stopped",
+      error: "",
+    });
+    expect(fromCounts({ CANCELED: 1 })).toEqual({ state: "stopped", error: "" });
+    expect(fromCounts({ DONE: 1, ERROR: 2, WARNING: 1, SUCCESS: 3 })).toEqual({
+      state: "done",
+      p0: 2,
+      p1: 1,
+      findings: [],
+      clean: [],
+      notReviewed: [],
+    });
+    expect(fromCounts({ DONE: 1, SUCCESS: 2 })).toMatchObject({
+      state: "done",
+      p0: 0,
+      p1: 0,
+    });
+  });
+
+  test("prefers the run once it has loaded", () => {
+    const run = create(PlanCheckRunSchema, { status: PlanCheckRun_Status.RUNNING });
+    expect(getPlanCheckDisplayWithFallback([run], { DONE: 1, ERROR: 1 })).toEqual(
+      { state: "running" }
+    );
+  });
+});
+
+describe("transformReleaseCheckResultsToPlanCheckRuns", () => {
+  const A = "instances/prod/databases/a";
+  const B = "instances/prod/databases/b";
+  const C = "instances/prod/databases/c";
+  const D = "instances/prod/databases/d";
+  const E = "instances/prod/databases/e";
+  const F = "instances/prod/databases/f";
+  const advice = (status: Advice_Level, code: number, content = "") =>
+    create(AdviceSchema, { status, code, content, title: "t" });
+
+  const runs = transformReleaseCheckResultsToPlanCheckRuns([
+    create(CheckReleaseResponse_CheckResultSchema, {
+      target: A,
+      affectedRows: 1204n,
+      advices: [advice(Advice_Level.WARNING, 209)],
+    }),
+    create(CheckReleaseResponse_CheckResultSchema, {
+      target: B,
+      affectedRows: 14n,
+      advices: [advice(Advice_Level.WARNING, 218, "EXPLAIN failed")],
+    }),
+    create(CheckReleaseResponse_CheckResultSchema, {
+      target: C,
+      affectedRows: 3n,
+      advices: [advice(Advice_Level.SUCCESS, 3)],
+    }),
+    create(CheckReleaseResponse_CheckResultSchema, {
+      target: D,
+      advices: [advice(Advice_Level.ERROR, 201)],
+    }),
+    create(CheckReleaseResponse_CheckResultSchema, { target: E }),
+    create(CheckReleaseResponse_CheckResultSchema, {
+      target: F,
+      advices: [advice(Advice_Level.WARNING, 218, "EXPLAIN failed")],
+    }),
+  ]);
+  const reportFor = (target: string) =>
+    runs[0].results.find(
+      (result) =>
+        result.target === target &&
+        result.type === PlanCheckRun_Result_Type.STATEMENT_SUMMARY_REPORT
+    );
+
+  test("findings and review coverage read as they do after creation", () => {
+    expect(getPlanCheckDisplay(runs)).toMatchObject({
+      state: "done",
+      p0: 1,
+      p1: 1,
+      clean: [B, E, F],
+      notReviewed: [C],
+    });
+  });
+
+  test("an estimate becomes a statement report, incomplete as a warning", () => {
+    expect(reportFor(A)).toMatchObject({
+      status: Advice_Level.SUCCESS,
+      report: { case: "sqlSummaryReport", value: { affectedRows: 1204n } },
+    });
+    expect(reportFor(B)).toMatchObject({
+      status: Advice_Level.WARNING,
+      content: "EXPLAIN failed",
+      report: { case: "sqlSummaryReport", value: { affectedRows: 14n } },
+    });
+    expect(reportFor(C)).toMatchObject({ status: Advice_Level.SUCCESS });
+    expect(reportFor(D)).toBeUndefined();
+  });
+
+  test("a zero estimate shows only when it is incomplete", () => {
+    expect(reportFor(E)).toBeUndefined();
+    expect(reportFor(F)).toMatchObject({
+      status: Advice_Level.WARNING,
+      report: { case: "sqlSummaryReport", value: { affectedRows: 0n } },
+    });
   });
 });
