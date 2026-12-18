@@ -219,6 +219,74 @@ func TestCheckReleaseSharesDatabaseDriver(t *testing.T) {
 	}
 }
 
+// An engine with neither a statement report nor SQL review is checked without
+// connecting, so a broken connection does not fail its files.
+func TestCheckReleaseWithoutDriver(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	_, err := stores.GetDB().ExecContext(ctx, `INSERT INTO db_schema (instance, db_name) SELECT instance, name FROM db`)
+	require.NoError(t, err)
+	dbFactory := dbfactory.New(stores, nil)
+	dbFactory.OpenDriver = func(context.Context, storepb.Engine, db.ConnectionConfig) (db.Driver, error) {
+		return nil, errors.New("connection refused")
+	}
+	for engine, want := range map[storepb.Engine]int{
+		storepb.Engine_CLICKHOUSE: 0,
+		storepb.Engine_MONGODB:    0,
+		storepb.Engine_POSTGRES:   1,
+	} {
+		_, err := stores.GetDB().ExecContext(ctx, `UPDATE instance SET metadata = jsonb_build_object('engine', $1::text, 'dataSources', '[{"id": "admin", "type": "ADMIN"}]'::jsonb) WHERE resource_id = 'prod'`, engine.String())
+		require.NoError(t, err, engine)
+		resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+			Parent:  common.FormatProject("project-a"),
+			Targets: []string{prodApp},
+			Release: &v1pb.Release{
+				Type:  v1pb.Release_VERSIONED,
+				Files: []*v1pb.Release_File{{Path: "1.sql", Version: "1", Statement: []byte("SELECT 1")}},
+			},
+		}))
+		require.NoError(t, err, engine)
+		require.Len(t, resp.Msg.Results, 1, engine)
+		require.Len(t, resp.Msg.Results[0].Advices, want, engine)
+	}
+}
+
+// The first database reports an error for every file, so the check stops once
+// the second has reported the maximum number of warnings about applied files.
+func TestCheckReleaseStopsAtMaximumAdvices(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	const fileCount = common.MaximumAdvicePerStatus + 10
+	_, err := stores.GetDB().ExecContext(ctx, `
+		UPDATE instance SET metadata = '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}' WHERE resource_id = 'prod';
+		INSERT INTO db_schema (instance, db_name) SELECT instance, name FROM db;
+		INSERT INTO revision (instance, db_name, version, payload) VALUES ('prod', 'orders', '1000', '{"type": "DECLARATIVE"}');
+		INSERT INTO revision (instance, db_name, version, payload)
+			SELECT 'prod', 'orders', version, '{"type": "VERSIONED", "sheetSha256": "applied"}' FROM generate_series(1, 100) version;
+	`)
+	require.NoError(t, err)
+	dbFactory := dbfactory.New(stores, nil)
+	dbFactory.OpenDriver = func(context.Context, storepb.Engine, db.ConnectionConfig) (db.Driver, error) {
+		return nil, errors.New("connection refused")
+	}
+
+	for _, releaseType := range []v1pb.Release_Type{v1pb.Release_VERSIONED, v1pb.Release_DECLARATIVE} {
+		var files []*v1pb.Release_File
+		for i := range fileCount {
+			version := strconv.Itoa(i + 1)
+			files = append(files, &v1pb.Release_File{Path: version + ".sql", Version: version, Statement: []byte("SELEC")})
+		}
+		resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+			Parent:  common.FormatProject("project-a"),
+			Targets: []string{prodApp, prodOrders},
+			Release: &v1pb.Release{Type: releaseType, Files: files},
+		}))
+		require.NoError(t, err, releaseType)
+		require.Len(t, resp.Msg.Results, fileCount+common.MaximumAdvicePerStatus, releaseType)
+		require.Equal(t, "Applied file has been modified", resp.Msg.Results[fileCount].Advices[0].Title, releaseType)
+	}
+}
+
 func TestReleaseSDLDropAdvices(t *testing.T) {
 	meta := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{
 		Name:   "public",

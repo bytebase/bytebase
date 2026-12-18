@@ -280,7 +280,10 @@ func (s *ReleaseService) checkVersionedFiles(ctx context.Context, project *store
 		reviewRules: reviewConfig.GetSqlReviewRules(),
 		aiAdvices:   s.lintReleaseFiles(ctx, database, unappliedFiles, customRules),
 	}
-	if len(unappliedFiles) > 0 {
+	engine := instance.Metadata.GetEngine()
+	_, hasReviewer := parser.Capability[v1review.Reviewer](engine)
+	needsDriver := hasReviewer || engines.Supports(engine, engines.StatementReport)
+	if needsDriver && len(unappliedFiles) > 0 {
 		checker.driver, checker.driverErr = s.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
 			// A live rule's probe switches to the database owner inside the driver, so the
 			// driver, not only the review context, must know the project is in tenant mode.
@@ -292,25 +295,22 @@ func (s *ReleaseService) checkVersionedFiles(ctx context.Context, project *store
 	}
 	prober, _ := db.As[odriver.Prober](checker.driver)
 	// The review applies each file to the final schema, so that one is a copy.
-	finalSchema := store.NewDatabaseMetadata(proto.CloneOf(schema.GetProto()), nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
+	finalSchema := store.NewDatabaseMetadata(proto.CloneOf(schema.GetProto()), nil, nil, engine, store.IsObjectCaseSensitive(instance))
 	checker.reviewContext = plancheck.ReviewContext(s.store, project, instance, database, schema, finalSchema, prober)
 
 	for _, file := range files {
 		result := &v1pb.CheckReleaseResponse_CheckResult{File: file.Path, Target: database.ResourceName()}
 		if sha256, ok := appliedSha256[file.Version]; ok {
-			if sha256 != file.SheetSha256 {
-				result.Advices = []*v1pb.Advice{{
-					Status:  v1pb.Advice_WARNING,
-					Code:    int32(code.Internal),
-					Title:   "Applied file has been modified",
-					Content: fmt.Sprintf("The file %q with version %q has already been applied to the database, but its content has been modified. Applied SHA256: %s, Release SHA256: %s", file.Path, file.Version, sha256, file.SheetSha256),
-				}}
-				results.add(result)
+			if sha256 == file.SheetSha256 {
+				continue
 			}
-			continue
-		}
-
-		if err := checker.check(ctx, file, result); err != nil {
+			result.Advices = []*v1pb.Advice{{
+				Status:  v1pb.Advice_WARNING,
+				Code:    int32(code.Internal),
+				Title:   "Applied file has been modified",
+				Content: fmt.Sprintf("The file %q with version %q has already been applied to the database, but its content has been modified. Applied SHA256: %s, Release SHA256: %s", file.Path, file.Version, sha256, file.SheetSha256),
+			}}
+		} else if err := checker.check(ctx, file, result); err != nil {
 			result.Advices = []*v1pb.Advice{{
 				Status:  v1pb.Advice_ERROR,
 				Code:    int32(code.Internal),
@@ -331,7 +331,8 @@ type versionedFileChecker struct {
 	instance *store.InstanceMessage
 	database *store.DatabaseMessage
 	schema   *store.DatabaseMetadata
-	// driver is shared by the files. If it failed to open, driverErr fails each file that needs it.
+	// driver is shared by the files, and nil for an engine whose checks need none.
+	// If it failed to open, driverErr fails each file that needs it.
 	driver        db.Driver
 	driverErr     error
 	reviewContext parser.Context
@@ -420,6 +421,9 @@ func (s *ReleaseService) checkDeclarativeFiles(ctx context.Context, instance *st
 						Content: fmt.Sprintf("The file %q has version %q, but there is an equal or higher version %q applied", file.Path, file.Version, applied),
 					}},
 				})
+				if results.full() {
+					return nil
+				}
 			}
 		}
 	}
