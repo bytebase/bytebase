@@ -232,6 +232,46 @@ describe("setConnection", () => {
     }
   });
 
+  test.each(["autosave", "different database", "different batch"])(
+    "rechecks target values during a pending switch: %s",
+    async (change) => {
+      const { setConnection } = await import("./actions");
+      const tab = {
+        id: "saved",
+        mode: "SAVED_QUERY",
+        savedQuery: "projects/p/savedQueries/q",
+        statement: "SELECT 42",
+        connection: {
+          instance: "instances/prod",
+          database: "instances/prod/databases/a",
+        },
+        batchQueryContext: { databases: [] as string[] },
+        status: "SAVING",
+      };
+      mocks.currentTabId = tab.id;
+      mocks.tabsById.set(tab.id, tab);
+      const save = Promise.withResolvers<void>();
+      mocks.maybeUpdateSavedQuery.mockImplementationOnce(
+        async ({ connectionChange }) => {
+          await save.promise;
+          return connectionChange.isCurrent() ? tab : undefined;
+        }
+      );
+      const pending = setConnection({ database, newTab: false });
+      const latest = structuredClone(tab);
+      latest.status = "CLEAN";
+      if (change === "different database") {
+        latest.connection.database = "instances/prod/databases/b";
+      }
+      if (change === "different batch") {
+        latest.batchQueryContext.databases.push("instances/prod/databases/b");
+      }
+      mocks.tabsById.set(tab.id, latest);
+      save.resolve();
+      expect(await pending).toBe(change === "autosave");
+    }
+  );
+
   test.each(["project changed", "read revoked", "write revoked", "superseded", "edited"])(
     "invalidates an in-flight saved worksheet connection when %s",
     async (reason) => {

@@ -1,3 +1,4 @@
+import { isEqual } from "lodash-es";
 import {
   ExternalLink,
   Link as LinkIcon,
@@ -126,8 +127,8 @@ export async function setConnection(options: {
           tab?.savedQuery === savedQuery &&
           tab.statement === currentTab.statement &&
           tab.title === currentTab.title &&
-          tab.connection === currentTab.connection &&
-          tab.batchQueryContext === currentTab.batchQueryContext &&
+          isEqual(tab.connection, currentTab.connection) &&
+          isEqual(tab.batchQueryContext, currentTab.batchQueryContext) &&
           canSelectDatabase(projectName, mode) &&
           !!liveSheet &&
           isSavedQueryReadableV1(liveSheet) &&
