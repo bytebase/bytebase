@@ -651,6 +651,73 @@ describe("ConnectionPane", () => {
     }
   );
 
+  test.each([
+    ["missing group", "valid"],
+    ["rejected lookup", "valid"],
+    ["missing database", "valid"],
+    ["unknown database", "valid"],
+    ["missing group", "empty"],
+  ])("handles removal with %s followed by a %s group", async (failure, next) => {
+    const removed = "instances/x/databases/a";
+    const remaining = "instances/x/databases/b";
+    const first = "projects/p/databaseGroups/first";
+    const second = "projects/p/databaseGroups/second";
+    const databaseGroups = [first, second];
+    mocks.tabStore.currentTab.connection = {
+      database: removed,
+      instance: "instances/x",
+    };
+    mocks.tabStore.currentTab.batchQueryContext = {
+      databases: [removed],
+      databaseGroups,
+    };
+    const { container, render, unmount } = renderIntoContainer(
+      <ConnectionPane show onMissingFeature={() => {}} />
+    );
+    render();
+    mocks.tabStore.updateBatchQueryContext.mockClear();
+    mocks.appStore.fetchDBGroup.mockClear();
+    if (failure === "rejected lookup") {
+      mocks.appStore.fetchDBGroup.mockRejectedValueOnce(new Error("offline"));
+    } else if (failure === "missing database" || failure === "unknown database") {
+      mocks.appStore.fetchDBGroup.mockResolvedValueOnce({
+        name: first,
+        matchedDatabases: [{ name: "instances/x/databases/missing" }],
+      });
+      mocks.appStore.batchGetOrFetchDatabases.mockResolvedValueOnce(
+        failure === "missing database" ? [] : [{ name: "" }]
+      );
+    } else {
+      mocks.appStore.fetchDBGroup.mockResolvedValueOnce(undefined);
+    }
+    mocks.appStore.fetchDBGroup.mockResolvedValueOnce({
+      name: second,
+      matchedDatabases: next === "empty" ? [] : [{ name: remaining }],
+    });
+    mocks.appStore.batchGetOrFetchDatabases.mockResolvedValueOnce([
+      { name: remaining, project: "projects/p" },
+    ]);
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(
+        "[aria-label='common.close']"
+      )!.click();
+    });
+    expect(mocks.appStore.fetchDBGroup.mock.calls.map(([name]) => name)).toEqual(
+      databaseGroups
+    );
+    if (next === "empty") {
+      expect(mocks.tabStore.updateTab).not.toHaveBeenCalled();
+      expect(mocks.tabStore.updateBatchQueryContext).not.toHaveBeenCalled();
+    } else {
+      expect(mocks.tabStore.updateTab).toHaveBeenCalledExactlyOnceWith("t-1", {
+        mode: "SAVED_QUERY",
+        connection: { database: remaining, instance: "instances/x" },
+        batchQueryContext: { databases: [], databaseGroups },
+      });
+    }
+    unmount();
+  });
+
   test.each(["missing group", "rejected lookup", "missing database"])(
     "does not disconnect on removal when remaining targets are unresolved: %s",
     async (failure) => {

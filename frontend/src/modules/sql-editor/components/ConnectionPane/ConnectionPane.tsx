@@ -52,6 +52,7 @@ import type {
 } from "@/types";
 import {
   isValidDatabaseGroupName,
+  isValidDatabaseName,
   isValidProjectName,
   UNKNOWN_ENVIRONMENT_NAME,
   unknownEnvironment,
@@ -1261,24 +1262,31 @@ async function getFirstSelectedDatabase(
       useAppStore.getState().getDatabaseByName(ctx.databases[0]) ?? "unresolved"
     );
   }
+  let unresolved = false;
   for (const groupName of ctx.databaseGroups ?? []) {
+    if (signal.aborted) return "unresolved";
     try {
       const group = await useAppStore
         .getState()
         .fetchDBGroup(groupName, DatabaseGroupView.FULL);
-      if (signal.aborted || !group || !isValidDatabaseGroupName(group.name))
-        return "unresolved";
+      if (signal.aborted) return "unresolved";
+      if (!group || !isValidDatabaseGroupName(group.name)) {
+        unresolved = true;
+        continue;
+      }
       if (group.matchedDatabases.length === 0) continue;
       const databases = await useAppStore
         .getState()
         .batchGetOrFetchDatabases(group.matchedDatabases.map((d) => d.name));
-      return databases[0] ?? "unresolved";
+      const database = databases.find((db) => isValidDatabaseName(db.name));
+      if (database) return database;
+      unresolved = true;
     } catch {
-      // Only confirmed empty groups can disconnect a worksheet on removal.
-      return "unresolved";
+      unresolved = true;
     }
   }
-  return undefined;
+  // Only confirmed empty groups can disconnect a worksheet on removal.
+  return unresolved ? "unresolved" : undefined;
 }
 
 function storageKey(email: string) {
