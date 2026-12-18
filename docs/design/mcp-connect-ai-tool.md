@@ -80,7 +80,7 @@ Seen in the app, version 2.41.1 on macOS.
 
 | What the user does | What Antigravity does |
 |---|---|
-| Opens **Plugins > Installed** | Lists **MCP Servers**, with a **Copy Config File Path** button and an Add button. Add offers only Google's catalog. |
+| Opens **Plugins > Installed** | Lists **MCP Servers**, with two icon buttons: copy (tooltip **Copy Config File Path**) and **+**. **+** offers only Google's catalog and does not open the file. |
 | Edits the file while the app runs | Nothing. It reads the file when it starts. |
 | Quits and opens the app again | Lists the new server. Quitting does not write the file. |
 | Leaves the file empty | Treats it as no servers |
@@ -210,6 +210,8 @@ tool gets no tab. For Antigravity this adds host `antigravity.google.com` with t
 
 ## Copy
 
+A step that points at a control with no visible label draws its icon and names its tooltip.
+
 | Place | Text |
 |---|---|
 | Page description | Connect AI tools to Bytebase using the Model Context Protocol. |
@@ -229,7 +231,7 @@ tool gets no tab. For Antigravity this adds host `antigravity.google.com` with t
 | Claude Desktop, inside 3 | If it is empty, holds only `{}`, or already has `mcpServers`, follow the example instead of step 4. (See an example) |
 | Claude Desktop, 4 | Paste this right after the first `{` and save the file. |
 | Claude Desktop, below | Requires Node.js 20 or later. |
-| Antigravity, 1 | In Antigravity, click **Plugins**, then **Installed**. Next to **MCP Servers**, click **Copy Config File Path**. |
+| Antigravity, 1 | In Antigravity, click **Plugins**, then **Installed**. Next to **MCP Servers**, click the copy icon (**Copy Config File Path**). |
 | Antigravity, 2 | Open the file at that path in a text editor. |
 | Antigravity, 3 | If it already lists servers under `mcpServers`, put the `bytebase` entry right after the `{` of `mcpServers`, followed by a comma. Otherwise paste this as the whole file. Save it. |
 | Antigravity, 4 | Quit Antigravity and open it again. |

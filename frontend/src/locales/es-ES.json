@@ -4245,7 +4245,7 @@
       "connect": {
         "antigravity": {
           "add": "Si ya enumera servidores en <code>{{key}}</code>, coloque la entrada <code>{{name}}</code> justo después de la <code>{{brace}}</code> de <code>{{key}}</code>, seguida de una coma. Si no, pegue esto como el archivo completo. Guárdelo.",
-          "copy-path": "En Antigravity, haga clic en <ui>{{plugins}}</ui> y luego en <ui>{{installed}}</ui>. Junto a <ui>{{servers}}</ui>, haga clic en <ui>{{copy}}</ui>.",
+          "copy-path": "En Antigravity, haga clic en <ui>{{plugins}}</ui> y luego en <ui>{{installed}}</ui>. Junto a <ui>{{servers}}</ui>, haga clic en el icono de copiar <icon></icon> (<ui>{{copy}}</ui>).",
           "guide": "Guía de configuración de Antigravity",
           "open-file": "Abra el archivo de esa ruta en un editor de texto.",
           "restart": "Salga de Antigravity y vuelva a abrirlo."

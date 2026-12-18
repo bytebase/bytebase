@@ -4245,7 +4245,7 @@
       "connect": {
         "antigravity": {
           "add": "Nếu tệp đã liệt kê máy chủ trong <code>{{key}}</code>, hãy đặt mục <code>{{name}}</code> ngay sau dấu <code>{{brace}}</code> của <code>{{key}}</code>, kèm một dấu phẩy phía sau. Nếu không, dán nội dung này làm toàn bộ tệp. Lưu tệp.",
-          "copy-path": "Trong Antigravity, nhấp <ui>{{plugins}}</ui>, rồi <ui>{{installed}}</ui>. Bên cạnh <ui>{{servers}}</ui>, nhấp <ui>{{copy}}</ui>.",
+          "copy-path": "Trong Antigravity, nhấp <ui>{{plugins}}</ui>, rồi <ui>{{installed}}</ui>. Bên cạnh <ui>{{servers}}</ui>, nhấp biểu tượng sao chép <icon></icon> (<ui>{{copy}}</ui>).",
           "guide": "Hướng dẫn thiết lập Antigravity",
           "open-file": "Mở tệp tại đường dẫn đó bằng trình soạn thảo văn bản.",
           "restart": "Thoát Antigravity rồi mở lại."

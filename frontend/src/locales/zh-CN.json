@@ -4245,7 +4245,7 @@
       "connect": {
         "antigravity": {
           "add": "如果文件的 <code>{{key}}</code> 中已有服务器，请把 <code>{{name}}</code> 条目放在 <code>{{key}}</code> 的 <code>{{brace}}</code> 之后，并在后面加一个逗号。否则，把下面的内容粘贴为整个文件。最后保存。",
-          "copy-path": "在 Antigravity 中点击 <ui>{{plugins}}</ui>，然后点击 <ui>{{installed}}</ui>。在 <ui>{{servers}}</ui> 旁点击 <ui>{{copy}}</ui>。",
+          "copy-path": "在 Antigravity 中点击 <ui>{{plugins}}</ui>，然后点击 <ui>{{installed}}</ui>。在 <ui>{{servers}}</ui> 旁点击复制图标 <icon></icon>（<ui>{{copy}}</ui>）。",
           "guide": "Antigravity 设置指南",
           "open-file": "用文本编辑器打开该路径下的文件。",
           "restart": "退出 Antigravity，然后重新打开。"

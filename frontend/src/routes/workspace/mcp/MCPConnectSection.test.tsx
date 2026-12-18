@@ -12,10 +12,21 @@ vi.mock("react-i18next", () => ({
   Trans: ({
     i18nKey,
     values,
+    components,
   }: {
     i18nKey: string;
     values?: Record<string, string>;
-  }) => [i18nKey, ...Object.values(values ?? {})].join(" "),
+    components?: Record<string, ReactElement>;
+  }) => (
+    <>
+      {[i18nKey, ...Object.values(values ?? {})].join(" ")}
+      {Object.entries(components ?? {}).map(([name, element]) => (
+        <span key={name} data-trans-component={name}>
+          {element}
+        </span>
+      ))}
+    </>
+  ),
   initReactI18next: { type: "3rdParty", init: () => {} },
 }));
 
@@ -239,6 +250,9 @@ describe("MCPConnectSection", () => {
     expect(steps[0].textContent).toContain(
       "Plugins Installed MCP Servers Copy Config File Path"
     );
+    expect(
+      steps[0].querySelector('[data-trans-component="icon"] svg')
+    ).not.toBeNull();
     expect(steps[2].querySelector("pre")).not.toBeNull();
     expect(
       [...panel.querySelectorAll("a")].map((a) => a.href)

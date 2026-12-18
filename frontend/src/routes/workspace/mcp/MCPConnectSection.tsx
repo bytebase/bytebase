@@ -1,4 +1,4 @@
-import { ExternalLink } from "lucide-react";
+import { Copy, ExternalLink } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -446,7 +446,15 @@ function AntigravitySetup({ toolTitle, block, urlReady }: BlockProps) {
               servers: ANTIGRAVITY_SERVERS,
               copy: ANTIGRAVITY_COPY_PATH,
             }}
-            components={{ ui: <span className="font-medium text-main" /> }}
+            components={{
+              ui: <span className="font-medium text-main" />,
+              icon: (
+                <Copy
+                  aria-hidden
+                  className="inline size-3.5 align-[-0.125em] text-main"
+                />
+              ),
+            }}
           />
         </li>
         <li className="pl-1">

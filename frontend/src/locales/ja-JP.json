@@ -4245,7 +4245,7 @@
       "connect": {
         "antigravity": {
           "add": "<code>{{key}}</code> にすでにサーバーがある場合は、<code>{{key}}</code> の <code>{{brace}}</code> の直後に <code>{{name}}</code> のエントリを入れ、後ろにカンマを付けます。ない場合は、次の内容をファイル全体として貼り付けます。最後に保存します。",
-          "copy-path": "Antigravity で <ui>{{plugins}}</ui>、<ui>{{installed}}</ui> の順にクリックします。<ui>{{servers}}</ui> の横にある <ui>{{copy}}</ui> をクリックします。",
+          "copy-path": "Antigravity で <ui>{{plugins}}</ui>、<ui>{{installed}}</ui> の順にクリックします。<ui>{{servers}}</ui> の横にあるコピーアイコン <icon></icon>（<ui>{{copy}}</ui>）をクリックします。",
           "guide": "Antigravity のセットアップガイド",
           "open-file": "そのパスにあるファイルをテキストエディターで開きます。",
           "restart": "Antigravity を終了して、もう一度開きます。"
