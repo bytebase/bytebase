@@ -280,10 +280,10 @@ func TestTryCreateRolloutResolvesProjectInstanceOutsideRequestContext(t *testing
 	require.Len(t, b.TaskRunPendingTickleChan, 1)
 }
 
-func TestTryCreateRolloutRejectsArchivedProjectInstanceWithWarmDatabaseCache(t *testing.T) {
+func TestTryCreateRolloutRejectsArchivedProjectInstance(t *testing.T) {
 	ctx := context.Background()
 	const workspaceID = "workspace-a"
-	s := setupRolloutCreatorStoreInWorkspaceWithCache(ctx, t, workspaceID, true)
+	s := setupRolloutCreatorStoreInWorkspace(ctx, t, workspaceID)
 	require.NoError(t, s.UpdateProjects(ctx, &store.UpdateProjectMessage{
 		ResourceID: "project-a",
 		Workspace:  workspaceID,
@@ -341,14 +341,6 @@ func TestTryCreateRolloutRejectsArchivedProjectInstanceWithWarmDatabaseCache(t *
 	require.NoError(t, err)
 
 	instanceID := instance.ResourceID
-	databaseName := "app"
-	warmed, err := s.GetDatabase(ctx, &store.FindDatabaseMessage{
-		Workspace:    workspaceID,
-		InstanceID:   &instanceID,
-		DatabaseName: &databaseName,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, warmed)
 	deleted := true
 	_, err = s.UpdateInstance(ctx, &store.UpdateInstanceMessage{
 		ResourceID: &instanceID,
@@ -731,13 +723,9 @@ func setupRolloutCreatorStore(ctx context.Context, t *testing.T) *store.Store {
 }
 
 func setupRolloutCreatorStoreInWorkspace(ctx context.Context, t *testing.T, workspaceID string) *store.Store {
-	return setupRolloutCreatorStoreInWorkspaceWithCache(ctx, t, workspaceID, false)
-}
-
-func setupRolloutCreatorStoreInWorkspaceWithCache(ctx context.Context, t *testing.T, workspaceID string, enableCache bool) *store.Store {
 	t.Helper()
 
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, enableCache)
+	db, s, _ := testcontainer.NewMetadataDB(t)
 
 	_, err := db.ExecContext(ctx, "INSERT INTO workspace (resource_id) VALUES ($1)", workspaceID)
 	require.NoError(t, err)

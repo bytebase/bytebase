@@ -155,11 +155,9 @@ func (ctl *controller) allowJustInTimeAccess(ctx context.Context, project *v1pb.
 }
 
 // instanceSyncLists holds, per instance, the sync list registerDatabase has
-// written and the lock that serializes those writes. The list is rebuilt from
-// this record rather than from a read of the instance: the server serves
-// instances from a cache, so a read can miss another subtest's update, and
-// writing the list back without that subtest's database makes the next sync
-// mark it deleted under the test still using it.
+// written and the lock that serializes those writes. A write that leaves out
+// another subtest's database makes the next sync mark it deleted under the test
+// still using it.
 var (
 	instanceSyncListsMu sync.Mutex
 	instanceSyncLists   = map[string]*instanceSyncList{}
@@ -213,9 +211,9 @@ const instanceSyncAttempts = 3
 
 // waitDatabaseRegistered registers a database the target already holds and
 // returns once the instance sync has given it an active resource, which the
-// caller needs before it can address the database. One sync can miss it: the
-// sync reads the list through the server's instance cache, which a concurrent
-// read can refill with a copy taken before this database joined it.
+// caller needs before it can address the database. One sync may not be enough:
+// a concurrent sync that read the list before this database joined it marks the
+// database deleted.
 func (ctl *controller) waitDatabaseRegistered(ctx context.Context, instance *v1pb.Instance, databaseName string) error {
 	name := fmt.Sprintf("%s/databases/%s", instance.Name, databaseName)
 	var last error

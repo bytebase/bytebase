@@ -791,7 +791,7 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 func TestProjectResponsesCarryTheirOwnWebhooks(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
-	db, stores, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO workspace (resource_id) VALUES ('default');
 		INSERT INTO project (resource_id, workspace, name) VALUES
@@ -805,9 +805,6 @@ func TestProjectResponsesCarryTheirOwnWebhooks(t *testing.T) {
 	require.NoError(t, err)
 	service := &ProjectService{store: stores}
 
-	// Background runners read projects this way, filling the cache GetProject reads.
-	_, err = stores.GetProjectByResourceID(ctx, "project-a")
-	require.NoError(t, err)
 	get, err := service.GetProject(ctx, connect.NewRequest(&v1pb.GetProjectRequest{Name: "projects/project-a"}))
 	require.NoError(t, err)
 	require.Len(t, get.Msg.Webhooks, 1)
