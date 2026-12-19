@@ -347,12 +347,10 @@ export interface AgentChat {
   approvalReviewerLookup?: true;
   approvalReviewerFlow?: ApprovalReviewerFlow | null;
   legacySqlImport?: {
-    version: 1;
     sourceId: string;
-    readOnly: true;
     instance: string;
     database: string;
-  };
+  } & ({ version: 1; readOnly: true } | { version: 2; readOnly: false });
   apiAttempts?: import("./apiAttempt").AgentApiAttempt[];
   id: string;
   title: string;

@@ -41,7 +41,7 @@ dialog, popover, and native form decision footers keep their existing alignment.
 
 `RootLayout` owns one `AgentWindow` and its run coordinator. SQL Editor registers an ephemeral host for dock placement, automatic context, and member-clicked native editor actions; it must not own a separate chat runtime. Submitted, queued, and recovered turns retain their normalized SQL snapshots instead of borrowing current editor focus.
 
-Legacy SQL conversations are read-only transcripts with explicit import provenance. Import and fallback must preserve the original source storage, use the existing Agent persistence locks, and never restore executable runs, pending permissions, or editor targets. Unarchiving a transcript does not make it executable.
+When the Agent opens, import legacy SQL Assistant conversations only if their database resolves to an owning project. Keep the original workspace/user storage untouched. Write chats and source IDs together under the Agent persistence and budget locks without evicting existing chats. Keep historical messages passive: completed text can inform follow-ups, but never restore runs, permissions, actions, or editor targets from it. New turns use the current context and normal permission checks.
 
 ## Tool behavior
 
