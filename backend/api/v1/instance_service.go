@@ -20,6 +20,7 @@ import (
 	celast "github.com/google/cel-go/common/ast"
 	celoperators "github.com/google/cel-go/common/operators"
 	"github.com/pkg/errors"
+	"github.com/sourcegraph/conc/pool"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
@@ -49,6 +50,10 @@ type InstanceService struct {
 	schemaSyncer   *schemasync.Syncer
 	sampleManager  sample.Manager
 }
+
+// batchSyncInstancesConcurrency lets a batch get past several unresponsive hosts
+// while using well under the metadata database pool, which holds at most 50.
+const batchSyncInstancesConcurrency = 20
 
 const (
 	connectionCategoryHeader             = "bytebase-connection-failure-category"
@@ -1121,7 +1126,8 @@ func (s *InstanceService) SyncInstance(ctx context.Context, req *connect.Request
 	return connect.NewResponse(response), nil
 }
 
-// BatchSyncInstances syncs multiple instances.
+// BatchSyncInstances syncs multiple instances. A failed instance does not stop
+// the others; the returned error names every instance that failed.
 func (s *InstanceService) BatchSyncInstances(ctx context.Context, req *connect.Request[v1pb.BatchSyncInstancesRequest]) (*connect.Response[v1pb.BatchSyncInstancesResponse], error) {
 	names := make([]string, 0, len(req.Msg.Requests))
 	for _, request := range req.Msg.Requests {
@@ -1131,21 +1137,26 @@ func (s *InstanceService) BatchSyncInstances(ctx context.Context, req *connect.R
 	if err != nil {
 		return nil, err
 	}
+
+	wp := pool.New().WithErrors().WithMaxGoroutines(batchSyncInstancesConcurrency)
 	for i, instance := range instances {
-		r := req.Msg.Requests[i]
-
-		updatedInstance, _, newDatabases, err := s.schemaSyncer.SyncInstance(ctx, instance)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to sync instance"))
-		}
-		if r.EnableFullSync {
-			// Sync all databases in the instance asynchronously.
-			s.schemaSyncer.SyncAllDatabases(ctx, updatedInstance)
-		} else {
-			s.schemaSyncer.SyncDatabasesAsync(newDatabases)
-		}
+		wp.Go(func() error {
+			updatedInstance, _, newDatabases, err := s.schemaSyncer.SyncInstance(ctx, instance)
+			if err != nil {
+				return errors.Wrapf(err, "failed to sync %s", names[i])
+			}
+			if req.Msg.Requests[i].EnableFullSync {
+				// Sync all databases in the instance asynchronously.
+				s.schemaSyncer.SyncAllDatabases(ctx, updatedInstance)
+			} else {
+				s.schemaSyncer.SyncDatabasesAsync(newDatabases)
+			}
+			return nil
+		})
 	}
-
+	if err := wp.Wait(); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	return connect.NewResponse(&v1pb.BatchSyncInstancesResponse{}), nil
 }
 
