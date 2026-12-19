@@ -696,6 +696,47 @@ describe("useSQLEditorTabsStore", () => {
     }
   );
 
+  test.each(["databases", "groups", "explicit clear"])(
+    "restores only retained targets after a temporary database lookup failure: %s",
+    async (kind) => {
+      const database = "instances/mysql-instance/databases/bytebase";
+      const batchQueryContext =
+        kind === "groups"
+          ? {
+              databases: [],
+              databaseGroups: ["projects/aaa/databaseGroups/team"],
+            }
+          : {
+              databases: [database, "instances/mysql-instance/databases/other"],
+            };
+      const tab = getSQLEditorTabsState().addTab({
+        savedQuery: "projects/aaa/savedQueries/sheet",
+        connection: { instance: "instances/mysql-instance", database },
+        batchQueryContext,
+      });
+      getSQLEditorTabsState().reset();
+      vi.mocked(extractSavedQueryConnection).mockResolvedValueOnce({
+        instance: "",
+        database: "",
+      });
+      await getSQLEditorTabsState().initProject(mocks.project);
+      const disconnected = getSQLEditorTabsState().tabsById.get(tab.id);
+      expect(disconnected?.connection.database).toBe("");
+      expect(disconnected?.batchQueryContext).toEqual({ databases: [] });
+      const clear = kind === "explicit clear";
+      getSQLEditorTabsState().updateTab(
+        tab.id,
+        clear ? { batchQueryContext: { databases: [] } } : { status: "DIRTY" }
+      );
+      getSQLEditorTabsState().reset();
+      await getSQLEditorTabsState().initProject(mocks.project);
+      expect(getSQLEditorTabsState().tabsById.get(tab.id)).toMatchObject({
+        connection: { database },
+        batchQueryContext: clear ? { databases: [] } : batchQueryContext,
+      });
+    }
+  );
+
   test("restores only batch targets consistent with the current worksheet database", async () => {
     const key = storageKeySqlEditorTabs("", mocks.project, "ed@bytebase.com");
     const old = "instances/mysql-instance/databases/old";

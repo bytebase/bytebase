@@ -336,7 +336,7 @@ export const useSQLEditorTabsStore: UseBoundStore<
         const tab = s.tabsById.get(id);
         if (!tab) return;
         Object.assign(tab, payload);
-        upsertOpenTabDraft(s, tab, false);
+        upsertOpenTabDraft(s, tab, false, payload);
         if (changesInput) s.localRevision += 1;
       });
       persistOpenTabs(get().openTmpTabList);
@@ -586,14 +586,21 @@ const hydrateProjectTabs = async (
     // need a separate record of the connection they were saved against.
     const batch = persisted.batchQueryContext;
     const primary = batch?.databases?.[0] ?? persisted.batchPrimaryDatabase;
+    const hasTargets =
+      batch?.databases?.length || batch?.databaseGroups?.length;
     if (
-      (batch?.databases?.length || batch?.databaseGroups?.length) &&
-      (!primary || primary !== connection.database)
+      hasTargets &&
+      (!primary || primary !== (connection.database || savedQuery.database))
     ) {
       persisted.batchQueryContext = { databases: [] };
       delete persisted.batchPrimaryDatabase;
     }
     const { batchPrimaryDatabase: _primary, ...restored } = persisted;
+    // A failed lookup doesn't mean the worksheet changed databases. Keep
+    // matching targets in storage, but not on the disconnected tab.
+    if (hasTargets && !connection.database) {
+      restored.batchQueryContext = { databases: [] };
+    }
     const fullTab: SQLEditorTab = {
       ...defaultSQLEditorTab(),
       ...omitBy(restored, isUndefined),
@@ -661,7 +668,8 @@ const locateDatabaseQueryContext = (
 const upsertOpenTabDraft = (
   state: { openTmpTabList: PersistentTab[]; currentTabId: string },
   tab: SQLEditorTab,
-  beside: boolean
+  beside: boolean,
+  update?: Partial<SQLEditorTab>
 ) => {
   const persistent = pick(tab, ...PERSISTENT_TAB_FIELDS) as PersistentTab;
   if (tab.mode === "DATA_EXPLORER") {
@@ -677,6 +685,19 @@ const upsertOpenTabDraft = (
   }
   const position = state.openTmpTabList.findIndex((item) => item.id === tab.id);
   if (position >= 0) {
+    // Unrelated tab updates must not overwrite a batch awaiting resolution.
+    if (
+      update &&
+      tab.savedQuery &&
+      !tab.connection.database &&
+      update.savedQuery === undefined &&
+      !update.connection &&
+      !update.batchQueryContext
+    ) {
+      const previous = state.openTmpTabList[position];
+      persistent.batchQueryContext = previous.batchQueryContext;
+      persistent.batchPrimaryDatabase = previous.batchPrimaryDatabase;
+    }
     state.openTmpTabList[position] = persistent;
     return;
   }
