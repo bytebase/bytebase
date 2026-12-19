@@ -130,17 +130,13 @@ func (exec *DatabaseMigrateExecutor) RunOnce(ctx context.Context, driverCtx cont
 // ensureBaselineChangelog creates a baseline changelog if this is the first migration for the database.
 func (exec *DatabaseMigrateExecutor) ensureBaselineChangelog(ctx context.Context, database *store.DatabaseMessage, _ *store.InstanceMessage, taskRunUID int64) error {
 	// Check if this database has any existing changelogs
-	existingChangelogs, err := exec.store.ListChangelogs(ctx, &store.FindChangelogMessage{
-		InstanceID:   database.InstanceID,
-		DatabaseName: &database.DatabaseName,
-		Limit:        new(1),
-	})
+	hasChangelog, err := exec.store.HasChangelog(ctx, database.InstanceID, database.DatabaseName)
 	if err != nil {
 		return errors.Wrapf(err, "failed to check for existing changelogs")
 	}
 
 	// If no changelogs exist, create a baseline with the current schema
-	if len(existingChangelogs) == 0 {
+	if !hasChangelog {
 		exec.store.CreateTaskRunLogS(ctx, database.ProjectID, taskRunUID, time.Now(), exec.profile.ReplicaID, &storepb.TaskRunLog{
 			Type:              storepb.TaskRunLog_DATABASE_SYNC_START,
 			DatabaseSyncStart: &storepb.TaskRunLog_DatabaseSyncStart{},
