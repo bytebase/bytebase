@@ -275,6 +275,7 @@ beforeEach(async () => {
     t: (key: string, fallback?: string) => fallback ?? key,
   });
   mocks.isSavedQueryWritableV1.mockReturnValue(true);
+  mocks.canCreateSavedQueryInProject.mockReturnValue(true);
   mocks.canExplain = true;
   ({ EditorAction } = await import("./EditorAction"));
 });
@@ -490,6 +491,33 @@ describe("EditorAction", () => {
     });
     expect(mocks.emit).toHaveBeenCalledWith("save-sheet", { tab: currentTab });
 
+    unmount();
+  });
+
+  test.each([
+    { savedQuery: "", statement: "SELECT 1", canCreate: true, save: true, share: false },
+    { savedQuery: "", statement: "SELECT 1", canCreate: false, save: false, share: false },
+    { savedQuery: "", statement: "  ", canCreate: true, save: false, share: false },
+    { savedQuery: "projects/p/savedQueries/q", statement: "SELECT 1", canCreate: true, save: false, share: true },
+  ])("toolbar for a clean tab: %o", ({ savedQuery, statement, canCreate, save, share }) => {
+    const { currentTab } = setup({ status: "CLEAN", savedQuery, statement });
+    mocks.canCreateSavedQueryInProject.mockReturnValue(canCreate);
+    const { container, render, unmount } = renderIntoContainer(
+      <EditorAction onExecute={vi.fn()} />
+    );
+    render();
+    const saveButton = container.querySelector<HTMLButtonElement>(
+      '[aria-label="common.save"]'
+    )!;
+    const shareButton = container.querySelector<HTMLButtonElement>(
+      '[aria-label="common.share"]'
+    )!;
+    expect(shareButton.disabled).toBe(!share);
+    expect(saveButton.disabled).toBe(!save);
+    if (save) {
+      act(() => saveButton.click());
+      expect(mocks.emit).toHaveBeenCalledWith("save-sheet", { tab: currentTab });
+    }
     unmount();
   });
 
