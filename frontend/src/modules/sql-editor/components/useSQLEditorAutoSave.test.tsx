@@ -323,6 +323,29 @@ describe("useSQLEditorAutoSave", () => {
     );
   });
 
+  test.each(["superseded", "skipped"])(
+    "finishes a %s worksheet autosave without leaving an incorrect save status",
+    async (reason) => {
+      mocks.tab.savedQuery = "projects/proj1/savedQueries/query1";
+      mocks.getSavedQueryByName.mockReturnValue({ name: mocks.tab.savedQuery });
+      mocks.updateTab.mockImplementation((_id, payload) => Object.assign(mocks.tab, payload));
+      const pending = Promise.withResolvers<undefined>();
+      mocks.maybeUpdateSavedQuery.mockReturnValueOnce(pending.promise);
+      const { rerender } = renderHook(() => useSQLEditorAutoSave());
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      expect(mocks.tab.status).toBe("SAVING");
+      if (reason === "superseded") {
+        mocks.tab.connection.database = "instances/inst1/databases/new";
+        mocks.tab.status = "CLEAN";
+      }
+      await act(async () => pending.resolve(undefined));
+      expect(mocks.tab.status).toBe(reason === "superseded" ? "CLEAN" : "DIRTY");
+      rerender();
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      expect(mocks.maybeUpdateSavedQuery).toHaveBeenCalledOnce();
+    }
+  );
+
   test("does not retry a failed save until the tab changes again", async () => {
     let rejectCreate: (reason?: unknown) => void;
     mocks.createSavedQuery.mockImplementation(

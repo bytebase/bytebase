@@ -225,8 +225,14 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
       return response;
     },
 
-    patchSavedQuery: async (savedQuery, updateMask, signal) => {
-      if (!savedQuery.name) return undefined;
+    patchSavedQuery: async (
+      savedQuery,
+      updateMask,
+      signal,
+      isCurrent = () => true
+    ) => {
+      if (!savedQuery.name || signal?.aborted || !isCurrent()) return undefined;
+      const { workspaceRevision } = get();
       const response = await savedQueryServiceClientConnect.updateSavedQuery(
         createProto(UpdateSavedQueryRequestSchema, {
           savedQuery,
@@ -234,6 +240,12 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
         }),
         { signal }
       );
+      if (
+        signal?.aborted ||
+        !isCurrent() ||
+        workspaceRevision !== get().workspaceRevision
+      )
+        return undefined;
       setCacheEntry(response, "FULL");
       return response;
     },

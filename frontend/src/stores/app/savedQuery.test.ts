@@ -6,6 +6,7 @@ import { createSavedQuerySlice } from "./savedQuery";
 import type { AppStoreState } from "./types";
 
 const api = vi.hoisted(() => ({
+  updateSavedQuery: vi.fn(),
   getSavedQuery: vi.fn(),
   getSavedQueryPolicy: vi.fn(),
 }));
@@ -58,6 +59,33 @@ beforeEach(() => {
   api.getSavedQuery.mockResolvedValue(query);
   api.getSavedQueryPolicy.mockResolvedValue({ bindings: [] });
 });
+
+test.each(["aborted", "superseded"])(
+  "an %s worksheet patch cannot replace the newer cached worksheet",
+  async (reason) => {
+    const { store } = setup();
+    const controller = new AbortController();
+    const response = deferred<typeof query>();
+    api.updateSavedQuery.mockReturnValueOnce(response.promise);
+    let current = true;
+    const pending = store
+      .getState()
+      .patchSavedQuery(query, ["database"], controller.signal, () => current);
+    if (reason === "aborted") controller.abort();
+    else current = false;
+    const newer = create(SavedQuerySchema, {
+      ...query,
+      database: "instances/example/databases/new",
+    });
+    api.updateSavedQuery.mockResolvedValueOnce(newer);
+    await store.getState().patchSavedQuery(newer, ["database"]);
+    response.resolve(query);
+    expect(await pending).toBeUndefined();
+    expect(store.getState().getSavedQueryByName(query.name, "FULL")).toEqual(
+      newer
+    );
+  }
+);
 
 test("canceled worksheet reads do not start related reads or cache an unhydrated result", async () => {
   const { store, related } = setup();

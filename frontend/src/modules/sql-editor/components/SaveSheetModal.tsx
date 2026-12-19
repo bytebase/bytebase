@@ -8,6 +8,10 @@ import { useSQLEditorEvent } from "@/hooks/useSQLEditorEvent";
 import { useSheetContextByView } from "@/modules/sql-editor/model/Sheet";
 import { useSQLEditorStore } from "@/modules/sql-editor/store";
 import { useSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
+import {
+  getSQLEditorTabsState,
+  useSQLEditorTabState,
+} from "@/modules/sql-editor/store/tab";
 import { useAppStore } from "@/stores/app";
 import type { SQLEditorTab } from "@/types";
 import { UNKNOWN_ID } from "@/types";
@@ -27,7 +31,11 @@ export function SaveSheetModal() {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [folder, setFolder] = useState("");
-  const [rawTab, setRawTab] = useState<SQLEditorTab | undefined>(undefined);
+  const [dialogTabId, setDialogTabId] = useState("");
+  const creating = useSQLEditorTabState((s) => {
+    const tab = s.tabsById.get(dialogTabId);
+    return !tab?.savedQuery && tab?.status === "SAVING";
+  });
 
   // A manual save opens the modal when the saved query has never been saved
   // OR is still untitled, so the user can give it a title rather than
@@ -41,7 +49,9 @@ export function SaveSheetModal() {
     tabTitle?: string,
     tabFolder?: string
   ) => {
-    const effectiveTab = tab ?? rawTab;
+    // Autosave can attach a worksheet while the user is entering a title.
+    const tabs = getSQLEditorTabsState();
+    const effectiveTab = tab ?? tabs.tabsById.get(dialogTabId);
     if (!effectiveTab) {
       setOpen(false);
       return;
@@ -52,6 +62,7 @@ export function SaveSheetModal() {
     const effectiveTitle = tabTitle ?? title;
     const effectiveFolder = tabFolder ?? folder;
 
+    if (!effectiveTab.savedQuery && effectiveTab.status === "SAVING") return;
     abortAutoSave();
 
     const { savedQuery, connection, statement, id: tabId } = effectiveTab;
@@ -68,13 +79,21 @@ export function SaveSheetModal() {
         folders,
       });
     } else {
-      await createSavedQuery({
-        tabId,
-        title: effectiveTitle,
-        statement,
-        database: connection.database,
-        folders,
-      });
+      // A pending debounce must not start a second create during manual save.
+      tabs.updateTab(tabId, { status: "SAVING" });
+      try {
+        await createSavedQuery({
+          tabId,
+          title: effectiveTitle,
+          statement,
+          database: connection.database,
+          folders,
+        });
+      } finally {
+        if (getSQLEditorTabsState().tabsById.get(tabId)?.status === "SAVING") {
+          tabs.updateTab(tabId, { status: effectiveTab.status });
+        }
+      }
     }
 
     setOpen(false);
@@ -89,7 +108,7 @@ export function SaveSheetModal() {
       return;
     }
     setTitle(tab.title);
-    setRawTab(tab);
+    setDialogTabId(tab.id);
 
     // Compute the folder synchronously: for an already-saved saved query, use
     // its current pwd; otherwise reset. We then both reflect this in state
@@ -136,7 +155,7 @@ export function SaveSheetModal() {
             <Button appearance="outline" onClick={close}>
               {t("common.close")}
             </Button>
-            <Button onClick={() => void doSaveSheet()}>
+            <Button disabled={creating} onClick={() => void doSaveSheet()}>
               {t("common.save")}
             </Button>
           </div>

@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const eventHandlers: Record<string, (payload: unknown) => void> = {};
 
 const mocks = vi.hoisted(() => ({
+  tabs: { tabsById: new Map<string, unknown>(), updateTab: vi.fn() },
   useTranslation: vi.fn(() => ({ t: (key: string) => key })),
   appStore: {
     getSavedQueryByName: vi.fn(),
@@ -56,6 +57,12 @@ vi.mock("@/modules/sql-editor/model/Sheet", () => ({
 
 vi.mock("@/types", () => ({
   UNKNOWN_ID: 0,
+}));
+
+vi.mock("@/modules/sql-editor/store/tab", () => ({
+  getSQLEditorTabsState: () => mocks.tabs,
+  useSQLEditorTabState: (select: (s: typeof mocks.tabs) => unknown) =>
+    select(mocks.tabs),
 }));
 
 vi.mock("@/modules/sql-editor/store/editor", () => ({
@@ -185,9 +192,15 @@ const emitSaveSheet = (payload: unknown) => {
   });
 };
 
+const getSaveButton = (container: HTMLElement) =>
+  Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "common.save"
+  )!;
+
 // Tab fixtures
 const tabWithoutSavedQuery = {
   id: "tab-1",
+  status: "DIRTY",
   title: "Untitled",
   savedQuery: undefined,
   connection: { database: "instances/inst1/databases/db1" },
@@ -206,6 +219,13 @@ let SaveSheetModal: typeof import("./SaveSheetModal").SaveSheetModal;
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.tabs.tabsById.clear();
+  mocks.tabs.tabsById.set(tabWithoutSavedQuery.id, tabWithoutSavedQuery);
+  mocks.tabs.tabsById.set(savedTab.id, savedTab);
+  mocks.tabs.updateTab.mockImplementation((id: string, patch: object) => {
+    const tab = mocks.tabs.tabsById.get(id);
+    if (tab) mocks.tabs.tabsById.set(id, { ...tab, ...patch });
+  });
   mocks.useTranslation.mockReturnValue({ t: (key: string) => key });
   mocks.canCreateSavedQueryInProject.mockReturnValue(true);
   mocks.editorSavedQueryStore.abortAutoSave.mockReset();
@@ -225,6 +245,71 @@ afterEach(() => {
 // ---- tests ------------------------------------------------------------------
 
 describe("SaveSheetModal", () => {
+  test("updates the autosaved worksheet with the dialog title instead of creating a duplicate", async () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <SaveSheetModal />
+    );
+    render();
+    const draft = { ...tabWithoutSavedQuery, title: "" };
+    mocks.tabs.tabsById.set(draft.id, draft);
+    emitSaveSheet({ tab: draft });
+
+    const input = container.querySelector("input")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
+        .set!.call(input, "My query");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const saved = { ...savedTab, id: draft.id, title: "" };
+    mocks.tabs.tabsById.set(draft.id, saved);
+    const save = getSaveButton(container);
+    await act(async () => save.click());
+    expect(mocks.editorSavedQueryStore.createSavedQuery).not.toHaveBeenCalled();
+    expect(mocks.editorSavedQueryStore.maybeUpdateSavedQuery).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        tabId: draft.id,
+        savedQuery: saved.savedQuery,
+        title: "My query",
+        statement: saved.statement,
+        database: saved.connection.database,
+      })
+    );
+    unmount();
+  });
+
+  test("does not interrupt an in-flight first autosave to create a second worksheet", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <SaveSheetModal />
+    );
+    render();
+    const draft = { ...tabWithoutSavedQuery, status: "SAVING" };
+    mocks.tabs.tabsById.set(draft.id, draft);
+    emitSaveSheet({ tab: draft });
+    const save = getSaveButton(container);
+    expect(save.disabled).toBe(true);
+    act(() => save.click());
+    expect(mocks.editorSavedQueryStore.abortAutoSave).not.toHaveBeenCalled();
+    expect(mocks.editorSavedQueryStore.createSavedQuery).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test("marks a manual first save as pending so autosave skips the draft", async () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <SaveSheetModal />
+    );
+    render();
+    emitSaveSheet({ tab: tabWithoutSavedQuery });
+    const pending = Promise.withResolvers<void>();
+    mocks.editorSavedQueryStore.createSavedQuery.mockReturnValueOnce(pending.promise);
+    const save = getSaveButton(container);
+    act(() => save.click());
+    const draft = () => mocks.tabs.tabsById.get(tabWithoutSavedQuery.id);
+    expect(draft()).toMatchObject({ status: "SAVING" });
+    await act(async () => pending.resolve());
+    expect(draft()).toMatchObject({ status: "DIRTY" });
+    unmount();
+  });
+
   test("1. Unsaved tab shows modal with prefilled title", () => {
     const { container, render, unmount } = renderIntoContainer(
       <SaveSheetModal />
