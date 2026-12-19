@@ -63,6 +63,7 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
 
   maybeUpdateSavedQuery: async ({
     tabId,
+    connectionChange,
     savedQuery,
     title,
     database,
@@ -74,6 +75,11 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
     const savedQueryStore = useAppStore.getState();
 
     const connection = await extractSavedQueryConnection({ database });
+    if (
+      connectionChange &&
+      (!connectionChange.isCurrent() || connection.database !== database)
+    )
+      return;
     const currentTab = tabStore.tabsById.get(tabId);
     const nextConnection =
       currentTab?.connection.instance === connection.instance &&
@@ -115,8 +121,13 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
       }
     }
 
+    if (connectionChange && !connectionChange.isCurrent()) return;
     return tabStore.updateTab(tabId, {
       status: "CLEAN",
+      ...(connectionChange && {
+        mode: connectionChange.mode,
+        batchQueryContext: connectionChange.batchQueryContext,
+      }),
       connection: nextConnection,
       title: savedQueryTitle,
       savedQuery,

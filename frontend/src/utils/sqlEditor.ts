@@ -1,5 +1,9 @@
 import { v1 as uuidv1 } from "uuid";
-import type { SQLEditorConnection, SQLEditorTab } from "@/types";
+import type {
+  BatchQueryContext,
+  SQLEditorConnection,
+  SQLEditorTab,
+} from "@/types";
 import {
   DEFAULT_SQL_EDITOR_TAB_MODE,
   defaultViewState,
@@ -32,6 +36,15 @@ export const defaultSQLEditorTab = (): SQLEditorTab => {
     },
   };
 };
+
+// The connection owns a single target. Persisting a second copy in the batch
+// can send SQL to the old database after another session changes the worksheet.
+export const normalizeBatchQueryContext = (
+  ctx: BatchQueryContext
+): BatchQueryContext =>
+  ctx.databases?.length === 1 && !ctx.databaseGroups?.length
+    ? { ...ctx, databases: [] }
+    : ctx;
 
 export const emptySQLEditorConnection = (): SQLEditorConnection => {
   return {

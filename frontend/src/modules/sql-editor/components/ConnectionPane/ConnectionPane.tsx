@@ -1,6 +1,13 @@
 import { cloneDeep } from "lodash-es";
 import { ChevronDown, ChevronRight, Info, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -54,6 +61,7 @@ import { Engine } from "@/types/proto-es/v1/common_pb";
 import { DatabaseGroupView } from "@/types/proto-es/v1/database_group_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { DataSourceType } from "@/types/proto-es/v1/instance_service_pb";
+import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   extractDatabaseResourceName,
@@ -62,7 +70,13 @@ import {
   getValuesFromSearchParams,
   instanceV1Name,
 } from "@/utils";
-import { setConnection } from "./actions";
+import { normalizeBatchQueryContext } from "@/utils/sqlEditor";
+import {
+  canSelectDatabase,
+  hasSameSelectionInputs,
+  type RunSelection,
+  setConnection,
+} from "./actions";
 import {
   ConnectionContextMenu,
   type ConnectionContextMenuHandle,
@@ -109,19 +123,27 @@ const getDataSourceTypeLabel = (
  * `useSQLEditorTreeByEnvironment` hook.
  */
 export function ConnectionPane(props: Props) {
-  return <ConnectionPaneWithHoverState {...props} />;
-}
-
-function ConnectionPaneWithHoverState(props: Props) {
+  const projectName = useSQLEditorEditorState((s) => s.project);
+  const project = useAppProject(projectName);
   const hoverState = useProvideHoverState();
+  if (!isValidProjectName(projectName) || project.name !== projectName)
+    return null;
   return (
     <HoverStateProvider value={hoverState}>
-      <ConnectionPaneInner {...props} />
+      <ConnectionPaneInner
+        key={projectName}
+        {...props}
+        currentProject={project}
+      />
     </HoverStateProvider>
   );
 }
 
-function ConnectionPaneInner({ show, onMissingFeature }: Props) {
+function ConnectionPaneInner({
+  show,
+  onMissingFeature,
+  currentProject,
+}: Props & { currentProject: Project }) {
   const { t } = useTranslation();
   const setShowConnectionPanel = useSQLEditorStore(
     (s) => s.setShowConnectionPanel
@@ -141,7 +163,7 @@ function ConnectionPaneInner({ show, onMissingFeature }: Props) {
   const isInBatchMode = useIsInBatchMode();
   const treeStoreState = useSQLEditorStore((s) => s.treeState);
   const currentTab = useCurrentSQLEditorTab();
-  const projectName = useSQLEditorEditorState((s) => s.project);
+  const projectName = currentProject.name;
   const projectContextReady = useSQLEditorEditorState(
     (s) => s.projectContextReady
   );
@@ -158,6 +180,23 @@ function ConnectionPaneInner({ show, onMissingFeature }: Props) {
   // FeatureModal portal isn't a descendant of the Sheet's portal).
   const setMissingFeature = onMissingFeature;
   const [switchingConnection, setSwitchingConnection] = useState(false);
+  // Row clicks, menu commands and batch changes all supersede the previous selection.
+  const selection = useRef<AbortController | undefined>(undefined);
+  const runSelection = useCallback<RunSelection>(async (select) => {
+    selection.current?.abort();
+    selection.current = new AbortController();
+    const { signal } = selection.current;
+    setSwitchingConnection(true);
+    try {
+      return await select(signal);
+    } finally {
+      if (!signal.aborted) setSwitchingConnection(false);
+    }
+  }, []);
+  useLayoutEffect(() => {
+    if (show) setSwitchingConnection(false);
+    return () => selection.current?.abort();
+  }, [show]);
   const [selectionMode, setSelectionMode] = useState<SelectionMode>("DATABASE");
   const [searchParams, setSearchParams] = useState<SearchParams>(() =>
     emptySearchParams()
@@ -239,9 +278,6 @@ function ConnectionPaneInner({ show, onMissingFeature }: Props) {
     currentTab?.connection.database,
     selectedDatabaseGroupNames.length,
   ]);
-
-  const currentProject = useAppProject(projectName);
-  const projectTitle = projectName ? currentProject.title : "";
 
   const scopeOptions = useCommonSearchScopeOptions(
     ["instance", "label", "engine"],
@@ -375,59 +411,62 @@ function ConnectionPaneInner({ show, onMissingFeature }: Props) {
   const contextMenuRef = useRef<ConnectionContextMenuHandle>(null);
 
   const connect = useCallback(
-    (node: SQLEditorTreeNode) => {
+    async (node: SQLEditorTreeNode) => {
       if (node.disabled || node.meta.type !== "database") return;
       const database = (node as SQLEditorTreeNode<"database">).meta
         .target as Database;
-      const batchQueryDatabases = [
-        ...selectedDatabaseGroupNames,
-        database.name,
-      ].filter(isValidDatabaseName);
-      setConnection({
-        database,
-        mode: currentTab?.mode,
-        newTab: false,
-        batchQueryContext: {
-          databases: [...new Set(batchQueryDatabases)],
-        },
+      return runSelection(async (signal) => {
+        const accepted = await setConnection({
+          database,
+          mode: currentTab?.mode,
+          newTab: false,
+          signal,
+        });
+        if (accepted && !signal.aborted) setShowConnectionPanel(false);
       });
-      // Clicking a row commits the connection AND closes the drawer.
-      // Without this the drawer stays open and the user can't see the
-      // schema panel underneath, so subsequent re-clicks look like nothing
-      // happened.
-      setShowConnectionPanel(false);
     },
-    [selectedDatabaseGroupNames, currentTab?.mode, setShowConnectionPanel]
+    [runSelection, currentTab?.mode, setShowConnectionPanel]
   );
 
   const onBatchQueryContextChange = useCallback(
-    async (ctx: BatchQueryContext): Promise<boolean> => {
-      setSwitchingConnection(true);
-      try {
-        const queryable = await getQueryableDatabase(ctx);
+    (ctx: BatchQueryContext, removing = false) =>
+      runSelection<"applied" | "empty" | "cancelled">(async (signal) => {
+        if (!canSelectDatabase(projectName)) return "cancelled";
+        const { currentTabId, tabsById } = getSQLEditorTabsState();
+        const initialTab = tabsById.get(currentTabId);
+        const queryable = await getFirstSelectedDatabase(ctx, signal);
         const tabsState = getSQLEditorTabsState();
-        const currentConnection = getConnectionForSQLEditorTab(
-          tabsState.tabsById.get(tabsState.currentTabId)
-        );
+        const activeTab = tabsState.tabsById.get(tabsState.currentTabId);
+        if (
+          signal.aborted ||
+          !hasSameSelectionInputs(initialTab, activeTab) ||
+          !canSelectDatabase(projectName) ||
+          queryable === "unresolved" ||
+          (queryable && queryable.project !== projectName)
+        )
+          return "cancelled";
+        // An empty group cannot establish a connection, but must not keep a removed target active.
+        if (!queryable && !removing) return "empty";
+        const batchQueryContext = normalizeBatchQueryContext(ctx);
+        const currentConnection = getConnectionForSQLEditorTab(activeTab);
         if (
           !currentConnection.database?.name ||
           currentConnection.database?.name !== queryable?.name
         ) {
-          setConnection({
+          const accepted = await setConnection({
             database: queryable,
             mode: "SAVED_QUERY",
             newTab: false,
-            batchQueryContext: ctx,
+            batchQueryContext,
+            signal,
           });
+          if (!accepted || signal.aborted) return "cancelled";
         } else {
-          getSQLEditorTabsState().updateBatchQueryContext(ctx);
+          getSQLEditorTabsState().updateBatchQueryContext(batchQueryContext);
         }
-        return !!queryable;
-      } finally {
-        setSwitchingConnection(false);
-      }
-    },
-    []
+        return "applied";
+      }),
+    [runSelection, projectName]
   );
 
   const handleToggleDatabase = useCallback(
@@ -446,7 +485,7 @@ function ConnectionPaneInner({ show, onMissingFeature }: Props) {
         ...currentTab?.batchQueryContext,
         databases: dbs,
       });
-      await onBatchQueryContextChange(ctx);
+      await onBatchQueryContextChange(ctx, !check);
     },
     [
       selectedDatabaseNames,
@@ -458,14 +497,14 @@ function ConnectionPaneInner({ show, onMissingFeature }: Props) {
 
   const handleSelectDatabaseGroup = useCallback(
     async (name: string) => {
-      const ctx: BatchQueryContext = cloneDeep({
-        ...(currentTab?.batchQueryContext ?? { databases: [] }),
+      const result = await onBatchQueryContextChange({
+        dataSourceType,
+        databases: [],
         databaseGroups: [name],
       });
-      const ok = await onBatchQueryContextChange(ctx);
-      if (ok) {
+      if (result === "applied") {
         setShowConnectionPanel(false);
-      } else {
+      } else if (result === "empty") {
         useAppStore.getState().notify({
           module: "bytebase",
           style: "CRITICAL",
@@ -473,12 +512,7 @@ function ConnectionPaneInner({ show, onMissingFeature }: Props) {
         });
       }
     },
-    [
-      currentTab?.batchQueryContext,
-      onBatchQueryContextChange,
-      setShowConnectionPanel,
-      t,
-    ]
+    [dataSourceType, onBatchQueryContextChange, setShowConnectionPanel, t]
   );
 
   const handleSelectedGroupsChange = useCallback(
@@ -494,11 +528,15 @@ function ConnectionPaneInner({ show, onMissingFeature }: Props) {
         }
       }
       const ctx: BatchQueryContext = cloneDeep({
-        ...(currentTab?.batchQueryContext ?? { databases: [] }),
+        ...currentTab?.batchQueryContext,
+        databases: selectedDatabaseNames,
         databaseGroups: next,
       });
-      const ok = await onBatchQueryContextChange(ctx);
-      if (next.length > 0 && !ok) {
+      const result = await onBatchQueryContextChange(
+        ctx,
+        next.length < selectedDatabaseGroupNames.length
+      );
+      if (result === "empty") {
         useAppStore.getState().notify({
           module: "bytebase",
           style: "CRITICAL",
@@ -509,6 +547,8 @@ function ConnectionPaneInner({ show, onMissingFeature }: Props) {
     [
       hasBatchQueryFeature,
       hasDatabaseGroupFeature,
+      selectedDatabaseGroupNames.length,
+      selectedDatabaseNames,
       currentTab?.batchQueryContext,
       onBatchQueryContextChange,
       t,
@@ -529,7 +569,7 @@ function ConnectionPaneInner({ show, onMissingFeature }: Props) {
     <div className="sql-editor-tree h-full relative">
       {supportBatchMode && (
         <BatchModeHeader
-          projectTitle={projectTitle}
+          projectTitle={currentProject.title}
           selectedDatabaseCount={selectedDatabaseNames.length}
           selectedDatabaseNames={selectedDatabaseNames}
           selectedDatabaseGroupNames={selectedDatabaseGroupNames}
@@ -639,14 +679,16 @@ function ConnectionPaneInner({ show, onMissingFeature }: Props) {
               showSelection
               showExternalLink
               selectedDatabaseGroupNames={selectedDatabaseGroupNames}
-              onSelectedDatabaseGroupNamesChange={handleSelectedGroupsChange}
+              onSelectedDatabaseGroupNamesChange={
+                switchingConnection ? undefined : handleSelectedGroupsChange
+              }
               onRowClick={(_, group) => handleSelectDatabaseGroup(group.name)}
             />
           </TabsPanel>
         )}
       </Tabs>
 
-      <ConnectionContextMenu ref={contextMenuRef} />
+      <ConnectionContextMenu ref={contextMenuRef} runSelection={runSelection} />
 
       <DatabaseHoverPanel offsetX={10} offsetY={4} margin={4} />
 
@@ -733,6 +775,7 @@ function BatchModeHeader({
               </Tooltip>
             </div>
             <RadioGroup
+              disabled={switchingConnection}
               value={String(dataSourceType)}
               onValueChange={(v) =>
                 onDataSourceTypeChange(Number(v) as QueryDataSourceType)
@@ -1210,29 +1253,40 @@ function collectAllNodeKeys(nodes: SQLEditorTreeNode[]): string[] {
   return out;
 }
 
-/**
- * Despite the name, returns the *first* selected database (or the first
- * database of the first non-empty group) — it does not filter for
- * `isDatabaseV1Queryable`. The downstream `setConnection` call attempts the
- * connection regardless; the "no-queriable-database" notification is only
- * surfaced when the function returns `undefined` (i.e. no databases at all
- * in any picked group).
- */
-async function getQueryableDatabase(ctx: BatchQueryContext) {
+async function getFirstSelectedDatabase(
+  ctx: BatchQueryContext,
+  signal: AbortSignal
+): Promise<Database | "unresolved" | undefined> {
   if (ctx.databases.length > 0) {
-    return useAppStore.getState().getDatabaseByName(ctx.databases[0]);
+    return (
+      useAppStore.getState().getDatabaseByName(ctx.databases[0]) ?? "unresolved"
+    );
   }
+  let unresolved = false;
   for (const groupName of ctx.databaseGroups ?? []) {
-    const group = await useAppStore
-      .getState()
-      .fetchDBGroup(groupName, DatabaseGroupView.FULL);
-    if (!group || !isValidDatabaseGroupName(group.name)) continue;
-    const databases = await useAppStore
-      .getState()
-      .batchGetOrFetchDatabases(group.matchedDatabases.map((d) => d.name));
-    if (databases.length > 0) return databases[0];
+    if (signal.aborted) return "unresolved";
+    try {
+      const group = await useAppStore
+        .getState()
+        .fetchDBGroup(groupName, DatabaseGroupView.FULL);
+      if (signal.aborted) return "unresolved";
+      if (!group || !isValidDatabaseGroupName(group.name)) {
+        unresolved = true;
+        continue;
+      }
+      if (group.matchedDatabases.length === 0) continue;
+      const databases = await useAppStore
+        .getState()
+        .batchGetOrFetchDatabases(group.matchedDatabases.map((d) => d.name));
+      const database = databases.find((db) => isValidDatabaseName(db.name));
+      if (database) return database;
+      unresolved = true;
+    } catch {
+      unresolved = true;
+    }
   }
-  return undefined;
+  // Only confirmed empty groups can disconnect a worksheet on removal.
+  return unresolved ? "unresolved" : undefined;
 }
 
 function storageKey(email: string) {

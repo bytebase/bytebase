@@ -120,6 +120,9 @@ export interface SavedQuerySaveSlice {
   ) => Promise<string | undefined>;
   maybeUpdateSavedQuery: (opts: {
     tabId: string;
+    connectionChange?: Pick<SQLEditorTab, "mode" | "batchQueryContext"> & {
+      isCurrent: () => boolean;
+    };
     savedQuery?: string;
     title?: string;
     database: string;

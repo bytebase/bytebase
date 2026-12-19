@@ -179,6 +179,7 @@ export function DatabaseGroupDataTable({
                         <TableCell onClick={(e) => e.stopPropagation()}>
                           <Checkbox
                             checked={isSelected}
+                            disabled={!onSelectedDatabaseGroupNamesChange}
                             aria-label={group.title}
                             onCheckedChange={(checked) =>
                               toggleSingle(group.name, checked)
