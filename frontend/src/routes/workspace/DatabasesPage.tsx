@@ -19,7 +19,6 @@ import {
   LabelEditorSheet,
   TransferProjectSheet,
 } from "@/components/database";
-import { transferDatabasesToProject } from "@/components/database/transferDatabases";
 import { EditEnvironmentSheet } from "@/components/EditEnvironmentSheet";
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
@@ -444,10 +443,19 @@ export function DatabasesPage() {
   const handleTransferProject = useCallback(
     async (projectName: string, reviewedDatabases: Database[]) => {
       try {
-        await transferDatabasesToProject(
-          reviewedDatabases,
-          projectName,
-          useAppStore.getState().workspaceResourceName()
+        await useAppStore.getState().batchUpdateDatabases(
+          create(BatchUpdateDatabasesRequestSchema, {
+            parent: "-",
+            requests: reviewedDatabases.map((database) =>
+              create(UpdateDatabaseRequestSchema, {
+                database: create(DatabaseSchema$, {
+                  name: database.name,
+                  project: projectName,
+                }),
+                updateMask: create(FieldMaskSchema, { paths: ["project"] }),
+              })
+            ),
+          })
         );
       } catch (error) {
         pushNotification({
