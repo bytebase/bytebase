@@ -113,10 +113,6 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
         return;
       const savedQueryStore = useAppStore.getState();
 
-      // `title === undefined` means "don't change the title" — preserves
-      // the current title on auto-save calls that never pass one.
-      // `title === ""` is a real, explicit empty title that should be
-      // persisted (renders as the Untitled placeholder elsewhere).
       const currentSheet = savedQuery
         ? savedQueryStore.getSavedQueryByName(savedQuery)
         : undefined;
@@ -127,34 +123,49 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
       ) {
         return;
       }
-      const savedQueryTitle = title ?? currentSheet?.title ?? "";
+      const originalTitle = getSQLEditorTabsState().tabsById.get(tabId)?.title;
 
       if (savedQuery && currentSheet) {
-        const updateMask = ["title", "database", "content"];
+        const updateMask = ["database", "content"];
         const patched = {
           ...currentSheet,
-          title: savedQueryTitle,
           database,
           content: new TextEncoder().encode(statement),
         };
+        if (title !== undefined) {
+          patched.title = title;
+          updateMask.push("title");
+        }
         if (!isUndefined(folders)) {
           patched.folder = folders.join("/");
           updateMask.push("folder");
         }
+        // Edits or leaving the project invalidate the tab snapshot, not the
+        // server write. Never replace a newer cached worksheet.
         const updated = await savedQueryStore.patchSavedQuery(
           patched,
           updateMask,
           signal,
-          isCurrent
+          () =>
+            savedQueryStore.getSavedQueryByName(savedQuery) === currentSheet &&
+            (!connectionChange || isCurrent())
         );
         if (!updated) {
           return;
         }
       }
 
-      if (!isCurrent()) return;
       const tabStore = getSQLEditorTabsState();
-      const current = tabStore.tabsById.get(tabId)?.connection;
+      const tab = tabStore.tabsById.get(tabId);
+      if (!tab || tab.savedQuery !== savedQuery) return;
+      const applyTitle = title !== undefined && tab.title === originalTitle;
+      if (!isCurrent()) {
+        if (applyTitle && !connectionChange && !signal?.aborted) {
+          tabStore.updateTab(tabId, { title });
+        }
+        return;
+      }
+      const current = tab.connection;
       return tabStore.updateTab(tabId, {
         status: "CLEAN",
         ...(connectionChange &&
@@ -167,7 +178,7 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
             mode: connectionChange.mode,
             batchQueryContext: connectionChange.batchQueryContext,
           }),
-        ...(title !== undefined && { title }),
+        ...(applyTitle && { title }),
       });
     }
   ),

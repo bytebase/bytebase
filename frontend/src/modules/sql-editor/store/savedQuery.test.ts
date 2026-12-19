@@ -232,37 +232,90 @@ describe("saved query save slice — maybeUpdateSavedQuery", () => {
     expect(getSQLEditorTabsState().tabsById.get(tab.id)).toEqual(tab);
   });
 
-  test("a stale autosave cannot cache or mark newer SQL clean", async () => {
+  test("a successful rename survives edits and the next autosave", async () => {
     const savedQuery = "projects/p/savedQueries/q";
     const tab = getSQLEditorTabsState().addTab({
       savedQuery,
       statement: "SELECT 1",
       status: "SAVING",
     });
-    mocks.savedQueryStore.getSavedQueryByName.mockReturnValue({
-      name: savedQuery,
-    });
-    mocks.savedQueryStore.patchSavedQuery.mockImplementation(
-      async (_patch, _mask, _signal, isCurrent) => {
-        getSQLEditorTabsState().updateTab(tab.id, {
-          statement: "SELECT 2",
-          status: "DIRTY",
-        });
-        expect(isCurrent()).toBe(false);
-        return { name: savedQuery };
+    const { getSavedQueryByName, patchSavedQuery } = mocks.savedQueryStore;
+    let cached = { name: savedQuery, title: "" };
+    getSavedQueryByName.mockImplementation(() => cached);
+    const pending = Promise.withResolvers<void>();
+    patchSavedQuery.mockImplementation(
+      async (patch, _mask, _signal, isCurrent) => {
+        await pending.promise;
+        if (!isCurrent()) return;
+        cached = patch;
+        return patch;
       }
     );
-    await makeStore().getState().maybeUpdateSavedQuery({
+    const { maybeUpdateSavedQuery } = makeStore().getState();
+    const options = {
       tabId: tab.id,
       savedQuery,
       database: tab.connection.database,
+    };
+    const rename = maybeUpdateSavedQuery({
+      ...options,
       statement: tab.statement,
+      title: "New title",
     });
-    expect(getSQLEditorTabsState().tabsById.get(tab.id)).toMatchObject({
+    getSQLEditorTabsState().updateTab(tab.id, {
       statement: "SELECT 2",
       status: "DIRTY",
     });
+    pending.resolve();
+    await rename;
+    expect(cached.title).toBe("New title");
+    expect(getSQLEditorTabsState().tabsById.get(tab.id)).toMatchObject({
+      title: "New title",
+      statement: "SELECT 2",
+      status: "DIRTY",
+    });
+    await maybeUpdateSavedQuery({ ...options, statement: "SELECT 2" });
+    expect(patchSavedQuery.mock.calls[0][1]).toContain("title");
+    expect(patchSavedQuery.mock.calls[1][1]).not.toContain("title");
   });
+
+  test.each(["project switch", "newer write"])(
+    "checks cache freshness independently of the tab after a %s",
+    async (change) => {
+      const savedQuery = "projects/p/savedQueries/q";
+      const tab = getSQLEditorTabsState().addTab({
+        savedQuery,
+        statement: "SELECT 2",
+      });
+      const { getSavedQueryByName, patchSavedQuery } = mocks.savedQueryStore;
+      getSavedQueryByName.mockReturnValue({ name: savedQuery });
+      patchSavedQuery.mockImplementation(
+        async (patch, _mask, _signal, isCurrent) => {
+          if (change === "project switch") {
+            getSQLEditorTabsState().reset();
+          } else {
+            getSavedQueryByName.mockReturnValue({
+              name: savedQuery,
+              title: "Newer title",
+            });
+          }
+          expect(isCurrent()).toBe(change === "project switch");
+          if (!isCurrent()) return;
+          return patch;
+        }
+      );
+      await makeStore().getState().maybeUpdateSavedQuery({
+        tabId: tab.id,
+        savedQuery,
+        database: tab.connection.database,
+        statement: tab.statement,
+      });
+      expect(patchSavedQuery).toHaveBeenCalledOnce();
+      expect(getSQLEditorTabsState().tabsById.get(tab.id)).toEqual(
+        change === "project switch" ? undefined : tab
+      );
+    }
+  );
 
   test.each(["before patch", "during patch", "allowed"])(
     "commits a saved connection and its batch together only while authorized: %s",
