@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"maps"
 	"strings"
+	"time"
 
 	bigquerydriver "github.com/bytebase/omni/bigquery/driver"
 	databricksdriver "github.com/bytebase/omni/databricks/driver"
@@ -76,6 +77,16 @@ type opening struct {
 	cfg    odriver.Config
 }
 
+// connectTimeout bounds opening a connection, never a query on it. Only MySQL,
+// MariaDB, TiDB, OceanBase, Doris, StarRocks, PostgreSQL, CockroachDB and
+// Redshift apply it.
+//
+// Others keep their client's limits: ClickHouse, Cassandra, MongoDB and Redis
+// bound the whole connect, Oracle and SQL Server only reaching the server,
+// Elasticsearch only the wait for its answer, and Hive nothing. SQL Server and
+// Hive also ignore the context while a server that accepted stays silent.
+const connectTimeout = 30 * time.Second
+
 // mapConfig maps config onto the contract's Config: the data source's endpoint
 // and login, the connection's database, what the server last reported and the
 // session's application name, then the engine's steps.
@@ -90,6 +101,7 @@ func (s spec) mapConfig(ctx context.Context, d *Driver, config db.ConnectionConf
 		ReadOnly:        config.ConnectionContext.ReadOnly,
 		EngineVersion:   config.ConnectionContext.EngineVersion,
 		ApplicationName: applicationName(config.ConnectionContext.TaskRunUID),
+		ConnectTimeout:  connectTimeout,
 	}}
 	for _, step := range s.config {
 		if err := step(o); err != nil {
