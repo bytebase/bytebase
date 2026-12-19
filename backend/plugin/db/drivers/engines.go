@@ -79,7 +79,12 @@ type opening struct {
 
 // connectTimeout bounds opening a connection, never a query on it. Only MySQL,
 // MariaDB, TiDB, OceanBase, Doris, StarRocks, PostgreSQL, CockroachDB and
-// Redshift apply it; every other engine keeps its own client's limits.
+// Redshift apply it.
+//
+// Others keep their client's limits: ClickHouse, Cassandra, MongoDB and Redis
+// bound the whole connect, Oracle and SQL Server only reaching the server,
+// Elasticsearch only the wait for its answer, and Hive nothing. SQL Server and
+// Hive also ignore the context while a server that accepted stays silent.
 const connectTimeout = 30 * time.Second
 
 // mapConfig maps config onto the contract's Config: the data source's endpoint
