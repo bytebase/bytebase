@@ -1,16 +1,17 @@
-# MCP consent page: the decision stays on screen
+# MCP consent page: short, with a permission choice
 
-Status: implemented in this PR · 2026-12-18 (accepted 2026-11-30, title amended 2026-12-18)
+Status: proposed · 2026-12-20 (layout accepted 2026-11-30, title 2026-12-18, short page and permission
+choice 2026-12-20)
 
-The OAuth consent page for MCP sessions (`/oauth2/consent`) ends with Deny and Allow access. On load
-they sit below the bottom of the window at every size measured. **The buttons, with the Read-write
-caution and the two lines that bound the list, stay on screen wherever the window has room for them;
-the list of what the session may and may not do scrolls.** The title names the AI tool that asks, by
-the name the tool gave.
-Frontend only: no proto, API, store or migration change. Wording, row order and groups stay as
-[mcp-capability-ladder.md](mcp-capability-ladder.md) decides them (D10, D14, D16 there).
+The OAuth consent page for MCP sessions (`/oauth2/consent`) is the page a person sees when an AI tool
+asks to connect to Bytebase. **It becomes a short page: the title names the AI tool, the person picks
+Read only or Read and write, a summary says what that allows, and the full capability list folds.
+The caution and the buttons stay on screen. The choice is stored with the connection and enforced on
+every MCP call.**
 
-Mock-ups and the prototype are kept outside the repo.
+This is plan PR 6 of the MCP enhancement plan ([#22430](https://github.com/bytebase/bytebase/pull/22430)).
+It changes D10 of [mcp-capability-ladder.md](mcp-capability-ladder.md), which shows every capability
+row on this page. Mock-ups and the prototype are kept outside the repo.
 
 ## Problem
 
@@ -23,25 +24,25 @@ bottom of Allow access is under the window's bottom edge on load.
 | 1195 x 896 | 252px below | 350px below |
 | 1280 x 667 | 481px below | 579px below |
 
-- The page is one column with the decision as its last child, so its position is the sum of
-  everything above it. Each row added to the list moves the buttons. No rule says what must stay
-  visible, and the layout spec (`oauth2-consent.spec.ts`) checks width only.
-- The caution sits with the list, so it is off screen with the buttons. At 375 x 667 it starts
-  1,013px below.
-- A long workspace name in the SaaS switcher scrolls the page sideways: 64px at 320 wide for a
-  46-character name.
-- Two cards with no grant to offer, MCP disabled and policy unreadable, put their last button 31 to
-  91px below a phone window 568px high.
-- Every AI tool gets the same title, "Authorization Request". Its name is in the grey line under it,
-  where it is easy to miss.
-- The page prints the name the client registered, as sent. Claude Desktop appears as
-  "claude-ai via Bytebase MCP".
+- **The decision is off screen.** The page is one column with the buttons as its last child, after
+  every capability row. The Read-write caution sits with the list, so it is off screen too.
+- **The page is long and offers no choice.** It lists all 13 capabilities, so the part that matters
+  is easy to miss, and the person can only take the workspace's mode or refuse.
+- **Every connection shares the workspace mode.** To let one AI tool write, an admin has to let every
+  AI tool write. The grant already stores `mcp:read-only` or `mcp:read-write` when a client asks for
+  one: as `scope` on the authorization code and the refresh token (`proto/store/store/oauth2.proto`),
+  carried through every refresh into the access token's claims (`backend/api/oauth2/token.go`) and
+  into the audit log. Nothing enforces it (`DelegatedGrant` in `backend/common/context.go`). AI tools
+  rarely send one: neither the 401 (`unauthorized` in `backend/api/mcp/server.go`) nor the metadata
+  advertises scopes.
+- **The title does not name the AI tool.** Every tool gets "Authorization Request", with its name in a
+  grey line under it. Claude Desktop appears as "claude-ai via Bytebase MCP".
+- **Nothing says the name is unverified,** and the page never names the signed-in account.
 
 ## Principle
 
-> What the person decides with stays on screen as far as the window allows: first both answers and
-> the risk, then who is asking, for which workspace and in which mode. The list is there to read, and
-> it is never shortened, folded or counted to make room.
+> The page asks one question, which permission to give this AI tool, and shows its answer and its risk
+> beside the buttons. Detail is one click away, never in the way of the decision.
 
 ## Model
 
@@ -49,9 +50,9 @@ The card has three parts, in this order in the DOM, by keyboard and on screen.
 
 | Part | Holds |
 |---|---|
-| Header | Logo, the title naming the AI tool, the workspace, the mode badge |
-| Body | "This session may", "This session may not" |
-| Footer | The bound line and the audit line, under Read-write the caution, then Deny and Allow access |
+| Header | Logo, the title naming the AI tool, the workspace, the signed-in account |
+| Body | Permission, "What this allows", the full list folded |
+| Footer | The bound caption, under Read and write the caution, the name line, then Cancel and Allow access |
 
 "Window" is the visible area, without a phone browser's toolbars. Invariants, in every supported
 locale and for windows at least 320px wide:
@@ -63,13 +64,19 @@ locale and for windows at least 320px wide:
 - **I3** Scrolling reaches the last line of the body, clear of the footer.
 - **I4** The page does not scroll sideways.
 - **I5** The card is min(672px, window width - 32px) wide and centered, as before.
-- **I6** The body is a tab stop with a name only while it scrolls on its own. Then the keyboard order
-  is the workspace switcher where there is one, the body, Deny, Allow access.
+- **I6** The body is a tab stop with a name only while it scrolls on its own. The keyboard order is
+  the workspace switcher where there is one, the body while it is a tab stop, the permission choice
+  where there is one, the full list's toggle, Cancel, Allow access.
 - **I7** On the card with a grant to offer, the title is "Connect <AI tool> to Bytebase", where
-  <AI tool> is the name of D7, and nothing else on the page names the tool. The name is plain text:
-  no icon, mark or wording says Bytebase checked it. Deny and Allow access keep their fixed labels.
+  <AI tool> is the name of D7, and only the title and the name line (D10) name the tool. The name is plain
+  text: no icon, mark or wording says Bytebase checked it.
+- **I8** The mode the page shows as chosen when Allow access is pressed is the mode stored on the
+  grant, and, once every replica runs this release, no MCP call on that grant does more than the
+  narrower of that mode and the workspace's.
 
 ## Decisions
+
+### Layout
 
 **D1 · Window height picks what stays.** Nothing asks for a device.
 
@@ -79,44 +86,30 @@ locale and for windows at least 320px wide:
 | 30rem to 40rem | The page | Footer |
 | Under 30rem | The page | Nothing; the footer is at the end of the page |
 
-Below 40rem the header and the footer together leave too little of the list. The body keeps at least
-6rem in any window; where the header and footer leave less, the page scrolls as in the second row. Below 30rem, which is a
-laptop at 200% zoom or a phone on its side, a pinned footer would take most of the window. Rejected:
-pinning the footer over today's page at every height, which shows no row on a phone under Read-write;
-a decision column beside the list, which puts Allow before the list by keyboard; folding the second
-group, which hides what the session may not do; a second step, since the approval stays one decision
-(D10 of the ladder doc).
+Below 40rem the header and the footer together leave too little of the body. The body keeps at least
+6rem in any window; where the header and footer leave less, the page scrolls as in the second row.
+Below 30rem, which is a laptop at 200% zoom or a phone on its side, a pinned footer would take most of
+the window. Rejected: a decision column beside the body, which puts Allow before the choice by
+keyboard; a second step, since the approval stays one decision.
 
 **D2 · The caution is a strip across the card, above the buttons, and the two move as one block.**
-Whatever keeps or moves the buttons keeps or moves the caution. Rejected: a box beside the buttons,
-which is a frame inside a frame and 33px taller on a wide window; the end of the list, which is out of
-view on load in every window measured, up to 985px down.
+Whatever keeps or moves the buttons keeps or moves the caution.
 
-**D3 · Allow does not wait for scrolling.** Scroll gating does not show that anyone read the list, and
-a screen reader does not fire it reliably. The server enforces the ceiling either way, and the risk is
-beside the button (D2).
-
-**D9 · The bound and audit lines are pinned with the buttons, as captions.** The bound line changes how
-every ✓ reads, so it is read before Allow rather than after the list (Peter Zhu, 2026-12-02). They are
-12px captions, which saves about 50px on a phone. Cost: in Read-write a 375 x 667 window shows 2 rows
-on load instead of 5, and a 320 x 640 window 1. Rejected: the end of the list, where most people on a
-phone never reach it; the top of the list, where they scroll away.
+**D3 · Allow does not wait for scrolling or for the full list to open.** Neither shows that anyone
+read anything, and the server enforces the mode either way.
 
 **D4 · On the card with a grant to offer, the header's height is bounded.** Client registration is
-unauthenticated and takes a name of up to 200 bytes (`backend/api/oauth2/register.go`), so an unbounded
-header would let a client push the list and the buttons away. In the title, the name takes at most two
-lines, then an ellipsis; the rest of the title is always shown. A name without spaces breaks, and its writing
-direction does not reorder the title. A character count would not do: 64 wide characters fill more
-lines than 64 narrow ones. The workspace title stays on one line and truncates, in the switcher too.
+unauthenticated and takes a name of up to 200 bytes (`backend/api/oauth2/register.go`). In the title,
+the name takes at most two lines, then an ellipsis; the rest of the title is always shown. A name
+without spaces breaks, and its writing direction does not reorder the title. The name line of D10
+shows the same name under the same bound. The workspace title and the account stay on one line each
+and truncate, in the switcher too.
 
-**D5 · One column at every width, at two densities.** Below 640px the rows are tight and the workspace
-and the mode stack. From 640px the header shows them as label and value rows, hairlines separate the
-groups, and the buttons are at the right. Rejected: two columns on wide windows, which show more rows
-but read as crowded. A tier badge follows its row's text on the same line and wraps with it, on the
-settings page too, since both draw one list.
+**D5 · One column at every width, at two densities.** Below 640px the rows are tight and the header's
+label and value stack. From 640px they sit side by side and the buttons are at the right.
 
-**D6 · The logo yields first.** It moves into the header. Below 640px wide it is hidden in windows
-under 44rem high, where it would cost a row.
+**D6 · The logo yields first.** It sits in the header. Below 640px wide it is hidden in windows under
+44rem high.
 
 **D7 · The page names Claude's apps as their users know them.** Anything else is shown as registered.
 
@@ -126,73 +119,198 @@ under 44rem high, where it would cost a row.
 | `Claude via Bytebase MCP` | Claude Desktop, through `@bytebase/bytebase-mcp` 0.1.1 | Claude Desktop |
 | `claude-ai via Bytebase MCP` | Claude Desktop, through `@bytebase/bytebase-mcp` 0.1.0 | Claude Desktop |
 
-The bridge reuses a saved registration, and Bytebase shows the name stored with it, so a better name in
-a later bridge would not reach people already registered. The name is what the client says about
-itself, and the mapping lets no client claim a name it could not already register.
+The mapping lets no client claim a name it could not already register.
 
 **D8 · The cards with nothing to grant keep their content and get the same footer.** MCP disabled and
-policy unreadable keep their title, description and lines, in their order, under the same header; the
-title of D10 is only for the card with a grant to offer. Their
-description is too long to bound, so at 40rem and up they behave as in the 30rem to 40rem row of D1: the
-page scrolls and the footer stays. The ask-an-admin line of the disabled card is part of its footer.
-Loading and error keep today's card, with the logo above it.
+policy unreadable keep their title, description and lines under the same header; the title of D9 is
+only for the card with a grant to offer. At 40rem and up the page scrolls and the footer stays, as in
+the second row of D1. The disabled card's footer holds Close and its ask-an-admin line. Loading and
+error keep today's card, with the logo above it.
 
-**D10 · The title names the AI tool; the buttons do not** (Peter Zhu, 2026-12-18). "Connect Google
-Antigravity to Bytebase" replaces "Authorization Request" and the grey "is requesting access to your
-account" line, which said the same thing less visibly. Each locale places the name in its own word
-order. The name is what the tool registered, and registering needs no sign-in, so the page shows it as
-the name the tool gave rather than as proof of who is asking (I7): the workspace and the mode below it
-are what Bytebase vouches for. The buttons stay "Deny" and "Allow access", which fit side by side on a
-phone in every locale. Rejected: the name in Allow ("Allow Google Antigravity"), which takes a row of
-its own on a phone for a long name or a long locale; the name in both; an "AI tool" row with the host
-the sign-in returns to, which waits on that host's own decision (Not in this PR).
+### What the page says
+
+**D9 · The title names the AI tool, and the buttons are Cancel and Allow access** (Peter Zhu,
+2026-12-18 and 2026-12-20). "Connect Google Antigravity to Bytebase" replaces "Authorization Request"
+and the grey "is requesting access to your account" line. Each locale places the name in its own word
+order. The labels never change, so they fit side by side on a phone in every locale. Cancel, not Deny:
+the person started this and is backing out of it, and it sends the same `access_denied` as before.
+Rejected: the name in Allow ("Allow Google Antigravity"), which takes a row of its own on a phone for a
+long name.
+
+**D10 · The name line, above the buttons, says the name is unverified** (Peter Zhu, 2026-12-20): "Bytebase
+can't confirm this request comes from <AI tool>. If you didn't start it, select Cancel." The name is
+what the tool registered, and registering needs no sign-in. The line is on every consent card with a
+grant to offer, whatever host the sign-in returns to.
+
+**D11 · Every card's header names the workspace and the signed-in account.** "Workspace" with its
+title, or the switcher where there is one, and "Signed in as" with the account's email. A person with
+two accounts sees which one the AI tool will act as.
+
+**D12 · The body is a summary, with the full list folded.** This changes D10 of
+[mcp-capability-ladder.md](mcp-capability-ladder.md).
+
+- **"What this allows"** has one row per category, by the plan's plain names: Database access
+  (`databases`), Changes and approvals (`changes`), Workspace administration (`workspace` and
+  `policies`). Each reads "Read and write" when the chosen permission serves the category's write rows,
+  and "Read only" otherwise. Every category has a read row, so no row reads "Nothing" in this PR.
+- **"Full list"** is folded on load. Its toggle shows "All 13 capabilities" when every row is allowed,
+  and "N of 13 capabilities" otherwise. Opened, it is today's list: allowed rows with ✓, then the rest
+  with ✕, ending with the row no mode serves.
+- **The bound and audit lines become one caption,** "Limited by your own Bytebase permissions.
+  Recorded in the audit log.", on this page only. It stays pinned with the buttons, where the ladder's
+  D10 placed the two lines: it changes how the summary reads, so it is read before Allow (Peter Zhu,
+  2026-12-02).
+
+What it costs: the full list moves behind a click, and the ladder showed all of it on purpose. The
+summary, the caption and the caution always show.
+
+### The permission choice
+
+**D13 · The person picks Read only or Read and write, when there is a choice.**
+
+| The workspace | The client asked for | The page shows |
+|---|---|---|
+| Read-write | Nothing, `mcp:read-write`, or both | "Permission" with Read only and Read and write, Read only selected |
+| Read-write | `mcp:read-only` | "Permission: Read only", no control |
+| Read-only | Anything | "Permission: Read only", no control |
+| Disabled | Anything | The card that says MCP is off, as today |
+
+Each option has one line under it: Read only "Reads what this workspace allows.", Read and write
+"Also makes the changes this workspace allows." Read only promises what the gate and the SQL clamp
+enforce, not that no statement can have an effect (see `mcp_sql_clamp.go`). The summary, the full list's count and
+the caution follow the selection. Read only is selected first because it is the safe path; the person
+picks Read and write on purpose.
+
+**D14 · The page posts the mode it showed as chosen, and the grant stores it.** The consent form sends
+`scope=mcp:read-only` or `scope=mcp:read-write`, one value, instead of forwarding the client's request.
+A page with no control posts `mcp:read-only`. The authorization endpoint already re-validates the
+posted scope and stores it on the code; nothing else changes there. The server does not hold the
+posted mode to the client's request: the person may only narrow what their workspace allows, and the
+workspace mode caps it either way.
+
+**D15 · Every MCP call is held to the narrower of the workspace mode and the grant's mode.**
+
+| Workspace mode | Grant's mode | Effective |
+|---|---|---|
+| Read-write | `mcp:read-write`, or none | Read-write |
+| Read-write | `mcp:read-only` | Read-only |
+| Read-only | Any | Read-only |
+| Disabled | Any | Refused, as today |
+
+- **One function narrows the setting and records which side narrowed it,** in
+  `backend/api/auth/mcp_ceiling.go`. Every point that holds a delegated MCP request against the ceiling
+  reads through it: the per-request gate (`backend/api/v1/mcp_gate.go`), which stamps the effective
+  mode and its cause for the SQL clamp (`mcp_sql_clamp.go`), and the check before a tool asks to
+  confirm a write (`backend/api/mcp/tool_confirm.go`). A Read only grant then refuses WRITE methods and
+  holds `SQLService/Query` to reads, exactly as a Read-only workspace does today.
+- **An MCP caller reading server info sees the effective mode.** `actuatorMCPSetting`
+  (`backend/api/v1/actuator_service.go`) returns what the gate stamped, so an AI tool is told what it
+  may do. The consent page, the token endpoint, the settings page and the in-console agent are not
+  MCP calls and read the workspace mode unnarrowed.
+- **A grant with no stored mode follows the workspace,** as it does today. These are most existing
+  connections: every grant from a client that sent no scope. (Grants made before resources were
+  bound are already refused at refresh and reconnect; `legacyGrantFailure` in `token.go`.) This
+  overrides the comment on `DelegatedGrant`, which says to resolve them most restrictively; that would
+  turn every such connection read-only on upgrade. The comment is rewritten with this rule.
+- **The grant's mode never widens** (Peter Zhu, 2026-12-20). A Read only connection, including one
+  approved where the page offered no choice, stays Read only when the admin later moves the workspace
+  to Read-write; to write, the person connects again and picks Read and write. The page showed Read
+  only, so nothing gains writes the person did not see. A Read and
+  write connection follows the workspace down and back up.
+
+**D16 · A refusal names its cause.** When the workspace is Read-only, the refusal reads as today,
+whatever the grant's mode: raising the workspace is the first thing that has to change. When only the
+grant is Read only, the refusal says the connection was approved as Read only, that connecting again
+and choosing Read and write would allow it where the consent page offers that choice, and that the
+action can be done in the console. This holds for the gate, the SQL clamp and the confirm check, and
+each keeps the audit record it writes today.
+
+**D17 · The token endpoint gives the stored mode, and does not refuse a client for asking for more.**
+A client that sent a scope may resend it when it exchanges the code or refreshes. After the person
+picks Read only, that resent `mcp:read-write` is more than was granted, which RFC 6749 §6 does not
+allow a client to ask for; refusing it would break the connection over the client's habit, so the
+endpoint answers with what was granted instead. A token request
+whose scope resolves to the stored mode or a wider one gets the stored mode, echoed in the response's
+`scope` as RFC 6749 §3.3 requires. A narrower scope is refused as today: changing the mode happens on
+the consent page. A grant with no stored mode takes any request and answers with no scope, as today,
+and follows the workspace (D15).
 
 ## States
 
 | State | Header | Body | Footer |
 |---|---|---|---|
-| Read-only | Title naming the AI tool, workspace, mode | Both groups | Bound, audit, then Deny, Allow access |
-| Read-write | Same | Same | Bound, audit, caution, then Deny, Allow access |
-| MCP disabled | Title, description, workspace, mode | Its two lines | Close, ask-an-admin line |
-| Policy unreadable | Title, description, workspace; no mode | The error line, with Check again inside it where there is one, then its one line | Close |
+| Read-write workspace, Read only selected | Title, workspace, account | Permission choice, summary all "Read only", "N of 13" | Caption, name line, Cancel, Allow access |
+| Read-write workspace, Read and write selected | Same | Permission choice, summary all "Read and write", "All 13" | Caption, caution, name line, Cancel, Allow access |
+| Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", summary, "N of 13" | Caption, name line, Cancel, Allow access |
+| MCP disabled | Title, description, workspace, account | Its two lines | Close, ask-an-admin line |
+| Policy unreadable | Title, description, workspace, account | The error line, with Check again inside it where there is one, then its one line | Close |
 | Loading, error | Today's card | | |
 
 ## Scope
 
-One PR: this doc first, then the code, about 470 hand-written lines without tests.
+One PR: this doc first, then the code.
 
-1. **The consent card.** Delivers the model and D1 to D10.
-   - Docs: this file; D10 and the consent row of States in `mcp-capability-ladder.md`, which place the
-     caution and the mode.
-   - Code, in `frontend/src/routes/auth/`: `OAuth2ConsentPage.tsx`, `MCPConsentCeiling.tsx`,
-     `MCPConsentPolicyCard.tsx`, `MCPConsentDisabled.tsx`, `MCPConsentUndisclosed.tsx`, and one new
-     component for the card's three parts. `frontend/src/components/mcp/MCPCapabilityList.tsx` (D5).
-     Height variants in `frontend/src/assets/css/tailwind.css` (D1, D6). In every locale file,
-     `oauth2.consent.title` becomes the title of D10 with the name as `{{clientName}}`, and
-     `oauth2.consent.description` goes.
-   - Component tests, in `OAuth2ConsentPage.test.tsx`: the names of D7 in the title, a mapped Claude
-     name and a name shown as registered (D10); the order of the model, the caution and the two lines
-     inside the footer (D2, D9), the footers of D8. The existing cases keep their behavior checks; those
-     that check where an element sits check it against the model's three parts.
-   - Browser tests, in `frontend/tests/e2e/oauth2-consent/oauth2-consent.spec.ts`: I1 to I6 at the
-     heights of D1 in both modes, in English and in Spanish, the longest locale; a hostile client name in
-     the title held to D4, at 375 x 667 with both buttons on screen;
-     a long workspace name in the switcher at 320px; the two cards of D8 at 568px high. The harness
-     runs a self-hosted server, so the switcher and the unreadable card are reached by answering the
-     server info and workspace requests in the browser. Toolbars that come and go are not covered.
-     `workspace-mcp-consent.spec.ts` keeps passing, finding the heading by the title of D10.
-   - Depends on nothing.
+- **Docs.** This file; D10 and the consent row of States in `mcp-capability-ladder.md`, which now
+  point here for the summary and the fold; the user docs' consent screenshot is a docs-site follow-up.
+- **Backend.**
+  - `backend/api/auth/mcp_ceiling.go`: the narrowing function of D15, with its cause, and the refusal
+    wording of D16.
+  - `backend/api/v1/mcp_gate.go`, `mcp_sql_clamp.go` and `backend/api/mcp/tool_confirm.go` read
+    through it; the clamp words its refusal from the cause.
+  - `backend/api/oauth2/resource.go`: `checkConsentedScope` admits a wider request and the token
+    response echoes the stored mode (D17); the comments on it and on `canonicalizeScope` stop saying
+    clients ask for every mode. `backend/common/context.go`: the `DelegatedGrant` comment (D15).
+  - `backend/api/mcp/server.go`: `serverInstructions` says DML and DDL run "when the workspace's MCP
+    access policy is Read-write"; it names the connection's permission too, since the instructions
+    are the same for every session.
+  - Tests in their owning packages: the narrowing table of D15 as a pure-function test; the gate
+    refusing a WRITE method and the clamp refusing a write statement for a Read only grant in a
+    Read-write workspace, each with D16's wording for both causes; the confirm check refusing before
+    it asks; server info returning the effective mode to an MCP caller; the token endpoint taking an
+    equal, a wider and a narrower scope (D17); the authorization endpoint storing the posted mode.
+  - `backend/tests`: `mintMCPOAuthToken` consents to `mcp:read-only`, and tests that write or must
+    reach a check past the gate use it. Each test mints the grant for the layer it tests: Read and
+    write when the write must succeed or be refused later (ACL, masking, the workspace), Read only
+    when the grant is what refuses it. Known today: `mcp_audit_provenance_test.go`,
+    `mcp_capability_setting_test.go`, `mcp_sql_clamp_test.go`, `mcp_sql_write_test.go`,
+    `mcp_masking_test.go`, `mcp_resolve_project_roles_test.go`, `audit_sinks_test.go`.
+- **Frontend**, in `frontend/src/routes/auth/`: `OAuth2ConsentPage.tsx`, `MCPConsentCard.tsx`,
+  `MCPConsentCeiling.tsx`, `consentClientName.ts`, and the summary and fold, reusing
+  `frontend/src/components/mcp/MCPCapabilityList.tsx` and the rows' categories in
+  `mcpCapabilityRows.ts`. Strings in every locale file: the title, Cancel, the name line, the
+  account row, the permission options, the summary's category names and values, the fold's count, the
+  caption. The settings page's "applies to every session's next request" (`settings.mcp.policy.saved`,
+  `settings.mcp.policy.tightening` and `settings.mcp.policy.tightening-change`) is no longer true of
+  Read only connections after a raise, and all three say so. The ladder doc's consent and footer
+  entries (D2, D4, D10, Copy, States) follow D12 and D15.
+  - Component tests in `OAuth2ConsentPage.test.tsx`: each row of D13, the posted scope for each choice
+    (D14), the summary and count following the choice, the title and name line naming the tool
+    (I7) under D4's bound, the header naming the account.
+  - Browser tests in `frontend/tests/e2e/oauth2-consent/oauth2-consent.spec.ts`: I1 to I6 at the heights
+    of D1 in both choices, in English and in Spanish, the longest locale, with the full list closed and
+    open; a hostile client name held to D4 in the title and the name line at 320px wide and 30rem high;
+    the two cards of D8 at 568px high. One end-to-end case connects as Read only in a Read-write
+    workspace and has a write refused (D15). `workspace-mcp-consent.spec.ts` finds Cancel and the
+    permission instead of Deny and the mode title, and keeps its callback and token checks.
+- **Release note.** Three things change for existing and new connections:
+  - A connection whose AI tool or sign-in link asked for `mcp:read-only` was given the workspace's mode
+    until now; from this release it is held to Read only. AI tools send no scope unless set up to, so
+    most existing connections follow the workspace as before.
+  - A connection approved from this release on in a Read-only workspace stays Read only when an admin
+    later raises the workspace (D14, D15).
+  - Until every replica runs this release, a replica on the old release does not enforce a
+    connection's mode.
 
 ## Not in this PR
 
-- **Where the sign-in returns.** The MCP specification of 2026-07-28 says the authorization server must
-  display the redirect host and should warn when it is only localhost. This page shows neither. It needs
-  its own decision.
-- **The signed-in account.** The page does not name the account that is signed in.
+- **Projects at consent, and the Connect section's address options.** They come with connection choices
+  (plan PR 11), which adds a projects row to this body.
+- **Skipped confirmations.** Plan PR 4 adds its row to this body.
+- **Customized mode.** Plan PR 9 changes what the summary's rows say.
+- **Where the sign-in returns.** D10 tells the person to cancel what they didn't start; showing the
+  redirect host needs its own decision.
 - **Allow while the workspace is not loaded.** Allow renders before the page has loaded the current
-  workspace, as it does today. Withholding it until then is a decision of its own.
-- **Other clients' names** through the bridge, and the name the bridge sends.
+  workspace, as it does today.
+- **Seeing or changing a connection's mode after consent.** No page lists connections; reconnecting is
+  the way to change it.
 - **A restyle of loading and error.**
-- **Choices at consent.** Picking a permission and the projects to connect, among those the admin
-  allows, and showing skipped confirmations come later in the MCP enhancement plan
-  ([#22430](https://github.com/bytebase/bytebase/pull/22430)) and fit this layout's header and body.
