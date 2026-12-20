@@ -268,12 +268,9 @@ One PR: this doc first, then the code.
     Read-write workspace, each with D16's wording for both causes; the confirm check refusing before
     it asks; server info returning the effective mode to an MCP caller; the token endpoint taking an
     equal, a wider and a narrower scope (D17); the authorization endpoint storing the posted mode.
-  - `backend/tests`: `mintMCPOAuthToken` consents to `mcp:read-only`, and tests that write or must
-    reach a check past the gate use it. Each test mints the grant for the layer it tests: Read and
-    write when the write must succeed or be refused later (ACL, masking, the workspace), Read only
-    when the grant is what refuses it. Known today: `mcp_audit_provenance_test.go`,
-    `mcp_capability_setting_test.go`, `mcp_sql_clamp_test.go`, `mcp_sql_write_test.go`,
-    `mcp_masking_test.go`, `mcp_resolve_project_roles_test.go`, `audit_sinks_test.go`.
+  - `backend/tests`: each test mints the grant for the layer it tests. `mintMCPOAuthToken` consents
+    to `mcp:read-write`, so a write succeeds or is refused later (ACL, masking, the workspace); a test
+    of the grant's own refusal mints `mcp:read-only`.
 - **Frontend**, in `frontend/src/routes/auth/`: `OAuth2ConsentPage.tsx`, `MCPConsentCard.tsx`,
   `MCPConsentCeiling.tsx`, `consentClientName.ts`, and the summary and fold, reusing
   `frontend/src/components/mcp/MCPCapabilityList.tsx` and the rows' categories in

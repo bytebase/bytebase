@@ -399,6 +399,19 @@ func TestOAuth2GrantLifecycle(t *testing.T) {
 		refreshToken := stringField(t, first, "refresh_token")
 		require.Equal(t, "mcp:read-write", storedRefreshToken(ctx, t, db, clientID, refreshToken).Scope)
 	})
+
+	t.Run("a Read only grant answers a client resending a wider scope with Read only", func(t *testing.T) {
+		// The client asked for every mode and the person picked Read only on the
+		// consent page, so the client resends more than was granted.
+		code := consentOAuth2Code(t, ctl, bearer, clientID, url.Values{"resource": {canonical}, "scope": {"mcp:read-only"}})
+		first := oauth2TokenOK(t, ctl, oauth2ExchangeForm(clientID, code, url.Values{"scope": {"mcp:read-only mcp:read-write"}}))
+		require.Equal(t, "mcp:read-only", first["scope"])
+		refreshToken := stringField(t, first, "refresh_token")
+		require.Equal(t, &storedGrant{Resource: canonical, Scope: "mcp:read-only"}, storedRefreshToken(ctx, t, db, clientID, refreshToken))
+
+		second := oauth2TokenOK(t, ctl, oauth2RefreshForm(clientID, refreshToken, url.Values{"scope": {"mcp:read-write"}}))
+		require.Equal(t, "mcp:read-only", second["scope"])
+	})
 }
 
 // TestOAuth2IssuanceRechecksTheCeiling pins the half a consent-time check alone
