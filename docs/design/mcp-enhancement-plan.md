@@ -61,6 +61,7 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **Customized is a fourth mode card** on the MCP settings page.
 - **Plain category names:** Database access, Changes and approvals, Workspace administration.
 - **The project list shows only what is allowed,** under a switch for all projects.
+- **Allowed projects is one pull request:** the setting, its enforcement and its settings page.
 - **The consent page is short,** with a permission choice, a summary, and rows that fold for skipped
   confirmations, projects and the full capability list.
 - **The consent page shows the result only.** It does not say what the address set, or what the admin
@@ -555,21 +556,21 @@ estimate until each design doc has its own slice plan.
 | # | Pull request | Priority | Starts after |
 |---|---|---|---|
 | 1 | Antigravity: add its tab | P0 | Now |
-| 2 | Allowed projects: design doc, setting and enforcement | P0 | This plan is approved |
-| 3 | Allowed projects: settings page | P0 | 2 |
+| 2 | Allowed projects: design doc, setting, enforcement and settings page | P0 | This plan is approved |
 | 4 | Skipping confirmations: design doc, address options in sign-in, setting and enforcement | P0 | 2 |
-| 5 | Skipping confirmations: settings, Connect option and consent page | P0 | 3, 4 and 6 |
+| 5 | Skipping confirmations: settings, Connect option and consent page | P0 | 4 and 6 |
 | 6 | Short consent page: title, summary and folded full list | P1 | Any time, before 5 |
 | 7 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 4 |
 | 13 | Tool labels for registries | P1 | Any time |
 | 14 | Antigravity plugin: design doc, plugin, and the Remote Agents callback once tested | P1 | 1 |
 | 9 | Customized: design doc, row table and enforcement | P1 | 2 |
-| 10 | Customized: settings and consent pages | P1 | 3, 6 and 9 |
+| 10 | Customized: settings and consent pages | P1 | 6 and 9 |
 | 8 | Setup: tool tests, connector and failed sign-in log | P2 | 1 |
 | 11 | Connection choices: design doc and enforcement | P2 | 4 and 9 |
 | 12 | Connection choices: Connect section and consent page | P2 | 5, 10 and 11 |
 
 The rows are in the order the work starts, and a number is a name that stays when the order changes.
+There is no 3: the allowed projects settings page is part of 2.
 Customized (9 and 10) follows the other P0 and P1 pull requests. Setup (8) and connection choices
 (11 and 12) follow Customized.
 
@@ -577,7 +578,7 @@ The picker's display has an owner and its own issue. Confirming in Claude Deskto
 trial. The Antigravity Marketplace listing is a submission to Google, not a pull request.
 
 Skipping confirmations comes before connection choices, so it brings the sign-in change that lets an
-address carry options. Connection choices then reuses it. Pull requests 2 to 5 and 9 to 12 are mostly
+address carry options. Connection choices then reuses it. Pull requests 2, 4, 5 and 9 to 12 are mostly
 sequential, because they change `MCPSetting` or the gate that reads it, and the same pages. The
 Terraform provider and the docs site each need a change for allowed projects, Customized and skipping
 confirmations, and the npm package needs one for address options.
