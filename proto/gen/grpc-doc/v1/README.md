@@ -629,6 +629,8 @@
     - [GroupMember](#bytebase-v1-GroupMember)
     - [ListGroupsRequest](#bytebase-v1-ListGroupsRequest)
     - [ListGroupsResponse](#bytebase-v1-ListGroupsResponse)
+    - [SearchGroupsRequest](#bytebase-v1-SearchGroupsRequest)
+    - [SearchGroupsResponse](#bytebase-v1-SearchGroupsResponse)
     - [UpdateGroupRequest](#bytebase-v1-UpdateGroupRequest)
   
     - [GroupMember.Role](#bytebase-v1-GroupMember-Role)
@@ -10771,9 +10773,9 @@ Request message for listing groups.
 When paginating, all other parameters provided to `ListGroups` must match the call that provided the page token. |
 | filter | [string](#string) |  | Filter is used to filter groups returned in the list. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Supported filter: - title: the group title, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the group email, support &#34;==&#34; and &#34;.contains()&#34; operator. - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
+Supported filter: - name: the group full name in &#34;groups/{email}&#34; or &#34;groups/{id}&#34; format, support &#34;in [xx]&#34; operator. - title: the group title, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the group email, support &#34;==&#34; and &#34;.contains()&#34; operator. - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
 
-For example: title == &#34;dba&#34; email == &#34;dba@bytebase.com&#34; title.contains(&#34;dba&#34;) email.contains(&#34;dba&#34;) project == &#34;projects/sample-project&#34; You can combine filter conditions like: title.contains(&#34;dba&#34;) || email.contains(&#34;dba&#34;) |
+For example: name in [&#34;groups/dba@bytebase.com&#34;, &#34;groups/{id}&#34;] title == &#34;dba&#34; email == &#34;dba@bytebase.com&#34; title.contains(&#34;dba&#34;) email.contains(&#34;dba&#34;) project == &#34;projects/sample-project&#34; You can combine filter conditions like: title.contains(&#34;dba&#34;) || email.contains(&#34;dba&#34;) |
 
 
 
@@ -10784,6 +10786,41 @@ For example: title == &#34;dba&#34; email == &#34;dba@bytebase.com&#34; title.co
 
 ### ListGroupsResponse
 Response message for listing groups.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| groups | [Group](#bytebase-v1-Group) | repeated | The groups from the specified request. |
+| next_page_token | [string](#string) |  | A token, which can be sent as `page_token` to retrieve the next page. If this field is omitted, there are no subsequent pages. |
+
+
+
+
+
+
+<a name="bytebase-v1-SearchGroupsRequest"></a>
+
+### SearchGroupsRequest
+Request message for searching groups.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| page_size | [int32](#int32) |  | The maximum number of groups to return. The service may return fewer than this value. If unspecified, at most 10 groups will be returned. The maximum value is 1000; values above 1000 will be coerced to 1000. |
+| page_token | [string](#string) |  | A page token, received from a previous `SearchGroups` call. Provide this to retrieve the subsequent page.
+
+When paginating, all other parameters provided to `SearchGroups` must match the call that provided the page token. |
+| filter | [string](#string) |  | Filter is used to filter groups returned in the search. Check filter for ListGroupsRequest for details. |
+
+
+
+
+
+
+<a name="bytebase-v1-SearchGroupsResponse"></a>
+
+### SearchGroupsResponse
+Response message for searching groups.
 
 
 | Field | Type | Label | Description |
@@ -10844,6 +10881,7 @@ GroupService manages user groups for organizing users and permissions.
 | GetGroup | [GetGroupRequest](#bytebase-v1-GetGroupRequest) | [Group](#bytebase-v1-Group) | Gets a group by name. Group members or users with bb.groups.get permission can get the group. Permissions required: bb.groups.get OR caller is the group member |
 | BatchGetGroups | [BatchGetGroupsRequest](#bytebase-v1-BatchGetGroupsRequest) | [BatchGetGroupsResponse](#bytebase-v1-BatchGetGroupsResponse) | Gets multiple groups in a single request. Group members or users with bb.groups.get permission can get the group. One resource per requested name, in request order. The first name that does not resolve fails the whole call (AIP-231: no partial response). Permissions required: bb.groups.get OR caller is the group member |
 | ListGroups | [ListGroupsRequest](#bytebase-v1-ListGroupsRequest) | [ListGroupsResponse](#bytebase-v1-ListGroupsResponse) | Lists all groups in the workspace. Permissions required: bb.groups.list |
+| SearchGroups | [SearchGroupsRequest](#bytebase-v1-SearchGroupsRequest) | [SearchGroupsResponse](#bytebase-v1-SearchGroupsResponse) | Searches the groups the caller can read: every group with the bb.groups.get permission, otherwise the groups the caller is a member of. A group the caller cannot read is left out, as if it did not exist. Permissions required: bb.groups.get OR caller is the group member |
 | CreateGroup | [CreateGroupRequest](#bytebase-v1-CreateGroupRequest) | [Group](#bytebase-v1-Group) | Creates a new group. Permissions required: bb.groups.create |
 | UpdateGroup | [UpdateGroupRequest](#bytebase-v1-UpdateGroupRequest) | [Group](#bytebase-v1-Group) | Updates a group. Group owners or users with bb.groups.update permission can update. Permissions required: bb.groups.update OR caller is group owner When allow_missing=true, also requires: bb.groups.create |
 | DeleteGroup | [DeleteGroupRequest](#bytebase-v1-DeleteGroupRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Deletes a group. Group owners or users with bb.groups.delete permission can delete. Permissions required: bb.groups.delete OR caller is group owner |

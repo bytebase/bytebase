@@ -76,51 +76,89 @@ func (s *GroupService) BatchGetGroups(ctx context.Context, request *connect.Requ
 
 // ListGroups lists all groups.
 func (s *GroupService) ListGroups(ctx context.Context, request *connect.Request[v1pb.ListGroupsRequest]) (*connect.Response[v1pb.ListGroupsResponse], error) {
+	groups, nextPageToken, err := s.readGroupPage(ctx, request.Msg, nil)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1pb.ListGroupsResponse{Groups: groups, NextPageToken: nextPageToken}), nil
+}
+
+// SearchGroups searches the groups the caller can read, under the same rule as checkGroupPermission.
+func (s *GroupService) SearchGroups(ctx context.Context, request *connect.Request[v1pb.SearchGroupsRequest]) (*connect.Response[v1pb.SearchGroupsResponse], error) {
+	user, ok := GetUserFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("user not found"))
+	}
+	ok, err := s.iamManager.CheckPermission(ctx, permission.GroupsGet, user, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check permission"))
+	}
+	var member *string
+	if !ok {
+		userName := common.FormatUserEmail(user.Email)
+		member = &userName
+	}
+
+	groups, nextPageToken, err := s.readGroupPage(ctx, request.Msg, member)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1pb.SearchGroupsResponse{Groups: groups, NextPageToken: nextPageToken}), nil
+}
+
+type groupPageRequest interface {
+	GetPageSize() int32
+	GetPageToken() string
+	GetFilter() string
+}
+
+// readGroupPage returns one page of groups and the next page token. A non-nil
+// member keeps only the groups that member belongs to.
+func (s *GroupService) readGroupPage(ctx context.Context, request groupPageRequest, member *string) ([]*v1pb.Group, string, error) {
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   request.Msg.PageToken,
-		limit:   int(request.Msg.PageSize),
+		token:   request.GetPageToken(),
+		limit:   int(request.GetPageSize()),
 		maximum: 1000,
 	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	limitPlusOne := offset.limit + 1
 
 	find := &store.FindGroupMessage{
 		Workspace: common.GetWorkspaceIDFromContext(ctx),
+		Member:    member,
 		Limit:     &limitPlusOne,
 		Offset:    &offset.offset,
 	}
-	filterQ, err := store.GetListGroupFilter(find, request.Msg.Filter)
+	filterQ, err := store.GetListGroupFilter(find, request.GetFilter())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, "", connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	find.FilterQ = filterQ
 
-	groups, err := s.store.ListGroups(ctx, find)
+	groupMessages, err := s.store.ListGroups(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, "", connect.NewError(connect.CodeInternal, err)
 	}
 
 	nextPageToken := ""
-	if len(groups) == limitPlusOne {
-		groups = groups[:offset.limit]
+	if len(groupMessages) == limitPlusOne {
+		groupMessages = groupMessages[:offset.limit]
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to marshal next page token"))
+			return nil, "", connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to marshal next page token"))
 		}
 	}
 
-	response := &v1pb.ListGroupsResponse{
-		NextPageToken: nextPageToken,
-	}
-	for _, groupMessage := range groups {
+	var groups []*v1pb.Group
+	for _, groupMessage := range groupMessages {
 		group, err := s.convertToV1Group(groupMessage)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		response.Groups = append(response.Groups, group)
+		groups = append(groups, group)
 	}
-	return connect.NewResponse(response), nil
+	return groups, nextPageToken, nil
 }
 
 // CreateGroup creates a group.

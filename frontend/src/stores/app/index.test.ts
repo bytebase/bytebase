@@ -155,7 +155,7 @@ const mocks = vi.hoisted(() => ({
   getSheet: vi.fn(),
   createSheet: vi.fn(),
   listGroups: vi.fn(),
-  batchGetGroups: vi.fn(),
+  searchGroups: vi.fn(),
   getGroup: vi.fn(),
   createGroup: vi.fn(),
   updateGroup: vi.fn(),
@@ -264,7 +264,7 @@ vi.mock("@/api", () => ({
   },
   groupServiceClientConnect: {
     listGroups: mocks.listGroups,
-    batchGetGroups: mocks.batchGetGroups,
+    searchGroups: mocks.searchGroups,
     getGroup: mocks.getGroup,
     createGroup: mocks.createGroup,
     updateGroup: mocks.updateGroup,
@@ -1966,7 +1966,7 @@ describe("useAppStore", () => {
   });
 
   test("batchGetOrFetchGroups skips cached groups and preserves order", async () => {
-    mocks.batchGetGroups.mockResolvedValue({ groups: [groupB] });
+    mocks.searchGroups.mockResolvedValue({ groups: [groupB] });
     const store = createAppStore();
     store.setState({ groupsByName: { [groupA.name]: groupA } });
 
@@ -1974,7 +1974,7 @@ describe("useAppStore", () => {
       .getState()
       .batchGetOrFetchGroups([groupA.name, groupB.name, groupA.name]);
 
-    expect(mocks.batchGetGroups).toHaveBeenCalledTimes(1);
+    expect(mocks.searchGroups).toHaveBeenCalledTimes(1);
     expect(result).toEqual([groupA, groupB]);
     expect(store.getState().groupsByName[groupB.name]).toBe(groupB);
   });

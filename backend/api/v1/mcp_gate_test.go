@@ -710,6 +710,7 @@ func TestTheApprovalReadsAreServed(t *testing.T) {
 		v1connect.WorkspaceServiceGetIamPolicyProcedure,
 		v1connect.GroupServiceGetGroupProcedure,
 		v1connect.GroupServiceListGroupsProcedure,
+		v1connect.GroupServiceSearchGroupsProcedure,
 		v1connect.GroupServiceBatchGetGroupsProcedure,
 		v1connect.RoleServiceGetRoleProcedure,
 		v1connect.RoleServiceListRolesProcedure,

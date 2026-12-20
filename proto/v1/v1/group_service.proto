@@ -48,6 +48,21 @@ service GroupService {
     option (bytebase.v1.mcp_method_class) = READ;
   }
 
+  // Searches the groups the caller can read: every group with the bb.groups.get
+  // permission, otherwise the groups the caller is a member of. A group the
+  // caller cannot read is left out, as if it did not exist.
+  // Permissions required: bb.groups.get OR caller is the group member
+  rpc SearchGroups(SearchGroupsRequest) returns (SearchGroupsResponse) {
+    option (google.api.http) = {
+      post: "/v1/groups:search"
+      body: "*"
+    };
+    option (google.api.method_signature) = "";
+    option (bytebase.v1.permission) = "bb.groups.get";
+    option (bytebase.v1.auth_method) = CUSTOM;
+    option (bytebase.v1.mcp_method_class) = READ;
+  }
+
   // Creates a new group.
   // Permissions required: bb.groups.create
   rpc CreateGroup(CreateGroupRequest) returns (Group) {
@@ -137,11 +152,13 @@ message ListGroupsRequest {
   // The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
   //
   // Supported filter:
+  // - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
   // - title: the group title, support "==" and ".contains()" operator.
   // - email: the group email, support "==" and ".contains()" operator.
   // - project: the project full name in "projects/{id}" format, support "==" operator.
   //
   // For example:
+  // name in ["groups/dba@bytebase.com", "groups/{id}"]
   // title == "dba"
   // email == "dba@bytebase.com"
   // title.contains("dba")
@@ -154,6 +171,36 @@ message ListGroupsRequest {
 
 // Response message for listing groups.
 message ListGroupsResponse {
+  // The groups from the specified request.
+  repeated Group groups = 1;
+
+  // A token, which can be sent as `page_token` to retrieve the next page.
+  // If this field is omitted, there are no subsequent pages.
+  string next_page_token = 2;
+}
+
+// Request message for searching groups.
+message SearchGroupsRequest {
+  // The maximum number of groups to return. The service may return fewer than
+  // this value.
+  // If unspecified, at most 10 groups will be returned.
+  // The maximum value is 1000; values above 1000 will be coerced to 1000.
+  int32 page_size = 1;
+
+  // A page token, received from a previous `SearchGroups` call.
+  // Provide this to retrieve the subsequent page.
+  //
+  // When paginating, all other parameters provided to `SearchGroups` must match
+  // the call that provided the page token.
+  string page_token = 2;
+
+  // Filter is used to filter groups returned in the search.
+  // Check filter for ListGroupsRequest for details.
+  string filter = 3;
+}
+
+// Response message for searching groups.
+message SearchGroupsResponse {
   // The groups from the specified request.
   repeated Group groups = 1;
 
