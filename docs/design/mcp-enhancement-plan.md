@@ -65,12 +65,16 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
   confirmations, projects and the full capability list.
 - **The consent page shows the result only.** It does not say what the address set, or what the admin
   ruled out.
-- **The consent page's title names the AI tool.** The buttons keep their fixed labels.
+- **The short consent page comes first,** without the choices. Each choice arrives with its own
+  enhancement.
+- **The consent page's title names the AI tool.** Its buttons are Cancel and Allow access.
 - **An admin picks which confirmations may be skipped** from a list of every action that asks. No
   action is fixed as always asking.
 - **A user sets skips per connection, in the connection's address.** The consent page shows the result.
 - **Serving protocol 2026-07-28 is P1.**
 - **An Antigravity plugin and server listing is P1.**
+- **Customized mode comes after the rest of P0 and P1.** It is important and less urgent. Setup for
+  each AI tool and connection choices come after Customized.
 - **Priority follows the user journey.** What blocks the journey, or blocks MCP use from growing, is P0.
   What hurts the experience badly, or may come to block, is P1.
 - **Priority belongs to each enhancement,** not to a group of them.
@@ -94,15 +98,15 @@ ranked here.
 | Google Antigravity ([BYT-10613](https://linear.app/bytebase/issue/BYT-10613)) | Sign in | P0 | The app shows only an error until the user finds Authenticate, and the page has no steps for it |
 | Allowed projects ([BYT-10805](https://linear.app/bytebase/issue/BYT-10805)) | Admin allows it | P0 | A customer cannot roll MCP out without it |
 | Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Change and approve | P0 | A customer's unattended agents stop at every approval |
-| Setup for each AI tool ([BYT-10593](https://linear.app/bytebase/issue/BYT-10593)) | Set up | P1 | Tools people use are missing from the page |
 | Antigravity plugin and server list | Set up | P1 | Setup is a hand-edited config file, while other database tools install from Antigravity's Marketplace |
-| Customized mode | Admin allows it | P1 | Agents cannot propose changes unless the admin also allows direct writes |
-| Consent page layout | Sign in | P1 | The buttons can be off screen, and the AI tool's name is easy to miss |
-| Connection choices | Sign in | P1 | Every connection gets all that the workspace allows |
+| Short consent page | Sign in | P1 | The page is long, the buttons can be off screen, and the AI tool's name is easy to miss |
 | Confirming in Claude Desktop ([BYT-10624](https://linear.app/bytebase/issue/BYT-10624)) | Change and approve | P1 | The user has to leave for the console |
 | Picker and form display ([BYT-10573](https://linear.app/bytebase/issue/BYT-10573)) | Read data | P1 | A folded picker looks as if it has no options |
 | Serve protocol 2026-07-28 ([BYT-10734](https://linear.app/bytebase/issue/BYT-10734)) | Keep using it | P1 | A client that stops falling back would lose access |
 | Registry listing ([BYT-10055](https://linear.app/bytebase/issue/BYT-10055)) | Set up | P1 | People looking for a database MCP server do not find Bytebase |
+| Customized mode | Admin allows it | P1 | Agents cannot propose changes unless the admin also allows direct writes |
+| Setup for each AI tool ([BYT-10593](https://linear.app/bytebase/issue/BYT-10593)) | Set up | P2 | Tools people use are missing from the page |
+| Connection choices | Sign in | P2 | Every connection gets all that the workspace allows |
 | Require a read-only data source ([BYT-10622](https://linear.app/bytebase/issue/BYT-10622)) | Admin allows it | P2 | There is a workaround |
 | Record the data source that ran a query | Record | P2 | Nobody is stopped |
 | MCP columns in the audit log export ([BYT-10787](https://linear.app/bytebase/issue/BYT-10787)) | Record | P2 | Audit log search already returns them |
@@ -252,7 +256,7 @@ has been tested.
 A registration is not a sign-in attempt: the app registers a new client each time it starts, before
 anyone clicks Authenticate. Client registrations cannot be used to count failed sign-ins.
 
-### Setup for each AI tool (P1)
+### Setup for each AI tool (P2)
 
 - **Test every tool on the page** from a clean machine, up to its first answer. Repeat before each
   release.
@@ -330,19 +334,27 @@ Confirmations have no single standard.
   possible. The way around it is an approval rule that needs no approver, which also removes the
   agent's review.
 
-### Consent page layout (P1)
+### Short consent page (P1)
 
-A layout already built on a branch keeps Deny and Allow on screen at phone sizes. It lands first,
-because later enhancements change the same page.
+The short page lands first, because later enhancements add to the same page. It shows what the
+workspace allows and offers no choice yet.
+
+**Screen.** From top to bottom: the title; the workspace and signed-in account; a summary of what the
+connection allows, by category; and the full capability list, folded. The write caution and the
+buttons stay in view at phone sizes. This changes decision D10 in the ladder, which shows every
+capability row on this page. The summary and the caution are what stays visible in its place.
 
 **The title names the AI tool,** as in "Connect Google Antigravity to Bytebase". Today every tool gets
-the title "Authorization Request", and the name is in the grey line under it. The buttons keep their
-fixed labels, Deny and Allow access, so they fit side by side at phone sizes in every language.
+the title "Authorization Request", and the name is in the grey line under it. The buttons are Cancel
+and Allow access. The labels are fixed, so they fit side by side at phone sizes in every language.
 
 The name is the one the tool registered with, and registering needs no sign-in. The page shows it as
 the name the tool gave, not as proof of who is asking.
 
-### Connection choices (P1)
+**Later enhancements add their parts.** Skipping confirmations adds a row that folds. Connection
+choices adds the permission choice and a projects row. Customized changes what the summary says.
+
+### Connection choices (P2)
 
 The user picks one of two permissions, and can limit the connection to some of the projects the admin
 allows and they can access. The grant stores both, and each call enforces them.
@@ -382,11 +394,8 @@ every Customized setting:
 Choosing projects has no customer request of its own. It is included because comparable products offer
 it, and it reuses the check built for the admin's list.
 
-**Screen.** From top to bottom: the workspace and signed-in account; the two permissions; the summary;
-and the rows that fold, each showing its current value. Those are skipped confirmations when there are
-any, projects, and the full capability list. The write caution and the buttons stay in view. This
-changes decision D10 in the ladder, which shows every capability row on this page. The summary and the
-caution are what stays visible in its place.
+**Screen.** The short consent page gains the two permissions above the summary, and a projects row
+among the rows that fold. The summary follows the permission picked.
 
 **Connect section, recommended.** Options come first, then the AI tool, then its command. The options
 are a Read only switch, the projects, and the confirmations to skip. All are optional.
@@ -550,15 +559,19 @@ estimate until each design doc has its own slice plan.
 | 3 | Allowed projects: settings page | P0 | 2 |
 | 4 | Skipping confirmations: design doc, address options in sign-in, setting and enforcement | P0 | 2 |
 | 5 | Skipping confirmations: settings, Connect option and consent page | P0 | 3, 4 and 6 |
-| 6 | Consent page layout, already built on a branch, and its title | P1 | Any time, before 5 |
+| 6 | Short consent page: title, summary and folded full list | P1 | Any time, before 5 |
 | 7 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 4 |
-| 8 | Setup: tool tests, connector and failed sign-in log | P1 | 1 |
-| 9 | Customized: design doc, row table and enforcement | P1 | 2 |
-| 10 | Customized: settings and consent pages | P1 | 3 and 9 |
-| 11 | Connection choices: design doc and enforcement | P1 | 4 and 9 |
-| 12 | Connection choices: Connect section and consent page | P1 | 5, 10 and 11 |
 | 13 | Tool labels for registries | P1 | Any time |
 | 14 | Antigravity plugin: design doc, plugin, and the Remote Agents callback once tested | P1 | 1 |
+| 9 | Customized: design doc, row table and enforcement | P1 | 2 |
+| 10 | Customized: settings and consent pages | P1 | 3, 6 and 9 |
+| 8 | Setup: tool tests, connector and failed sign-in log | P2 | 1 |
+| 11 | Connection choices: design doc and enforcement | P2 | 4 and 9 |
+| 12 | Connection choices: Connect section and consent page | P2 | 5, 10 and 11 |
+
+The rows are in the order the work starts, and a number is a name that stays when the order changes.
+Customized (9 and 10) follows the other P0 and P1 pull requests. Setup (8) and connection choices
+(11 and 12) follow Customized.
 
 The picker's display has an owner and its own issue. Confirming in Claude Desktop is counted after its
 trial. The Antigravity Marketplace listing is a submission to Google, not a pull request.
