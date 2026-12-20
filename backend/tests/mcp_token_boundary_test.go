@@ -28,7 +28,7 @@ import (
 // the registered client ID. consentBearer is the token of the user granting
 // consent; the minted token is bound to that principal. The grant consents to
 // mcp:read-write, so a call reaches the workspace's ceiling and the checks past
-// it; a test of the grant's own refusal mints a mcp:read-only one.
+// it; mintMCPOAuthTokenWithScope mints another mode.
 func mintMCPOAuthToken(t *testing.T, ctl *controller, consentBearer string) (string, string) {
 	t.Helper()
 	accessToken, _, clientID := mintMCPOAuthTokenWithScope(t, ctl, consentBearer, "mcp:read-write")

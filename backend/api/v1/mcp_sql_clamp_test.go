@@ -490,17 +490,20 @@ func TestMCPClampAppliesOnlyToReadOnlyMCPSessions(t *testing.T) {
 // judges under a different ceiling.
 func TestMCPClampReadsTheCeilingTheGateResolved(t *testing.T) {
 	for _, row := range []struct {
-		name    string
-		stores  mcpGateStore
-		clamped bool
+		name       string
+		stores     mcpGateStore
+		grantScope string
+		effective  storepb.MCPSetting_Capability
+		clamped    bool
 	}{
-		{name: "read-only", stores: readOnlyCeiling(), clamped: true},
-		{name: "read-write", stores: readWriteCeiling(), clamped: false},
+		{name: "read-only", stores: readOnlyCeiling(), effective: storepb.MCPSetting_READ_ONLY, clamped: true},
+		{name: "read-write", stores: readWriteCeiling(), effective: storepb.MCPSetting_READ_WRITE, clamped: false},
+		{name: "read-write under a Read only grant", stores: readWriteCeiling(), grantScope: auth.MCPScopeReadOnly, effective: storepb.MCPSetting_READ_ONLY, clamped: true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			got := invokeMCPGate(t, row.stores, &common.AuthContext{
 				MCPMethodClass: v1pb.MCPMethodClass_READ,
-				DelegatedGrant: &common.DelegatedGrant{},
+				DelegatedGrant: &common.DelegatedGrant{Scope: row.grantScope},
 			}, "/bytebase.v1.SQLService/Query", connect.NewRequest(&v1pb.QueryRequest{}))
 
 			require.NoError(t, got.err)
@@ -508,7 +511,7 @@ func TestMCPClampReadsTheCeilingTheGateResolved(t *testing.T) {
 
 			settings, ok := mcpSettingsFromContext(got.dispatchedCtx)
 			require.True(t, ok, "the gate must hand the handler the settings it resolved")
-			require.Equal(t, row.stores.ceiling, settings.Capability)
+			require.Equal(t, row.effective, settings.Capability)
 
 			clamped, err := mcpReadOnlyClampApplies(got.dispatchedCtx)
 			require.NoError(t, err)

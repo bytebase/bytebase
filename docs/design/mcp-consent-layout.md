@@ -269,8 +269,8 @@ One PR: this doc first, then the code.
     it asks; server info returning the effective mode to an MCP caller; the token endpoint taking an
     equal, a wider and a narrower scope (D17); the authorization endpoint storing the posted mode.
   - `backend/tests`: each test mints the grant for the layer it tests. `mintMCPOAuthToken` consents
-    to `mcp:read-write`, so a write succeeds or is refused later (ACL, masking, the workspace); a test
-    of the grant's own refusal mints `mcp:read-only`.
+    to `mcp:read-write`, so a write succeeds or is refused later (ACL, masking, the workspace). The
+    grant's own refusal is tested at the gate, clamp and confirm layers above and in the browser (X4).
 - **Frontend**, in `frontend/src/routes/auth/`: `OAuth2ConsentPage.tsx`, `MCPConsentCard.tsx`,
   `MCPConsentCeiling.tsx`, `consentClientName.ts`, and the summary and fold, reusing
   `frontend/src/components/mcp/MCPCapabilityList.tsx` and the rows' categories in
