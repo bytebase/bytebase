@@ -8,8 +8,7 @@ admin leaves out, its databases or instances, or their data. Where Bytebase cann
 databases a call reaches, it refuses the call if the instance holds a database of a project the
 admin left out.** The SQL Editor, the API and the in-console agent do not change.
 
-This pull request adds the setting, its validation and its enforcement. The settings page is pull
-request 3.
+This pull request adds the setting, its validation, its enforcement and the settings page.
 
 ## Problem
 
@@ -50,8 +49,13 @@ The plan's six rules hold here. Three of them decide most of this design:
 Databases not assigned to a project sit in the workspace's default project, which MCP reaches only
 if it is listed.
 
-The admin's control is a switch, "Allow all projects", with the list below it when off (pull
-request 3).
+The admin's control is a switch, "Allow all projects", under the mode on the MCP access policy,
+with the list below it when off: a table of the listed projects, an archived one marked, and a
+searchable list to add active projects, the default project among them. An empty list shows why it
+cannot be saved and keeps Save disabled. The list is read with `GetSetting`, since actuator info
+leaves it out. Under Disabled the field is hidden and a save changes the mode alone, which keeps
+the stored list. The page shows the scope to every member and the listed projects to those who may
+read settings.
 
 ### API (`v1.MCPSetting`)
 
@@ -399,27 +403,23 @@ catalog read's rows, which needs a rewrite per engine.
   A read of an excluded database through one of these on a shared instance is not seen by R5. The
   existing per-database check has the same gap. The fix belongs in omni: report each as an error,
   which R5 already refuses.
-- **The settings page,** in pull request 3, with the Terraform provider and the docs.
+- **The Terraform provider and the docs.**
 - **Connection choices** (a user's own project list) and **Customized** mode, which extend the same
   setting and gate later. Both keep the mode inside the stored limit.
 
 ## Scope
 
-Two pull requests, in order. Main stays safe after each: until the page ships, only the API can
-save a list.
-
-1. **Setting and enforcement (this pull request, with this doc).** The setting, its storage and
-   validation, the accessors every reader of the mode uses, purge pruning, the interceptor (R1 to
-   R4, R6), the statement check (R5), the change check (R7), the tool message, and the tests below.
-   Files:
-   `proto/v1/v1/setting_service.proto`, `proto/store/store/setting.proto`,
-   `backend/store/setting.go` and `project.go`, `backend/api/auth/mcp_ceiling.go`,
-   `backend/api/v1/setting_service.go`, its converter, `actuator_service.go`, `mcp_sql_clamp.go`,
-   `sql_service.go`, new `mcp_project_limit.go` (R1 to R4, R6), `mcp_project_limit_statement.go`
-   (R5) and `mcp_project_limit_change.go` (R7), `backend/store/setting_mcp.go`,
-   `backend/server/grpc_routes.go`, `backend/api/mcp/tool_resolve.go`, and generated code. About
-   1300 hand-written lines and 900 lines of tests.
-2. **Settings page** (plan pull request 3). The switch and the list on the MCP page. Depends on 1.
+One pull request, with this doc: the setting, its storage and validation, the accessors every
+reader of the mode uses, purge pruning, the interceptor (R1 to R4, R6), the statement check (R5),
+the change check (R7), the tool message, the settings page, and the tests below. Files:
+`proto/v1/v1/setting_service.proto`, `proto/store/store/setting.proto`, `backend/store/setting.go`
+and `project.go`, `backend/api/auth/mcp_ceiling.go`, `backend/api/v1/setting_service.go`, its
+converter, `actuator_service.go`, `mcp_sql_clamp.go`, `sql_service.go`, new `mcp_project_limit.go`
+(R1 to R4, R6), `mcp_project_limit_statement.go` (R5) and `mcp_project_limit_change.go` (R7),
+`backend/store/setting_mcp.go`, `backend/server/grpc_routes.go`, `backend/api/mcp/tool_resolve.go`,
+`frontend/src/routes/workspace/mcp/MCPAccessPolicySection.tsx` with a new project field beside it,
+`frontend/src/stores/app/project.ts` (its batch lookup never fetched a name it had not cached, so
+the page could not show titles), the locales, and generated code.
 
 ## Test plan
 
@@ -433,3 +433,4 @@ Tests sit in the package that owns the logic, against PostgreSQL.
 | Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, a read of allowed tables reading no metadata, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view and a materialized view refused on PostgreSQL and placed on MySQL, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a read that reports no table refused on a shared instance and placed on one that is not, a Redshift and an Oracle plain `EXPLAIN` refused, a user table named like a shared catalog (`reporting.pg_roles`) placed, a MySQL-family plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |
 | Change check | R7 per method (plan create, update and `allow_missing` create, plan and release checks, issue create, update, approval and review run, resolving a review thread, rollout creation, task run by the tasks' own targets): a target on a shared instance refused, a target moved to an excluded project refused, a gone database group refused, an allowed target on an unshared instance passes in both database name forms | `backend/api/v1` |
 | End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; tightening the list bites an open session's next call; a refused statement carries the permission-denied detail, so `query_database` gives no caution about what ran | `backend/tests` |
+| Settings page | The switch on by default; turning it off shows the list and an empty list keeps Save disabled with the reason; adding from the searchable list and removing a row; a save sends only the changed paths (the mode alone, the scope with the list, or the scope alone for all projects); an archived listed project is marked; Disabled hides the field; the view shows the scope, and the list to those who may read settings | `frontend` |

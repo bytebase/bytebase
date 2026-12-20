@@ -1,0 +1,243 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { State } from "@/types/proto-es/v1/common_pb";
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+type FakeProject = { name: string; title: string; state: State };
+
+const project = (id: string, title: string, state = State.ACTIVE) => ({
+  name: `projects/${id}`,
+  title,
+  state,
+});
+
+const mocks = vi.hoisted(() => ({
+  fetchProjectList: vi.fn(),
+  batchGetOrFetchProjects: vi.fn(),
+}));
+
+vi.mock("@/stores/app", () => {
+  const state = {
+    fetchProjectList: mocks.fetchProjectList,
+    batchGetOrFetchProjects: mocks.batchGetOrFetchProjects,
+  };
+  const useAppStore = (selector: (s: unknown) => unknown) => selector(state);
+  useAppStore.getState = () => state;
+  return { useAppStore };
+});
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, vars?: Record<string, unknown>) =>
+      vars ? `${key}(${Object.values(vars).join(",")})` : key,
+  }),
+  initReactI18next: { type: "3rdParty", init: () => {} },
+}));
+
+let MCPProjectScopeField: typeof import("./MCPProjectScopeField").MCPProjectScopeField;
+
+const catalog: FakeProject[] = [
+  project("billing", "Billing"),
+  project("catalog", "Catalog"),
+  project("default", "Default project"),
+];
+
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+
+const flush = () =>
+  act(async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
+
+const renderField = async (props: {
+  allProjects: boolean;
+  projects: string[];
+  onChange?: (next: { allProjects: boolean; projects: string[] }) => void;
+}) => {
+  const onChange = props.onChange ?? vi.fn();
+  await act(async () => {
+    root.render(
+      <MCPProjectScopeField
+        allProjects={props.allProjects}
+        projects={props.projects}
+        onChange={onChange}
+      />
+    );
+  });
+  await flush();
+  return onChange;
+};
+
+const button = (text: string, scope: ParentNode = document.body) =>
+  [...scope.querySelectorAll<HTMLElement>("button")].find((n) =>
+    n.textContent?.includes(text)
+  );
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  mocks.fetchProjectList.mockResolvedValue({ projects: catalog });
+  mocks.batchGetOrFetchProjects.mockImplementation(async (names: string[]) =>
+    names.map(
+      (name) =>
+        [...catalog, project("legacy", "Legacy reports", State.DELETED)].find(
+          (p) => p.name === name
+        ) ?? { name, title: "", state: State.ACTIVE }
+    )
+  );
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  ({ MCPProjectScopeField } = await import("./MCPProjectScopeField"));
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = "";
+});
+
+describe("MCPProjectScopeField", () => {
+  test("allowing all projects hides the list and says later projects are included", async () => {
+    await renderField({ allProjects: true, projects: [] });
+
+    const toggle = container.querySelector('[role="switch"]');
+    expect(toggle?.getAttribute("aria-checked")).toBe("true");
+    expect(container.textContent).toContain(
+      "settings.mcp.policy.projects.allow-all-on"
+    );
+    expect(button("settings.mcp.policy.projects.add", container)).toBe(
+      undefined
+    );
+    expect(container.querySelector("table")).toBeNull();
+  });
+
+  test("turning the switch off keeps the list it had", async () => {
+    const onChange = await renderField({
+      allProjects: true,
+      projects: ["projects/catalog"],
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLElement>('[role="switch"]')?.click();
+    });
+
+    expect(onChange).toHaveBeenCalledWith({
+      allProjects: false,
+      projects: ["projects/catalog"],
+    });
+  });
+
+  test("an empty list says why it cannot be saved", async () => {
+    await renderField({ allProjects: false, projects: [] });
+
+    expect(container.textContent).toContain(
+      "settings.mcp.policy.projects.empty"
+    );
+    expect(container.textContent).toContain(
+      "settings.mcp.policy.projects.count(0)"
+    );
+    expect(container.querySelector("table")).toBeNull();
+  });
+
+  test("lists the projects, marks an archived one, and removes a row", async () => {
+    const onChange = await renderField({
+      allProjects: false,
+      projects: ["projects/catalog", "projects/legacy"],
+    });
+
+    const rows = [...container.querySelectorAll("tbody tr")];
+    expect(rows.map((r) => r.querySelector("td")?.textContent)).toEqual([
+      "Catalog",
+      "Legacy reportssettings.mcp.policy.projects.archived",
+    ]);
+    expect(rows[0].textContent).toContain("catalog");
+
+    await act(async () => {
+      rows[0]
+        .querySelector<HTMLElement>(
+          '[aria-label="settings.mcp.policy.projects.remove(Catalog)"]'
+        )
+        ?.click();
+    });
+
+    expect(onChange).toHaveBeenCalledWith({
+      allProjects: false,
+      projects: ["projects/legacy"],
+    });
+  });
+
+  test("adds and removes projects from the searchable list, the default project among them", async () => {
+    const onChange = await renderField({
+      allProjects: false,
+      projects: ["projects/catalog"],
+    });
+
+    await act(async () => {
+      button("settings.mcp.policy.projects.add", container)?.click();
+    });
+    await flush();
+
+    expect(mocks.fetchProjectList).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filter: expect.objectContaining({ query: "", excludeDefault: false }),
+      })
+    );
+    const options = [
+      ...document.body.querySelectorAll<HTMLElement>(
+        '[role="group"] [role="checkbox"]'
+      ),
+    ];
+    expect(options.map((o) => o.closest("label")?.textContent)).toEqual([
+      "Billingbilling",
+      "Catalogcatalog",
+      "Default projectdefault",
+    ]);
+    expect(options[1].getAttribute("aria-checked")).toBe("true");
+
+    await act(async () => options[0].click());
+    expect(onChange).toHaveBeenLastCalledWith({
+      allProjects: false,
+      projects: ["projects/catalog", "projects/billing"],
+    });
+
+    await act(async () => options[1].click());
+    expect(onChange).toHaveBeenLastCalledWith({
+      allProjects: false,
+      projects: [],
+    });
+  });
+
+  test("searches on the server", async () => {
+    await renderField({ allProjects: false, projects: [] });
+    await act(async () => {
+      button("settings.mcp.policy.projects.add", container)?.click();
+    });
+    await flush();
+
+    const input = document.body.querySelector<HTMLInputElement>(
+      'input[placeholder="settings.mcp.policy.projects.search"]'
+    );
+    expect(input).toBeTruthy();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set;
+      setter?.call(input, "bill");
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+
+    expect(mocks.fetchProjectList).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filter: expect.objectContaining({ query: "bill" }),
+      })
+    );
+  });
+});

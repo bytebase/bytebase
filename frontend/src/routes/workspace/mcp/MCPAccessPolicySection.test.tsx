@@ -2,7 +2,11 @@ import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
+import { State } from "@/types/proto-es/v1/common_pb";
+import {
+  MCPSetting_Capability,
+  MCPSetting_ProjectScope,
+} from "@/types/proto-es/v1/setting_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -11,12 +15,23 @@ import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
 const mocks = vi.hoisted(() => ({
   useUnsavedChangesGuard: vi.fn(),
   upsertSetting: vi.fn(),
+  getOrFetchSettingByName: vi.fn(),
+  storedSetting: { value: undefined as unknown },
+  fetchProjectList: vi.fn(),
+  batchGetOrFetchProjects: vi.fn(),
   loadServerInfo: vi.fn(),
   refreshServerInfo: vi.fn(),
   serverInfo: {
     value: {
       mcpSetting: { capability: 3 },
-    } as { mcpSetting?: { capability: MCPSetting_Capability } } | undefined,
+    } as
+      | {
+          mcpSetting?: {
+            capability: MCPSetting_Capability;
+            projectScope?: MCPSetting_ProjectScope;
+          };
+        }
+      | undefined,
   },
   permissionDisabled: { value: false },
   permissionGuard: vi.fn(),
@@ -42,11 +57,22 @@ vi.mock("@/components/PermissionGuard", () => ({
 
 vi.mock("@/stores", () => ({ pushNotification: mocks.pushNotification }));
 
+// The real page size reads the signed-in user from the store mocked above.
+vi.mock("@/utils/pagination", () => ({ getDefaultPagination: () => 50 }));
+
 vi.mock("@/stores/app", () => {
   const state = {
     upsertSetting: mocks.upsertSetting,
+    getOrFetchSettingByName: mocks.getOrFetchSettingByName,
+    fetchProjectList: mocks.fetchProjectList,
+    batchGetOrFetchProjects: mocks.batchGetOrFetchProjects,
     loadServerInfo: mocks.loadServerInfo,
     refreshServerInfo: mocks.refreshServerInfo,
+    get settingsByName() {
+      return mocks.storedSetting.value
+        ? { "settings/MCP": mocks.storedSetting.value }
+        : {};
+    },
     get serverInfo() {
       return mocks.serverInfo.value;
     },
@@ -83,11 +109,48 @@ const flush = () =>
     await Promise.resolve();
   });
 
-const storePolicy = (capability: MCPSetting_Capability) => {
-  mocks.serverInfo.value = { mcpSetting: { capability } };
+const storePolicy = (
+  capability: MCPSetting_Capability,
+  allowedProjects?: string[]
+) => {
+  const projectScope = allowedProjects
+    ? MCPSetting_ProjectScope.SELECTED_PROJECTS
+    : MCPSetting_ProjectScope.ALL_PROJECTS;
+  mocks.serverInfo.value = { mcpSetting: { capability, projectScope } };
   mocks.loadServerInfo.mockResolvedValue(mocks.serverInfo.value);
   mocks.refreshServerInfo.mockResolvedValue(mocks.serverInfo.value);
+  mocks.storedSetting.value = {
+    name: "settings/MCP",
+    value: {
+      value: {
+        case: "mcp",
+        value: {
+          capability,
+          projectScope,
+          allowedProjects: allowedProjects ?? [],
+        },
+      },
+    },
+  };
+  mocks.getOrFetchSettingByName.mockImplementation(
+    async () => mocks.storedSetting.value
+  );
 };
+
+const projects = [
+  { name: "projects/billing", title: "Billing", state: State.ACTIVE },
+  { name: "projects/catalog", title: "Catalog", state: State.ACTIVE },
+];
+
+const projectSwitch = (container: HTMLElement) =>
+  container.querySelector<HTMLElement>(
+    '[role="switch"][aria-label="settings.mcp.policy.projects.allow-all"]'
+  );
+
+const saveButton = (container: HTMLElement) =>
+  [...container.querySelectorAll("button")].find((b) =>
+    b.textContent?.includes("settings.mcp.policy.save")
+  );
 
 const clickText = (container: HTMLElement, text: string) => {
   const el = [...container.querySelectorAll("button, label")].find((n) =>
@@ -118,6 +181,10 @@ beforeEach(async () => {
   mocks.permissionDisabled.value = false;
   storePolicy(MCPSetting_Capability.READ_ONLY);
   mocks.upsertSetting.mockResolvedValue(undefined);
+  mocks.fetchProjectList.mockResolvedValue({ projects });
+  mocks.batchGetOrFetchProjects.mockImplementation(async (names: string[]) =>
+    projects.filter((p) => names.includes(p.name))
+  );
   ({ MCPAccessPolicySection } = await import("./MCPAccessPolicySection"));
 });
 
@@ -545,5 +612,187 @@ describe("MCPAccessPolicySection", () => {
       "settings.mcp.policy.tightening-change(settings.mcp.policy.mode.read-only.title,settings.mcp.policy.mode.read-write.title)"
     );
     unmount();
+  });
+
+  describe("projects", () => {
+    // Attached, since the project picker's pop-up opens only from a trigger
+    // in the document.
+    const render = async () => {
+      const view = renderIntoContainer(<MCPAccessPolicySection />);
+      document.body.appendChild(view.container);
+      view.render();
+      await flush();
+      return {
+        ...view,
+        unmount: () => {
+          view.unmount();
+          document.body.innerHTML = "";
+        },
+      };
+    };
+    const openEditor = async (container: HTMLElement) => {
+      clickText(container, "settings.mcp.policy.edit");
+      await flush();
+    };
+
+    test("the view names the scope, and the listed projects when readable", async () => {
+      let view = await render();
+      expect(view.container.textContent).toContain(
+        "settings.mcp.policy.projects.view-all"
+      );
+      view.unmount();
+
+      storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
+      view = await render();
+      expect(view.container.textContent).toContain(
+        "settings.mcp.policy.projects.view-selected(Catalog)"
+      );
+      view.unmount();
+    });
+
+    test("after a save the view lists the saved projects", async () => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
+      // A save replaces the cached setting, as the real store does.
+      mocks.upsertSetting.mockImplementation(async () => {
+        storePolicy(MCPSetting_Capability.READ_ONLY, [
+          "projects/catalog",
+          "projects/billing",
+        ]);
+      });
+      const { container, unmount } = await render();
+      await openEditor(container);
+
+      await act(async () =>
+        [...container.querySelectorAll<HTMLElement>("button")]
+          .find((b) =>
+            b.textContent?.includes("settings.mcp.policy.projects.add")
+          )
+          ?.click()
+      );
+      await flush();
+      await act(async () =>
+        document.body
+          .querySelector<HTMLElement>('[role="group"] [role="checkbox"]')
+          ?.click()
+      );
+      clickText(container, "settings.mcp.policy.save");
+      await flush();
+      await flush();
+
+      expect(container.textContent).toContain(
+        "settings.mcp.policy.projects.view-selected(Catalog, Billing)"
+      );
+      unmount();
+    });
+
+    test("opening the editor seeds the list from the stored setting", async () => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+
+      expect(projectSwitch(container)?.getAttribute("aria-checked")).toBe(
+        "false"
+      );
+      expect(container.querySelector("tbody")?.textContent).toContain(
+        "Catalog"
+      );
+      expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
+      unmount();
+    });
+
+    test("saving a new list sends the scope and the list, and names the change", async () => {
+      const { container, unmount } = await render();
+      await openEditor(container);
+
+      await act(async () => projectSwitch(container)?.click());
+      expect(saveButton(container)).toHaveProperty("disabled", true);
+      expect(container.textContent).toContain(
+        "settings.mcp.policy.projects.empty"
+      );
+
+      await act(async () =>
+        [...container.querySelectorAll<HTMLElement>("button")]
+          .find((b) => b.textContent?.includes("settings.mcp.policy.projects.add"))
+          ?.click()
+      );
+      await flush();
+      expect(document.body.querySelector('[role="group"] label')).toHaveTextContent(
+        "Billing"
+      );
+      await act(async () =>
+        document.body
+          .querySelector<HTMLElement>('[role="group"] [role="checkbox"]')
+          ?.click()
+      );
+      expect(container.textContent).toContain(
+        "settings.mcp.policy.tightening-change(settings.mcp.policy.projects.all,settings.mcp.policy.projects.some(1))"
+      );
+      expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
+
+      clickText(container, "settings.mcp.policy.save");
+      await flush();
+
+      const request = mocks.upsertSetting.mock.calls.at(-1)?.[0];
+      expect(request.updateMask.paths).toEqual([
+        "value.mcp.project_scope",
+        "value.mcp.allowed_projects",
+      ]);
+      expect(request.value.value.value.projectScope).toBe(
+        MCPSetting_ProjectScope.SELECTED_PROJECTS
+      );
+      expect(request.value.value.value.allowedProjects).toEqual([
+        "projects/billing",
+      ]);
+      unmount();
+    });
+
+    test("allowing every project again sends the scope alone", async () => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+
+      await act(async () => projectSwitch(container)?.click());
+      clickText(container, "settings.mcp.policy.save");
+      await flush();
+
+      const request = mocks.upsertSetting.mock.calls.at(-1)?.[0];
+      expect(request.updateMask.paths).toEqual(["value.mcp.project_scope"]);
+      expect(request.value.value.value.projectScope).toBe(
+        MCPSetting_ProjectScope.ALL_PROJECTS
+      );
+      expect(request.value.value.value.allowedProjects).toEqual([]);
+      unmount();
+    });
+
+    test("a mode change with a list sends the mode alone", async () => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+
+      selectCapability(container, MCPSetting_Capability.READ_WRITE);
+      clickText(container, "settings.mcp.policy.save");
+      await flush();
+
+      const request = mocks.upsertSetting.mock.calls.at(-1)?.[0];
+      expect(request.updateMask.paths).toEqual(["value.mcp.capability"]);
+      unmount();
+    });
+
+    test("Disabled hides the field and saves the mode alone", async () => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      await act(async () => projectSwitch(container)?.click());
+
+      selectCapability(container, MCPSetting_Capability.DISABLED);
+      await flush();
+      expect(projectSwitch(container)).toBeNull();
+      clickText(container, "settings.mcp.policy.save");
+      await flush();
+
+      const request = mocks.upsertSetting.mock.calls.at(-1)?.[0];
+      expect(request.updateMask.paths).toEqual(["value.mcp.capability"]);
+      unmount();
+    });
   });
 });

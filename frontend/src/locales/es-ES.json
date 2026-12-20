@@ -4364,6 +4364,27 @@
             "title": "Lectura y escritura"
           }
         },
+        "projects": {
+          "add": "Añadir proyectos",
+          "all": "Todos los proyectos",
+          "allow-all": "Permitir todos los proyectos",
+          "allow-all-off": "Desactivado: solo los proyectos de abajo. Los proyectos nuevos quedan fuera hasta que los añadas.",
+          "allow-all-on": "Incluye los proyectos creados más adelante.",
+          "archived": "Archivado",
+          "count_one": "{{count}} proyecto permitido",
+          "count_other": "{{count}} proyectos permitidos",
+          "description": "Los proyectos a los que pueden acceder las herramientas de IA. El Editor SQL y la API no se ven afectados.",
+          "empty": "Añade al menos un proyecto para guardar. Para bloquear todos los proyectos, elige Desactivado.",
+          "remove": "Quitar {{project}}",
+          "remove-column": "Quitar",
+          "search": "Buscar proyectos",
+          "some_one": "{{count}} proyecto",
+          "some_other": "{{count}} proyectos",
+          "title": "Proyectos",
+          "view-all": "Las herramientas de IA pueden acceder a todos los proyectos.",
+          "view-selected": "Las herramientas de IA solo pueden acceder a estos proyectos: {{projects}}.",
+          "view-selected-unlisted": "Las herramientas de IA solo pueden acceder a los proyectos que indicó un administrador del espacio de trabajo."
+        },
         "read-failed": {
           "description": "Recargue para reintentar. Si sigue fallando, la política almacenada es una que Bytebase no puede analizar y un operador debe reparar la fila directamente. Mientras no se pueda leer, se rechaza toda conexión MCP.",
           "title": "No se pudo leer la política de acceso"
