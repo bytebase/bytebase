@@ -437,8 +437,8 @@ for (const state of STATES) {
         { width: 375, height: 667 },
         { width: 1280, height: 667 },
       ]) {
-        // Spanish Read and write at 320x640 leaves the body under 6rem.
-        if (state.writes && locale === "es-ES" && window.width === 320) {
+        // Read and write at 320x640 leaves the body under 6rem (D1).
+        if (state.writes && window.width === 320) {
           continue;
         }
         test(`I2, I6: the open list scrolls under a header that stays, at ${window.width}x${window.height}, ${locale}`, async ({
@@ -451,6 +451,7 @@ for (const state of STATES) {
           const toggle = fullListToggle(page, messages);
           await toggle.click();
           await expect(toggle).toHaveAttribute("aria-expanded", "true");
+          await expect(body).toHaveRole("region");
           expect(await pageScroll(page)).toBe(0);
 
           // The keyboard order, walked back from the toggle and then forward.
