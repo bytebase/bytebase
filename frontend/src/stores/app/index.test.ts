@@ -143,7 +143,7 @@ const mocks = vi.hoisted(() => ({
   deleteRevision: vi.fn(),
   getDatabase: vi.fn(),
   updateDatabase: vi.fn(),
-  batchGetDatabases: vi.fn(),
+  searchDatabases: vi.fn(),
   listDatabases: vi.fn(),
   listChangelogs: vi.fn(),
   getChangelog: vi.fn(),
@@ -246,7 +246,7 @@ vi.mock("@/api", () => ({
   databaseServiceClientConnect: {
     getDatabase: mocks.getDatabase,
     updateDatabase: mocks.updateDatabase,
-    batchGetDatabases: mocks.batchGetDatabases,
+    searchDatabases: mocks.searchDatabases,
     listDatabases: mocks.listDatabases,
     getDatabaseMetadata: mocks.getDatabaseMetadata,
   },
@@ -3679,14 +3679,14 @@ describe("useAppStore", () => {
       name: dbName,
       project: projectA.name,
     });
-    mocks.batchGetDatabases.mockResolvedValue({ databases: [database] });
+    mocks.searchDatabases.mockResolvedValue({ databases: [database] });
     mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
     const store = createAppStore();
 
     await store.getState().batchGetOrFetchDatabases([dbName], true);
 
     expect(
-      mocks.batchGetDatabases.mock.calls[0]?.[1]?.contextValues.get(
+      mocks.searchDatabases.mock.calls[0]?.[1]?.contextValues.get(
         silentContextKey
       )
     ).toBe(true);

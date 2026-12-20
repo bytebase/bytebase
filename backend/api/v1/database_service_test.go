@@ -225,6 +225,68 @@ const (
 	teamAppWrong  = "projects/project-b/instances/team/databases/app"
 )
 
+func TestSearchDatabasesByName(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	// Granting the archived project shows that archiving hides it, not the missing grant.
+	for _, project := range []string{"project-a", "project-archived"} {
+		_, err := stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject(project), func(policy *storepb.IamPolicy) error {
+			policy.Bindings = []*storepb.Binding{{Role: "roles/projectDeveloper", Members: []string{"users/dev@example.com"}}}
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	iamManager, err := iam.NewManager(stores, nil, false)
+	require.NoError(t, err)
+	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	callerCtx := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "dev@example.com"})
+
+	for _, tc := range []struct {
+		name  string
+		names []string
+		want  []string
+	}{
+		{
+			name:  "hidden, missing and other workspaces' databases are left out, and the rest stay",
+			names: []string{prodOrders, prodHidden, prodMissing, foreignApp, prodApp, prodApp},
+			want:  []string{prodApp, prodOrders},
+		},
+		{
+			name:  "an instance and a database name that were not asked for together do not match",
+			names: []string{stagingOrders, prodApp},
+			want:  []string{prodApp},
+		},
+		{
+			name:  "a database on a project's instance answers only to its canonical name",
+			names: []string{teamAppBare, teamAppWrong, prodApp},
+			want:  []string{prodApp},
+		},
+		{
+			name:  "deleted databases and those of archived instances and projects are left out",
+			names: []string{prodDropped, archivedApp, orphanApp, teamApp},
+			want:  []string{teamApp},
+		},
+		{
+			name:  "nothing readable is an empty answer, not an error",
+			names: []string{prodHidden, prodMissing},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			resp, err := service.SearchDatabases(callerCtx, connect.NewRequest(&v1pb.SearchDatabasesRequest{
+				Filter:   `name in ["` + strings.Join(tc.names, `", "`) + `"]`,
+				PageSize: 100,
+			}))
+			require.NoError(t, err)
+			var got []string
+			for _, database := range resp.Msg.Databases {
+				got = append(got, database.Name)
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestBatchGetDatabases(t *testing.T) {
 	t.Parallel()
 	ctx, stores := newDatabaseBatchFixture(t)

@@ -741,6 +741,37 @@ func GetListDatabaseFilter(workspace, filter string) (*qb.Query, error) {
 		return qb.Q().Space("instance.metadata->>'engine' = ANY(?)", engineList), nil
 	}
 
+	parseToNamesSQL := func(value any) (*qb.Query, error) {
+		rawNames, ok := value.([]any)
+		if !ok {
+			return nil, errors.Errorf("invalid name filter %v", value)
+		}
+		if len(rawNames) == 0 {
+			return nil, errors.Errorf("empty name filter")
+		}
+		var projectIDs, instanceIDs, databaseNames []string
+		for _, rawName := range rawNames {
+			name, ok := rawName.(string)
+			if !ok {
+				return nil, errors.Errorf("invalid name filter %v", rawName)
+			}
+			projectID, instanceID, databaseName, err := common.GetDatabaseResourceName(name)
+			if err != nil {
+				return nil, errors.Errorf("invalid name filter %q", name)
+			}
+			owner := ""
+			if projectID != nil {
+				owner = *projectID
+			}
+			projectIDs, instanceIDs, databaseNames = append(projectIDs, owner), append(instanceIDs, instanceID), append(databaseNames, databaseName)
+		}
+		// The owner is compared too: a database answers only to its canonical name.
+		return qb.Q().Space(
+			"(db.instance, db.name, COALESCE(instance.project, '')) IN (SELECT * FROM unnest(?::TEXT[], ?::TEXT[], ?::TEXT[]))",
+			instanceIDs, databaseNames, projectIDs,
+		), nil
+	}
+
 	parseToSQL := func(variable, value any) (*qb.Query, error) {
 		switch variable {
 		case "project":
@@ -866,6 +897,8 @@ func GetListDatabaseFilter(workspace, filter string) (*qb.Query, error) {
 				variable, value := getVariableAndValueFromExpr(expr)
 				if variable == "engine" {
 					return parseToEngineSQL(expr)
+				} else if variable == "name" {
+					return parseToNamesSQL(value)
 				} else if labelKey, ok := strings.CutPrefix(variable, "labels."); ok {
 					return buildLabelFilterSQL("db.metadata", labelKey, value)
 				}
