@@ -590,10 +590,13 @@ for (const state of STATES) {
         expect(
           await body.evaluate((el) => el.scrollWidth - el.clientWidth)
         ).toBe(0);
-        const width = await card.evaluate(
-          (el) => el.getBoundingClientRect().width
-        );
-        expect(Math.abs(width - (320 - 2 * GUTTER))).toBeLessThanOrEqual(1);
+        const widths = await card.evaluate((el) => ({
+          card: el.getBoundingClientRect().width,
+          viewport: document.documentElement.clientWidth,
+        }));
+        expect(
+          Math.abs(widths.card - (widths.viewport - 2 * GUTTER))
+        ).toBeLessThanOrEqual(1);
         await expect(
           card.getByRole("button", {
             name: strings.oauth2.consent["allow-access"],
