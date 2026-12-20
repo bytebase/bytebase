@@ -173,7 +173,11 @@ function CardBody({
         framed && "tall:scroll-shade tall:relative tall:overflow-y-auto"
       )}
       // Not every browser makes a scroller reachable by keyboard by itself.
-      {...(scrolls ? { role: "region", "aria-label": label, tabIndex: 0 } : {})}
+      // Read with framed: picking a permission can unframe the card after
+      // the body last measured itself.
+      {...(framed && scrolls
+        ? { role: "region", "aria-label": label, tabIndex: 0 }
+        : {})}
     >
       {children}
     </div>
