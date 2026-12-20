@@ -333,6 +333,7 @@ func (in *mcpProjectLimitInterceptor) checkSyncedInstances(ctx context.Context, 
 	default:
 		return mcpProjectLimitRefusal(procedure)
 	}
+	var instances []string
 	for _, name := range names {
 		var instanceID string
 		if _, id, err := common.GetProjectIDInstanceID(name); err == nil {
@@ -349,15 +350,9 @@ func (in *mcpProjectLimitInterceptor) checkSyncedInstances(ctx context.Context, 
 		} else {
 			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid instance name %q", name))
 		}
-		shared, err := in.store.InstanceHoldsDatabaseOutside(ctx, limit.workspace, instanceID, limit.projects)
-		if err != nil {
-			return connect.NewError(connect.CodeInternal, err)
-		}
-		if shared {
-			return mcpProjectLimitRefusal(procedure)
-		}
+		instances = append(instances, instanceID)
 	}
-	return nil
+	return in.refuseSharedInstances(ctx, limit, procedure, instances)
 }
 
 // projectOfName returns the project ID a resource name starts with, or "" for

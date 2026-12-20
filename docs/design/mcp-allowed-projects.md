@@ -304,7 +304,9 @@ about to create, since it expands the plan's database groups anew. Running tasks
 parent's plan, read in one query, since a task keeps the target it was created with; a named task
 the plan does not hold is refused. A target is judged by its project now, since a plan's database
 may have moved since it was planned. A target the check cannot read (a name in no known form, a database
-group that is gone) is refused.
+group that is gone) is refused. A database of a project that is not allowed makes its own instance one that holds such a
+database, so every target is judged by its instance, in one query however many targets a plan
+has; a database group is expanded as the handler expands it.
 
 A rollout the approval runner creates later, with no MCP session, expands the plan's groups again
 then. A database a group gained, or a database of an excluded project created on a target's
@@ -425,7 +427,7 @@ Tests sit in the package that owns the logic, against PostgreSQL.
 
 | Layer | What | Where |
 |---|---|---|
-| Store | The mode accessor across every stored shape (no row, mode only, a limit, `PROJECT_LIMITED` without a limit, a limit under a real mode, a limit without its mode); a limited setting's JSON has `capability: PROJECT_LIMITED`; purge removes the project from the list in the same transaction and leaves other workspaces' lists alone; the instance's project list query with colliding database names on two instances and two workspaces; two concurrent saves of different fields both land, and a purge and a save in either order keep the purged project out, each with one waiting on the other's lock | `backend/store` |
+| Store | The mode accessor across every stored shape (no row, mode only, a limit, `PROJECT_LIMITED` without a limit, a limit under a real mode, a limit without its mode); a limited setting's JSON has `capability: PROJECT_LIMITED`; purge removes the project from the list in the same transaction and leaves other workspaces' lists alone; the shared-instance query, asked of several instances at once, with colliding database names on two instances and two workspaces; two concurrent saves of different fields both land, and a purge and a save in either order keep the purged project out, each with one waiting on the other's lock | `backend/store` |
 | Settings API | Round trip of each scope; every validation rule; merge keeps the other fields; the audit before-image is the locked row; actuator info has the scope and no list; an MCP session cannot read or write the setting | `backend/api/v1` |
 | Interceptor | R1 to R4 per entry, with a request in and out of the list; reopening an issue judged by its plan; a name nested in the request (a sheet, an issue plan, a task) whose project is not allowed; R6 refuses a workspace resolution of a project-scoped method; `CreateInstance` refused; under all projects nothing is read; the method table matches the proto's READ and WRITE annotations | `backend/api/v1` |
 | Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, a read of allowed tables reading no metadata, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view and a materialized view refused on PostgreSQL and placed on MySQL, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a read that reports no table refused on a shared instance and placed on one that is not, a Redshift and an Oracle plain `EXPLAIN` refused, a user table named like a shared catalog (`reporting.pg_roles`) placed, a MySQL-family plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |

@@ -122,7 +122,7 @@ func TestPurgingAProjectRemovesItFromTheMCPList(t *testing.T) {
 	require.Equal(t, storepb.MCPSetting_READ_WRITE, store.MCPMode(settings))
 }
 
-func TestInstanceHoldsDatabaseOutside(t *testing.T) {
+func TestInstancesHoldingDatabaseOutside(t *testing.T) {
 	t.Parallel()
 	// Both instances hold a database named "orders", in different projects:
 	// db's key is (instance, name), so the query must not match across them.
@@ -139,25 +139,22 @@ func TestInstanceHoldsDatabaseOutside(t *testing.T) {
 	ctx, s := fixture.ctx, fixture.store
 	allowed := []string{"allowed"}
 
-	shared, err := s.InstanceHoldsDatabaseOutside(ctx, "default", "one", allowed)
+	shared, err := s.InstancesHoldingDatabaseOutside(ctx, "default", []string{"one", "two", "three", "gone"}, allowed)
 	require.NoError(t, err)
-	require.False(t, shared, "the same database name on another instance does not count")
+	require.Equal(t, map[string]bool{"two": true, "three": true}, shared,
+		"the same database name on another instance does not count; a deleted database may still exist on the server")
 
-	shared, err = s.InstanceHoldsDatabaseOutside(ctx, "default", "two", allowed)
+	shared, err = s.InstancesHoldingDatabaseOutside(ctx, "default", []string{"one"}, nil)
 	require.NoError(t, err)
-	require.True(t, shared)
+	require.Equal(t, map[string]bool{"one": true}, shared, "with no project allowed, every database is outside")
 
-	shared, err = s.InstanceHoldsDatabaseOutside(ctx, "default", "three", allowed)
+	shared, err = s.InstancesHoldingDatabaseOutside(ctx, "other", []string{"two"}, allowed)
 	require.NoError(t, err)
-	require.True(t, shared, "a deleted database may still exist on the server")
+	require.Empty(t, shared, "another workspace's instance is not read")
 
-	shared, err = s.InstanceHoldsDatabaseOutside(ctx, "default", "one", nil)
+	shared, err = s.InstancesHoldingDatabaseOutside(ctx, "default", nil, allowed)
 	require.NoError(t, err)
-	require.True(t, shared, "with no project allowed, every database is outside")
-
-	shared, err = s.InstanceHoldsDatabaseOutside(ctx, "other", "two", allowed)
-	require.NoError(t, err)
-	require.False(t, shared, "another workspace's instance is not read")
+	require.Empty(t, shared)
 }
 
 // limitedMCPSetting seeds a Read-write setting that lists default and project-a.

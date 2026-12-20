@@ -168,26 +168,40 @@ func pruneMCPAllowedProjectsTx(ctx context.Context, tx *sql.Tx, workspace string
 	return nil
 }
 
-// InstanceHoldsDatabaseOutside reports whether Bytebase has recorded, on the
-// instance, a database of a project not in projects. Deleted databases count:
-// the database may still exist on the server.
-func (s *Store) InstanceHoldsDatabaseOutside(ctx context.Context, workspace, instance string, projects []string) (bool, error) {
+// InstancesHoldingDatabaseOutside returns the instances, among instances, on
+// which Bytebase has recorded a database of a project not in projects. Deleted
+// databases count: the database may still exist on the server.
+func (s *Store) InstancesHoldingDatabaseOutside(ctx context.Context, workspace string, instances, projects []string) (map[string]bool, error) {
+	shared := map[string]bool{}
+	if len(instances) == 0 {
+		return shared, nil
+	}
 	if projects == nil {
 		// A nil slice is sent as NULL, and ANY(NULL) matches nothing.
 		projects = []string{}
 	}
 	query, args, err := qb.Q().Space(`
-		SELECT EXISTS (
-			SELECT 1 FROM db
-			JOIN instance ON instance.resource_id = db.instance
-			WHERE db.instance = ? AND instance.workspace = ? AND NOT (db.project = ANY(?))
-		)`, instance, workspace, projects).ToSQL()
+		SELECT instance.resource_id FROM instance
+		WHERE instance.resource_id = ANY(?) AND instance.workspace = ?
+			AND EXISTS (SELECT 1 FROM db WHERE db.instance = instance.resource_id AND NOT (db.project = ANY(?)))`,
+		instances, workspace, projects).ToSQL()
 	if err != nil {
-		return false, errors.Wrap(err, "failed to build sql")
+		return nil, errors.Wrap(err, "failed to build sql")
 	}
-	var exists bool
-	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(&exists); err != nil {
-		return false, errors.Wrap(err, "failed to read the instance's databases")
+	rows, err := s.GetDB().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to read the instances' databases")
 	}
-	return exists, nil
+	defer rows.Close()
+	for rows.Next() {
+		var instance string
+		if err := rows.Scan(&instance); err != nil {
+			return nil, errors.Wrap(err, "failed to scan instance")
+		}
+		shared[instance] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.Wrap(err, "failed to read the instances' databases")
+	}
+	return shared, nil
 }

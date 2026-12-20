@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -24,47 +25,14 @@ type changeTargets func(ctx context.Context, s *store.Store, msg any) ([]string,
 // not allowed, or is on an instance that holds a database of one. A change runs
 // with the instance's admin data source and nothing analyzes what its
 // statement reads, so the instance must hold nothing MCP may not reach.
+//
+// A database of a project not allowed makes its own instance hold one, so
+// every target is judged by its instance, all in one query.
 func (in *mcpProjectLimitInterceptor) checkChangeTargets(ctx context.Context, limit *mcpProjectLimit, procedure string, targets []string) error {
-	shared := map[string]bool{}
-	checkInstance := func(instanceID string) error {
-		isShared, seen := shared[instanceID]
-		if !seen {
-			var err error
-			if isShared, err = in.store.InstanceHoldsDatabaseOutside(ctx, limit.workspace, instanceID, limit.projects); err != nil {
-				return connect.NewError(connect.CodeInternal, err)
-			}
-			shared[instanceID] = isShared
-		}
-		if isShared {
-			return mcpProjectLimitRefusal(procedure)
-		}
-		return nil
-	}
-	checkDatabase := func(database *store.DatabaseMessage) error {
-		if !limit.allows(database.ProjectID) {
-			return mcpProjectLimitRefusal(procedure)
-		}
-		return checkInstance(database.InstanceID)
-	}
+	var instances []string
 	for _, target := range targets {
-		if _, instanceID, databaseName, err := common.GetDatabaseResourceName(target); err == nil {
-			database, err := in.store.GetDatabase(ctx, &store.FindDatabaseMessage{
-				Workspace: limit.workspace, InstanceID: &instanceID, DatabaseName: &databaseName, ShowDeleted: true,
-			})
-			if err != nil {
-				return connect.NewError(connect.CodeInternal, err)
-			}
-			if database == nil {
-				// A database Bytebase does not track belongs to no project, but
-				// the instance it is on may still be shared.
-				if err := checkInstance(instanceID); err != nil {
-					return err
-				}
-				continue
-			}
-			if err := checkDatabase(database); err != nil {
-				return err
-			}
+		if _, instanceID, _, err := common.GetDatabaseResourceName(target); err == nil {
+			instances = append(instances, instanceID)
 			continue
 		}
 		if projectID, groupID, err := common.GetProjectIDDatabaseGroupID(target); err == nil {
@@ -79,25 +47,32 @@ func (in *mcpProjectLimitInterceptor) checkChangeTargets(ctx context.Context, li
 				return mcpProjectLimitRefusal(procedure)
 			}
 			for _, database := range databases {
-				if err := checkDatabase(database); err != nil {
-					return err
-				}
+				instances = append(instances, database.InstanceID)
 			}
 			continue
 		}
 		if _, instanceID, err := common.GetProjectIDInstanceID(target); err == nil {
-			if err := checkInstance(instanceID); err != nil {
-				return err
-			}
+			instances = append(instances, instanceID)
 			continue
 		}
 		if instanceID, err := common.GetInstanceID(target); err == nil {
-			if err := checkInstance(instanceID); err != nil {
-				return err
-			}
+			instances = append(instances, instanceID)
 			continue
 		}
 		// The handler refuses a target it cannot parse; this never lets one by.
+		return mcpProjectLimitRefusal(procedure)
+	}
+	return in.refuseSharedInstances(ctx, limit, procedure, instances)
+}
+
+// refuseSharedInstances refuses when any of instances also holds a database
+// of a project that is not allowed.
+func (in *mcpProjectLimitInterceptor) refuseSharedInstances(ctx context.Context, limit *mcpProjectLimit, procedure string, instances []string) error {
+	shared, err := in.store.InstancesHoldingDatabaseOutside(ctx, limit.workspace, slices.Compact(slices.Sorted(slices.Values(instances))), limit.projects)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	if len(shared) > 0 {
 		return mcpProjectLimitRefusal(procedure)
 	}
 	return nil

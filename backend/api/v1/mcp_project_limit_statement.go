@@ -120,11 +120,11 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 	if !unplaced {
 		return nil
 	}
-	shared, err := s.store.InstanceHoldsDatabaseOutside(ctx, limit.workspace, instance.ResourceID, limit.projects)
+	shared, err := s.store.InstancesHoldingDatabaseOutside(ctx, limit.workspace, []string{instance.ResourceID}, limit.projects)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}
-	if shared {
+	if shared[instance.ResourceID] {
 		return permissionDeniedError(ctx, errors.Errorf(
 			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project this workspace keeps out of MCP. Read a table with a plain SELECT, or use get_schema to read a schema. A workspace admin chooses the projects MCP may reach under %s",
 			auth.MCPCeilingLocation))
