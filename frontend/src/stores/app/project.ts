@@ -1,13 +1,13 @@
 import { create as createProto } from "@bufbuild/protobuf";
-import { Code, createContextValues } from "@connectrpc/connect";
+import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
+import { chunk } from "lodash-es";
 import { projectServiceClientConnect } from "@/api";
-import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
-import { isValidProjectName } from "@/lib/resourceName";
+import { silentContextKey } from "@/api/context-key";
+import { getProjectName, isValidProjectName } from "@/lib/resourceName";
 import { UNKNOWN_ID } from "@/types/const";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
   BatchDeleteProjectsRequestSchema,
-  BatchGetProjectsRequestSchema,
   CreateProjectRequestSchema,
   DeleteProjectRequestSchema,
   GetProjectRequestSchema,
@@ -19,7 +19,7 @@ import {
   UpdateProjectRequestSchema,
 } from "@/types/proto-es/v1/project_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
-import { celString } from "@/utils/v1/celLiteral";
+import { celString, celStringList } from "@/utils/v1/celLiteral";
 import { setProjectAccess } from "./projectAccess";
 import type { AppSliceCreator, ProjectFilter, ProjectSlice } from "./types";
 import {
@@ -27,9 +27,12 @@ import {
   callOptions,
   defaultProjectName,
   getLabelFilter,
-  isMissingOrForbidden,
   toError,
 } from "./utils";
+
+// How many IDs one search filter holds. The server refuses a filter over
+// 100,000 characters, which 200 IDs of the longest kind stay under.
+const SEARCH_IDS_MAX = 200;
 
 export const getListProjectFilter = (params: ProjectFilter): string => {
   const list: string[] = [];
@@ -191,42 +194,47 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       );
       if (validNames.length === 0) return [];
 
-      try {
-        const response = await projectServiceClientConnect.batchGetProjects(
-          createProto(BatchGetProjectsRequestSchema, { names: validNames }),
-          {
-            // A revoked name fails the whole batch; ignoring it here keeps the
-            // interceptor from navigating to /403. The fallback renders the rest.
-            contextValues: createContextValues()
-              .set(ignoredCodesContextKey, [
-                // Listing any code replaces the middleware defaults, so
-                // NotFound is repeated here. Unauthenticated is left out: an
-                // ignored code short-circuits before the token refresh.
-                Code.NotFound,
-                Code.PermissionDenied,
-              ])
-              .set(silentContextKey, silent),
-          }
-        );
-        set((state) => ({
-          projectsByName: {
-            ...state.projectsByName,
-            ...Object.fromEntries(
-              response.projects.map((project) => [project.name, project])
-            ),
-          },
-        }));
-        return response.projects;
-      } catch (error) {
-        if (!isMissingOrForbidden(error)) throw error;
-        // Batch is all-or-nothing; refetch per name so one stale name isn't fatal.
-        const projects = await Promise.all(
-          validNames.map((name) => get().fetchProject(name, true))
-        );
-        return projects.filter(
-          (project): project is NonNullable<typeof project> => Boolean(project)
-        );
-      }
+      // Search, not BatchGetProjects: callers hold names that go stale, and one
+      // project the caller cannot read fails that whole call.
+      const responses = await Promise.all(
+        chunk(validNames, SEARCH_IDS_MAX).map((part) =>
+          projectServiceClientConnect.searchProjects(
+            createProto(SearchProjectsRequestSchema, {
+              filter: `resource_id in ${celStringList(part.map(getProjectName))}`,
+              pageSize: part.length,
+              showDeleted: true,
+            }),
+            {
+              contextValues: createContextValues().set(
+                silentContextKey,
+                silent
+              ),
+            }
+          )
+        )
+      );
+      const projects = responses.flatMap((response) => response.projects);
+      const found = Object.fromEntries(
+        projects.map((project) => [project.name, project])
+      );
+      set((state) => ({
+        projectsByName: { ...state.projectsByName, ...found },
+        projectErrorsByName: {
+          ...state.projectErrorsByName,
+          ...Object.fromEntries(
+            validNames.map((name) => [
+              name,
+              found[name]
+                ? undefined
+                : new ConnectError(
+                    `project "${name}" not found`,
+                    Code.NotFound
+                  ),
+            ])
+          ),
+        },
+      }));
+      return projects;
     },
 
     batchGetOrFetchProjects: async (names) => {

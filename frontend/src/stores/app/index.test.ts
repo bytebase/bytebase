@@ -125,7 +125,6 @@ const mocks = vi.hoisted(() => ({
   getProject: vi.fn(),
   getProjectIamPolicy: vi.fn(),
   setProjectIamPolicy: vi.fn(),
-  batchGetProjects: vi.fn(),
   searchProjects: vi.fn(),
   createProject: vi.fn(),
   addWebhook: vi.fn(),
@@ -216,7 +215,6 @@ vi.mock("@/api", () => ({
     getProject: mocks.getProject,
     getIamPolicy: mocks.getProjectIamPolicy,
     setIamPolicy: mocks.setProjectIamPolicy,
-    batchGetProjects: mocks.batchGetProjects,
     searchProjects: mocks.searchProjects,
     createProject: mocks.createProject,
     addWebhook: mocks.addWebhook,
@@ -2245,35 +2243,6 @@ describe("useAppStore", () => {
     expect(store.getState().projectsByName[projectA.name]).toBe(projectA);
   });
 
-  test("falls back to individual project fetches when batch fetch fails", async () => {
-    // BatchGetProjects is all-or-nothing, so one stale name fails the batch.
-    mocks.batchGetProjects.mockRejectedValue(
-      new ConnectError("project not found", Code.NotFound)
-    );
-    mocks.getProject.mockImplementation(({ name }: { name: string }) => {
-      return Promise.resolve(name === projectA.name ? projectA : projectB);
-    });
-    const store = createAppStore();
-
-    const projects = await store
-      .getState()
-      .batchFetchProjects([projectA.name, projectB.name], true);
-
-    expect(projects).toEqual([projectA, projectB]);
-    expect(mocks.batchGetProjects).toHaveBeenCalledTimes(1);
-    expect(mocks.getProject).toHaveBeenCalledTimes(2);
-    expect(
-      mocks.batchGetProjects.mock.calls[0]?.[1]?.contextValues.get(
-        silentContextKey
-      )
-    ).toBe(true);
-    expect(
-      mocks.getProject.mock.calls.every(
-        (call) => call[1]?.contextValues.get(silentContextKey) === true
-      )
-    ).toBe(true);
-  });
-
   test("keeps default project only when searchProjects opts in", async () => {
     const defaultProject = createProto(ProjectSchema, {
       name: "projects/default",
@@ -3244,7 +3213,7 @@ describe("useAppStore", () => {
         instanceResource: { name, activation: false },
       })
     );
-    mocks.batchGetProjects.mockResolvedValueOnce({ projects: [projectA] });
+    mocks.searchProjects.mockResolvedValueOnce({ projects: [projectA] });
     await store.getState().fetchInstance(name);
     await store.getState().getOrFetchDatabaseByName(dbName);
     expect(store.getState().instancesByName[name].activation).toBe(false);
@@ -3327,7 +3296,7 @@ describe("useAppStore", () => {
       "keeps committed changes and current activation (unified: %s)",
       async (unified) => {
         const { store, subscription, gate, writes } = beginWrites(!unified);
-        mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
+        mocks.searchProjects.mockResolvedValue({ projects: [projectA] });
         store.getState().setSubscription({
           ...subscription,
           activeInstances: unified ? 10 : 2,
@@ -3360,7 +3329,7 @@ describe("useAppStore", () => {
 
       expect(store.getState().instancesByName).toEqual(cached.instancesByName);
       expect(store.getState().databasesByName).toEqual(cached.databasesByName);
-      expect(mocks.batchGetProjects).not.toHaveBeenCalled();
+      expect(mocks.searchProjects).not.toHaveBeenCalled();
     });
   });
 
@@ -3680,7 +3649,7 @@ describe("useAppStore", () => {
       project: projectA.name,
     });
     mocks.searchDatabases.mockResolvedValue({ databases: [database] });
-    mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
+    mocks.searchProjects.mockResolvedValue({ projects: [projectA] });
     const store = createAppStore();
 
     await store.getState().batchGetOrFetchDatabases([dbName], true);
@@ -3691,7 +3660,7 @@ describe("useAppStore", () => {
       )
     ).toBe(true);
     expect(
-      mocks.batchGetProjects.mock.calls[0]?.[1]?.contextValues.get(
+      mocks.searchProjects.mock.calls[0]?.[1]?.contextValues.get(
         silentContextKey
       )
     ).toBe(true);
@@ -3725,7 +3694,7 @@ describe("useAppStore", () => {
     mocks.getDatabase
       .mockReturnValueOnce(pendingDB.promise)
       .mockResolvedValueOnce(db);
-    mocks.batchGetProjects.mockResolvedValueOnce({ projects: [projectA] });
+    mocks.searchProjects.mockResolvedValueOnce({ projects: [projectA] });
     const instanceRead = store.getState().fetchInstance(name);
     const dbRead = store.getState().getOrFetchDatabaseByName(db.name, false);
     await store.getState().refreshSubscription();
@@ -3770,7 +3739,7 @@ describe("useAppStore", () => {
       mocks.listDatabases
         .mockReturnValueOnce(pending.promise)
         .mockResolvedValue(page);
-      mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
+      mocks.searchProjects.mockResolvedValue({ projects: [projectA] });
       const result = store.getState().fetchDatabases({
         parent: projectA.name,
         pageToken,
@@ -3843,8 +3812,8 @@ describe("useAppStore", () => {
       title: "A renamed",
     });
     let finishRefresh = () => {};
-    mocks.batchGetProjects.mockImplementation((request: { names: string[] }) =>
-      request.names.includes(projectA.name)
+    mocks.searchProjects.mockImplementation((request: { filter: string }) =>
+      request.filter === 'resource_id in ["a"]'
         ? new Promise((resolve) => {
             finishRefresh = () => resolve({ projects: [refreshedA] });
           })
@@ -3856,8 +3825,8 @@ describe("useAppStore", () => {
     await store.getState().fetchDatabases({ parent: "-", pageSize: 50 });
 
     expect(
-      mocks.batchGetProjects.mock.calls.map((call) => call[0].names)
-    ).toEqual([[projectA.name], [projectB.name]]);
+      mocks.searchProjects.mock.calls.map((call) => call[0].filter)
+    ).toEqual(['resource_id in ["a"]', 'resource_id in ["b"]']);
     expect(store.getState().projectsByName[projectB.name]).toBe(projectB);
     expect(store.getState().projectsByName[projectA.name]).toBe(projectA);
 
@@ -4371,7 +4340,7 @@ describe("useAppStore", () => {
         instanceResource: { name: "instances/i1", activation: false },
       })
     );
-    mocks.batchGetProjects.mockResolvedValue({ projects: [projectA] });
+    mocks.searchProjects.mockResolvedValue({ projects: [projectA] });
 
     function DatabaseView() {
       const database = useAppDatabase(name);

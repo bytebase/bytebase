@@ -22764,7 +22764,7 @@ components:
 
              Supported filters:
              - name: the project name, support "==" and ".contains()" operator.
-             - resource_id: the project id, support "==" and ".contains()" operator.
+             - resource_id: the project id, support "==", "in [xx]" and ".contains()" operator.
              - exclude_default: if not include the default project, should be "true" or "false", support "==" operator.
              - state: check the State enum for the values, support "==" operator.
              - labels.{key}: the project label, support "==" and "in" operators.
@@ -22773,6 +22773,7 @@ components:
              name == "project name"
              name.contains("project name")
              resource_id == "project id"
+             resource_id in ["project id 1", "project id 2"]
              resource_id.contains("project id")
              exclude_default == true
              state == "DELETED"
