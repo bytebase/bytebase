@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	bigquerydriver "github.com/bytebase/omni/bigquery/driver"
 	cosmosdbdriver "github.com/bytebase/omni/cosmosdb/driver"
@@ -272,7 +273,7 @@ func TestConfig(t *testing.T) {
 			config := testConnection()
 			want := odriver.Config{
 				Host: "db.example.com", Port: "1234", Database: "app", User: "dba", Password: "secret", ReadOnly: true, EngineVersion: "1.0",
-				ApplicationName: "bytebase",
+				ApplicationName: "bytebase", ConnectTimeout: 30 * time.Second,
 			}
 			if tc.edit != nil {
 				tc.edit(&config)
