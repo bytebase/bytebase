@@ -4,11 +4,12 @@
 // masking-exemptions toggle).
 //
 // The loop is driven end to end: dynamic client registration through the API,
-// the authorize redirect into the browser's consent page, Allow or Deny, the
+// the authorize redirect into the browser's consent page, Allow or Cancel, the
 // redirect back to the client with a code or an error, and — for Allow — the
 // PKCE token exchange and one MCP `initialize` with the issued token. The
-// consent page must disclose the workspace ceiling the grant is worth, and a
-// DISABLED ceiling must withhold Allow entirely.
+// consent page must show the permission the grant is worth, the grant must
+// hold the connection to it, and a DISABLED ceiling must withhold Allow
+// entirely.
 //
 // State safety: afterAll puts the capability back to READ_ONLY, the value every
 // workspace starts with (backend/store/workspace.go), since a workspace left
@@ -21,7 +22,7 @@ import { loadTestEnv, type TestEnv } from "../framework/env";
 import type { BytebaseApiClient } from "../framework/api-client";
 
 const CONSENT = enUS.oauth2.consent;
-const MODE = enUS.settings.mcp.policy.mode;
+const PERMISSION = CONSENT.mcp.permission;
 const CLIENT_NAME = "E2E MCP client";
 const CONSENT_TITLE = CONSENT.title.replace("{{clientName}}", CLIENT_NAME);
 
@@ -99,9 +100,10 @@ test.describe("Consent discloses the served ceiling and Allow issues a usable gr
     await expect(page).toHaveURL(/\/oauth2\/consent\?/);
     await expect(page.getByRole("heading", { name: CONSENT_TITLE, exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(CLIENT_NAME).first()).toBeVisible();
-    // The disclosure is the consent: the mode the workspace serves is named.
-    await expect(page.getByText(MODE["read-only"].title, { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole("button", { name: enUS.common.deny, exact: true })).toBeVisible();
+    // The disclosure is the consent: a Read-only workspace offers one permission.
+    await expect(page.getByText(PERMISSION["read-only"].title, { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: enUS.common.cancel, exact: true })).toBeVisible();
 
     const callback = waitForCallback(page);
     await page.getByRole("button", { name: CONSENT["allow-access"], exact: true }).click();
@@ -121,7 +123,46 @@ test.describe("Consent discloses the served ceiling and Allow issues a usable gr
   });
 });
 
-test.describe("Deny sends the client an access_denied error (X3)", () => {
+// A Read-write workspace offers the choice, Read only first, and the grant
+// holds the connection to the permission picked (D13 to D15 of
+// docs/design/mcp-consent-layout.md).
+test.describe("The permission picked is the permission the connection gets (X4)", () => {
+  async function connect(page: Page, pickReadWrite: boolean) {
+    await setCapability("READ_WRITE");
+    const { verifier, challenge } = pkce();
+    const state = `pick-${Date.now()}`;
+    await page.goto(authorizeUrl(state, challenge));
+    await expect(page.getByRole("heading", { name: CONSENT_TITLE, exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("radio", { name: new RegExp(PERMISSION["read-only"].title) })).toBeChecked();
+    if (pickReadWrite) {
+      await page.getByRole("radio", { name: new RegExp(PERMISSION["read-write"].title) }).click();
+    }
+    const callback = waitForCallback(page);
+    await page.getByRole("button", { name: CONSENT["allow-access"], exact: true }).click();
+    const code = (await callback).searchParams.get("code") ?? "";
+    expect(code).not.toBe("");
+    const token = await env.api.exchangeOAuth2Code({ clientId, code, codeVerifier: verifier, redirectUri });
+    expect(token.error, token.error_description).toBeUndefined();
+    return token;
+  }
+
+  test("Read only refuses a write in a Read-write workspace", async ({ page }) => {
+    const token = await connect(page, false);
+    expect(token.scope).toBe("mcp:read-only");
+    const refused = await env.api.mcpCallAPI(token.access_token!, "SheetService/CreateSheet", {
+      parent: "projects/e2e-none",
+      sheet: {},
+    });
+    expect(refused).toContain("this MCP connection was approved as Read only");
+  });
+
+  test("Read and write is stored as picked", async ({ page }) => {
+    const token = await connect(page, true);
+    expect(token.scope).toBe("mcp:read-write");
+  });
+});
+
+test.describe("Cancel sends the client an access_denied error (X3)", () => {
   test("the callback carries error=access_denied and the state", async ({ page }) => {
     await setCapability("READ_ONLY");
     const { challenge } = pkce();
@@ -130,7 +171,7 @@ test.describe("Deny sends the client an access_denied error (X3)", () => {
     await expect(page.getByRole("heading", { name: CONSENT_TITLE, exact: true })).toBeVisible({ timeout: 20_000 });
 
     const callback = waitForCallback(page);
-    await page.getByRole("button", { name: enUS.common.deny, exact: true }).click();
+    await page.getByRole("button", { name: enUS.common.cancel, exact: true }).click();
     const url = await callback;
     expect(url.searchParams.get("error")).toBe("access_denied");
     expect(url.searchParams.get("state")).toBe(state);
@@ -146,7 +187,7 @@ test.describe("A DISABLED ceiling withholds Allow (X2)", () => {
 
     await expect(page.getByRole("heading", { name: CONSENT.mcp.disabled.title })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole("button", { name: CONSENT["allow-access"] })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: enUS.common.deny })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: enUS.common.cancel })).toHaveCount(0);
     await expect(page.getByRole("button", { name: enUS.common.close, exact: true })).toBeVisible();
     await setCapability("READ_ONLY");
   });

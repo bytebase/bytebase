@@ -1213,7 +1213,7 @@ export class BytebaseApiClient {
     code: string;
     codeVerifier: string;
     redirectUri: string;
-  }): Promise<{ access_token?: string; refresh_token?: string; token_type?: string; error?: string; error_description?: string }> {
+  }): Promise<{ access_token?: string; refresh_token?: string; token_type?: string; scope?: string; error?: string; error_description?: string }> {
     const resp = await fetch(`${this.baseURL}/api/oauth2/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -1247,5 +1247,36 @@ export class BytebaseApiClient {
       }),
     });
     return { status: resp.status, body: await resp.text() };
+  }
+
+  // Opens an MCP session with a bearer token and makes one `call_api` call on
+  // it. Returns the raw body of the tool call (JSON-RPC, possibly as SSE).
+  async mcpCallAPI(accessToken: string, operationId: string, body: unknown): Promise<string> {
+    const post = async (message: unknown, sessionId?: string) =>
+      fetch(`${this.baseURL}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          Authorization: `Bearer ${accessToken}`,
+          ...(sessionId ? { "Mcp-Session-Id": sessionId } : {}),
+        },
+        body: JSON.stringify(message),
+      });
+    const init = await post({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "0" } },
+    });
+    await init.text();
+    if (!init.ok) throw new Error(`MCP initialize failed: ${init.status}`);
+    const sessionId = init.headers.get("mcp-session-id") ?? undefined;
+    await (await post({ jsonrpc: "2.0", method: "notifications/initialized" }, sessionId)).text();
+    const call = await post(
+      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "call_api", arguments: { operationId, body } } },
+      sessionId
+    );
+    return call.text();
   }
 }

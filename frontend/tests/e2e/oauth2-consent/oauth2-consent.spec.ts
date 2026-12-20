@@ -178,7 +178,7 @@ test.describe("OAuth2 consent title", () => {
     ["E2E consent layout", "E2E consent layout"],
     ["Claude Code (e2e)", "Claude Code"],
   ]) {
-    test(`D10: names the client registered as ${registered}`, async ({ page }) => {
+    test(`I7: names the client registered as ${registered}`, async ({ page }) => {
       await openConsent(page, {
         width: 375,
         height: 667,
@@ -188,13 +188,23 @@ test.describe("OAuth2 consent title", () => {
       await expect(card.getByRole("heading", { level: 1 })).toHaveText(
         enUS.oauth2.consent.title.replace("{{clientName}}", shown)
       );
-      for (const label of [enUS.common.deny, enUS.oauth2.consent["allow-access"]]) {
+      await expect(card.getByTestId("oauth2-consent-name-line")).toHaveText(
+        enUS.oauth2.consent.mcp.unverified.replace("{{clientName}}", shown)
+      );
+      for (const label of [enUS.common.cancel, enUS.oauth2.consent["allow-access"]]) {
         await expect(
           card.getByRole("button", { name: label, exact: true })
         ).toBeInViewport({ ratio: 1 });
       }
     });
   }
+
+  test("D11: names the signed-in account", async ({ page }) => {
+    await openConsent(page, { width: 375, height: 667 });
+    const header = bodyOf(page).locator("xpath=preceding-sibling::*[1]");
+    await expect(header).toContainText(enUS.oauth2.consent["account-label"]);
+    await expect(header).toContainText(loadTestEnv().adminEmail);
+  });
 });
 
 test.describe("OAuth2 consent card", () => {
@@ -244,43 +254,72 @@ const PINNED_WINDOWS = [
   { width: 1280, height: 667 },
 ];
 
-const MODES = ["READ_ONLY", "READ_WRITE"] as const;
+// What the workspace allows, and the permission the person picked (D13).
+const STATES = [
+  { mode: "READ_ONLY", writes: false, name: "a Read-only workspace" },
+  { mode: "READ_WRITE", writes: false, name: "Read only picked" },
+  { mode: "READ_WRITE", writes: true, name: "Read and write picked" },
+] as const;
+type State = (typeof STATES)[number];
+type Messages = typeof enUS;
 
-for (const mode of MODES) {
-  test.describe(`OAuth2 consent layout, ${mode}`, () => {
-    test.beforeAll(() => setMode(mode));
+const choiceOf = (state: State) => state.mode === "READ_WRITE";
+
+// Picks the state's permission on a loaded page; Read only is the default.
+async function pick(page: Page, state: State, messages: Messages) {
+  if (state.writes) {
+    await cardOf(page)
+      .getByRole("radio", {
+        name: new RegExp(messages.oauth2.consent.mcp.permission["read-write"].title),
+      })
+      .click();
+  }
+}
+
+const fullListToggle = (page: Page, messages: Messages) =>
+  cardOf(page).getByRole("button", {
+    name: new RegExp(messages.oauth2.consent.mcp["full-list"]),
+  });
+
+for (const state of STATES) {
+  test.describe(`OAuth2 consent layout, ${state.name}`, () => {
+    test.beforeAll(() => setMode(state.mode));
 
     for (const { locale, messages } of LOCALES) {
       const { common, oauth2 } = messages;
       for (const window of PINNED_WINDOWS) {
-        test(`I1: shows the decision on load at ${window.width}x${window.height}, ${locale}`, async ({
+        test(`I1: shows the decision at ${window.width}x${window.height}, ${locale}`, async ({
           page,
         }) => {
           await openConsent(page, { ...window, locale });
+          await pick(page, state, messages);
           const card = cardOf(page);
           const decision = [
-            card.getByText(messages.settings.mcp.policy.bound),
-            card.getByText(messages.settings.mcp.policy.audit),
-            card.getByRole("button", { name: common.deny, exact: true }),
+            card.getByText(oauth2.consent.mcp.caption),
+            card.getByTestId("oauth2-consent-name-line"),
+            card.getByRole("button", { name: common.cancel, exact: true }),
             card.getByRole("button", {
               name: oauth2.consent["allow-access"],
               exact: true,
             }),
           ];
-          if (mode === "READ_WRITE") {
-            decision.splice(2, 0, card.getByRole("alert"));
+          if (state.writes) {
+            decision.splice(1, 0, card.getByRole("alert"));
             await expect(card.getByRole("alert")).toContainText(
               oauth2.consent.mcp["write-caution"]
             );
+          } else {
+            await expect(card.getByRole("alert")).toHaveCount(0);
           }
           for (const part of decision) {
             await expect(part).toBeInViewport({ ratio: 1 });
           }
-          if (mode === "READ_WRITE") {
-            const [caution, deny] = await Promise.all(
-              decision.slice(2, 4).map((part) => part.boundingBox())
+          // D2: the caution sits above the buttons and moves with them.
+          if (state.writes) {
+            const [caution, cancel] = await Promise.all(
+              [decision[1], decision[3]].map((part) => part.boundingBox())
             );
-            expect(caution!.y + caution!.height).toBeLessThanOrEqual(deny!.y);
+            expect(caution!.y + caution!.height).toBeLessThanOrEqual(cancel!.y);
           }
         });
       }
@@ -308,38 +347,46 @@ for (const mode of MODES) {
               locale,
               url: await registerConsent(name),
             });
+            await pick(page, state, messages);
             const card = cardOf(page);
             for (const name of [
-              messages.common.deny,
+              messages.common.cancel,
               messages.oauth2.consent["allow-access"],
             ]) {
               await expect(
                 card.getByRole("button", { name, exact: true })
               ).toBeInViewport({ ratio: 1 });
             }
-            // D4: the name takes at most two lines, and the words of the title
-            // around it stay on screen.
+            // D4: in the title and the name line the name takes at most two
+            // lines, and the words around it stay on screen.
             const title = card.getByRole("heading", { level: 1 });
-            for (const words of messages.oauth2.consent.title.split(
-              "{{clientName}}"
-            )) {
-              if (words.trim()) {
-                await expect(title).toContainText(words.trim());
+            const nameLine = card.getByTestId("oauth2-consent-name-line");
+            for (const [shown, template] of [
+              [title, messages.oauth2.consent.title],
+              [nameLine, messages.oauth2.consent.mcp.unverified],
+            ] as const) {
+              for (const words of template.split("{{clientName}}")) {
+                if (words.trim()) {
+                  await expect(shown).toContainText(words.trim());
+                }
               }
+              const [nameHeight, lineHeight] = await shown
+                .locator("bdi")
+                .evaluate((node) => [
+                  node.getBoundingClientRect().height,
+                  Number.parseFloat(getComputedStyle(node).lineHeight),
+                ]);
+              expect(nameHeight).toBeLessThanOrEqual(2 * lineHeight + 1);
             }
+            await expect(nameLine).toBeInViewport({ ratio: 1 });
+            await page.evaluate(() => scrollTo(0, 0));
             await expect(title).toBeInViewport({ ratio: 1 });
-            const shownName = title.locator("bdi");
-            const [nameHeight, lineHeight] = await shownName.evaluate((node) => [
-              node.getBoundingClientRect().height,
-              Number.parseFloat(getComputedStyle(node).lineHeight),
-            ]);
-            expect(nameHeight).toBeLessThanOrEqual(2 * lineHeight + 1);
             expect(await sidewaysScroll(page)).toBe(0);
             if (window.height >= 640) {
-              // The name leaves the list reachable with the buttons in view:
+              // The name leaves the body reachable with the buttons in view:
               // at most a short scroll of the page moves it clear of the footer.
               const heading = card.getByRole("heading", {
-                name: messages.oauth2.consent.mcp.title,
+                name: messages.oauth2.consent.mcp.permission.label,
                 exact: true,
               });
               const form = card.locator("form");
@@ -390,38 +437,49 @@ for (const mode of MODES) {
         { width: 375, height: 667 },
         { width: 1280, height: 667 },
       ]) {
-        // Spanish Read-write at 320x640 leaves the body under 6rem.
-        if (
-          mode === "READ_WRITE" &&
-          locale === "es-ES" &&
-          window.width === 320
-        ) {
+        // Spanish Read and write at 320x640 leaves the body under 6rem.
+        if (state.writes && locale === "es-ES" && window.width === 320) {
           continue;
         }
-        test(`I2, I6: the body scrolls under a header that stays, at ${window.width}x${window.height}, ${locale}`, async ({
+        test(`I2, I6: the open list scrolls under a header that stays, at ${window.width}x${window.height}, ${locale}`, async ({
           page,
         }) => {
           await openConsent(page, { ...window, locale });
+          await pick(page, state, messages);
           const card = cardOf(page);
           const body = bodyOf(page);
+          const toggle = fullListToggle(page, messages);
+          await toggle.click();
+          await expect(toggle).toHaveAttribute("aria-expanded", "true");
           expect(await pageScroll(page)).toBe(0);
-          await page.keyboard.press("Tab");
+
+          // The keyboard order, walked back from the toggle and then forward.
+          const radio = card.getByRole("radio", {
+            checked: true,
+          });
+          if (choiceOf(state)) {
+            await page.keyboard.press("Shift+Tab");
+            await expect(radio).toBeFocused();
+          }
+          await page.keyboard.press("Shift+Tab");
           await expect(body).toBeFocused();
           await expect(body).toHaveRole("region");
           await expect(body).toHaveAccessibleName(
             oauth2.consent.mcp["policy-label"]
           );
-          await page.keyboard.press("Tab");
-          await expect(
-            card.getByRole("button", { name: common.deny, exact: true })
-          ).toBeFocused();
-          await page.keyboard.press("Tab");
-          await expect(
+          const order = [
+            ...(choiceOf(state) ? [radio] : []),
+            toggle,
+            card.getByRole("button", { name: common.cancel, exact: true }),
             card.getByRole("button", {
               name: oauth2.consent["allow-access"],
               exact: true,
-            })
-          ).toBeFocused();
+            }),
+          ];
+          for (const next of order) {
+            await page.keyboard.press("Tab");
+            await expect(next).toBeFocused();
+          }
 
           await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
           // On a phone the last row can be taller than the body's window.
@@ -433,7 +491,7 @@ for (const mode of MODES) {
           for (const part of [
             card.getByRole("heading", { level: 1 }),
             card.getByText(oauth2.consent["workspace-label"]),
-            card.getByText(oauth2.consent.mcp["policy-label"]),
+            card.getByText(oauth2.consent["account-label"]),
           ]) {
             await expect(part).toBeInViewport({ ratio: 1 });
           }
@@ -446,10 +504,9 @@ for (const mode of MODES) {
         await openConsent(page, { width: 1280, height: 1400, locale });
         await page.keyboard.press("Tab");
         await expect(
-          cardOf(page).getByRole("button", {
-            name: common.deny,
-            exact: true,
-          })
+          choiceOf(state)
+            ? cardOf(page).getByRole("radio", { checked: true })
+            : fullListToggle(page, messages)
         ).toBeFocused();
         await expect(bodyOf(page)).not.toHaveRole("region");
       });
@@ -461,32 +518,43 @@ for (const mode of MODES) {
         { width: 768, height: 639 },
         { width: 1280, height: 667 },
       ]) {
-        test(`I3: the last line clears the footer at ${window.width}x${window.height}, ${locale}`, async ({
-          page,
-        }) => {
-          await openConsent(page, { ...window, locale });
-          const last = bodyOf(page).getByText(settings.mcp.ladder.floor.text);
-          await bodyOf(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
-          await page.evaluate(() =>
-            scrollTo(0, document.documentElement.scrollHeight)
-          );
-          await expect(last).toBeInViewport();
-          const footer = cardOf(page).locator("form");
-          const gap =
-            (await footer.boundingBox())!.y -
-            (await last.evaluate((el) => el.getBoundingClientRect().bottom));
-          expect(gap).toBeGreaterThanOrEqual(0);
-          await expect(
-            cardOf(page).getByRole("button", {
-              name: oauth2.consent["allow-access"],
-              exact: true,
-            })
-          ).toBeInViewport({ ratio: 1 });
-        });
+        for (const open of [false, true]) {
+          test(`I3: the last line clears the footer at ${window.width}x${window.height}, ${locale}, list ${open ? "open" : "closed"}`, async ({
+            page,
+          }) => {
+            await openConsent(page, { ...window, locale });
+            await pick(page, state, messages);
+            const toggle = fullListToggle(page, messages);
+            if (open) {
+              await toggle.click();
+            }
+            const last = open
+              ? bodyOf(page).getByText(settings.mcp.ladder.floor.text)
+              : toggle;
+            await bodyOf(page).evaluate((el) =>
+              el.scrollTo(0, el.scrollHeight)
+            );
+            await page.evaluate(() =>
+              scrollTo(0, document.documentElement.scrollHeight)
+            );
+            await expect(last).toBeInViewport();
+            const footer = cardOf(page).locator("form");
+            const gap =
+              (await footer.boundingBox())!.y -
+              (await last.evaluate((el) => el.getBoundingClientRect().bottom));
+            expect(gap).toBeGreaterThanOrEqual(0);
+            await expect(
+              cardOf(page).getByRole("button", {
+                name: oauth2.consent["allow-access"],
+                exact: true,
+              })
+            ).toBeInViewport({ ratio: 1 });
+          });
+        }
       }
     }
 
-    if (mode === "READ_WRITE") {
+    if (state.writes) {
       test("D1: where the body would get under 6rem, the page scrolls with the footer in the card", async ({
         page,
       }) => {
@@ -496,8 +564,10 @@ for (const mode of MODES) {
           locale: "es-ES",
           url: await registerConsent("W".repeat(200)),
         });
+        await pick(page, state, esES);
         const card = cardOf(page);
         const body = bodyOf(page);
+        await fullListToggle(page, esES).click();
         await expect(
           card.getByRole("button", {
             name: esES.oauth2.consent["allow-access"],
@@ -526,7 +596,7 @@ for (const mode of MODES) {
       await openConsent(page, { width: 640, height: 360 });
       await expect(
         cardOf(page).getByRole("button", {
-          name: enUS.common.deny,
+          name: enUS.common.cancel,
           exact: true,
         })
       ).not.toBeInViewport();
