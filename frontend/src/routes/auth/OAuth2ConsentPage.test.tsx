@@ -769,6 +769,22 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
+  test("a disabled ceiling keeps Close and the ask-an-admin line in the footer", async () => {
+    const { container, unmount } = await renderWithCeiling({ capability: 1 });
+    const body = within(container).getByTestId("oauth2-consent-body");
+    expect(body).toHaveTextContent("oauth2.consent.mcp.disabled.line.no-session");
+    expect(body).toHaveTextContent("oauth2.consent.mcp.disabled.line.recorded");
+    expect(body.previousElementSibling).toHaveTextContent(
+      "oauth2.consent.mcp.disabled.policy-label"
+    );
+    const footer = body.nextElementSibling as HTMLElement;
+    expect(footer).toContainElement(
+      within(container).getByRole("button", { name: "common.close" })
+    );
+    expect(footer).toHaveTextContent("oauth2.consent.mcp.disabled.ask-admin");
+    unmount();
+  });
+
   // Failing closed here is load-bearing. The POST refuses a stored value
   // nothing resolves, but it refuses neither a transient failure nor a tier
   // this bundle is too old to name; in both, it reads the ceiling for itself,
@@ -796,7 +812,6 @@ describe("OAuth2ConsentPage", () => {
     expect(container.textContent).not.toContain("oauth2.consent.allow-access");
     expect(container.querySelector('form[method="POST"]')).toBeNull();
 
-    // Header, body, footer: the workspace above the error, Close below it.
     const alert = within(container).getByRole("alert");
     const body = within(container).getByTestId("oauth2-consent-body");
     expect(alert.parentElement).toBe(body);

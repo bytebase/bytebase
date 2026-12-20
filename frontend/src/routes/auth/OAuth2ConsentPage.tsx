@@ -418,7 +418,7 @@ function ClientTitle({ clientName }: { readonly clientName: string }) {
   return (
     <>
       {before}
-      <bdi className="line-clamp-2 [display:-webkit-inline-box] max-w-full align-bottom wrap-anywhere">
+      <bdi className="inline-clamp-2 max-w-full align-bottom wrap-anywhere">
         {clientName}
       </bdi>
       <span>{after}</span>

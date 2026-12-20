@@ -309,14 +309,13 @@ for (const mode of MODES) {
               url: await registerConsent(name),
             });
             const card = cardOf(page);
-            for (const button of await card
-              .getByRole("button", {
-                name: new RegExp(
-                  `^(${messages.common.deny}|${messages.oauth2.consent["allow-access"]})$`
-                ),
-              })
-              .all()) {
-              await expect(button).toBeInViewport({ ratio: 1 });
+            for (const name of [
+              messages.common.deny,
+              messages.oauth2.consent["allow-access"],
+            ]) {
+              await expect(
+                card.getByRole("button", { name, exact: true })
+              ).toBeInViewport({ ratio: 1 });
             }
             // D4: the name takes at most two lines, and the words of the title
             // around it stay on screen.
@@ -366,108 +365,160 @@ for (const mode of MODES) {
       }
     }
 
-    for (const width of [320, 375, 1280]) {
-      test(`I4: a long workspace name in the switcher stays in the card at ${width}px`, async ({
-        page,
-      }) => {
-        await answerAsSaaS(page);
-        await openConsent(page, { width, height: 667 });
-        await expect(cardOf(page).getByRole("combobox")).toContainText(
-          LONG_WORKSPACE
-        );
-        expect(await sidewaysScroll(page)).toBe(0);
-      });
-    }
+    const pageScroll = (page: Page) =>
+      page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight
+      );
 
-    for (const window of [
-      { width: 320, height: 640 },
-      { width: 375, height: 667 },
-      { width: 1280, height: 667 },
-    ]) {
-      test(`I2, I6: the body scrolls under a header that stays, at ${window.width}x${window.height}`, async ({
+    for (const { locale, messages } of LOCALES) {
+      const { common, oauth2, settings } = messages;
+      for (const width of [320, 375, 1280]) {
+        test(`I4: a long workspace name in the switcher stays in the card at ${width}px, ${locale}`, async ({
+          page,
+        }) => {
+          await answerAsSaaS(page);
+          await openConsent(page, { width, height: 667, locale });
+          await expect(cardOf(page).getByRole("combobox")).toContainText(
+            LONG_WORKSPACE
+          );
+          expect(await sidewaysScroll(page)).toBe(0);
+        });
+      }
+
+      for (const window of [
+        { width: 320, height: 640 },
+        { width: 375, height: 667 },
+        { width: 1280, height: 667 },
+      ]) {
+        // Spanish Read-write at 320x640 leaves the body under 6rem.
+        if (
+          mode === "READ_WRITE" &&
+          locale === "es-ES" &&
+          window.width === 320
+        ) {
+          continue;
+        }
+        test(`I2, I6: the body scrolls under a header that stays, at ${window.width}x${window.height}, ${locale}`, async ({
+          page,
+        }) => {
+          await openConsent(page, { ...window, locale });
+          const card = cardOf(page);
+          const body = bodyOf(page);
+          expect(await pageScroll(page)).toBe(0);
+          await page.keyboard.press("Tab");
+          await expect(body).toBeFocused();
+          await expect(body).toHaveRole("region");
+          await expect(body).toHaveAccessibleName(
+            oauth2.consent.mcp["policy-label"]
+          );
+          await page.keyboard.press("Tab");
+          await expect(
+            card.getByRole("button", { name: common.deny, exact: true })
+          ).toBeFocused();
+          await page.keyboard.press("Tab");
+          await expect(
+            card.getByRole("button", {
+              name: oauth2.consent["allow-access"],
+              exact: true,
+            })
+          ).toBeFocused();
+
+          await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+          // On a phone the last row can be taller than the body's window.
+          const last = body.getByText(settings.mcp.ladder.floor.text);
+          await expect(last).toBeInViewport();
+          expect(
+            await last.evaluate((el) => el.getBoundingClientRect().bottom)
+          ).toBeLessThanOrEqual((await card.locator("form").boundingBox())!.y);
+          for (const part of [
+            card.getByRole("heading", { level: 1 }),
+            card.getByText(oauth2.consent["workspace-label"]),
+            card.getByText(oauth2.consent.mcp["policy-label"]),
+          ]) {
+            await expect(part).toBeInViewport({ ratio: 1 });
+          }
+        });
+      }
+
+      test(`I6: a body that fits is not a tab stop, ${locale}`, async ({
         page,
       }) => {
-        await openConsent(page, window);
-        const card = cardOf(page);
-        const body = bodyOf(page);
-        // Deny and Allow follow the body, which is the first stop.
-        await page.keyboard.press("Tab");
-        await expect(body).toBeFocused();
-        await expect(body).toHaveRole("region");
-        await expect(body).toHaveAccessibleName(
-          enUS.oauth2.consent.mcp["policy-label"]
-        );
+        await openConsent(page, { width: 1280, height: 1400, locale });
         await page.keyboard.press("Tab");
         await expect(
-          card.getByRole("button", { name: enUS.common.deny, exact: true })
-        ).toBeFocused();
-        await page.keyboard.press("Tab");
-        await expect(
-          card.getByRole("button", {
-            name: enUS.oauth2.consent["allow-access"],
+          cardOf(page).getByRole("button", {
+            name: common.deny,
             exact: true,
           })
         ).toBeFocused();
-
-        await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
-        // On a phone the last row can be taller than the body's window.
-        const last = body.getByText(enUS.settings.mcp.ladder.floor.text);
-        await expect(last).toBeInViewport();
-        expect(
-          await last.evaluate((el) => el.getBoundingClientRect().bottom)
-        ).toBeLessThanOrEqual(
-          (await cardOf(page).locator("form").boundingBox())!.y
-        );
-        for (const part of [
-          card.getByRole("heading", { level: 1 }),
-          card.getByText(enUS.oauth2.consent["workspace-label"]),
-          card.getByText(enUS.oauth2.consent.mcp["policy-label"]),
-        ]) {
-          await expect(part).toBeInViewport({ ratio: 1 });
-        }
+        await expect(bodyOf(page)).not.toHaveRole("region");
       });
+
+      // Under 30rem nothing is pinned, and under 40rem the page scrolls.
+      for (const window of [
+        { width: 320, height: 480 },
+        { width: 640, height: 360 },
+        { width: 768, height: 639 },
+        { width: 1280, height: 667 },
+      ]) {
+        test(`I3: the last line clears the footer at ${window.width}x${window.height}, ${locale}`, async ({
+          page,
+        }) => {
+          await openConsent(page, { ...window, locale });
+          const last = bodyOf(page).getByText(settings.mcp.ladder.floor.text);
+          await bodyOf(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+          await page.evaluate(() =>
+            scrollTo(0, document.documentElement.scrollHeight)
+          );
+          await expect(last).toBeInViewport();
+          const footer = cardOf(page).locator("form");
+          const gap =
+            (await footer.boundingBox())!.y -
+            (await last.evaluate((el) => el.getBoundingClientRect().bottom));
+          expect(gap).toBeGreaterThanOrEqual(0);
+          await expect(
+            cardOf(page).getByRole("button", {
+              name: oauth2.consent["allow-access"],
+              exact: true,
+            })
+          ).toBeInViewport({ ratio: 1 });
+        });
+      }
     }
 
-    test("I6: a body that fits is not a tab stop", async ({ page }) => {
-      await openConsent(page, { width: 1280, height: 1400 });
-      await page.keyboard.press("Tab");
-      await expect(
-        cardOf(page).getByRole("button", {
-          name: enUS.common.deny,
-          exact: true,
-        })
-      ).toBeFocused();
-      await expect(bodyOf(page)).not.toHaveRole("region");
-    });
-
-    // Under 30rem nothing is pinned, and under 40rem the page scrolls.
-    for (const window of [
-      { width: 320, height: 480 },
-      { width: 640, height: 360 },
-      { width: 768, height: 639 },
-      { width: 1280, height: 667 },
-    ]) {
-      test(`I3: the last line clears the footer at ${window.width}x${window.height}`, async ({
+    if (mode === "READ_WRITE") {
+      test("D1: where the body would get under 6rem, the page scrolls with the footer in the card", async ({
         page,
       }) => {
-        await openConsent(page, { ...window, locale: "es-ES" });
-        const last = bodyOf(page).getByText(esES.settings.mcp.ladder.floor.text);
-        await bodyOf(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
-        await page.evaluate(() =>
-          scrollTo(0, document.documentElement.scrollHeight)
-        );
-        await expect(last).toBeInViewport();
-        const footer = cardOf(page).locator("form");
-        const gap =
-          (await footer.boundingBox())!.y -
-          (await last.evaluate((el) => el.getBoundingClientRect().bottom));
-        expect(gap).toBeGreaterThanOrEqual(0);
+        await openConsent(page, {
+          width: 320,
+          height: 640,
+          locale: "es-ES",
+          url: await registerConsent("W".repeat(200)),
+        });
+        const card = cardOf(page);
+        const body = bodyOf(page);
         await expect(
-          cardOf(page).getByRole("button", {
+          card.getByRole("button", {
             name: esES.oauth2.consent["allow-access"],
             exact: true,
           })
         ).toBeInViewport({ ratio: 1 });
+        expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+        await expect(body).not.toHaveRole("region");
+        await page.evaluate(() =>
+          scrollTo(0, document.documentElement.scrollHeight)
+        );
+        const last = body.getByText(esES.settings.mcp.ladder.floor.text);
+        await expect(last).toBeInViewport();
+        const form = (await card.locator("form").boundingBox())!;
+        const cardBox = (await card.boundingBox())!;
+        expect(
+          await last.evaluate((el) => el.getBoundingClientRect().bottom)
+        ).toBeLessThanOrEqual(form.y);
+        expect(form.y + form.height).toBeLessThanOrEqual(
+          cardBox.y + cardBox.height
+        );
       });
     }
 

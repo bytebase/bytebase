@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { MCPModeBadge } from "@/components/mcp/MCPModeBadge";
 import type { MCPMode } from "@/components/mcp/mcpPolicy";
@@ -37,21 +37,31 @@ export function MCPConsentCard({
   label,
   framed = false,
 }: CardProps) {
+  const pageRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
+  const fits = useBodyFits(framed, pageRef, headerRef, footerRef);
+  const frame = framed && fits;
+
   return (
     <div
+      ref={pageRef}
       className={cn(
         "flex min-h-dvh flex-col items-center justify-center-safe px-4 py-4 roomy:py-8",
-        framed && "tall:h-dvh"
+        frame && "tall:h-dvh"
       )}
     >
       <div
         data-testid="oauth2-consent-card"
         className={cn(
           "w-full max-w-2xl rounded-sm border border-control-border bg-background",
-          framed && "tall:flex tall:min-h-0 tall:flex-col"
+          frame && "tall:flex tall:min-h-0 tall:flex-col"
         )}
       >
-        <div className="flex shrink-0 flex-col gap-3 border-b border-block-border px-4 py-3 sm:gap-4 sm:px-6 sm:py-4">
+        <div
+          ref={headerRef}
+          className="flex shrink-0 flex-col gap-3 border-b border-block-border px-4 py-3 sm:gap-4 sm:px-6 sm:py-4"
+        >
           <div className="flex flex-col gap-1 sm:flex-row-reverse sm:items-start sm:justify-between sm:gap-4">
             <BytebaseLogo className="h-5 snug-phone:hidden sm:h-7" />
             <div className="flex min-w-0 flex-col gap-1">
@@ -64,15 +74,70 @@ export function MCPConsentCard({
           <Separator />
           <div className="flex flex-col gap-2">{facts}</div>
         </div>
-        <CardBody label={label} framed={framed}>
+        <CardBody label={label} framed={frame}>
           {children}
         </CardBody>
-        <div className="bottom-0 z-10 shrink-0 rounded-b-sm bg-background pinnable:sticky">
+        <div
+          ref={footerRef}
+          className="bottom-0 z-10 shrink-0 rounded-b-sm bg-background pinnable:sticky"
+        >
           {footer}
         </div>
       </div>
     </div>
   );
+}
+
+const MIN_BODY_REM = 6;
+
+/**
+ * Whether the window leaves the body of a framed card at least 6rem between the
+ * header and footer; where it does not, the page scrolls instead (D1).
+ */
+function useBodyFits(
+  framed: boolean,
+  pageRef: RefObject<HTMLDivElement | null>,
+  headerRef: RefObject<HTMLDivElement | null>,
+  footerRef: RefObject<HTMLDivElement | null>
+) {
+  const [fits, setFits] = useState(true);
+
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    const header = headerRef.current;
+    const footer = footerRef.current;
+    if (!framed || !page || !header || !footer) return;
+    const check = () => {
+      const style = getComputedStyle(page);
+      const rem = Number.parseFloat(
+        getComputedStyle(document.documentElement).fontSize
+      );
+      const room =
+        window.innerHeight -
+        Number.parseFloat(style.paddingTop) -
+        Number.parseFloat(style.paddingBottom);
+      // The card's top and bottom borders.
+      const borders = 2;
+      setFits(
+        header.offsetHeight +
+          footer.offsetHeight +
+          MIN_BODY_REM * rem +
+          borders <=
+          room
+      );
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(header);
+    observer.observe(footer);
+    window.addEventListener("resize", check);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", check);
+    };
+  }, [framed, pageRef, headerRef, footerRef]);
+
+  return fits;
 }
 
 function CardBody({
@@ -102,9 +167,10 @@ function CardBody({
       ref={ref}
       data-testid="oauth2-consent-body"
       className={cn(
-        "flex flex-col gap-4 px-4 py-3 sm:gap-6 sm:px-6 sm:py-4",
-        // Where header and footer leave less than this, the page scrolls instead.
-        framed && "tall:scroll-shade tall:min-h-24 tall:overflow-y-auto"
+        "flex flex-col gap-4 px-4 py-3 sm:px-6 sm:py-4",
+        // Relative, so absolutely placed text such as sr-only labels scrolls
+        // inside the body rather than lengthening the page.
+        framed && "tall:scroll-shade tall:relative tall:overflow-y-auto"
       )}
       // Not every browser makes a scroller reachable by keyboard by itself.
       {...(scrolls ? { role: "region", "aria-label": label, tabIndex: 0 } : {})}
@@ -129,8 +195,8 @@ export function MCPConsentActions({
   );
 }
 
-const FACT_CLASS = "sm:grid sm:grid-cols-[14.5rem_minmax(0,1fr)] sm:gap-6";
-const FACT_LABEL_CLASS = "text-control-light sm:text-sm";
+const FACT_CLASS = "sm:gap-6";
+const FACT_LABEL_CLASS = "text-control-light sm:w-58 sm:shrink-0 sm:text-sm";
 
 /** A label above its value on a phone, beside it on a wider window. */
 export function MCPConsentFact({
@@ -149,7 +215,7 @@ export function MCPConsentFact({
       </span>
       <div className="min-w-0 flex-1 sm:contents">
         <p className={cn("text-xs", FACT_LABEL_CLASS)}>{label}</p>
-        {children}
+        <div className="min-w-0 sm:flex-1">{children}</div>
       </div>
     </div>
   );

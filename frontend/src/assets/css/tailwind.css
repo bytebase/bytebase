@@ -140,6 +140,14 @@
   transform: translate3d(0, 0, 0);
 }
 
+/* line-clamp for an inline element, such as a name inside a sentence. */
+@utility inline-clamp-2 {
+  overflow: hidden;
+  display: -webkit-inline-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 @utility writing-vertical-rl {
   writing-mode: vertical-rl;
 }
