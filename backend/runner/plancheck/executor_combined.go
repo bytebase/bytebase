@@ -83,7 +83,7 @@ func (e *CombinedExecutor) supersededBySQLReviewV2(ctx context.Context, target *
 	if e.ruleReviewCovers == nil || checkType != storepb.PlanCheckType_PLAN_CHECK_TYPE_STATEMENT_ADVISE {
 		return false
 	}
-	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.Target)
+	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.ProjectID, target.Target)
 	if err != nil {
 		// The advice runs, and reports the target it cannot resolve.
 		return false

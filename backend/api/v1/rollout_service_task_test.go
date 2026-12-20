@@ -64,12 +64,13 @@ func TestGetDatabaseMessagesByTargets(t *testing.T) {
 		{name: "invalid before missing", targets: []string{prodApp, "malformed", prodMissing}, wantErr: `invalid target "malformed"`},
 		{name: "name exists on another instance only", targets: []string{prodOrders, stagingOrders}, wantErr: `database "` + stagingOrders + `" not found`},
 		{name: "deleted database", targets: []string{prodDropped}, wantErr: `database "` + prodDropped + `" not found`},
+		{name: "moved to another project", targets: []string{prodApp, prodHidden}, wantErr: `database "` + prodHidden + `" not found in project "project-a"`},
 		{name: "archived instance", targets: []string{archivedApp}, wantErr: `database "` + archivedApp + `" not found`},
 		{name: "another workspace", targets: []string{foreignApp}, wantErr: `database "` + foreignApp + `" not found`},
 		{name: "project instance without its project", targets: []string{teamAppBare}, wantErr: `database target "` + teamAppBare + `" is not canonical for its instance`},
 		{name: "project instance through another project", targets: []string{teamAppWrong}, wantErr: `database "` + teamAppWrong + `" does not belong to project "project-b"`},
 	} {
-		databases, err := getDatabaseMessagesByTargets(ctx, stores, tc.targets)
+		databases, err := getDatabaseMessagesByTargets(ctx, stores, "project-a", tc.targets)
 		if tc.wantErr != "" {
 			require.ErrorContains(t, err, tc.wantErr, tc.name)
 			continue

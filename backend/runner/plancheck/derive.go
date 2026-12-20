@@ -85,6 +85,7 @@ func DeriveCheckTargets(ctx context.Context, s *store.Store, project *store.Proj
 				}
 
 				targets = append(targets, &CheckTarget{
+					ProjectID:         plan.ProjectID,
 					SpecID:            spec.Id,
 					Target:            target,
 					SheetSha256:       config.ChangeDatabaseConfig.SheetSha256,

@@ -10,7 +10,8 @@ import (
 )
 
 // ResolveDatabaseTarget resolves a workspace- or project-scoped database resource name.
-func ResolveDatabaseTarget(ctx context.Context, stores *store.Store, target string) (*store.InstanceMessage, *store.DatabaseMessage, error) {
+// A database that has left planProjectID, the project that owns the plan, is not found.
+func ResolveDatabaseTarget(ctx context.Context, stores *store.Store, planProjectID, target string) (*store.InstanceMessage, *store.DatabaseMessage, error) {
 	projectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target)
 	if err != nil {
 		return nil, nil, errors.Wrapf(err, "failed to parse target %s", target)
@@ -34,12 +35,12 @@ func ResolveDatabaseTarget(ctx context.Context, stores *store.Store, target stri
 		return nil, nil, errors.Errorf("instance %q does not belong to project %q", instanceID, *projectID)
 	}
 
-	database, err := stores.GetDatabase(ctx, &store.FindDatabaseMessage{InstanceID: &instance.ResourceID, DatabaseName: &databaseName})
+	database, err := stores.GetDatabase(ctx, &store.FindDatabaseMessage{ProjectID: &planProjectID, InstanceID: &instance.ResourceID, DatabaseName: &databaseName})
 	if err != nil {
 		return nil, nil, errors.Wrapf(err, "failed to get database %q", databaseName)
 	}
 	if database == nil {
-		return nil, nil, errors.Errorf("database not found %q", databaseName)
+		return nil, nil, errors.Errorf("database %q not found in project %q", databaseName, planProjectID)
 	}
 	if projectID != nil && database.ProjectID != *projectID {
 		return nil, nil, errors.Errorf("database %q does not belong to project %q", target, *projectID)
