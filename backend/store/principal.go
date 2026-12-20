@@ -70,13 +70,13 @@ func (s *Store) GetUserByID(ctx context.Context, id int) (*UserMessage, error) {
 	return users[0], nil
 }
 
-// BatchGetUsersByIDs gets the users with the given IDs in one query. Like
-// GetUserByID, it leaves out deactivated users.
+// BatchGetUsersByIDs gets the users with the given IDs in one query. Unlike
+// GetUserByID, it includes deactivated users.
 func (s *Store) BatchGetUsersByIDs(ctx context.Context, ids []int) ([]*UserMessage, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	return s.ListUsers(ctx, &FindUserMessage{FilterQ: qb.Q().Space("principal.id = ANY(?)", ids)})
+	return s.ListUsers(ctx, &FindUserMessage{ShowDeleted: true, FilterQ: qb.Q().Space("principal.id = ANY(?)", ids)})
 }
 
 // GetUserByEmail gets the user by email, including a deactivated one. It returns

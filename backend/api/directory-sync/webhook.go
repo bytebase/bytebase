@@ -712,6 +712,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 
 		var memberValues []any
 		for _, op := range patch.Operations {
+			op.normalizeMemberRemoval()
 			memberValues = append(memberValues, op.memberValues()...)
 		}
 		users, err := s.getMemberUsers(ctx, memberValues)
@@ -745,7 +746,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 				}
 
 				for _, value := range values {
-					member, err := getGroupMember(users, value)
+					member, err := getGroupMember(users, value, opLower == "remove")
 					if err != nil {
 						slog.Error("failed to get scim group member", slog.Any("value", value), log.BBError(err))
 						continue
@@ -831,7 +832,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 				if members, ok := valueMap["members"].([]any); ok {
 					updateGroup.Payload.Members = nil
 					for _, memberValue := range members {
-						member, err := getGroupMember(users, memberValue)
+						member, err := getGroupMember(users, memberValue, false)
 						if err != nil {
 							slog.Error("failed to get scim group member", slog.Any("value", memberValue), log.BBError(err))
 							continue
@@ -935,7 +936,7 @@ func (s *Service) getGroupMembers(ctx context.Context, scimMembers []*SCIMMember
 	}
 	var members []*storepb.GroupMember
 	for _, scimMember := range scimMembers {
-		member, err := getGroupMember(users, scimMember)
+		member, err := getGroupMember(users, scimMember, false)
 		if err != nil {
 			slog.Error("failed to get scim group member", slog.Any("member", scimMember), log.BBError(err))
 			continue
@@ -945,8 +946,8 @@ func (s *Service) getGroupMembers(ctx context.Context, scimMembers []*SCIMMember
 	return members, nil
 }
 
-// getMemberUsers reads the active users that memberValues refer to, keyed by
-// user ID. It ignores malformed values, which getGroupMember reports.
+// getMemberUsers reads the users that memberValues refer to, keyed by user ID.
+// It ignores malformed values, which getGroupMember reports.
 func (s *Service) getMemberUsers(ctx context.Context, memberValues []any) (map[int]*store.UserMessage, error) {
 	var uids []int
 	for _, memberValue := range memberValues {
@@ -982,7 +983,10 @@ func parseMemberUID(memberValue any) (int, error) {
 	return int(uid), nil
 }
 
-func getGroupMember(users map[int]*store.UserMessage, memberValue any) (*storepb.GroupMember, error) {
+// getGroupMember converts memberValue using the users from getMemberUsers. Only
+// a removal may name a deactivated user: left in the group, they would regain
+// its access when reactivated.
+func getGroupMember(users map[int]*store.UserMessage, memberValue any, removing bool) (*storepb.GroupMember, error) {
 	uid, err := parseMemberUID(memberValue)
 	if err != nil {
 		return nil, err
@@ -990,6 +994,9 @@ func getGroupMember(users map[int]*store.UserMessage, memberValue any) (*storepb
 	user := users[uid]
 	if user == nil {
 		return nil, errors.Errorf("cannot find user %v", uid)
+	}
+	if user.MemberDeleted && !removing {
+		return nil, errors.Errorf("user %v is deactivated", uid)
 	}
 
 	return &storepb.GroupMember{
