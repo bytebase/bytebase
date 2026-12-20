@@ -45,8 +45,8 @@ func withMCPNarrowedByGrant(ctx context.Context) context.Context {
 }
 
 func mcpNarrowedByGrant(ctx context.Context) bool {
-	narrowed, _ := ctx.Value(mcpNarrowedByGrantContextKey{}).(bool)
-	return narrowed
+	narrowed, ok := ctx.Value(mcpNarrowedByGrantContextKey{}).(bool)
+	return ok && narrowed
 }
 
 func mcpSettingsFromContext(ctx context.Context) (*storepb.MCPSetting, bool) {
