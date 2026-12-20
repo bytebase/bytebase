@@ -351,7 +351,9 @@ the title "Authorization Request", and the name is in the grey line under it. Th
 and Allow access. The labels are fixed, so they fit side by side at phone sizes in every language.
 
 The name is the one the tool registered with, and registering needs no sign-in. The page shows it as
-the name the tool gave, not as proof of who is asking.
+the name the tool gave, not as proof of who is asking. One line above the buttons says so on every
+consent page: "Bytebase can't confirm this request comes from Google Antigravity. If you didn't start
+it, select Cancel."
 
 **Later enhancements add their parts.** Skipping confirmations adds a row that folds. Connection
 choices adds the permission choice and a projects row. Customized changes what the summary says.
