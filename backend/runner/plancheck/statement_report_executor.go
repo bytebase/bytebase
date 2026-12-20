@@ -47,7 +47,7 @@ func (e *StatementReportExecutor) RunForTarget(ctx context.Context, target *Chec
 		}, nil
 	}
 
-	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.Target)
+	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.ProjectID, target.Target)
 	if err != nil {
 		return nil, err
 	}

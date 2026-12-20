@@ -157,7 +157,7 @@ func getTaskCreatesFromChangeDatabaseConfig(
 	c *storepb.PlanConfig_ChangeDatabaseConfig,
 	projectID string,
 ) ([]*store.TaskMessage, error) {
-	databases, err := getDatabaseMessagesByTargets(ctx, s, c.Targets)
+	databases, err := getDatabaseMessagesByTargets(ctx, s, projectID, c.Targets)
 	if err != nil {
 		return nil, err
 	}
@@ -385,7 +385,9 @@ func releaseStateOf(versions []string, pending map[string]*store.PendingReleaseV
 	return state
 }
 
-func getDatabaseMessagesByTargets(ctx context.Context, s *store.Store, targets []string) ([]*store.DatabaseMessage, error) {
+// getDatabaseMessagesByTargets returns the databases targets name in the plan's
+// project. One that has left the project is not found, as a deleted one is.
+func getDatabaseMessagesByTargets(ctx context.Context, s *store.Store, planProjectID string, targets []string) ([]*store.DatabaseMessage, error) {
 	var names []string
 	for _, target := range targets {
 		if _, _, err := common.GetProjectIDDatabaseGroupID(target); err != nil {
@@ -412,8 +414,8 @@ func getDatabaseMessagesByTargets(ctx context.Context, s *store.Store, targets [
 			return nil, errors.Errorf("invalid target %q", name)
 		}
 		database := found[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseName}]
-		if database == nil {
-			return nil, errors.Errorf("database %q not found", name)
+		if database == nil || database.ProjectID != planProjectID {
+			return nil, errors.Errorf("database %q not found in project %q", name, planProjectID)
 		}
 		if projectID != nil && database.ProjectID != *projectID {
 			return nil, errors.Errorf("database %q does not belong to project %q", name, *projectID)
