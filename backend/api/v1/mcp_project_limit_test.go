@@ -249,6 +249,12 @@ func TestMCPProjectLimitCheck(t *testing.T) {
 			&v1pb.CreateIssueRequest{Parent: "projects/allowed", Issue: &v1pb.Issue{Plan: storedPlan(t, in, "instances/solo/databases/orders")}}, 0},
 		{"an update to an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceUpdateIssueProcedure,
 			&v1pb.UpdateIssueRequest{Issue: &v1pb.Issue{Name: sharedIssue, Title: "t"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
+		{"reopening an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceBatchUpdateIssuesStatusProcedure,
+			&v1pb.BatchUpdateIssuesStatusRequest{Parent: "projects/allowed", Issues: []string{soloIssue, sharedIssue}, Status: v1pb.IssueStatus_OPEN}, connect.CodePermissionDenied},
+		{"reopening an issue whose plan is on an instance that is not shared", allowed, v1connect.IssueServiceBatchUpdateIssuesStatusProcedure,
+			&v1pb.BatchUpdateIssuesStatusRequest{Parent: "projects/allowed", Issues: []string{soloIssue}, Status: v1pb.IssueStatus_OPEN}, 0},
+		{"canceling an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceBatchUpdateIssuesStatusProcedure,
+			&v1pb.BatchUpdateIssuesStatusRequest{Parent: "projects/allowed", Issues: []string{sharedIssue}, Status: v1pb.IssueStatus_CANCELED}, 0},
 		{"approving an issue whose plan is on a shared instance", allowed, v1connect.IssueServiceApproveIssueProcedure,
 			&v1pb.ApproveIssueRequest{Name: sharedIssue}, connect.CodePermissionDenied},
 		{"approving an issue whose plan is on an instance that is not shared", allowed, v1connect.IssueServiceApproveIssueProcedure,
@@ -416,6 +422,41 @@ func excludedItemList(t *testing.T, response protoreflect.Message) protoreflect.
 	return nil
 }
 
+func TestMCPProjectLimitRolloutTasks(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	in := newMCPProjectLimitFixture(ctx, t)
+	limited := withMCPSettings(context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}),
+		store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{"allowed"}, true))
+	console := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{})
+	task := func(instance, database string) *store.TaskMessage {
+		return &store.TaskMessage{InstanceID: instance, DatabaseName: &database}
+	}
+	cases := []struct {
+		name  string
+		ctx   context.Context
+		tasks []*store.TaskMessage
+		want  connect.Code
+	}{
+		{"tasks on an instance that is not shared", limited, []*store.TaskMessage{task("solo", "orders"), task("solo", "ledger")}, 0},
+		{"a task a group gained on a shared instance", limited, []*store.TaskMessage{task("solo", "orders"), task("shared", "orders")}, connect.CodePermissionDenied},
+		{"an instance task on a shared instance", limited, []*store.TaskMessage{{InstanceID: "shared"}}, connect.CodePermissionDenied},
+		{"the console", console, []*store.TaskMessage{task("shared", "orders")}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := refuseRolloutTasksOutsideMCPProjects(tc.ctx, in.store, tc.tasks)
+			if tc.want == 0 {
+				require.NoError(t, err)
+				return
+			}
+			require.Equal(t, tc.want, connect.CodeOf(err), err)
+			require.ErrorContains(t, err, "keeps out of MCP")
+		})
+	}
+}
+
 func TestMCPProjectLimitStatementCheck(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
@@ -519,7 +560,7 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := service.refuseStatementOutsideMCPProjects(tc.ctx, instance(tc.instance), tc.spans)
+			err := service.refuseStatementOutsideMCPProjects(tc.ctx, instance(tc.instance), nil, tc.spans)
 			if tc.want == ok {
 				require.NoError(t, err)
 				return
@@ -649,7 +690,7 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		t.Run("catalog read: "+tc.name, func(t *testing.T) {
 			t.Parallel()
 			shared := &store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: tc.engine}}
-			err := service.refuseStatementOutsideMCPProjects(limited, shared, tc.spans)
+			err := service.refuseStatementOutsideMCPProjects(limited, shared, nil, tc.spans)
 			if tc.want == ok {
 				require.NoError(t, err)
 				return
@@ -658,6 +699,23 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		})
 	}
+
+	// A read of an allowed table on a shared instance reads no metadata: the
+	// request database comes from the handler and the schema from the cache,
+	// so a canceled context, which fails any query, does not refuse it.
+	t.Run("PostgreSQL read of a user table reads no metadata", func(t *testing.T) {
+		t.Parallel()
+		shared := &store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
+		orders, err := in.store.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: "default", InstanceID: new("shared"), DatabaseName: new("orders")})
+		require.NoError(t, err)
+		_, err = in.store.GetDBSchemaSnapshot(ctx, "default", "shared", "orders")
+		require.NoError(t, err)
+		canceled, cancel := context.WithCancel(limited)
+		cancel()
+		err = service.refuseStatementOutsideMCPProjects(canceled, shared, orders,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "t"}: true}}})
+		require.NoError(t, err)
+	})
 }
 
 func changePlan(targets ...string) *v1pb.Plan {

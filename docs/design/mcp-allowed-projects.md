@@ -275,8 +275,9 @@ request project's IAM policy, not to the project that owns them (`accessCheckWit
   - a span that reports its reads only as a document (MongoDB, Elasticsearch, Cosmos DB);
   - a span with a not-found, lookup or unresolved-columns error.
 
-The shared test is read only when a statement holds one of those, so a query that names only
-allowed databases costs no extra read.
+The request's own database is the one the handler already read, and views are found in the cached
+schema. The shared test is read only when a statement holds one of those, so a query of allowed
+tables in the request's database reads no more metadata.
 
 **R6 · Anything else is refused.** Every method MCP serves (READ or WRITE) has one entry in a table
 in the code: project-scoped (R1), filtered (R2), configuration (R3) or instance-wide (R4). A test
@@ -294,14 +295,20 @@ when any target is on a shared instance or is now owned by a project that is not
 calls are the ones that write a plan or start its checks (create or update a plan, including one
 `allow_missing` creates; run plan checks; check a release) and the ones that can move an issue
 toward a rollout (create or update an issue, approve it, run its review, resolve a review thread,
-create a rollout, run tasks). An issue call is judged by every target of the plan the handler uses:
+reopen it, create a rollout, run tasks). Reopening an issue puts it back before the approval runner,
+which can approve and roll it out with no reviewer. An issue call is judged by every target of the plan the handler uses:
 the stored issue's plan, or, for an issue the call creates (`allow_missing` on an update), the sent plan's ID in the issue's own
 project, since the handler ignores the project the plan name carries. Reopening a thread releases
-nothing and is not judged. Running tasks is judged by the targets the named tasks hold in the
+nothing and is not judged. Creating a rollout is judged again in the handler on the tasks it is
+about to create, since it expands the plan's database groups anew. Running tasks is judged by the targets the named tasks hold in the
 parent's plan, read in one query, since a task keeps the target it was created with; a named task
 the plan does not hold is refused. A target is judged by its project now, since a plan's database
 may have moved since it was planned. A target the check cannot read (a name in no known form, a database
 group that is gone) is refused.
+
+A rollout the approval runner creates later, with no MCP session, expands the plan's groups again
+then. A database a group gained, or a database of an excluded project created on a target's
+instance, between the MCP call and that rollout is not judged.
 
 ### Invariants
 
@@ -322,7 +329,9 @@ reaches a project this workspace keeps out of MCP", and "A workspace admin choos
 may reach under Integration > MCP > Access policy". Discovery hides excluded projects by R2, so an
 agent finds them only by naming one in `call_api`. (Decision D1.)
 
-A statement refused because Bytebase cannot place it says that Bytebase cannot tell which databases
+A statement the limit refuses is refused before it runs, and its result says so (a permission-denied
+detail), so `query_database` does not warn that it may have run. A statement refused because
+Bytebase cannot place it says that Bytebase cannot tell which databases
 it reaches on an instance shared with a project kept out of MCP, and that `get_schema` reads a
 schema.
 
@@ -418,7 +427,7 @@ Tests sit in the package that owns the logic, against PostgreSQL.
 |---|---|---|
 | Store | The mode accessor across every stored shape (no row, mode only, a limit, `PROJECT_LIMITED` without a limit, a limit under a real mode, a limit without its mode); a limited setting's JSON has `capability: PROJECT_LIMITED`; purge removes the project from the list in the same transaction and leaves other workspaces' lists alone; the instance's project list query with colliding database names on two instances and two workspaces; two concurrent saves of different fields both land, and a purge and a save in either order keep the purged project out, each with one waiting on the other's lock | `backend/store` |
 | Settings API | Round trip of each scope; every validation rule; merge keeps the other fields; the audit before-image is the locked row; actuator info has the scope and no list; an MCP session cannot read or write the setting | `backend/api/v1` |
-| Interceptor | R1 to R4 per entry, with a request in and out of the list; a name nested in the request (a sheet, an issue plan, a task) whose project is not allowed; R6 refuses a workspace resolution of a project-scoped method; `CreateInstance` refused; under all projects nothing is read; the method table matches the proto's READ and WRITE annotations | `backend/api/v1` |
-| Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view and a materialized view refused on PostgreSQL and placed on MySQL, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a read that reports no table refused on a shared instance and placed on one that is not, a Redshift and an Oracle plain `EXPLAIN` refused, a user table named like a shared catalog (`reporting.pg_roles`) placed, a MySQL-family plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |
+| Interceptor | R1 to R4 per entry, with a request in and out of the list; reopening an issue judged by its plan; a name nested in the request (a sheet, an issue plan, a task) whose project is not allowed; R6 refuses a workspace resolution of a project-scoped method; `CreateInstance` refused; under all projects nothing is read; the method table matches the proto's READ and WRITE annotations | `backend/api/v1` |
+| Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, a read of allowed tables reading no metadata, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view and a materialized view refused on PostgreSQL and placed on MySQL, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a read that reports no table refused on a shared instance and placed on one that is not, a Redshift and an Oracle plain `EXPLAIN` refused, a user table named like a shared catalog (`reporting.pg_roles`) placed, a MySQL-family plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |
 | Change check | R7 per method (plan create, update and `allow_missing` create, plan and release checks, issue create, update, approval and review run, resolving a review thread, rollout creation, task run by the tasks' own targets): a target on a shared instance refused, a target moved to an excluded project refused, a gone database group refused, an allowed target on an unshared instance passes in both database name forms | `backend/api/v1` |
-| End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; tightening the list bites an open session's next call | `backend/tests` |
+| End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; tightening the list bites an open session's next call; a refused statement carries the permission-denied detail, so `query_database` gives no caution about what ran | `backend/tests` |

@@ -11,6 +11,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -268,6 +269,30 @@ func createRolloutTargets(ctx context.Context, s *store.Store, msg any) ([]strin
 	return storedPlanTargets(ctx, s, r.GetParent())
 }
 
+// refuseRolloutTasksOutsideMCPProjects judges the tasks CreateRollout is about
+// to create (R7). It expands the plan's database groups anew, so a database a
+// group gained since the interceptor's check is judged here.
+func refuseRolloutTasksOutsideMCPProjects(ctx context.Context, s *store.Store, tasks []*store.TaskMessage) error {
+	authCtx, ok := common.GetAuthContextFromContext(ctx)
+	if !ok || authCtx.DelegatedGrant == nil {
+		return nil
+	}
+	limit, err := mcpProjectLimitFromContext(ctx)
+	if err != nil || limit == nil {
+		return err
+	}
+	targets := make([]string, 0, len(tasks))
+	for _, task := range tasks {
+		if task.DatabaseName != nil {
+			targets = append(targets, common.FormatDatabase(task.InstanceID, *task.DatabaseName))
+		} else {
+			targets = append(targets, common.FormatInstance(task.InstanceID))
+		}
+	}
+	in := &mcpProjectLimitInterceptor{store: s}
+	return in.checkChangeTargets(ctx, limit, v1connect.RolloutServiceCreateRolloutProcedure, targets)
+}
+
 // batchRunTasksTargets judges a run by the targets its tasks hold, which can
 // differ from the plan's when a database group's members changed since. The
 // handler runs each named task ID from the parent's plan, so that is where
@@ -312,6 +337,27 @@ func batchRunTasksTargets(ctx context.Context, s *store.Store, msg any) ([]strin
 	}
 	for _, name := range names {
 		targets = append(targets, name)
+	}
+	return targets, nil
+}
+
+// batchUpdateIssuesStatusTargets judges reopening: an open issue is back
+// before the approval runner, which can approve and roll it out.
+func batchUpdateIssuesStatusTargets(ctx context.Context, s *store.Store, msg any) ([]string, error) {
+	r, err := requestAs[*v1pb.BatchUpdateIssuesStatusRequest](msg)
+	if err != nil {
+		return nil, err
+	}
+	if r.GetStatus() != v1pb.IssueStatus_OPEN {
+		return nil, nil
+	}
+	var targets []string
+	for _, name := range r.GetIssues() {
+		issueTargets, err := issuePlanTargets(ctx, s, name)
+		if err != nil {
+			return nil, err
+		}
+		targets = append(targets, issueTargets...)
 	}
 	return targets, nil
 }

@@ -92,6 +92,8 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	result = queryDatabaseOnSession(ctx, t, session, allowedName, "SELECT * FROM "+excludedName+".t")
 	a.True(result.isError || result.output.RowCount == 0, result.text)
 	a.Contains(result.text, "keeps out of MCP")
+	// Refused before it ran, so no caution about what ran.
+	a.NotContains(result.text, "cannot always tell which statements")
 
 	result = queryDatabaseOnSession(ctx, t, session, allowedName, "SELECT table_name FROM information_schema.tables")
 	a.Contains(result.text, "cannot tell which databases")

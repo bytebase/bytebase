@@ -22,7 +22,7 @@ import (
 // the statement's analysis places it in. Where the analysis cannot place a
 // statement, the statement is refused on an instance that holds a database of
 // a project not allowed.
-func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, instance *store.InstanceMessage, spans []*omnianalysis.ResolvedSpan) error {
+func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*omnianalysis.ResolvedSpan) error {
 	authCtx, ok := common.GetAuthContextFromContext(ctx)
 	if !ok || authCtx.DelegatedGrant == nil {
 		return nil
@@ -35,6 +35,9 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 	// An engine with no span analysis returns no spans.
 	unplaced := len(spans) == 0
 	tracked := map[string]*store.DatabaseMessage{}
+	if database != nil {
+		tracked[database.DatabaseName] = database
+	}
 	place := func(name string) error {
 		if name == "" {
 			return nil
@@ -58,8 +61,7 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 		return nil
 	}
 	engine := instance.Metadata.GetEngine()
-	// Objects that may be views whose reads the analysis does not report; they
-	// are looked up only on a shared instance.
+	// Objects that may be views whose reads the analysis does not report.
 	var maybeViews []omnianalysis.ColumnResource
 	for _, span := range spans {
 		if span == nil {
@@ -108,19 +110,21 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 			}
 		}
 	}
-	if !unplaced && len(maybeViews) == 0 {
+	// The schema is cached and the shared test is not, so views are looked up
+	// first and a read of tables only costs no query.
+	if !unplaced && len(maybeViews) > 0 {
+		if unplaced, err = s.readsAView(ctx, limit.workspace, instance, tracked, maybeViews); err != nil {
+			return err
+		}
+	}
+	if !unplaced {
 		return nil
 	}
 	shared, err := s.store.InstanceHoldsDatabaseOutside(ctx, limit.workspace, instance.ResourceID, limit.projects)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}
-	if shared && !unplaced {
-		if unplaced, err = s.readsAView(ctx, limit.workspace, instance, tracked, maybeViews); err != nil {
-			return err
-		}
-	}
-	if shared && unplaced {
+	if shared {
 		return permissionDeniedError(ctx, errors.Errorf(
 			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project this workspace keeps out of MCP. Read a table with a plain SELECT, or use get_schema to read a schema. A workspace admin chooses the projects MCP may reach under %s",
 			auth.MCPCeilingLocation))

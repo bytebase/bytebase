@@ -100,7 +100,7 @@ var mcpProjectLimitTable = map[string]mcpProjectLimitEntry{
 	v1connect.IssueServiceGetIssueCommentProcedure:         mcpLimitProject,
 	v1connect.IssueServiceCreateIssueCommentProcedure:      mcpLimitProject,
 	v1connect.IssueServiceUpdateIssueCommentProcedure:      {changes: updateIssueCommentTargets},
-	v1connect.IssueServiceBatchUpdateIssuesStatusProcedure: mcpLimitProject,
+	v1connect.IssueServiceBatchUpdateIssuesStatusProcedure: {changes: batchUpdateIssuesStatusTargets},
 	v1connect.IssueServiceApproveIssueProcedure:            {changes: approveIssueTargets},
 	v1connect.IssueServiceRejectIssueProcedure:             mcpLimitProject,
 	v1connect.IssueServiceRequestIssueProcedure:            mcpLimitProject,

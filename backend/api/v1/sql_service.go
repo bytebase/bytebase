@@ -452,15 +452,12 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		var qe *queryError
 		var pe *omnianalysis.SyntaxError
 		if errors.As(queryErr, &qe) {
-			if len(qe.resources) > 0 {
-				results[len(results)-1].DetailedError = &v1pb.QueryResult_PermissionDenied{
-					PermissionDenied: &v1pb.PermissionDeniedDetail{
-						Resources: qe.resources,
-						RequiredPermissions: []string{
-							qe.permission,
-						},
-					},
+			if len(qe.resources) > 0 || qe.mcpRefused {
+				detail := &v1pb.PermissionDeniedDetail{Resources: qe.resources}
+				if qe.permission != "" {
+					detail.RequiredPermissions = []string{qe.permission}
 				}
+				results[len(results)-1].DetailedError = &v1pb.QueryResult_PermissionDenied{PermissionDenied: detail}
 			} else if qe.commandType != v1pb.QueryResult_CommandError_TYPE_UNSPECIFIED {
 				results[len(results)-1].DetailedError = &v1pb.QueryResult_CommandError_{
 					CommandError: &v1pb.QueryResult_CommandError{
@@ -882,7 +879,10 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 	var bindings []queryBinding
 	resolved := false
 	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
-		if err := s.refuseStatementOutsideMCPProjects(ctx, instance, spans); err != nil {
+		if err := s.refuseStatementOutsideMCPProjects(ctx, instance, database, spans); err != nil {
+			if connect.CodeOf(err) == connect.CodePermissionDenied {
+				return &queryError{err: err, mcpRefused: true}
+			}
 			return err
 		}
 		if !resolved {
