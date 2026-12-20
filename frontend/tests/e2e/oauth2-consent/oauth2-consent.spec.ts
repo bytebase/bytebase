@@ -453,8 +453,11 @@ for (const state of STATES) {
           await expect(toggle).toHaveAttribute("aria-expanded", "true");
           await expect(body).toHaveRole("region");
           expect(await pageScroll(page)).toBe(0);
-          // I4, I5 with every capability row on screen.
+          // I4, I5 with every capability row on screen, in the page and in the body.
           expect(await sidewaysScroll(page)).toBe(0);
+          expect(
+            await body.evaluate((el) => el.scrollWidth - el.clientWidth)
+          ).toBe(0);
           const widths = await card.evaluate((el) => ({
             card: el.getBoundingClientRect().width,
             viewport: document.documentElement.clientWidth,
@@ -582,6 +585,15 @@ for (const state of STATES) {
         const card = cardOf(page);
         const body = bodyOf(page);
         await fullListToggle(page, strings).click();
+        // I4, I5 at the narrowest window, with every row Read and write serves.
+        expect(await sidewaysScroll(page)).toBe(0);
+        expect(
+          await body.evaluate((el) => el.scrollWidth - el.clientWidth)
+        ).toBe(0);
+        const width = await card.evaluate(
+          (el) => el.getBoundingClientRect().width
+        );
+        expect(Math.abs(width - (320 - 2 * GUTTER))).toBeLessThanOrEqual(1);
         await expect(
           card.getByRole("button", {
             name: strings.oauth2.consent["allow-access"],

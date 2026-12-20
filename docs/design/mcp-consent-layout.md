@@ -270,7 +270,7 @@ One PR: this doc first, then the code.
     equal, a wider and a narrower scope (D17); the authorization endpoint storing the posted mode.
   - `backend/tests`: each test mints the grant for the layer it tests. `mintMCPOAuthToken` consents
     to `mcp:read-write`, so a write succeeds or is refused later (ACL, masking, the workspace). The
-    grant's own refusal is tested at the gate, clamp and confirm layers above and in the browser (X4).
+    grant's own refusal is tested at the gate, clamp and confirm layers above and in the browser.
 - **Frontend**, in `frontend/src/routes/auth/`: `OAuth2ConsentPage.tsx`, `MCPConsentCard.tsx`,
   `MCPConsentCeiling.tsx`, `consentClientName.ts`, and the summary and fold, reusing
   `frontend/src/components/mcp/MCPCapabilityList.tsx` and the rows' categories in
@@ -286,9 +286,9 @@ One PR: this doc first, then the code.
   - Browser tests in `frontend/tests/e2e/oauth2-consent/oauth2-consent.spec.ts`: I1 to I6 at the heights
     of D1 in both choices, in English and in Spanish, the longest locale, with the full list closed and
     open; a hostile client name held to D4 in the title and the name line at 320px wide and 30rem high;
-    the two cards of D8 at 568px high. One end-to-end case connects as Read only in a Read-write
-    workspace and has a write refused (D15). `workspace-mcp-consent.spec.ts` finds Cancel and the
-    permission instead of Deny and the mode title, and keeps its callback and token checks.
+    the two cards of D8 at 568px high. `workspace-mcp-consent.spec.ts` finds Cancel and the
+    permission instead of Deny and the mode title, keeps its callback and token checks, and connects
+    as Read only in a Read-write workspace and has a write refused (D15).
 - **Release note.** Three things change for existing and new connections:
   - A connection whose AI tool or sign-in link asked for `mcp:read-only` was given the workspace's mode
     until now; from this release it is held to Read only. AI tools send no scope unless set up to, so

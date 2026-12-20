@@ -483,8 +483,8 @@ func TestMCPClampAppliesOnlyToReadOnlyMCPSessions(t *testing.T) {
 }
 
 // TestMCPClampReadsTheCeilingTheGateResolved is the agreement the three
-// enforcement points rest on. The gate resolves the workspace ceiling once,
-// per request, and stamps it; the clamp holds the same request against that
+// enforcement points rest on. The gate resolves the effective ceiling (the
+// workspace's, narrowed by the grant) once per request and stamps it; the clamp holds the same request against that
 // same value rather than reading the setting again. One resolution per request
 // is what makes it impossible for the gate to admit a call the clamp then
 // judges under a different ceiling.
