@@ -377,7 +377,23 @@ type SearchGroupsRequest struct {
 	// the call that provided the page token.
 	PageToken string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// Filter is used to filter groups returned in the search.
-	// Check filter for ListGroupsRequest for details.
+	// The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
+	//
+	// Supported filter:
+	// - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
+	// - title: the group title, support "==" and ".contains()" operator.
+	// - email: the group email, support "==" and ".contains()" operator.
+	// - project: the project full name in "projects/{id}" format, support "==" operator.
+	//
+	// For example:
+	// name in ["groups/dba@bytebase.com", "groups/{id}"]
+	// title == "dba"
+	// email == "dba@bytebase.com"
+	// title.contains("dba")
+	// email.contains("dba")
+	// project == "projects/sample-project"
+	// You can combine filter conditions like:
+	// title.contains("dba") || email.contains("dba")
 	Filter        string `protobuf:"bytes,3,opt,name=filter,proto3" json:"filter,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
