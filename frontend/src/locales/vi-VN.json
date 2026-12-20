@@ -2926,6 +2926,7 @@
       "error-missing-params": "Thiếu các tham số OAuth2 bắt buộc",
       "error-switch-failed": "Chuyển workspace thất bại",
       "mcp": {
+        "access-label": "Quyền truy cập được yêu cầu",
         "caption": "Bị giới hạn bởi quyền Bytebase của chính bạn. Được ghi lại trong nhật ký kiểm toán.",
         "disabled": {
           "ask-admin": "Bạn nghĩ nên bật? Hãy hỏi quản trị viên không gian làm việc về chính sách truy cập MCP.",
@@ -2952,7 +2953,6 @@
             "title": "Đọc và ghi"
           }
         },
-        "policy-label": "Chính sách không gian làm việc",
         "summary": {
           "changes": "Thay đổi và phê duyệt",
           "databases": "Truy cập cơ sở dữ liệu",

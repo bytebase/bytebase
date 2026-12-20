@@ -475,7 +475,7 @@ for (const state of STATES) {
           await expect(body).toBeFocused();
           await expect(body).toHaveRole("region");
           await expect(body).toHaveAccessibleName(
-            oauth2.consent.mcp["policy-label"]
+            oauth2.consent.mcp["access-label"]
           );
           const order = [
             ...(choiceOf(state) ? [radio] : []),
@@ -564,23 +564,27 @@ for (const state of STATES) {
       }
     }
 
-    if (state.writes) {
-      test("D1: where the body would get under 6rem, the page scrolls with the footer in the card", async ({
+    const d1Locales = [
+      ["en-US", enUS],
+      ["es-ES", esES],
+    ] as const;
+    for (const [locale, strings] of state.writes ? d1Locales : []) {
+      test(`D1: where the body would get under 6rem, the page scrolls with the footer in the card, ${locale}`, async ({
         page,
       }) => {
         await openConsent(page, {
           width: 320,
           height: 640,
-          locale: "es-ES",
+          locale,
           url: await registerConsent("W".repeat(200)),
         });
-        await pick(page, state, esES);
+        await pick(page, state, strings);
         const card = cardOf(page);
         const body = bodyOf(page);
-        await fullListToggle(page, esES).click();
+        await fullListToggle(page, strings).click();
         await expect(
           card.getByRole("button", {
-            name: esES.oauth2.consent["allow-access"],
+            name: strings.oauth2.consent["allow-access"],
             exact: true,
           })
         ).toBeInViewport({ ratio: 1 });
@@ -589,7 +593,7 @@ for (const state of STATES) {
         await page.evaluate(() =>
           scrollTo(0, document.documentElement.scrollHeight)
         );
-        const last = body.getByText(esES.settings.mcp.ladder.floor.text);
+        const last = body.getByText(strings.settings.mcp.ladder.floor.text);
         await expect(last).toBeInViewport();
         const form = (await card.locator("form").boundingBox())!;
         const cardBox = (await card.boundingBox())!;

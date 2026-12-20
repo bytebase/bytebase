@@ -372,7 +372,7 @@ export function OAuth2ConsentPage() {
       title={
         <NamedText i18nKey="oauth2.consent.title" clientName={clientName} />
       }
-      label={t("oauth2.consent.mcp.policy-label")}
+      label={t("oauth2.consent.mcp.access-label")}
       facts={facts}
       footer={
         <form method="POST" action={AUTHORIZE_URL}>

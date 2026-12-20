@@ -2926,6 +2926,7 @@
       "error-missing-params": "Missing required OAuth2 parameters",
       "error-switch-failed": "Failed to switch workspace",
       "mcp": {
+        "access-label": "Access requested",
         "caption": "Limited by your own Bytebase permissions. Recorded in the audit log.",
         "disabled": {
           "ask-admin": "Think this should be on? Ask a workspace admin about the MCP access policy.",
@@ -2952,7 +2953,6 @@
             "title": "Read and write"
           }
         },
-        "policy-label": "Workspace policy",
         "summary": {
           "changes": "Changes and approvals",
           "databases": "Database access",

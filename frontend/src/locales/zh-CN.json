@@ -2926,6 +2926,7 @@
       "error-missing-params": "缺少必需的 OAuth2 参数",
       "error-switch-failed": "切换工作空间失败",
       "mcp": {
+        "access-label": "请求的访问权限",
         "caption": "受你自己的 Bytebase 权限限制，并记录在审计日志中。",
         "disabled": {
           "ask-admin": "认为这里应该开启？请咨询工作空间管理员的 MCP 访问策略。",
@@ -2952,7 +2953,6 @@
             "title": "读写"
           }
         },
-        "policy-label": "工作空间策略",
         "summary": {
           "changes": "变更与审批",
           "databases": "数据库访问",

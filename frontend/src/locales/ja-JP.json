@@ -2926,6 +2926,7 @@
       "error-missing-params": "必須の OAuth2 パラメータが不足しています",
       "error-switch-failed": "ワークスペースの切り替えに失敗しました",
       "mcp": {
+        "access-label": "要求されたアクセス",
         "caption": "あなた自身の Bytebase 権限によって制限されます。監査ログに記録されます。",
         "disabled": {
           "ask-admin": "オンにすべきだと思いますか？ワークスペース管理者に MCP アクセスポリシーを確認してください。",
@@ -2952,7 +2953,6 @@
             "title": "読み書き"
           }
         },
-        "policy-label": "ワークスペースポリシー",
         "summary": {
           "changes": "変更と承認",
           "databases": "データベースへのアクセス",
