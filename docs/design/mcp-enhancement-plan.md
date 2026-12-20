@@ -568,7 +568,7 @@ Each enhancement is one pull request: its design doc, backend and pages.
 | 1 | Antigravity: add its tab | P0 | Now |
 | 2 | Allowed projects: design doc, setting, enforcement and settings page | P0 | This plan is approved |
 | 6 | Short consent page: design doc, title, summary, folded full list, and the permission choice with its enforcement | P1 | Any time, before 4 |
-| 4 | Skipping confirmations: design doc, address options in sign-in, setting, enforcement, settings page, Connect option and consent page | P0 | 2 and 6 |
+| 4 | Skipping confirmations: design doc, address options in sign-in, setting, enforcement, settings page, Connect option and consent page | P0 | Design doc: now. Build: 2 and 6 |
 | 7 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 4 |
 | 13 | Tool labels for registries | P1 | Any time |
 | 14 | Antigravity plugin: design doc, plugin, and the Remote Agents callback once tested | P1 | 1 |
@@ -587,7 +587,8 @@ trial. The Antigravity Marketplace listing is a submission to Google, not a pull
 
 Skipping confirmations comes before connection choices, so it brings the sign-in change that lets an
 address carry options. Connection choices then reuses it. Pull requests 2, 4, 9 and 11 are mostly
-sequential, because they change `MCPSetting` or the gate that reads it, and the same pages. The
+sequential, because they change `MCPSetting` or the gate that reads it, and the same pages. None needs
+another's behavior, so a design doc can start before the pull requests ahead of it merge. The
 Terraform provider and the docs site each need a change for allowed projects, Customized and skipping
 confirmations, and the npm package needs one for address options.
 
