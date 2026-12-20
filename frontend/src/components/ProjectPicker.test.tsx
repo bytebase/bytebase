@@ -3,13 +3,13 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { State } from "@/types/proto-es/v1/common_pb";
-import { type Project, ProjectSchema } from "@/types/proto-es/v1/project_service_pb";
+import { type Project, ProjectSchema, type SearchProjectsRequest } from "@/types/proto-es/v1/project_service_pb";
 import { storageKeyRecentProjects } from "@/utils/storage-keys";
 
 const mocks = vi.hoisted(() => ({
   searchProjects: vi.fn(),
   storeSearchProjects: vi.fn(),
-  batchGetProjects: vi.fn(),
+  searchRecentProjects: vi.fn(),
   getProject: vi.fn(),
   select: vi.fn(),
   user: { name: "users/member", email: "member@example.com", workspace: "workspaces/one" },
@@ -22,7 +22,14 @@ vi.mock("react-i18next", async (importOriginal) => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock("@/api", () => ({
-  projectServiceClientConnect: { searchProjects: mocks.searchProjects, batchGetProjects: mocks.batchGetProjects, getProject: mocks.getProject },
+  projectServiceClientConnect: {
+    // The Recent and All tabs call the same method; only Recent asks for IDs.
+    searchProjects: (request: SearchProjectsRequest, options: unknown) =>
+      request.filter.startsWith("resource_id in ")
+        ? mocks.searchRecentProjects(request, options)
+        : mocks.searchProjects(request, options),
+    getProject: mocks.getProject,
+  },
 }));
 vi.mock("@/hooks/useSessionPageSize", async () => {
   const { useState } = await import("react");
@@ -63,7 +70,7 @@ beforeEach(() => {
   mocks.defaultProject = "projects/default";
   mocks.searchProjects.mockResolvedValue({ projects: [], nextPageToken: "" });
   mocks.storeSearchProjects.mockResolvedValue({ projects: [], nextPageToken: "" });
-  mocks.batchGetProjects.mockResolvedValue({ projects: [] });
+  mocks.searchRecentProjects.mockResolvedValue({ projects: [] });
   mocks.getProject.mockResolvedValue(undefined);
 });
 
@@ -92,7 +99,7 @@ describe("ProjectPicker", () => {
   test("waits for fresh usable recents before defaulting to Recent", async () => {
     recentNames(["projects/orders"]);
     const pending = deferred<{ projects: Project[] }>();
-    mocks.batchGetProjects.mockReturnValueOnce(pending.promise);
+    mocks.searchRecentProjects.mockReturnValueOnce(pending.promise);
     render(view());
     expect(screen.getByRole("tab", { name: "common.all" })).toHaveAttribute("aria-selected", "true");
     await act(async () => pending.resolve({ projects: [project("orders", "Orders")] }));
@@ -103,7 +110,7 @@ describe("ProjectPicker", () => {
   test("does not replace an explicit All choice when recents finish loading", async () => {
     recentNames(["projects/orders"]);
     const pending = deferred<{ projects: Project[] }>();
-    mocks.batchGetProjects.mockReturnValueOnce(pending.promise);
+    mocks.searchRecentProjects.mockReturnValueOnce(pending.promise);
     mocks.searchProjects.mockResolvedValue({ projects: [project("billing", "Billing")] });
     render(view());
     await screen.findByRole("button", { name: "Billing" });
@@ -116,7 +123,7 @@ describe("ProjectPicker", () => {
   test("does not reset a search being typed before recents finish loading", async () => {
     recentNames(["projects/orders"]);
     const pending = deferred<{ projects: Project[] }>();
-    mocks.batchGetProjects.mockReturnValueOnce(pending.promise);
+    mocks.searchRecentProjects.mockReturnValueOnce(pending.promise);
     render(view());
     fireEvent.input(screen.getByRole("textbox", { name: "common.search" }), { target: { value: "ord" } });
     await act(async () => pending.resolve({ projects: [project("orders", "Orders")] }));
@@ -125,25 +132,24 @@ describe("ProjectPicker", () => {
 
   test("bounds and validates stored names and ignores archived, default, denied, and unexpected recent rows", async () => {
     recentNames(["invalid", "projects/", "projects/-", "projects/default", "projects/orders", "projects/denied", "projects/archived", "projects/billing", "projects/support", "projects/overflow"]);
-    mocks.batchGetProjects.mockRejectedValueOnce(new ConnectError("forbidden", Code.PermissionDenied));
-    mocks.getProject.mockImplementation(async ({ name }: { name: string }) => {
-      if (name === "projects/denied") throw new ConnectError("forbidden", Code.PermissionDenied);
-      if (name === "projects/archived") return { ...project("archived"), state: State.DELETED };
-      if (name === "projects/billing") return project("unrequested", "Unexpected");
-      return project(name.slice("projects/".length), name === "projects/orders" ? "Orders" : "Support");
+    mocks.searchRecentProjects.mockResolvedValue({
+      projects: [project("support", "Support"), { ...project("archived"), state: State.DELETED }, project("unrequested", "Unexpected"), project("orders", "Orders")],
     });
     render(view());
     expect(await screen.findByRole("button", { name: "Orders" })).toBeVisible();
-    expect(mocks.batchGetProjects.mock.calls[0][0].names).toEqual(["projects/orders", "projects/denied", "projects/archived", "projects/billing", "projects/support"]);
-    expect(screen.queryByRole("button", { name: "archived" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Unexpected" })).toBeNull();
-    expect(mocks.getProject.mock.calls.map(([request]) => request.name)).not.toContain("projects/overflow");
+    expect(mocks.searchRecentProjects).toHaveBeenCalledOnce();
+    expect(mocks.searchRecentProjects.mock.calls[0][0]).toMatchObject({
+      filter: 'resource_id in ["orders", "denied", "archived", "billing", "support"]',
+      pageSize: 5,
+    });
+    expect(mocks.getProject).not.toHaveBeenCalled();
+    expect(within(screen.getByRole("tabpanel", { name: "common.recent" })).getAllByRole("button").map((button) => button.textContent)).toEqual(["Orders", "Support"]);
   });
 
   test("uses the server default name and stays on All when no usable recents remain", async () => {
     mocks.defaultProject = "projects/system";
     recentNames(["projects/system", "projects/archived"]);
-    mocks.batchGetProjects.mockResolvedValue({ projects: [{ ...project("archived"), state: State.DELETED }] });
+    mocks.searchRecentProjects.mockResolvedValue({ projects: [{ ...project("archived"), state: State.DELETED }] });
     mocks.searchProjects.mockResolvedValue({ projects: [project("system", "System"), project("orders", "Orders"), { ...project("archived"), state: State.DELETED }, project("", "Invalid")] });
     render(view());
     expect(await screen.findByRole("button", { name: "Orders" })).toBeVisible();
@@ -156,7 +162,7 @@ describe("ProjectPicker", () => {
 
   test("falls back to All for searches without recent matches and preserves input whitespace", async () => {
     recentNames(["projects/orders"]);
-    mocks.batchGetProjects.mockResolvedValue({ projects: [project("orders", "Orders")] });
+    mocks.searchRecentProjects.mockResolvedValue({ projects: [project("orders", "Orders")] });
     mocks.searchProjects.mockImplementation(async ({ filter }: { filter: string }) => ({ projects: filter.includes('"billing team"') ? [project("billing", "Billing Team")] : [] }));
     render(view());
     await screen.findByRole("button", { name: "Orders" });
@@ -170,7 +176,7 @@ describe("ProjectPicker", () => {
 
   test("keeps an explicit All choice after clearing a search that temporarily fell back from Recent", async () => {
     recentNames(["projects/orders"]);
-    mocks.batchGetProjects.mockResolvedValue({ projects: [project("orders", "Orders")] });
+    mocks.searchRecentProjects.mockResolvedValue({ projects: [project("orders", "Orders")] });
     mocks.searchProjects.mockResolvedValue({ projects: [project("billing", "Billing")] });
     render(view());
     await screen.findByRole("button", { name: "Orders" });
@@ -191,7 +197,7 @@ describe("ProjectPicker", () => {
 
   test("shows recent failures with retry while keeping All usable", async () => {
     recentNames(["projects/orders"]);
-    mocks.batchGetProjects.mockRejectedValueOnce(new ConnectError("unavailable", Code.Unavailable)).mockResolvedValueOnce({ projects: [project("orders", "Orders")] });
+    mocks.searchRecentProjects.mockRejectedValueOnce(new ConnectError("unavailable", Code.Unavailable)).mockResolvedValueOnce({ projects: [project("orders", "Orders")] });
     mocks.searchProjects.mockResolvedValue({ projects: [project("billing", "Billing")] });
     render(view());
     const alert = await screen.findByRole("alert");
@@ -320,7 +326,7 @@ describe("ProjectPicker", () => {
   test("reloads scoped recent names and discards the previous workspace's delayed batch", async () => {
     recentNames(["projects/orders"]);
     const pending = deferred<{ projects: Project[] }>();
-    mocks.batchGetProjects.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ projects: [project("billing", "Billing")] });
+    mocks.searchRecentProjects.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ projects: [project("billing", "Billing")] });
     const rendered = render(view());
     mocks.user = { ...mocks.user, workspace: "workspaces/two" };
     mocks.workspace = "workspaces/two";
@@ -329,45 +335,48 @@ describe("ProjectPicker", () => {
     expect(await screen.findByRole("button", { name: "Billing" })).toBeVisible();
     await act(async () => pending.resolve({ projects: [project("orders", "Orders")] }));
     expect(screen.queryByRole("button", { name: "Orders" })).toBeNull();
-    expect(mocks.batchGetProjects.mock.calls.map(([request]) => request.names)).toEqual([["projects/orders"], ["projects/billing"]]);
+    expect(mocks.searchRecentProjects.mock.calls.map(([request]) => request.filter)).toEqual(['resource_id in ["orders"]', 'resource_id in ["billing"]']);
   });
 
-  test("does not start per-name fallback requests after unmount", async () => {
+  test("cancels the recent request after unmount", async () => {
     recentNames(["projects/orders"]);
     const pending = deferred<{ projects: Project[] }>();
-    mocks.batchGetProjects.mockReturnValueOnce(pending.promise);
+    mocks.searchRecentProjects.mockReturnValueOnce(pending.promise);
     const rendered = render(view());
-    const signal = mocks.batchGetProjects.mock.calls[0][1].signal as AbortSignal;
+    const signal = mocks.searchRecentProjects.mock.calls[0][1].signal as AbortSignal;
     rendered.unmount();
     expect(signal.aborted).toBe(true);
-    await act(async () => pending.reject(new ConnectError("forbidden", Code.PermissionDenied)));
-    expect(mocks.getProject).not.toHaveBeenCalled();
   });
 
-  test("does not start recent fallback requests after the live actor changes before rerender", async () => {
+  test.each([
+    ["answer", (pending: ReturnType<typeof deferred<{ projects: Project[] }>>) => pending.resolve({ projects: [project("orders", "Orders")] })],
+    ["failure", (pending: ReturnType<typeof deferred<{ projects: Project[] }>>) => pending.reject(new ConnectError("unavailable", Code.Unavailable))],
+  ])("ignores a recent %s after the live actor changes before rerender", async (_, settle) => {
     recentNames(["projects/orders"]);
     const pending = deferred<{ projects: Project[] }>();
-    mocks.batchGetProjects.mockReturnValueOnce(pending.promise);
+    mocks.searchRecentProjects.mockReturnValueOnce(pending.promise);
     render(view());
+    await screen.findByText("project.picker.no-projects");
     mocks.user = { ...mocks.user, name: "users/other" };
-    await act(async () => pending.reject(new ConnectError("forbidden", Code.PermissionDenied)));
-    expect(mocks.getProject).not.toHaveBeenCalled();
+    await act(async () => settle(pending));
+    expect(screen.getByRole("tab", { name: "common.all" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   test("can include the server default project when requested", async () => {
     mocks.defaultProject = "projects/system";
     recentNames(["projects/system"]);
-    mocks.batchGetProjects.mockResolvedValue({ projects: [project("system", "System")] });
+    mocks.searchRecentProjects.mockResolvedValue({ projects: [project("system", "System")] });
     render(<ProjectPicker onSelectProject={mocks.select} excludeDefaultProject={false} />);
     expect(await screen.findByRole("button", { name: "System" })).toBeVisible();
-    expect(mocks.batchGetProjects.mock.calls[0][0].names).toEqual(["projects/system"]);
+    expect(mocks.searchRecentProjects.mock.calls[0][0].filter).toBe('resource_id in ["system"]');
     expect(mocks.searchProjects).toHaveBeenCalledWith(expect.objectContaining({ filter: "" }), expect.anything());
   });
 
   test("refreshes recent history when entering Recent after a modified selection leaves the picker mounted", async () => {
     const orders = project("orders", "Orders");
     mocks.searchProjects.mockResolvedValue({ projects: [orders] });
-    mocks.batchGetProjects.mockResolvedValue({ projects: [orders] });
+    mocks.searchRecentProjects.mockResolvedValue({ projects: [orders] });
     render(<ProjectPicker onSelectProject={(selected, event) => {
       mocks.select(selected, event);
       recentNames([selected.name]);
@@ -377,14 +386,14 @@ describe("ProjectPicker", () => {
     act(() => recent.focus());
     fireEvent.click(recent, { detail: 0 });
     expect(await within(await screen.findByRole("tabpanel", { name: "common.recent" })).findByRole("button", { name: "Orders" })).toBeVisible();
-    expect(mocks.batchGetProjects).toHaveBeenCalledTimes(1);
+    expect(mocks.searchRecentProjects).toHaveBeenCalledTimes(1);
     expect(mocks.select).toHaveBeenCalledWith(orders, expect.objectContaining({ metaKey: true }));
   });
 
   test("keeps arrow navigation manual and refreshes Recent on keyboard-generated activation", async () => {
     const orders = project("orders", "Orders");
     mocks.searchProjects.mockResolvedValue({ projects: [orders] });
-    mocks.batchGetProjects.mockResolvedValue({ projects: [orders] });
+    mocks.searchRecentProjects.mockResolvedValue({ projects: [orders] });
     render(view());
     await screen.findByRole("button", { name: "Orders" });
     recentNames([orders.name]);
@@ -396,6 +405,6 @@ describe("ProjectPicker", () => {
     expect(all).toHaveAttribute("aria-selected", "true");
     fireEvent.click(recent, { detail: 0 });
     expect(await within(await screen.findByRole("tabpanel", { name: "common.recent" })).findByRole("button", { name: "Orders" })).toBeVisible();
-    expect(mocks.batchGetProjects).toHaveBeenCalledTimes(1);
+    expect(mocks.searchRecentProjects).toHaveBeenCalledTimes(1);
   });
 });

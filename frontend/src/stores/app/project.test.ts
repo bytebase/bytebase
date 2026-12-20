@@ -1,8 +1,13 @@
 // @vitest-environment node
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { silentContextKey } from "@/api/context-key";
 import { State } from "@/types/proto-es/v1/common_pb";
-import { ProjectSchema } from "@/types/proto-es/v1/project_service_pb";
+import {
+  ProjectSchema,
+  type SearchProjectsRequest,
+} from "@/types/proto-es/v1/project_service_pb";
 import { createProjectSlice, getListProjectFilter } from "./project";
 
 const QUOTED = 'SELECT * FROM "users"';
@@ -17,6 +22,7 @@ describe("getListProjectFilter", () => {
 });
 
 const mocks = vi.hoisted(() => ({
+  getProject: vi.fn(),
   listProjects: vi.fn(),
   searchProjects: vi.fn(),
   hasWorkspacePermissionV2: vi.fn(() => false),
@@ -24,6 +30,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/api", () => ({
   projectServiceClientConnect: {
+    getProject: mocks.getProject,
     listProjects: mocks.listProjects,
     searchProjects: mocks.searchProjects,
   },
@@ -231,5 +238,97 @@ describe("fetchProjectList", () => {
       store.fetchProjectList({ pageSize: 2, cache: true })
     ).rejects.toThrow("fetch failed");
     expect(store.projectsByName).toEqual({});
+  });
+});
+
+describe("batchFetchProjects", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  const names = (count: number) =>
+    Array.from({ length: count }, (_, i) => `projects/p${i}`);
+  // Answers like the server: what the caller can read, and nothing about the rest.
+  const serve = (readable: string[]) =>
+    mocks.searchProjects.mockImplementation(
+      async ({ filter, pageSize }: SearchProjectsRequest) => ({
+        projects: readable
+          .filter((name) => filter.includes(`"${name.slice(9)}"`))
+          .slice(0, pageSize)
+          .map((name) => create(ProjectSchema, { name })),
+      })
+    );
+
+  test("asks for the exact IDs, archived projects included", async () => {
+    serve(names(2));
+    const store = createStore();
+    Object.assign(store, {
+      serverInfo: { defaultProject: "projects/default" },
+    });
+    await store.batchFetchProjects(
+      ["projects/p0", "", "projects/default", "projects/p1", "projects/p0"],
+      true
+    );
+    const [request, options] = mocks.searchProjects.mock.calls[0];
+    expect(request).toMatchObject({
+      filter: 'resource_id in ["p0", "p1"]',
+      pageSize: 2,
+      showDeleted: true,
+    });
+    expect(options.contextValues.get(silentContextKey)).toBe(true);
+  });
+
+  test("sends nothing when no name can be asked for", async () => {
+    expect(await createStore().batchFetchProjects(["", "p0"])).toEqual([]);
+    expect(mocks.searchProjects).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { total: 100, hidden: 0, requests: 1 },
+    { total: 100, hidden: 1, requests: 1 },
+    { total: 100, hidden: 100, requests: 1 },
+    { total: 1000, hidden: 1, requests: 5 },
+  ])(
+    "reads $total names with $hidden hidden in $requests requests",
+    async ({ total, hidden, requests }) => {
+      const store = createStore();
+      const hiddenNames = names(hidden);
+      const readable = names(total).slice(hidden);
+      serve(readable);
+      const projects = await store.batchFetchProjects(names(total));
+      expect(projects.map((project) => project.name)).toEqual(readable);
+      expect(Object.keys(store.projectsByName)).toEqual(readable);
+      expect(
+        names(total).filter((name) => store.projectErrorsByName[name])
+      ).toEqual(hiddenNames);
+      for (const name of hiddenNames) {
+        expect(store.projectErrorsByName[name]).toMatchObject({
+          code: Code.NotFound,
+        });
+      }
+      expect(mocks.searchProjects).toHaveBeenCalledTimes(requests);
+      expect(mocks.getProject).not.toHaveBeenCalled();
+    }
+  );
+
+  test("clears the error of a project that can be read again", async () => {
+    const store = createStore();
+    const [name] = names(1);
+    serve([]);
+    await store.batchFetchProjects([name]);
+    expect(store.projectErrorsByName[name]).toBeDefined();
+    serve([name]);
+    await store.batchFetchProjects([name]);
+    expect(store.projectErrorsByName[name]).toBeUndefined();
+  });
+
+  test("reports a failed request without retrying it or blaming a project", async () => {
+    const store = createStore();
+    const failure = new ConnectError("unavailable", Code.Unavailable);
+    mocks.searchProjects.mockRejectedValue(failure);
+    await expect(store.batchFetchProjects(names(3))).rejects.toBe(failure);
+    expect(mocks.searchProjects).toHaveBeenCalledOnce();
+    expect(mocks.getProject).not.toHaveBeenCalled();
+    expect(store.projectErrorsByName).toEqual({});
   });
 });

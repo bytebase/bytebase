@@ -750,11 +750,13 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 	ctx := context.Background()
 	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
-		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO workspace (resource_id) VALUES ('default'), ('other');
 		INSERT INTO project (resource_id, workspace, name, deleted) VALUES
 			('project-a', 'default', 'Project A', FALSE),
 			('project-b', 'default', 'Project B', FALSE),
-			('project-c', 'default', 'Project C', TRUE);
+			('project-c', 'default', 'Project C', TRUE),
+			('project-d', 'default', 'Project D', FALSE),
+			('project-foreign', 'other', 'Project Foreign', FALSE);
 	`)
 	require.NoError(t, err)
 	grant := func(resourceType storepb.Policy_Resource, resource, email, role string) {
@@ -767,24 +769,33 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 	grant(storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), "admin@example.com", "roles/workspaceAdmin")
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "dev@example.com", "roles/projectDeveloper")
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-c"), "dev@example.com", "roles/projectDeveloper")
+	grant(storepb.Policy_PROJECT, common.FormatProject("project-d"), "dev@example.com", "roles/projectDeveloper")
 
 	iamManager, err := iam.NewManager(stores, nil, false)
 	require.NoError(t, err)
 	service := &ProjectService{store: stores, iamManager: iamManager}
-	for email, want := range map[string][]string{
-		"admin@example.com":  {"projects/project-a", "projects/project-b", "projects/project-c"},
-		"dev@example.com":    {"projects/project-b", "projects/project-c"},
-		"nobody@example.com": nil,
+	byID := `resource_id in ["project-a", "project-b", "project-c", "project-missing", "project-foreign"]`
+	for _, tc := range []struct {
+		email  string
+		filter string
+		want   []string
+	}{
+		{email: "admin@example.com", want: []string{"projects/project-a", "projects/project-b", "projects/project-c", "projects/project-d"}},
+		{email: "dev@example.com", want: []string{"projects/project-b", "projects/project-c", "projects/project-d"}},
+		{email: "nobody@example.com"},
+		{email: "admin@example.com", filter: byID, want: []string{"projects/project-a", "projects/project-b", "projects/project-c"}},
+		{email: "dev@example.com", filter: byID, want: []string{"projects/project-b", "projects/project-c"}},
+		{email: "nobody@example.com", filter: byID},
 	} {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
-		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
-		resp, err := service.SearchProjects(callerCtx, connect.NewRequest(&v1pb.SearchProjectsRequest{ShowDeleted: true}))
-		require.NoError(t, err, email)
+		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: tc.email})
+		resp, err := service.SearchProjects(callerCtx, connect.NewRequest(&v1pb.SearchProjectsRequest{Filter: tc.filter, PageSize: 5, ShowDeleted: true}))
+		require.NoError(t, err, "%s %s", tc.email, tc.filter)
 		var got []string
 		for _, project := range resp.Msg.Projects {
 			got = append(got, project.Name)
 		}
-		require.Equal(t, want, got, email)
+		require.Equal(t, tc.want, got, "%s %s", tc.email, tc.filter)
 	}
 }
 
