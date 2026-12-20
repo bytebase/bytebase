@@ -67,8 +67,8 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
   confirmations, projects and the full capability list.
 - **The consent page shows the result only.** It does not say what the address set, or what the admin
   ruled out.
-- **The short consent page comes first,** without the choices. Each choice arrives with its own
-  enhancement.
+- **The short consent page comes first, with the permission choice.** Projects and skipped
+  confirmations arrive with their own enhancements.
 - **The consent page's title names the AI tool.** Its buttons are Cancel and Allow access.
 - **An admin picks which confirmations may be skipped** from a list of every action that asks. No
   action is fixed as always asking.
@@ -101,14 +101,14 @@ ranked here.
 | Allowed projects ([BYT-10805](https://linear.app/bytebase/issue/BYT-10805)) | Admin allows it | P0 | A customer cannot roll MCP out without it |
 | Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Change and approve | P0 | A customer's unattended agents stop at every approval |
 | Antigravity plugin and server list | Set up | P1 | Setup is a hand-edited config file, while other database tools install from Antigravity's Marketplace |
-| Short consent page | Sign in | P1 | The page is long, the buttons can be off screen, and the AI tool's name is easy to miss |
+| Short consent page | Sign in | P1 | The page is long, the buttons can be off screen, the AI tool's name is easy to miss, and the user cannot ask for less than the workspace allows |
 | Confirming in Claude Desktop ([BYT-10624](https://linear.app/bytebase/issue/BYT-10624)) | Change and approve | P1 | The user has to leave for the console |
 | Picker and form display ([BYT-10573](https://linear.app/bytebase/issue/BYT-10573)) | Read data | P1 | A folded picker looks as if it has no options |
 | Serve protocol 2026-07-28 ([BYT-10734](https://linear.app/bytebase/issue/BYT-10734)) | Keep using it | P1 | A client that stops falling back would lose access |
 | Registry listing ([BYT-10055](https://linear.app/bytebase/issue/BYT-10055)) | Set up | P1 | People looking for a database MCP server do not find Bytebase |
 | Customized mode | Admin allows it | P1 | Agents cannot propose changes unless the admin also allows direct writes |
 | Setup for each AI tool ([BYT-10593](https://linear.app/bytebase/issue/BYT-10593)) | Set up | P2 | Tools people use are missing from the page |
-| Connection choices | Sign in | P2 | Every connection gets all that the workspace allows |
+| Connection choices | Sign in | P2 | Every connection reaches all the projects the admin allows, and nothing can be chosen before sign-in |
 | Require a read-only data source ([BYT-10622](https://linear.app/bytebase/issue/BYT-10622)) | Admin allows it | P2 | There is a workaround |
 | Record the data source that ran a query | Record | P2 | Nobody is stopped |
 | MCP columns in the audit log export ([BYT-10787](https://linear.app/bytebase/issue/BYT-10787)) | Record | P2 | Audit log search already returns them |
@@ -338,13 +338,14 @@ Confirmations have no single standard.
 
 ### Short consent page (P1)
 
-The short page lands first, because later enhancements add to the same page. It shows what the
-workspace allows and offers no choice yet.
+The short page lands first, because later enhancements add to the same page. It offers one choice:
+Read only, or Read and write.
 
-**Screen.** From top to bottom: the title; the workspace and signed-in account; a summary of what the
-connection allows, by category; and the full capability list, folded. The write caution and the
-buttons stay in view at phone sizes. This changes decision D10 in the ladder, which shows every
-capability row on this page. The summary and the caution are what stays visible in its place.
+**Screen.** From top to bottom: the title; the workspace and signed-in account; the two permissions; a
+summary of what the connection allows, by category; and the full capability list, folded. The write
+caution and the buttons stay in view at phone sizes. This changes decision D10 in the ladder, which
+shows every capability row on this page. The summary and the caution are what stays visible in its
+place.
 
 **The title names the AI tool,** as in "Connect Google Antigravity to Bytebase". Today every tool gets
 the title "Authorization Request", and the name is in the grey line under it. The buttons are Cancel
@@ -355,21 +356,8 @@ the name the tool gave, not as proof of who is asking. One line above the button
 consent page: "Bytebase can't confirm this request comes from Google Antigravity. If you didn't start
 it, select Cancel."
 
-**Later enhancements add their parts.** Skipping confirmations adds a row that folds. Connection
-choices adds the permission choice and a projects row. Customized changes what the summary says.
-
-### Connection choices (P2)
-
-The user picks one of two permissions, and can limit the connection to some of the projects the admin
-allows and they can access. The grant stores both, and each call enforces them.
-
-They can choose in the Connect section, which puts the choice in the connection's address, or on the
-consent page. What the address sets appears there without a control, so nothing is asked twice.
-
-**The stricter of the approved choice and the address applies, on every call.** The address often sits
-in a file the agent can edit. Narrowing it takes effect on the next call. Widening it does nothing
-until the user signs in again and approves it. The rule covers permission, projects and skipped
-confirmations.
+**Permission choice.** The grant stores the choice, and every call is held to the narrower of the
+workspace mode and the choice.
 
 The two permissions are filters on what the workspace allows, not workspace modes, so they hold for
 every Customized setting:
@@ -385,9 +373,6 @@ every Customized setting:
 | Read rows only, whether all or some | No choice. The page says "Read only" |
 | Nothing (Disabled) | The page that says MCP is off, as today |
 
-- **The page shows the result, not the policy behind it.** A project or a skip the admin does not allow
-  is left out, with no note. The full list does mark the capabilities this connection lacks, without
-  saying why.
 - **The summary carries the difference.** The two labels never change. Below them, each category reads
   "Read only", "Read and write", or the names of the rows allowed when that is only some of them.
 - **Writes come with their reads.** Customized ticks the rows a row needs, so a set with writes and no
@@ -395,11 +380,38 @@ every Customized setting:
 - **The choice outlives a mode change.** A Read only connection never gains writes. A Read and write
   connection follows the workspace. A page that offered no choice stores Read only.
 
+Its design doc settles:
+
+- **Grants with no scope.** Proposed: they follow the workspace mode, as they do now. The comment on
+  `DelegatedGrant` says to resolve them most restrictively, which would turn every connection that
+  stored no scope read-only on upgrade, against rule 6.
+- **A scope the client asks for,** and what it does to the choices shown.
+
+**Later enhancements add their parts.** Skipping confirmations adds a row that folds. Connection
+choices adds a projects row. Customized changes what the summary says.
+
+### Connection choices (P2)
+
+The user can limit the connection to some of the projects the admin allows and they can access. The
+grant stores them, and each call enforces them.
+
+They can choose in the Connect section, which puts the choice in the connection's address, or on the
+consent page. The Connect section offers Read only as well. What the address sets appears on the
+consent page without a control, so nothing is asked twice.
+
+**The stricter of the approved choice and the address applies, on every call.** The address often sits
+in a file the agent can edit. Narrowing it takes effect on the next call. Widening it does nothing
+until the user signs in again and approves it. The rule covers permission, projects and skipped
+confirmations.
+
+- **The page shows the result, not the policy behind it.** A project or a skip the admin does not allow
+  is left out, with no note. The full list does mark the capabilities this connection lacks, without
+  saying why.
+
 Choosing projects has no customer request of its own. It is included because comparable products offer
 it, and it reuses the check built for the admin's list.
 
-**Screen.** The short consent page gains the two permissions above the summary, and a projects row
-among the rows that fold. The summary follows the permission picked.
+**Screen.** The short consent page gains a projects row among the rows that fold.
 
 **Connect section, recommended.** Options come first, then the AI tool, then its command. The options
 are a Read only switch, the projects, and the confirmations to skip. All are optional.
@@ -417,9 +429,6 @@ Alternatives:
 
 Its design doc settles:
 
-- **Grants with no scope.** Proposed: they follow the workspace mode, as they do now. The comment on
-  `DelegatedGrant` says to resolve them most restrictively, which would turn every connection that
-  stored no scope read-only on upgrade, against rule 6.
 - **How the address reaches consent.** It does not today: the 401 reply names one fixed metadata
   address (`buildResourceMetadataURL` in `backend/api/mcp/server.go`), and sign-in refuses a resource
   with a query string (`validateResource` in `backend/api/oauth2/resource.go`). The token's audience
@@ -427,7 +436,6 @@ Its design doc settles:
   parameters, the consent page asks as usual and no confirmation is skipped.
 - **Claude Desktop.** It connects through the `@bytebase/bytebase-mcp` package, which drops the query
   string, so the package needs a release.
-- **A scope the client asks for,** and what it does to the choices shown.
 - **How a user sees a connection's choices** after consent.
 - **A connection whose chosen projects are no longer allowed.** Under rule 1 it reaches none. The same
   holds for an address that names only such projects, and the consent page has to show that.
@@ -559,14 +567,14 @@ Each enhancement is one pull request: its design doc, backend and pages.
 |---|---|---|---|
 | 1 | Antigravity: add its tab | P0 | Now |
 | 2 | Allowed projects: design doc, setting, enforcement and settings page | P0 | This plan is approved |
-| 6 | Short consent page: title, summary and folded full list | P1 | Any time, before 4 |
+| 6 | Short consent page: design doc, title, summary, folded full list, and the permission choice with its enforcement | P1 | Any time, before 4 |
 | 4 | Skipping confirmations: design doc, address options in sign-in, setting, enforcement, settings page, Connect option and consent page | P0 | 2 and 6 |
 | 7 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 4 |
 | 13 | Tool labels for registries | P1 | Any time |
 | 14 | Antigravity plugin: design doc, plugin, and the Remote Agents callback once tested | P1 | 1 |
 | 9 | Customized: design doc, row table, enforcement, settings page and consent page | P1 | 2 and 6 |
 | 8 | Setup: tool tests, connector and failed sign-in log | P2 | 1 |
-| 11 | Connection choices: design doc, enforcement, Connect section and consent page | P2 | 4 and 9 |
+| 11 | Connection choices: design doc, projects at sign-in with their enforcement, Connect section and consent page | P2 | 4, 6 and 9 |
 
 The rows are in the order the work starts, and a number is a name that stays when the order changes.
 There is no 3, 5, 10 or 12: each was the pages of the pull request before it, and is now part of it.
