@@ -92,6 +92,24 @@ type PatchOperation struct {
 	Value any    `json:"value"`
 }
 
+// memberValues returns the group members that the operation adds, removes, or replaces.
+func (op *PatchOperation) memberValues() []any {
+	switch op.Path {
+	case "members":
+		if members, ok := op.Value.([]any); ok {
+			return members
+		}
+	case "":
+		if resource, ok := op.Value.(map[string]any); ok {
+			if members, ok := resource["members"].([]any); ok {
+				return members
+			}
+		}
+	default:
+	}
+	return nil
+}
+
 // PatchRequest represents a SCIM 2.0 PATCH request.
 // Docs: https://datatracker.ietf.org/doc/html/rfc7644#section-3.5.2
 type PatchRequest struct {

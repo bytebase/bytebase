@@ -12,6 +12,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
@@ -39,8 +40,10 @@ func newSCIMServer(t *testing.T, stores *store.Store, workspaceID string, saas b
 	require.NoError(t, err)
 	require.NoError(t, licenses.StoreLicense(ctx, workspaceID, devEnterpriseLicense))
 
+	iamManager, err := iam.NewManager(stores, licenses, saas)
+	require.NoError(t, err)
 	e := echo.New()
-	NewService(stores, licenses, nil, &config.Profile{SaaS: saas}).RegisterDirectorySyncRoutes(e.Group(""))
+	NewService(stores, licenses, iamManager, &config.Profile{SaaS: saas}).RegisterDirectorySyncRoutes(e.Group(""))
 	return e
 }
 

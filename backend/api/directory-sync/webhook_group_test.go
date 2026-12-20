@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
@@ -102,4 +103,121 @@ func TestRejectedPathlessGroupReplacePreservesCache(t *testing.T) {
 	stored, err := stores.GetGroup(ctx, &store.FindGroupMessage{Workspace: "ws", ID: &group.ID})
 	require.NoError(t, err)
 	require.True(t, proto.Equal(before, stored.Payload), "stored group changed: %v", stored.Payload)
+}
+
+func TestSCIMGroupPushMembers(t *testing.T) {
+	ctx := t.Context()
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	e := newSCIMServer(t, stores, "ws", false)
+	createUser := func(email string) *store.UserMessage {
+		user, err := stores.CreateUser(ctx, &store.UserMessage{Email: email})
+		require.NoError(t, err)
+		return user
+	}
+	a, b, c := createUser("a@example.com"), createUser("b@example.com"), createUser("c@example.com")
+	deleted := createUser("deleted@example.com")
+	_, err := stores.DeactivateUser(ctx, deleted, &store.UpdateUserMessage{}, false)
+	require.NoError(t, err)
+
+	member := func(id any) string { return fmt.Sprintf(`{"value":"%v"}`, id) }
+	// 99999999999 is a valid number that does not fit the user ID column.
+	pushed := []string{
+		member(c.ID), member(424242), member("not-a-number"), member("99999999999"), member(deleted.ID), "null",
+		member(a.ID), member(b.ID), member(a.ID),
+	}
+	list := func(members []string) string { return "[" + strings.Join(members, ",") + "]" }
+	resource := func(members []string) string {
+		return fmt.Sprintf(`{"externalId":"team","displayName":"Team","members":%s}`, list(members))
+	}
+	patch := func(op string) func([]string) string {
+		return func(members []string) string {
+			return fmt.Sprintf(`{"Operations":[{"op":%q,"path":"members","value":%s}]}`, op, list(members))
+		}
+	}
+
+	for _, tc := range []struct {
+		name     string
+		method   string
+		existing []string
+		body     func(members []string) string
+		status   int
+		want     []string
+	}{
+		{name: "create", method: http.MethodPost, body: resource, status: http.StatusCreated, want: []string{"c", "a", "b", "a"}},
+		{name: "create over existing", method: http.MethodPost, existing: []string{"old"}, body: resource, status: http.StatusCreated, want: []string{"c", "a", "b", "a"}},
+		{name: "put", method: http.MethodPut, existing: []string{"old"}, body: resource, status: http.StatusOK, want: []string{"c", "a", "b", "a"}},
+		{name: "patch replace", method: http.MethodPatch, existing: []string{"old"}, body: patch("replace"), status: http.StatusOK, want: []string{"c", "a", "b", "a"}},
+		{name: "patch replace without path", method: http.MethodPatch, existing: []string{"old"}, body: func(members []string) string {
+			return fmt.Sprintf(`{"Operations":[{"op":"replace","value":{"members":%s}}]}`, list(members))
+		}, status: http.StatusOK, want: []string{"c", "a", "b", "a"}},
+		{name: "patch add", method: http.MethodPatch, existing: []string{"old", "b"}, body: patch("Add"), status: http.StatusOK, want: []string{"old", "b", "c", "a"}},
+		{name: "patch remove", method: http.MethodPatch, existing: []string{"a", "old", "b", "deleted", "c"}, body: patch("Remove"), status: http.StatusOK, want: []string{"old", "deleted"}},
+		{name: "patch one operation per member", method: http.MethodPatch, existing: []string{"old"}, body: func(members []string) string {
+			var operations []string
+			for _, m := range members {
+				operations = append(operations, fmt.Sprintf(`{"op":"Add","path":"members","value":[%s]}`, m))
+			}
+			return fmt.Sprintf(`{"Operations":%s}`, list(operations))
+		}, status: http.StatusOK, want: []string{"old", "c", "a", "b"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			push := func(members []string) (got []string, queries int) {
+				path := "/workspaces/ws/Groups"
+				if tc.existing != nil {
+					payload := &storepb.GroupPayload{}
+					for _, name := range tc.existing {
+						payload.Members = append(payload.Members, &storepb.GroupMember{Member: "users/" + name + "@example.com"})
+					}
+					_, err := stores.CreateGroup(ctx, &store.GroupMessage{Workspace: "ws", ID: "team", Title: "Team", Payload: payload})
+					require.NoError(t, err)
+				}
+				if tc.method != http.MethodPost {
+					path += "/team"
+				}
+				req := httptest.NewRequestWithContext(ctx, tc.method, path, strings.NewReader(tc.body(members)))
+				req.Header.Set("Authorization", "Bearer "+scimTestToken)
+				res := httptest.NewRecorder()
+				before := metadataQueryCount(t)
+				e.ServeHTTP(res, req)
+				queries = metadataQueryCount(t) - before
+				require.Equal(t, tc.status, res.Code, "%s", res.Body.String())
+				require.JSONEq(t, `{
+					"schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+					"id": "team", "externalId": "team", "email": "", "displayName": "Team",
+					"members": [], "meta": {"resourceType": "Group"}
+				}`, res.Body.String())
+
+				group, err := stores.GetGroup(ctx, &store.FindGroupMessage{Workspace: "ws", ID: new("team")})
+				require.NoError(t, err)
+				for _, m := range group.Payload.Members {
+					got = append(got, strings.TrimSuffix(strings.TrimPrefix(m.Member, "users/"), "@example.com"))
+				}
+				require.NoError(t, stores.DeleteGroup(ctx, "ws", "team"))
+				return got, queries
+			}
+
+			_, oneMember := push([]string{member(c.ID)})
+			got, allMembers := push(pushed)
+			require.Equal(t, tc.want, got)
+			require.Equal(t, oneMember, allMembers, "query count grows with the members pushed")
+		})
+	}
+}
+
+// metadataQueryCount returns how many statements the stores in this process
+// have sent to the metadata database.
+func metadataQueryCount(t *testing.T) int {
+	t.Helper()
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+	var count int
+	for _, family := range families {
+		if family.GetName() != "bytebase_metadata_db_query_duration_seconds" {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			count += int(metric.GetHistogram().GetSampleCount())
+		}
+	}
+	return count
 }
