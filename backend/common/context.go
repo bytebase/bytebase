@@ -71,8 +71,8 @@ type Resource struct {
 // DelegatedGrant is the OAuth2 grant state of the delegated MCP credential a
 // request arrived with on the internal MCP transport. It is grant identity,
 // not authorization state: roles and membership are re-resolved live per
-// request, and nothing enforces on these values yet — P1b's capability gate is
-// the consumer this shape is the contract for.
+// request. The MCP gate narrows the workspace's mode to Scope
+// (auth.EffectiveMCPSetting).
 //
 // Scope and Resource are the grant's STORED values, copied verbatim from the
 // verified credential, and their empty states are load-bearing:
@@ -84,15 +84,14 @@ type Resource struct {
 //     indistinguishable origins: a client that omitted `scope` at consent — a
 //     permanent, steady-state population — or, transiently, a token minted by
 //     a PR-3-era replica during a rolling upgrade, whose grant DID record a
-//     consented scope that the claim predates. Neither may be collapsed into
-//     the pre-grant case: that could widen a consented read-only session to
-//     full legacy semantics. P1b resolves this state most-restrictively.
+//     consented scope that the claim predates. Such a grant follows the
+//     workspace's mode: resolving it most restrictively would turn every
+//     existing connection read-only on upgrade.
 //
 // No store lookup recovers a missing scope, deliberately: the steady-state
-// population has nothing to recover (the grant stored none), the transient
+// population has nothing to recover (the grant stored none), and the transient
 // one self-drains within an access-token lifetime and its refresh-token row
-// is keyed by a (client_id, token_hash) the credential does not carry, and
-// nothing enforces on the value yet.
+// is keyed by a (client_id, token_hash) the credential does not carry.
 type DelegatedGrant struct {
 	// Scope is the consented permission-set name (e.g. "mcp:read-only");
 	// empty in the two states above.

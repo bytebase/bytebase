@@ -10,6 +10,7 @@ import (
 
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -25,10 +26,10 @@ const mcpResourcePath = "/mcp"
 // Metadata-only tier is deferred, so there are two rungs.
 //
 // The scopes are tiers rather than additive permissions, which is why a request
-// naming several of them reduces to the highest one instead of their union. P1a
-// persists and echoes the selected mode; enforcement is P1b, and the consent-time
-// picker that lets a user choose below the requested maximum lands with it.
-var scopeLadder = []string{"mcp:read-only", "mcp:read-write"}
+// naming several of them reduces to the highest one instead of their union. The
+// consent page posts the one mode the person picked, and the MCP gate enforces
+// it (auth.EffectiveMCPSetting).
+var scopeLadder = []string{auth.MCPScopeReadOnly, auth.MCPScopeReadWrite}
 
 // grantParams is the validated resource/scope pair consented for one grant.
 type grantParams struct {
@@ -141,10 +142,13 @@ func checkConsentedResource(values url.Values, consented string) *oauth2Failure 
 }
 
 // checkConsentedScope verifies a token request's `scope` against the consented
-// scope. Omitting it is allowed (the consented scope stands); anything else must
-// match exactly. Narrowing is not supported here either: the grant record is the
-// authority, and changing what a session may do happens on the grant page, never
-// by asking for a different scope at the token endpoint.
+// scope. Omitting it is allowed (the consented scope stands). A request for the
+// consented mode or a wider one gets the consented mode, which the response
+// echoes: a client resends what it first asked for, and the person may have
+// picked less on the consent page, so refusing the wider request would break the
+// connection over the client's habit. A narrower request is refused: the grant
+// record is the authority, and changing what a session may do happens on the
+// consent page, never by asking for a different scope at the token endpoint.
 //
 // The requested value is normalized the same way consent normalized it, so a
 // client that keeps sending its full requested set matches the single mode that
@@ -168,7 +172,7 @@ func checkConsentedScope(values url.Values, consented string) *oauth2Failure {
 	if err != nil {
 		return &oauth2Failure{code: "invalid_scope", description: err.Error(), reason: "invalid_scope"}
 	}
-	if canonical != consented {
+	if slices.Index(scopeLadder, canonical) < slices.Index(scopeLadder, consented) {
 		return &oauth2Failure{
 			code:        "invalid_scope",
 			description: "scope cannot be changed when exchanging or refreshing a token; reconnect to authorize a different scope",
@@ -221,13 +225,12 @@ func validateResource(resource, externalURL string) (string, error) {
 // bound to: the requested maximum, the highest rung named. Returns "" for an
 // empty or whitespace-only request.
 //
-// A set is normal input, not a malformed request. The v1 bootstrap has the 401
-// challenge advertise every mode — it is pre-authentication, so it cannot be
-// capped by a workspace ceiling — and clients therefore ask for everything; the
-// consent picker then selects a mode at or below that maximum (research doc §5.4,
-// "Scope normalization"). Two values are tracked separately: the client's
-// requested maximum, which this produces, and the durable consented grant, which
-// is always exactly one mode.
+// A set is normal input, not a malformed request, though most clients send no
+// scope at all: neither the 401 challenge nor the metadata advertises one. The
+// consent page posts the person's one pick, which may be below the client's
+// requested maximum. Two values are tracked separately: the client's requested
+// maximum, which this produces, and the durable consented grant, which is always
+// exactly one mode.
 //
 // Unknown tokens are rejected rather than dropped, so a client never believes it
 // holds something we did not grant.

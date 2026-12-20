@@ -1342,6 +1342,46 @@ func TestMCPGateUnderAReadOnlyCeiling(t *testing.T) {
 	})
 }
 
+// TestMCPGateUnderAReadOnlyGrant holds a connection approved as Read only to
+// reads in a Read-write workspace, and stamps the narrowed setting for every
+// later reader: the SQL clamp and the server info an AI tool reads.
+func TestMCPGateUnderAReadOnlyGrant(t *testing.T) {
+	grantContext := func(class v1pb.MCPMethodClass, scope string) *common.AuthContext {
+		return &common.AuthContext{MCPMethodClass: class, DelegatedGrant: &common.DelegatedGrant{Scope: scope}}
+	}
+
+	t.Run("a READ method is served under the narrowed setting", func(t *testing.T) {
+		got := invokeMCPGate(t, readWriteCeiling(), grantContext(v1pb.MCPMethodClass_READ, auth.MCPScopeReadOnly),
+			v1connect.DatabaseServiceGetDatabaseProcedure, connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+		require.NoError(t, got.err)
+		require.True(t, got.dispatched)
+		settings, ok := mcpSettingsFromContext(got.dispatchedCtx)
+		require.True(t, ok)
+		require.Equal(t, storepb.MCPSetting_READ_ONLY, settings.Capability)
+		require.True(t, mcpNarrowedByGrant(got.dispatchedCtx))
+	})
+
+	t.Run("a WRITE method is refused, naming the connection and not the admin", func(t *testing.T) {
+		got := invokeMCPGate(t, readWriteCeiling(), grantContext(v1pb.MCPMethodClass_WRITE, auth.MCPScopeReadOnly),
+			v1connect.SheetServiceCreateSheetProcedure, connect.NewRequest(&v1pb.CreateSheetRequest{}))
+		require.Error(t, got.err)
+		require.False(t, got.dispatched)
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+		require.Contains(t, got.err.Error(), "approved as Read only")
+		require.Contains(t, got.err.Error(), auth.MCPGrantReadOnlyWayOut)
+		require.NotContains(t, got.err.Error(), "raise the MCP ceiling")
+		require.True(t, got.auditMarked)
+	})
+
+	t.Run("a Read and write grant is served a WRITE method", func(t *testing.T) {
+		got := invokeMCPGate(t, readWriteCeiling(), grantContext(v1pb.MCPMethodClass_WRITE, auth.MCPScopeReadWrite),
+			v1connect.SheetServiceCreateSheetProcedure, connect.NewRequest(&v1pb.CreateSheetRequest{}))
+		require.NoError(t, got.err)
+		require.True(t, got.dispatched)
+		require.False(t, mcpNarrowedByGrant(got.dispatchedCtx))
+	})
+}
+
 // TestMCPGateFailsClosedOnTheCeiling covers the two states where the workspace
 // has a ceiling the gate cannot act on. Both refuse: a policy that cannot be
 // read is not a policy that permits.

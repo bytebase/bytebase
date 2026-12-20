@@ -362,6 +362,20 @@ func TestMCPClampRefusesWhatItCannotShowIsARead(t *testing.T) {
 	}
 }
 
+// TestMCPClampNamesAReadOnlyGrant words the refusal for a connection approved as
+// Read only in a Read-write workspace: the admin cannot help, the person can.
+func TestMCPClampNamesAReadOnlyGrant(t *testing.T) {
+	ctx := withMCPNarrowedByGrant(context.Background())
+	err := refuseNonReadOnlyStatement(ctx, storepb.Engine_POSTGRES, "DELETE FROM t")
+	require.Error(t, err)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	require.Contains(t, err.Error(), "this MCP connection was approved as Read only")
+	require.Contains(t, err.Error(), auth.MCPGrantReadOnlyWayOut)
+	require.Contains(t, err.Error(), "Bytebase console")
+	require.NotContains(t, err.Error(), "raise the MCP ceiling")
+	require.NotContains(t, err.Error(), "workspace's MCP capability ceiling is READ_ONLY")
+}
+
 // TestMCPClampBatchTailIsClassifiedOnEveryEngine walks one adversarial batch —
 // a leading read with a write behind it — across every engine that has a
 // classifier, and pins that every engine catches the trailing write.

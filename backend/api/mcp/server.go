@@ -525,7 +525,7 @@ func requiresUserInteraction() mcp.Meta {
 // to the model's prompt for the whole session (MCP InitializeResult
 // instructions). One server serves every workspace, and an admin can change a
 // workspace's MCP access policy at any time, so they name no workspace and
-// assume no mode.
+// assume no mode, neither the workspace's nor the connection's.
 const serverInstructions = `Bytebase governs access to databases and changes to them. Every call is also limited by the workspace's MCP access policy.
 
 Choose the tool by task:
@@ -535,7 +535,7 @@ Choose the tool by task:
 - Change a database: propose_database_change, the easiest way into the governed workflow. It creates the plan and the issue and runs the plan checks; approval and rollout follow the project's policy. ` + singleDatabaseLimit + `
 - Anything else: a tool whose description covers the task; failing that, search_api to find the operation and its request schema, then call_api.
 
-When the workspace's MCP access policy is Read-write, query_database can also run DML and DDL, as far as the engine and the account's permissions allow; call_api refuses them. They take effect at once, without an issue or approval. Use propose_database_change for any change that should be reviewed, or when a write fails on a read-only data source.
+When the MCP access policy and this connection both allow writes, query_database can also run DML and DDL, as far as the engine and the account's permissions allow; call_api refuses them. They take effect at once, without an issue or approval. Use propose_database_change for any change that should be reviewed, or when a write fails on a read-only data source.
 
 When Bytebase refuses a call, the error states the reason and may name a next step, such as a tool to use.`
 
@@ -623,8 +623,7 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		// bearer stops at this boundary: internal API requests mint their own
 		// credential from this identity and never see the bearer. Grant state is
 		// copied verbatim from the inbound token — empty for legacy sessions
-		// (common.DelegatedGrant documents the empty-state semantics; P1b
-		// resolves them). Identity only, no roles: downstream authorization
+		// (common.DelegatedGrant documents the empty-state semantics). Identity only, no roles: downstream authorization
 		// re-resolves live exactly as for a public request.
 		//
 		// Built before the ceiling is read so a refused request carries the same

@@ -242,10 +242,8 @@ func TestMCPCannotDeleteWorkspace(t *testing.T) {
 // client performs: RFC 7591 dynamic client registration, PKCE consent, code
 // exchange. Both admissions reach these handlers, so both have to be refused.
 //
-// The grant here consents to mcp:read-only and still reaches two mutating
-// handlers, because nothing enforces the consented scope yet (see
-// common.DelegatedGrant — P1b's capability gate is the intended consumer). A
-// read-only grant is therefore no substitute for this guard.
+// The grant here consents to mcp:read-write, the widest mode, so its refusal
+// cannot come from the grant's mode.
 func TestMCPOAuthSessionCannotLeaveOrDeleteWorkspace(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)

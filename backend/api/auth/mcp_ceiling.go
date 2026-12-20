@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
+
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -148,6 +150,34 @@ func MCPServingClasses() map[storepb.MCPSetting_Capability][]v1pb.MCPMethodClass
 	return maps.Clone(mcpServingClasses)
 }
 
+// The modes a person grants an MCP connection on the consent page, stored as the
+// grant's scope.
+const (
+	MCPScopeReadOnly  = "mcp:read-only"
+	MCPScopeReadWrite = "mcp:read-write"
+)
+
+// EffectiveMCPSetting narrows a workspace's setting to the mode its grant was
+// approved with, so a connection does no more than the narrower of the two.
+// byGrant reports that the grant, not the workspace, is the narrower one. A
+// grant with no stored mode follows the workspace, as do every state but a
+// read-write workspace, which is the only one a grant can narrow.
+func EffectiveMCPSetting(settings *storepb.MCPSetting, grantScope string) (_ *storepb.MCPSetting, byGrant bool) {
+	if settings == nil || grantScope != MCPScopeReadOnly || settings.Capability != storepb.MCPSetting_READ_WRITE {
+		return settings, false
+	}
+	narrowed, ok := proto.Clone(settings).(*storepb.MCPSetting)
+	if !ok {
+		return settings, false
+	}
+	narrowed.Capability = storepb.MCPSetting_READ_ONLY
+	return narrowed, true
+}
+
+// MCPGrantReadOnlyWayOut is what a refusal caused by a Read only grant tells the
+// caller to do. Only a person can widen a grant, by connecting again.
+const MCPGrantReadOnlyWayOut = "To allow it, connect again and choose Read and write where the consent page offers it"
+
 // MCPCeilingRefusal is why a workspace's ceiling does not serve a method.
 type MCPCeilingRefusal struct {
 	// Verdict is what the read of the ceiling meant. It is MCPCeilingServes when
@@ -156,6 +186,9 @@ type MCPCeilingRefusal struct {
 	// Reason is the sentence the caller is told, lowercase past the procedure
 	// and unterminated.
 	Reason string
+	// ByGrant reports that the connection's Read only grant refused it, not the
+	// workspace's ceiling.
+	ByGrant bool
 }
 
 // IsPolicy reports whether the refusal is a decision about the workspace, which
@@ -166,7 +199,8 @@ func (r *MCPCeilingRefusal) IsPolicy() bool {
 }
 
 // RefuseMCPMethodByCeiling holds a method's class against a read of the
-// workspace's ceiling, and returns nil when the ceiling serves it. The
+// workspace's ceiling, narrowed to the grant's mode by EffectiveMCPSetting, and
+// returns nil when the result serves it. The
 // per-request gate enforces it; a tool that asks the user to confirm a write
 // reads it first, so both give one answer in one wording.
 //
@@ -174,8 +208,9 @@ func (r *MCPCeilingRefusal) IsPolicy() bool {
 // so a mode that serves nothing reads as an ordinary per-method denial naming
 // the class — the more useful answer at a per-method door than a
 // workspace-level sentence.
-func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, procedure string, class v1pb.MCPMethodClass) *MCPCeilingRefusal {
+func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, grantScope, procedure string, class v1pb.MCPMethodClass) *MCPCeilingRefusal {
 	verdict := ClassifyMCPCeiling(settings, readErr)
+	settings, byGrant := EffectiveMCPSetting(settings, grantScope)
 	switch verdict {
 	case MCPCeilingServes, MCPCeilingDisabled:
 	default:
@@ -192,6 +227,12 @@ func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, proce
 	}
 	if slices.Contains(served, class) {
 		return nil
+	}
+	if byGrant {
+		return &MCPCeilingRefusal{Verdict: verdict, ByGrant: true, Reason: fmt.Sprintf(
+			"%s is a %v method and this MCP connection was approved as Read only. "+
+				"%s, or perform this action signed in to the Bytebase console instead",
+			procedure, class, MCPGrantReadOnlyWayOut)}
 	}
 	return &MCPCeilingRefusal{Verdict: verdict, Reason: fmt.Sprintf(
 		"%s is a %v method and this workspace's MCP capability ceiling is %v, which serves %s. "+

@@ -271,6 +271,13 @@ func readOnlyRefusal(procedure string) string {
 // api. A nil user is a client that cannot show a form.
 func connectToGatedServer(t *testing.T, api http.Handler, stores *ceilingStore, user *asker) (*Server, *gatedAPI, *mcp.ClientSession) {
 	t.Helper()
+	return connectToGatedServerWithScope(t, api, stores, user, "mcp:read-write")
+}
+
+// connectToGatedServerWithScope is connectToGatedServer with the grant
+// approved as scope.
+func connectToGatedServerWithScope(t *testing.T, api http.Handler, stores *ceilingStore, user *asker, scope string) (*Server, *gatedAPI, *mcp.ClientSession) {
+	t.Helper()
 	gated := &gatedAPI{t: t, gate: apiv1.NewInternalMCPGateInterceptor(stores), next: api}
 	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
 	s, err := newServerWithStore(stores, profile, revalidationSecret, gated)
@@ -284,7 +291,7 @@ func connectToGatedServer(t *testing.T, api http.Handler, stores *ceilingStore, 
 	if user != nil {
 		opts = &mcp.ClientOptions{ElicitationHandler: user.handle}
 	}
-	token := mintMCPToken(t, "alice@example.com", "client-A", "ws-test", "mcp:read-write", time.Hour)
+	token := mintMCPToken(t, "alice@example.com", "client-A", "ws-test", scope, time.Hour)
 	return s, gated, connectLegacy(t, ts.URL+mcpResourcePath, token, opts)
 }
 
@@ -384,6 +391,29 @@ func TestConfirmedToolsRefuseUnderAReadOnlyCeilingBeforeAsking(t *testing.T) {
 				require.Empty(t, stores.auditRows, "and not stored")
 			})
 		}
+	}
+}
+
+// TestConfirmedToolsRefuseAReadOnlyGrantBeforeAsking holds a connection approved
+// as Read only to reads in a Read-write workspace, before any form is sent, and
+// names the connection rather than the admin.
+func TestConfirmedToolsRefuseAReadOnlyGrantBeforeAsking(t *testing.T) {
+	for _, tool := range confirmedTools(t) {
+		t.Run(tool.name, func(t *testing.T) {
+			stores := newCeilingStore(storepb.MCPSetting_READ_WRITE)
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			_, gated, session := connectToGatedServerWithScope(t, tool.api, stores, user, "mcp:read-only")
+
+			res := callConfirmedTool(t, session, tool.call)
+			require.True(t, res.IsError)
+			refused := resultToolError(t, res)
+			require.Equal(t, "PERMISSION_DENIED", refused.Code)
+			require.Contains(t, refused.Message, tool.procedure+" is a WRITE method and this MCP connection was approved as Read only")
+			require.Contains(t, refused.Message, auth.MCPGrantReadOnlyWayOut)
+			require.NotContains(t, refused.Message, "raise the MCP ceiling")
+			require.Zero(t, user.asked.Load(), "no form is sent")
+			require.Zero(t, gated.attempted.Load(), "no write is attempted")
+		})
 	}
 }
 

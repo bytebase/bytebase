@@ -386,9 +386,8 @@ func TestOAuth2GrantLifecycle(t *testing.T) {
 	})
 
 	t.Run("a requested scope set is consented as its maximum", func(t *testing.T) {
-		// One `scope` value naming both tiers, which is what the v1 bootstrap
-		// produces — the 401 challenge advertises every mode
-		// pre-authentication, so clients ask for all of them. The set resolves
+		// One `scope` value naming both tiers, as a client that asks for every
+		// mode sends it. The set resolves
 		// to one stored mode; a multi-mode string must never reach the grant
 		// record. And the client can keep sending the set it asked for: it
 		// normalizes to the same mode, so the exchange matches.

@@ -648,6 +648,9 @@ func TestInitializeServesInstructions(t *testing.T) {
 	for _, name := range []string{"query_database", "get_schema", "propose_database_change", "search_api", "call_api"} {
 		require.Contains(t, serverInstructions, name)
 	}
+	// The same instructions reach every session, so where they say writes run
+	// they name both limits: the workspace's mode and the connection's.
+	require.Contains(t, serverInstructions, "When the MCP access policy and this connection both allow writes, query_database can also run DML and DDL")
 	for _, tool := range tools {
 		require.NotEqual(t, "get_skill", tool.Name)
 	}

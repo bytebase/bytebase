@@ -135,7 +135,8 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling, so %s", procedure, unasked.notDone)
 	}
 	settings, readErr := s.store.GetMCPSettings(ctx, workspace)
-	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, procedure, class)
+	delegated, _ := getDelegatedIdentity(ctx)
+	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, delegated.Scope, procedure, class)
 	if refusal == nil {
 		return s.checkWriteProjects(ctx, w, workspace, settings, unasked)
 	}
