@@ -6462,9 +6462,9 @@ When paginating, all other parameters provided to `ListUsers` must match the cal
 | show_deleted | [bool](#bool) |  | Show deleted users if specified. |
 | filter | [string](#string) |  | Filter is used to filter users returned in the list. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Supported filter: - name: the user name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the user email, support &#34;==&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator. - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
+Supported filter: - name: the user name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the user email, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator. - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
 
-For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) email == &#34;ed@bytebase.com&#34; email.contains(&#34;ed&#34;) state == &#34;DELETED&#34; project == &#34;projects/sample-project&#34; You can combine filter conditions like: name.contains(&#34;ed&#34;) &amp;&amp; project == &#34;projects/sample-project&#34; (name == &#34;ed&#34; || email == &#34;ed@bytebase.com&#34;) &amp;&amp; project == &#34;projects/sample-project&#34; |
+For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) email == &#34;ed@bytebase.com&#34; email in [&#34;ed@bytebase.com&#34;] email.contains(&#34;ed&#34;) state == &#34;DELETED&#34; project == &#34;projects/sample-project&#34; You can combine filter conditions like: name.contains(&#34;ed&#34;) &amp;&amp; project == &#34;projects/sample-project&#34; (name == &#34;ed&#34; || email == &#34;ed@bytebase.com&#34;) &amp;&amp; project == &#34;projects/sample-project&#34; |
 
 
 
@@ -13227,9 +13227,9 @@ When paginating, all other parameters provided to `ListServiceAccounts` must mat
 | show_deleted | [bool](#bool) |  | Show deleted service accounts if specified. |
 | filter | [string](#string) |  | Filter is used to filter service accounts returned in the list. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Supported filter: - name: the service account name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the service account email, support &#34;==&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator.
+Supported filter: - name: the service account name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the service account email, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator.
 
-For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) state == &#34;DELETED&#34; email == &#34;ed@service.bytebase.com&#34; email.contains(&#34;ed&#34;) |
+For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) state == &#34;DELETED&#34; email == &#34;ed@service.bytebase.com&#34; email in [&#34;ed@service.bytebase.com&#34;] email.contains(&#34;ed&#34;) |
 
 
 
@@ -14129,9 +14129,9 @@ When paginating, all other parameters provided to `ListWorkloadIdentities` must 
 | show_deleted | [bool](#bool) |  | Show deleted workload identities if specified. |
 | filter | [string](#string) |  | Filter is used to filter workload identities returned in the list. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Supported filter: - name: the workload identity name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the workload identity email, support &#34;==&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator.
+Supported filter: - name: the workload identity name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the workload identity email, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator.
 
-For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) state == &#34;DELETED&#34; email == &#34;ed@workload.bytebase.com&#34; email.contains(&#34;ed&#34;) |
+For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) state == &#34;DELETED&#34; email == &#34;ed@workload.bytebase.com&#34; email in [&#34;ed@workload.bytebase.com&#34;] email.contains(&#34;ed&#34;) |
 
 
 

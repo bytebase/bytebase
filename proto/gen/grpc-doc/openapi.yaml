@@ -23843,7 +23843,7 @@ paths:
 
              Supported filter:
              - name: the service account name, support "==" and ".contains()" operator.
-             - email: the service account email, support "==" and ".contains()" operator.
+             - email: the service account email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -23851,6 +23851,7 @@ paths:
              name.contains("ed")
              state == "DELETED"
              email == "ed@service.bytebase.com"
+             email in ["ed@service.bytebase.com"]
              email.contains("ed")
           schema:
             type: string
@@ -24159,7 +24160,7 @@ paths:
 
              Supported filter:
              - name: the workload identity name, support "==" and ".contains()" operator.
-             - email: the workload identity email, support "==" and ".contains()" operator.
+             - email: the workload identity email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -24167,6 +24168,7 @@ paths:
              name.contains("ed")
              state == "DELETED"
              email == "ed@workload.bytebase.com"
+             email in ["ed@workload.bytebase.com"]
              email.contains("ed")
           schema:
             type: string
@@ -25167,7 +25169,7 @@ paths:
 
              Supported filter:
              - name: the user name, support "==" and ".contains()" operator.
-             - email: the user email, support "==" and ".contains()" operator.
+             - email: the user email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
 
@@ -25175,6 +25177,7 @@ paths:
              name == "ed"
              name.contains("ed")
              email == "ed@bytebase.com"
+             email in ["ed@bytebase.com"]
              email.contains("ed")
              state == "DELETED"
              project == "projects/sample-project"
@@ -26320,7 +26323,7 @@ paths:
 
              Supported filter:
              - name: the service account name, support "==" and ".contains()" operator.
-             - email: the service account email, support "==" and ".contains()" operator.
+             - email: the service account email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -26328,6 +26331,7 @@ paths:
              name.contains("ed")
              state == "DELETED"
              email == "ed@service.bytebase.com"
+             email in ["ed@service.bytebase.com"]
              email.contains("ed")
           schema:
             type: string
@@ -26476,7 +26480,7 @@ paths:
 
              Supported filter:
              - name: the workload identity name, support "==" and ".contains()" operator.
-             - email: the workload identity email, support "==" and ".contains()" operator.
+             - email: the workload identity email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -26484,6 +26488,7 @@ paths:
              name.contains("ed")
              state == "DELETED"
              email == "ed@workload.bytebase.com"
+             email in ["ed@workload.bytebase.com"]
              email.contains("ed")
           schema:
             type: string
@@ -35368,7 +35373,7 @@ components:
 
              Supported filter:
              - name: the service account name, support "==" and ".contains()" operator.
-             - email: the service account email, support "==" and ".contains()" operator.
+             - email: the service account email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -35376,6 +35381,7 @@ components:
              name.contains("ed")
              state == "DELETED"
              email == "ed@service.bytebase.com"
+             email in ["ed@service.bytebase.com"]
              email.contains("ed")
       title: ListServiceAccountsRequest
       additionalProperties: false
@@ -35496,7 +35502,7 @@ components:
 
              Supported filter:
              - name: the user name, support "==" and ".contains()" operator.
-             - email: the user email, support "==" and ".contains()" operator.
+             - email: the user email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
 
@@ -35504,6 +35510,7 @@ components:
              name == "ed"
              name.contains("ed")
              email == "ed@bytebase.com"
+             email in ["ed@bytebase.com"]
              email.contains("ed")
              state == "DELETED"
              project == "projects/sample-project"
@@ -35569,7 +35576,7 @@ components:
 
              Supported filter:
              - name: the workload identity name, support "==" and ".contains()" operator.
-             - email: the workload identity email, support "==" and ".contains()" operator.
+             - email: the workload identity email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -35577,6 +35584,7 @@ components:
              name.contains("ed")
              state == "DELETED"
              email == "ed@workload.bytebase.com"
+             email in ["ed@workload.bytebase.com"]
              email.contains("ed")
       title: ListWorkloadIdentitiesRequest
       additionalProperties: false

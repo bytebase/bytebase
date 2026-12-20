@@ -69,6 +69,26 @@ func GetAccountListFilter(filter string) (*AccountListFilter, error) {
 		}
 	}
 
+	parseToEmailsSQL := func(value any) (*qb.Query, error) {
+		rawEmails, ok := value.([]any)
+		if !ok {
+			return nil, errors.Errorf("invalid email filter %v", value)
+		}
+		if len(rawEmails) == 0 {
+			return nil, errors.Errorf("empty email filter")
+		}
+		emails := make([]string, 0, len(rawEmails))
+		for _, rawEmail := range rawEmails {
+			email, ok := rawEmail.(string)
+			if !ok {
+				return nil, errors.Errorf("invalid email filter %v", rawEmail)
+			}
+			// Emails are stored in lower case.
+			emails = append(emails, strings.ToLower(email))
+		}
+		return qb.Q().Space("email = ANY(?)", emails), nil
+	}
+
 	getFilter = func(expr celast.Expr) (*qb.Query, error) {
 		q := qb.Q()
 		switch expr.Kind() {
@@ -96,6 +116,12 @@ func GetAccountListFilter(filter string) (*AccountListFilter, error) {
 			case celoperators.Equals:
 				variable, value := getVariableAndValueFromExpr(expr)
 				return parseToSQL(variable, value)
+			case celoperators.In:
+				variable, value := getVariableAndValueFromExpr(expr)
+				if variable != "email" {
+					return nil, errors.Errorf(`only "email" supports "in" operator, but found %q`, variable)
+				}
+				return parseToEmailsSQL(value)
 			case celoverloads.Contains:
 				variable := expr.AsCall().Target().AsIdent()
 				args := expr.AsCall().Args()

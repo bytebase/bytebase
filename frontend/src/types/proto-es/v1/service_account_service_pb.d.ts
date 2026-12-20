@@ -176,7 +176,7 @@ export declare type ListServiceAccountsRequest = Message<"bytebase.v1.ListServic
    *
    * Supported filter:
    * - name: the service account name, support "==" and ".contains()" operator.
-   * - email: the service account email, support "==" and ".contains()" operator.
+   * - email: the service account email, support "==", "in [xx]" and ".contains()" operator.
    * - state: check State enum for values, support "==" operator.
    *
    * For example:
@@ -184,6 +184,7 @@ export declare type ListServiceAccountsRequest = Message<"bytebase.v1.ListServic
    * name.contains("ed")
    * state == "DELETED"
    * email == "ed@service.bytebase.com"
+   * email in ["ed@service.bytebase.com"]
    * email.contains("ed")
    *
    * @generated from field: string filter = 5;
