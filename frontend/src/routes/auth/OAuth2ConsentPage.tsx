@@ -23,6 +23,7 @@ import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
 import { consentClientName } from "./consentClientName";
 import {
   MCP_CONSENT_ACTION_CLASS,
+  MCP_CONSENT_FOOTER_LINE_CLASS,
   MCPConsentActions,
   MCPConsentCard,
   MCPConsentFact,
@@ -397,7 +398,7 @@ export function OAuth2ConsentPage() {
           )}
           <p
             data-testid="oauth2-consent-name-line"
-            className="border-t border-block-border px-4 py-2 text-xs text-control sm:px-6"
+            className={MCP_CONSENT_FOOTER_LINE_CLASS}
           >
             <NamedText
               i18nKey="oauth2.consent.mcp.unverified"

@@ -4405,9 +4405,9 @@
           "title": "The access policy could not be read"
         },
         "save": "Save policy",
-        "saved": "Policy saved. {{mode}} applies to every session's next request. Connections approved as Read only stay Read only.",
-        "tightening": "Applies to every running session's next request. Connections approved as Read only stay Read only.",
-        "tightening-change": "{{from}} → {{to}} applies to every running session's next request. Connections approved as Read only stay Read only.",
+        "saved": "Policy saved. {{mode}} applies to every session's next request. Raising the policy never widens a connection approved as Read only.",
+        "tightening": "Applies to every running session's next request. Raising the policy never widens a connection approved as Read only.",
+        "tightening-change": "{{from}} → {{to}} applies to every running session's next request. Raising the policy never widens a connection approved as Read only.",
         "title": "Access policy",
         "unreadable": {
           "description": "This workspace stores a capability value this build does not understand. Every MCP connection is being refused. Pick a mode and save to set it right.",

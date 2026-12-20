@@ -4405,9 +4405,9 @@
           "title": "Không đọc được chính sách truy cập"
         },
         "save": "Lưu chính sách",
-        "saved": "Đã lưu chính sách. {{mode}} áp dụng cho yêu cầu kế tiếp của mọi phiên. Các kết nối được chấp thuận ở chế độ Chỉ đọc vẫn giữ Chỉ đọc.",
-        "tightening": "Áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Các kết nối được chấp thuận ở chế độ Chỉ đọc vẫn giữ Chỉ đọc.",
-        "tightening-change": "{{from}} → {{to}} áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Các kết nối được chấp thuận ở chế độ Chỉ đọc vẫn giữ Chỉ đọc.",
+        "saved": "Đã lưu chính sách. {{mode}} áp dụng cho yêu cầu kế tiếp của mọi phiên. Nâng chính sách không bao giờ mở rộng một kết nối được chấp thuận ở chế độ Chỉ đọc.",
+        "tightening": "Áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Nâng chính sách không bao giờ mở rộng một kết nối được chấp thuận ở chế độ Chỉ đọc.",
+        "tightening-change": "{{from}} → {{to}} áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Nâng chính sách không bao giờ mở rộng một kết nối được chấp thuận ở chế độ Chỉ đọc.",
         "title": "Chính sách truy cập",
         "unreadable": {
           "description": "Không gian làm việc này lưu một giá trị năng lực mà bản dựng hiện tại không hiểu. Mọi kết nối MCP đều bị từ chối. Hãy chọn một chế độ và lưu để sửa lại.",

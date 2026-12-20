@@ -1,5 +1,7 @@
+import type { TFunction } from "i18next";
 import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { ChoiceCard } from "@/components/instance/ChoiceCard";
 import { MCPCapabilityList } from "@/components/mcp/MCPCapabilityList";
 import type { MCPCapabilityCategory } from "@/components/mcp/mcpCapabilityRows";
 import {
@@ -13,9 +15,14 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { RadioGroup } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
 import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  MCP_CONSENT_FACT_CLASS,
+  MCP_CONSENT_FACT_COLUMN_CLASS,
+  MCP_CONSENT_FOOTER_LINE_CLASS,
+} from "./MCPConsentCard";
 
 /** The scope the consent form posts, one per mode a person can pick. */
 export type MCPConsentPermissionScope = "mcp:read-only" | "mcp:read-write";
@@ -27,15 +34,10 @@ export const consentPermissionMode = (
     ? MCPSetting_Capability.READ_WRITE
     : MCPSetting_Capability.READ_ONLY;
 
-const PERMISSION_KEY: Record<MCPConsentPermissionScope, string> = {
-  "mcp:read-only": "read-only",
-  "mcp:read-write": "read-write",
-};
-
-const permissionTitleKey = (mode: MCPServingMode) =>
+const permissionTitle = (t: TFunction, mode: MCPServingMode) =>
   mode === MCPSetting_Capability.READ_WRITE
-    ? "oauth2.consent.mcp.permission.read-write.title"
-    : "oauth2.consent.mcp.permission.read-only.title";
+    ? t("oauth2.consent.mcp.permission.read-write.title")
+    : t("oauth2.consent.mcp.permission.read-only.title");
 
 const SECTION_HEADING_CLASS = "text-base font-semibold text-main";
 const PERMISSION_HEADING_ID = "oauth2-consent-permission";
@@ -64,30 +66,22 @@ export function MCPConsentPermission({
           value={value}
           onValueChange={(next) => onChange(next as MCPConsentPermissionScope)}
           aria-labelledby={PERMISSION_HEADING_ID}
-          className="flex-col items-stretch gap-0 overflow-hidden rounded-sm border border-control-border"
+          className="flex-col items-stretch gap-2"
         >
-          {(["mcp:read-only", "mcp:read-write"] as const).map((scope) => (
-            <RadioGroupItem
-              key={scope}
-              value={scope}
-              className={cn(
-                "items-start gap-x-3 px-3 py-2.5 not-first:border-t not-first:border-block-border",
-                value === scope && "bg-accent/5"
-              )}
-              radioClassName="mt-0.5"
-            >
-              <span className="block text-main">
-                {t(
-                  `oauth2.consent.mcp.permission.${PERMISSION_KEY[scope]}.title`
-                )}
-              </span>
-              <span className="block text-xs text-control-light">
-                {t(
-                  `oauth2.consent.mcp.permission.${PERMISSION_KEY[scope]}.description`
-                )}
-              </span>
-            </RadioGroupItem>
-          ))}
+          <ChoiceCard
+            value="mcp:read-only"
+            title={t("oauth2.consent.mcp.permission.read-only.title")}
+            description={t(
+              "oauth2.consent.mcp.permission.read-only.description"
+            )}
+          />
+          <ChoiceCard
+            value="mcp:read-write"
+            title={t("oauth2.consent.mcp.permission.read-write.title")}
+            description={t(
+              "oauth2.consent.mcp.permission.read-write.description"
+            )}
+          />
         </RadioGroup>
       ) : (
         <p className="text-sm text-main">
@@ -99,13 +93,21 @@ export function MCPConsentPermission({
 }
 
 /** The summary's rows, by the plan's plain names (D12). */
-const SUMMARY_GROUPS: readonly {
-  readonly key: string;
+const summaryGroups = (
+  t: TFunction
+): readonly {
+  readonly label: string;
   readonly categories: readonly MCPCapabilityCategory[];
-}[] = [
-  { key: "databases", categories: ["databases"] },
-  { key: "changes", categories: ["changes"] },
-  { key: "workspace", categories: ["workspace", "policies"] },
+}[] => [
+  {
+    label: t("oauth2.consent.mcp.summary.databases"),
+    categories: ["databases"],
+  },
+  { label: t("oauth2.consent.mcp.summary.changes"), categories: ["changes"] },
+  {
+    label: t("oauth2.consent.mcp.summary.workspace"),
+    categories: ["workspace", "policies"],
+  },
 ];
 
 const servesWritesIn = (
@@ -131,18 +133,25 @@ export function MCPConsentSummary({ mode }: { readonly mode: MCPServingMode }) {
         {t("oauth2.consent.mcp.summary.title")}
       </h2>
       <dl className="flex flex-col gap-1.5 text-sm">
-        {SUMMARY_GROUPS.map((group) => (
-          <div key={group.key} className="flex flex-col sm:flex-row sm:gap-6">
-            <dt className="font-medium text-main sm:w-58 sm:shrink-0">
-              {t(`oauth2.consent.mcp.summary.${group.key}`)}
+        {summaryGroups(t).map((group) => (
+          <div
+            key={group.label}
+            className={cn("flex flex-col sm:flex-row", MCP_CONSENT_FACT_CLASS)}
+          >
+            <dt
+              className={cn(
+                "font-medium text-main",
+                MCP_CONSENT_FACT_COLUMN_CLASS
+              )}
+            >
+              {group.label}
             </dt>
             <dd className="text-control">
-              {t(
-                permissionTitleKey(
-                  servesWritesIn(mode, group.categories)
-                    ? MCPSetting_Capability.READ_WRITE
-                    : MCPSetting_Capability.READ_ONLY
-                )
+              {permissionTitle(
+                t,
+                servesWritesIn(mode, group.categories)
+                  ? MCPSetting_Capability.READ_WRITE
+                  : MCPSetting_Capability.READ_ONLY
               )}
             </dd>
           </div>
@@ -197,7 +206,7 @@ export function MCPConsentFullList({
 export function MCPConsentCaption() {
   const { t } = useTranslation();
   return (
-    <p className="border-t border-block-border px-4 py-2 text-xs text-control sm:px-6">
+    <p className={MCP_CONSENT_FOOTER_LINE_CLASS}>
       {t("oauth2.consent.mcp.caption")}
     </p>
   );

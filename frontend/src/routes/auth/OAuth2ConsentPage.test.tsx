@@ -913,6 +913,7 @@ describe("OAuth2ConsentPage", () => {
     expect(body.firstElementChild).toBe(alert);
     expect(alert.nextElementSibling).toHaveTextContent("oauth2.consent.mcp.undisclosed.policy-label");
     expect(body.previousElementSibling).toHaveTextContent("oauth2.consent.workspace-label");
+    expect(body.previousElementSibling).toHaveTextContent("dana@example.com");
     const retry = within(alert).getByRole("button", {
       name: "oauth2.consent.mcp.undisclosed.unknown.retry",
     });

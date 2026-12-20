@@ -4405,9 +4405,9 @@
           "title": "No se pudo leer la política de acceso"
         },
         "save": "Guardar política",
-        "saved": "Política guardada. {{mode}} se aplica a la siguiente solicitud de cada sesión. Las conexiones aprobadas como Solo lectura siguen siendo de Solo lectura.",
-        "tightening": "Se aplica a la siguiente solicitud de cada sesión en curso. Las conexiones aprobadas como Solo lectura siguen siendo de Solo lectura.",
-        "tightening-change": "{{from}} → {{to}} se aplica a la siguiente solicitud de cada sesión en curso. Las conexiones aprobadas como Solo lectura siguen siendo de Solo lectura.",
+        "saved": "Política guardada. {{mode}} se aplica a la siguiente solicitud de cada sesión. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
+        "tightening": "Se aplica a la siguiente solicitud de cada sesión en curso. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
+        "tightening-change": "{{from}} → {{to}} se aplica a la siguiente solicitud de cada sesión en curso. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
         "title": "Política de acceso",
         "unreadable": {
           "description": "Este espacio de trabajo almacena un valor de capacidad que esta versión no entiende. Se rechaza toda conexión MCP. Elija un modo y guarde para corregirlo.",

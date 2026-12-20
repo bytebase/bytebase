@@ -199,8 +199,18 @@ export function MCPConsentActions({
   );
 }
 
-const FACT_CLASS = "sm:gap-6";
-const FACT_LABEL_CLASS = "text-control-light sm:w-58 sm:shrink-0 sm:text-sm";
+/** The gap and label column shared by the header's facts and the body's summary. */
+export const MCP_CONSENT_FACT_CLASS = "sm:gap-6";
+export const MCP_CONSENT_FACT_COLUMN_CLASS = "sm:w-58 sm:shrink-0";
+const FACT_CLASS = MCP_CONSENT_FACT_CLASS;
+const FACT_LABEL_CLASS = cn(
+  "text-control-light sm:text-sm",
+  MCP_CONSENT_FACT_COLUMN_CLASS
+);
+
+/** A line of small print in the footer, ruled off from what is above it. */
+export const MCP_CONSENT_FOOTER_LINE_CLASS =
+  "border-t border-block-border px-4 py-2 text-xs text-control sm:px-6";
 
 /** A label above its value on a phone, beside it on a wider window. */
 export function MCPConsentFact({

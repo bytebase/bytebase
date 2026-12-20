@@ -453,6 +453,15 @@ for (const state of STATES) {
           await expect(toggle).toHaveAttribute("aria-expanded", "true");
           await expect(body).toHaveRole("region");
           expect(await pageScroll(page)).toBe(0);
+          // I4, I5 with every capability row on screen.
+          expect(await sidewaysScroll(page)).toBe(0);
+          const widths = await card.evaluate((el) => ({
+            card: el.getBoundingClientRect().width,
+            viewport: document.documentElement.clientWidth,
+          }));
+          expect(
+            Math.abs(widths.card - Math.min(CARD_WIDTH, widths.viewport - 2 * GUTTER))
+          ).toBeLessThanOrEqual(1);
 
           // The keyboard order, walked back from the toggle and then forward.
           const radio = card.getByRole("radio", {
