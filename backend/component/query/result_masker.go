@@ -2,9 +2,11 @@ package query
 
 import (
 	"context"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
+	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -117,6 +120,15 @@ func (m *queryMasker) preload(ctx context.Context, instanceID string, dbNames []
 	if err != nil {
 		return errors.Wrap(err, "failed to list projects")
 	}
+	// Read uncached, so that leaving a group ends its exemptions at once.
+	getUserGroups := sync.OnceValue(func() map[string]bool {
+		userName := common.FormatPrincipalMember(user.Email, user.Type)
+		groupNames, err := m.store.GetMemberGroupNames(ctx, ws, userName)
+		if err != nil {
+			slog.Error("failed to get the groups of the user", slog.String("user", userName), log.BBError(err))
+		}
+		return groupNames
+	})
 	for _, proj := range projects {
 		policy, err := m.store.GetMaskingExemptionPolicyByProject(ctx, ws, proj.ResourceID)
 		if err != nil {
@@ -124,7 +136,7 @@ func (m *queryMasker) preload(ctx context.Context, instanceID string, dbNames []
 		}
 		var exemptions []*storepb.MaskingExemptionPolicy_Exemption
 		for _, e := range policy.GetExemptions() {
-			if slices.ContainsFunc(e.Members, func(member string) bool { return utils.MemberContainsUser(ctx, m.store, ws, member, user) }) {
+			if slices.ContainsFunc(e.Members, func(member string) bool { return utils.MemberContainsUser(member, user, getUserGroups) }) {
 				exemptions = append(exemptions, e)
 			}
 		}

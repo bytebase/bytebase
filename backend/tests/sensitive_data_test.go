@@ -614,23 +614,26 @@ func TestDataMaskingV11(t *testing.T) {
 	// 4. MaskingExemptionPolicy with resource.semantic_type unmasks bb.email.
 	meResp, err := ctl.userServiceClient.GetCurrentUser(ctx, connect.NewRequest(&emptypb.Empty{}))
 	a.NoError(err)
-	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
-		AllowMissing: true,
-		Policy: &v1pb.Policy{
-			Name: ctl.project.Name + "/policies/masking_exemption",
-			Type: v1pb.PolicyType_MASKING_EXEMPTION,
-			Policy: &v1pb.Policy_MaskingExemptionPolicy{
-				MaskingExemptionPolicy: &v1pb.MaskingExemptionPolicy{
-					Exemptions: []*v1pb.MaskingExemptionPolicy_Exemption{{
-						Members:   []string{"user:" + meResp.Msg.Email},
-						Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
-					}},
+	exempt := func(member string) {
+		_, err := ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+			AllowMissing: true,
+			Policy: &v1pb.Policy{
+				Name: ctl.project.Name + "/policies/masking_exemption",
+				Type: v1pb.PolicyType_MASKING_EXEMPTION,
+				Policy: &v1pb.Policy_MaskingExemptionPolicy{
+					MaskingExemptionPolicy: &v1pb.MaskingExemptionPolicy{
+						Exemptions: []*v1pb.MaskingExemptionPolicy_Exemption{{
+							Members:   []string{member},
+							Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
+						}},
+					},
 				},
 			},
-		},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_exemption_policy"}},
-	}))
-	a.NoError(err)
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_exemption_policy"}},
+		}))
+		a.NoError(err)
+	}
+	exempt("user:" + meResp.Msg.Email)
 
 	exemptResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
 		Name:      database.Name,
@@ -640,4 +643,30 @@ func TestDataMaskingV11(t *testing.T) {
 	a.Empty(exemptResp.Msg.Results[0].Error)
 	a.Equal("alice@example.com", exemptResp.Msg.Results[0].Rows[0].Values[0].GetStringValue())
 	a.Equal("******", exemptResp.Msg.Results[0].Rows[0].Values[1].GetStringValue())
+
+	// 5. An exemption for a group lasts only while the user is in the group.
+	setGroup := func(members ...string) {
+		group := &v1pb.Group{Name: "groups/exempt@example.com", Title: "Exempt"}
+		for _, member := range members {
+			group.Members = append(group.Members, &v1pb.GroupMember{Member: member, Role: v1pb.GroupMember_OWNER})
+		}
+		_, err := ctl.groupServiceClient.UpdateGroup(ctx, connect.NewRequest(&v1pb.UpdateGroupRequest{
+			Group: group, AllowMissing: true, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"members"}},
+		}))
+		a.NoError(err)
+	}
+	queryEmail := func() string {
+		resp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+			Name:      database.Name,
+			Statement: "SELECT email FROM customers ORDER BY id",
+		}))
+		a.NoError(err)
+		a.Empty(resp.Msg.Results[0].Error)
+		return resp.Msg.Results[0].Rows[0].Values[0].GetStringValue()
+	}
+	setGroup("users/" + meResp.Msg.Email)
+	exempt("group:exempt@example.com")
+	a.Equal("alice@example.com", queryEmail())
+	setGroup()
+	a.NotEqual("alice@example.com", queryEmail())
 }

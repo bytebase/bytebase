@@ -270,12 +270,12 @@ func GetUserIAMPolicyBindings(ctx context.Context, stores *store.Store, workspac
 					break
 				}
 				if strings.HasPrefix(member, common.GroupPrefix) {
-					groupMembers, err := stores.GetGroupMembersSnapshot(ctx, workspace, member)
+					groupNames, err := stores.GetMemberGroupNamesSnapshot(ctx, workspace, userMemberName)
 					if err != nil {
-						slog.Error("failed to get group", slog.String("group", member), log.BBError(err))
+						slog.Error("failed to get the groups of the user", slog.String("user", userMemberName), log.BBError(err))
 						continue
 					}
-					if groupMembers[userMemberName] {
+					if groupNames[member] {
 						hasUser = true
 						break
 					}
@@ -291,7 +291,8 @@ func GetUserIAMPolicyBindings(ctx context.Context, stores *store.Store, workspac
 
 // MemberContainsUser checks if a member (user, service account, workload identity, or group) contains the specified user.
 // The member should be in users/{email}, serviceAccounts/{email}, workloadIdentities/{email}, or groups/{email} format.
-func MemberContainsUser(ctx context.Context, stores *store.Store, workspace string, member string, user *store.UserMessage) bool {
+// getUserGroups returns the names of the user's groups. It is called only for a group member.
+func MemberContainsUser(member string, user *store.UserMessage, getUserGroups func() map[string]bool) bool {
 	if member == common.AllUsers {
 		return true
 	}
@@ -327,25 +328,7 @@ func MemberContainsUser(ctx context.Context, stores *store.Store, workspace stri
 	}
 
 	// Check if member is a group
-	if strings.HasPrefix(member, common.GroupPrefix) {
-		group, err := stores.GetGroupByName(ctx, workspace, member)
-		if err != nil {
-			slog.Error("failed to get group", slog.String("group", member), log.BBError(err))
-			return false
-		}
-		if group == nil {
-			slog.Error("cannot find group", slog.String("group", member))
-			return false
-		}
-		userMemberName := formatMemberNameByType(user)
-		for _, groupMember := range group.Payload.Members {
-			if userMemberName == groupMember.Member {
-				return true
-			}
-		}
-	}
-
-	return false
+	return strings.HasPrefix(member, common.GroupPrefix) && getUserGroups()[member]
 }
 
 // GetUserRolesInIamPolicy returns the `uniq`ed roles of a user, including workspace roles and the roles in the projects.

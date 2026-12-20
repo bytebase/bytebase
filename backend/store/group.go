@@ -253,6 +253,7 @@ func (s *Store) CreateGroup(ctx context.Context, create *GroupMessage) (*GroupMe
 	}
 
 	s.groupCache.Add(getGroupCacheKey(create.Workspace, create), create)
+	s.memberGroupNamesCache.Purge()
 	return create, nil
 }
 
@@ -434,7 +435,7 @@ func (s *Store) UpdateGroup(ctx context.Context, patch *UpdateGroupMessage) (*Gr
 
 	group.Workspace = patch.Workspace
 	s.groupCache.Add(getGroupCacheKey(group.Workspace, &group), &group)
-	s.removeGroupMembersCache(group.Workspace, &group)
+	s.memberGroupNamesCache.Purge()
 	return &group, nil
 }
 
@@ -459,7 +460,7 @@ func (s *Store) DeleteGroup(ctx context.Context, workspace string, id string) er
 		group.Email = email.String
 	}
 	s.groupCache.Remove(getGroupCacheKey(workspace, group))
-	s.removeGroupMembersCache(workspace, group)
+	s.memberGroupNamesCache.Purge()
 	return nil
 }
 
@@ -486,7 +487,7 @@ func (s *Store) RemoveMemberFromAllGroups(ctx context.Context, workspaceID strin
 	}
 	// Purge caches since we can't know which groups were affected.
 	s.groupCache.Purge()
-	s.groupMembersCache.Purge()
+	s.memberGroupNamesCache.Purge()
 	s.memberGroupsCache.Purge()
 	return nil
 }
@@ -540,29 +541,68 @@ func (s *Store) BatchGetUserGroupsSnapshot(ctx context.Context, workspaceID stri
 	return userGroups, nil
 }
 
-// GetGroupMembersSnapshot returns group members with snapshot reads (with cache).
-// groupName format is "groups/{identifier}" where identifier can be an email or an ID.
-// Trades consistency for performance.
-func (s *Store) GetGroupMembersSnapshot(ctx context.Context, workspaceID string, groupName string) (map[string]bool, error) {
-	cacheKey := getGroupMembersCacheKey(workspaceID, groupName)
-	if v, ok := s.groupMembersCache.Get(cacheKey); ok {
+// GetMemberGroupNames returns every name by which a policy can name a group the
+// member belongs to, resolved as GetGroupByName does. A group with an email also
+// answers to its ID. The member is in the form a group payload stores, such as
+// "users/{email}".
+func (s *Store) GetMemberGroupNames(ctx context.Context, workspaceID string, member string) (map[string]bool, error) {
+	q := qb.Q().Space(`
+		SELECT
+			user_group.id,
+			COALESCE(user_group.email, ''),
+			EXISTS (
+				SELECT 1 FROM user_group AS other
+				WHERE other.workspace = user_group.workspace AND other.email = user_group.id
+			)
+		FROM user_group
+		WHERE user_group.workspace = ?
+			AND user_group.payload @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('member', ?::TEXT)))
+	`, workspaceID, member)
+	query, args, err := q.ToSQL()
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to build sql")
+	}
+	rows, err := s.GetDB().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to list the groups of %q", member)
+	}
+	defer rows.Close()
+
+	names := make(map[string]bool)
+	for rows.Next() {
+		var id, email string
+		var idIsEmail bool
+		if err := rows.Scan(&id, &email, &idIsEmail); err != nil {
+			return nil, err
+		}
+		if strings.Contains(email, "@") {
+			names[common.FormatGroupEmail(email)] = true
+		}
+		// A legacy SCIM ID can be an email, which names the group that has that
+		// email now, if any.
+		if !strings.Contains(id, "@") || !idIsEmail {
+			names[common.FormatGroupEmail(id)] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return names, nil
+}
+
+// GetMemberGroupNamesSnapshot is GetMemberGroupNames with a one-minute cache.
+// Trades consistency for performance. The caller must not modify the result.
+func (s *Store) GetMemberGroupNamesSnapshot(ctx context.Context, workspaceID string, member string) (map[string]bool, error) {
+	cacheKey := getMemberGroupsCacheKey(workspaceID, member)
+	if v, ok := s.memberGroupNamesCache.Get(cacheKey); ok {
 		return v, nil
 	}
-
-	group, err := s.GetGroupByName(ctx, workspaceID, groupName)
+	names, err := s.GetMemberGroupNames(ctx, workspaceID, member)
 	if err != nil {
 		return nil, err
 	}
-	if group == nil {
-		return nil, nil
-	}
-
-	members := make(map[string]bool)
-	for _, m := range group.Payload.GetMembers() {
-		members[m.Member] = true
-	}
-	s.groupMembersCache.Add(cacheKey, members)
-	return members, nil
+	s.memberGroupNamesCache.Add(cacheKey, names)
+	return names, nil
 }
 
 func GetListGroupFilter(find *FindGroupMessage, filter string) (*qb.Query, error) {

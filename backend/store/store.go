@@ -48,8 +48,8 @@ type Store struct {
 	settingFillHookForTest func()
 	rolesCache             *expirable.LRU[string, *RoleMessage]
 	groupCache             *expirable.LRU[string, *GroupMessage]
-	groupMembersCache      *expirable.LRU[string, map[string]bool]
 	memberGroupsCache      *expirable.LRU[string, []string]
+	memberGroupNamesCache  *expirable.LRU[string, map[string]bool]
 	dbSchemaCache          *expirable.LRU[string, *DatabaseMetadata]
 
 	// Large objects.
@@ -75,8 +75,8 @@ func newStore(ctx context.Context, pgURL string, enableCache bool, outOfBandCach
 		return nil, err
 	}
 	groupCache := expirable.NewLRU[string, *GroupMessage](1024, nil, time.Minute)
-	groupMembersCache := expirable.NewLRU[string, map[string]bool](1024, nil, time.Minute)
 	memberGroupsCache := expirable.NewLRU[string, []string](4096, nil, time.Minute)
+	memberGroupNamesCache := expirable.NewLRU[string, map[string]bool](4096, nil, time.Minute)
 	dbSchemaCache := expirable.NewLRU[string, *DatabaseMetadata](128, nil, 5*time.Minute)
 
 	// Initialize database connection (handles both direct URL and file-based)
@@ -90,15 +90,15 @@ func newStore(ctx context.Context, pgURL string, enableCache bool, outOfBandCach
 		enableCache:   enableCache,
 
 		// Cache.
-		rolesCache:        rolesCache,
-		sheetFullCache:    sheetFullCache,
-		groupCache:        groupCache,
-		groupMembersCache: groupMembersCache,
-		memberGroupsCache: memberGroupsCache,
-		dbSchemaCache:     dbSchemaCache,
-		userEmailCache:    expirable.NewLRU[string, *UserMessage](32768, nil, outOfBandCacheLifetime),
-		settingCache:      expirable.NewLRU[string, *SettingMessage](1024, nil, outOfBandCacheLifetime),
-		policyCache:       expirable.NewLRU[string, *PolicyMessage](4096, nil, outOfBandCacheLifetime),
+		rolesCache:            rolesCache,
+		sheetFullCache:        sheetFullCache,
+		groupCache:            groupCache,
+		memberGroupsCache:     memberGroupsCache,
+		memberGroupNamesCache: memberGroupNamesCache,
+		dbSchemaCache:         dbSchemaCache,
+		userEmailCache:        expirable.NewLRU[string, *UserMessage](32768, nil, outOfBandCacheLifetime),
+		settingCache:          expirable.NewLRU[string, *SettingMessage](1024, nil, outOfBandCacheLifetime),
+		policyCache:           expirable.NewLRU[string, *PolicyMessage](4096, nil, outOfBandCacheLifetime),
 	}
 
 	return s, nil
@@ -127,15 +127,8 @@ func (s *Store) DeleteCache() {
 // PurgeGroupCaches purges all group-related caches.
 func (s *Store) PurgeGroupCaches() {
 	s.groupCache.Purge()
-	s.groupMembersCache.Purge()
 	s.memberGroupsCache.Purge()
-}
-
-// removeGroupMembersCache removes all possible cache entries for a group's members,
-// covering both groups/{email} and groups/{id} lookups.
-func (s *Store) removeGroupMembersCache(workspace string, group *GroupMessage) {
-	cacheKey := getGroupMembersCacheKey(workspace, formatGroupName(group))
-	s.groupMembersCache.Remove(cacheKey)
+	s.memberGroupNamesCache.Purge()
 }
 
 func getSettingCacheKey(workspace string, name storepb.SettingName) string {
@@ -153,10 +146,6 @@ func formatGroupName(group *GroupMessage) string {
 
 func getGroupCacheKey(workspace string, group *GroupMessage) string {
 	return fmt.Sprintf("workspaces/%s/%s", workspace, formatGroupName(group))
-}
-
-func getGroupMembersCacheKey(workspace, groupName string) string {
-	return fmt.Sprintf("workspaces/%s/%s/members", workspace, groupName)
 }
 
 func getMemberGroupsCacheKey(workspace, userName string) string {
