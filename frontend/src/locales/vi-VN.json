@@ -901,7 +901,6 @@
     "delete-resource": "Xóa {{type}}",
     "delete-resource-description": "Sau khi bạn xóa \"{{name}}\", sẽ không thể hoàn tác. Vui lòng chắc chắn.",
     "deleted": "Đã xóa",
-    "deny": "Từ chối",
     "description": "Mô tả",
     "deselect-all": "Bỏ chọn tất cả",
     "detail": "Chi tiết",
@@ -2920,12 +2919,14 @@
   },
   "oauth2": {
     "consent": {
+      "account-label": "Đã đăng nhập với",
       "allow-access": "Cho phép truy cập",
       "error-client-not-found": "Không tìm thấy client",
       "error-load-failed": "Tải thông tin client thất bại",
       "error-missing-params": "Thiếu các tham số OAuth2 bắt buộc",
       "error-switch-failed": "Chuyển workspace thất bại",
       "mcp": {
+        "caption": "Bị giới hạn bởi quyền Bytebase của chính bạn. Được ghi lại trong nhật ký kiểm toán.",
         "disabled": {
           "ask-admin": "Bạn nghĩ nên bật? Hãy hỏi quản trị viên không gian làm việc về chính sách truy cập MCP.",
           "description": "Quản trị viên không gian làm việc đã tắt truy cập MCP cho {{workspace}}. Không có gì được kết nối.",
@@ -2937,7 +2938,27 @@
           "policy-label": "Chính sách không gian làm việc",
           "title": "Truy cập MCP đang tắt"
         },
+        "full-list": "Danh sách đầy đủ",
+        "full-list-all": "Tất cả {{total}} khả năng",
+        "full-list-some": "{{count}} trên {{total}} khả năng",
+        "permission": {
+          "label": "Quyền",
+          "read-only": {
+            "description": "Đọc những gì workspace này cho phép.",
+            "title": "Chỉ đọc"
+          },
+          "read-write": {
+            "description": "Đồng thời thực hiện các thay đổi mà workspace này cho phép.",
+            "title": "Đọc và ghi"
+          }
+        },
         "policy-label": "Chính sách không gian làm việc",
+        "summary": {
+          "changes": "Thay đổi và phê duyệt",
+          "databases": "Truy cập cơ sở dữ liệu",
+          "title": "Những gì được phép",
+          "workspace": "Quản trị workspace"
+        },
         "title": "Phiên này có thể",
         "title-refused": "Phiên này không thể",
         "undisclosed": {
@@ -2957,6 +2978,7 @@
             "title": "Không kiểm tra được chính sách MCP"
           }
         },
+        "unverified": "Bytebase không thể xác nhận yêu cầu này đến từ {{clientName}}. Nếu bạn không khởi tạo nó, hãy chọn Hủy.",
         "write-caution": "Phiên AI có quyền ghi sẽ tạo ra thay đổi thật. Trong các ứng dụng không thể hỏi xác nhận, truy vấn ghi sẽ chạy mà không hỏi. Chỉ phê duyệt trên máy bạn kiểm soát."
       },
       "title": "Kết nối {{clientName}} với Bytebase",
@@ -4383,9 +4405,9 @@
           "title": "Không đọc được chính sách truy cập"
         },
         "save": "Lưu chính sách",
-        "saved": "Đã lưu chính sách. {{mode}} áp dụng cho yêu cầu kế tiếp của mọi phiên.",
-        "tightening": "Áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy.",
-        "tightening-change": "{{from}} → {{to}} áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy.",
+        "saved": "Đã lưu chính sách. {{mode}} áp dụng cho yêu cầu kế tiếp của mọi phiên. Các kết nối được chấp thuận ở chế độ Chỉ đọc vẫn giữ Chỉ đọc.",
+        "tightening": "Áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Các kết nối được chấp thuận ở chế độ Chỉ đọc vẫn giữ Chỉ đọc.",
+        "tightening-change": "{{from}} → {{to}} áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Các kết nối được chấp thuận ở chế độ Chỉ đọc vẫn giữ Chỉ đọc.",
         "title": "Chính sách truy cập",
         "unreadable": {
           "description": "Không gian làm việc này lưu một giá trị năng lực mà bản dựng hiện tại không hiểu. Mọi kết nối MCP đều bị từ chối. Hãy chọn một chế độ và lưu để sửa lại.",

@@ -27,7 +27,7 @@ interface Props {
   readonly allowedHeading?: string;
   readonly refusedHeading: string;
   /** The level that nests the group headings under the caller's own. */
-  readonly headingLevel: 2 | 4;
+  readonly headingLevel: 2 | 3 | 4;
   /** Tighter rows, for a page that has to fit a phone. */
   readonly compact?: boolean;
 }
@@ -43,7 +43,7 @@ export function MCPCapabilityList({
   headingLevel,
   compact = false,
 }: Props) {
-  const Heading = headingLevel === 2 ? "h2" : "h4";
+  const Heading = (["h2", "h3", "h4"] as const)[headingLevel - 2];
   const allowed = MCP_CAPABILITY_ROWS.filter((row) => isRowServed(mode, row));
   const refused = MCP_CAPABILITY_ROWS.filter((row) => !isRowServed(mode, row));
   const rowsClass = cn(

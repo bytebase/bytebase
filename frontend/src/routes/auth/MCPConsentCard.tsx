@@ -10,7 +10,7 @@ interface CardProps {
   readonly title: ReactNode;
   /** Left out where the title says everything the header needs to. */
   readonly description?: ReactNode;
-  /** What the decision is about: the workspace, and the mode where one is known. */
+  /** What the decision is about: the workspace and the account, and the mode where one is known. */
   readonly facts: ReactNode;
   readonly footer: ReactNode;
   readonly children: ReactNode;
@@ -248,26 +248,14 @@ export interface MCPConsentLine {
 
 export function MCPConsentLines({
   lines,
-  caption = false,
 }: {
   readonly lines: readonly MCPConsentLine[];
-  /** Set as captions, for lines pinned beside the buttons. */
-  readonly caption?: boolean;
 }) {
   return (
-    <ul
-      role="list"
-      className={cn(
-        "flex flex-col",
-        caption ? "gap-1 text-xs text-control" : "gap-2 text-sm text-main"
-      )}
-    >
+    <ul role="list" className="flex flex-col gap-2 text-sm text-main">
       {lines.map((line) => (
         <li key={line.key} className="flex items-start gap-2">
-          <span
-            className={cn("shrink-0", !caption && "mt-0.5")}
-            aria-hidden="true"
-          >
+          <span className="mt-0.5 shrink-0" aria-hidden="true">
             {line.icon}
           </span>
           <span>{line.text}</span>

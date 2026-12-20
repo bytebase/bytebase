@@ -901,7 +901,6 @@
     "delete-resource": "删除{{type}}",
     "delete-resource-description": "删除「{{name}}」后将无法恢复，请确认。",
     "deleted": "已删除",
-    "deny": "拒绝",
     "description": "描述",
     "deselect-all": "取消全选",
     "detail": "详情",
@@ -2920,12 +2919,14 @@
   },
   "oauth2": {
     "consent": {
+      "account-label": "当前登录账号",
       "allow-access": "允许访问",
       "error-client-not-found": "未找到客户端",
       "error-load-failed": "加载客户端信息失败",
       "error-missing-params": "缺少必需的 OAuth2 参数",
       "error-switch-failed": "切换工作空间失败",
       "mcp": {
+        "caption": "受你自己的 Bytebase 权限限制，并记录在审计日志中。",
         "disabled": {
           "ask-admin": "认为这里应该开启？请咨询工作空间管理员的 MCP 访问策略。",
           "description": "工作空间管理员已关闭 {{workspace}} 的 MCP 访问。未建立任何连接。",
@@ -2937,7 +2938,27 @@
           "policy-label": "工作空间策略",
           "title": "MCP 访问已关闭"
         },
+        "full-list": "完整列表",
+        "full-list-all": "全部 {{total}} 项能力",
+        "full-list-some": "{{total}} 项中的 {{count}} 项能力",
+        "permission": {
+          "label": "权限",
+          "read-only": {
+            "description": "读取此工作空间允许的内容。",
+            "title": "只读"
+          },
+          "read-write": {
+            "description": "还会进行此工作空间允许的变更。",
+            "title": "读写"
+          }
+        },
         "policy-label": "工作空间策略",
+        "summary": {
+          "changes": "变更与审批",
+          "databases": "数据库访问",
+          "title": "允许的操作",
+          "workspace": "工作空间管理"
+        },
         "title": "此会话可以",
         "title-refused": "此会话不可以",
         "undisclosed": {
@@ -2957,6 +2978,7 @@
             "title": "无法确认 MCP 策略"
           }
         },
+        "unverified": "Bytebase 无法确认此请求来自 {{clientName}}。如果不是你发起的，请选择“取消”。",
         "write-caution": "具有写权限的 AI 会话会造成真实变更。在无法请求确认的客户端中，写入查询会直接执行而不询问。请仅在你可控的机器上批准。"
       },
       "title": "将 {{clientName}} 连接到 Bytebase",
@@ -4383,9 +4405,9 @@
           "title": "无法读取访问策略"
         },
         "save": "保存策略",
-        "saved": "策略已保存。{{mode}} 将对每个会话的下一次请求生效。",
-        "tightening": "从每个运行中会话的下一个请求起生效。",
-        "tightening-change": "{{from}} → {{to}} 从每个运行中会话的下一个请求起生效。",
+        "saved": "策略已保存。{{mode}} 将对每个会话的下一次请求生效。以只读方式批准的连接保持只读。",
+        "tightening": "从每个运行中会话的下一个请求起生效。以只读方式批准的连接保持只读。",
+        "tightening-change": "{{from}} → {{to}} 从每个运行中会话的下一个请求起生效。以只读方式批准的连接保持只读。",
         "title": "访问策略",
         "unreadable": {
           "description": "本工作空间存储的能力值是当前构建无法理解的。所有 MCP 连接都会被拒绝。请选择一种模式并保存以修正。",

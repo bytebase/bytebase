@@ -1,4 +1,4 @@
-import { Building2, Loader2 } from "lucide-react";
+import { Building2, Loader2, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,7 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useWorkspace } from "@/hooks/useAppState";
+import { useCurrentUser, useWorkspace } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import type { MCPSetting } from "@/types/proto-es/v1/setting_service_pb";
 import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
@@ -26,9 +26,15 @@ import {
   MCPConsentActions,
   MCPConsentCard,
   MCPConsentFact,
-  MCPConsentMode,
 } from "./MCPConsentCard";
-import { MCPConsentBound, MCPConsentCeiling } from "./MCPConsentCeiling";
+import type { MCPConsentPermissionScope } from "./MCPConsentCeiling";
+import {
+  consentPermissionMode,
+  MCPConsentCaption,
+  MCPConsentFullList,
+  MCPConsentPermission,
+  MCPConsentSummary,
+} from "./MCPConsentCeiling";
 import { MCPConsentDisabled } from "./MCPConsentDisabled";
 import type { UndisclosedReason } from "./MCPConsentUndisclosed";
 import { MCPConsentUndisclosed } from "./MCPConsentUndisclosed";
@@ -52,6 +58,10 @@ export function OAuth2ConsentPage() {
     undefined
   );
   const [retrying, setRetrying] = useState(false);
+  // Read only first: the safe path, and the person picks Read and write on
+  // purpose (D13).
+  const [permission, setPermission] =
+    useState<MCPConsentPermissionScope>("mcp:read-only");
 
   const loadWorkspace = useAppStore((state) => state.loadWorkspace);
   const loadWorkspaceList = useAppStore((state) => state.loadWorkspaceList);
@@ -65,6 +75,7 @@ export function OAuth2ConsentPage() {
   // workspace this OAuth grant will be bound to.
   const isSaaSMode = useAppStore((state) => state.isSaaSMode());
   const currentWorkspace = useWorkspace();
+  const currentUser = useCurrentUser();
   const workspaceList = useAppStore((state) => state.workspaceList);
 
   // Ensure the app store has loaded the current workspace for the consent
@@ -223,6 +234,19 @@ export function OAuth2ConsentPage() {
     </MCPConsentFact>
   ) : null;
 
+  // Which account the AI tool will act as, for a person with more than one.
+  const facts = (
+    <>
+      {workspaceFact}
+      <MCPConsentFact
+        icon={<UserRound className="size-5 text-control-light" />}
+        label={t("oauth2.consent.account-label")}
+      >
+        <p className="text-sm text-main truncate">{currentUser.email}</p>
+      </MCPConsentFact>
+    </>
+  );
+
   const goBack = () => {
     router.back();
   };
@@ -310,7 +334,7 @@ export function OAuth2ConsentPage() {
     return (
       <MCPConsentUndisclosed
         reason={ceiling.kind}
-        workspaceFact={workspaceFact}
+        facts={facts}
         onRetry={retryFor(ceiling.kind)}
         retrying={retrying}
         // Not goBack: history leaves the client waiting on a callback that
@@ -325,26 +349,30 @@ export function OAuth2ConsentPage() {
     return (
       <MCPConsentDisabled
         workspaceTitle={currentWorkspace?.title || currentWorkspace?.name || ""}
-        workspaceFact={workspaceFact}
+        facts={facts}
         onDismiss={deny}
         dismissing={submitting}
       />
     );
   }
+  // The person chooses only where the workspace serves writes and the client
+  // did not ask for reads alone; the form posts what the page shows (D13, D14).
+  const choice =
+    ceiling.mode === MCPSetting_Capability.READ_WRITE &&
+    !asksForReadsOnly(scope);
+  const postedScope: MCPConsentPermissionScope = choice
+    ? permission
+    : "mcp:read-only";
+  const mode = consentPermissionMode(postedScope);
+  const writes = mode === MCPSetting_Capability.READ_WRITE;
   return (
     <MCPConsentCard
       framed
-      title={<ClientTitle clientName={clientName} />}
-      label={t("oauth2.consent.mcp.policy-label")}
-      facts={
-        <>
-          {workspaceFact}
-          <MCPConsentMode
-            label={t("oauth2.consent.mcp.policy-label")}
-            mode={ceiling.mode}
-          />
-        </>
+      title={
+        <NamedText i18nKey="oauth2.consent.title" clientName={clientName} />
       }
+      label={t("oauth2.consent.mcp.policy-label")}
+      facts={facts}
       footer={
         <form method="POST" action={AUTHORIZE_URL}>
           <Input type="hidden" name="client_id" value={clientId} />
@@ -357,9 +385,9 @@ export function OAuth2ConsentPage() {
             value={codeChallengeMethod}
           />
           <Input type="hidden" name="resource" value={resource} />
-          <Input type="hidden" name="scope" value={scope} />
-          <MCPConsentBound />
-          {ceiling.mode === MCPSetting_Capability.READ_WRITE && (
+          <Input type="hidden" name="scope" value={postedScope} />
+          <MCPConsentCaption />
+          {writes && (
             <Alert
               id={CAUTION_ID}
               variant="warning"
@@ -367,6 +395,15 @@ export function OAuth2ConsentPage() {
               description={t("oauth2.consent.mcp.write-caution")}
             />
           )}
+          <p
+            data-testid="oauth2-consent-name-line"
+            className="border-t border-block-border px-4 py-2 text-xs text-control sm:px-6"
+          >
+            <NamedText
+              i18nKey="oauth2.consent.mcp.unverified"
+              clientName={clientName}
+            />
+          </p>
           <MCPConsentActions>
             <Button
               type="button"
@@ -376,7 +413,7 @@ export function OAuth2ConsentPage() {
               disabled={submitting}
               onClick={deny}
             >
-              {t("common.deny")}
+              {t("common.cancel")}
             </Button>
             <Button
               type="submit"
@@ -385,11 +422,7 @@ export function OAuth2ConsentPage() {
               disabled={submitting}
               name="action"
               value="allow"
-              aria-describedby={
-                ceiling.mode === MCPSetting_Capability.READ_WRITE
-                  ? CAUTION_ID
-                  : undefined
-              }
+              aria-describedby={writes ? CAUTION_ID : undefined}
             >
               {t("oauth2.consent.allow-access")}
             </Button>
@@ -397,10 +430,25 @@ export function OAuth2ConsentPage() {
         </form>
       }
     >
-      <MCPConsentCeiling mode={ceiling.mode} />
+      <MCPConsentPermission
+        choice={choice}
+        value={permission}
+        onChange={setPermission}
+      />
+      <MCPConsentSummary mode={mode} />
+      <MCPConsentFullList mode={mode} />
     </MCPConsentCard>
   );
 }
+
+/**
+ * Whether the client asked for `mcp:read-only` and nothing wider. The scope
+ * was validated at /authorize, so every token is a known mode.
+ */
+const asksForReadsOnly = (scope: string) => {
+  const tokens = scope.split(" ").filter(Boolean);
+  return tokens.length > 0 && !tokens.includes("mcp:read-write");
+};
 
 // Stands in for the name while the title is translated, so the name can be
 // laid out on its own in every locale's word order.
@@ -408,11 +456,17 @@ const NAME_SLOT = "\uFFFC";
 
 /**
  * Names the client without letting it shape the page: a registered name can be
- * 200 bytes of anything.
+ * 200 bytes of anything (D4).
  */
-function ClientTitle({ clientName }: { readonly clientName: string }) {
+function NamedText({
+  i18nKey,
+  clientName,
+}: {
+  readonly i18nKey: string;
+  readonly clientName: string;
+}) {
   const { t } = useTranslation();
-  const [before, after = ""] = t("oauth2.consent.title", {
+  const [before, after = ""] = t(i18nKey, {
     clientName: NAME_SLOT,
   }).split(NAME_SLOT);
   return (

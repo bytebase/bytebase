@@ -11,8 +11,8 @@ import {
 
 interface Props {
   readonly workspaceTitle: string;
-  /** The workspace row, so a SaaS user can switch to one that permits MCP. */
-  readonly workspaceFact: ReactNode;
+  /** The workspace and account rows; the switcher lets a SaaS user move to a workspace that permits MCP. */
+  readonly facts: ReactNode;
   readonly onDismiss: () => void;
   readonly dismissing: boolean;
 }
@@ -29,7 +29,7 @@ interface Props {
  */
 export function MCPConsentDisabled({
   workspaceTitle,
-  workspaceFact,
+  facts,
   onDismiss,
   dismissing,
 }: Props) {
@@ -53,7 +53,7 @@ export function MCPConsentDisabled({
       label={t("oauth2.consent.mcp.disabled.policy-label")}
       facts={
         <>
-          {workspaceFact}
+          {facts}
           <MCPConsentMode
             label={t("oauth2.consent.mcp.disabled.policy-label")}
             mode={MCPSetting_Capability.DISABLED}

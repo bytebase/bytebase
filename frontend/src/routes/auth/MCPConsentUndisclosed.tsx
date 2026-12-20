@@ -15,8 +15,8 @@ export type UndisclosedReason = "unknown" | "undisclosable";
 
 interface Props {
   readonly reason: UndisclosedReason;
-  /** The workspace row, so a SaaS user can switch to one that permits MCP. */
-  readonly workspaceFact: ReactNode;
+  /** The workspace and account rows; the switcher lets a SaaS user move to a workspace that permits MCP. */
+  readonly facts: ReactNode;
   /** Omitted where re-reading returns the same answer. See retryFor. */
   readonly onRetry?: () => void;
   readonly retrying: boolean;
@@ -37,7 +37,7 @@ interface Props {
  */
 export function MCPConsentUndisclosed({
   reason,
-  workspaceFact,
+  facts,
   onRetry,
   retrying,
   onDismiss,
@@ -52,7 +52,7 @@ export function MCPConsentUndisclosed({
       description={t(`${key}.description`)}
       // No mode: this card exists because there is no ceiling to name.
       label={t("oauth2.consent.mcp.undisclosed.policy-label")}
-      facts={workspaceFact}
+      facts={facts}
       footer={
         <MCPConsentActions>
           <Button
