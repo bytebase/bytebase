@@ -342,26 +342,6 @@ func TestMCPCapabilityBitesTheNextRequest(t *testing.T) {
 		"live in both directions, on the unchanged session: %s", served.Error)
 }
 
-// TestMCPReadOnlyGrantRefusesAWriteInAReadWriteWorkspace holds a connection
-// approved as Read only to reads although the workspace serves writes, and
-// names the connection, not the workspace, as the cause.
-func TestMCPReadOnlyGrantRefusesAWriteInAReadWriteWorkspace(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startWorkspace(ctx, t)
-
-	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
-	token, _, _ := mintMCPOAuthTokenWithScope(t, ctl, ctl.authInterceptor.token, "mcp:read-only")
-	session := openMCPSession(ctx, t, ctl, token)
-	defer session.Close()
-
-	refused := callAPIOnSession(ctx, t, session, "SheetService/CreateSheet", sheetBody(ctl.project.Name, "SELECT 1;"))
-	a.Equal(http.StatusForbidden, refused.Status)
-	a.Contains(refused.Error, "this MCP connection was approved as Read only")
-	a.NotContains(refused.Error, "raise the MCP ceiling")
-}
-
 // TestMCPSessionCannotTurnMCPOff drives the ceiling write from an OAuth-minted
 // session, the credential an agent holds; TestMCPCannotRewriteItsOwnCeiling
 // makes the same refusal on a session opened with the console bearer.

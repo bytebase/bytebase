@@ -291,8 +291,8 @@ func TestOAuth2GrantLifecycle(t *testing.T) {
 		require.NotEmpty(t, refreshToken)
 		require.Equal(t, &storedGrant{Resource: canonical, Scope: "mcp:read-write"}, storedRefreshToken(ctx, t, db, clientID, refreshToken))
 
-		// A refresh that names a different scope or resource is refused, and
-		// refusal happens before consumption so the client can retry correctly.
+		// A refresh that names a narrower scope or another resource is refused,
+		// and refusal happens before consumption so the client can retry correctly.
 		errCode, _ := oauth2Error(t, ctl, oauth2RefreshForm(clientID, refreshToken, url.Values{"scope": {"mcp:read-only"}}), http.StatusBadRequest)
 		require.Equal(t, "invalid_scope", errCode)
 		errCode, _ = oauth2Error(t, ctl, oauth2RefreshForm(clientID, refreshToken, url.Values{"resource": {"https://evil.example.com/mcp"}}), http.StatusBadRequest)

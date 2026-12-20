@@ -446,9 +446,10 @@ func checkRefreshToken(refreshToken *store.OAuth2RefreshTokenMessage, clientID s
 	}
 
 	// A refresh re-issues the grant as consented: the stored resource and scope
-	// are carried forward verbatim, and a request naming different ones is
-	// rejected rather than honored. Checked before the token is consumed so a
-	// rejected refresh leaves the client able to retry correctly.
+	// are carried forward verbatim. A request naming another resource or a
+	// narrower scope is rejected; a wider scope gets the stored one. Checked
+	// before the token is consumed so a rejected refresh leaves the client able
+	// to retry correctly.
 	if failure := checkConsentedResource(formValues, refreshToken.Config.GetResource()); failure != nil {
 		return failure
 	}
