@@ -52,7 +52,7 @@ The card has three parts, in this order in the DOM, by keyboard and on screen.
 |---|---|
 | Header | Logo, the title naming the AI tool, the workspace, the signed-in account |
 | Body | Permission, "What this allows", the full list folded |
-| Footer | The bound caption, under Read and write the caution, the name line, then Cancel and Allow access |
+| Footer | The bound caption, under Read and write the caution, the name line where Bytebase cannot confirm the tool (D10), then Cancel and Allow access |
 
 "Window" is the visible area, without a phone browser's toolbars. Invariants, in every supported
 locale and for windows at least 320px wide:
@@ -69,7 +69,7 @@ locale and for windows at least 320px wide:
   where there is one, the full list's toggle, Cancel, Allow access.
 - **I7** On the card with a grant to offer, the title is "Connect <AI tool> to Bytebase", where
   <AI tool> is the name of D7, and only the title and the name line (D10) name the tool. The name is plain
-  text: no icon, mark or wording says Bytebase checked it.
+  text: no icon, mark or wording says Bytebase checked it, whether or not the name line shows.
 - **I8** The mode the page shows as chosen when Allow access is pressed is the mode stored on the
   grant, and, once every replica runs this release, no MCP call on that grant does more than the
   narrower of that mode and the workspace's.
@@ -111,7 +111,10 @@ label and value stack. From 640px they sit side by side and the buttons are at t
 **D6 · The logo yields first.** It sits in the header. Below 640px wide it is hidden in windows under
 44rem high.
 
-**D7 · The page names Claude's apps as their users know them.** Anything else is shown as registered.
+**D7 · The page names the AI tool by where its sign-in returns, then by what it registered.** Where
+the sign-in returns to a company's site Bytebase lists (D10), the name is the list's, whatever the tool
+registered. Elsewhere the page names Claude's apps as their users know them, and shows anything else as
+registered.
 
 | Registered name | Sent by | Shown as |
 |---|---|---|
@@ -139,8 +142,28 @@ long name.
 
 **D10 · The name line, above the buttons, says the name is unverified** (Peter Zhu, 2026-12-20): "Bytebase
 can't confirm this request comes from <AI tool>. If you didn't start it, select Cancel." The name is
-what the tool registered, and registering needs no sign-in. The line is on every consent card with a
-grant to offer, whatever host the sign-in returns to.
+what the tool registered, and registering needs no sign-in. The line shows only where Bytebase cannot
+confirm the tool (Peter Zhu, 2026-12-21), so that it means something when it does.
+
+| The sign-in returns to | Name | Name line |
+|---|---|---|
+| `https://claude.ai` | Claude | No |
+| `https://chatgpt.com` | ChatGPT | No |
+| `https://www.cursor.com` | Cursor | No |
+| `https://antigravity.google` | Google Antigravity | No |
+| `https://vscode.dev`, `https://insiders.vscode.dev` | VS Code | No |
+| This computer (`localhost`, `127.0.0.1`, `::1`) | As registered | Yes |
+| An app link (`cursor://`, `vscode://`, `jetbrains://`) | As registered | Yes |
+| Anything else | As registered | Yes |
+
+The approval reaches only the address the sign-in returns to, which the server holds to the ones the
+tool registered. At a listed site only that company receives it, so the site's own name is the one to
+show. On the person's computer no server can tell which program is listening, and any app can claim an
+app link; the MCP specification asks for a warning on `localhost`-only addresses for this reason. The
+line is about which tool asks: it does not say the person started the request. The list is a subset of
+the sites registration accepts (`isAllowedHostedRedirectURI` in `backend/api/oauth2/oauth2.go`); a site
+added there and not here keeps the line, so the two drifting apart is safe. Rejected: showing the line
+on every card, which teaches people to skip it.
 
 **D11 · Every card's header names the workspace and the signed-in account.** "Workspace" with its
 title, or the switcher where there is one, and "Signed in as" with the account's email. A person with
@@ -170,7 +193,7 @@ summary, the caption and the caution always show.
 
 | The workspace | The client asked for | The page shows |
 |---|---|---|
-| Read-write | Nothing, `mcp:read-write`, or both | "Permission" with Read only and Read and write, Read only selected |
+| Read-write | Nothing, `mcp:read-write`, or both | "Permission" with Read only and Read and write, Read and write selected |
 | Read-write | `mcp:read-only` | "Permission: Read only", no control |
 | Read-only | Anything | "Permission: Read only", no control |
 | Disabled | Anything | The card that says MCP is off, as today |
@@ -178,8 +201,9 @@ summary, the caption and the caution always show.
 Each option has one line under it: Read only "Reads what this workspace allows.", Read and write
 "Also makes the changes this workspace allows." Read only promises what the gate and the SQL clamp
 enforce, not that no statement can have an effect (see `mcp_sql_clamp.go`). The summary, the full list's count and
-the caution follow the selection. Read only is selected first because it is the safe path; the person
-picks Read and write on purpose.
+the caution follow the selection. Read and write is selected first (Peter Zhu, 2026-12-21): it is what
+the workspace allows and what such a connection gets today, and the person narrows it to Read only.
+The caution is therefore on screen when the page opens.
 
 **D14 · The page posts the mode it showed as chosen, and the grant stores it.** The consent form sends
 `scope=mcp:read-only` or `scope=mcp:read-write`, one value, instead of forwarding the client's request.
@@ -193,7 +217,7 @@ workspace mode caps it either way.
 | Workspace mode | Grant's mode | Effective |
 |---|---|---|
 | Read-write | `mcp:read-write`, or none | Read-write |
-| Read-write | `mcp:read-only` | Read-only |
+| Read-write | `mcp:read-only`, or one this build does not know | Read-only |
 | Read-only | Any | Read-only |
 | Disabled | Any | Refused, as today |
 
@@ -212,6 +236,10 @@ workspace mode caps it either way.
   (`backend/api/v1/actuator_service.go`) narrows the mode in its answer, so an AI tool is told what it
   may do. The consent page, the token endpoint, the settings page and the in-console agent are not
   MCP calls and read the workspace mode unnarrowed.
+- **A grant whose mode this build does not know is held to reads.** No build stores one today. A newer
+  one may add a narrower mode, and an older replica can serve that grant during an upgrade or a
+  rollback, so an unknown mode never counts as Read and write. An unknown workspace mode is refused
+  for the same reason (`ClassifyMCPCeiling`).
 - **A grant with no stored mode follows the workspace,** as it does today. These are most existing
   connections: every grant from a client that sent no scope. (Grants made before resources were
   bound are already refused at refresh and reconnect; `legacyGrantFailure` in `token.go`.) This
@@ -244,9 +272,9 @@ and follows the workspace (D15).
 
 | State | Header | Body | Footer |
 |---|---|---|---|
-| Read-write workspace, Read only selected | Title, workspace, account | Permission choice, summary all "Read only", "N of 13" | Caption, name line, Cancel, Allow access |
-| Read-write workspace, Read and write selected | Same | Permission choice, summary all "Read and write", "All 13" | Caption, caution, name line, Cancel, Allow access |
-| Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", summary, "N of 13" | Caption, name line, Cancel, Allow access |
+| Read-write workspace, Read and write selected (as opened) | Title, workspace, account | Permission choice, summary all "Read and write", "All 13" | Caption, caution, name line (D10), Cancel, Allow access |
+| Read-write workspace, Read only selected | Same | Permission choice, summary all "Read only", "N of 13" | Caption, name line (D10), Cancel, Allow access |
+| Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", summary, "N of 13" | Caption, name line (D10), Cancel, Allow access |
 | MCP disabled | Title, description, workspace, account | Its two lines | Close, ask-an-admin line |
 | Policy unreadable | Title, description, workspace, account | The error line, with Check again inside it where there is one, then its one line | Close |
 | Loading, error | Today's card | | |
@@ -286,7 +314,8 @@ One PR: this doc first, then the code.
   Read only connections after a raise, and all three say so. The ladder doc's consent and footer
   entries (D2, D4, D10, Copy, States) follow D12 and D15.
   - Component tests in `OAuth2ConsentPage.test.tsx`: each row of D13, the posted scope for each choice
-    (D14), the summary and count following the choice, the title and name line naming the tool
+    (D14), the summary and count following the choice, the title and name line naming the tool, and
+    each row of D10,
     (I7) under D4's bound, the header naming the account.
   - Browser tests in `frontend/tests/e2e/oauth2-consent/oauth2-consent.spec.ts`: I1 to I6 at the heights
     of D1 in both choices, in English and in Spanish, the longest locale, with the full list closed and

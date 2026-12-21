@@ -123,19 +123,19 @@ test.describe("Consent discloses the served ceiling and Allow issues a usable gr
   });
 });
 
-// A Read-write workspace offers the choice, Read only first, and the grant
+// A Read-write workspace offers the choice, Read and write first, and the grant
 // holds the connection to the permission picked (D13 to D15 of
 // docs/design/mcp-consent-layout.md).
 test.describe("The permission picked is the permission the connection gets (X4)", () => {
-  async function connect(page: Page, pickReadWrite: boolean) {
+  async function connect(page: Page, pickReadOnly: boolean) {
     await setCapability("READ_WRITE");
     const { verifier, challenge } = pkce();
     const state = `pick-${Date.now()}`;
     await page.goto(authorizeUrl(state, challenge));
     await expect(page.getByRole("heading", { name: CONSENT_TITLE, exact: true })).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole("radio", { name: new RegExp(PERMISSION["read-only"].title) })).toBeChecked();
-    if (pickReadWrite) {
-      await page.getByRole("radio", { name: new RegExp(PERMISSION["read-write"].title) }).click();
+    await expect(page.getByRole("radio", { name: new RegExp(PERMISSION["read-write"].title) })).toBeChecked();
+    if (pickReadOnly) {
+      await page.getByRole("radio", { name: new RegExp(PERMISSION["read-only"].title) }).click();
     }
     const callback = waitForCallback(page);
     await page.getByRole("button", { name: CONSENT["allow-access"], exact: true }).click();
@@ -147,7 +147,7 @@ test.describe("The permission picked is the permission the connection gets (X4)"
   }
 
   test("Read only refuses a write in a Read-write workspace", async ({ page }) => {
-    const token = await connect(page, false);
+    const token = await connect(page, true);
     expect(token.scope).toBe("mcp:read-only");
     const refused = await env.api.mcpCallAPI(token.access_token!, "SheetService/CreateSheet", {
       parent: "projects/e2e-none",
@@ -156,8 +156,8 @@ test.describe("The permission picked is the permission the connection gets (X4)"
     expect(refused).toContain("this MCP connection was approved as Read only");
   });
 
-  test("Read and write is stored as picked", async ({ page }) => {
-    const token = await connect(page, true);
+  test("Read and write is stored when the person changes nothing", async ({ page }) => {
+    const token = await connect(page, false);
     expect(token.scope).toBe("mcp:read-write");
   });
 });

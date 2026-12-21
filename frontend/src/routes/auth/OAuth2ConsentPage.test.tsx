@@ -271,6 +271,46 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
+  // D10: a sign-in that returns to a company's own site is that company's,
+  // whatever name was registered.
+  test.each([
+    ["https://claude.ai/api/mcp/auth_callback", "Claude"],
+    ["https://chatgpt.com/connector/oauth/abc", "ChatGPT"],
+    ["https://www.cursor.com/agents/mcp/oauth/callback", "Cursor"],
+    ["https://antigravity.google/oauth-callback", "Google Antigravity"],
+    ["https://vscode.dev/redirect", "VS Code"],
+    ["https://insiders.vscode.dev/redirect", "VS Code"],
+  ])("a sign-in returning to %s is named %s, with no name line", async (redirectUri, shown) => {
+    const { container, unmount } = await renderConsent(4, { redirect_uri: redirectUri });
+    expect(within(container).getByRole("heading", { level: 1 })).toHaveTextContent(
+      `oauth2.consent.title:{"clientName":"${shown}"}`
+    );
+    expect(within(container).queryByTestId("oauth2-consent-name-line")).toBeNull();
+    expect(container.textContent?.replaceAll("Acme Corp", "")).not.toContain("Acme");
+    unmount();
+  });
+
+  test.each([
+    "http://localhost:33418/callback",
+    "http://127.0.0.1:33418/",
+    "http://[::1]:33418/",
+    "cursor://anysphere.cursor-mcp/oauth/callback",
+    "vscode://vscode.github-authentication",
+    "https://example.com/callback",
+    "http://claude.ai/api/mcp/auth_callback",
+    "https://claude.ai:8443/api/mcp/auth_callback",
+    "https://claude.ai.example.com/api/mcp/auth_callback",
+    "https://claude.ai@example.com/api/mcp/auth_callback",
+    "not a url",
+  ])("a sign-in returning to %s shows the registered name and the name line", async (redirectUri) => {
+    const { container, unmount } = await renderConsent(4, { redirect_uri: redirectUri });
+    expect(within(container).getByRole("heading", { level: 1 })).toHaveTextContent(
+      'oauth2.consent.title:{"clientName":"Acme"}'
+    );
+    expect(within(container).getByTestId("oauth2-consent-name-line")).toHaveTextContent("Acme");
+    unmount();
+  });
+
   test("names the client in the title and the name line only, and keeps the buttons' labels", async () => {
     const { container, unmount } = await renderWithCeiling({ capability: 4 });
     expect(container.textContent).not.toContain("oauth2.consent.description");
@@ -641,16 +681,16 @@ describe("OAuth2ConsentPage", () => {
     ["no scope", {}],
     ["mcp:read-write", { scope: "mcp:read-write" }],
     ["both modes", { scope: "mcp:read-only mcp:read-write" }],
-  ])("a Read-write workspace offers the choice when the client asked for %s, Read only first", async (_name, query) => {
+  ])("a Read-write workspace offers the choice when the client asked for %s, Read and write first", async (_name, query) => {
     const { container, unmount } = await renderConsent(4, query);
     expect(within(container).getAllByRole("radio")).toHaveLength(2);
-    expect(within(container).getByRole("radio", { name: new RegExp(READ_ONLY) })).toHaveAttribute(
+    expect(within(container).getByRole("radio", { name: new RegExp(READ_WRITE) })).toHaveAttribute(
       "aria-checked",
       "true"
     );
     expect(container.textContent).toContain("oauth2.consent.mcp.permission.read-only.description");
     expect(container.textContent).toContain("oauth2.consent.mcp.permission.read-write.description");
-    expect(postedScope(container)).toBe("mcp:read-only");
+    expect(postedScope(container)).toBe("mcp:read-write");
     unmount();
   });
 
@@ -668,9 +708,16 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
-  test("picking Read and write posts it, and the summary, count and caution follow", async () => {
+  test("picking Read only posts it, and the summary, count and caution follow", async () => {
     const { container, unmount } = await renderConsent(4);
     const summary = () => within(container).getByTestId("oauth2-consent-summary").textContent ?? "";
+    expect(summary().split(READ_WRITE)).toHaveLength(4);
+    expect(summary()).not.toContain(READ_ONLY);
+    expect(container.textContent).toContain('oauth2.consent.mcp.full-list-all:{"total":13}');
+    expect(container.textContent).toContain("oauth2.consent.mcp.write-caution");
+
+    pick(container, READ_ONLY);
+    expect(postedScope(container)).toBe("mcp:read-only");
     expect(summary().split(READ_ONLY)).toHaveLength(4);
     expect(container.textContent).toContain(
       'oauth2.consent.mcp.full-list-some:{"count":4,"total":13}'
@@ -679,14 +726,7 @@ describe("OAuth2ConsentPage", () => {
 
     pick(container, READ_WRITE);
     expect(postedScope(container)).toBe("mcp:read-write");
-    expect(summary().split(READ_WRITE)).toHaveLength(4);
-    expect(summary()).not.toContain(READ_ONLY);
-    expect(container.textContent).toContain('oauth2.consent.mcp.full-list-all:{"total":13}');
     expect(container.textContent).toContain("oauth2.consent.mcp.write-caution");
-
-    pick(container, READ_ONLY);
-    expect(postedScope(container)).toBe("mcp:read-only");
-    expect(container.textContent).not.toContain("oauth2.consent.mcp.write-caution");
     unmount();
   });
 
@@ -704,6 +744,7 @@ describe("OAuth2ConsentPage", () => {
 
   test("the full list is folded, and opens to the capability list of the chosen permission", async () => {
     const { container, unmount } = await renderConsent(4);
+    pick(container, READ_ONLY);
     const toggle = within(container).getByRole("button", { name: /oauth2\.consent\.mcp\.full-list/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(container.textContent).not.toContain("settings.mcp.ladder.row.read-databases.title");
@@ -802,6 +843,7 @@ describe("OAuth2ConsentPage", () => {
 
   test("a read-only Allow is described by no caution", async () => {
     const { container, unmount } = await renderConsent(4);
+    pick(container, READ_ONLY);
     expect(
       container.querySelector('button[type="submit"]')
     ).not.toHaveAttribute("aria-describedby");

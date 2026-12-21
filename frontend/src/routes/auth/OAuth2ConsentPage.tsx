@@ -20,7 +20,7 @@ import { useCurrentUser, useWorkspace } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import type { MCPSetting } from "@/types/proto-es/v1/setting_service_pb";
 import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
-import { consentClientName } from "./consentClientName";
+import { confirmedClientName, consentClientName } from "./consentClientName";
 import {
   MCP_CONSENT_ACTION_CLASS,
   MCP_CONSENT_FOOTER_LINE_CLASS,
@@ -48,7 +48,7 @@ export function OAuth2ConsentPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [clientName, setClientName] = useState("");
+  const [registeredName, setRegisteredName] = useState("");
   // What the workspace's MCP ceiling lets this session do. Every grant this
   // server issues is an MCP grant, so the ceiling decides the POST too — this
   // is the same answer, shown before the person presses Approve.
@@ -59,10 +59,9 @@ export function OAuth2ConsentPage() {
     undefined
   );
   const [retrying, setRetrying] = useState(false);
-  // Read only first: the safe path, and the person picks Read and write on
-  // purpose (D13).
+  // What the person picks where there is a choice; Read and write first (D13).
   const [permission, setPermission] =
-    useState<MCPConsentPermissionScope>("mcp:read-only");
+    useState<MCPConsentPermissionScope>("mcp:read-write");
 
   const loadWorkspace = useAppStore((state) => state.loadWorkspace);
   const loadWorkspaceList = useAppStore((state) => state.loadWorkspaceList);
@@ -88,6 +87,8 @@ export function OAuth2ConsentPage() {
   const query = router.currentRoute.value.query;
   const clientId = (query.client_id as string) || "";
   const redirectUri = (query.redirect_uri as string) || "";
+  const confirmedName = confirmedClientName(redirectUri);
+  const clientName = confirmedName ?? registeredName;
   const oauthState = (query.state as string) || "";
   const codeChallenge = (query.code_challenge as string) || "";
   const codeChallengeMethod = (query.code_challenge_method as string) || "";
@@ -147,7 +148,7 @@ export function OAuth2ConsentPage() {
           return;
         }
         const data = await response.json();
-        setClientName(consentClientName(data.client_name || clientId));
+        setRegisteredName(consentClientName(data.client_name || clientId));
       } catch {
         // Same shape as the !response.ok branch above: with no client there is
         // nothing for the policy lookup to enrich, and the render checks
@@ -396,15 +397,17 @@ export function OAuth2ConsentPage() {
               description={t("oauth2.consent.mcp.write-caution")}
             />
           )}
-          <p
-            data-testid="oauth2-consent-name-line"
-            className={MCP_CONSENT_FOOTER_LINE_CLASS}
-          >
-            <NamedText
-              i18nKey="oauth2.consent.mcp.unverified"
-              clientName={clientName}
-            />
-          </p>
+          {!confirmedName && (
+            <p
+              data-testid="oauth2-consent-name-line"
+              className={MCP_CONSENT_FOOTER_LINE_CLASS}
+            >
+              <NamedText
+                i18nKey="oauth2.consent.mcp.unverified"
+                clientName={clientName}
+              />
+            </p>
+          )}
           <MCPConsentActions>
             <Button
               type="button"

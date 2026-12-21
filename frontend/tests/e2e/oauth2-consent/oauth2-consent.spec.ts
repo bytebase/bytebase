@@ -258,19 +258,19 @@ const PINNED_WINDOWS = [
 const STATES = [
   { mode: "READ_ONLY", writes: false, name: "a Read-only workspace" },
   { mode: "READ_WRITE", writes: false, name: "Read only picked" },
-  { mode: "READ_WRITE", writes: true, name: "Read and write picked" },
+  { mode: "READ_WRITE", writes: true, name: "Read and write as opened" },
 ] as const;
 type State = (typeof STATES)[number];
 type Messages = typeof enUS;
 
 const choiceOf = (state: State) => state.mode === "READ_WRITE";
 
-// Picks the state's permission on a loaded page; Read only is the default.
+// Picks the state's permission on a loaded page; Read and write is the default.
 async function pick(page: Page, state: State, messages: Messages) {
-  if (state.writes) {
+  if (choiceOf(state) && !state.writes) {
     await cardOf(page)
       .getByRole("radio", {
-        name: new RegExp(messages.oauth2.consent.mcp.permission["read-write"].title),
+        name: new RegExp(messages.oauth2.consent.mcp.permission["read-only"].title),
       })
       .click();
   }
