@@ -2061,6 +2061,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.ListGroupsResponse'
+  /bytebase.v1.GroupService/SearchGroups:
+    post:
+      tags:
+        - bytebase.v1.GroupService
+      summary: SearchGroups
+      description: |-
+        Searches the groups the caller can read: every group with the bb.groups.get
+         permission, otherwise the groups the caller is a member of. A group the
+         caller cannot read is left out, as if it did not exist.
+         Permissions required: bb.groups.get OR caller is the group member
+      operationId: bytebase.v1.GroupService.SearchGroups
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/bytebase.v1.SearchGroupsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/bytebase.v1.SearchGroupsResponse'
   /bytebase.v1.GroupService/UpdateGroup:
     post:
       tags:
@@ -16865,11 +16908,13 @@ components:
              The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
              Supported filter:
+             - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
              - title: the group title, support "==" and ".contains()" operator.
              - email: the group email, support "==" and ".contains()" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
 
              For example:
+             name in ["groups/dba@bytebase.com", "groups/{id}"]
              title == "dba"
              email == "dba@bytebase.com"
              title.contains("dba")
@@ -22621,6 +22666,70 @@ components:
              If this field is omitted, there are no subsequent pages.
       title: SearchDatabasesResponse
       additionalProperties: false
+    bytebase.v1.SearchGroupsRequest:
+      type: object
+      properties:
+        pageSize:
+          type: integer
+          title: page_size
+          format: int32
+          description: |-
+            The maximum number of groups to return. The service may return fewer than
+             this value.
+             If unspecified, at most 10 groups will be returned.
+             The maximum value is 1000; values above 1000 will be coerced to 1000.
+        pageToken:
+          type: string
+          title: page_token
+          description: |-
+            A page token, received from a previous `SearchGroups` call.
+             Provide this to retrieve the subsequent page.
+
+             When paginating, all other parameters provided to `SearchGroups` must match
+             the call that provided the page token.
+        filter:
+          type: string
+          title: filter
+          description: |-
+            Filter is used to filter groups returned in the search.
+             The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
+
+             Supported filter:
+             - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
+             - title: the group title, support "==" and ".contains()" operator.
+             - email: the group email, support "==" and ".contains()" operator.
+             - project: the project full name in "projects/{id}" format, support "==" operator.
+
+             For example:
+             name in ["groups/dba@bytebase.com", "groups/{id}"]
+             title == "dba"
+             email == "dba@bytebase.com"
+             title.contains("dba")
+             email.contains("dba")
+             project == "projects/sample-project"
+             You can combine filter conditions like:
+             title.contains("dba") || email.contains("dba")
+      title: SearchGroupsRequest
+      additionalProperties: false
+      description: Request message for searching groups.
+    bytebase.v1.SearchGroupsResponse:
+      type: object
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.Group'
+          title: groups
+          description: The groups from the specified request.
+        nextPageToken:
+          type: string
+          title: next_page_token
+          description: |-
+            A token, which can be sent as `page_token` to retrieve the next page.
+             If this field is omitted, there are no subsequent pages.
+      title: SearchGroupsResponse
+      additionalProperties: false
+      description: Response message for searching groups.
     bytebase.v1.SearchIssuesRequest:
       type: object
       properties:

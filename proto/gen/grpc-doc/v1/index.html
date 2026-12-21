@@ -2599,6 +2599,14 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.SearchGroupsRequest"><span class="badge">M</span>SearchGroupsRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.SearchGroupsResponse"><span class="badge">M</span>SearchGroupsResponse</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.UpdateGroupRequest"><span class="badge">M</span>UpdateGroupRequest</a>
                 </li>
               
@@ -31408,11 +31416,13 @@ the call that provided the page token. </p></td>
 The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
 Supported filter:
+- name: the group full name in &#34;groups/{email}&#34; or &#34;groups/{id}&#34; format, support &#34;in [xx]&#34; operator.
 - title: the group title, support &#34;==&#34; and &#34;.contains()&#34; operator.
 - email: the group email, support &#34;==&#34; and &#34;.contains()&#34; operator.
 - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
 
 For example:
+name in [&#34;groups/dba@bytebase.com&#34;, &#34;groups/{id}&#34;]
 title == &#34;dba&#34;
 email == &#34;dba@bytebase.com&#34;
 title.contains(&#34;dba&#34;)
@@ -31431,6 +31441,100 @@ title.contains(&#34;dba&#34;) || email.contains(&#34;dba&#34;) </p></td>
       
         <h3 id="bytebase.v1.ListGroupsResponse">ListGroupsResponse</h3>
         <p>Response message for listing groups.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>groups</td>
+                  <td><a href="#bytebase.v1.Group">Group</a></td>
+                  <td>repeated</td>
+                  <td><p>The groups from the specified request. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>next_page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A token, which can be sent as `page_token` to retrieve the next page.
+If this field is omitted, there are no subsequent pages. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.SearchGroupsRequest">SearchGroupsRequest</h3>
+        <p>Request message for searching groups.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>page_size</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The maximum number of groups to return. The service may return fewer than
+this value.
+If unspecified, at most 10 groups will be returned.
+The maximum value is 1000; values above 1000 will be coerced to 1000. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A page token, received from a previous `SearchGroups` call.
+Provide this to retrieve the subsequent page.
+
+When paginating, all other parameters provided to `SearchGroups` must match
+the call that provided the page token. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>filter</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Filter is used to filter groups returned in the search.
+The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
+
+Supported filter:
+- name: the group full name in &#34;groups/{email}&#34; or &#34;groups/{id}&#34; format, support &#34;in [xx]&#34; operator.
+- title: the group title, support &#34;==&#34; and &#34;.contains()&#34; operator.
+- email: the group email, support &#34;==&#34; and &#34;.contains()&#34; operator.
+- project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
+
+For example:
+name in [&#34;groups/dba@bytebase.com&#34;, &#34;groups/{id}&#34;]
+title == &#34;dba&#34;
+email == &#34;dba@bytebase.com&#34;
+title.contains(&#34;dba&#34;)
+email.contains(&#34;dba&#34;)
+project == &#34;projects/sample-project&#34;
+You can combine filter conditions like:
+title.contains(&#34;dba&#34;) || email.contains(&#34;dba&#34;) </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.SearchGroupsResponse">SearchGroupsResponse</h3>
+        <p>Response message for searching groups.</p>
 
         
           <table class="field-table">
@@ -31575,6 +31679,16 @@ Permissions required: bb.groups.list</p></td>
               </tr>
             
               <tr>
+                <td>SearchGroups</td>
+                <td><a href="#bytebase.v1.SearchGroupsRequest">SearchGroupsRequest</a></td>
+                <td><a href="#bytebase.v1.SearchGroupsResponse">SearchGroupsResponse</a></td>
+                <td><p>Searches the groups the caller can read: every group with the bb.groups.get
+permission, otherwise the groups the caller is a member of. A group the
+caller cannot read is left out, as if it did not exist.
+Permissions required: bb.groups.get OR caller is the group member</p></td>
+              </tr>
+            
+              <tr>
                 <td>CreateGroup</td>
                 <td><a href="#bytebase.v1.CreateGroupRequest">CreateGroupRequest</a></td>
                 <td><a href="#bytebase.v1.Group">Group</a></td>
@@ -31644,6 +31758,16 @@ Permissions required: bb.groups.delete OR caller is group owner</p></td>
                 <td>GET</td>
                 <td>/v1/groups</td>
                 <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>SearchGroups</td>
+                <td>POST</td>
+                <td>/v1/groups:search</td>
+                <td>*</td>
               </tr>
               
             

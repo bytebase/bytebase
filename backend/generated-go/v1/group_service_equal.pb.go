@@ -97,6 +97,46 @@ func (x *ListGroupsResponse) Equal(y *ListGroupsResponse) bool {
 	return true
 }
 
+func (x *SearchGroupsRequest) Equal(y *SearchGroupsRequest) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.PageSize != y.PageSize {
+		return false
+	}
+	if x.PageToken != y.PageToken {
+		return false
+	}
+	if x.Filter != y.Filter {
+		return false
+	}
+	return true
+}
+
+func (x *SearchGroupsResponse) Equal(y *SearchGroupsResponse) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if len(x.Groups) != len(y.Groups) {
+		return false
+	}
+	for i := 0; i < len(x.Groups); i++ {
+		if !x.Groups[i].Equal(y.Groups[i]) {
+			return false
+		}
+	}
+	if x.NextPageToken != y.NextPageToken {
+		return false
+	}
+	return true
+}
+
 func (x *CreateGroupRequest) Equal(y *CreateGroupRequest) bool {
 	if x == y {
 		return true

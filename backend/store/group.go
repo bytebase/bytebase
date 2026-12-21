@@ -23,7 +23,9 @@ type FindGroupMessage struct {
 	ID        *string
 	Email     *string
 	ProjectID *string
-	FilterQ   *qb.Query
+	// Member keeps only the groups this member, as "users/{email}", belongs to.
+	Member  *string
+	FilterQ *qb.Query
 
 	Limit  *int
 	Offset *int
@@ -124,6 +126,9 @@ func (s *Store) ListGroups(ctx context.Context, find *FindGroupMessage) ([]*Grou
 	}
 	if v := find.Email; v != nil {
 		where.And("email = ?", *v)
+	}
+	if v := find.Member; v != nil {
+		where.And("user_group.payload->'members' @> jsonb_build_array(jsonb_build_object('member', ?::TEXT))", *v)
 	}
 
 	q := qb.Q()
@@ -577,6 +582,33 @@ func GetListGroupFilter(find *FindGroupMessage, filter string) (*qb.Query, error
 
 	var getFilter func(expr celast.Expr) (*qb.Query, error)
 
+	parseToNamesSQL := func(value any) (*qb.Query, error) {
+		rawNames, ok := value.([]any)
+		if !ok {
+			return nil, errors.Errorf("invalid name filter %v", value)
+		}
+		if len(rawNames) == 0 {
+			return nil, errors.Errorf("empty name filter")
+		}
+		var identifiers []string
+		for _, rawName := range rawNames {
+			name, ok := rawName.(string)
+			if !ok {
+				return nil, errors.Errorf("invalid name filter %v", rawName)
+			}
+			identifier, ok := strings.CutPrefix(name, common.GroupPrefix)
+			if !ok || identifier == "" {
+				return nil, errors.Errorf("invalid name filter %q", name)
+			}
+			identifiers = append(identifiers, identifier)
+		}
+		// As in GetGroupByName, an email takes precedence over an equal legacy ID,
+		// so a name matches at most one group.
+		return qb.Q().Space(`(user_group.email = ANY(?) OR (user_group.id = ANY(?) AND NOT EXISTS (
+			SELECT 1 FROM user_group AS named WHERE named.workspace = user_group.workspace AND named.email = user_group.id
+		)))`, identifiers, identifiers), nil
+	}
+
 	parseToSQL := func(variable, value any) (*qb.Query, error) {
 		switch variable {
 		case "title":
@@ -622,6 +654,12 @@ func GetListGroupFilter(find *FindGroupMessage, filter string) (*qb.Query, error
 			case celoperators.Equals:
 				variable, value := getVariableAndValueFromExpr(expr)
 				return parseToSQL(variable, value)
+			case celoperators.In:
+				variable, value := getVariableAndValueFromExpr(expr)
+				if variable != "name" {
+					return nil, errors.Errorf("unsupport variable %q", variable)
+				}
+				return parseToNamesSQL(value)
 			case celoverloads.Contains:
 				variable := expr.AsCall().Target().AsIdent()
 				args := expr.AsCall().Args()

@@ -148,6 +148,22 @@ func TestGetListGroupFilterProject(t *testing.T) {
 	require.Equal(t, "test-project", *find.ProjectID)
 }
 
+func TestGetListGroupFilterInvalidNames(t *testing.T) {
+	t.Parallel()
+	for _, filter := range []string{
+		`name in []`,
+		`name in ["dev@example.com"]`,
+		`name in ["groups/"]`,
+		`name in [1]`,
+		`name in "groups/dev@example.com"`,
+	} {
+		_, err := GetListGroupFilter(&FindGroupMessage{}, filter)
+		require.ErrorContains(t, err, "name filter", filter)
+	}
+	_, err := GetListGroupFilter(&FindGroupMessage{}, `title in ["Developers"]`)
+	require.ErrorContains(t, err, "unsupport variable")
+}
+
 func TestProjectMembersGroupJoinCondition(t *testing.T) {
 	t.Parallel()
 	sql, args, err := projectMembersGroupJoinCondition().ToSQL()

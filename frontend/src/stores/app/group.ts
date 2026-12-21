@@ -1,23 +1,27 @@
 import { create as createProto } from "@bufbuild/protobuf";
-import { createContextValues } from "@connectrpc/connect";
-import { uniq } from "lodash-es";
+import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
+import { chunk, uniq } from "lodash-es";
 import { groupServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { isValidProjectName } from "@/lib/resourceName";
 import type { Group } from "@/types/proto-es/v1/group_service_pb";
 import {
-  BatchGetGroupsRequestSchema,
   CreateGroupRequestSchema,
   DeleteGroupRequestSchema,
   GetGroupRequestSchema,
   ListGroupsRequestSchema,
+  SearchGroupsRequestSchema,
   UpdateGroupRequestSchema,
 } from "@/types/proto-es/v1/group_service_pb";
-import { celString } from "@/utils/v1/celLiteral";
+import { celString, celStringList } from "@/utils/v1/celLiteral";
 import type { AppSliceCreator, GroupFilter, GroupSlice } from "./types";
-import { isMissingOrForbidden, toError } from "./utils";
+import { toError } from "./utils";
 
 const groupNamePrefix = "groups/";
+
+// How many full names one search filter holds. The server refuses a filter over
+// 100,000 characters, which 200 email addresses of the longest kind stay under.
+const SEARCH_NAMES_MAX = 200;
 
 export const extractGroupEmail = (emailResource: string) => {
   const matches = emailResource.match(/^(?:group:|groups\/)(.+)$/);
@@ -71,56 +75,41 @@ export const createGroupSlice: AppSliceCreator<GroupSlice> = (set, get) => ({
   },
 
   batchFetchGroups: async (names) => {
-    const validNames = uniq(names).filter(Boolean).map(ensureGroupIdentifier);
+    const validNames = uniq(names.filter(Boolean).map(ensureGroupIdentifier));
     if (validNames.length === 0) return [];
-    try {
-      const response = await groupServiceClientConnect.batchGetGroups(
-        createProto(BatchGetGroupsRequestSchema, { names: validNames }),
-        { contextValues: createContextValues().set(silentContextKey, true) }
-      );
-      set((state) => ({
-        groupsByName: {
-          ...state.groupsByName,
-          ...Object.fromEntries(
-            response.groups.map((group) => [group.name, group])
-          ),
-        },
-      }));
-      return response.groups;
-    } catch (error) {
-      if (!isMissingOrForbidden(error)) throw error;
-      // Batch is all-or-nothing; refetch per name so one stale name isn't fatal.
-      // Calls GetGroup directly rather than fetchGroup, whose workspace
-      // bb.groups.get guard would skip a group the caller reads as its member.
-      const settled = await Promise.allSettled(
-        validNames.map((name) =>
-          groupServiceClientConnect.getGroup(
-            createProto(GetGroupRequestSchema, { name }),
-            { contextValues: createContextValues().set(silentContextKey, true) }
-          )
+    // Search, not BatchGetGroups: policies keep naming groups that are gone, and
+    // one group the caller cannot read fails that whole call. No permission
+    // guard either, because a member reads their own groups without one.
+    const responses = await Promise.all(
+      chunk(validNames, SEARCH_NAMES_MAX).map((part) =>
+        groupServiceClientConnect.searchGroups(
+          createProto(SearchGroupsRequestSchema, {
+            filter: `name in ${celStringList(part)}`,
+            pageSize: part.length,
+          }),
+          { contextValues: createContextValues().set(silentContextKey, true) }
         )
-      );
-      const groups = settled.flatMap((result) =>
-        result.status === "fulfilled" ? [result.value] : []
-      );
-      // Record what did not come back, the way fetchGroup does. A rejection
-      // here is one group missing from an already degraded view, not a reason
-      // to discard the ones that did resolve.
-      set((state) => ({
-        groupsByName: {
-          ...state.groupsByName,
-          ...Object.fromEntries(groups.map((group) => [group.name, group])),
-        },
-        groupErrorsByName: settled.reduce(
-          (errors, result, index) =>
-            result.status === "rejected"
-              ? { ...errors, [validNames[index]]: toError(result.reason) }
-              : errors,
-          state.groupErrorsByName
+      )
+    );
+    const groups = responses.flatMap((response) => response.groups);
+    const found = Object.fromEntries(
+      groups.map((group) => [group.name, group])
+    );
+    set((state) => ({
+      groupsByName: { ...state.groupsByName, ...found },
+      groupErrorsByName: {
+        ...state.groupErrorsByName,
+        ...Object.fromEntries(
+          validNames.map((name) => [
+            name,
+            found[name]
+              ? undefined
+              : new ConnectError(`group "${name}" not found`, Code.NotFound),
+          ])
         ),
-      }));
-      return groups;
-    }
+      },
+    }));
+    return groups;
   },
 
   batchGetOrFetchGroups: async (names) => {

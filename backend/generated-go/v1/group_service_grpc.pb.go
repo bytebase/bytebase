@@ -23,6 +23,7 @@ const (
 	GroupService_GetGroup_FullMethodName       = "/bytebase.v1.GroupService/GetGroup"
 	GroupService_BatchGetGroups_FullMethodName = "/bytebase.v1.GroupService/BatchGetGroups"
 	GroupService_ListGroups_FullMethodName     = "/bytebase.v1.GroupService/ListGroups"
+	GroupService_SearchGroups_FullMethodName   = "/bytebase.v1.GroupService/SearchGroups"
 	GroupService_CreateGroup_FullMethodName    = "/bytebase.v1.GroupService/CreateGroup"
 	GroupService_UpdateGroup_FullMethodName    = "/bytebase.v1.GroupService/UpdateGroup"
 	GroupService_DeleteGroup_FullMethodName    = "/bytebase.v1.GroupService/DeleteGroup"
@@ -47,6 +48,11 @@ type GroupServiceClient interface {
 	// Lists all groups in the workspace.
 	// Permissions required: bb.groups.list
 	ListGroups(ctx context.Context, in *ListGroupsRequest, opts ...grpc.CallOption) (*ListGroupsResponse, error)
+	// Searches the groups the caller can read: every group with the bb.groups.get
+	// permission, otherwise the groups the caller is a member of. A group the
+	// caller cannot read is left out, as if it did not exist.
+	// Permissions required: bb.groups.get OR caller is the group member
+	SearchGroups(ctx context.Context, in *SearchGroupsRequest, opts ...grpc.CallOption) (*SearchGroupsResponse, error)
 	// Creates a new group.
 	// Permissions required: bb.groups.create
 	CreateGroup(ctx context.Context, in *CreateGroupRequest, opts ...grpc.CallOption) (*Group, error)
@@ -91,6 +97,16 @@ func (c *groupServiceClient) ListGroups(ctx context.Context, in *ListGroupsReque
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListGroupsResponse)
 	err := c.cc.Invoke(ctx, GroupService_ListGroups_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *groupServiceClient) SearchGroups(ctx context.Context, in *SearchGroupsRequest, opts ...grpc.CallOption) (*SearchGroupsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SearchGroupsResponse)
+	err := c.cc.Invoke(ctx, GroupService_SearchGroups_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +162,11 @@ type GroupServiceServer interface {
 	// Lists all groups in the workspace.
 	// Permissions required: bb.groups.list
 	ListGroups(context.Context, *ListGroupsRequest) (*ListGroupsResponse, error)
+	// Searches the groups the caller can read: every group with the bb.groups.get
+	// permission, otherwise the groups the caller is a member of. A group the
+	// caller cannot read is left out, as if it did not exist.
+	// Permissions required: bb.groups.get OR caller is the group member
+	SearchGroups(context.Context, *SearchGroupsRequest) (*SearchGroupsResponse, error)
 	// Creates a new group.
 	// Permissions required: bb.groups.create
 	CreateGroup(context.Context, *CreateGroupRequest) (*Group, error)
@@ -174,6 +195,9 @@ func (UnimplementedGroupServiceServer) BatchGetGroups(context.Context, *BatchGet
 }
 func (UnimplementedGroupServiceServer) ListGroups(context.Context, *ListGroupsRequest) (*ListGroupsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListGroups not implemented")
+}
+func (UnimplementedGroupServiceServer) SearchGroups(context.Context, *SearchGroupsRequest) (*SearchGroupsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SearchGroups not implemented")
 }
 func (UnimplementedGroupServiceServer) CreateGroup(context.Context, *CreateGroupRequest) (*Group, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateGroup not implemented")
@@ -259,6 +283,24 @@ func _GroupService_ListGroups_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _GroupService_SearchGroups_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SearchGroupsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GroupServiceServer).SearchGroups(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GroupService_SearchGroups_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GroupServiceServer).SearchGroups(ctx, req.(*SearchGroupsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _GroupService_CreateGroup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CreateGroupRequest)
 	if err := dec(in); err != nil {
@@ -331,6 +373,10 @@ var GroupService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListGroups",
 			Handler:    _GroupService_ListGroups_Handler,
+		},
+		{
+			MethodName: "SearchGroups",
+			Handler:    _GroupService_SearchGroups_Handler,
 		},
 		{
 			MethodName: "CreateGroup",
