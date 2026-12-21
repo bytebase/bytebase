@@ -160,6 +160,16 @@ func (s *Scheduler) runPlanCheckRun(ctx context.Context, projectID string, uid i
 
 	var results []*storepb.PlanCheckRunResult_Result
 	for _, target := range targets {
+		// Renew updated_at so that FailStalePlanCheckRuns only fails a run that stopped making progress.
+		running, updateErr := s.store.UpdatePlanCheckRunIfApprovalInputVersion(ctxWithCancel, projectID, store.PlanCheckRunStatusRunning,
+			&storepb.PlanCheckRunResult{ApprovalInputVersion: approvalInputVersion}, uid, approvalInputVersion)
+		if updateErr != nil {
+			err = updateErr
+			break
+		}
+		if !running {
+			return
+		}
 		targetResults, targetErr := s.executor.RunForTarget(ctxWithCancel, target)
 		if targetErr != nil {
 			err = targetErr
