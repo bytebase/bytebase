@@ -376,11 +376,11 @@ func TestRefreshTokenLoggingSuccessAndFailures(t *testing.T) {
 		secrets = append(secrets, rawRace)
 		f.seedRefreshToken(t, rawRace, f.clientID, f.workspaceID, testResource, "mcp:read-only", time.Now().Add(time.Hour))
 		origCeiling := f.svc.mcpCeiling
-		f.svc.mcpCeiling = fakeMCPCeilingReader{fn: func(ctx context.Context, _ string) (*storepb.MCPSetting, error) {
+		f.svc.mcpCeiling = fakeMCPCeilingReader{fn: func(ctx context.Context, ws string) (*storepb.MCPSetting, error) {
 			consumed, err := f.stores.ConsumeOAuth2RefreshToken(ctx, f.clientID, auth.HashToken(rawRace))
 			require.NoError(t, err)
 			require.True(t, consumed)
-			return &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}, nil
+			return origCeiling.GetMCPSettingsUncached(ctx, ws)
 		}}
 		status, body = f.postForm("/api/oauth2/token", url.Values{
 			"grant_type":    {"refresh_token"},
@@ -398,19 +398,29 @@ func TestRefreshTokenLoggingSuccessAndFailures(t *testing.T) {
 		require.Equal(t, f.user.Email, rejected[0]["principal"])
 		require.Equal(t, tokenHashPrefix(auth.HashToken(rawRace)), rejected[0]["token_hash"])
 
-		// 7. mcp_ceiling_refused (503 must log at WARN, NOT ERROR, and emit a single line)
+		// 7. mcp_ceiling_refused (503 must log at WARN, NOT ERROR, and emit a single line;
+		// persisted directly in Postgres so the real store path is exercised end to end)
 		logs.reset()
 		rawCeiling := "bb_refresh_ceiling_refused_token_ffffffff"
 		secrets = append(secrets, rawCeiling)
 		f.seedRefreshToken(t, rawCeiling, f.clientID, f.workspaceID, testResource, "mcp:read-only", time.Now().Add(time.Hour))
-		f.svc.mcpCeiling = fakeMCPCeilingReader{fn: func(context.Context, string) (*storepb.MCPSetting, error) {
-			return &storepb.MCPSetting{Capability: storepb.MCPSetting_DISABLED}, nil
-		}}
+		_, err := f.stores.UpsertSetting(t.Context(), &store.SettingMessage{
+			Name:      storepb.SettingName_MCP,
+			Workspace: f.workspaceID,
+			Value:     &storepb.MCPSetting{Capability: storepb.MCPSetting_DISABLED},
+		})
+		require.NoError(t, err)
 		status, body = f.postForm("/api/oauth2/token", url.Values{
 			"grant_type":    {"refresh_token"},
 			"client_id":     {f.clientID},
 			"refresh_token": {rawCeiling},
 		}, testUA)
+		_, err = f.stores.UpsertSetting(t.Context(), &store.SettingMessage{
+			Name:      storepb.SettingName_MCP,
+			Workspace: f.workspaceID,
+			Value:     &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE},
+		})
+		require.NoError(t, err)
 		require.Equal(t, http.StatusServiceUnavailable, status, string(body))
 		entries := logs.entries(t)
 		require.Len(t, entries, 1, "policy ceiling refusal must emit exactly one structured log line")
@@ -796,4 +806,65 @@ func TestRevokeLoggingSuccessAndFailures(t *testing.T) {
 	require.Equal(t, "client_not_found", rejected[0]["reason"])
 	require.Equal(t, "bb_oauth_unknown_revoke", rejected[0]["client_id"])
 	require.NotContains(t, logs.raw(), rawToken)
+}
+
+// TestMCPCeilingReaderContract verifies that *store.Store satisfies the
+// mcpCeilingReader outcomes modeled by fakeMCPCeilingReader: missing-row
+// default, persisted DISABLED/READ_ONLY settings, and returning (nil, err) on
+// lookup failure.
+func TestMCPCeilingReaderContract(t *testing.T) {
+	ctx := t.Context()
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	var reader mcpCeilingReader = stores
+
+	user, err := stores.CreateUser(ctx, &store.UserMessage{
+		Name:         "Contract User",
+		Email:        "contract@example.com",
+		PasswordHash: "unused",
+		Profile:      &storepb.UserProfile{},
+	})
+	require.NoError(t, err)
+	const workspaceID = "ws-ceiling-contract"
+	_, err = stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: workspaceID,
+		Payload:    &storepb.WorkspacePayload{},
+	}, user.Email)
+	require.NoError(t, err)
+
+	// Missing row defaults to READ_WRITE (matches CreateWorkspace without an MCP setting row).
+	settings, err := reader.GetMCPSettingsUncached(ctx, "ws-without-row")
+	require.NoError(t, err)
+	require.NotNil(t, settings)
+	require.Equal(t, storepb.MCPSetting_READ_WRITE, settings.Capability)
+
+	// Persisted DISABLED is returned verbatim.
+	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{
+		Name:      storepb.SettingName_MCP,
+		Workspace: workspaceID,
+		Value:     &storepb.MCPSetting{Capability: storepb.MCPSetting_DISABLED},
+	})
+	require.NoError(t, err)
+	settings, err = reader.GetMCPSettingsUncached(ctx, workspaceID)
+	require.NoError(t, err)
+	require.NotNil(t, settings)
+	require.Equal(t, storepb.MCPSetting_DISABLED, settings.Capability)
+
+	// Persisted READ_ONLY is returned verbatim.
+	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{
+		Name:      storepb.SettingName_MCP,
+		Workspace: workspaceID,
+		Value:     &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY},
+	})
+	require.NoError(t, err)
+	settings, err = reader.GetMCPSettingsUncached(ctx, workspaceID)
+	require.NoError(t, err)
+	require.NotNil(t, settings)
+	require.Equal(t, storepb.MCPSetting_READ_ONLY, settings.Capability)
+
+	// Store lookup failure returns (nil, err).
+	canceledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	settings, err = reader.GetMCPSettingsUncached(canceledCtx, workspaceID)
+	require.Error(t, err)
+	require.Nil(t, settings)
 }
