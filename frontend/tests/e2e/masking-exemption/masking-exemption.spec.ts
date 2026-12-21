@@ -50,9 +50,7 @@ const ROW_PK = 1;
 const CLASSIFICATION_VALUE = "ClassValueABCDE";
 const SEMANTIC_TYPE_VALUE = "SemValueABCDE";
 const CLASSIFICATION_LEVEL = "1-2"; // matches demo classification rules
-// Built-in semantic-type ID used in the previous demo dump. The new
-// bootstrap doesn't seed it, so we register it ourselves via the
-// SEMANTIC_TYPES workspace setting before applying it via catalog.
+// Built-in, so the SEMANTIC_TYPES setting does not list it.
 const SEMANTIC_TYPE_ID = "bb.default-partial";
 // Classification-masking fixtures (the new bootstrap doesn't pre-seed them).
 const CLASSIFICATION_CONFIG_ID = "e2e-classification-config";
@@ -75,34 +73,6 @@ for (const [name, value] of Object.entries({
   assertSafeSqlIdentifier(value, name);
 }
 
-// Register a semantic type via the SEMANTIC_TYPES workspace setting so
-// the catalog update below can reference it. Without this, applying a
-// column with semanticType="bb.default-partial" fails with "semantic
-// type id not found" — the previous demo dump pre-seeded the type but
-// the new bootstrap doesn't.
-async function ensureSemanticType(env: TestEnv & { api: BytebaseApiClient }): Promise<void> {
-  await env.api.upsertSetting(
-    "SEMANTIC_TYPES",
-    {
-      semanticType: {
-        types: [
-          {
-            id: SEMANTIC_TYPE_ID,
-            title: "E2E Partial Mask",
-            description: "Used by masking-exemption e2e tests",
-            algorithm: {
-              rangeMask: {
-                slices: [{ start: 0, end: 3, substitution: "***" }],
-              },
-            },
-          },
-        ],
-      },
-    },
-    "value.semantic_type",
-  );
-}
-
 // Seed the workspace fixtures the classification -> masking path needs (the
 // post-#20393 bootstrap no longer pre-seeds them, unlike the old demo dump):
 //   1. a DATA_CLASSIFICATION config mapping classification id CLASSIFICATION_LEVEL
@@ -112,6 +82,7 @@ async function ensureSemanticType(env: TestEnv & { api: BytebaseApiClient }): Pr
 //      from it, with no fallback), and
 //   3. a workspace MASKING_RULE whose CEL `classification_level == N` applies
 //      the semantic type to columns at that level.
+let originalMaskingRule: Record<string, unknown> | null = null;
 async function ensureClassificationFixtures(
   env: TestEnv & { api: BytebaseApiClient },
 ): Promise<void> {
@@ -146,6 +117,7 @@ async function ensureClassificationFixtures(
   });
   // Workspace masking rule: any column at the level gets the semantic type.
   const { workspace } = await env.api.getActuatorInfo();
+  originalMaskingRule = await env.api.getPolicy(`${workspace}/policies/masking_rule`);
   await env.api.upsertPolicy(workspace, "masking_rule", {
     type: "MASKING_RULE",
     maskingRulePolicy: {
@@ -163,7 +135,7 @@ async function ensureClassificationFixtures(
   });
 }
 
-// Remove the workspace masking rule so it can't affect later specs. (The
+// Restore the workspace masking rules that later specs rely on. (The
 // project's config link and the DATA_CLASSIFICATION setting are harmless once
 // the rule is gone — no column outside this spec carries the classification —
 // and the disposable server is torn down anyway.)
@@ -172,10 +144,11 @@ async function clearClassificationFixtures(
 ): Promise<void> {
   try {
     const { workspace } = await env.api.getActuatorInfo();
-    await env.api.upsertPolicy(workspace, "masking_rule", {
-      type: "MASKING_RULE",
-      maskingRulePolicy: { rules: [] },
-    });
+    await env.api.upsertPolicy(
+      workspace,
+      "masking_rule",
+      originalMaskingRule ?? { type: "MASKING_RULE", maskingRulePolicy: { rules: [] } },
+    );
   } catch (err) {
     console.warn(
       `clearClassificationFixtures: ${err instanceof Error ? err.message : err}`,
@@ -187,7 +160,6 @@ async function createMaskingTestData(env: TestEnv & { api: BytebaseApiClient }):
   const dbName = env.databaseId;
   const port = await getInstancePgPort(env);
 
-  await ensureSemanticType(env);
   await ensureClassificationFixtures(env);
 
   // Drop anything leftover from a previous run, then create fresh schema/table/row.
@@ -494,7 +466,7 @@ test.describe("Grant and Revoke", () => {
     const revokeBtn = page.getByRole("button", { name: "Revoke" }).first();
     await revokeBtn.click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
     await page.waitForTimeout(500);
 
     await expect(page.getByText("To be revoked")).not.toBeVisible();
@@ -551,7 +523,7 @@ test.describe("E2E Masking Verification", () => {
     await listPage.selectMember(env.adminEmail);
     await page.waitForTimeout(500);
     await page.getByRole("button", { name: "Revoke" }).first().click();
-    await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
     await page.waitForTimeout(500);
 
     await sqlEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);

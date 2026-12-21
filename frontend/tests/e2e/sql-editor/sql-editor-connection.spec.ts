@@ -37,12 +37,12 @@ test.afterAll(async () => {
 
 test.describe("Cold-open lands on the SQL Editor home view", () => {
   // C1 — visiting /sql-editor with no project / sheet / database in
-  // the URL must render the editor shell (project picker visible,
-  // gutter rail visible) without a hard redirect or a blank page.
+  // the URL must render the workspace Home (project switcher and project
+  // list) without a hard redirect or a blank page.
   // The user opens the editor from the nav and expects to land in a
   // usable state.
 
-  test("opens with project picker and gutter rail rendered", async () => {
+  test("opens with the project switcher and the project list", async () => {
     test.setTimeout(120_000);
 
     await sqlEditor.gotoHome();
@@ -56,18 +56,13 @@ test.describe("Cold-open lands on the SQL Editor home view", () => {
       page.getByRole("button", { name: "Select project" }).first(),
     ).toBeVisible({ timeout: 10_000 });
 
-    // Gutter rail buttons are stable user-facing labels (SavedQuery /
-    // Schema / History gutter tabs).
-    await expect(sqlEditor.gutterSavedQueryTab).toBeVisible();
-    await expect(sqlEditor.gutterSchemaTab).toBeVisible();
-    await expect(sqlEditor.gutterHistoryTab).toBeVisible();
+    // The gutter rail belongs to a project, so Home lists projects instead.
+    await expect(
+      page.getByRole("region", { name: "Projects", exact: true }),
+    ).toBeVisible();
+    await expect(sqlEditor.gutterSavedQueryTab).toHaveCount(0);
 
-    // The URL is either the home route or auto-redirected to a default
-    // project (whichever the SQL editor's bootstrap picked) — not a
-    // last-visited deep link the user can't recognize. Both shapes are
-    // user-recoverable; what matters is that we landed inside
-    // /sql-editor and not somewhere else (404, /auth, /settings).
-    expect(page.url()).toMatch(/\/sql-editor(\/projects\/[^/]+)?\/?$/);
+    expect(page.url()).toMatch(/\/sql-editor\/?$/);
   });
 });
 
@@ -195,7 +190,7 @@ test.describe("Project switcher updates the editor's project context", () => {
     // in the new project is opened, so an empty project like the secondary one
     // keeps the prior DB URL while the context switches.)
     await expect(
-      page.locator("header").getByText(SECONDARY_PROJECT_TITLE, { exact: true }),
+      page.getByRole("banner").getByRole("button", { name: SECONDARY_PROJECT_TITLE, exact: true }),
     ).toBeVisible({ timeout: 10_000 });
   });
 });

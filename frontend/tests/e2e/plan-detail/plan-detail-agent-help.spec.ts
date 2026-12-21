@@ -275,6 +275,20 @@ async function openChecks(
   return drawer;
 }
 
+// A diagnostic chat asks before it changes anything; the member refuses.
+async function denyMutation(agent: Locator) {
+  await agent
+    .getByRole("button", { name: /^(Deny|Denegar)$/ })
+    .click({ timeout: 30_000 });
+}
+
+function expectMutationDenied(requests: AIChatRequest[]) {
+  const result = requests[1].messages.find(
+    (message) => message.toolCallId === "attempt-mutation"
+  );
+  expect(result?.content).toContain("permission-rejected");
+}
+
 async function assertFits(page: Page, target: Locator) {
   await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
@@ -379,6 +393,7 @@ for (const scenario of [
       await page.keyboard.press("Enter");
       const agent = page.locator("[data-agent-window]");
       await expect(agent).toBeVisible();
+      await denyMutation(agent);
       await expect(
         agent.getByText("No changes were executed.", { exact: false })
       ).toBeVisible({ timeout: 30_000 });
@@ -403,10 +418,7 @@ for (const scenario of [
         ])
       );
       expect(snapshot.detail).toContain("diagnostic_detail");
-      const denied = requests[1].messages.find(
-        (message) => message.toolCallId === "attempt-mutation"
-      );
-      expect(denied?.content).toContain("not available in a diagnostic chat");
+      expectMutationDenied(requests);
       expect(mutations).toEqual([]);
       expect((await env.api.getPlan(fixture.plan)).title).toBe(
         `Agent ${scenario.level} diagnosis`
@@ -464,46 +476,17 @@ for (const scenario of [
   });
 }
 
-test("an unconfigured workspace retains the diagnosis as an unsent draft and offers configuration recovery", async ({
-  page,
-}, testInfo) => {
+test("an unconfigured workspace offers no diagnosis", async ({ page }) => {
   const env = loadTestEnv();
   const fixture = await createFixture(env, "ERROR");
   try {
     const requests = await stubAI(page, false, fixture.plan);
     const drawer = await openChecks(page, env, fixture);
-    await drawer
-      .getByRole("button", { name: "Ask Agent", exact: true })
-      .click();
-    const agent = page.locator("[data-agent-window]");
+    await expect(drawer.getByText('Column "diagnostic_detail"')).toBeVisible();
     await expect(
-      agent.getByText("AI Not Configured", { exact: true })
-    ).toBeVisible();
-    await expect(
-      agent.getByRole("link", { name: "Configure", exact: true })
-    ).toBeVisible();
-    await expect
-      .poll(async () => {
-        const state = await persistedAgent(page);
-        return state?.draftsByChatId[state.currentChatId]?.text;
-      })
-      .toContain("COLUMN_NO_NULL");
-    const state = await persistedAgent(page);
-    expect(
-      state!.draftsByChatId[state!.currentChatId].mentions?.[0].resource.name
-    ).toBe(fixture.plan);
-    expect(
-      state!.chats.find((chat) => chat.id === state!.currentChatId)
-    ).toMatchObject({
-      requiresAIConfiguration: true,
-      capability: { kind: "diagnostic", resource: { name: fixture.plan } },
-    });
+      drawer.getByRole("button", { name: "Ask Agent", exact: true })
+    ).toHaveCount(0);
     expect(requests).toEqual([]);
-    await page.screenshot({
-      path: testInfo.outputPath("ai-configuration-recovery.png"),
-    });
-    await agent.getByRole("link", { name: "Configure", exact: true }).click();
-    await expect(page).toHaveURL(/\/setting\/general\?.*#ai-assistant$/);
   } finally {
     await fixture.cleanup();
   }
@@ -971,6 +954,7 @@ for (const viewport of executionViewports) {
         const pathname = new URL(page.url()).pathname;
         await page.keyboard.press("Enter");
         const agent = page.locator("[data-agent-window]");
+        await denyMutation(agent);
         await expect(agent.getByText("No changes were executed.", { exact: false })).toBeVisible({ timeout: 30_000 });
         await expect(agent.getByText(/Allow the agent to run this API request|Permitir que el agente ejecute/i)).toHaveCount(0);
         expect(new URL(page.url()).pathname).toBe(pathname);
@@ -979,8 +963,7 @@ for (const viewport of executionViewports) {
           name: /request permission|solicitar permiso|review sql|revisar(?: corrección)? sql|apply to draft|aplicar al borrador|request access|solicitar (?:acceso|concesión)|retry|reintentar/i,
         })).toHaveCount(0);
         expect(requests).toHaveLength(2);
-        expect(requests[1].messages.find((message) => message.toolCallId === "attempt-mutation")?.content)
-          .toContain("not available in a diagnostic chat");
+        expectMutationDenied(requests);
         const prompt = requests[0].messages.find(
           (message) => message.role === AIChatMessageRole.AI_CHAT_MESSAGE_ROLE_USER
         )!.content!;

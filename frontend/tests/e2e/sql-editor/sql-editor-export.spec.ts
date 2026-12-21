@@ -348,7 +348,7 @@ test.describe("Read user without bb.sql.export, JIT enabled (C2, C3, C4)", () =>
     ).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("button", { name: /^Export$/ })).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "Copy", exact: true }).first(),
+      page.getByRole("button", { name: "Copy all", exact: true }).first(),
     ).toBeVisible();
   });
 
@@ -424,7 +424,7 @@ test.describe("Read user without bb.sql.export, JIT enabled (C2, C3, C4)", () =>
       .poll(
         async () => {
           const r = await readerApi.searchMyAccessGrants(env.project);
-          const g = r.accessGrants.find((x) => x.query === statement);
+          const g = r.accessGrants?.find((x) => x.query === statement);
           if (!g) return "not-found";
           createdName = g.name;
           // The API omits `unmask` when false (returns undefined), so coerce to
@@ -452,7 +452,7 @@ test.describe("Read user without bb.sql.export, JIT disabled (C8)", () => {
     await sqlEditor.runPreparedQuery("SELECT emp_no FROM employee LIMIT 3;");
 
     await expect(
-      page.getByRole("button", { name: "Copy", exact: true }).first(),
+      page.getByRole("button", { name: "Copy all", exact: true }).first(),
     ).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("button", { name: /^Export$/ })).toHaveCount(0);
     await expect(
@@ -719,11 +719,9 @@ test.describe("Masking ↔ export security", () => {
   // mask intentionally reveals substrings and would let the recognizable token
   // leak while the test stayed green.
   const SECRET_TOKEN = "QASECRETVALUE";
-  // A UNIQUE full-mask substitution — not Bytebase's default "******". Asserting
-  // a unique marker proves OUR semantic type actually applied: if it silently
-  // failed to apply, the column would render plaintext (no masking rules exist on
-  // the fresh server) or a default "******", and this marker would be absent.
-  const MASK_MARKER = "QAEXPORTMASKED";
+  // A new workspace starts with a masking rule that full-masks every column
+  // with a semantic type. If ours failed to apply, the column would be plaintext.
+  const MASK_MARKER = "******";
   const STATEMENT = `SELECT id, ${COLUMN} FROM ${SCHEMA}.${TABLE} ORDER BY id;`;
   let unmaskGrantName = "";
   // Snapshot the SEMANTIC_TYPES setting so afterAll restores it (we overwrite it
@@ -763,12 +761,9 @@ test.describe("Masking ↔ export security", () => {
       allowJustInTimeAccess: true,
     });
 
-    // Snapshot then register a FULL-mask semantic type. The masker resolves a
-    // column's algorithm from this registered setting by id (masking_evaluator.go),
-    // and FullMasker replaces the ENTIRE value with the substitution — so the
-    // masked cell is exactly MASK_MARKER and NO plaintext substring survives.
-    // (A partial/range mask would expose substrings and make a "no leak" check
-    // meaningless.)
+    // Snapshot then register a semantic type. The rule's full mask replaces the
+    // ENTIRE value, so NO plaintext substring survives. (A partial/range mask
+    // would expose substrings and make a "no leak" check meaningless.)
     originalSemanticTypes =
       (await env.api.getSetting("SEMANTIC_TYPES"))?.value ?? null;
     await env.api.upsertSetting(
@@ -780,7 +775,6 @@ test.describe("Masking ↔ export security", () => {
               id: SEMANTIC_TYPE_ID,
               title: "QA Export Mask",
               description: "masking ↔ export e2e",
-              algorithm: { fullMask: { substitution: MASK_MARKER } },
             },
           ],
         },
