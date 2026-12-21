@@ -526,6 +526,15 @@ behavior:
   the enabled behavior or state, such as "Use SSH tunnel", "Production
   environment", or "Sync all databases". The off state MUST have a clear,
   meaningful result.
+- Put a switch's label before the switch, because text after a switch reads as
+  its current state. The label stays the same in both states, and no "On" or
+  "Off" text accompanies the switch. When the result of a state is not obvious,
+  say it in a line below the label; that line MAY change with the state.
+  Reference: [NN/g toggle-switch guidelines](https://www.nngroup.com/articles/toggle-switch-guidelines/),
+  which warn that a lone state word can be mistaken for the label.
+- The switch directly follows its label; do not align it to the far end of the
+  row. In a `FormField`, the field title is the label and the switch is the
+  field's control; do not repeat the label beside it.
 - Use `Checkbox` for selection or acknowledgement: selecting one or more
   items, including an optional item in a submission, accepting terms, or
   confirming a destructive action. A grouped set of independent requirements,
