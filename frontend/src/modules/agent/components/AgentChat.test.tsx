@@ -2628,8 +2628,7 @@ describe("AgentChat", () => {
               style: "CRITICAL",
               title: "agent.access-grant-draft.unavailable",
             })
-          ),
-        { timeout: 5000 }
+          )
       );
     });
 
@@ -2770,8 +2769,7 @@ describe("AgentChat", () => {
               style: "CRITICAL",
               title: "agent.issue-comment-draft.unavailable",
             })
-          ),
-        { timeout: 5000 }
+          )
       );
     });
 

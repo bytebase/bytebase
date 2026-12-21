@@ -32,8 +32,9 @@ export default mergeConfig(
       // jsdom environment and rendering a page in one of the heavier
       // beforeEach hooks runs comfortably under them locally but not on the
       // self-hosted CI runner, where the suite is several times slower. A hook
-      // that imports a large module for the first time has taken 42s there.
-      testTimeout: 15000,
+      // or test that imports a large module for the first time has taken 42s
+      // there.
+      testTimeout: 90000,
       hookTimeout: 90000,
       // @stylexjs/unplugin (0.19.0, the current release) leaves a handle open
       // that never lets the Vite server close, so every run -- including a

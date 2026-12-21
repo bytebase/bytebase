@@ -1323,7 +1323,7 @@ describe("AgentInput", () => {
           view.render();
           await act(async () => {
             await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledOnce());
-            await vi.waitFor(() => expect(store.getAbortController(chat.id)).toBeFalsy(), { timeout: 4000 });
+            await vi.waitFor(() => expect(store.getAbortController(chat.id)).toBeFalsy());
           });
           expect(mocks.aiChat).toHaveBeenCalledOnce();
           expect(store.getChat(chat.id)?.status).toBe("error");
@@ -3457,7 +3457,7 @@ describe("AgentInput", () => {
     const view = renderIntoContainer(<AgentInput />);
     view.render();
     try {
-      await act(async () => { await vi.waitFor(() => expect(store.getChat(chat.id)?.status).toBe("error"), { timeout: 5000 }); });
+      await act(async () => { await vi.waitFor(() => expect(store.getChat(chat.id)?.status).toBe("error")); });
       expect(store.getChat(chat.id)?.lastError).toBe("Failed to fetch");
       expect(useAgentStore.getState().storagePressure).toBeUndefined();
       expect(store.getChat(chat.id)?.modelAttempts).toHaveLength(3);
@@ -4474,7 +4474,7 @@ describe("AgentInput", () => {
     view.render();
     try {
       await act(async () => {
-        await vi.waitFor(() => expect(store.getChat(chat.id)).toMatchObject({ status: "idle", interrupted: true, interruptionReason: "unexpected" }), { timeout: 5000 });
+        await vi.waitFor(() => expect(store.getChat(chat.id)).toMatchObject({ status: "idle", interrupted: true, interruptionReason: "unexpected" }));
       });
       expect(useAgentStore.getState().remoteBusyChatIds[chat.id]).toBeUndefined();
       expect(store.getChat(chat.id)?.runId).toBe(result.value);
@@ -4486,7 +4486,7 @@ describe("AgentInput", () => {
       await waitForLeaseRelease(chat.id);
       await act(async () => {
         retryActionRef.current?.();
-        await vi.waitFor(() => expect(store.getChat(chat.id)?.runId).toBeNull(), { timeout: 5000 });
+        await vi.waitFor(() => expect(store.getChat(chat.id)?.runId).toBeNull());
       });
       expect(mocks.runAgentLoop).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ runId: result.value }));
     } finally {
