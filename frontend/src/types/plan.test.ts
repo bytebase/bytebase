@@ -44,6 +44,27 @@ test("treats only the unlimited sentinel as unlimited", () => {
   expect(effectiveLimit(12)).toBe(12);
 });
 
+test("an upgrade recommendation does not change feature availability", () => {
+  const feature = PlanFeature.FEATURE_DATA_MASKING;
+  const policy = create(SubscriptionEntitlementsSchema, {
+    requirements: [{ feature, minimumPlan: PlanType.ENTERPRISE }],
+  });
+  expect(featureDecision(policy, feature)).toBe("UNAVAILABLE");
+  expect(minimumPlan(policy, feature)).toBe(PlanType.ENTERPRISE);
+});
+
+test("a granted instance feature needs activation, not a plan upgrade", () => {
+  const feature = PlanFeature.FEATURE_DATA_MASKING;
+  const policy = create(SubscriptionEntitlementsSchema, {
+    features: [feature],
+    instanceFeatures: [feature],
+    requiresInstanceActivation: true,
+  });
+  expect(featureDecision(policy, feature, false)).toBe("ACTIVATION_REQUIRED");
+  expect(featureDecision(policy, feature, true)).toBe("AVAILABLE");
+  expect(minimumPlan(policy, feature)).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
+});
+
 test("recommends Enterprise instead of retired Team when offered", () => {
   const feature = PlanFeature.FEATURE_BATCH_QUERY;
   const policy = create(SubscriptionEntitlementsSchema, {

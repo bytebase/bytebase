@@ -40,7 +40,7 @@ export function featureDecision(
   activated = true
 ) {
   if (!policy?.features.includes(feature)) {
-    return minimumPlan(policy, feature) ? "UPGRADE_REQUIRED" : "UNAVAILABLE";
+    return "UNAVAILABLE";
   }
   if (
     feature === PlanFeature.FEATURE_AUDIT_LOG &&
