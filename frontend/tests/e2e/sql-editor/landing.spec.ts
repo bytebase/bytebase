@@ -14,7 +14,7 @@ import { GetIssueRequestSchema, IssueSchema } from "../../../src/types/proto-es/
 import { ProjectSchema, SearchProjectsRequestSchema, SearchProjectsResponseSchema } from "../../../src/types/proto-es/v1/project_service_pb";
 import { SearchQueryHistoriesRequestSchema } from "../../../src/types/proto-es/v1/query_history_service_pb";
 import { GetSettingRequestSchema, SettingSchema } from "../../../src/types/proto-es/v1/setting_service_pb";
-import { PlanType, SubscriptionSchema } from "../../../src/types/proto-es/v1/subscription_service_pb";
+import { PlanFeature, PlanType, SubscriptionSchema } from "../../../src/types/proto-es/v1/subscription_service_pb";
 import { WorkspaceSchema } from "../../../src/types/proto-es/v1/workspace_service_pb";
 import { storageKeyRecentProjects, storageKeySqlEditorCurrentTab, storageKeySqlEditorLastProject, storageKeySqlEditorTabs, workspaceCacheScope } from "../../../src/utils/storage-keys";
 import { BytebaseApiClient } from "../framework/api-client";
@@ -306,7 +306,13 @@ async function stubLandingAccessGrants(page: Page, { jit = true, licensed = true
     await fulfillMessage(route, SearchProjectsResponseSchema, projects);
   });
   if (!licensed) await page.route(/\/bytebase\.v1\.SubscriptionService\/GetSubscription(?:\?|$)/, async (route) => {
-    await fulfillMessage(route, SubscriptionSchema, create(SubscriptionSchema, { plan: PlanType.FREE }));
+    await fulfillMessage(route, SubscriptionSchema, create(SubscriptionSchema, {
+      plan: PlanType.FREE,
+      entitlements: {
+        features: [PlanFeature.FEATURE_WEB_BASED_SQL_EDITOR, PlanFeature.FEATURE_QUERY_HISTORY],
+        requirements: [{ feature: PlanFeature.FEATURE_JIT, minimumPlan: PlanType.ENTERPRISE }],
+      },
+    }));
   });
   await page.route(/\/bytebase\.v1\.IssueService\/GetIssue(?:\?|$)/, async (route) => {
     const request = decodeRequest(route.request(), GetIssueRequestSchema);

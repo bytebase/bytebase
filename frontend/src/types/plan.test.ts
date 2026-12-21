@@ -5,13 +5,11 @@ import {
   featureDecision,
   minimumPlan,
   planTitleKey,
-  subscriptionEntitlements,
 } from "./plan";
 import {
   PlanFeature,
   PlanType,
   SubscriptionEntitlementsSchema,
-  SubscriptionSchema,
 } from "./proto-es/v1/subscription_service_pb";
 
 test("names Free consistently on self-hosted without renaming legacy Cloud", () => {
@@ -39,82 +37,64 @@ test.each([PlanType.PLAN_TYPE_UNSPECIFIED, 99 as PlanType])(
   }
 );
 
-test("normalizes negative Enterprise claims from a legacy server", () => {
-  const policy = subscriptionEntitlements(
-    create(SubscriptionSchema, {
-      plan: PlanType.ENTERPRISE,
-      seats: -2,
-      activeInstances: -2,
-    })
-  );
-  expect(effectiveLimit(policy?.maximumSeatCount)).toBe(Number.MAX_VALUE);
-  expect(effectiveLimit(policy?.maximumActiveInstanceCount)).toBe(
-    Number.MAX_VALUE
-  );
-  expect(policy?.requiresInstanceActivation).toBe(false);
+test("treats only the unlimited sentinel as unlimited", () => {
+  expect(effectiveLimit(-1)).toBe(Number.MAX_VALUE);
+  expect(effectiveLimit(undefined)).toBe(0);
+  expect(effectiveLimit(0)).toBe(0);
+  expect(effectiveLimit(12)).toBe(12);
 });
 
-test("legacy Free seats use the plan default, but zero activation slots stay zero", () => {
-  const policy = subscriptionEntitlements(
-    create(SubscriptionSchema, { plan: PlanType.FREE, seats: -2 })
-  );
-  expect(policy?.maximumSeatCount).toBe(20);
-  expect(policy?.maximumActiveInstanceCount).toBe(0);
-});
-
-test("only the server supplies Team license entitlements", () => {
-  const license = create(SubscriptionSchema, {
-    plan: PlanType.TEAM,
-    seats: 12,
+test("an upgrade recommendation does not change feature availability", () => {
+  const feature = PlanFeature.FEATURE_DATA_MASKING;
+  const policy = create(SubscriptionEntitlementsSchema, {
+    requirements: [{ feature, minimumPlan: PlanType.ENTERPRISE }],
   });
-  expect(subscriptionEntitlements(license)).toBeUndefined();
-  license.entitlements = create(SubscriptionEntitlementsSchema, {
-    maximumSeatCount: 12,
-    maximumActiveInstanceCount: 3,
+  expect(featureDecision(policy, feature)).toBe("UNAVAILABLE");
+  expect(minimumPlan(policy, feature)).toBe(PlanType.ENTERPRISE);
+});
+
+test("a granted instance feature needs activation, not a plan upgrade", () => {
+  const feature = PlanFeature.FEATURE_DATA_MASKING;
+  const policy = create(SubscriptionEntitlementsSchema, {
+    features: [feature],
+    instanceFeatures: [feature],
     requiresInstanceActivation: true,
-    features: [PlanFeature.FEATURE_BATCH_QUERY],
   });
-  expect(subscriptionEntitlements(license)).toBe(license.entitlements);
+  expect(featureDecision(policy, feature, false)).toBe("ACTIVATION_REQUIRED");
+  expect(featureDecision(policy, feature, true)).toBe("AVAILABLE");
+  expect(minimumPlan(policy, feature)).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
 });
 
-test("Free never recommends a Team purchase", () => {
-  const policy = subscriptionEntitlements(
-    create(SubscriptionSchema, { plan: PlanType.FREE })
-  );
-  expect(minimumPlan(policy, PlanFeature.FEATURE_BATCH_QUERY)).toBe(
-    PlanType.ENTERPRISE
-  );
+test("recommends Enterprise instead of retired Team when offered", () => {
+  const feature = PlanFeature.FEATURE_BATCH_QUERY;
+  const policy = create(SubscriptionEntitlementsSchema, {
+    requirements: [
+      { feature, minimumPlan: PlanType.TEAM },
+      { feature, minimumPlan: PlanType.ENTERPRISE },
+    ],
+  });
+  expect(minimumPlan(policy, feature)).toBe(PlanType.ENTERPRISE);
   expect(minimumPlan(policy, PlanFeature.FEATURE_IAM)).toBe(
     PlanType.PLAN_TYPE_UNSPECIFIED
   );
 });
 
-test("old Team-only targets without a replacement stay unavailable", () => {
-  const feature = PlanFeature.FEATURE_EMAIL_SUPPORT;
-  const subscription = create(SubscriptionSchema, {
-    plan: PlanType.FREE,
-    entitlements: {
-      requirements: [{ feature, minimumPlan: PlanType.TEAM }],
-    },
-  });
-  const policy = subscriptionEntitlements(subscription);
-  expect(minimumPlan(policy, feature)).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
-  expect(featureDecision(policy, feature)).toBe("UNAVAILABLE");
-  expect(minimumPlan(subscription.entitlements, feature)).toBe(
-    PlanType.PLAN_TYPE_UNSPECIFIED
-  );
-});
-
-test("Cloud is a subscription label, never a legacy fallback or upgrade target", () => {
-  expect(planTitleKey(PlanType.CLOUD)).toBe("subscription.plan.cloud.title");
-  const subscription = create(SubscriptionSchema, { plan: PlanType.CLOUD });
-  expect(subscriptionEntitlements(subscription)).toBeUndefined();
-  const feature = PlanFeature.FEATURE_DIRECTORY_SYNC;
-  const policy = create(SubscriptionEntitlementsSchema, {
-    requirements: [{ feature, minimumPlan: PlanType.CLOUD }],
-  });
-  expect(featureDecision(policy, feature)).toBe("UNAVAILABLE");
-});
+test.each([PlanType.TEAM, PlanType.CLOUD])(
+  "displays plan %s without recommending it as an upgrade",
+  (plan) => {
+    expect(planTitleKey(plan)).toBe(
+      plan === PlanType.TEAM
+        ? "subscription.plan.legacy-team.title"
+        : "subscription.plan.cloud.title"
+    );
+    const feature = PlanFeature.FEATURE_DIRECTORY_SYNC;
+    const policy = create(SubscriptionEntitlementsSchema, {
+      requirements: [{ feature, minimumPlan: plan }],
+    });
+    expect(minimumPlan(policy, feature)).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
+    expect(featureDecision(policy, feature)).toBe("UNAVAILABLE");
+  }
+);
 
 test.each([
   [0, "UNAVAILABLE"],

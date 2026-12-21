@@ -7,12 +7,7 @@ import { useAppStore } from "@/stores/app";
 import type { AppStoreState } from "@/stores/app/types";
 import { projectWideBindings } from "@/stores/app/utils";
 import type { Permission } from "@/types/iam/permission";
-import {
-  featureDecision,
-  minimumPlan,
-  planTitleKey,
-  subscriptionEntitlements,
-} from "@/types/plan";
+import { minimumPlan, planTitleKey } from "@/types/plan";
 import { State } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { GetIamPolicyRequestSchema } from "@/types/proto-es/v1/iam_policy_pb";
@@ -219,7 +214,7 @@ export async function getMaskingSetup({
     verifiedSubscription.plan !== PlanType.PLAN_TYPE_UNSPECIFIED &&
     PlanType[verifiedSubscription.plan] !== undefined &&
     sameContext()
-      ? subscriptionEntitlements(verifiedSubscription)
+      ? verifiedSubscription.entitlements
       : undefined;
   const subscriptionKnown = !!policy;
   const currentPlan = subscriptionKnown
@@ -330,7 +325,7 @@ export async function getMaskingSetup({
           ? "subscription-unverified"
           : expired
             ? "subscription-expired"
-            : featureDecision(policy, feature) === "UPGRADE_REQUIRED"
+            : target
               ? "plan-does-not-include-feature"
               : instanceLicenseRequired
                 ? "instance-license-required"
