@@ -22,11 +22,15 @@ const mocks = vi.hoisted(() => ({
   loadCurrentUser: vi.fn(async () => undefined),
   getOrFetchSavedQueryByName: vi.fn(),
   getOrFetchDatabaseByName: vi.fn(),
+  notifyEditorState: (_state: { project: string }) => {},
 }));
 
 vi.mock("./editor", () => ({
   getSQLEditorEditorState: () => ({ project: mocks.project }),
-  subscribeSQLEditorEditorState: vi.fn(() => vi.fn()),
+  subscribeSQLEditorEditorState: (listener: typeof mocks.notifyEditorState) => {
+    mocks.notifyEditorState = listener;
+    return vi.fn();
+  },
 }));
 
 vi.mock("@/lib/sqlEditorConnection", () => ({
@@ -200,6 +204,18 @@ describe("useSQLEditorTabsStore", () => {
       expect(getSQLEditorTabsState().tabsById.has(source.id)).toBe(false);
     }
   );
+
+  test("keeps a tab opened after initProject when the editor state first notifies", async () => {
+    // Reopening the remembered project changes nothing in the editor state, so
+    // the first notification comes only once the route has opened its tab.
+    await getSQLEditorTabsState().initProject(mocks.project);
+    const tab = getSQLEditorTabsState().addTab();
+    mocks.notifyEditorState({ project: mocks.project });
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(getSQLEditorTabsState().tabsById.has(tab.id)).toBe(true);
+    expect(getSQLEditorTabsState().currentTabId).toBe(tab.id);
+  });
 
   test("query parameter edits still invalidate pending tab hydration", () => {
     const database = "instances/mysql-instance/databases/bytebase";
