@@ -638,6 +638,7 @@ CREATE TABLE changelog (
 );
 
 CREATE INDEX idx_changelog_instance_db_name ON changelog (instance, db_name);
+CREATE INDEX idx_changelog_sync_history ON changelog(sync_history) WHERE sync_history IS NOT NULL;
 
 -- instance change history records the changes an instance and its databases.
 CREATE TABLE instance_change_history (
@@ -670,6 +671,7 @@ CREATE TABLE task (
 );
 
 CREATE INDEX idx_task_plan_id_environment ON task(project, plan_id, environment);
+CREATE INDEX idx_task_instance ON task(instance);
 
 -- task run table stores the task run
 CREATE TABLE task_run (
