@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"strings"
 	"unicode"
@@ -34,8 +35,9 @@ type mcpProjectLimitEntry struct {
 	sharedInstance bool
 	// refused refuses the method under selected projects.
 	refused bool
-	// filter removes items of projects not allowed from the response (R2).
-	filter func(resp any, allowed func(project string) bool)
+	// filter removes items of projects not allowed from the response (R2) and
+	// returns their names.
+	filter func(resp any, allowed func(project string) bool) (hidden []string)
 	// changes returns the targets of a change, held by R7.
 	changes changeTargets
 }
@@ -227,7 +229,9 @@ func (in *mcpProjectLimitInterceptor) WrapUnary(next connect.UnaryFunc) connect.
 		if err != nil || entry.filter == nil {
 			return resp, err
 		}
-		entry.filter(resp.Any(), limit.allows)
+		for _, name := range entry.filter(resp.Any(), limit.allows) {
+			resp.Header().Add(auth.MCPHiddenNameHeader, url.PathEscape(name))
+		}
 		if note := entry.listNote(req.Any()); note != "" {
 			resp.Header().Set(auth.MCPProjectLimitNoteHeader, note)
 		}
@@ -532,65 +536,83 @@ func filterTermProjects(msg any) []string {
 	return projects
 }
 
-func filterProjects(resp any, allowed func(string) bool) {
-	keep := func(p *v1pb.Project) bool { return allowed(projectOfName(p.GetName())) }
+// hideExcluded removes the items of projects not allowed and returns their
+// names.
+func hideExcluded[T interface{ GetName() string }](items *[]T, projectOf func(T) string, allowed func(string) bool) []string {
+	var hidden []string
+	*items = slices.DeleteFunc(*items, func(item T) bool {
+		if allowed(projectOf(item)) {
+			return false
+		}
+		hidden = append(hidden, item.GetName())
+		return true
+	})
+	return hidden
+}
+
+// projectInName returns the project ID an item's own name starts with.
+func projectInName[T interface{ GetName() string }](item T) string {
+	return projectOfName(item.GetName())
+}
+
+func filterProjects(resp any, allowed func(string) bool) []string {
 	switch r := resp.(type) {
 	case *v1pb.ListProjectsResponse:
-		r.Projects = slices.DeleteFunc(r.Projects, func(p *v1pb.Project) bool { return !keep(p) })
+		return hideExcluded(&r.Projects, projectInName, allowed)
 	case *v1pb.SearchProjectsResponse:
-		r.Projects = slices.DeleteFunc(r.Projects, func(p *v1pb.Project) bool { return !keep(p) })
+		return hideExcluded(&r.Projects, projectInName, allowed)
 	default:
+		return nil
 	}
 }
 
-func filterDatabases(resp any, allowed func(string) bool) {
-	drop := func(d *v1pb.Database) bool { return !allowed(projectOfName(d.GetProject())) }
+func filterDatabases(resp any, allowed func(string) bool) []string {
+	projectOf := func(d *v1pb.Database) string { return projectOfName(d.GetProject()) }
 	switch r := resp.(type) {
 	case *v1pb.ListDatabasesResponse:
-		r.Databases = slices.DeleteFunc(r.Databases, drop)
+		return hideExcluded(&r.Databases, projectOf, allowed)
 	case *v1pb.SearchDatabasesResponse:
-		r.Databases = slices.DeleteFunc(r.Databases, drop)
+		return hideExcluded(&r.Databases, projectOf, allowed)
 	default:
+		return nil
 	}
 }
 
-func filterIssues(resp any, allowed func(string) bool) {
-	drop := func(i *v1pb.Issue) bool { return !allowed(projectOfName(i.GetName())) }
+func filterIssues(resp any, allowed func(string) bool) []string {
 	switch r := resp.(type) {
 	case *v1pb.ListIssuesResponse:
-		r.Issues = slices.DeleteFunc(r.Issues, drop)
+		return hideExcluded(&r.Issues, projectInName, allowed)
 	case *v1pb.SearchIssuesResponse:
-		r.Issues = slices.DeleteFunc(r.Issues, drop)
+		return hideExcluded(&r.Issues, projectInName, allowed)
 	default:
+		return nil
 	}
 }
 
 // filterPolicies keeps workspace and environment policies, and project and
 // database policies of allowed projects.
-func filterPolicies(resp any, allowed func(string) bool) {
+func filterPolicies(resp any, allowed func(string) bool) []string {
 	r, ok := resp.(*v1pb.ListPoliciesResponse)
 	if !ok {
-		return
+		return nil
 	}
-	r.Policies = slices.DeleteFunc(r.Policies, func(p *v1pb.Policy) bool {
-		id := projectOfName(p.GetName())
-		return id != "" && !allowed(id)
-	})
+	return hideExcluded(&r.Policies, projectInName, func(id string) bool { return id == "" || allowed(id) })
 }
 
-func filterPlans(resp any, allowed func(string) bool) {
+func filterPlans(resp any, allowed func(string) bool) []string {
 	if r, ok := resp.(*v1pb.ListPlansResponse); ok {
-		r.Plans = slices.DeleteFunc(r.Plans, func(p *v1pb.Plan) bool { return !allowed(projectOfName(p.GetName())) })
+		return hideExcluded(&r.Plans, projectInName, allowed)
 	}
+	return nil
 }
 
-func filterAccessGrants(resp any, allowed func(string) bool) {
-	drop := func(g *v1pb.AccessGrant) bool { return !allowed(projectOfName(g.GetName())) }
+func filterAccessGrants(resp any, allowed func(string) bool) []string {
 	switch r := resp.(type) {
 	case *v1pb.ListAccessGrantsResponse:
-		r.AccessGrants = slices.DeleteFunc(r.AccessGrants, drop)
+		return hideExcluded(&r.AccessGrants, projectInName, allowed)
 	case *v1pb.SearchMyAccessGrantsResponse:
-		r.AccessGrants = slices.DeleteFunc(r.AccessGrants, drop)
+		return hideExcluded(&r.AccessGrants, projectInName, allowed)
 	default:
+		return nil
 	}
 }

@@ -74,6 +74,11 @@ const MCPCeilingLocation = "Integration > MCP > Access policy"
 // agent so.
 const MCPProjectLimitNoteHeader = "X-Bytebase-Mcp-Project-Limit-Note"
 
+// MCPHiddenNameHeader is on an internal API response once per item its list
+// left out, holding the item's resource name, path-escaped. The MCP tools read
+// it to decide; it never goes to the agent.
+const MCPHiddenNameHeader = "X-Bytebase-Mcp-Hidden-Name"
+
 // Refusal is what a door tells the caller it is refusing: what is wrong with
 // this workspace's ceiling, and what an admin does about it. Empty for
 // MCPCeilingServes, which refuses nothing.

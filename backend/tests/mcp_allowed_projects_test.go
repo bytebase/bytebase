@@ -100,7 +100,14 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 
 	result = queryDatabaseOnSession(ctx, t, session, excludedName, "SELECT * FROM t")
 	a.True(result.isError, result.text)
-	a.NotContains(result.text, `"rowCount":1`)
+	a.Contains(result.text, "keeps out of MCP")
+
+	// "ed" is part of both databases' names.
+	result = queryDatabaseOnSession(ctx, t, session, "ed", "SELECT * FROM t")
+	a.True(result.isError, result.text)
+	a.Contains(result.text, allowedDB.Name)
+	a.Contains(result.text, "keeps out of MCP")
+	a.NotContains(result.text, excludedDB.Name)
 
 	callAPI := func(operationID string, body map[string]any) (int, string) {
 		out, err := session.CallTool(ctx, &mcp.CallToolParams{
@@ -137,10 +144,6 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	status, raw = callAPI("DatabaseService/ListDatabases", map[string]any{"parent": allowed.Name})
 	a.Equal(200, status, raw)
 	a.NotContains(raw, "may be incomplete")
-
-	result = queryDatabaseOnSession(ctx, t, session, allowedName[:len(allowedName)-1], "SELECT * FROM t")
-	a.True(result.isError, result.text)
-	a.Contains(result.text, allowedDB.Name)
 
 	// Tightening the list binds the open session's next call.
 	a.NoError(ctl.limitMCPToProjects(ctx, excluded.Name))

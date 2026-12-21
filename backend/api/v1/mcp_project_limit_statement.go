@@ -2,7 +2,9 @@ package v1
 
 import (
 	"context"
+	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -129,11 +132,54 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 		}
 	}
 	if unplaced {
+		newTable := ""
+		if database != nil && slices.ContainsFunc(spans, reportsNoTable) {
+			newTable = fmt.Sprintf(" If it reads a new table, sync database %q and try again.", database.DatabaseName)
+		}
+		// A sync would let these reads be placed.
+		if database != nil && readsTables(spans) {
+			schema, err := s.store.GetDBSchemaSnapshot(ctx, limit.workspace, instance.ResourceID, database.DatabaseName)
+			if err != nil {
+				return connect.NewError(connect.CodeInternal, err)
+			}
+			if schema == nil {
+				return permissionDeniedError(ctx, query.UnsyncedDatabaseError(database))
+			}
+			if missesSyncedObject(spans, database.DatabaseName) {
+				return permissionDeniedError(ctx, errors.Errorf(
+					"This statement reads a table or column that is not in Bytebase's synced schema of database %q. If it exists, sync the database and try again",
+					database.DatabaseName))
+			}
+		}
 		return permissionDeniedError(ctx, errors.Errorf(
-			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project this workspace keeps out of MCP. Read a table with a plain SELECT, or use get_schema to read a schema. A workspace admin chooses the projects MCP may reach under %s",
-			auth.MCPCeilingLocation))
+			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project this workspace keeps out of MCP. Read a table with a plain SELECT, or use get_schema to read a schema.%s A workspace admin chooses the projects MCP may reach under %s",
+			newTable, auth.MCPCeilingLocation))
 	}
 	return nil
+}
+
+// readsTables reports whether every span is a SELECT that reads a table, found
+// or not.
+func readsTables(spans []*omnianalysis.ResolvedSpan) bool {
+	return len(spans) > 0 && !slices.ContainsFunc(spans, func(span *omnianalysis.ResolvedSpan) bool {
+		return span == nil || span.Type != omnianalysis.Select || reportsNoTable(span)
+	})
+}
+
+// reportsNoTable reports a SELECT the analysis found no table in. It may read
+// one: PostgreSQL's analysis drops a table that is not in the synced schema.
+func reportsNoTable(span *omnianalysis.ResolvedSpan) bool {
+	return span != nil && span.Type == omnianalysis.Select && len(span.SourceColumns) == 0 && span.LookupFailure() == nil
+}
+
+// missesSyncedObject reports whether a span did not find an object of the
+// database in its synced schema.
+func missesSyncedObject(spans []*omnianalysis.ResolvedSpan, database string) bool {
+	return slices.ContainsFunc(spans, func(span *omnianalysis.ResolvedSpan) bool {
+		missing := span.NotFoundError
+		return missing != nil && missing.Server == nil && missing.DatabaseLink == nil &&
+			(missing.Database == nil || *missing.Database == "" || *missing.Database == database)
+	})
 }
 
 // catalogReadPlaceable reports whether a catalog read can be placed like a

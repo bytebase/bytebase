@@ -406,7 +406,7 @@ func TestMCPProjectLimitTableCoversServedMethods(t *testing.T) {
 
 // TestMCPProjectLimitFiltersMatchTheirResponses pins each filter to the
 // response its method returns: given one item of an excluded project, the
-// filter removes it. A renamed response type would leave a filter matching
+// filter removes it and reports its name. A renamed response type would leave a filter matching
 // nothing.
 func TestMCPProjectLimitFiltersMatchTheirResponses(t *testing.T) {
 	t.Parallel()
@@ -425,7 +425,8 @@ func TestMCPProjectLimitFiltersMatchTheirResponses(t *testing.T) {
 		require.NoError(t, err)
 		response := msg.New()
 		items := excludedItemList(t, response)
-		entry.filter(response.Interface(), func(string) bool { return false })
+		hidden := entry.filter(response.Interface(), func(string) bool { return false })
+		require.Len(t, hidden, 1, "%s: the filter does not report what it removed", procedure)
 		require.Zero(t, response.Get(items).List().Len(), "%s: the filter does not handle %s", procedure, method.Output().FullName())
 	}
 	require.NotZero(t, checked)
@@ -612,6 +613,29 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		})
 	}
+
+	t.Run("a missing or outdated synced schema on a shared instance", func(t *testing.T) {
+		t.Parallel()
+		spans := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, NotFoundError: &omnianalysis.ResourceNotFoundError{}}}
+		unsynced := &store.DatabaseMessage{InstanceID: "shared", DatabaseName: "msdb", ProjectID: "allowed", Metadata: &storepb.DatabaseMetadata{}}
+		err := service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, spans)
+		require.ErrorContains(t, err, `has not finished the first sync of database "msdb"`)
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		synced := &store.DatabaseMessage{InstanceID: "shared", DatabaseName: "orders", ProjectID: "allowed", Metadata: &storepb.DatabaseMetadata{}}
+		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, spans),
+			`not in Bytebase's synced schema of database "orders"`)
+		otherDatabase := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, NotFoundError: &omnianalysis.ResourceNotFoundError{Database: new("ghost")}}}
+		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, otherDatabase), cannotPlace)
+		// PostgreSQL reports a table it did not find as no table at all.
+		noTable := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select}}
+		err = service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, noTable)
+		require.ErrorContains(t, err, cannotPlace)
+		require.ErrorContains(t, err, `If it reads a new table, sync database "orders" and try again.`)
+		// A sync would not let these through.
+		write := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.DML, SourceColumns: reads("msdb")}}
+		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, write), cannotPlace)
+		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, nil), cannotPlace)
+	})
 
 	catalog := func(objects ...omnianalysis.ColumnResource) []*omnianalysis.ResolvedSpan {
 		set := omnianalysis.ColumnSet{}

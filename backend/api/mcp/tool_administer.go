@@ -1378,14 +1378,17 @@ func countRules(n int) string {
 
 // issuesLine names the user's open issues awaiting approval, as many as one
 // line holds, and counts the rest. A plan edit finds an issue's approval again
-// under the rules in force, so the line says so. more means a search stopped at
-// its page size, so a count is only a lower bound, and "at least N" never fits
+// under the rules in force, so the line says so. more means there are issues
+// not in the list, so a count is only a lower bound, and "at least N" never fits
 // the line that counts them all, which then drops the count.
 func issuesLine(issues []string, more bool) string {
+	const recheck, underRules = "Plan edits recheck your ", " under these rules."
 	if len(issues) == 0 {
+		if more {
+			return recheck + "issues awaiting approval" + underRules
+		}
 		return ""
 	}
-	const recheck, underRules = "Plan edits recheck your ", " under these rules."
 	rest := func(n int) string {
 		switch {
 		case more && n > 0:
@@ -1529,8 +1532,9 @@ func lastBreaks(runes []rune) (space, separator int) {
 }
 
 // issuesAwaitingApproval lists the user's open change issues whose approval is
-// pending or still being checked, as "project#number". more reports that a
-// search had another page, which the tool does not read.
+// pending or still being checked, as "project#number". more reports issues it
+// leaves out: another page, which the tool does not read, or a project kept out
+// of MCP.
 func (s *Server) issuesAwaitingApproval(ctx context.Context) ([]string, bool, error) {
 	email := getUserEmail(ctx)
 	if email == "" {
@@ -1563,7 +1567,7 @@ func (s *Server) issuesAwaitingApproval(ctx context.Context) ([]string, bool, er
 		for _, issue := range found.Issues {
 			names = append(names, shortIssueName(issue.Name))
 		}
-		more = more || found.NextPageToken != ""
+		more = more || found.NextPageToken != "" || len(hiddenNames(resp)) > 0
 	}
 	return names, more, nil
 }

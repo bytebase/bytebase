@@ -360,16 +360,26 @@ permission-denied detail, or, where a run has no result per statement (SQL Serve
 that does not split), the call itself is refused with `PermissionDenied`. So `query_database` does
 not warn that it may have run. A statement refused because Bytebase cannot place it says that
 Bytebase cannot tell which databases it reaches on an instance shared with a project kept out of
-MCP, and that `get_schema` reads a schema.
+MCP, and that `get_schema` reads a schema. When a read cannot be placed only because Bytebase's copy
+of the request's database is missing or out of date, a sync is what lets the read through, so the
+answer says that instead: the first sync has not finished, or failed, as the SQL Editor says it; or
+the table or column is not in the synced schema. PostgreSQL's analysis drops a table it does not
+find, so there the read looks like one that names no table, and the usual answer adds that a new
+table needs a sync.
 
-The other MCP tools need no change of their own, since they discover through filtered lists and act
-through refused calls. `query_database` and `get_schema` find a database through those lists, so an
-excluded one is not found; their suggestion already lists why a database may not be listed, and
-gains "or in a project this workspace keeps out of MCP". These tools also accept part of a name,
-and under the limit that is not enough to act on: with `customer_db` excluded,
-`customer_db_archive` would answer for it, and take its writes. So when the list was filtered and
-the one match has a different name, the tool acts on nothing and names the match, for the user to
-confirm.
+The other MCP tools act through refused calls, but two decide something from a filtered list, so
+what the filter dropped has to reach them. The interceptor puts the names it dropped on the internal
+response, for the tools and never for the agent:
+
+- **Finding a database by name** (`query_database`, `get_schema`, `propose_database_change` and every
+  other tool that takes a database name). A name can match an excluded database and an allowed one:
+  `customer_db` in production and in staging, or `customer_db` and `customer_db_archive`. Choosing
+  from the filtered list would settle on the allowed one, and take its writes. So the tool matches
+  the name against both. When the best match is excluded, it is refused as an excluded resource is
+  (D1). When both match equally well, the tool asks which one, lists the allowed ones, and says that
+  another is in a project kept out of MCP.
+- **The approval rules form**, which names the user's open issues that a rule change rechecks. It
+  says "and more" when some are in excluded projects.
 
 ## Audit log
 
@@ -458,5 +468,5 @@ Tests sit in the package that owns the logic, against PostgreSQL.
 | Interceptor | R1 to R4 per entry, with a request in and out of the list; reopening an issue judged by its plan; a name nested in the request (a sheet, an issue plan, a task) whose project is not allowed; R6 refuses a workspace resolution of a project-scoped method; `CreateInstance` refused; under all projects nothing is read; a filtered list carries the note and a list of one project does not; the method table matches the proto's READ and WRITE annotations | `backend/api/v1` |
 | Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, a read of allowed tables on MySQL reading no metadata, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view refused on PostgreSQL, SQL Server and Oracle and placed on MySQL, a materialized view refused on PostgreSQL and Oracle, a catalog object behind a BigQuery or Spanner view refused, a table with no database refused, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a read that reports no table refused on a shared instance and placed on one that is not, a Redshift and an Oracle plain `EXPLAIN` refused, a user table named like a shared catalog (`reporting.pg_roles`) placed, a MySQL-family and a TiDB plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |
 | Change check | R7 per method (plan create, update and `allow_missing` create, plan and release checks, issue create, update, approval and review run, resolving a review thread, rollout creation, task run by the tasks' own targets, whose refusal is marked for the audit log): a target on a shared instance refused, a target moved to an excluded project refused, a gone database group refused, an allowed target on an unshared instance passes in both database name forms | `backend/api/v1` |
-| End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one, and the list says it may be incomplete; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; part of an allowed database's name is not acted on; tightening the list bites an open session's next call; under all projects no list carries the note; a refused statement carries the permission-denied detail, or on SQL Server and Redis answers `PermissionDenied` (`backend/api/v1`), so `query_database` gives no caution about what ran | `backend/tests` |
+| End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one, and the list says it may be incomplete; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; a name that an excluded database matches too is not acted on, whether it is the same name or part of one; tightening the list bites an open session's next call; under all projects no list carries the note; a refused statement carries the permission-denied detail, or on SQL Server and Redis answers `PermissionDenied` (`backend/api/v1`), so `query_database` gives no caution about what ran | `backend/tests` |
 | Settings page | The switch on by default; turning it off shows the list and an empty list keeps Save disabled with the reason; adding from the searchable list and removing a row; the default project last in both, with its description, and found by a search for it; a save sends only the changed paths (the mode alone, the scope with the list, or the scope alone for all projects); an archived listed project is marked and none is offered; a list left empty by a purge says so and lets a mode change save; Disabled hides the field; the view shows the scope, and the list to those who may read settings | `frontend` |
