@@ -10,8 +10,13 @@ REPO_ROOT="$(cd "$E2E_SKILL_DIR/../../.." && pwd)"
 E2E_RESULTS_ROOT="${E2E_RESULTS_ROOT:-/tmp/e2e-routine/$(basename "$REPO_ROOT")-$(printf '%s' "$REPO_ROOT" | cksum | cut -d' ' -f1)}"
 E2E_LEDGER_BRANCH="${E2E_LEDGER_BRANCH:-claude/e2e-ledger}"
 
-# The cloud image ships Node 20-22 on PATH; setup-env.sh installs 24 under /opt/node24.
-[ -d /opt/node24/bin ] && export PATH="/opt/node24/bin:$PATH"
+# The cloud image ships Node 20-22 on PATH; setup-env.sh installs 26 under /opt/node26.
+for _node_bin in /opt/node26/bin /opt/node24/bin; do
+  if [ -d "$_node_bin" ]; then
+    export PATH="$_node_bin:$PATH"
+    break
+  fi
+done
 # Bytebase starts its metadata and sample Postgres with the system `pg_ctl` and
 # `initdb` from PATH. Debian/Ubuntu keep them under /usr/lib/postgresql/<ver>/bin.
 if ! command -v pg_ctl >/dev/null 2>&1; then
