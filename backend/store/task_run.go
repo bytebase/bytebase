@@ -252,24 +252,30 @@ type ClaimedTaskRun struct {
 	ProjectID  string
 }
 
-// ClaimAvailableTaskRuns atomically claims all AVAILABLE task runs by updating them to RUNNING
-// and returns the claimed task run and task UIDs. This combines list + claim into a single atomic operation.
+// ClaimAvailableTaskRuns atomically claims up to limit AVAILABLE task runs, oldest first, by updating
+// them to RUNNING and returns the claimed task run and task UIDs.
 // Uses FOR UPDATE SKIP LOCKED to allow concurrent schedulers to claim different tasks.
-func (s *Store) ClaimAvailableTaskRuns(ctx context.Context, replicaID string) ([]*ClaimedTaskRun, error) {
+func (s *Store) ClaimAvailableTaskRuns(ctx context.Context, replicaID string, limit int) ([]*ClaimedTaskRun, error) {
+	// The CTE is evaluated once. A nested loop can rescan an IN subquery for every
+	// row, and each scan skips the rows already updated, so it claims past the limit.
 	q := qb.Q().Space(`
-		UPDATE task_run
-		SET status = ?, updated_at = now(), replica_id = ?
-		WHERE (project, id) IN (
+		WITH claimable AS MATERIALIZED (
 			SELECT task_run.project, task_run.id
 			FROM task_run
 			JOIN project ON project.resource_id = task_run.project
 			JOIN task ON task.project = task_run.project AND task.id = task_run.task_id
 			JOIN instance ON instance.resource_id = task.instance
 			WHERE task_run.status = ? AND project.deleted = FALSE AND instance.deleted = FALSE
+			ORDER BY task_run.created_at, task_run.project, task_run.id
+			LIMIT ?
 			FOR UPDATE OF task_run SKIP LOCKED
 		)
-		RETURNING id, task_id, project
-	`, storepb.TaskRun_RUNNING.String(), replicaID, storepb.TaskRun_AVAILABLE.String())
+		UPDATE task_run
+		SET status = ?, updated_at = now(), replica_id = ?
+		FROM claimable
+		WHERE task_run.project = claimable.project AND task_run.id = claimable.id
+		RETURNING task_run.id, task_run.task_id, task_run.project
+	`, storepb.TaskRun_AVAILABLE.String(), limit, storepb.TaskRun_RUNNING.String(), replicaID)
 
 	query, args, err := q.ToSQL()
 	if err != nil {
