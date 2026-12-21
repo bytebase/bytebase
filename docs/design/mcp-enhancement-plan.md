@@ -96,26 +96,29 @@ Everything else about the screens below is a recommendation and is not decided y
 One rule sits above these: a limit that does not hold is a security bug. It is fixed at once and is not
 ranked here.
 
+[BYT-10826](https://linear.app/bytebase/issue/BYT-10826) is the parent issue. Each enhancement below is
+one of its sub-issues.
+
 | Enhancement | Step | Priority | Why |
 |---|---|---|---|
 | Google Antigravity ([BYT-10613](https://linear.app/bytebase/issue/BYT-10613)) | Sign in | P0 | The app shows only an error until the user finds Authenticate, and the page has no steps for it |
 | Allowed projects ([BYT-10805](https://linear.app/bytebase/issue/BYT-10805)) | Admin allows it | P0 | A customer cannot roll MCP out without it |
 | Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Change and approve | P0 | A customer's unattended agents stop at every approval |
-| Antigravity plugin and server list | Set up | P1 | Setup is a hand-edited config file, while other database tools install from Antigravity's Marketplace |
-| Short consent page | Sign in | P1 | The page is long, the buttons can be off screen, the AI tool's name is easy to miss, and the user cannot ask for less than the workspace allows |
+| Antigravity plugin and server list ([BYT-10828](https://linear.app/bytebase/issue/BYT-10828)) | Set up | P1 | Setup is a hand-edited config file, while other database tools install from Antigravity's Marketplace |
+| Short consent page ([BYT-10827](https://linear.app/bytebase/issue/BYT-10827)) | Sign in | P1 | The page is long, the buttons can be off screen, the AI tool's name is easy to miss, and the user cannot ask for less than the workspace allows |
 | Confirming in Claude Desktop ([BYT-10624](https://linear.app/bytebase/issue/BYT-10624)) | Change and approve | P1 | The user has to leave for the console |
 | Picker and form display ([BYT-10573](https://linear.app/bytebase/issue/BYT-10573)) | Read data | P1 | A folded picker looks as if it has no options |
 | Serve protocol 2026-07-28 ([BYT-10734](https://linear.app/bytebase/issue/BYT-10734)) | Keep using it | P1 | A client that stops falling back would lose access |
 | Registry listing ([BYT-10055](https://linear.app/bytebase/issue/BYT-10055)) | Set up | P1 | People looking for a database MCP server do not find Bytebase |
-| Customized mode | Admin allows it | P1 | Agents cannot propose changes unless the admin also allows direct writes |
+| Customized mode ([BYT-10829](https://linear.app/bytebase/issue/BYT-10829)) | Admin allows it | P1 | Agents cannot propose changes unless the admin also allows direct writes |
 | Setup for each AI tool ([BYT-10593](https://linear.app/bytebase/issue/BYT-10593)) | Set up | P2 | Tools people use are missing from the page |
-| Connection choices | Sign in | P2 | Every connection reaches all the projects the admin allows, and nothing can be chosen before sign-in |
+| Connection choices ([BYT-10830](https://linear.app/bytebase/issue/BYT-10830)) | Sign in | P2 | Every connection reaches all the projects the admin allows, and nothing can be chosen before sign-in |
 | Require a read-only data source ([BYT-10622](https://linear.app/bytebase/issue/BYT-10622)) | Admin allows it | P2 | There is a workaround |
-| Record the data source that ran a query | Record | P2 | Nobody is stopped |
+| Record the data source that ran a query ([BYT-10832](https://linear.app/bytebase/issue/BYT-10832)) | Record | P2 | Nobody is stopped |
 | MCP columns in the audit log export ([BYT-10787](https://linear.app/bytebase/issue/BYT-10787)) | Record | P2 | Audit log search already returns them |
-| The "via MCP" label | Record | P2 | An issue or approval made through MCP looks the same as one made in the console. The audit log already tells them apart |
-| Remove the `bb.oauth2.access` audience | Upkeep | P2 | Nobody is stopped |
-| List and revoke single connections | Sign in | P3 | Disabled stops every connection |
+| The "via MCP" label ([BYT-10831](https://linear.app/bytebase/issue/BYT-10831)) | Record | P2 | An issue or approval made through MCP looks the same as one made in the console. The audit log already tells them apart |
+| Remove the `bb.oauth2.access` audience ([BYT-10833](https://linear.app/bytebase/issue/BYT-10833)) | Upkeep | P2 | Nobody is stopped |
+| List and revoke single connections ([BYT-10834](https://linear.app/bytebase/issue/BYT-10834)) | Sign in | P3 | Disabled stops every connection |
 
 ## What an admin allows
 
