@@ -10,7 +10,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"gopkg.in/yaml.v3"
 
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
@@ -21,15 +20,14 @@ var plans = mustLoadCatalog()
 
 type catalog struct {
 	profiles         map[v1pb.PlanType]profile
+	legacyTeam       profile
 	instanceFeatures []v1pb.PlanFeature
-	offers           []storepb.SubscriptionPayload_Plan
-	prices           map[storepb.SubscriptionPayload_Plan]*PlanLimitConfig
+	cloudOffer       *PlanLimitConfig
 }
 
 type profile struct {
-	config                  *v1pb.PlanLimitConfig
-	requirements            []*v1pb.FeatureRequirement
-	legacyCloudRequirements []*v1pb.FeatureRequirement
+	config       *v1pb.PlanLimitConfig
+	requirements []*v1pb.FeatureRequirement
 }
 
 func mustLoadCatalog() *catalog {
@@ -57,11 +55,10 @@ func loadCatalog(data []byte) (*catalog, error) {
 	c := &catalog{
 		profiles:         make(map[v1pb.PlanType]profile),
 		instanceFeatures: conf.InstanceFeatures,
-		prices:           make(map[storepb.SubscriptionPayload_Plan]*PlanLimitConfig),
 	}
 	available := make(map[v1pb.PlanFeature]bool)
 	for _, p := range conf.Plans {
-		if _, ok := v1pb.PlanType_name[int32(p.Type)]; !ok || p.Type == v1pb.PlanType_PLAN_TYPE_UNSPECIFIED || c.profiles[p.Type].config != nil {
+		if _, ok := v1pb.PlanType_name[int32(p.Type)]; !ok || p.Type == v1pb.PlanType_PLAN_TYPE_UNSPECIFIED || p.Type == v1pb.PlanType_TEAM || c.profiles[p.Type].config != nil {
 			return nil, errors.Errorf("invalid or duplicate plan %s", p.Type)
 		}
 		if !validLimit(p.MaximumInstanceCount) || !validLimit(p.MaximumSeatCount) || p.AuditLogRetentionDays < -1 {
@@ -73,32 +70,24 @@ func loadCatalog(data []byte) (*catalog, error) {
 		if p.Type == v1pb.PlanType_CLOUD && (p.GetOffer().GetFreeSeatCount() <= 0 || p.MaximumInstanceCount <= 0 || !p.ActivateAllInstances) {
 			return nil, errors.New("CLOUD requires included seats and a fixed number of active instances")
 		}
-		var features []v1pb.PlanFeature
-		for _, name := range p.Groups {
-			group := conf.FeatureGroups[name]
-			if len(group.GetFeatures()) == 0 {
-				return nil, errors.Errorf("%s: unknown or empty group %q", p.Type, name)
-			}
-			features = append(features, group.Features...)
+		if err := expandFeatures(conf, p); err != nil {
+			return nil, err
 		}
-		p.Features = append(features, p.Features...)
-		if slices.Contains(p.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG) != (p.AuditLogRetentionDays != 0) {
-			return nil, errors.Errorf("%s: audit retention must match audit log access", p.Type)
-		}
-		for i, f := range p.Features {
-			if _, ok := v1pb.PlanFeature_name[int32(f)]; !ok || f == v1pb.PlanFeature_FEATURE_UNSPECIFIED || slices.Contains(p.Features[:i], f) {
-				return nil, errors.Errorf("%s: invalid or duplicate feature %s", p.Type, f)
-			}
+		for _, f := range p.Features {
 			available[f] = true
 		}
 		c.profiles[p.Type] = profile{config: p}
 		if p.Offer != nil {
-			if err := c.addOffer(p); err != nil {
+			if p.Type != v1pb.PlanType_CLOUD {
+				return nil, errors.Errorf("%s: only Cloud can have a purchase offer", p.Type)
+			}
+			c.cloudOffer, err = cloudOffer(p)
+			if err != nil {
 				return nil, err
 			}
 		}
 	}
-	for _, t := range []v1pb.PlanType{v1pb.PlanType_FREE, v1pb.PlanType_TEAM, v1pb.PlanType_ENTERPRISE, v1pb.PlanType_CLOUD} {
+	for _, t := range []v1pb.PlanType{v1pb.PlanType_FREE, v1pb.PlanType_ENTERPRISE, v1pb.PlanType_CLOUD} {
 		if c.profiles[t].config == nil {
 			return nil, errors.Errorf("missing plan %s", t)
 		}
@@ -115,13 +104,59 @@ func loadCatalog(data []byte) (*catalog, error) {
 		if err != nil {
 			return nil, err
 		}
-		entry.legacyCloudRequirements, err = c.requirementsFor(p, p.LegacyCloudUpgradeTargets)
-		if err != nil {
-			return nil, err
-		}
 		c.profiles[p.Type] = entry
 	}
+	// Honor signed Team licenses without advertising a purchasable plan.
+	legacy := &v1pb.PlanLimitConfig{
+		Type:   v1pb.PlanType_TEAM,
+		Groups: []string{"core"},
+		Features: []v1pb.PlanFeature{
+			v1pb.PlanFeature_FEATURE_BATCH_QUERY,
+			v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION,
+			v1pb.PlanFeature_FEATURE_QUERY_POLICY,
+			v1pb.PlanFeature_FEATURE_GOOGLE_AND_GITHUB_SSO,
+			v1pb.PlanFeature_FEATURE_USER_GROUPS,
+			v1pb.PlanFeature_FEATURE_DISALLOW_SELF_SERVICE_SIGNUP,
+			v1pb.PlanFeature_FEATURE_AUDIT_LOG,
+			v1pb.PlanFeature_FEATURE_DATABASE_GROUPS,
+			v1pb.PlanFeature_FEATURE_EMAIL_SUPPORT,
+		},
+		MaximumSeatCount:           -1,
+		MaximumInstanceCount:       10,
+		RequiresInstanceActivation: true,
+		AuditLogRetentionDays:      7,
+		UpgradeTargets:             []v1pb.PlanType{v1pb.PlanType_ENTERPRISE},
+	}
+	if err := expandFeatures(conf, legacy); err != nil {
+		return nil, err
+	}
+	c.legacyTeam.config = legacy
+	c.legacyTeam.requirements, err = c.requirementsFor(legacy, legacy.UpgradeTargets)
+	if err != nil {
+		return nil, err
+	}
 	return c, nil
+}
+
+func expandFeatures(conf *v1pb.PlanConfig, p *v1pb.PlanLimitConfig) error {
+	var features []v1pb.PlanFeature
+	for _, name := range p.Groups {
+		group := conf.FeatureGroups[name]
+		if len(group.GetFeatures()) == 0 {
+			return errors.Errorf("%s: unknown or empty group %q", p.Type, name)
+		}
+		features = append(features, group.Features...)
+	}
+	p.Features = append(features, p.Features...)
+	if slices.Contains(p.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG) != (p.AuditLogRetentionDays != 0) {
+		return errors.Errorf("%s: audit retention must match audit log access", p.Type)
+	}
+	for i, f := range p.Features {
+		if _, ok := v1pb.PlanFeature_name[int32(f)]; !ok || f == v1pb.PlanFeature_FEATURE_UNSPECIFIED || slices.Contains(p.Features[:i], f) {
+			return errors.Errorf("%s: invalid or duplicate feature %s", p.Type, f)
+		}
+	}
+	return nil
 }
 
 func (c *catalog) requirementsFor(p *v1pb.PlanLimitConfig, targets []v1pb.PlanType) ([]*v1pb.FeatureRequirement, error) {

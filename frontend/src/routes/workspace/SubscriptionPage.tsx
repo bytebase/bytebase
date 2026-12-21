@@ -56,7 +56,6 @@ import {
   CloudSeatPricing,
   formatUSD,
 } from "./CloudSeatBilling";
-import { PurchaseSection } from "./PurchaseSection";
 
 interface SubscriptionPageProps {
   onRequireEnterprise?: () => void;
@@ -82,7 +81,7 @@ export function SubscriptionPage({
     isExpired,
     instanceCountLimit,
     instanceLicenseCount,
-    hasUnifiedInstanceLicense,
+    hasSplitInstanceLicense: showAssignments,
     userCountLimit,
   } = useSubscriptionState();
   const {
@@ -141,9 +140,6 @@ export function SubscriptionPage({
     ? t("subscription.upload-license")
     : t("subscription.replace-license");
 
-  const showAssignments =
-    !hasUnifiedInstanceLicense &&
-    (currentPlan === PlanType.TEAM || currentPlan === PlanType.ENTERPRISE);
   const canManageAssignments = allowManageInstanceLicenses && showAssignments;
   const canUploadLicense =
     showSelfHostedPlans && allowManage && !editingLicense;
@@ -339,12 +335,6 @@ export function SubscriptionPage({
             features={subscription.entitlements.features}
           />
         )}
-      {isSaaSMode && subscription && !isCloud && !isExpired && (
-        <PurchaseSection
-          key={workspaceResourceName}
-          onRequireEnterprise={onRequireEnterprise}
-        />
-      )}
       {showSelfHostedPlans && (
         <SelfHostedPlans
           currentPlan={activeCard}
@@ -358,10 +348,7 @@ export function SubscriptionPage({
           }
           onContact={
             allowManage &&
-            (isFreePlan ||
-              currentPlan === PlanType.TEAM ||
-              isExpired ||
-              subscription?.trialing)
+            (activeCard !== PlanType.ENTERPRISE || subscription?.trialing)
               ? onRequireEnterprise
               : undefined
           }
@@ -703,7 +690,6 @@ function CloudPlanCard({
   const [offer, setOffer] = useState<PurchasePlan | "loading" | "failed">(
     "loading"
   );
-  const poll = useAppStore((s) => s.pollSubscriptionUntil);
 
   useEffect(() => {
     if (offer !== "loading") return;
@@ -742,21 +728,6 @@ function CloudPlanCard({
       item.freeCount > 0
   );
   const canPurchase = plan?.selfServicePurchase && !!rate;
-  useEffect(() => {
-    if (
-      !allowManage ||
-      offer === "loading" ||
-      canPurchase ||
-      !new URL(window.location.href).searchParams.get("session_id")
-    )
-      return;
-    // A legacy replacement may finish before the Cloud offer loads.
-    const controller = new AbortController();
-    void poll((s) => s.plan === PlanType.TEAM && !s.trialing, {
-      signal: controller.signal,
-    });
-    return () => controller.abort();
-  }, [allowManage, canPurchase, offer, poll]);
   return (
     <section className="grid rounded-sm border border-block-border @2xl:grid-cols-2">
       <div className="flex min-w-0 flex-col gap-4 p-4 @3xl:p-6">

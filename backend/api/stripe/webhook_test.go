@@ -15,7 +15,7 @@ import (
 
 func TestMain(m *testing.M) { testcontainer.Main(m) }
 
-func TestLegacyEventsRequireVerifiedWorkspaceVersion(t *testing.T) {
+func TestRetiredEventsAreIgnoredRegardlessOfWorkspaceVersion(t *testing.T) {
 	ctx := t.Context()
 	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `INSERT INTO workspace(resource_id, payload) VALUES
@@ -31,11 +31,7 @@ func TestLegacyEventsRequireVerifiedWorkspaceVersion(t *testing.T) {
 			"invoice.paid":                  fmt.Sprintf(`{"lines":{"data":[{"metadata":%s}]}}`, metadata),
 		} {
 			err := h.processEvent(ctx, &stripego.Event{Type: eventType, Data: &stripego.EventData{Raw: []byte(raw)}})
-			if workspace == "cloud" || workspace == "missing" {
-				require.NoError(t, err, eventType)
-			} else {
-				require.Error(t, err, eventType)
-			}
+			require.NoError(t, err, eventType)
 		}
 	}
 	sub, err := stores.GetSubscriptionByWorkspace(ctx, "cloud")

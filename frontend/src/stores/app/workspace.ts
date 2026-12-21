@@ -42,18 +42,12 @@ import {
   WorkspaceProfileSettingSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
 import {
-  CancelPurchaseRequestSchema,
-  CreatePurchaseRequestSchema,
-  GetPaymentInfoRequestSchema,
   GetSubscriptionRequestSchema,
-  ListPurchasePlansRequestSchema,
   PlanType,
   type Subscription,
   type SubscriptionEntitlements,
   SubscriptionSchema,
-  UpdatePurchaseRequestSchema,
   UploadLicenseRequestSchema,
-  VerifyCheckoutSessionRequestSchema,
 } from "@/types/proto-es/v1/subscription_service_pb";
 import { UpdateWorkspaceRequestSchema } from "@/types/proto-es/v1/workspace_service_pb";
 import {
@@ -113,13 +107,8 @@ function hasUnifiedLicense(policy?: SubscriptionEntitlements) {
 
 function refreshActivation(state: AppStoreState, subscription: Subscription) {
   if (!state.subscription) return;
-  const previous = subscriptionEntitlements(
-    state.subscription,
-    state.isSaaSMode()
-  );
-  const unified = hasUnifiedLicense(
-    subscriptionEntitlements(subscription, state.isSaaSMode())
-  );
+  const previous = subscriptionEntitlements(state.subscription);
+  const unified = hasUnifiedLicense(subscriptionEntitlements(subscription));
   if (unified === hasUnifiedLicense(previous)) return;
 
   // Keep mounted resources and drafts. A unified license masks the stored
@@ -233,10 +222,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
   const bootstrap = createProto(SubscriptionSchema, { plan: PlanType.FREE });
   const policy = () => {
     if (get().subscriptionUnavailable()) return undefined;
-    return subscriptionEntitlements(
-      get().subscription ?? bootstrap,
-      get().isSaaSMode()
-    );
+    return subscriptionEntitlements(get().subscription ?? bootstrap);
   };
 
   const unknownEnvironment = createUnknownEnvironment();
@@ -269,7 +255,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       .getSubscription(createProto(GetSubscriptionRequestSchema, {}))
       .then((subscription) =>
         !isExpiredSubscription(subscription) &&
-        subscriptionEntitlements(subscription, get().isSaaSMode())
+        subscriptionEntitlements(subscription)
           ? subscription
           : undefined
       )
@@ -322,7 +308,6 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     settingsByName: {},
     settingRequests: {},
     appFeatures: defaultAppProfile().features,
-    purchasePlans: [],
 
     loadServerInfo: async () => {
       const { serverInfo, serverInfoRequest } = get();
@@ -919,67 +904,6 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         await new Promise((r) => setTimeout(r, intervalMs));
       }
       return undefined;
-    },
-
-    createPurchase: async (plan, interval, seats) => {
-      const response = await subscriptionServiceClientConnect.createPurchase(
-        createProto(CreatePurchaseRequestSchema, { plan, interval, seats })
-      );
-      return response.paymentUrl;
-    },
-
-    updatePurchase: async (plan, interval, seats, etag) => {
-      const response = await subscriptionServiceClientConnect.updatePurchase(
-        createProto(UpdatePurchaseRequestSchema, {
-          plan,
-          interval,
-          seats,
-          etag,
-        })
-      );
-      return response.paymentUrl;
-    },
-
-    cancelPurchase: async (feedback, comment) => {
-      await subscriptionServiceClientConnect.cancelPurchase(
-        createProto(CancelPurchaseRequestSchema, { feedback, comment })
-      );
-      await get().refreshSubscription();
-    },
-
-    fetchPaymentInfo: async () => {
-      try {
-        const info = await subscriptionServiceClientConnect.getPaymentInfo(
-          createProto(GetPaymentInfoRequestSchema, {})
-        );
-        set({ paymentInfo: info });
-        return info;
-      } catch (e) {
-        console.error(e);
-        return undefined;
-      }
-    },
-
-    verifyCheckoutSession: async (sessionId) => {
-      const response =
-        await subscriptionServiceClientConnect.verifyCheckoutSession(
-          createProto(VerifyCheckoutSessionRequestSchema, { sessionId })
-        );
-      return response.status;
-    },
-
-    fetchPurchasePlans: async () => {
-      try {
-        const response =
-          await subscriptionServiceClientConnect.listPurchasePlans(
-            createProto(ListPurchasePlansRequestSchema, {})
-          );
-        set({ purchasePlans: response.plans });
-        return response.plans;
-      } catch (e) {
-        console.error(e);
-        return undefined;
-      }
     },
   };
 };

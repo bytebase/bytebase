@@ -13657,7 +13657,6 @@ Defaults for one plan before license overrides.
 | requires_instance_activation | [bool](#bool) |  | Whether instance features require assignment when activation capacity is lower than registration capacity. |
 | offer | [PlanOffer](#bytebase-v1-PlanOffer) |  | Omit to exclude the plan from the purchase catalog. An empty offer lists the plan without enabling self-service purchase. |
 | upgrade_targets | [PlanType](#bytebase-v1-PlanType) | repeated | Eligible feature upgrades in preference order, independent of checkout. |
-| legacy_cloud_upgrade_targets | [PlanType](#bytebase-v1-PlanType) | repeated | Replaces upgrade_targets for workspaces on legacy Cloud billing. |
 | activate_all_instances | [bool](#bool) |  | Every registration is active, regardless of the stored activation bit. |
 
 
@@ -13785,7 +13784,6 @@ rather than inferring them from the plan or the license claims below.
 | trialing | [bool](#bool) |  |  |
 | org_name | [string](#string) |  |  |
 | ha | [bool](#bool) |  | Whether high availability (multiple replicas) is enabled. |
-| etag | [string](#string) |  | Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag. |
 | entitlements | [SubscriptionEntitlements](#bytebase-v1-SubscriptionEntitlements) |  | Plan defaults with license overrides applied. Older servers may omit this field. A present but empty policy grants no features. |
 
 
@@ -14002,7 +14000,7 @@ Identifies a subscription plan. Enum values do not define a feature hierarchy.
 | ---- | ------ | ----------- |
 | PLAN_TYPE_UNSPECIFIED | 0 | Unspecified plan type. |
 | FREE | 1 | Free plan with basic features and no cost. |
-| TEAM | 2 | Existing Team licenses and legacy Cloud subscriptions. |
+| TEAM | 2 | Existing signed Team licenses only. Not available for purchase. |
 | ENTERPRISE | 3 | Enterprise plan with advanced features and dedicated support. |
 | CLOUD | 4 | Cloud seat purchases change capacity only. This plan has no feature upgrades and is not a valid self-hosted license. |
 

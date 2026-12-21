@@ -2761,7 +2761,7 @@ describe("useAppStore", () => {
         PlanFeature.FEATURE_CUSTOM_ROLES,
         PlanFeature.FEATURE_BATCH_QUERY
       )
-    ).toBe(PlanType.TEAM);
+    ).toBe(PlanType.ENTERPRISE);
     const instance = createProto(InstanceSchema, { activation: false });
     expect(state.hasInstanceFeature(feature, instance)).toBe(false);
     expect(state.instanceMissingLicense(feature, instance)).toBe(true);
@@ -2773,7 +2773,7 @@ describe("useAppStore", () => {
     expect(state.hasSplitInstanceLicense()).toBe(true);
   });
 
-  test("only self-hosted replaces older Team upgrade recommendations, not grants or licenses", () => {
+  test("ignores retired upgrade targets without changing the subscription", () => {
     const store = createAppStore();
     const feature = PlanFeature.FEATURE_BATCH_QUERY;
     const subscription = createProto(SubscriptionSchema, {
@@ -2784,7 +2784,9 @@ describe("useAppStore", () => {
     });
     store.setState({ subscription });
     const state = store.getState();
-    expect(state.getMinimumRequiredPlan(feature)).toBe(PlanType.ENTERPRISE);
+    expect(state.getMinimumRequiredPlan(feature)).toBe(
+      PlanType.PLAN_TYPE_UNSPECIFIED
+    );
     expect(state.hasFeature(feature)).toBe(false);
     expect(state.currentPlan()).toBe(PlanType.FREE);
     expect(subscription.entitlements?.requirements[0].minimumPlan).toBe(
@@ -2794,7 +2796,7 @@ describe("useAppStore", () => {
       serverInfo: createProto(ActuatorInfoSchema, { saas: true }),
     });
     expect(store.getState().getMinimumRequiredPlan(feature)).toBe(
-      PlanType.TEAM
+      PlanType.PLAN_TYPE_UNSPECIFIED
     );
   });
 
@@ -3062,6 +3064,7 @@ describe("useAppStore", () => {
       createProto(SubscriptionSchema, {
         plan: PlanType.TEAM,
         seats: 12,
+        entitlements: { maximumSeatCount: 12 },
       })
     );
     const store = createAppStore();
@@ -3163,6 +3166,10 @@ describe("useAppStore", () => {
     const store = createAppStore();
     const team = createProto(SubscriptionSchema, {
       plan: PlanType.TEAM,
+      entitlements: {
+        maximumInstanceCount: 10,
+        maximumActiveInstanceCount: 10,
+      },
       instances: 10,
       activeInstances: 10,
     });

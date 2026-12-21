@@ -5302,9 +5302,6 @@
       },
       "legacy-team": {
         "title": "Team (legacy)"
-      },
-      "team": {
-        "title": "Pro"
       }
     },
     "plan-compare": "Compare plans",
@@ -5313,7 +5310,6 @@
       "accept-terms-prefix": "I accept the",
       "and": "and",
       "billing-period": "Billing Period",
-      "cancel": "Cancel Subscription",
       "cancel-dialog": {
         "comment-label": "Anything else you'd like to share? (optional)",
         "comment-placeholder": "Tell us more so we can improve...",
@@ -5333,29 +5329,11 @@
         "reason-label": "Why are you canceling? (required)",
         "title": "Cancel your subscription"
       },
-      "cancel-pending": "Your subscription has been canceled and will end on {{date}}.",
-      "canceled": "Subscription canceled",
       "custom": "Custom",
-      "discount": {
-        "month-off": "{{value}} month free",
-        "percentage-off": "first month {{value}}% off",
-        "price-off": "${{value}} off"
-      },
-      "enterprise-description": "Scale your business securely while staying compliant.",
-      "free-description": "Designed for solo devs, side-projects, and experiments.",
       "manage-invoices": "Manage Invoices",
-      "next-period-price": "Next Period Price",
-      "payment-info": "Payment Info",
-      "pending-description": "Please wait while we confirm your payment. This usually takes a few seconds.",
       "pending-title": "Completing your purchase...",
-      "per-user-per-month": "/ user monthly",
       "privacy-policy": "Privacy policy",
-      "pro-description": "Built for teams creating production-ready applications.",
-      "seats": "Users",
-      "see-comparison": "See detailed feature comparison",
-      "subscribe": "Subscribe now",
       "terms-of-service": "Terms of Service",
-      "total-price": "Total Price",
       "update": "Update Subscription"
     },
     "replace-license": "Replace license",

@@ -59,7 +59,20 @@ test("Cloud offers only the two built-in OAuth providers", async () => {
 test.each([PlanType.TEAM, PlanType.ENTERPRISE])(
   "existing plan %s keeps the provider type step",
   async (plan) => {
-    useAppStore.setState({ subscription: create(SubscriptionSchema, { plan }) });
+    useAppStore.setState({
+      subscription: create(SubscriptionSchema, {
+        plan,
+        entitlements: {
+          features: [
+            PlanFeature.FEATURE_GOOGLE_AND_GITHUB_SSO,
+            ...(plan === PlanType.ENTERPRISE ? [PlanFeature.FEATURE_ENTERPRISE_SSO] : []),
+          ],
+          requirements: plan === PlanType.TEAM
+            ? [{ feature: PlanFeature.FEATURE_ENTERPRISE_SSO, minimumPlan: PlanType.ENTERPRISE }]
+            : [],
+        },
+      }),
+    });
     render(<IDPsPage />);
     await screen.findByText("No data");
     fireEvent.click(screen.getByRole("button", { name: "Create" }));

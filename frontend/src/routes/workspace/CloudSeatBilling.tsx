@@ -121,16 +121,13 @@ function useCloudBilling(included: number) {
         let confirmedSeats: number | undefined;
         if (increase || (action.type === "load" && session)) {
           setState("confirming");
-          // A legacy Team checkout may return while the workspace is on Cloud.
-          // Leave the session ID for PurchaseSection when Team becomes active.
           const sub = await poll(
             (s) =>
-              (s.plan === PlanType.TEAM && !s.trialing) ||
-              (s.plan === PlanType.CLOUD &&
-                (increase ? s.seats === action.seats : s.seats > included)),
+              s.plan === PlanType.CLOUD &&
+              (increase ? s.seats === action.seats : s.seats > included),
             { signal }
           );
-          if (signal.aborted || sub?.plan === PlanType.TEAM) return;
+          if (signal.aborted) return;
           if (!sub) {
             setState("pending");
             return;

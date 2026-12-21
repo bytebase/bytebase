@@ -54,24 +54,19 @@ func TestCloudCheckout(t *testing.T) {
 		case "POST /v1/checkout/sessions":
 			assert.NoError(t, r.ParseForm())
 			form := r.PostForm
-			if form.Get("subscription_data[metadata][plan]") == "TEAM" {
-				assert.Equal(t, "true", form.Get("allow_promotion_codes"))
-				assert.Equal(t, "1", form.Get("line_items[0][quantity]"))
-				assert.False(t, form.Has("metadata[cloud_checkout_id]"))
-			} else {
-				assert.Equal(t, "reservation", r.Header.Get("Idempotency-Key"))
-				assert.Equal(t, "reservation", form.Get("metadata[cloud_checkout_id]"))
-				assert.Equal(t, "reservation", form.Get("subscription_data[metadata][cloud_checkout_id]"))
-				assert.Equal(t, "reservation", form.Get("subscription_data[metadata][cloud_order_id]"))
-				assert.Equal(t, "CLOUD", form.Get("subscription_data[metadata][plan]"))
-				assert.Equal(t, "12", form.Get("subscription_data[metadata][user_count]"))
-				assert.Equal(t, "10", form.Get("subscription_data[metadata][instance_count]"))
-				assert.Equal(t, "month", form.Get("line_items[0][price_data][recurring][interval]"))
-				assert.Equal(t, "5000", form.Get("line_items[0][price_data][unit_amount]"))
-				assert.Equal(t, "2", form.Get("line_items[0][quantity]"))
-				assert.Equal(t, "1800000000", form.Get("expires_at"))
-				assert.False(t, form.Has("allow_promotion_codes"))
-			}
+			assert.Equal(t, "reservation", r.Header.Get("Idempotency-Key"))
+			assert.Equal(t, "reservation", form.Get("metadata[cloud_checkout_id]"))
+			assert.Equal(t, "reservation", form.Get("subscription_data[metadata][cloud_checkout_id]"))
+			assert.Equal(t, "reservation", form.Get("subscription_data[metadata][cloud_order_id]"))
+			assert.Equal(t, "CLOUD", form.Get("subscription_data[metadata][plan]"))
+			assert.Equal(t, "12", form.Get("subscription_data[metadata][user_count]"))
+			assert.Equal(t, "10", form.Get("subscription_data[metadata][instance_count]"))
+			assert.Equal(t, "month", form.Get("line_items[0][price_data][recurring][interval]"))
+			assert.Equal(t, "5000", form.Get("line_items[0][price_data][unit_amount]"))
+			assert.Equal(t, "2", form.Get("line_items[0][quantity]"))
+			assert.Equal(t, "1800000000", form.Get("expires_at"))
+			assert.False(t, form.Has("allow_promotion_codes"))
+
 		case "POST /v1/checkout/sessions/cs_test/expire":
 			_, _ = w.Write([]byte(`{"id":"cs_test","status":"expired"}`))
 			return
@@ -101,14 +96,13 @@ func TestCloudCheckout(t *testing.T) {
 	require.NoError(t, CloseUnpaidCloudCheckout("test", pending))
 	pending.StripeCheckoutSessionId = "cs_paid"
 	require.ErrorIs(t, CloseUnpaidCloudCheckout("test", pending), ErrCloudCheckoutPending)
-	params.PromotionCode = "invalid"
+	params.IdempotencyKey = ""
 	_, err = CreateCheckoutSession(params)
 	require.Error(t, err)
-
-	team, err := pricing.NewPriceModel(storepb.SubscriptionPayload_TEAM, storepb.SubscriptionPayload_MONTH, 5)
-	require.NoError(t, err)
-	_, err = CreateCheckoutSession(&CheckoutParams{Workspace: "legacy", PriceModel: team})
-	require.NoError(t, err)
+	params.IdempotencyKey = "reservation"
+	model.Plan.Plan = storepb.SubscriptionPayload_TEAM
+	_, err = CreateCheckoutSession(params)
+	require.Error(t, err)
 }
 
 func TestUpdateCloudSeats(t *testing.T) {
@@ -211,6 +205,7 @@ func TestCancelCloudSubscription(t *testing.T) {
 		if r.Method == http.MethodPost {
 			assert.Equal(t, "true", r.FormValue("cancel_at_period_end"))
 			assert.Equal(t, "unused", r.FormValue("cancellation_details[feedback]"))
+			assert.Equal(t, "comment", r.FormValue("cancellation_details[comment]"))
 			_, _ = w.Write([]byte(`{"id":"sub_test","status":"active","cancel_at_period_end":true}`))
 			return
 		}
@@ -219,8 +214,8 @@ func TestCancelCloudSubscription(t *testing.T) {
 		assert.Equal(t, "false", r.FormValue("prorate"))
 		_, _ = w.Write([]byte(`{"id":"sub_test","status":"canceled"}`))
 	})
-	require.NoError(t, CancelCloudSubscription(sub, "test", "unused", ""))
-	require.NoError(t, CancelCloudSubscriptionImmediately(sub, "test"))
+	require.NoError(t, CancelCloudSubscription(sub, "unused", "comment"))
+	require.NoError(t, CancelCloudSubscriptionImmediately(sub))
 }
 
 func TestFindLastPaidInvoiceMissingLines(t *testing.T) {

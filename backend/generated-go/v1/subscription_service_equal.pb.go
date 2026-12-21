@@ -358,9 +358,6 @@ func (x *Subscription) Equal(y *Subscription) bool {
 	if x.Ha != y.Ha {
 		return false
 	}
-	if x.Etag != y.Etag {
-		return false
-	}
 	if !x.Entitlements.Equal(y.Entitlements) {
 		return false
 	}
@@ -534,14 +531,6 @@ func (x *PlanLimitConfig) Equal(y *PlanLimitConfig) bool {
 	}
 	for i := 0; i < len(x.UpgradeTargets); i++ {
 		if x.UpgradeTargets[i] != y.UpgradeTargets[i] {
-			return false
-		}
-	}
-	if len(x.LegacyCloudUpgradeTargets) != len(y.LegacyCloudUpgradeTargets) {
-		return false
-	}
-	for i := 0; i < len(x.LegacyCloudUpgradeTargets); i++ {
-		if x.LegacyCloudUpgradeTargets[i] != y.LegacyCloudUpgradeTargets[i] {
 			return false
 		}
 	}

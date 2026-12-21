@@ -13,9 +13,7 @@ export function planTitleKey(plan?: PlanType, isSaaSMode = true) {
         ? "subscription.plan.free.title"
         : "subscription.plan.free.name";
     case PlanType.TEAM:
-      return isSaaSMode
-        ? "subscription.plan.team.title"
-        : "subscription.plan.legacy-team.title";
+      return "subscription.plan.legacy-team.title";
     case PlanType.ENTERPRISE:
       return "subscription.plan.enterprise.title";
     case PlanType.CLOUD:
@@ -23,39 +21,17 @@ export function planTitleKey(plan?: PlanType, isSaaSMode = true) {
   }
 }
 
-const cache = new WeakMap<
-  Subscription,
-  { isSaaSMode: boolean; policy: SubscriptionEntitlements }
->();
+const cache = new WeakMap<Subscription, SubscriptionEntitlements>();
 
-export function subscriptionEntitlements(
-  subscription?: Subscription,
-  isSaaSMode = false
-) {
+export function subscriptionEntitlements(subscription?: Subscription) {
   if (!subscription) return undefined;
-  let policy = subscription.entitlements;
-  if (subscription.plan === PlanType.CLOUD || (policy && isSaaSMode)) {
-    return policy;
+  if (subscription.entitlements || subscription.plan === PlanType.CLOUD) {
+    return subscription.entitlements;
   }
-
   const cached = cache.get(subscription);
-  if (cached?.isSaaSMode === isSaaSMode) return cached.policy;
-  if (!policy) {
-    policy = legacyEntitlements(subscription, isSaaSMode);
-  } else if (policy.requirements.some((r) => r.minimumPlan === PlanType.TEAM)) {
-    // Older servers recommended Team on self-hosted deployments. Not every
-    // Team feature has a replacement upgrade target.
-    const targets = legacyEntitlements(subscription, false);
-    policy = {
-      ...policy,
-      requirements: policy.requirements.map((r) =>
-        r.minimumPlan === PlanType.TEAM
-          ? { ...r, minimumPlan: minimumPlan(targets, r.feature) }
-          : r
-      ),
-    };
-  }
-  if (policy) cache.set(subscription, { isSaaSMode, policy });
+  if (cached) return cached;
+  const policy = legacyEntitlements(subscription);
+  if (policy) cache.set(subscription, policy);
   return policy;
 }
 
@@ -68,9 +44,8 @@ export function minimumPlan(
     policy?.requirements.findLast(
       (r) =>
         features.includes(r.feature) &&
-        r.minimumPlan !== PlanType.PLAN_TYPE_UNSPECIFIED &&
-        r.minimumPlan !== PlanType.CLOUD &&
-        PlanType[r.minimumPlan] !== undefined
+        (r.minimumPlan === PlanType.FREE ||
+          r.minimumPlan === PlanType.ENTERPRISE)
     )?.minimumPlan ?? PlanType.PLAN_TYPE_UNSPECIFIED
   );
 }

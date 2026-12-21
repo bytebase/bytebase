@@ -126,7 +126,7 @@ vi.mock("@/hooks/useAppState", () => ({
   }),
   useSubscriptionState: () => ({
     currentPlan: PlanType.ENTERPRISE,
-    hasUnifiedInstanceLicense: true,
+    hasSplitInstanceLicense: false,
     instanceCountLimit: 10,
     instanceLicenseCount: 10,
     isExpired: false,
@@ -156,10 +156,6 @@ vi.mock("./CancelSubscriptionDialog", () => ({
         Confirm
       </button>
     ),
-}));
-
-vi.mock("./PurchaseSection", () => ({
-  PurchaseSection: () => <div>purchase offers</div>,
 }));
 
 let SubscriptionPage: typeof import("./SubscriptionPage").SubscriptionPage;
@@ -262,7 +258,7 @@ describe("SubscriptionPage", () => {
     ({ currentPlan, assignments }) => {
       mocks.subscription = {
         currentPlan,
-        hasUnifiedInstanceLicense: false,
+        hasSplitInstanceLicense: assignments,
         instanceLicenseCount: 5,
       };
       const manage = vi.fn();
@@ -387,7 +383,7 @@ describe("SubscriptionPage", () => {
   test("shows read-only Enterprise usage without license or assignment actions", () => {
     mocks.hasWorkspacePermissionV2.mockReturnValue(false);
     mocks.subscription = {
-      hasUnifiedInstanceLicense: false,
+      hasSplitInstanceLicense: true,
       userCountLimit: Number.MAX_VALUE,
     };
     act(() => root.render(<SubscriptionPage />));
@@ -442,16 +438,14 @@ describe("SubscriptionPage", () => {
     for (const card of container.querySelectorAll("section")) {
       expect(card).not.toHaveTextContent("subscription.current");
     }
-    expect(container).not.toHaveTextContent("purchase offers");
     expect(mocks.listPurchasePlans).not.toHaveBeenCalled();
     act(() => root.unmount());
     container.remove();
   });
 
-  test("only mounts purchase offers for a confirmed legacy SaaS subscription", async () => {
+  test("only requests purchase options for Cloud", async () => {
     mocks.isSaaSMode = true;
     act(() => root.render(<SubscriptionPage />));
-    expect(container).not.toHaveTextContent("purchase offers");
     expect(mocks.listPurchasePlans).not.toHaveBeenCalled();
 
     mocks.subscription = {
@@ -485,7 +479,6 @@ describe("SubscriptionPage", () => {
     expect(container).not.toHaveTextContent("subscription.upload-license");
     expect(container).not.toHaveTextContent("subscription.replace-license");
     expect(container).not.toHaveTextContent("subscription.try-for-free");
-    expect(container).not.toHaveTextContent("purchase offers");
     expect(container).not.toHaveTextContent("subscription.manage-assignments");
     expect(container).not.toHaveTextContent("subscription.plan.free.name");
 
@@ -494,9 +487,11 @@ describe("SubscriptionPage", () => {
       subscription: create(SubscriptionSchema, { plan: PlanType.TEAM }),
     };
     act(() => root.render(<SubscriptionPage />));
-    expect(container).toHaveTextContent("subscription.plan.team.title");
+    expect(container).toHaveTextContent("subscription.plan.legacy-team.title");
     expect(container.querySelector("header code")).toHaveTextContent("workspace-id");
-    expect(container).toHaveTextContent("purchase offers");
+    expect(mocks.getPaymentInfo).not.toHaveBeenCalled();
+    expect(mocks.pollSubscriptionUntil).not.toHaveBeenCalled();
+    expect(mocks.listPurchasePlans).toHaveBeenCalledTimes(1);
     act(() => root.unmount());
     container.remove();
   });
@@ -540,7 +535,6 @@ describe("SubscriptionPage", () => {
     expect(container).toHaveTextContent("4/18");
     expect(container).toHaveTextContent("subscription.plan.cloud.purchased 8");
     expect(container).toHaveTextContent("subscription.plan.cloud.pricing");
-    expect(container).not.toHaveTextContent("purchase offers");
     const buttons = within(container).getAllByRole("button");
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toHaveAccessibleName("common.copy-workspace-id");
@@ -987,7 +981,7 @@ describe("SubscriptionPage", () => {
     });
   });
 
-  test("a checkout return on Cloud waits for Team without mounting purchase controls", async () => {
+  test("does not poll a retired checkout when there is no Cloud offer", async () => {
     mocks.isSaaSMode = true;
     mocks.subscription = {
       currentPlan: PlanType.CLOUD,
@@ -996,55 +990,11 @@ describe("SubscriptionPage", () => {
         entitlements: {},
       }),
     };
-    mocks.listPurchasePlans.mockResolvedValue(cloudOffer(5000, 10));
     const url = window.location.href;
     window.history.replaceState({}, "", "?session_id=cs_team");
     try {
-      mocks.hasWorkspacePermissionV2.mockReturnValue(false);
       await act(async () => root.render(<SubscriptionPage />));
       expect(mocks.pollSubscriptionUntil).not.toHaveBeenCalled();
-      mocks.hasWorkspacePermissionV2.mockReturnValue(true);
-      await act(async () => root.render(<SubscriptionPage />));
-      expect(container).toHaveTextContent("$50");
-      expect(container).not.toHaveTextContent("purchase offers");
-      expect(mocks.pollSubscriptionUntil).toHaveBeenCalledOnce();
-      const [settled, { signal }] = mocks.pollSubscriptionUntil.mock.calls[0];
-      expect(settled({ plan: PlanType.CLOUD, seats: 10 })).toBe(false);
-      expect(settled({ plan: PlanType.FREE })).toBe(false);
-      expect(settled({ plan: PlanType.TEAM, trialing: true })).toBe(false);
-      expect(settled({ plan: PlanType.TEAM })).toBe(true);
-      expect(signal.aborted).toBe(false);
-      mocks.subscription = {
-        currentPlan: PlanType.TEAM,
-        subscription: create(SubscriptionSchema, { plan: PlanType.TEAM }),
-      };
-      await act(async () => root.render(<SubscriptionPage />));
-      expect(signal.aborted).toBe(true);
-      expect(window.location.search).toBe("?session_id=cs_team");
-      expect(container).toHaveTextContent("purchase offers");
-    } finally {
-      window.history.replaceState({}, "", url);
-      act(() => root.unmount());
-      container.remove();
-    }
-  });
-
-  test("still watches for a Team checkout when the Cloud offer is gone", async () => {
-    mocks.isSaaSMode = true;
-    mocks.subscription = {
-      currentPlan: PlanType.CLOUD,
-      subscription: create(SubscriptionSchema, {
-        plan: PlanType.CLOUD,
-        entitlements: {},
-      }),
-    };
-    const url = window.location.href;
-    window.history.replaceState({}, "", "?session_id=cs_team");
-    try {
-      await act(async () => root.render(<SubscriptionPage />));
-      const [settled] = mocks.pollSubscriptionUntil.mock.calls[0];
-      expect(settled({ plan: PlanType.TEAM })).toBe(true);
-      expect(settled({ plan: PlanType.CLOUD, seats: 11 })).toBe(false);
       expect(mocks.getPaymentInfo).not.toHaveBeenCalled();
       expect(window.location.search).toBe("?session_id=cs_team");
     } finally {
@@ -1054,7 +1004,7 @@ describe("SubscriptionPage", () => {
     }
   });
 
-  test("accepts confirmed Cloud seats on checkout return without waiting for Team", async () => {
+  test("accepts only confirmed Cloud seats on checkout return", async () => {
     mocks.isSaaSMode = true;
     mocks.subscription = {
       currentPlan: PlanType.CLOUD,
@@ -1081,6 +1031,7 @@ describe("SubscriptionPage", () => {
     try {
       await act(async () => root.render(<SubscriptionPage />));
       const [settled] = mocks.pollSubscriptionUntil.mock.calls[0];
+      expect(settled({ plan: PlanType.TEAM, seats: 11 })).toBe(false);
       expect(settled({ plan: PlanType.CLOUD, seats: 10 })).toBe(false);
       expect(settled({ plan: PlanType.CLOUD, seats: 11 })).toBe(true);
       expect(mocks.verifyCheckoutSession).toHaveBeenCalledWith(
@@ -1146,7 +1097,6 @@ describe("SubscriptionPage", () => {
       "subscription.expired"
     );
     expect(container).not.toHaveTextContent("subscription.contact-sales");
-    expect(container).not.toHaveTextContent("purchase offers");
     expect(mocks.listPurchasePlans).not.toHaveBeenCalled();
     mocks.subscription = {
       currentPlan: PlanType.CLOUD,
@@ -1158,7 +1108,6 @@ describe("SubscriptionPage", () => {
     mocks.listPurchasePlans.mockResolvedValueOnce(cloudOffer(5000, 10));
     await act(async () => root.render(<SubscriptionPage />));
     expect(container).toHaveTextContent("$50");
-    expect(container).not.toHaveTextContent("purchase offers");
     act(() => root.unmount());
     container.remove();
   });

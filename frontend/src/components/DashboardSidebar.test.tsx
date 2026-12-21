@@ -72,7 +72,7 @@ const t = vi.hoisted(
       "common.settings": "Settings",
       "project.select": "Select project",
       "subscription.plan.free.title": "Free",
-      "subscription.plan.team.title": "Team",
+      "subscription.plan.legacy-team.title": "Team (legacy)",
       "subscription.plan.enterprise.title": "Enterprise",
       "settings.sidebar.iam-and-admin": "IAM & Admin",
       "settings.members.service-accounts": "Service Accounts",
