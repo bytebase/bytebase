@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   fetchProjectList: vi.fn(),
   batchGetOrFetchProjects: vi.fn(),
   getProjectByName: vi.fn(),
+  defaultProject: "projects/default",
 }));
 
 vi.mock("@/stores/app", () => {
@@ -26,6 +27,7 @@ vi.mock("@/stores/app", () => {
     fetchProjectList: mocks.fetchProjectList,
     batchGetOrFetchProjects: mocks.batchGetOrFetchProjects,
     getProjectByName: mocks.getProjectByName,
+    serverInfo: { defaultProject: mocks.defaultProject },
   };
   const useAppStore = (selector: (s: unknown) => unknown) => selector(state);
   useAppStore.getState = () => state;
@@ -45,8 +47,8 @@ let MCPProjectScopeField: typeof import("./MCPProjectScopeField").MCPProjectScop
 const catalog: FakeProject[] = [
   project("billing", "Billing"),
   project("catalog", "Catalog"),
-  project("default", "Default project"),
 ];
+const defaultProject = project("default", "Default project");
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -89,7 +91,7 @@ beforeEach(async () => {
   // the batch lookup leaves out the default project.
   mocks.getProjectByName.mockImplementation(
     (name: string) =>
-      [...catalog, project("legacy", "Legacy reports", State.DELETED)].find(
+      [...catalog, defaultProject, project("legacy", "Legacy reports", State.DELETED)].find(
         (p) => p.name === name
       ) ?? project("-1", "")
   );
@@ -142,7 +144,10 @@ describe("MCPProjectScopeField", () => {
       [...container.querySelectorAll("tbody tr")].map(
         (row) => row.querySelector("td")?.textContent
       )
-    ).toEqual(["Default project", "gone"]);
+    ).toEqual([
+      "gone",
+      "Default projectsettings.mcp.policy.projects.default-description",
+    ]);
   });
 
   test("a failed lookup leaves the project IDs", async () => {
@@ -175,9 +180,6 @@ describe("MCPProjectScopeField", () => {
 
     expect(container.textContent).toContain(
       "settings.mcp.policy.projects.empty"
-    );
-    expect(container.textContent).toContain(
-      "settings.mcp.policy.projects.count(0)"
     );
     expect(container.querySelector("table")).toBeNull();
   });
@@ -220,7 +222,7 @@ describe("MCPProjectScopeField", () => {
     });
   });
 
-  test("adds and removes projects from the searchable list, the default project among them", async () => {
+  test("adds and removes projects from the searchable list, the default project last", async () => {
     const onChange = await renderField({
       allProjects: false,
       projects: ["projects/catalog"],
@@ -234,7 +236,7 @@ describe("MCPProjectScopeField", () => {
     expect(mocks.fetchProjectList).toHaveBeenCalledWith(
       expect.objectContaining({
         // Without a state, the store lists archived projects too.
-        filter: { query: "", excludeDefault: false, state: State.ACTIVE },
+        filter: { query: "", excludeDefault: true, state: State.ACTIVE },
       })
     );
     const options = [
@@ -245,7 +247,7 @@ describe("MCPProjectScopeField", () => {
     expect(options.map((o) => o.closest("label")?.textContent)).toEqual([
       "Billingbilling",
       "Catalogcatalog",
-      "Default projectdefault",
+      "Default projectsettings.mcp.policy.projects.default-description",
     ]);
     expect(options[1].getAttribute("aria-checked")).toBe("true");
 
@@ -262,6 +264,22 @@ describe("MCPProjectScopeField", () => {
     });
   });
 
+  test("lists the default project last, with what it holds", async () => {
+    await renderField({
+      allProjects: false,
+      projects: ["projects/default", "projects/catalog"],
+    });
+
+    expect(
+      [...container.querySelectorAll("tbody tr")].map(
+        (r) => r.querySelector("td")?.textContent
+      )
+    ).toEqual([
+      "Catalog",
+      "Default projectsettings.mcp.policy.projects.default-description",
+    ]);
+  });
+
   test("searches on the server", async () => {
     await renderField({ allProjects: false, projects: [] });
     await act(async () => {
@@ -269,21 +287,30 @@ describe("MCPProjectScopeField", () => {
     });
     await flush();
 
+    const options = () =>
+      [
+        ...document.body.querySelectorAll('[role="group"] [role="checkbox"]'),
+      ].map((o) => o.closest("label")?.textContent);
+    expect(options().at(-1)).toContain("Default project");
     const input = document.body.querySelector<HTMLInputElement>(
       'input[placeholder="settings.mcp.policy.projects.search"]'
     );
     expect(input).toBeTruthy();
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value"
-      )?.set;
-      setter?.call(input, "bill");
-      input?.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 400));
-    });
+    const type = async (text: string) => {
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )?.set;
+        setter?.call(input, text);
+        input?.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      });
+    };
+    mocks.fetchProjectList.mockResolvedValue({ projects: [catalog[0]] });
+    await type("bill");
 
     expect(mocks.fetchProjectList).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -293,5 +320,13 @@ describe("MCPProjectScopeField", () => {
         }),
       })
     );
+    expect(options()).toEqual(["Billingbilling"]);
+
+    mocks.fetchProjectList.mockResolvedValue({ projects: [] });
+    await type("DEFAULT");
+    expect(options()).toEqual([
+      "Default projectsettings.mcp.policy.projects.default-description",
+    ]);
+    expect(document.body.textContent).not.toContain("common.no-data");
   });
 });

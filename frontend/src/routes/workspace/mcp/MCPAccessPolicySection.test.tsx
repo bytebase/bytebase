@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
             capability: MCPSetting_Capability;
             projectScope?: MCPSetting_ProjectScope;
           };
+          defaultProject?: string;
         }
       | undefined,
   },
@@ -118,7 +119,10 @@ const storePolicy = (
   const projectScope = allowedProjects
     ? MCPSetting_ProjectScope.SELECTED_PROJECTS
     : MCPSetting_ProjectScope.ALL_PROJECTS;
-  mocks.serverInfo.value = { mcpSetting: { capability, projectScope } };
+  mocks.serverInfo.value = {
+    mcpSetting: { capability, projectScope },
+    defaultProject: "projects/default",
+  };
   mocks.loadServerInfo.mockResolvedValue(mocks.serverInfo.value);
   mocks.refreshServerInfo.mockResolvedValue(mocks.serverInfo.value);
   mocks.storedSetting.value = {
@@ -660,13 +664,13 @@ describe("MCPAccessPolicySection", () => {
       view.unmount();
 
       storePolicy(MCPSetting_Capability.READ_ONLY, [
-        "projects/catalog",
         "projects/default",
+        "projects/catalog",
         "projects/gone",
       ]);
       view = await render();
       expect(view.container.textContent).toContain(
-        "settings.mcp.policy.projects.view-selected(Catalog, Default, gone)"
+        "settings.mcp.policy.projects.view-selected(Catalog, gone, Default)"
       );
       view.unmount();
     });

@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FormField } from "@/components/ui/form";
 import { IconButton } from "@/components/ui/icon-button";
 import {
   Popover,
@@ -13,6 +14,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { SearchInput } from "@/components/ui/search-input";
+import { Separator } from "@/components/ui/separator";
 import {
   menuRowStateClassName,
   menuRowStyle,
@@ -46,6 +48,15 @@ interface MCPProjectScopeFieldProps extends MCPProjectScope {
   onChange: (next: MCPProjectScope) => void;
 }
 
+/** The listed names with the default project moved to the end. */
+export const defaultProjectLast = (
+  projects: string[],
+  defaultProject: string
+): string[] =>
+  projects.includes(defaultProject)
+    ? [...projects.filter((name) => name !== defaultProject), defaultProject]
+    : projects;
+
 /**
  * The projects MCP may reach: every project, or a list. The list is edited
  * here and saved with the rest of the access policy.
@@ -58,6 +69,9 @@ export function MCPProjectScopeField({
   onChange,
 }: MCPProjectScopeFieldProps) {
   const { t } = useTranslation();
+  const defaultProject = useAppStore(
+    (state) => state.serverInfo?.defaultProject ?? ""
+  );
   // Projects already fetched, by name, so a row added from the picker shows
   // its title at once.
   const [known, setKnown] = useState<Record<string, Project>>({});
@@ -100,131 +114,130 @@ export function MCPProjectScopeField({
   };
 
   return (
-    <div className="flex flex-col gap-y-3">
-      <div className="flex flex-col">
-        <h4 className="text-sm font-medium text-main">
-          {t("settings.mcp.policy.projects.title")}
-        </h4>
-        <p className="textinfolabel">
-          {t("settings.mcp.policy.projects.description")}
-        </p>
-      </div>
-
-      <div className="flex items-start gap-x-3">
-        <Switch
-          checked={allProjects}
-          disabled={disabled}
-          aria-label={t("settings.mcp.policy.projects.allow-all")}
-          onCheckedChange={(checked) =>
-            onChange({ allProjects: checked, projects })
-          }
-        />
-        <div className="flex flex-col">
-          <span className="text-sm text-main">
-            {t("settings.mcp.policy.projects.allow-all")}
-          </span>
-          <span className="text-xs text-control-light">
-            {allProjects
-              ? t("settings.mcp.policy.projects.allow-all-on")
-              : t("settings.mcp.policy.projects.allow-all-off")}
-          </span>
-        </div>
-      </div>
-
-      {!allProjects && (
-        <>
-          <div className="flex items-center justify-between gap-x-2">
+    <FormField
+      spacing="section"
+      title={t("settings.mcp.policy.projects.title")}
+      description={t("settings.mcp.policy.projects.description")}
+    >
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
+        <label className="flex items-start gap-x-2">
+          <Switch
+            checked={allProjects}
+            disabled={disabled}
+            aria-label={t("settings.mcp.policy.projects.allow-all")}
+            onCheckedChange={(checked) =>
+              onChange({ allProjects: checked, projects })
+            }
+          />
+          <span className="flex flex-col">
             <span className="text-sm text-main">
-              {t("settings.mcp.policy.projects.count", {
-                count: projects.length,
-              })}
+              {t("settings.mcp.policy.projects.allow-all")}
             </span>
-            <ProjectPicker
-              selected={projects}
-              disabled={disabled}
-              onToggle={toggle}
-            />
-          </div>
+            <span className="text-xs text-control-light">
+              {allProjects
+                ? t("settings.mcp.policy.projects.allow-all-on")
+                : t("settings.mcp.policy.projects.allow-all-off")}
+            </span>
+          </span>
+        </label>
+        {!allProjects && (
+          <ProjectPicker
+            selected={projects}
+            defaultProject={defaultProject}
+            disabled={disabled}
+            onToggle={toggle}
+          />
+        )}
+      </div>
 
-          {projects.length === 0 ? (
-            <Alert
-              variant="warning"
-              description={
-                emptyStored
-                  ? t("settings.mcp.policy.projects.none-left")
-                  : t("settings.mcp.policy.projects.empty")
-              }
-            />
-          ) : (
-            <div className="rounded-sm border border-control-border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("common.project")}</TableHead>
-                    <TableHead>{t("common.id")}</TableHead>
-                    <TableHead className="w-12">
-                      <span className="sr-only">
-                        {t("settings.mcp.policy.projects.remove-column")}
-                      </span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {projects.map((name) => {
-                    const project = known[name];
-                    const id = extractProjectResourceName(name);
-                    const title = project?.title || id;
-                    return (
-                      <TableRow key={name}>
-                        <TableCell>
-                          <span className="flex min-w-0 items-center gap-x-2">
-                            <span className="truncate">{title}</span>
-                            {project?.state === State.DELETED && (
-                              <Badge>
-                                {t("settings.mcp.policy.projects.archived")}
-                              </Badge>
+      {!allProjects &&
+        (projects.length === 0 ? (
+          <Alert
+            variant="warning"
+            description={
+              emptyStored
+                ? t("settings.mcp.policy.projects.none-left")
+                : t("settings.mcp.policy.projects.empty")
+            }
+          />
+        ) : (
+          <div className="overflow-x-auto rounded-sm border border-block-border">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-control-bg">
+                  <TableHead>{t("common.project")}</TableHead>
+                  <TableHead className="hidden sm:table-cell">
+                    {t("common.id")}
+                  </TableHead>
+                  <TableHead className="w-12">
+                    <span className="sr-only">
+                      {t("settings.mcp.policy.projects.remove-column")}
+                    </span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {defaultProjectLast(projects, defaultProject).map((name) => {
+                  const project = known[name];
+                  const id = extractProjectResourceName(name);
+                  const title = project?.title || id;
+                  return (
+                    <TableRow key={name}>
+                      <TableCell>
+                        <span className="flex min-w-0 items-center gap-x-2">
+                          <span className="truncate">{title}</span>
+                          {project?.state === State.DELETED && (
+                            <Badge>
+                              {t("settings.mcp.policy.projects.archived")}
+                            </Badge>
+                          )}
+                        </span>
+                        {name === defaultProject && (
+                          <span className="text-xs text-control-light">
+                            {t(
+                              "settings.mcp.policy.projects.default-description"
                             )}
                           </span>
-                        </TableCell>
-                        <TableCell className="text-control-light">
-                          {id}
-                        </TableCell>
-                        <TableCell className="w-12">
-                          <IconButton
-                            icon={X}
-                            appearance="ghost"
-                            disabled={disabled}
-                            aria-label={t(
-                              "settings.mcp.policy.projects.remove",
-                              { project: title }
-                            )}
-                            onClick={() =>
-                              onChange({
-                                allProjects,
-                                projects: projects.filter((n) => n !== name),
-                              })
-                            }
-                          />
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </>
-      )}
-    </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="hidden text-control-light sm:table-cell">
+                        {id}
+                      </TableCell>
+                      <TableCell className="w-12">
+                        <IconButton
+                          icon={X}
+                          appearance="secondary"
+                          disabled={disabled}
+                          aria-label={t("settings.mcp.policy.projects.remove", {
+                            project: title,
+                          })}
+                          onClick={() =>
+                            onChange({
+                              allProjects,
+                              projects: projects.filter((n) => n !== name),
+                            })
+                          }
+                        />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        ))}
+    </FormField>
   );
 }
 
 function ProjectPicker({
   selected,
+  defaultProject,
   disabled,
   onToggle,
 }: {
   selected: string[];
+  defaultProject: string;
   disabled?: boolean;
   onToggle: (project: Project) => void;
 }) {
@@ -234,11 +247,9 @@ function ProjectPicker({
 
   const fetchPage = useCallback(
     async (search: string, pageToken: string, signal: AbortSignal) => {
-      // The default project holds every unassigned database, so it can be
-      // listed too.
       const result = await useAppStore.getState().fetchProjectList({
         signal,
-        filter: { query: search, excludeDefault: false, state: State.ACTIVE },
+        filter: { query: search, excludeDefault: true, state: State.ACTIVE },
         pageSize: getDefaultPagination(),
         pageToken,
       });
@@ -254,7 +265,38 @@ function ProjectPicker({
     if (open) void search(query);
   }, [open, query, search]);
 
+  // Kept out of the paged list so it always comes last, however many projects
+  // are still to load.
+  const pinned = defaultProject
+    ? useAppStore.getState().getProjectByName(defaultProject)
+    : undefined;
+  const keyword = query.trim().toLowerCase();
+  const pinnedMatches =
+    pinned !== undefined &&
+    [pinned.title, extractProjectResourceName(pinned.name)].some((text) =>
+      text.toLowerCase().includes(keyword)
+    );
+
   const rowStyle = stylex.props(menuRowStyle("sm"));
+  const row = (project: Project, description: string) => (
+    <label
+      key={project.name}
+      className={cn(rowStyle.className, menuRowStateClassName)}
+      style={rowStyle.style}
+    >
+      <Checkbox
+        size="sm"
+        checked={selected.includes(project.name)}
+        onCheckedChange={() => onToggle(project)}
+      />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate">{project.title}</span>
+        <span className="text-xs text-control-light wrap-anywhere">
+          {description}
+        </span>
+      </span>
+    </label>
+  );
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -276,44 +318,40 @@ function ProjectPicker({
         <div
           role="group"
           aria-label={t("settings.mcp.policy.projects.add")}
-          className="max-h-72 overflow-y-auto"
+          className="flex flex-col gap-y-2"
         >
-          {items.length === 0 ? (
+          {items.length > 0 && (
+            <div className="max-h-72 overflow-y-auto">
+              {items.map((project) =>
+                row(project, extractProjectResourceName(project.name))
+              )}
+            </div>
+          )}
+          {items.length === 0 && !pinnedMatches && (
             <div className="px-3 py-6 text-center text-sm text-control-placeholder">
               {t("common.no-data")}
             </div>
-          ) : (
-            items.map((project) => (
-              <label
-                key={project.name}
-                className={cn(rowStyle.className, menuRowStateClassName)}
-                style={rowStyle.style}
-              >
-                <Checkbox
-                  size="sm"
-                  checked={selected.includes(project.name)}
-                  onCheckedChange={() => onToggle(project)}
-                />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{project.title}</span>
-                  <span className="truncate text-xs text-control-light">
-                    {extractProjectResourceName(project.name)}
-                  </span>
-                </span>
-              </label>
-            ))
+          )}
+          {hasMore && (
+            <Button
+              appearance="secondary"
+              size="sm"
+              disabled={loadingMore}
+              onClick={() => void loadMore()}
+            >
+              {loadingMore ? t("common.loading") : t("common.load-more")}
+            </Button>
+          )}
+          {pinnedMatches && (
+            <>
+              {items.length > 0 && <Separator />}
+              {row(
+                pinned,
+                t("settings.mcp.policy.projects.default-description")
+              )}
+            </>
           )}
         </div>
-        {hasMore && (
-          <Button
-            appearance="secondary"
-            size="sm"
-            disabled={loadingMore}
-            onClick={() => void loadMore()}
-          >
-            {loadingMore ? t("common.loading") : t("common.load-more")}
-          </Button>
-        )}
       </PopoverContent>
     </Popover>
   );

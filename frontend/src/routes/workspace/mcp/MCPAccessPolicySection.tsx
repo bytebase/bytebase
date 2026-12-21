@@ -31,6 +31,7 @@ import {
 import { extractProjectResourceName } from "@/utils";
 import { MCPCapabilityLadder } from "./MCPCapabilityLadder";
 import {
+  defaultProjectLast,
   type MCPProjectScope,
   MCPProjectScopeField,
 } from "./MCPProjectScopeField";
@@ -109,7 +110,10 @@ export function MCPAccessPolicySection() {
         .catch(() => []);
       if (cancelled) return;
       setViewProjects(
-        stored.projects.map(
+        defaultProjectLast(
+          stored.projects,
+          useAppStore.getState().serverInfo?.defaultProject ?? ""
+        ).map(
           (name) =>
             useAppStore.getState().getProjectByName(name).title ||
             extractProjectResourceName(name)

@@ -46,12 +46,17 @@ The plan's six rules hold here. Three of them decide most of this design:
 | Every listed project is gone | – | MCP reaches no project. It never falls back to all |
 | Saving an empty list | – | Refused. Disabled is the way to block every project |
 
-Databases not assigned to a project sit in the workspace's default project, which MCP reaches only
-if it is listed.
+Databases not assigned to a project, newly discovered ones among them, sit in the workspace's
+default project, which MCP reaches only if it is listed. Other project selectors in the console
+leave the default project out, since they pick where work belongs. This one offers it, because
+without it a limited workspace could not open those databases to MCP, or sync a workspace instance
+over MCP (R4). It comes last, in the picker and in the list, with a line on what it holds.
 
-The admin's control is a switch, "Allow all projects", under the mode on the MCP access policy,
-with the list below it when off: a table of the listed projects, an archived one marked, and a
-searchable list to add active projects, the default project among them. Emptying the list shows why
+The admin's control is a switch, "Allow all projects", under the mode on the MCP access policy, on
+by default. Its label names the on state and stays the same when off, as the UX guideline asks; the
+line below the label says what the current state means. When off, "Add projects" appears on the
+switch's row and opens a searchable list of active projects, and a table below shows the listed
+projects, an archived one marked. Emptying the list shows why
 it cannot be saved and keeps Save disabled. A list its projects' purge left empty does not block a
 save of the mode alone, and the page then says that no project is left to reach. The list is read
 with `GetSetting`, since actuator info leaves it out. Under Disabled the field is hidden and a save
@@ -443,4 +448,4 @@ Tests sit in the package that owns the logic, against PostgreSQL.
 | Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, a read of allowed tables on MySQL reading no metadata, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view refused on PostgreSQL, SQL Server and Oracle and placed on MySQL, a materialized view refused on PostgreSQL and Oracle, a catalog object behind a BigQuery or Spanner view refused, a table with no database refused, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a read that reports no table refused on a shared instance and placed on one that is not, a Redshift and an Oracle plain `EXPLAIN` refused, a user table named like a shared catalog (`reporting.pg_roles`) placed, a MySQL-family and a TiDB plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |
 | Change check | R7 per method (plan create, update and `allow_missing` create, plan and release checks, issue create, update, approval and review run, resolving a review thread, rollout creation, task run by the tasks' own targets, whose refusal is marked for the audit log): a target on a shared instance refused, a target moved to an excluded project refused, a gone database group refused, an allowed target on an unshared instance passes in both database name forms | `backend/api/v1` |
 | End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; tightening the list bites an open session's next call; a refused statement carries the permission-denied detail, or on SQL Server and Redis answers `PermissionDenied` (`backend/api/v1`), so `query_database` gives no caution about what ran | `backend/tests` |
-| Settings page | The switch on by default; turning it off shows the list and an empty list keeps Save disabled with the reason; adding from the searchable list and removing a row; a save sends only the changed paths (the mode alone, the scope with the list, or the scope alone for all projects); an archived listed project is marked and none is offered; a list left empty by a purge says so and lets a mode change save; Disabled hides the field; the view shows the scope, and the list to those who may read settings | `frontend` |
+| Settings page | The switch on by default; turning it off shows the list and an empty list keeps Save disabled with the reason; adding from the searchable list and removing a row; the default project last in both, with its description, and found by a search for it; a save sends only the changed paths (the mode alone, the scope with the list, or the scope alone for all projects); an archived listed project is marked and none is offered; a list left empty by a purge says so and lets a mode change save; Disabled hides the field; the view shows the scope, and the list to those who may read settings | `frontend` |
