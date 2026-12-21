@@ -282,7 +282,7 @@ func TestCancelClaimedTaskRuns(t *testing.T) {
 		return nil, driverCtx.Err()
 	}))
 
-	claimed, err := s.ClaimAvailableTaskRuns(ctx, "replica-a")
+	claimed, err := s.ClaimAvailableTaskRuns(ctx, "replica-a", 100)
 	require.NoError(t, err)
 	require.Len(t, claimed, 3)
 
@@ -334,4 +334,77 @@ func TestCancelClaimedTaskRuns(t *testing.T) {
 	var deliveries int
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM plan_webhook_delivery WHERE project = 'project-a'`).Scan(&deliveries))
 	require.Zero(t, deliveries, "a canceled task run must not be reported as a pipeline failure")
+}
+
+func TestTaskRunsBeyondCapWaitForRoom(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	s := setupRolloutCreatorStore(ctx, t)
+	const total = maxInFlightTaskRuns + 2
+	_, err := s.GetDB().ExecContext(ctx, `
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default');
+		INSERT INTO plan (id, creator, project, name, description)
+			VALUES (101, 'creator@example.com', 'project-a', 'Plan A', '');
+	`)
+	require.NoError(t, err)
+	_, err = s.GetDB().ExecContext(ctx, `
+		INSERT INTO task (id, project, plan_id, instance, environment, type)
+			SELECT id, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_CREATE' FROM generate_series(1, $1::INT) id
+	`, total)
+	require.NoError(t, err)
+	_, err = s.GetDB().ExecContext(ctx, `
+		INSERT INTO task_run (id, project, task_id, attempt, status)
+			SELECT id, 'project-a', id, 0, 'AVAILABLE' FROM task WHERE project = 'project-a'
+	`)
+	require.NoError(t, err)
+
+	b, err := bus.New()
+	require.NoError(t, err)
+	scheduler := NewScheduler(s, b, nil, nil, &config.Profile{ReplicaID: "replica-a"}, nil)
+	finish := make(chan struct{})
+	scheduler.Register(storepb.Task_DATABASE_CREATE, executorFunc(func(ctx, _ context.Context, _ *store.TaskMessage, _ int64) (*storepb.TaskRunResult, error) {
+		select {
+		case <-finish:
+			return &storepb.TaskRunResult{}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}))
+	requireCounts := func(available, running, done int) {
+		t.Helper()
+		counts := map[storepb.TaskRun_Status]int{}
+		taskRuns, err := s.ListTaskRuns(ctx, &store.FindTaskRunMessage{ProjectID: "project-a"})
+		require.NoError(t, err)
+		for _, taskRun := range taskRuns {
+			counts[taskRun.Status]++
+		}
+		require.Equal(t, []int{available, running, done}, []int{
+			counts[storepb.TaskRun_AVAILABLE], counts[storepb.TaskRun_RUNNING], counts[storepb.TaskRun_DONE],
+		})
+	}
+	waitTickle := func() {
+		t.Helper()
+		select {
+		case <-b.TaskRunRunningTickleChan:
+		case <-ctx.Done():
+			require.Fail(t, "a finished task run must wake the scheduler")
+		}
+	}
+
+	require.NoError(t, scheduler.scheduleRunningTaskRuns(ctx))
+	requireCounts(2, maxInFlightTaskRuns, 0)
+	require.NoError(t, scheduler.scheduleRunningTaskRuns(ctx))
+	requireCounts(2, maxInFlightTaskRuns, 0)
+
+	finish <- struct{}{}
+	waitTickle()
+	require.NoError(t, scheduler.scheduleRunningTaskRuns(ctx))
+	requireCounts(1, maxInFlightTaskRuns, 1)
+
+	close(finish)
+	waitTickle()
+	require.NoError(t, scheduler.scheduleRunningTaskRuns(ctx))
+	scheduler.runs.Wait()
+	requireCounts(0, 0, total)
+	require.Zero(t, scheduler.inFlight.Load())
 }

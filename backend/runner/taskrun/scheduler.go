@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/errors"
@@ -26,6 +27,10 @@ const (
 	// runs during rolling restarts where stale heartbeats cause transient
 	// over-counts.
 	haFailGracePeriod = 10 * time.Minute
+	// maxInFlightTaskRuns caps the task runs one replica executes at once. The
+	// rest stay AVAILABLE for any replica with room. It matches the databases the
+	// schema syncer syncs at once, the other runner that connects to them in bulk.
+	maxInFlightTaskRuns = 100
 )
 
 // Scheduler is the scheduler for task run.
@@ -43,6 +48,8 @@ type Scheduler struct {
 	// runs tracks the task goroutines; the scheduler that spawns them waits for
 	// them before it returns, or they outlive the store.
 	runs sync.WaitGroup
+	// inFlight counts the task runs this replica claimed and has not finished with.
+	inFlight atomic.Int32
 }
 
 // NewScheduler will create a new scheduler.

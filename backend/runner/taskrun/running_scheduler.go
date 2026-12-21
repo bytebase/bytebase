@@ -68,14 +68,27 @@ func (s *Scheduler) scheduleRunningTaskRuns(ctx context.Context) (retErr error) 
 			s.productMetrics.RecordRunnerRun(productmetrics.RunnerTaskDispatch, result, time.Since(startedAt))
 		}
 	}()
-	// Atomically claim all AVAILABLE task runs
-	claimed, err := s.store.ClaimAvailableTaskRuns(ctx, s.profile.ReplicaID)
+	// Only this goroutine adds to inFlight, so the room can only grow until the claim.
+	room := maxInFlightTaskRuns - int(s.inFlight.Load())
+	if room <= 0 {
+		result = productmetrics.ResultSkipped
+		return nil
+	}
+	claimed, err := s.store.ClaimAvailableTaskRuns(ctx, s.profile.ReplicaID, room)
 	if err != nil {
 		return errors.Wrapf(err, "failed to claim available task runs")
 	}
 
 	for _, c := range claimed {
-		s.runs.Go(func() { s.executeTaskRun(ctx, c.ProjectID, c.TaskRunUID, c.TaskUID) })
+		s.inFlight.Add(1)
+		s.runs.Go(func() {
+			defer func() {
+				s.inFlight.Add(-1)
+				// Refill the freed room now rather than on the next tick.
+				bus.Tickle(s.bus.TaskRunRunningTickleChan)
+			}()
+			s.executeTaskRun(ctx, c.ProjectID, c.TaskRunUID, c.TaskUID)
+		})
 	}
 
 	result = productmetrics.ResultSuccess
