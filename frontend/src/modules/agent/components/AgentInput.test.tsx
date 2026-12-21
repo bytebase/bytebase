@@ -58,15 +58,6 @@ import {
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-// Waits that take milliseconds locally pass vi.waitFor's 1 s default on a slow CI
-// runner. Stay below testTimeout so a real failure still reports its assertion.
-const waitFor = vi.waitFor;
-vi.waitFor = (callback, options) =>
-  waitFor(
-    callback,
-    typeof options === "number" ? options : { timeout: 10_000, ...options }
-  );
-
 const mocks = vi.hoisted(() => ({
   aiChat: vi.fn(),
   getProject: vi.fn(),

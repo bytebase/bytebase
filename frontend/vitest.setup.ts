@@ -1,5 +1,20 @@
+import { configure } from "@testing-library/dom";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, vi } from "vitest";
+
+// Both waitFor helpers give up after 1s, which waits that take milliseconds
+// locally exceed on a loaded CI runner. Stay below testTimeout so a real failure
+// still reports its assertion.
+const ASYNC_TIMEOUT_MS = 10_000;
+configure({ asyncUtilTimeout: ASYNC_TIMEOUT_MS });
+const waitFor = vi.waitFor;
+vi.waitFor = (callback, options) =>
+  waitFor(
+    callback,
+    typeof options === "number"
+      ? options
+      : { timeout: ASYNC_TIMEOUT_MS, ...options }
+  );
 
 // App-wide guardrail against React bugs that only ever surface as a console
 // warning, which the default reporter hides — so a broken component would
