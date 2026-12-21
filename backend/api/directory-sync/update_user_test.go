@@ -18,7 +18,7 @@ func TestUpdateUserActiveState(t *testing.T) {
 		Name: "Member", Email: "member@example.com", PasswordHash: "unused", Profile: &storepb.UserProfile{},
 	})
 	require.NoError(t, err)
-	s := NewService(stores, nil, nil, &config.Profile{})
+	s := NewService(stores, nil, &config.Profile{})
 
 	for _, tt := range []struct {
 		name        string

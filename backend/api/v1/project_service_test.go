@@ -778,8 +778,7 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-group"), "groups/team@example.com", "roles/projectDeveloper")
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-all-users"), common.AllUsers, "roles/projectViewer")
 
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &ProjectService{store: stores, iamManager: iamManager}
 	callerContext := func(email string) context.Context {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")

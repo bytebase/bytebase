@@ -90,8 +90,7 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 	a := require.New(t)
 	ctx := issueServiceTestContext()
 	stores := setupIssueServiceTestStore(ctx, t)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	a.NoError(err)
+	iamManager := iam.NewManager(stores, false)
 	service := NewOrgPolicyService(stores, newEnterpriseLicenseService(ctx, t, stores), iamManager)
 
 	const secretSalt = "secret-md5-salt-c1"
@@ -194,8 +193,7 @@ func TestOrgPolicyServicePreservesUntouchedPreV11MaskingRules(t *testing.T) {
 	a := require.New(t)
 	ctx := issueServiceTestContext()
 	stores := setupIssueServiceTestStore(ctx, t)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	a.NoError(err)
+	iamManager := iam.NewManager(stores, false)
 	service := NewOrgPolicyService(stores, newEnterpriseLicenseService(ctx, t, stores), iamManager)
 
 	const longSub = "12345678901234567" // 17 bytes (> 16-byte v1.1 limit)

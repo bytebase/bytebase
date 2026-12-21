@@ -436,8 +436,7 @@ func TestBatchCancelTaskRunsDuringStart(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(s, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(s, false)
 	b, err := bus.New()
 	require.NoError(t, err)
 	service := NewRolloutService(s, nil, b, nil, iamManager)

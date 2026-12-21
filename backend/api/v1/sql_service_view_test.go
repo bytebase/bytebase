@@ -55,8 +55,7 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &SQLService{store: stores, iamManager: iamManager}
 	user := &store.UserMessage{Email: "view-reader@example.com"}
 
@@ -144,8 +143,7 @@ func TestViewOverDatabaseLink(t *testing.T) {
 	require.NoError(t, err)
 	_, err = stores.UpsertDatabase(ctx, &store.DatabaseMessage{InstanceID: instance.ResourceID, DatabaseName: "SECRET_SCHEMA", ProjectID: "project-b", Metadata: &storepb.DatabaseMetadata{}})
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &SQLService{store: stores, iamManager: iamManager}
 	check := func(span *omnianalysis.ResolvedSpan) error {
 		span.Type = omnianalysis.Select

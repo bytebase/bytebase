@@ -3,7 +3,6 @@ package iam
 import (
 	"context"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 
@@ -12,25 +11,18 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
-	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
 type Manager struct {
-	store          *store.Store
-	licenseService *enterprise.LicenseService
-	saas           bool
+	store *store.Store
+	saas  bool
 }
 
-func NewManager(store *store.Store, licenseService *enterprise.LicenseService, saas bool) (*Manager, error) {
-	m := &Manager{
-		store:          store,
-		licenseService: licenseService,
-		saas:           saas,
-	}
-	return m, nil
+func NewManager(store *store.Store, saas bool) *Manager {
+	return &Manager{store: store, saas: saas}
 }
 
 // Check if the user has permission on the resource hierarchy.
@@ -126,13 +118,8 @@ func (m *Manager) policyGrants(ctx context.Context, p permission.Permission, use
 	return check(user, p, policy, getPermissions, getUserGroups, skipAllUsers, projectWideOnly)
 }
 
-func (m *Manager) ReloadCache(_ context.Context) error {
-	m.store.PurgeGroupCaches()
-	return nil
-}
-
 // GetPermissions returns all permissions for the given role.
-// Role format is roles/{role}.
+// Role format is roles/{role}. The caller must not modify the result.
 func (m *Manager) GetPermissions(ctx context.Context, workspaceID string, roleName string) (map[permission.Permission]bool, error) {
 	resourceID := strings.TrimPrefix(roleName, "roles/")
 	role, err := m.store.GetRoleSnapshot(ctx, workspaceID, resourceID)
@@ -142,16 +129,7 @@ func (m *Manager) GetPermissions(ctx context.Context, workspaceID string, roleNa
 	if role == nil {
 		return nil, nil
 	}
-	return maps.Clone(role.Permissions), nil
-}
-
-func (m *Manager) GetUserGroups(ctx context.Context, workspaceID string, email string) ([]string, error) {
-	return m.store.GetUserGroupsSnapshot(ctx, workspaceID, common.FormatUserEmail(email))
-}
-
-// BatchGetUserGroups returns the groups of each user, keyed by user name "users/{email}".
-func (m *Manager) BatchGetUserGroups(ctx context.Context, workspaceID string, userNames []string) (map[string][]string, error) {
-	return m.store.BatchGetUserGroupsSnapshot(ctx, workspaceID, userNames)
+	return role.Permissions, nil
 }
 
 func check(user *store.UserMessage, p permission.Permission, policy *storepb.IamPolicy, getPermissions func(role string) map[permission.Permission]bool, getUserGroups func() map[string]bool, skipAllUsers bool, projectWideOnly bool) bool {

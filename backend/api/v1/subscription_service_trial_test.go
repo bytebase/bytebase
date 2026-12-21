@@ -409,7 +409,7 @@ func TestCloudIsNotASelfHostedLicense(t *testing.T) {
 
 func TestUnknownPricingVersion(t *testing.T) {
 	s, createWorkspace := newTestSubscriptionService(t, true)
-	roles := NewRoleService(s.store, nil, s.licenseService)
+	roles := NewRoleService(s.store, s.licenseService)
 	grants := &AccessGrantService{store: s.store, licenseService: s.licenseService}
 	actuator := NewActuatorService(s.store, s.profile, s.licenseService, nil)
 	legacy := createWorkspace(t, "legacy")

@@ -55,8 +55,7 @@ func TestListDatabasesProjectParentChecksDatabasesList(t *testing.T) {
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-a"), "lister@example.com", "roles/database-lister")
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "elsewhere@example.com", "roles/database-lister")
 
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
 	list := func(email string) ([]string, error) {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
@@ -126,8 +125,7 @@ func TestSearchDatabases(t *testing.T) {
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "lister@example.com", "roles/database-lister")
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "getter@example.com", "roles/database-getter")
 
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
 	search := func(email, filter string, pageSize int32) ([]string, error) {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
@@ -236,8 +234,7 @@ func TestSearchDatabasesByName(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
 	callerCtx := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "dev@example.com"})
 
@@ -295,8 +292,7 @@ func TestBatchGetDatabases(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
 
 	notFound := func(name string) string { return `database "` + name + `" not found` }

@@ -52,8 +52,7 @@ func TestUserReadsLoadGroupsOncePerRequest(t *testing.T) {
 		return n
 	}
 
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := NewUserService(stores, "", nil, &config.Profile{}, iamManager)
 	wantGroups := map[string][]string{
 		"users/alice@example.com": {"groups/dev@example.com"},
@@ -132,8 +131,7 @@ func TestListUsersByEmail(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			iamManager, err := iam.NewManager(stores, nil, tc.saas)
-			require.NoError(t, err)
+			iamManager := iam.NewManager(stores, tc.saas)
 			service := NewUserService(stores, "", nil, &config.Profile{SaaS: tc.saas}, iamManager)
 
 			listed, err := service.ListUsers(ctx, connect.NewRequest(&v1pb.ListUsersRequest{

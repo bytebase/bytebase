@@ -81,7 +81,7 @@ func TestSCIMEmailChange(t *testing.T) {
 			require.NoError(t, licenses.StoreLicense(ctx, workspaceID, devEnterpriseLicense))
 
 			e := echo.New()
-			NewService(stores, licenses, nil, &config.Profile{}).RegisterDirectorySyncRoutes(e.Group(""))
+			NewService(stores, licenses, &config.Profile{}).RegisterDirectorySyncRoutes(e.Group(""))
 			req := httptest.NewRequest(tt.method, fmt.Sprintf("/workspaces/%s/Users/%d", workspaceID, user.ID), strings.NewReader(tt.body))
 			req.Header.Set("Authorization", "Bearer "+token)
 			rec := httptest.NewRecorder()

@@ -633,10 +633,6 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 			return scimMembershipError(c, errors.Wrap(err, "failed to delete group"))
 		}
 
-		if err := s.iamManager.ReloadCache(ctx); err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to reload iam cache, error %v", err))
-		}
-
 		return c.JSON(http.StatusNoContent, "")
 	})
 
@@ -673,10 +669,6 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		updatedGroup, err := s.updateGroupFromSCIM(ctx, group, &scimGroup, source)
 		if err != nil {
 			return scimMembershipError(c, errors.Wrap(err, "failed to update group"))
-		}
-
-		if err := s.iamManager.ReloadCache(ctx); err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to reload iam cache, error %v", err))
 		}
 
 		return c.JSON(http.StatusOK, convertToSCIMGroup(updatedGroup))
@@ -849,10 +841,6 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		if err != nil {
 			slog.Error("failed to update group", log.BBError(err), slog.String("group", updateGroup.ID))
 			return scimMembershipError(c, errors.Wrap(err, "failed to update group"))
-		}
-		// Reload IAM cache to make sure the group members are updated.
-		if err := s.iamManager.ReloadCache(ctx); err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to reload iam cache, error %v", err))
 		}
 
 		return c.JSON(http.StatusOK, convertToSCIMGroup(updatedGroup))

@@ -257,8 +257,7 @@ func (s *Store) CreateGroup(ctx context.Context, create *GroupMessage) (*GroupMe
 		return nil, err
 	}
 
-	s.groupCache.Add(getGroupCacheKey(create.Workspace, create), create)
-	s.memberGroupNamesCache.Purge()
+	s.PurgeGroupCaches()
 	return create, nil
 }
 
@@ -439,33 +438,25 @@ func (s *Store) UpdateGroup(ctx context.Context, patch *UpdateGroupMessage) (*Gr
 	}
 
 	group.Workspace = patch.Workspace
-	s.groupCache.Add(getGroupCacheKey(group.Workspace, &group), &group)
-	s.memberGroupNamesCache.Purge()
+	s.PurgeGroupCaches()
 	return &group, nil
 }
 
 // DeleteGroup deletes a group.
 func (s *Store) DeleteGroup(ctx context.Context, workspace string, id string) error {
-	q := qb.Q().Space("DELETE FROM user_group WHERE id = ? AND workspace = ? RETURNING email", id, workspace)
+	q := qb.Q().Space("DELETE FROM user_group WHERE id = ? AND workspace = ? RETURNING id", id, workspace)
 	query, args, err := q.ToSQL()
 	if err != nil {
 		return errors.Wrapf(err, "failed to build sql")
 	}
 
-	var email sql.NullString
-	err = s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, query, args...).Scan(&email)
-	})
-	if err != nil {
+	// Scanning the deleted row fails when the group does not exist.
+	if err := s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, query, args...).Scan(&id)
+	}); err != nil {
 		return err
 	}
-
-	group := &GroupMessage{ID: id, Workspace: workspace}
-	if email.Valid {
-		group.Email = email.String
-	}
-	s.groupCache.Remove(getGroupCacheKey(workspace, group))
-	s.memberGroupNamesCache.Purge()
+	s.PurgeGroupCaches()
 	return nil
 }
 
@@ -490,10 +481,7 @@ func (s *Store) RemoveMemberFromAllGroups(ctx context.Context, workspaceID strin
 	}); err != nil {
 		return errors.Wrapf(err, "failed to remove member %q from groups in workspace %q", member, workspaceID)
 	}
-	// Purge caches since we can't know which groups were affected.
-	s.groupCache.Purge()
-	s.memberGroupNamesCache.Purge()
-	s.memberGroupsCache.Purge()
+	s.PurgeGroupCaches()
 	return nil
 }
 

@@ -549,8 +549,7 @@ func newIssueServiceForTest(t *testing.T, stores *store.Store) (*apiv1.IssueServ
 
 	b, err := bus.New()
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	return apiv1.NewIssueService(stores, webhook.NewManager(stores, nil), b, nil, iamManager, &config.Profile{}), b
 }
 

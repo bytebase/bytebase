@@ -608,8 +608,7 @@ func newPGExportFixture(t *testing.T) *pgExportFixture {
 	licenseService := newEnterpriseLicenseService(ctx, t, stores)
 	dbFactory := dbfactory.New(stores, licenseService)
 	syncer := schemasync.NewSyncer(stores, dbFactory, licenseService, nil)
-	iamManager, err := iam.NewManager(stores, licenseService, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 
 	instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
 		ResourceID: "pg-export",

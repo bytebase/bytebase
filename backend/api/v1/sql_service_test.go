@@ -732,8 +732,7 @@ func newExplainAccessFixture(ctx context.Context, t *testing.T, engine storepb.E
 			connected = database
 		}
 	}
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	return &explainAccessFixture{
 		service:  &SQLService{store: stores, iamManager: iamManager},
 		instance: instance,

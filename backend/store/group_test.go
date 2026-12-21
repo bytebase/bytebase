@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"database/sql"
 	"slices"
 	"testing"
 
@@ -34,13 +35,17 @@ func TestBatchGetUserGroupsSnapshot(t *testing.T) {
 	createGroup("workspace-b", "dev-b", "dev@example.com", alice)
 	createGroup("workspace-b", "ops-b", "ops@example.com", bob)
 
-	// Cache bob alone, so that the batch below mixes a hit with misses.
+	// Cache bob alone, so that the batch below mixes a hit with misses. Raw SQL
+	// changes the groups without purging the cache.
 	bobGroups, err := s.GetUserGroupsSnapshot(ctx, "workspace-a", bob)
 	require.NoError(t, err)
 	require.Equal(t, []string{"groups/dev@example.com"}, bobGroups)
-	_, err = db.ExecContext(ctx, `DELETE FROM user_group WHERE id = 'dev-a'`)
+	_, err = db.ExecContext(ctx, `
+		DELETE FROM user_group WHERE id = 'dev-a';
+		INSERT INTO user_group (workspace, id, email, name, payload) VALUES ('workspace-a', 'new-a', 'new@example.com', 'new-a',
+			'{"members": [{"member": "users/alice@example.com"}, {"member": "users/bob@example.com"}, {"member": "users/carol@example.com"}, {"member": "users/alice@example.com"}]}');
+	`)
 	require.NoError(t, err)
-	createGroup("workspace-a", "new-a", "new@example.com", alice, bob, carol, alice)
 
 	users := []string{alice, bob, carol, nobody, alice}
 	got, err := s.BatchGetUserGroupsSnapshot(ctx, "workspace-a", users)
@@ -59,6 +64,61 @@ func TestBatchGetUserGroupsSnapshot(t *testing.T) {
 	got, err = s.BatchGetUserGroupsSnapshot(ctx, "workspace-a", users)
 	require.NoError(t, err)
 	require.Equal(t, []string{"groups/new@example.com"}, got[bob])
+}
+
+func TestGroupWritesPurgeSnapshots(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+
+	const workspace, alice, renamed = "workspace-a", "users/alice@example.com", "users/alice2@example.com"
+	_, err := s.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO principal (name, email, password_hash) VALUES ('alice', 'alice@example.com', 'x')`)
+	require.NoError(t, err)
+	payload := &storepb.GroupPayload{Members: []*storepb.GroupMember{{Member: alice, Role: storepb.GroupMember_MEMBER}}}
+	// Each check also caches both members' groups for the next write to purge.
+	requireGroups := func(aliceGroups, renamedGroups []string) {
+		t.Helper()
+		got, err := s.BatchGetUserGroupsSnapshot(ctx, workspace, []string{alice, renamed})
+		require.NoError(t, err)
+		require.Equal(t, aliceGroups, got[alice])
+		require.Equal(t, renamedGroups, got[renamed])
+	}
+	getGroup := func(email string) *store.GroupMessage {
+		t.Helper()
+		group, err := s.GetGroup(ctx, &store.FindGroupMessage{Workspace: workspace, Email: &email})
+		require.NoError(t, err)
+		return group
+	}
+	_, err = s.BatchGetUserGroupsSnapshot(ctx, workspace, []string{alice, renamed})
+	require.NoError(t, err)
+
+	_, err = s.CreateGroup(ctx, &store.GroupMessage{Workspace: workspace, ID: "dev", Email: "dev@example.com", Payload: payload})
+	require.NoError(t, err)
+	requireGroups([]string{"groups/dev@example.com"}, nil)
+	require.NotNil(t, getGroup("dev@example.com"))
+
+	newEmail := "new@example.com"
+	_, err = s.UpdateGroup(ctx, &store.UpdateGroupMessage{Workspace: workspace, ID: "dev", Email: &newEmail})
+	require.NoError(t, err)
+	requireGroups([]string{"groups/new@example.com"}, nil)
+	require.Nil(t, getGroup("dev@example.com"))
+	require.NotNil(t, getGroup(newEmail))
+
+	require.NoError(t, s.DeleteGroup(ctx, workspace, "dev"))
+	requireGroups(nil, nil)
+	require.Nil(t, getGroup(newEmail))
+	require.ErrorIs(t, s.DeleteGroup(ctx, workspace, "dev"), sql.ErrNoRows)
+
+	_, err = s.CreateGroup(ctx, &store.GroupMessage{Workspace: workspace, ID: "no-email", Payload: payload})
+	require.NoError(t, err)
+	requireGroups([]string{"groups/no-email"}, nil)
+	user, err := s.GetUserByEmail(ctx, "alice@example.com")
+	require.NoError(t, err)
+	_, err = s.UpdateUserEmail(ctx, user, "alice2@example.com")
+	require.NoError(t, err)
+	requireGroups(nil, []string{"groups/no-email"})
 }
 
 func TestGetMemberGroupNames(t *testing.T) {

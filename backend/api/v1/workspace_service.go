@@ -457,10 +457,6 @@ func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, req *connect.Requ
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update IAM policy"))
 	}
 
-	if err := s.iamManager.ReloadCache(ctx); err != nil {
-		return nil, err
-	}
-
 	// Only switch workspace if the user is leaving their current workspace.
 	currentWorkspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if workspaceID != currentWorkspaceID {
@@ -565,10 +561,6 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 			return nil, connectErr
 		}
 		return nil, membershipWriteError(err)
-	}
-
-	if err := s.iamManager.ReloadCache(ctx); err != nil {
-		return nil, err
 	}
 
 	deltas := findIamPolicyDeltas(replaced.Policy, policy.Policy)

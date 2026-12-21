@@ -30,9 +30,8 @@ func TestDeleteCloudWorkspaceBilling(t *testing.T) {
 	profile := &config.Profile{SaaS: true}
 	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
 	require.NoError(t, err)
-	authService := NewAuthService(stores, "test-secret", licenses, profile, nil)
-	manager, err := iam.NewManager(stores, licenses, true)
-	require.NoError(t, err)
+	authService := NewAuthService(stores, "test-secret", licenses, profile)
+	manager := iam.NewManager(stores, true)
 	s := NewWorkspaceService(stores, manager, profile, licenses, authService)
 
 	paid := func(plan storepb.SubscriptionPayload_Plan, status storepb.SubscriptionPayload_Status) *storepb.SubscriptionPayload {
