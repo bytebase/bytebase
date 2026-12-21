@@ -121,6 +121,8 @@ func TestRefuseMCPMethodByCeiling(t *testing.T) {
 		{"a read-write grant in a read-write workspace serves a write", ceiling(storepb.MCPSetting_READ_WRITE), nil, MCPScopeReadWrite, v1pb.MCPMethodClass_WRITE, "", false, false},
 		{"a read-only grant serves a read", ceiling(storepb.MCPSetting_READ_WRITE), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_READ, "", false, false},
 		{"a read-only grant in a read-write workspace refuses a write", ceiling(storepb.MCPSetting_READ_WRITE), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_WRITE, "is a WRITE method and this MCP connection was approved as Read only", true, true},
+		{"a grant mode from a newer build serves a read", ceiling(storepb.MCPSetting_READ_WRITE), nil, "mcp:from-a-newer-build", v1pb.MCPMethodClass_READ, "", false, false},
+		{"a grant mode from a newer build refuses a write", ceiling(storepb.MCPSetting_READ_WRITE), nil, "mcp:from-a-newer-build", v1pb.MCPMethodClass_WRITE, "is a WRITE method and this MCP connection was approved as Read only", true, true},
 		{"a read-only workspace refuses a read-write grant's write", ceiling(storepb.MCPSetting_READ_ONLY), nil, MCPScopeReadWrite, v1pb.MCPMethodClass_WRITE, "this workspace's MCP capability ceiling is READ_ONLY", true, false},
 		{"a disabled workspace refuses a read-only grant's read", ceiling(storepb.MCPSetting_DISABLED), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_READ, "ceiling is DISABLED, which serves no method", true, false},
 		{"a read-only grant does not make an unserved value served", ceiling(99), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_READ, MCPCeilingUnserved.Refusal(), true, false},

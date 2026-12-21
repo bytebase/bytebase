@@ -158,9 +158,10 @@ const (
 // MCPGrantIsReadOnly reports whether a grant limits its connection to reads. The
 // limit applies beside the workspace's setting and is never written into it, so
 // it holds whatever else the setting carries. A grant with no stored mode sets
-// no limit and follows the workspace.
+// no limit and follows the workspace. A mode this build does not know limits to
+// reads: a newer build stored it, and it may be narrower than Read and write.
 func MCPGrantIsReadOnly(grantScope string) bool {
-	return grantScope == MCPScopeReadOnly
+	return grantScope != "" && grantScope != MCPScopeReadWrite
 }
 
 // MCPGrantReadOnlyWayOut is what a refusal caused by a Read only grant tells the

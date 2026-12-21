@@ -506,6 +506,7 @@ func TestMCPClampReadsTheCeilingTheGateResolved(t *testing.T) {
 		{name: "read-only", stores: readOnlyCeiling(), clamped: true},
 		{name: "read-write", stores: readWriteCeiling(), clamped: false},
 		{name: "read-write under a Read only grant", stores: readWriteCeiling(), grantScope: auth.MCPScopeReadOnly, clamped: true},
+		{name: "read-write under a grant mode from a newer build", stores: readWriteCeiling(), grantScope: "mcp:from-a-newer-build", clamped: true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			got := invokeMCPGate(t, row.stores, &common.AuthContext{
