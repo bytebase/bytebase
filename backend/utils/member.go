@@ -255,10 +255,6 @@ func GetUserIAMPolicyBindings(ctx context.Context, stores *store.Store, workspac
 
 	for _, policy := range policies {
 		for _, binding := range policy.Bindings {
-			if !ValidateIAMBinding(binding) {
-				continue
-			}
-
 			hasUser := false
 			for _, member := range binding.Members {
 				if member == common.AllUsers {
@@ -281,7 +277,9 @@ func GetUserIAMPolicyBindings(ctx context.Context, stores *store.Store, workspac
 					}
 				}
 			}
-			if hasUser {
+			// Compiling a condition costs far more than the membership check, so
+			// only the user's own bindings pay for it.
+			if hasUser && ValidateIAMBinding(binding) {
 				bindings = append(bindings, binding)
 			}
 		}
