@@ -549,10 +549,22 @@ func TestChatClaudeReplaysThinkingBlocksForToolResult(t *testing.T) {
 
 func TestChatOpenAIChatCompletionsEndpointUsesChatCompletions(t *testing.T) {
 	t.Parallel()
+	testChatCompletions(t, storepb.AISetting_OPEN_AI, "gpt-5.5")
+}
+
+func TestChatGroqUsesChatCompletions(t *testing.T) {
+	t.Parallel()
+	testChatCompletions(t, storepb.AISetting_GROQ, "openai/gpt-oss-120b")
+}
+
+func testChatCompletions(t *testing.T, provider storepb.AISetting_Provider, model string) {
+	t.Helper()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "Bearer test-key", r.Header.Get("Authorization"))
 		var payload map[string]any
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		require.Equal(t, model, payload["model"])
 		require.Contains(t, payload, "messages")
 		require.NotContains(t, payload, "input")
 		_, err := w.Write([]byte(`{
@@ -563,9 +575,10 @@ func TestChatOpenAIChatCompletionsEndpointUsesChatCompletions(t *testing.T) {
 	defer server.Close()
 
 	content := "Hello"
-	resp, err := chatOpenAI(context.Background(), &storepb.AISetting{
+	resp, err := Chat(context.Background(), &storepb.AISetting{
+		Provider: provider,
 		Endpoint: server.URL + "/chat/completions",
-		Model:    "gpt-5.5",
+		Model:    model,
 		ApiKey:   "test-key",
 	}, &v1pb.AIChatRequest{
 		Messages: []*v1pb.AIChatMessage{{

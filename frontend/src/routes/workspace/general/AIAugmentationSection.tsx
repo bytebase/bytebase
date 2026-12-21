@@ -68,6 +68,7 @@ const PROVIDER_OPTIONS = [
   AISetting_Provider.AZURE_OPENAI,
   AISetting_Provider.GEMINI,
   AISetting_Provider.CLAUDE,
+  AISetting_Provider.GROQ,
 ] as const;
 
 const CUSTOM_MODEL = "__custom__";
@@ -258,7 +259,9 @@ export const AIAugmentationSection = forwardRef<
   const isCustomModel = selectedModel === CUSTOM_MODEL;
   const isAzureOpenAI = state.provider === AISetting_Provider.AZURE_OPENAI;
   const isOpenAICompatible =
-    state.provider === AISetting_Provider.OPEN_AI || isAzureOpenAI;
+    state.provider === AISetting_Provider.OPEN_AI ||
+    state.provider === AISetting_Provider.GROQ ||
+    isAzureOpenAI;
 
   const providerLabel = (provider: AISetting_Provider) => {
     switch (provider) {
@@ -270,6 +273,8 @@ export const AIAugmentationSection = forwardRef<
         );
       case AISetting_Provider.GEMINI:
         return t("settings.general.workspace.ai-assistant.provider.gemini");
+      case AISetting_Provider.GROQ:
+        return t("settings.general.workspace.ai-assistant.provider.groq");
       case AISetting_Provider.CLAUDE:
         return t("settings.general.workspace.ai-assistant.provider.claude");
       default:

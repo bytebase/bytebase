@@ -3306,6 +3306,7 @@ SharePoint.
 | CLAUDE | 2 |  |
 | GEMINI | 3 |  |
 | AZURE_OPENAI | 4 |  |
+| GROQ | 5 |  |
 
 
 

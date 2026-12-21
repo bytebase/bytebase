@@ -4017,6 +4017,7 @@
             "azure_open_ai": "Azure OpenAI",
             "claude": "Claude",
             "gemini": "Gemini",
+            "groq": "Groq",
             "open_ai": "OpenAI",
             "self": "AI Provider"
           },

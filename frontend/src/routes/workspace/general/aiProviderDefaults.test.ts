@@ -68,6 +68,18 @@ describe("PROVIDER_DEFAULTS", () => {
     );
   });
 
+  test("uses Groq chat completions for all Groq presets", () => {
+    const provider = AISetting_Provider.GROQ;
+    expect(PROVIDER_DEFAULTS[provider].apiKeyDoc).toBe(
+      "https://console.groq.com/keys"
+    );
+    for (const model of PROVIDER_MODELS[provider]) {
+      expect(getModelEndpoint(provider, "", model)).toBe(
+        "https://api.groq.com/openai/v1/chat/completions"
+      );
+    }
+  });
+
   test("uses the Responses API for every OpenAI model", () => {
     for (const provider of [
       AISetting_Provider.OPEN_AI,
@@ -85,6 +97,7 @@ describe("PROVIDER_DEFAULTS", () => {
       AISetting_Provider.AZURE_OPENAI,
       AISetting_Provider.GEMINI,
       AISetting_Provider.CLAUDE,
+      AISetting_Provider.GROQ,
     ]) {
       expect(PROVIDER_DEFAULTS[provider].model).toBe(
         PROVIDER_MODELS[provider][0].value
