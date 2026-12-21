@@ -570,7 +570,7 @@ func BuildSpans(
 ) ([]*omnianalysis.ResolvedSpan, error) {
 	spans, err := parser.GetQuerySpan(ctx, instance.Metadata.GetEngine(), parser.SpanRequest(stores, getSchema, instance, database.DatabaseName, schema), statements)
 	if err != nil {
-		return nil, err
+		return nil, explainUnsynced(ctx, stores, database, err)
 	}
 	// After replacing backup table with source, we can apply the original access check and mask sensitive data for backup table.
 	// If err != nil, this function will return the original spans.

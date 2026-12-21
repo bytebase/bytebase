@@ -103,8 +103,12 @@ func (d *DatabaseMetadata) Omni() *omnianalysis.Database {
 	return &omnianalysis.Database{Name: d.DatabaseName(), Metadata: d.proto, ObjectCaseSensitive: d.isObjectCaseSensitive}
 }
 
-// Schema finds the schema's synced objects by name, nil when there is no such schema.
+// Schema finds the schema's synced objects by name, nil when there is no such
+// schema or the database is not synced.
 func (d *DatabaseMetadata) Schema(name string) *omnianalysis.SchemaLookup {
+	if d == nil {
+		return nil
+	}
 	return d.lookup.Schema(name)
 }
 
