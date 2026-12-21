@@ -143,11 +143,13 @@ export function MCPAccessPolicySection() {
   const modeDirty = pick !== storedMode;
   const isDirty = editing && (modeDirty || scopeDirty);
   useUnsavedChangesGuard(isDirty);
-  const emptyList =
-    scopeShown && !scope.allProjects && scope.projects.length === 0;
+  // Blocks only a save that sends the list. The stored one can be empty, once
+  // its projects are purged, and a save of the mode alone keeps it.
+  const savesEmptyList =
+    scopeDirty && !scope.allProjects && scope.projects.length === 0;
   // A row nobody can read is repaired only by naming a capability, so Save
   // waits for a pick.
-  const canSave = isDirty && pick !== undefined && !emptyList;
+  const canSave = isDirty && pick !== undefined && !savesEmptyList;
 
   const modeLabel = (capability: MCPMode): string =>
     t(mcpModeKey(capability, "title"));
@@ -252,17 +254,22 @@ export function MCPAccessPolicySection() {
         })
       : t("settings.mcp.policy.tightening");
 
+  const scopeViewText = () => {
+    if (!viewProjects) {
+      return t("settings.mcp.policy.projects.view-selected-unlisted");
+    }
+    if (viewProjects.length === 0) {
+      return t("settings.mcp.policy.projects.none-left");
+    }
+    return t("settings.mcp.policy.projects.view-selected", {
+      projects: viewProjects.join(", "),
+    });
+  };
   const scopeView =
     storedMode !== undefined &&
     isServingMode(storedMode) &&
     (selectedProjects ? (
-      <p className="textinfolabel">
-        {viewProjects
-          ? t("settings.mcp.policy.projects.view-selected", {
-              projects: viewProjects.join(", "),
-            })
-          : t("settings.mcp.policy.projects.view-selected-unlisted")}
-      </p>
+      <p className="textinfolabel">{scopeViewText()}</p>
     ) : (
       <p className="textinfolabel">
         {t("settings.mcp.policy.projects.view-all")}
@@ -424,6 +431,10 @@ export function MCPAccessPolicySection() {
                     allProjects={scope.allProjects}
                     projects={scope.projects}
                     disabled={saving}
+                    emptyStored={
+                      storedScope?.allProjects === false &&
+                      storedScope.projects.length === 0
+                    }
                     onChange={setScope}
                   />
                 )}

@@ -22,6 +22,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -135,6 +136,9 @@ func TestMCPProjectLimitCheck(t *testing.T) {
 			&v1pb.GetActuatorInfoRequest{}, 0},
 		{"a filter names an excluded project", allowed, v1connect.InstanceServiceListInstancesProcedure,
 			&v1pb.ListInstancesRequest{Filter: `engine == "MYSQL" && project == "projects/excluded"`}, connect.CodePermissionDenied},
+		{"a group search filters by an excluded project", allowed, v1connect.GroupServiceSearchGroupsProcedure,
+			&v1pb.SearchGroupsRequest{Filter: `project == "projects/excluded"`}, connect.CodePermissionDenied},
+		{"a group search", allowed, v1connect.GroupServiceSearchGroupsProcedure, &v1pb.SearchGroupsRequest{}, 0},
 		{"a filter lists an excluded project", allowed, v1connect.DatabaseServiceSearchDatabasesProcedure,
 			&v1pb.SearchDatabasesRequest{Filter: `project in ["projects/allowed", "projects/excluded"]`}, connect.CodePermissionDenied},
 		{"a filter names an allowed project", allowed, v1connect.InstanceServiceListInstancesProcedure,
@@ -446,7 +450,9 @@ func TestMCPProjectLimitRolloutTasks(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := refuseRolloutTasksOutsideMCPProjects(tc.ctx, in.store, tc.tasks)
+			marked := false
+			err := refuseRolloutTasksOutsideMCPProjects(common.WithSetPermissionDenied(tc.ctx, func() { marked = true }), in.store, tc.tasks)
+			require.Equal(t, tc.want == connect.CodePermissionDenied, marked, "a refusal is marked for the audit log")
 			if tc.want == 0 {
 				require.NoError(t, err)
 				return
@@ -502,6 +508,12 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 	}{
 		{"a read of an allowed database", limited, "shared",
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("orders")}}, ok},
+		{"a read of a table with no database on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("")}}, cannotPlace},
+		{"a read of a table with no database on an instance that is not shared", limited, "solo",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("")}}, ok},
+		{"a read of a table with no database behind a view on a shared instance", limited, "shared",
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("orders"), TablesBehindViews: reads("")}}, cannotPlace},
 		{"a read of an excluded database", limited, "shared",
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("payroll")}}, excluded},
 		{"a database name typed in another case", limited, "shared",
@@ -645,6 +657,27 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "active_queries"}: true}}}, cannotPlace},
 		{"PostgreSQL read of a database never synced", storepb.Engine_POSTGRES,
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "msdb", Schema: "public", Table: "t"}: true}}}, cannotPlace},
+		{"SQL Server view, whose system tables the analysis drops", storepb.Engine_MSSQL,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "active_queries"}: true}}}, cannotPlace},
+		{"SQL Server read of a user table", storepb.Engine_MSSQL,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "t"}: true}}}, ok},
+		{"Oracle view, whose system schemas the analysis drops", storepb.Engine_ORACLE,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "v"}: true}}}, cannotPlace},
+		{"Oracle materialized view", storepb.Engine_ORACLE,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "mv"}: true}}}, cannotPlace},
+		{"Oracle read of a user table", storepb.Engine_ORACLE,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "t"}: true}}}, ok},
+		{"BigQuery catalog behind a view", storepb.Engine_BIGQUERY,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "v"}: true},
+				TablesBehindViews: omnianalysis.ColumnSet{{Database: "orders", Schema: "INFORMATION_SCHEMA", Table: "SCHEMATA"}: true}}}, cannotPlace},
+		{"BigQuery view over a user table", storepb.Engine_BIGQUERY,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "v"}: true},
+				TablesBehindViews: omnianalysis.ColumnSet{{Database: "orders", Table: "t"}: true}}}, ok},
+		{"Spanner system tables behind a view", storepb.Engine_SPANNER,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "v"}: true},
+				TablesBehindViews: omnianalysis.ColumnSet{{Database: "orders", Schema: "spanner_sys", Table: "query_stats_top_hour"}: true}}}, cannotPlace},
+		{"TiDB plain explain, whose system tables the analysis drops", storepb.Engine_TIDB,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "t"}: true}}}, cannotPlace},
 		{"MySQL view, whose tables the analysis reports", storepb.Engine_MYSQL,
 			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Table: "v"}: true}}}, ok},
 		{"PostgreSQL role views", storepb.Engine_POSTGRES,
@@ -700,22 +733,57 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		})
 	}
 
-	// A read of an allowed table on a shared instance reads no metadata: the
-	// request database comes from the handler and the schema from the cache,
-	// so a canceled context, which fails any query, does not refuse it.
-	t.Run("PostgreSQL read of a user table reads no metadata", func(t *testing.T) {
+	// On an engine whose analysis reports what a view reads, a read of an
+	// allowed table reads no metadata: the request database comes from the
+	// handler, so a canceled context, which fails any query, does not refuse it.
+	t.Run("MySQL read of an allowed table reads no metadata", func(t *testing.T) {
 		t.Parallel()
-		shared := &store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
 		orders, err := in.store.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: "default", InstanceID: new("shared"), DatabaseName: new("orders")})
-		require.NoError(t, err)
-		_, err = in.store.GetDBSchemaSnapshot(ctx, "default", "shared", "orders")
 		require.NoError(t, err)
 		canceled, cancel := context.WithCancel(limited)
 		cancel()
-		err = service.refuseStatementOutsideMCPProjects(canceled, shared, orders,
-			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "orders", Schema: "public", Table: "t"}: true}}})
+		err = service.refuseStatementOutsideMCPProjects(canceled, instance("shared"), orders,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("orders")}})
 		require.NoError(t, err)
 	})
+}
+
+// A script-scoped engine and a statement that does not split answer a refusal
+// with no result, so Query returns the refusal as its RPC error.
+func TestMCPProjectLimitRefusalWithoutAResult(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	in := newMCPProjectLimitFixture(ctx, t)
+	service := &SQLService{store: in.store}
+	limited := withMCPSettings(context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}),
+		store.NewMCPSetting(storepb.MCPSetting_READ_ONLY, []string{"allowed"}, true))
+	orders, err := in.store.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: "default", InstanceID: new("shared"), DatabaseName: new("orders")})
+	require.NoError(t, err)
+	for _, name := range []string{"orders", "payroll"} {
+		_, err := in.store.UpsertDBSchema(ctx, "shared", name, &omnimetadata.DatabaseSchemaMetadata{Name: name, Schemas: []*omnimetadata.SchemaMetadata{{
+			Name: "dbo", Tables: []*omnimetadata.TableMetadata{{Name: "t", Columns: []*omnimetadata.ColumnMetadata{{Name: "id", Type: "int"}}}},
+		}}}, nil, time.Now())
+		require.NoError(t, err)
+	}
+	for _, tc := range []struct {
+		engine    storepb.Engine
+		statement string
+	}{
+		{storepb.Engine_MSSQL, "SELECT * FROM payroll.dbo.t"},
+		{storepb.Engine_REDIS, "GET key"},
+	} {
+		t.Run(tc.engine.String(), func(t *testing.T) {
+			t.Parallel()
+			instance := &store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: tc.engine}}
+			results, _, _, err := service.queryEnv().Run(limited, &store.UserMessage{}, instance, orders, nil, tc.statement, db.QueryContext{}, service.accessCheckWithGrant(nil, false))
+			require.Empty(t, results)
+			err = queryConnectError(err)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), err)
+			require.ErrorContains(t, err, "MCP may reach")
+		})
+	}
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(queryConnectError(errors.New("driver failed"))))
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(queryConnectError(connect.NewError(connect.CodeNotFound, errors.New("missing")))))
 }
 
 func changePlan(targets ...string) *v1pb.Plan {

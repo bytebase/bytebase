@@ -39,13 +39,13 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 		tracked[database.DatabaseName] = database
 	}
 	place := func(name string) error {
-		if name == "" {
-			return nil
-		}
 		database, seen := tracked[name]
 		if !seen {
-			if database, err = s.findDatabaseAsTyped(ctx, instance, name); err != nil {
-				return err
+			// An object the analysis names no database for is not placed.
+			if name != "" {
+				if database, err = s.findDatabaseAsTyped(ctx, instance, name); err != nil {
+					return err
+				}
 			}
 			tracked[name] = database
 		}
@@ -61,7 +61,7 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 		return nil
 	}
 	engine := instance.Metadata.GetEngine()
-	// Objects that may be views whose reads the analysis does not report.
+	// Objects that may be views whose reads the analysis does not fully report.
 	var maybeViews []omnianalysis.ColumnResource
 	for _, span := range spans {
 		if span == nil {
@@ -82,14 +82,17 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 			// The analysis drops relations it cannot resolve, so reporting no
 			// table does not show the statement reads none.
 			unplaced = true
-		case span.Type == omnianalysis.Explain && explainHidesViews(engine),
+		case span.Type == omnianalysis.Explain && explainHidesReads(engine),
 			span.Type != omnianalysis.Select && span.Type != omnianalysis.Explain:
-			// The analysis reports no reads through a view here.
+			// The analysis does not report everything these read.
 			unplaced = true
 		default:
 		}
-		if err := place(span.Database); err != nil {
-			return err
+		// Empty unless a USE ran.
+		if span.Database != "" {
+			if err := place(span.Database); err != nil {
+				return err
+			}
 		}
 		for _, tables := range []omnianalysis.ColumnSet{span.SourceColumns, span.TablesBehindViews} {
 			for table := range tables {
@@ -101,7 +104,7 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 				if objectUnplaceable(engine, table) {
 					unplaced = true
 				}
-				if viewsHideTables(engine) && !systemObject(engine, table) {
+				if viewsHideReads(engine) && !systemObject(engine, table) {
 					maybeViews = append(maybeViews, table)
 				}
 				if err := place(table.Database); err != nil {
@@ -110,21 +113,22 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 			}
 		}
 	}
-	// The schema is cached and the shared test is not, so views are looked up
-	// first and a read of tables only costs no query.
-	if !unplaced && len(maybeViews) > 0 {
-		if unplaced, err = s.readsAView(ctx, limit.workspace, instance, tracked, maybeViews); err != nil {
-			return err
-		}
-	}
-	if !unplaced {
+	if !unplaced && len(maybeViews) == 0 {
 		return nil
 	}
 	shared, err := s.store.InstancesHoldingDatabaseOutside(ctx, limit.workspace, []string{instance.ResourceID}, limit.projects)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}
-	if shared[instance.ResourceID] {
+	if !shared[instance.ResourceID] {
+		return nil
+	}
+	if !unplaced {
+		if unplaced, err = s.readsAView(ctx, limit.workspace, instance, tracked, maybeViews); err != nil {
+			return err
+		}
+	}
+	if unplaced {
 		return permissionDeniedError(ctx, errors.Errorf(
 			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project this workspace keeps out of MCP. Read a table with a plain SELECT, or use get_schema to read a schema. A workspace admin chooses the projects MCP may reach under %s",
 			auth.MCPCeilingLocation))
@@ -191,24 +195,26 @@ func (s *SQLService) readsAView(ctx context.Context, workspace string, instance 
 	return false, nil
 }
 
-// viewsHideTables reports an engine whose analysis never reports the tables
-// behind a view.
-func viewsHideTables(engine storepb.Engine) bool {
+// viewsHideReads reports an engine whose analysis does not report everything a
+// view reads. SQL Server's and Oracle's report the user tables and silently
+// drop system objects, which on Oracle include the schemas HR and SCOTT, and
+// Oracle's reports nothing behind a materialized view.
+func viewsHideReads(engine storepb.Engine) bool {
 	switch engine {
 	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB,
-		storepb.Engine_ORACLE, storepb.Engine_MSSQL, storepb.Engine_BIGQUERY, storepb.Engine_SPANNER, storepb.Engine_CASSANDRA:
+		storepb.Engine_BIGQUERY, storepb.Engine_SPANNER, storepb.Engine_CASSANDRA:
 		return false
 	default:
 		return true
 	}
 }
 
-// explainHidesViews reports an engine whose analysis of a plain EXPLAIN does
-// not report the tables behind its views, where a view may read another
-// database.
-func explainHidesViews(engine storepb.Engine) bool {
+// explainHidesReads reports an engine whose analysis of a plain EXPLAIN does
+// not report everything the plan reads: the tables behind its views or, on
+// TiDB, the system tables.
+func explainHidesReads(engine storepb.Engine) bool {
 	switch engine {
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_ORACLE:
+	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB, storepb.Engine_ORACLE:
 		return true
 	default:
 		return false
@@ -223,6 +229,9 @@ func systemObject(engine storepb.Engine, object omnianalysis.ColumnResource) boo
 			object.Schema == "" && (pganalysis.IsSystemTable(object.Table) || pganalysis.IsSystemView(object.Table))
 	case storepb.Engine_MSSQL:
 		return mssqlSystemDatabases[strings.ToLower(object.Database)] || mssqlSystemSchemas[strings.ToLower(object.Schema)]
+	case storepb.Engine_BIGQUERY, storepb.Engine_SPANNER:
+		schema := strings.ToLower(object.Schema)
+		return schema == "information_schema" || schema == "spanner_sys"
 	default:
 		return false
 	}

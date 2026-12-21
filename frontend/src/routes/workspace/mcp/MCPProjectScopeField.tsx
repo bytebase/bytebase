@@ -41,6 +41,8 @@ export interface MCPProjectScope {
 
 interface MCPProjectScopeFieldProps extends MCPProjectScope {
   disabled?: boolean;
+  /** The saved list is empty, as when its projects were all deleted. */
+  emptyStored?: boolean;
   onChange: (next: MCPProjectScope) => void;
 }
 
@@ -52,6 +54,7 @@ export function MCPProjectScopeField({
   allProjects,
   projects,
   disabled,
+  emptyStored,
   onChange,
 }: MCPProjectScopeFieldProps) {
   const { t } = useTranslation();
@@ -146,7 +149,11 @@ export function MCPProjectScopeField({
           {projects.length === 0 ? (
             <Alert
               variant="warning"
-              description={t("settings.mcp.policy.projects.empty")}
+              description={
+                emptyStored
+                  ? t("settings.mcp.policy.projects.none-left")
+                  : t("settings.mcp.policy.projects.empty")
+              }
             />
           ) : (
             <div className="rounded-sm border border-control-border">
@@ -231,7 +238,7 @@ function ProjectPicker({
       // listed too.
       const result = await useAppStore.getState().fetchProjectList({
         signal,
-        filter: { query: search, excludeDefault: false },
+        filter: { query: search, excludeDefault: false, state: State.ACTIVE },
         pageSize: getDefaultPagination(),
         pageToken,
       });

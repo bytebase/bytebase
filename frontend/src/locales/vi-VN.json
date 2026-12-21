@@ -4375,6 +4375,7 @@
           "count_other": "Cho phép {{count}} dự án",
           "description": "Những dự án mà công cụ AI có thể truy cập. SQL Editor và API không bị ảnh hưởng.",
           "empty": "Thêm ít nhất một dự án để lưu. Để chặn mọi dự án, hãy chọn Tắt.",
+          "none-left": "Công cụ AI không thể truy cập dự án nào, vì mọi dự án trong danh sách đã bị xóa.",
           "remove": "Xóa {{project}}",
           "remove-column": "Xóa",
           "search": "Tìm dự án",

@@ -265,7 +265,12 @@ func refuseRolloutTasksOutsideMCPProjects(ctx context.Context, s *store.Store, t
 		}
 	}
 	in := &mcpProjectLimitInterceptor{store: s}
-	return in.checkChangeTargets(ctx, limit, v1connect.RolloutServiceCreateRolloutProcedure, targets)
+	err = in.checkChangeTargets(ctx, limit, v1connect.RolloutServiceCreateRolloutProcedure, targets)
+	if connect.CodeOf(err) == connect.CodePermissionDenied {
+		// The interceptor marks only its own refusals, and it already passed.
+		common.SetPermissionDenied(ctx)
+	}
+	return err
 }
 
 // batchRunTasksTargets judges a run by the targets its tasks hold, which can

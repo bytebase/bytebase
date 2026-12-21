@@ -4375,6 +4375,7 @@
           "count_other": "已允许 {{count}} 个项目",
           "description": "AI 工具可以访问哪些项目。SQL 编辑器和 API 不受影响。",
           "empty": "至少添加一个项目才能保存。如需阻止所有项目，请选择“禁用”。",
+          "none-left": "列表中的项目均已删除，AI 工具无法访问任何项目。",
           "remove": "移除 {{project}}",
           "remove-column": "移除",
           "search": "搜索项目",

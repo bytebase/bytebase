@@ -59,6 +59,7 @@ const flush = () =>
 const renderField = async (props: {
   allProjects: boolean;
   projects: string[];
+  emptyStored?: boolean;
   onChange?: (next: { allProjects: boolean; projects: string[] }) => void;
 }) => {
   const onChange = props.onChange ?? vi.fn();
@@ -67,6 +68,7 @@ const renderField = async (props: {
       <MCPProjectScopeField
         allProjects={props.allProjects}
         projects={props.projects}
+        emptyStored={props.emptyStored}
         onChange={onChange}
       />
     );
@@ -180,6 +182,17 @@ describe("MCPProjectScopeField", () => {
     expect(container.querySelector("table")).toBeNull();
   });
 
+  test("a list its projects' purge left empty says so, not that it blocks a save", async () => {
+    await renderField({ allProjects: false, projects: [], emptyStored: true });
+
+    expect(container.textContent).toContain(
+      "settings.mcp.policy.projects.none-left"
+    );
+    expect(container.textContent).not.toContain(
+      "settings.mcp.policy.projects.empty"
+    );
+  });
+
   test("lists the projects, marks an archived one, and removes a row", async () => {
     const onChange = await renderField({
       allProjects: false,
@@ -220,7 +233,8 @@ describe("MCPProjectScopeField", () => {
 
     expect(mocks.fetchProjectList).toHaveBeenCalledWith(
       expect.objectContaining({
-        filter: expect.objectContaining({ query: "", excludeDefault: false }),
+        // Without a state, the store lists archived projects too.
+        filter: { query: "", excludeDefault: false, state: State.ACTIVE },
       })
     );
     const options = [
@@ -273,7 +287,10 @@ describe("MCPProjectScopeField", () => {
 
     expect(mocks.fetchProjectList).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        filter: expect.objectContaining({ query: "bill" }),
+        filter: expect.objectContaining({
+          query: "bill",
+          state: State.ACTIVE,
+        }),
       })
     );
   });

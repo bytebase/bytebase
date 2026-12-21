@@ -4375,6 +4375,7 @@
           "count_other": "{{count}} proyectos permitidos",
           "description": "Los proyectos a los que pueden acceder las herramientas de IA. El Editor SQL y la API no se ven afectados.",
           "empty": "Añade al menos un proyecto para guardar. Para bloquear todos los proyectos, elige Desactivado.",
+          "none-left": "Las herramientas de IA no pueden acceder a ningún proyecto, porque se eliminaron todos los proyectos de la lista.",
           "remove": "Quitar {{project}}",
           "remove-column": "Quitar",
           "search": "Buscar proyectos",

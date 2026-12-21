@@ -4375,6 +4375,7 @@
           "count_other": "{{count}} projects allowed",
           "description": "Which projects AI tools can reach. The SQL Editor and the API are not affected.",
           "empty": "Add at least one project to save. To block every project, choose Disabled.",
+          "none-left": "AI tools can reach no project, because every project on the list was deleted.",
           "remove": "Remove {{project}}",
           "remove-column": "Remove",
           "search": "Search projects",

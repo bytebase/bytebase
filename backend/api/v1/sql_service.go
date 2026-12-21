@@ -443,10 +443,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 
 	if queryErr != nil {
 		if len(results) == 0 {
-			if _, ok := queryErr.(*connect.Error); ok {
-				return nil, queryErr
-			}
-			return nil, connect.NewError(connect.CodeInternal, errors.New(queryErr.Error()))
+			return nil, queryConnectError(queryErr)
 		}
 		// populate the detailed_error field of the last query result
 		var qe *queryError
@@ -677,16 +674,37 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 	return connect.NewResponse(exportResponse), nil
 }
 
-// exportConnectError returns the connect error Export answers with. A refusal
-// from the read-only or access check arrives as a queryError, which errors.As
-// cannot see through, so its own connect error (such as PERMISSION_DENIED) is
-// returned.
-func exportConnectError(err error) *connect.Error {
+// queryConnectError returns the connect error Query answers with when a run
+// fails with no result to carry the error. A refusal arrives as a queryError
+// and answers with its own code, so a caller can tell that nothing ran.
+func queryConnectError(err error) error {
+	if refusal := refusalConnectError(err); refusal != nil {
+		return refusal
+	}
+	if _, ok := err.(*connect.Error); ok {
+		return err
+	}
+	return connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+}
+
+// refusalConnectError returns the connect error (such as PERMISSION_DENIED) of
+// a refusal by the read-only or access check, or nil for any other error. The
+// refusal arrives as a queryError, which errors.As cannot see through.
+func refusalConnectError(err error) *connect.Error {
 	var connectErr *connect.Error
 	var qe *queryError
 	if errors.As(err, &qe) && errors.As(qe.err, &connectErr) {
 		return connectErr
 	}
+	return nil
+}
+
+// exportConnectError returns the connect error Export answers with.
+func exportConnectError(err error) *connect.Error {
+	if refusal := refusalConnectError(err); refusal != nil {
+		return refusal
+	}
+	var connectErr *connect.Error
 	if errors.As(err, &connectErr) {
 		return connectErr
 	}

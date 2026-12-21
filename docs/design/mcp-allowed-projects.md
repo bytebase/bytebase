@@ -51,11 +51,12 @@ if it is listed.
 
 The admin's control is a switch, "Allow all projects", under the mode on the MCP access policy,
 with the list below it when off: a table of the listed projects, an archived one marked, and a
-searchable list to add active projects, the default project among them. An empty list shows why it
-cannot be saved and keeps Save disabled. The list is read with `GetSetting`, since actuator info
-leaves it out. Under Disabled the field is hidden and a save changes the mode alone, which keeps
-the stored list. The page shows the scope to every member and the listed projects to those who may
-read settings.
+searchable list to add active projects, the default project among them. Emptying the list shows why
+it cannot be saved and keeps Save disabled. A list its projects' purge left empty does not block a
+save of the mode alone, and the page then says that no project is left to reach. The list is read
+with `GetSetting`, since actuator info leaves it out. Under Disabled the field is hidden and a save
+changes the mode alone, which keeps the stored list. The page shows the scope to every member and
+the listed projects to those who may read settings.
 
 ### API (`v1.MCPSetting`)
 
@@ -235,9 +236,10 @@ request project's IAM policy, not to the project that owns them (`accessCheckWit
 `backend/api/v1/sql_service.go`). So under selected projects:
 
 - A table the analysis places in a tracked database must be in an allowed project. This holds for
-  the tables behind a view (`TablesBehindViews`), on the engines whose analysis reports them
-  (MySQL, MariaDB, OceanBase, TiDB, Oracle, SQL Server, BigQuery, Spanner, Cassandra), and for the
-  database a `USE` switched to.
+  the tables behind a view (`TablesBehindViews`), on the engines whose analysis reports all of them
+  (MySQL, MariaDB, OceanBase, TiDB, BigQuery, Spanner, Cassandra), and for the database a `USE`
+  switched to. An object is judged by the same rules whether the statement names it or a view
+  reads it.
 - A read through an Oracle database link or a SQL Server linked server is refused on any instance,
   since it reaches another server.
 - On an instance that is not shared, nothing more is checked. Every database Bytebase records on it
@@ -269,19 +271,25 @@ request project's IAM policy, not to the project that owns them (`accessCheckWit
     (`master`, `msdb`, `model`, `tempdb`), and in any database `sys.databases`, `sys.master_files`,
     the dynamic management views (`sys.dm_*`), `sys.server_*` and the compatibility views
     (`sys.sys*`);
-  - a table in a database Bytebase does not track, matched as `findDatabaseAsTyped` matches it;
+  - a table in a database Bytebase does not track, matched as `findDatabaseAsTyped` matches it, or
+    one the analysis names no database for;
   - a statement that writes (DML or DDL), and a plain `EXPLAIN` on MySQL, MariaDB and OceanBase,
-    since the analysis does not report what those read through a view;
-  - on every other engine, a read of a view or materialized view, since its analysis never reports
-    what a view reads, and a view can read a server-wide catalog or, on some engines, another
-    database. The view is found in the database's synced schema, and a database never synced is
-    refused the same way;
+    since the analysis does not report what those read through a view, and on TiDB, whose analysis
+    leaves the system tables out of a plan;
+  - on every other engine, a read of a view or materialized view, since its analysis does not report
+    everything a view reads, and a view can read a server-wide catalog or, on some engines, another
+    database. SQL Server and Oracle are among these. Their analysis reports the user tables behind a
+    view and silently leaves out the rest: on SQL Server, objects of a system database (`msdb`) or a
+    role schema (`payroll.db_owner.t`), and on Oracle, every schema it counts as system, `HR` and
+    `SCOTT` among them, and all that a materialized view reads. The view is found in the database's
+    synced schema, and a database never synced is refused the same way;
   - a span that reports its reads only as a document (MongoDB, Elasticsearch, Cosmos DB);
   - a span with a not-found, lookup or unresolved-columns error.
 
-The request's own database is the one the handler already read, and views are found in the cached
-schema. The shared test is read only when a statement holds one of those, so a query of allowed
-tables in the request's database reads no more metadata.
+The request's own database is the one the handler already read. The shared test is read only when a
+statement holds one of those or, on an engine where a view is refused, may read a view; the schema
+is then read only on a shared instance. So a query of allowed tables in the request's database reads
+no more metadata on the engines that report a view's tables, and one or two small rows elsewhere.
 
 **R6 · Anything else is refused.** Every method MCP serves (READ or WRITE) has one entry in a table
 in the code: project-scoped (R1), filtered (R2), configuration (R3) or instance-wide (R4). A test
@@ -335,11 +343,12 @@ reaches a project this workspace keeps out of MCP", and "A workspace admin choos
 may reach under Integration > MCP > Access policy". Discovery hides excluded projects by R2, so an
 agent finds them only by naming one in `call_api`. (Decision D1.)
 
-A statement the limit refuses is refused before it runs, and its result says so (a permission-denied
-detail), so `query_database` does not warn that it may have run. A statement refused because
-Bytebase cannot place it says that Bytebase cannot tell which databases
-it reaches on an instance shared with a project kept out of MCP, and that `get_schema` reads a
-schema.
+A statement the limit refuses is refused before it runs, and the answer says so: its result carries a
+permission-denied detail, or, where a run has no result per statement (SQL Server, and a statement
+that does not split), the call itself is refused with `PermissionDenied`. So `query_database` does
+not warn that it may have run. A statement refused because Bytebase cannot place it says that
+Bytebase cannot tell which databases it reaches on an instance shared with a project kept out of
+MCP, and that `get_schema` reads a schema.
 
 The MCP tools need no change of their own, since they discover through filtered lists and act
 through refused calls. `query_database` and `get_schema` find a database through those lists, so an
@@ -402,7 +411,8 @@ catalog read's rows, which needs a rewrite per engine.
   (`SELECT … FROM t, public.pg_stat_statements`) reports only the table.
   A read of an excluded database through one of these on a shared instance is not seen by R5. The
   existing per-database check has the same gap. The fix belongs in omni: report each as an error,
-  which R5 already refuses.
+  which R5 already refuses. Reporting a view's system objects on SQL Server and Oracle, and a
+  materialized view's tables on Oracle, would let views be placed there instead of refused.
 - **The Terraform provider and the docs.**
 - **Connection choices** (a user's own project list) and **Customized** mode, which extend the same
   setting and gate later. Both keep the mode inside the stored limit.
@@ -430,7 +440,7 @@ Tests sit in the package that owns the logic, against PostgreSQL.
 | Store | The mode accessor across every stored shape (no row, mode only, a limit, `PROJECT_LIMITED` without a limit, a limit under a real mode, a limit without its mode); a limited setting's JSON has `capability: PROJECT_LIMITED`; purge removes the project from the list in the same transaction and leaves other workspaces' lists alone; the shared-instance query, asked of several instances at once, with colliding database names on two instances and two workspaces; two concurrent saves of different fields both land, and a purge and a save in either order keep the purged project out, each with one waiting on the other's lock | `backend/store` |
 | Settings API | Round trip of each scope; every validation rule; merge keeps the other fields; the audit before-image is the locked row; actuator info has the scope and no list; an MCP session cannot read or write the setting | `backend/api/v1` |
 | Interceptor | R1 to R4 per entry, with a request in and out of the list; reopening an issue judged by its plan; a name nested in the request (a sheet, an issue plan, a task) whose project is not allowed; R6 refuses a workspace resolution of a project-scoped method; `CreateInstance` refused; under all projects nothing is read; the method table matches the proto's READ and WRITE annotations | `backend/api/v1` |
-| Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, a read of allowed tables reading no metadata, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view and a materialized view refused on PostgreSQL and placed on MySQL, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a read that reports no table refused on a shared instance and placed on one that is not, a Redshift and an Oracle plain `EXPLAIN` refused, a user table named like a shared catalog (`reporting.pg_roles`) placed, a MySQL-family plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |
-| Change check | R7 per method (plan create, update and `allow_missing` create, plan and release checks, issue create, update, approval and review run, resolving a review thread, rollout creation, task run by the tasks' own targets): a target on a shared instance refused, a target moved to an excluded project refused, a gone database group refused, an allowed target on an unshared instance passes in both database name forms | `backend/api/v1` |
-| End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; tightening the list bites an open session's next call; a refused statement carries the permission-denied detail, so `query_database` gives no caution about what ran | `backend/tests` |
-| Settings page | The switch on by default; turning it off shows the list and an empty list keeps Save disabled with the reason; adding from the searchable list and removing a row; a save sends only the changed paths (the mode alone, the scope with the list, or the scope alone for all projects); an archived listed project is marked; Disabled hides the field; the view shows the scope, and the list to those who may read settings | `frontend` |
+| Statement check | R5 as a function of the analysis: each refusal reason, the shared test read only when needed, a read of allowed tables on MySQL reading no metadata, an unshared instance passing untracked names; a catalog read per engine: placed on PostgreSQL and SQL Server, each server-wide family and an empty read refused, another database's catalog placed, an extension or role schema refused, a view refused on PostgreSQL, SQL Server and Oracle and placed on MySQL, a materialized view refused on PostgreSQL and Oracle, a catalog object behind a BigQuery or Spanner view refused, a table with no database refused, `information_schema` role views and `pg_toast` refused, an `EXPLAIN ANALYZE` of a server-wide object refused, `public.pg_stat_statements` refused, a read that reports no table refused on a shared instance and placed on one that is not, a Redshift and an Oracle plain `EXPLAIN` refused, a user table named like a shared catalog (`reporting.pg_roles`) placed, a MySQL-family and a TiDB plain `EXPLAIN` refused, a database name in another case placed on a case-insensitive instance, MySQL and Redshift refused | `backend/api/v1` |
+| Change check | R7 per method (plan create, update and `allow_missing` create, plan and release checks, issue create, update, approval and review run, resolving a review thread, rollout creation, task run by the tasks' own targets, whose refusal is marked for the audit log): a target on a shared instance refused, a target moved to an excluded project refused, a gone database group refused, an allowed target on an unshared instance passes in both database name forms | `backend/api/v1` |
+| End to end | The customer's acceptance test on one MySQL instance with databases in two projects: the SQL Editor reads both; MCP lists and queries only the allowed one; `SELECT * FROM excluded.t` from the allowed database is refused; `call_api` on the excluded database is refused; a catalog read is refused; tightening the list bites an open session's next call; a refused statement carries the permission-denied detail, or on SQL Server and Redis answers `PermissionDenied` (`backend/api/v1`), so `query_database` gives no caution about what ran | `backend/tests` |
+| Settings page | The switch on by default; turning it off shows the list and an empty list keeps Save disabled with the reason; adding from the searchable list and removing a row; a save sends only the changed paths (the mode alone, the scope with the list, or the scope alone for all projects); an archived listed project is marked and none is offered; a list left empty by a purge says so and lets a mode change save; Disabled hides the field; the view shows the scope, and the list to those who may read settings | `frontend` |

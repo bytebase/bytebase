@@ -799,6 +799,52 @@ describe("MCPAccessPolicySection", () => {
       unmount();
     });
 
+    test("a list its projects' purge left empty says so and does not block a mode change", async () => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, []);
+      const { container, unmount } = await render();
+      expect(container.textContent).toContain(
+        "settings.mcp.policy.projects.none-left"
+      );
+      expect(container.textContent).not.toContain(
+        "settings.mcp.policy.projects.view-selected"
+      );
+
+      await openEditor(container);
+      expect(container.textContent).toContain(
+        "settings.mcp.policy.projects.none-left"
+      );
+      expect(saveButton(container)).toHaveProperty("disabled", true);
+
+      selectCapability(container, MCPSetting_Capability.READ_WRITE);
+      expect(saveButton(container)).toHaveProperty("disabled", false);
+      clickText(container, "settings.mcp.policy.save");
+      await flush();
+
+      const request = mocks.upsertSetting.mock.calls.at(-1)?.[0];
+      expect(request.updateMask.paths).toEqual(["value.mcp.capability"]);
+      unmount();
+    });
+
+    test("emptying the list blocks a save even with a mode change", async () => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+
+      selectCapability(container, MCPSetting_Capability.READ_WRITE);
+      await act(async () =>
+        container
+          .querySelector<HTMLElement>(
+            '[aria-label="settings.mcp.policy.projects.remove(Catalog)"]'
+          )
+          ?.click()
+      );
+      expect(container.textContent).toContain(
+        "settings.mcp.policy.projects.empty"
+      );
+      expect(saveButton(container)).toHaveProperty("disabled", true);
+      unmount();
+    });
+
     test("Disabled hides the field and saves the mode alone", async () => {
       storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
       const { container, unmount } = await render();

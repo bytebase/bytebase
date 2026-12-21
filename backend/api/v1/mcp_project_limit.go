@@ -83,6 +83,7 @@ var mcpProjectLimitTable = map[string]mcpProjectLimitEntry{
 	v1connect.GroupServiceGetGroupProcedure:                 mcpLimitWorkspace,
 	v1connect.GroupServiceBatchGetGroupsProcedure:           mcpLimitWorkspace,
 	v1connect.GroupServiceListGroupsProcedure:               mcpLimitWorkspace,
+	v1connect.GroupServiceSearchGroupsProcedure:             mcpLimitWorkspace,
 	v1connect.InstanceRoleServiceListInstanceRolesProcedure: mcpLimitWorkspace,
 
 	v1connect.InstanceServiceGetInstanceProcedure:        mcpLimitWorkspace,
