@@ -10,7 +10,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
-	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -18,13 +17,14 @@ import (
 
 func TestCloudIdentityProviders(t *testing.T) {
 	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, "cloud")
-	stores := newAuthTestStore(t)
-	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
-	require.NoError(t, err)
+	subscription, _ := newTestSubscriptionService(t, true)
+	stores, licenses := subscription.store, subscription.licenseService
 	profile := &config.Profile{SaaS: true, ExternalURL: "https://example.com"}
 	auth := NewAuthService(stores, "test-secret", licenses, profile, nil)
 	service := NewIdentityProviderService(stores, licenses, profile)
-	for _, ws := range []string{"cloud", "legacy"} {
+	createWorkspaceWithProvider := func(t *testing.T, stores *store.Store, ws string) {
+		t.Helper()
+		ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, ws)
 		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: ws}, "member@example.com")
 		require.NoError(t, err)
 		_, err = stores.CreateIdentityProvider(ctx, &store.IdentityProviderMessage{
@@ -37,6 +37,7 @@ func TestCloudIdentityProviders(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
+	createWorkspaceWithProvider(t, stores, "cloud")
 	global := globalSSOSignupRequest(t, stores, "member@example.com")
 	list := connect.NewRequest(&v1pb.ListIdentityProvidersRequest{Parent: "workspaces/cloud"})
 
@@ -54,20 +55,25 @@ func TestCloudIdentityProviders(t *testing.T) {
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	})
 
-	t.Run("legacy and self-hosted retain stored providers", func(t *testing.T) {
-		_, err := stores.UpsertSubscription(ctx, "legacy", &storepb.SubscriptionPayload{
-			Plan: storepb.SubscriptionPayload_ENTERPRISE, Status: storepb.SubscriptionPayload_ACTIVE,
-		})
-		require.NoError(t, err)
-		for _, saas := range []bool{false, true} {
-			licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, saas, "")
-			require.NoError(t, err)
-			auth := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: saas, ExternalURL: profile.ExternalURL}, nil)
-			login, err := auth.listLoginIdentityProviders(ctx, "legacy")
+	t.Run("signed Enterprise and self-hosted retain stored providers", func(t *testing.T) {
+		ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, "legacy")
+		check := func(service *AuthService) {
+			t.Helper()
+			login, err := service.listLoginIdentityProviders(ctx, "legacy")
 			require.NoError(t, err)
 			require.Len(t, login, 1)
 			require.Equal(t, "idps/legacy-custom", login[0].Name)
 		}
+		createWorkspaceWithProvider(t, stores, "legacy")
+		installTestLicense(ctx, t, licenses, "legacy", v1pb.PlanType_ENTERPRISE)
+		check(auth)
+
+		local, _ := newTestSubscriptionService(t, false)
+		createWorkspaceWithProvider(t, local.store, "legacy")
+		localAuth := NewAuthService(local.store, "test-secret", local.licenseService, local.profile, nil)
+		check(localAuth)
+		installTestLicense(ctx, t, local.licenseService, "legacy", v1pb.PlanType_ENTERPRISE)
+		check(localAuth)
 	})
 
 	t.Run("built-in sign-in requires a verified workspace policy", func(t *testing.T) {

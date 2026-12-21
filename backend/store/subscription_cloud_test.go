@@ -16,18 +16,18 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func TestSettledBillingHistory(t *testing.T) {
+func TestBillingSettlement(t *testing.T) {
 	for _, plan := range []storepb.SubscriptionPayload_Plan{
-		storepb.SubscriptionPayload_TEAM, storepb.SubscriptionPayload_ENTERPRISE, storepb.SubscriptionPayload_CLOUD, 99,
+		storepb.SubscriptionPayload_TEAM, storepb.SubscriptionPayload_ENTERPRISE, storepb.SubscriptionPayload_CLOUD, storepb.SubscriptionPayload_PLAN_UNSPECIFIED, 99,
 	} {
 		for _, status := range []storepb.SubscriptionPayload_Status{
 			storepb.SubscriptionPayload_ACTIVE, storepb.SubscriptionPayload_PAUSED, storepb.SubscriptionPayload_CANCELED, storepb.SubscriptionPayload_STATUS_UNSPECIFIED,
 		} {
 			row := &store.SubscriptionMessage{Payload: &storepb.SubscriptionPayload{Plan: plan, Status: status, StripeSubscriptionId: "sub_old"}}
-			want := (plan == storepb.SubscriptionPayload_TEAM || plan == storepb.SubscriptionPayload_ENTERPRISE) && status == storepb.SubscriptionPayload_CANCELED
-			require.Equal(t, want, row.IsSettledHistory(), "%v %v", plan, status)
+			want := (plan == storepb.SubscriptionPayload_TEAM || plan == storepb.SubscriptionPayload_ENTERPRISE || plan == storepb.SubscriptionPayload_CLOUD) && status == storepb.SubscriptionPayload_CANCELED
+			require.Equal(t, want, row.IsSettled(), "%v %v", plan, status)
 			row.Payload.StripeCheckoutSessionId = "cs_other"
-			require.False(t, row.IsSettledHistory(), "%v %v", plan, status)
+			require.False(t, row.IsSettled(), "%v %v", plan, status)
 		}
 	}
 }
@@ -123,8 +123,9 @@ func TestCloudCheckoutRechecksTierAfterWaiting(t *testing.T) {
 	require.Equal(t, renewed.UpdatedAt, after.UpdatedAt)
 	require.Equal(t, storepb.SubscriptionPayload_TEAM, after.Payload.Plan)
 	require.Equal(t, storepb.SubscriptionPayload_ACTIVE, after.Payload.Status)
-	_, err = stores.GetWorkspacePricingVersion(ctx, "ws")
+	terms, err := stores.GetSaaSTerms(ctx, "ws")
 	require.NoError(t, err)
+	require.True(t, terms.Cloud)
 }
 
 func TestCloudSubscriptionCompareAndSwap(t *testing.T) {

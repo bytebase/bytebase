@@ -149,7 +149,7 @@ func (s *SubscriptionService) loadCloudBilling(ctx context.Context) (*store.Subs
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get subscription"))
 	}
-	if existing != nil && existing.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD && !existing.IsSettledHistory() {
+	if !existing.AllowsCloudBilling() {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("workspace has unresolved billing"))
 	}
 	return existing, nil
@@ -337,9 +337,17 @@ func (s *SubscriptionService) ListPurchasePlans(ctx context.Context, _ *connect.
 		return connect.NewResponse(&v1pb.ListPurchasePlansResponse{}), nil
 	}
 	limit := pricing.GetPlanLimit(storepb.SubscriptionPayload_CLOUD)
+	canPurchase := limit.SelfServicePurchase && s.profile.StripeEnabled()
+	if canPurchase {
+		existing, err := s.store.GetSubscriptionByWorkspace(ctx, common.GetWorkspaceIDFromContext(ctx))
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get subscription"))
+		}
+		canPurchase = existing.AllowsCloudBilling()
+	}
 	plan := &v1pb.PurchasePlan{
 		Type:                v1pb.PlanType_CLOUD,
-		SelfServicePurchase: limit.SelfServicePurchase && s.profile.StripeEnabled(),
+		SelfServicePurchase: canPurchase,
 		Additionals: []*v1pb.PurchasePlanAdditional{{
 			Type:         v1pb.PurchasePlanAdditional_USER,
 			UnitPrice:    int32(limit.PricePerSeatPerMonth),
