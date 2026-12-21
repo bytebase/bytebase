@@ -264,23 +264,35 @@ describe("MCPProjectScopeField", () => {
     });
   });
 
-  test("the switch names the current scope, and its accessible name stays the same", async () => {
-    const shown = () => {
+  test("the switch follows a label that stays the same in both states", async () => {
+    const field = () => {
       const control = container.querySelector(
         '[role="switch"][aria-label="settings.mcp.policy.projects.allow-all"]'
+      ) as HTMLElement;
+      const label = control.closest("label") as HTMLElement;
+      const help = document.getElementById(
+        control.getAttribute("aria-describedby") ?? ""
       );
-      return control?.closest("label")?.textContent;
+      return {
+        label: label.textContent,
+        labelFirst: label.firstElementChild?.contains(control) === false,
+        help: help?.textContent,
+      };
     };
 
     await renderField({ allProjects: true, projects: [] });
-    expect(shown()).toBe(
-      "settings.mcp.policy.projects.allsettings.mcp.policy.projects.allow-all-on"
-    );
+    expect(field()).toEqual({
+      label: "settings.mcp.policy.projects.allow-all",
+      labelFirst: true,
+      help: "settings.mcp.policy.projects.allow-all-on",
+    });
 
     await renderField({ allProjects: false, projects: ["projects/catalog"] });
-    expect(shown()).toBe(
-      "settings.mcp.policy.projects.selectedsettings.mcp.policy.projects.allow-all-off"
-    );
+    expect(field()).toEqual({
+      label: "settings.mcp.policy.projects.allow-all",
+      labelFirst: true,
+      help: "settings.mcp.policy.projects.allow-all-off",
+    });
   });
 
   test("lists the default project last, with what it holds", async () => {

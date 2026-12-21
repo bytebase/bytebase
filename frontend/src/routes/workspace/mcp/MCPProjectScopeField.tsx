@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { Plus, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -68,6 +68,7 @@ export function MCPProjectScopeField({
   onChange,
 }: MCPProjectScopeFieldProps) {
   const { t } = useTranslation();
+  const helpId = useId();
   const defaultProject = useAppStore(
     (state) => state.serverInfo?.defaultProject ?? ""
   );
@@ -123,28 +124,27 @@ export function MCPProjectScopeField({
         </p>
       </div>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-        <label className="flex items-start gap-x-2">
-          <Switch
-            checked={allProjects}
-            disabled={disabled}
-            aria-label={t("settings.mcp.policy.projects.allow-all")}
-            onCheckedChange={(checked) =>
-              onChange({ allProjects: checked, projects })
-            }
-          />
-          <span className="flex flex-col">
-            <span className="text-sm text-main">
-              {allProjects
-                ? t("settings.mcp.policy.projects.all")
-                : t("settings.mcp.policy.projects.selected")}
+        <div className="flex flex-col gap-y-1">
+          <label className="flex w-fit items-center gap-x-3">
+            <span className="text-sm font-medium text-main">
+              {t("settings.mcp.policy.projects.allow-all")}
             </span>
-            <span className="text-xs text-control-light">
-              {allProjects
-                ? t("settings.mcp.policy.projects.allow-all-on")
-                : t("settings.mcp.policy.projects.allow-all-off")}
-            </span>
+            <Switch
+              checked={allProjects}
+              disabled={disabled}
+              aria-label={t("settings.mcp.policy.projects.allow-all")}
+              aria-describedby={helpId}
+              onCheckedChange={(checked) =>
+                onChange({ allProjects: checked, projects })
+              }
+            />
+          </label>
+          <span id={helpId} className="text-xs text-control-light">
+            {allProjects
+              ? t("settings.mcp.policy.projects.allow-all-on")
+              : t("settings.mcp.policy.projects.allow-all-off")}
           </span>
-        </label>
+        </div>
         {!allProjects && (
           <ProjectPicker
             selected={projects}

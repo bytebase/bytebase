@@ -4378,7 +4378,6 @@
           "remove": "Remove {{project}}",
           "remove-column": "Remove",
           "search": "Search projects",
-          "selected": "Selected projects",
           "some_one": "{{count}} project",
           "some_other": "{{count}} projects",
           "title": "Projects",

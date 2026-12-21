@@ -4378,7 +4378,6 @@
           "remove": "移除 {{project}}",
           "remove-column": "移除",
           "search": "搜索项目",
-          "selected": "指定项目",
           "some_one": "{{count}} 个项目",
           "some_other": "{{count}} 个项目",
           "title": "项目",

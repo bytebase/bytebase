@@ -4378,7 +4378,6 @@
           "remove": "{{project}} を削除",
           "remove-column": "削除",
           "search": "プロジェクトを検索",
-          "selected": "選択したプロジェクト",
           "some_one": "{{count}} 件のプロジェクト",
           "some_other": "{{count}} 件のプロジェクト",
           "title": "プロジェクト",
