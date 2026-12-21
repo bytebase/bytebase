@@ -7,7 +7,7 @@ import i18n from "@/lib/i18n";
 import type { AppStoreState } from "@/stores/app/types";
 import { bindingMatchesUser } from "@/stores/app/utils";
 import type { Permission } from "@/types/iam/permission";
-import { featureDecision, subscriptionEntitlements } from "@/types/plan";
+import { featureDecision } from "@/types/plan";
 import { ExprSchema } from "@/types/proto-es/google/type/expr_pb";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
 import { State } from "@/types/proto-es/v1/common_pb";
@@ -108,7 +108,16 @@ beforeEach(() => {
     workspacePolicy: create(IamPolicySchema),
     projectPoliciesByName: {},
     roles: [],
-    subscription: create(SubscriptionSchema, { plan: PlanType.ENTERPRISE }),
+    subscription: create(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+      entitlements: {
+        features: [
+          PlanFeature.FEATURE_DATA_MASKING,
+          PlanFeature.FEATURE_DATA_CLASSIFICATION,
+          PlanFeature.FEATURE_JIT,
+        ],
+      },
+    }),
     instancesByName: {},
     databasesByName: {
       [databaseName]: create(DatabaseSchema$, {
@@ -129,10 +138,8 @@ beforeEach(() => {
     isExpired: () => false,
     hasFeature: (feature) =>
       !mocks.state.isExpired() &&
-      featureDecision(
-        subscriptionEntitlements(mocks.state.subscription),
-        feature
-      ) === "AVAILABLE",
+      featureDecision(mocks.state.subscription?.entitlements, feature) ===
+        "AVAILABLE",
     hasInstanceFeature: (_feature, instance) => Boolean(instance?.activation),
     instanceMissingLicense: (_feature, instance) =>
       Boolean(instance && !instance.activation),
@@ -371,13 +378,23 @@ describe("getMaskingSetup", () => {
     [PlanType.FREE, false, "Free"],
     [PlanType.FREE, true, "Community"],
     [PlanType.TEAM, false, "Team (legacy)"],
-    [PlanType.TEAM, true, "Pro"],
+    [PlanType.TEAM, true, "Team (legacy)"],
   ])(
     "names the current plan and required plan for unavailable masking on %s (SaaS: %s)",
     async (plan, isSaaSMode, title) => {
       await i18n.changeLanguage("en-US");
       mocks.state.isSaaSMode = () => isSaaSMode;
-      mocks.state.subscription = create(SubscriptionSchema, { plan });
+      mocks.state.subscription = create(SubscriptionSchema, {
+        plan,
+        entitlements: {
+          requirements: [
+            {
+              feature: PlanFeature.FEATURE_DATA_MASKING,
+              minimumPlan: PlanType.ENTERPRISE,
+            },
+          ],
+        },
+      });
 
       const result = await getMaskingSetup({ workspaceName });
 
@@ -429,7 +446,7 @@ describe("getMaskingSetup", () => {
     ).toBeUndefined();
   });
 
-  test("keeps server grants but replaces old self-hosted Team upgrade targets", async () => {
+  test("keeps server grants without suggesting a retired upgrade", async () => {
     await i18n.changeLanguage("en-US");
     mocks.state.subscription = create(SubscriptionSchema, {
       plan: PlanType.FREE,
@@ -447,22 +464,16 @@ describe("getMaskingSetup", () => {
     const result = await getMaskingSetup({ workspaceName });
     expect(result.features.classification).toBe("available");
     expect(result.features.masking).toBe("unavailable");
-    expect(result.featureRequirements.masking).toMatchObject({
-      minimumPlan: "ENTERPRISE",
-      minimumPlanTitle: "Enterprise",
-      reason: "plan-does-not-include-feature",
-    });
-    mocks.state.isSaaSMode = () => true;
-    const legacyCloud = await getMaskingSetup({ workspaceName });
-    expect(legacyCloud.featureRequirements.masking).toMatchObject({
-      minimumPlan: "TEAM",
-      minimumPlanTitle: "Pro",
-    });
+    expect(result.featureRequirements.masking.reason).toBe(
+      "feature-unavailable"
+    );
+    expect(result.featureRequirements.masking.minimumPlan).toBeUndefined();
   });
 
   test("distinguishes an expired subscription from a plan upgrade and instance licensing", async () => {
     mocks.state.subscription = create(SubscriptionSchema, {
       plan: PlanType.ENTERPRISE,
+      entitlements: { features: [PlanFeature.FEATURE_DATA_MASKING] },
       expiresTime: { seconds: BigInt(Math.floor(Date.now() / 1000) - 60) },
     });
     mocks.database.instanceResource = create(InstanceResourceSchema, {
@@ -495,6 +506,7 @@ describe("getMaskingSetup", () => {
   test("recognizes expiration after the server falls back to the Community plan", async () => {
     mocks.state.subscription = create(SubscriptionSchema, {
       plan: PlanType.FREE,
+      entitlements: {},
       expiresTime: { seconds: BigInt(Math.floor(Date.now() / 1000) - 60) },
     });
 
@@ -536,7 +548,15 @@ describe("getMaskingSetup", () => {
   ])("refreshes cached plan %s to plan %s", async (cached, fresh, status) => {
     mocks.state.subscription = create(SubscriptionSchema, { plan: cached });
     mocks.refreshSubscription.mockImplementation(async () => {
-      mocks.state.subscription = create(SubscriptionSchema, { plan: fresh });
+      mocks.state.subscription = create(SubscriptionSchema, {
+        plan: fresh,
+        entitlements: {
+          features:
+            fresh === PlanType.ENTERPRISE
+              ? [PlanFeature.FEATURE_DATA_MASKING]
+              : [],
+        },
+      });
       return mocks.state.subscription;
     });
 

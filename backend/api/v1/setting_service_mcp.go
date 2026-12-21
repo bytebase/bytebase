@@ -44,7 +44,7 @@ func (s *SettingService) updateMCPSetting(ctx context.Context, request *connect.
 
 	var saved *storepb.MCPSetting
 	if request.Msg.ValidateOnly {
-		current, err := s.store.GetMCPSettingsUncached(ctx, workspaceID)
+		current, err := s.store.GetMCPSettings(ctx, workspaceID)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the MCP setting"))
 		}

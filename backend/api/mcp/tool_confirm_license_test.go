@@ -61,8 +61,7 @@ func TestConfirmedToolsRefuseAnUnlicensedWriteAsItsHandlerDoes(t *testing.T) {
 		_, err = stores.UpsertSetting(ctx, &store.SettingMessage{Name: name, Workspace: "ws-test", Value: value})
 		require.NoError(t, err)
 	}
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
 	require.NoError(t, err)
 	_, settings := v1connect.NewSettingServiceHandler(apiv1.NewSettingService(stores, &config.Profile{}, licenses, iamManager))

@@ -21,8 +21,8 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// CLOUD pins the Cloud model. Without a marker, SaaS uses Cloud unless
-// a tier subscription or a valid paid or trial license is still in effect.
+// CLOUD pins the Cloud model. Without a marker, SaaS honors an existing
+// signed paid or trial license until it expires.
 type WorkspacePayload_PricingVersion int32
 
 const (

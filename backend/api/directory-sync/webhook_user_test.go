@@ -19,9 +19,9 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func TestRejectedSCIMReactivationPreservesCache(t *testing.T) {
+func TestRejectedSCIMReactivationLeavesUserUnchanged(t *testing.T) {
 	ctx := t.Context()
-	_, stores, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	_, stores, _ := testcontainer.NewMetadataDB(t)
 	e := newSCIMServer(t, stores, "ws", false)
 	user, err := stores.CreateUser(ctx, &store.UserMessage{Email: "sync@example.com"})
 	require.NoError(t, err)
@@ -53,11 +53,11 @@ func TestRejectedSCIMReactivationPreservesCache(t *testing.T) {
 		if tc.status == http.StatusConflict {
 			require.Contains(t, res.Body.String(), "seat capacity")
 		}
-		cached, err := stores.GetUserByEmail(ctx, user.Email)
+		stored, err := stores.GetUserByEmail(ctx, user.Email)
 		require.NoError(t, err)
-		require.NotNil(t, cached)
-		require.True(t, cached.MemberDeleted)
-		require.Empty(t, cached.Profile.Source)
+		require.NotNil(t, stored)
+		require.True(t, stored.MemberDeleted)
+		require.Empty(t, stored.Profile.Source)
 	}
 	users, err := stores.ListUsers(ctx, &store.FindUserMessage{Email: &user.Email, ShowDeleted: true})
 	require.NoError(t, err)

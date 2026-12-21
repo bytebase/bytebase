@@ -41,6 +41,9 @@ const (
 	GroupServiceBatchGetGroupsProcedure = "/bytebase.v1.GroupService/BatchGetGroups"
 	// GroupServiceListGroupsProcedure is the fully-qualified name of the GroupService's ListGroups RPC.
 	GroupServiceListGroupsProcedure = "/bytebase.v1.GroupService/ListGroups"
+	// GroupServiceSearchGroupsProcedure is the fully-qualified name of the GroupService's SearchGroups
+	// RPC.
+	GroupServiceSearchGroupsProcedure = "/bytebase.v1.GroupService/SearchGroups"
 	// GroupServiceCreateGroupProcedure is the fully-qualified name of the GroupService's CreateGroup
 	// RPC.
 	GroupServiceCreateGroupProcedure = "/bytebase.v1.GroupService/CreateGroup"
@@ -67,6 +70,11 @@ type GroupServiceClient interface {
 	// Lists all groups in the workspace.
 	// Permissions required: bb.groups.list
 	ListGroups(context.Context, *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error)
+	// Searches the groups the caller can read: every group with the bb.groups.get
+	// permission, otherwise the groups the caller is a member of. A group the
+	// caller cannot read is left out, as if it did not exist.
+	// Permissions required: bb.groups.get OR caller is the group member
+	SearchGroups(context.Context, *connect.Request[v1.SearchGroupsRequest]) (*connect.Response[v1.SearchGroupsResponse], error)
 	// Creates a new group.
 	// Permissions required: bb.groups.create
 	CreateGroup(context.Context, *connect.Request[v1.CreateGroupRequest]) (*connect.Response[v1.Group], error)
@@ -108,6 +116,12 @@ func NewGroupServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(groupServiceMethods.ByName("ListGroups")),
 			connect.WithClientOptions(opts...),
 		),
+		searchGroups: connect.NewClient[v1.SearchGroupsRequest, v1.SearchGroupsResponse](
+			httpClient,
+			baseURL+GroupServiceSearchGroupsProcedure,
+			connect.WithSchema(groupServiceMethods.ByName("SearchGroups")),
+			connect.WithClientOptions(opts...),
+		),
 		createGroup: connect.NewClient[v1.CreateGroupRequest, v1.Group](
 			httpClient,
 			baseURL+GroupServiceCreateGroupProcedure,
@@ -134,6 +148,7 @@ type groupServiceClient struct {
 	getGroup       *connect.Client[v1.GetGroupRequest, v1.Group]
 	batchGetGroups *connect.Client[v1.BatchGetGroupsRequest, v1.BatchGetGroupsResponse]
 	listGroups     *connect.Client[v1.ListGroupsRequest, v1.ListGroupsResponse]
+	searchGroups   *connect.Client[v1.SearchGroupsRequest, v1.SearchGroupsResponse]
 	createGroup    *connect.Client[v1.CreateGroupRequest, v1.Group]
 	updateGroup    *connect.Client[v1.UpdateGroupRequest, v1.Group]
 	deleteGroup    *connect.Client[v1.DeleteGroupRequest, emptypb.Empty]
@@ -152,6 +167,11 @@ func (c *groupServiceClient) BatchGetGroups(ctx context.Context, req *connect.Re
 // ListGroups calls bytebase.v1.GroupService.ListGroups.
 func (c *groupServiceClient) ListGroups(ctx context.Context, req *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error) {
 	return c.listGroups.CallUnary(ctx, req)
+}
+
+// SearchGroups calls bytebase.v1.GroupService.SearchGroups.
+func (c *groupServiceClient) SearchGroups(ctx context.Context, req *connect.Request[v1.SearchGroupsRequest]) (*connect.Response[v1.SearchGroupsResponse], error) {
+	return c.searchGroups.CallUnary(ctx, req)
 }
 
 // CreateGroup calls bytebase.v1.GroupService.CreateGroup.
@@ -184,6 +204,11 @@ type GroupServiceHandler interface {
 	// Lists all groups in the workspace.
 	// Permissions required: bb.groups.list
 	ListGroups(context.Context, *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error)
+	// Searches the groups the caller can read: every group with the bb.groups.get
+	// permission, otherwise the groups the caller is a member of. A group the
+	// caller cannot read is left out, as if it did not exist.
+	// Permissions required: bb.groups.get OR caller is the group member
+	SearchGroups(context.Context, *connect.Request[v1.SearchGroupsRequest]) (*connect.Response[v1.SearchGroupsResponse], error)
 	// Creates a new group.
 	// Permissions required: bb.groups.create
 	CreateGroup(context.Context, *connect.Request[v1.CreateGroupRequest]) (*connect.Response[v1.Group], error)
@@ -221,6 +246,12 @@ func NewGroupServiceHandler(svc GroupServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(groupServiceMethods.ByName("ListGroups")),
 		connect.WithHandlerOptions(opts...),
 	)
+	groupServiceSearchGroupsHandler := connect.NewUnaryHandler(
+		GroupServiceSearchGroupsProcedure,
+		svc.SearchGroups,
+		connect.WithSchema(groupServiceMethods.ByName("SearchGroups")),
+		connect.WithHandlerOptions(opts...),
+	)
 	groupServiceCreateGroupHandler := connect.NewUnaryHandler(
 		GroupServiceCreateGroupProcedure,
 		svc.CreateGroup,
@@ -247,6 +278,8 @@ func NewGroupServiceHandler(svc GroupServiceHandler, opts ...connect.HandlerOpti
 			groupServiceBatchGetGroupsHandler.ServeHTTP(w, r)
 		case GroupServiceListGroupsProcedure:
 			groupServiceListGroupsHandler.ServeHTTP(w, r)
+		case GroupServiceSearchGroupsProcedure:
+			groupServiceSearchGroupsHandler.ServeHTTP(w, r)
 		case GroupServiceCreateGroupProcedure:
 			groupServiceCreateGroupHandler.ServeHTTP(w, r)
 		case GroupServiceUpdateGroupProcedure:
@@ -272,6 +305,10 @@ func (UnimplementedGroupServiceHandler) BatchGetGroups(context.Context, *connect
 
 func (UnimplementedGroupServiceHandler) ListGroups(context.Context, *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.GroupService.ListGroups is not implemented"))
+}
+
+func (UnimplementedGroupServiceHandler) SearchGroups(context.Context, *connect.Request[v1.SearchGroupsRequest]) (*connect.Response[v1.SearchGroupsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.GroupService.SearchGroups is not implemented"))
 }
 
 func (UnimplementedGroupServiceHandler) CreateGroup(context.Context, *connect.Request[v1.CreateGroupRequest]) (*connect.Response[v1.Group], error) {

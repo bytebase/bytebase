@@ -487,7 +487,7 @@ func (s *SettingService) updateAISetting(ctx context.Context, request *connect.R
 	}
 
 	if request.Msg.ValidateOnly {
-		stored, err := s.store.GetAISettingUncached(ctx, workspaceID)
+		stored, err := s.store.GetAISetting(ctx, workspaceID)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find AI setting: %v", err))
 		}
@@ -601,7 +601,7 @@ func (s *SettingService) updateExportSetting(ctx context.Context, request *conne
 
 	if request.Msg.ValidateOnly {
 		stored := &storepb.ExportSetting{}
-		existing, err := s.store.GetSettingUncached(ctx, workspaceID, storepb.SettingName_EXPORT)
+		existing, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_EXPORT)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find export setting: %v", err))
 		}
@@ -750,7 +750,7 @@ func (s *SettingService) updateAppIMSetting(ctx context.Context, request *connec
 	}
 
 	if request.Msg.ValidateOnly {
-		fresh, err := s.store.GetSettingUncached(ctx, workspaceID, storepb.SettingName_APP_IM)
+		fresh, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_APP_IM)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find setting %s with error: %v", storepb.SettingName_APP_IM, err))
 		}
@@ -905,7 +905,7 @@ func validateIMSetting(ctx context.Context, setting *storepb.AppIMSetting_IMSett
 // the value of the locked row, so validation sees the true final state and a
 // concurrent write (another admin, emergency SQL) can never be silently
 // reverted by a merge based on a stale read. Validate-only requests run the
-// same merge and validations against an uncached snapshot and write nothing.
+// same merge and validations against a snapshot and write nothing.
 func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, request *connect.Request[v1pb.UpdateSettingRequest], workspaceID string) (*connect.Response[v1pb.Setting], error) {
 	if request.Msg.UpdateMask == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
@@ -935,7 +935,7 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 	}
 
 	if request.Msg.ValidateOnly {
-		freshSetting, err := s.store.GetSettingUncached(ctx, workspaceID, storepb.SettingName_WORKSPACE_PROFILE)
+		freshSetting, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_WORKSPACE_PROFILE)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find setting %s with error: %v", storepb.SettingName_WORKSPACE_PROFILE, err))
 		}
@@ -946,11 +946,7 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 		if !ok {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", storepb.SettingName_WORKSPACE_PROFILE))
 		}
-		// GetSettingUncached returns a fresh object today (uncached reads no
-		// longer populate the cache), but validate against a clone anyway so
-		// a validate-only request can never mutate shared state should the
-		// read path change.
-		if _, err := apply(proto.CloneOf(profileValue)); err != nil {
+		if _, err := apply(profileValue); err != nil {
 			return nil, err
 		}
 		return connect.NewResponse(&v1pb.Setting{
@@ -971,8 +967,8 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 	// The audit-log entitlement is computed here, outside the publish mutex:
 	// runtime audit stdout requires the stored flag AND a valid license, same
 	// as startup — and postCommit must not call IsFeatureEnabled itself,
-	// because it runs under settingPublishMu and a setting cache miss there
-	// would re-acquire that mutex.
+	// because it runs under settingPublishMu, which would then be held for
+	// another database read.
 	auditLogFeatureEnabled := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_AUDIT_LOG) == nil
 	postCommit := func(current *store.SettingMessage) {
 		if s.profile.SaaS {

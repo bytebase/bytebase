@@ -212,7 +212,7 @@ func (s *Store) CreateProject(ctx context.Context, create *ProjectMessage, creat
 	if err != nil {
 		return nil, err
 	}
-	policyMessage, err := upsertPolicyImpl(ctx, tx, &PolicyMessage{
+	_, err = upsertPolicyImpl(ctx, tx, &PolicyMessage{
 		Workspace:         create.Workspace,
 		ResourceType:      storepb.Policy_PROJECT,
 		Resource:          common.FormatProject(project.ResourceID),
@@ -230,7 +230,6 @@ func (s *Store) CreateProject(ctx context.Context, create *ProjectMessage, creat
 		return nil, err
 	}
 
-	s.policyCache.Add(getPolicyCacheKey(policyMessage.Workspace, policyMessage.ResourceType, policyMessage.Resource, policyMessage.Type), policyMessage)
 	return project, nil
 }
 
@@ -542,9 +541,6 @@ func (s *Store) DeleteProjects(ctx context.Context, workspace string, resourceID
 	if err := tx.Commit(); err != nil {
 		return errors.Wrap(err, "failed to commit transaction")
 	}
-
-	s.dbSchemaCache.Purge()
-	s.publishSetting(ctx, workspace, storepb.SettingName_MCP, nil)
 
 	return nil
 }

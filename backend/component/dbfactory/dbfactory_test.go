@@ -61,9 +61,22 @@ func TestStoredExternalSecret(t *testing.T) {
 
 	instance.Workspace = "legacy"
 	_, err = factory.GetAdminDatabaseDriver(ctx, instance, nil, db.ConnectionContext{})
+	require.ErrorContains(t, err, "external secrets are unavailable")
+	_, err = factory.GetGhostAdminDataSource(ctx, instance)
+	require.ErrorContains(t, err, "external secrets are unavailable")
+	require.Empty(t, opened)
+
+	_, localStore, _ := testcontainer.NewMetadataDB(t)
+	selfHosted, err := enterprise.NewLicenseService(common.ReleaseModeProd, localStore, false, "")
+	require.NoError(t, err)
+	_, err = localStore.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: instance.Workspace}, "admin@example.com")
+	require.NoError(t, err)
+	local := New(localStore, selfHosted)
+	local.OpenDriver = factory.OpenDriver
+	_, err = local.GetAdminDatabaseDriver(ctx, instance, nil, db.ConnectionContext{})
 	require.NoError(t, err)
 	require.Equal(t, []string{"local"}, opened)
-	_, err = factory.GetGhostAdminDataSource(ctx, instance)
+	_, err = local.GetGhostAdminDataSource(ctx, instance)
 	require.ErrorContains(t, err, "unsupported secret type")
 
 	instance.Workspace = "cloud"

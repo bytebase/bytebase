@@ -42,7 +42,7 @@ func newBudgetTestService(t *testing.T, stores *store.Store) *AuthService {
 	t.Setenv("EMAIL_CONFIG", `{"from":"bytebase@example.com","type":"SMTP","smtp":{"host":"127.0.0.1","port":1,"encryption":"ENCRYPTION_NONE","authentication":"AUTHENTICATION_NONE"}}`)
 	licenseService, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
 	require.NoError(t, err)
-	return NewAuthService(stores, "test-secret", licenseService, &config.Profile{SaaS: true}, nil)
+	return NewAuthService(stores, "test-secret", licenseService, &config.Profile{SaaS: true})
 }
 
 // TestSendEmailLoginCodeBudgetsEverySender pins that naming a workspace does not

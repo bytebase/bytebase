@@ -32,7 +32,7 @@ vi.mock("react-i18next", () => ({
     t: (key: string, params?: Record<string, string>) =>
       ({
         "subscription.plan.free.title": "Free",
-        "subscription.plan.team.title": "Team",
+        "subscription.plan.legacy-team.title": "Team (legacy)",
         "subscription.plan.enterprise.title": "Enterprise",
         "remind.release.new-version-available-with-tag": `New version ${params?.tag}`,
         "common.dismiss": "Dismiss",

@@ -21,10 +21,10 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func setupSemanticTypeTestService(t *testing.T, enableCache bool, roles map[string]string) (*SettingService, *store.Store) {
+func setupSemanticTypeTestService(t *testing.T, roles map[string]string) (*SettingService, *store.Store) {
 	t.Helper()
 	ctx := context.Background()
-	db, stores, _ := testcontainer.NewMetadataDBWithCache(t, enableCache)
+	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('default');`)
 	require.NoError(t, err)
 	for email, role := range roles {
@@ -34,8 +34,7 @@ func setupSemanticTypeTestService(t *testing.T, enableCache bool, roles map[stri
 		})
 		require.NoError(t, err)
 	}
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	return &SettingService{store: stores, iamManager: iamManager, profile: &config.Profile{}}, stores
 }
 
@@ -68,8 +67,7 @@ func TestGetSettingForMCPSessions(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	const salt = "mcp-test-salt-7f3a"
-	// Cache stays on to verify stripping an MCP response does not mutate the cached value.
-	service, stores := setupSemanticTypeTestService(t, true, map[string]string{
+	service, stores := setupSemanticTypeTestService(t, map[string]string{
 		"admin@example.com":  "roles/workspaceAdmin",
 		"dba@example.com":    "roles/workspaceDBA",
 		"member@example.com": "roles/workspaceMember",
@@ -148,7 +146,7 @@ func TestGetSettingForMCPSessions(t *testing.T) {
 
 func TestSemanticTypesSettingV11ValidationAndTerraformRoundTrip(t *testing.T) {
 	t.Parallel()
-	service, _ := setupSemanticTypeTestService(t, false, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	service, _ := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
 	callerCtx := settingCallerContext("admin@example.com", false)
 
 	for _, reserved := range []string{
@@ -200,7 +198,7 @@ func TestSemanticTypesSettingV11ValidationAndTerraformRoundTrip(t *testing.T) {
 
 func TestSemanticTypesSettingV0BackwardCompatibility(t *testing.T) {
 	t.Parallel()
-	service, stores := setupSemanticTypeTestService(t, false, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	service, stores := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
 	callerCtx := settingCallerContext("admin@example.com", false)
 
 	const longSub = "12345678901234567" // 17 bytes (> 16-byte v1.1 limit)
@@ -261,7 +259,7 @@ func TestSemanticTypesSettingV0BackwardCompatibility(t *testing.T) {
 func TestUpdateMCPSettingAuditsTheLockedRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	service, stores := setupSemanticTypeTestService(t, true, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	service, stores := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
 	var audited []*anypb.Any
 	callerCtx := withSetServiceData(settingCallerContext("admin@example.com", false), func(a *anypb.Any) { audited = append(audited, a) })
 	save := func(capability v1pb.MCPSetting_Capability) {
@@ -281,7 +279,7 @@ func TestUpdateMCPSettingAuditsTheLockedRow(t *testing.T) {
 	require.Empty(t, audited, "a save that creates the row has no before-image")
 	_, err := stores.GetSetting(ctx, "default", storepb.SettingName_MCP)
 	require.NoError(t, err)
-	// Another save lands after UpdateSetting's cached read and before the lock.
+	// Another save lands after UpdateSetting's first read and before the lock.
 	_, err = stores.GetDB().ExecContext(ctx, `UPDATE setting SET value = '{"capability":"READ_ONLY"}' WHERE workspace = 'default' AND name = 'MCP'`)
 	require.NoError(t, err)
 
@@ -295,7 +293,7 @@ func TestUpdateMCPSettingAuditsTheLockedRow(t *testing.T) {
 func TestUpdateMCPSettingProjectScope(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	service, stores := setupSemanticTypeTestService(t, true, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	service, stores := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
 	_, err := stores.GetDB().ExecContext(ctx, `
 		INSERT INTO project (resource_id, workspace, name) VALUES ('alpha', 'default', 'Alpha'), ('beta', 'default', 'Beta');`)
 	require.NoError(t, err)
@@ -328,7 +326,7 @@ func TestUpdateMCPSettingProjectScope(t *testing.T) {
 	require.Equal(t, v1pb.MCPSetting_SELECTED_PROJECTS, got.ProjectScope)
 	require.Equal(t, []string{"projects/alpha"}, got.AllowedProjects)
 
-	stored, err := stores.GetMCPSettingsUncached(ctx, "default")
+	stored, err := stores.GetMCPSettings(ctx, "default")
 	require.NoError(t, err)
 	require.Equal(t, storepb.MCPSetting_PROJECT_LIMITED, stored.Capability, "releases that do not know the limit refuse MCP")
 

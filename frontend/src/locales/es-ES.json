@@ -5323,9 +5323,6 @@
       },
       "legacy-team": {
         "title": "Team (anterior)"
-      },
-      "team": {
-        "title": "Pro"
       }
     },
     "plan-compare": "Comparar planes",
@@ -5334,7 +5331,6 @@
       "accept-terms-prefix": "Acepto los",
       "and": "y",
       "billing-period": "Período de facturación",
-      "cancel": "Cancelar suscripción",
       "cancel-dialog": {
         "comment-label": "¿Algo más que le gustaría compartir? (opcional)",
         "comment-placeholder": "Cuéntenos más para que podamos mejorar...",
@@ -5354,29 +5350,11 @@
         "reason-label": "¿Por qué cancela? (obligatorio)",
         "title": "Cancelar su suscripción"
       },
-      "cancel-pending": "Su suscripción ha sido cancelada y finalizará el {{date}}.",
-      "canceled": "Suscripción cancelada",
       "custom": "Personalizado",
-      "discount": {
-        "month-off": "{{value}} mes gratis",
-        "percentage-off": "primer mes {{value}}% de descuento",
-        "price-off": "${{value}} de descuento"
-      },
-      "enterprise-description": "Escale su negocio de forma segura manteniendo el cumplimiento normativo.",
-      "free-description": "Diseñado para desarrolladores individuales, proyectos paralelos y experimentos.",
       "manage-invoices": "Gestionar facturas",
-      "next-period-price": "Precio del próximo período",
-      "payment-info": "Información de pago",
-      "pending-description": "Por favor espere mientras confirmamos su pago. Esto suele tardar unos segundos.",
       "pending-title": "Completando su compra...",
-      "per-user-per-month": "/ usuario / mes",
       "privacy-policy": "Política de privacidad",
-      "pro-description": "Creado para equipos que desarrollan aplicaciones listas para producción.",
-      "seats": "Usuarios",
-      "see-comparison": "Ver comparación detallada de funciones",
-      "subscribe": "Suscribirse ahora",
       "terms-of-service": "Términos de servicio",
-      "total-price": "Precio total",
       "update": "Actualizar suscripción"
     },
     "replace-license": "Reemplazar licencia",

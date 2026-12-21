@@ -5323,9 +5323,6 @@
       },
       "legacy-team": {
         "title": "Team (gói cũ)"
-      },
-      "team": {
-        "title": "Pro"
       }
     },
     "plan-compare": "So sánh các gói",
@@ -5334,7 +5331,6 @@
       "accept-terms-prefix": "Tôi chấp nhận",
       "and": "và",
       "billing-period": "Kỳ thanh toán",
-      "cancel": "Hủy đăng ký",
       "cancel-dialog": {
         "comment-label": "Bạn có điều gì khác muốn chia sẻ không? (tùy chọn)",
         "comment-placeholder": "Hãy cho chúng tôi biết thêm để chúng tôi cải thiện...",
@@ -5354,29 +5350,11 @@
         "reason-label": "Tại sao bạn hủy? (bắt buộc)",
         "title": "Hủy đăng ký của bạn"
       },
-      "cancel-pending": "Đăng ký đã bị hủy và sẽ kết thúc vào {{date}}.",
-      "canceled": "Đã hủy đăng ký",
       "custom": "Tùy chỉnh",
-      "discount": {
-        "month-off": "{{value}} tháng miễn phí",
-        "percentage-off": "tháng đầu giảm {{value}}%",
-        "price-off": "giảm ${{value}}"
-      },
-      "enterprise-description": "Mở rộng quy mô doanh nghiệp của bạn một cách an toàn trong khi vẫn tuân thủ.",
-      "free-description": "Được thiết kế cho lập trình viên độc lập, dự án phụ và các thử nghiệm.",
       "manage-invoices": "Quản lý hóa đơn",
-      "next-period-price": "Giá kỳ tiếp theo",
-      "payment-info": "Thông tin thanh toán",
-      "pending-description": "Vui lòng đợi trong khi chúng tôi xác nhận thanh toán. Thường chỉ mất vài giây.",
       "pending-title": "Đang hoàn tất giao dịch...",
-      "per-user-per-month": "/ người dùng / tháng",
       "privacy-policy": "Chính sách bảo mật",
-      "pro-description": "Được xây dựng cho các nhóm tạo ra ứng dụng sẵn sàng cho production.",
-      "seats": "Người dùng",
-      "see-comparison": "Xem so sánh tính năng chi tiết",
-      "subscribe": "Đăng ký ngay",
       "terms-of-service": "Điều khoản dịch vụ",
-      "total-price": "Tổng giá",
       "update": "Cập nhật đăng ký"
     },
     "replace-license": "Thay giấy phép",

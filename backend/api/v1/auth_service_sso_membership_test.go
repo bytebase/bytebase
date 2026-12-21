@@ -10,7 +10,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
-	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -38,10 +37,8 @@ func TestGlobalSSOExistingUserWorkspaceResolution(t *testing.T) {
 			ctx := t.Context()
 			subscriptions, _ := newTestSubscriptionService(t, tc.saas)
 			stores, licenses := subscriptions.store, subscriptions.licenseService
-			manager, err := iam.NewManager(stores, licenses, tc.saas)
-			require.NoError(t, err)
-			service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: tc.saas, ExternalURL: "https://example.com"}, manager)
-			_, err = stores.CreateUser(ctx, &store.UserMessage{Email: email, Type: storepb.PrincipalType_END_USER})
+			service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: tc.saas, ExternalURL: "https://example.com"})
+			_, err := stores.CreateUser(ctx, &store.UserMessage{Email: email, Type: storepb.PrincipalType_END_USER})
 			require.NoError(t, err)
 			if tc.brokenBinding {
 				_, err = stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: "existing"}, email)
@@ -128,7 +125,7 @@ func TestSSOPreservesConcurrentInvitation(t *testing.T) {
 				require.NoError(t, err)
 				member = "groups/team"
 			}
-			service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: tc.saas, ExternalURL: "https://example.com"}, nil)
+			service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: tc.saas, ExternalURL: "https://example.com"})
 			req := ssoLoginRequest(t, stores, workspace, email)
 			login := make(chan error, 1)
 			invitation := &storepb.IamPolicy{Bindings: []*storepb.Binding{{

@@ -93,10 +93,9 @@ func (e *ReviewExecutor) RunOnce(ctx context.Context, projectID string, issueUID
 	return results, nil
 }
 
-// aiReviewOn reports whether the workspace AI setting allows the AI review. It
-// reads past the setting cache, as the AI review does.
+// aiReviewOn reports whether the workspace AI setting allows the AI review.
 func (e *ReviewExecutor) aiReviewOn(ctx context.Context, workspace string) (bool, error) {
-	setting, err := e.store.GetAISettingUncached(ctx, workspace)
+	setting, err := e.store.GetAISetting(ctx, workspace)
 	if err != nil {
 		return false, errors.Wrapf(err, "failed to get AI setting")
 	}

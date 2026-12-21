@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -307,15 +308,7 @@ func resolvePrincipal(ctx context.Context, stores *store.Store, profile *config.
 		return nil, err
 	}
 
-	// Convert to UserMessage for context storage.
-	user, err := stores.ResolvePrincipalAsUser(ctx, account)
-	if err != nil {
-		return nil, err
-	}
-	if user == nil {
-		return nil, errs.Errorf("user %q not found", account.Email)
-	}
-	return user, nil
+	return account.AsUser(), nil
 }
 
 // verifyWorkspaceMembership checks that the account is a member of the workspace.
@@ -336,6 +329,10 @@ func verifyWorkspaceMembership(ctx context.Context, stores *store.Store, profile
 			return errs.Wrap(err, "failed to get workspace IAM policy")
 		}
 		userMember := common.FormatUserEmail(account.Email)
+		getUserGroups := sync.OnceValue(func() map[string]bool {
+			groupNames, _ := stores.GetMemberGroupNames(ctx, workspaceID, userMember)
+			return groupNames
+		})
 		for _, binding := range iamPolicy.Policy.Bindings {
 			for _, member := range binding.Members {
 				if member == userMember {
@@ -345,11 +342,8 @@ func verifyWorkspaceMembership(ctx context.Context, stores *store.Store, profile
 					return nil
 				}
 				// Check group membership.
-				if strings.HasPrefix(member, common.GroupPrefix) {
-					groupMembers, _ := stores.GetGroupMembersSnapshot(ctx, workspaceID, member)
-					if groupMembers != nil && groupMembers[userMember] {
-						return nil
-					}
+				if strings.HasPrefix(member, common.GroupPrefix) && getUserGroups()[member] {
+					return nil
 				}
 			}
 		}

@@ -106,7 +106,7 @@ export declare type ListUsersRequest = Message<"bytebase.v1.ListUsersRequest"> &
    *
    * Supported filter:
    * - name: the user name, support "==" and ".contains()" operator.
-   * - email: the user email, support "==" and ".contains()" operator.
+   * - email: the user email, support "==", "in [xx]" and ".contains()" operator.
    * - state: check State enum for values, support "==" operator.
    * - project: the project full name in "projects/{id}" format, support "==" operator.
    *
@@ -114,6 +114,7 @@ export declare type ListUsersRequest = Message<"bytebase.v1.ListUsersRequest"> &
    * name == "ed"
    * name.contains("ed")
    * email == "ed@bytebase.com"
+   * email in ["ed@bytebase.com"]
    * email.contains("ed")
    * state == "DELETED"
    * project == "projects/sample-project"

@@ -357,42 +357,15 @@
     "purchase": {
       "features": {
         "enterprise": {
-          "2fa": "Xác thực hai yếu tố và chính sách xác thực nâng cao",
           "approval": "Đánh giá rủi ro và quy trình phê duyệt",
           "audit-log": "Nhật ký kiểm toán đầy đủ",
-          "branding": "Thương hiệu tùy chỉnh và hình mờ",
-          "custom-limits": "Giới hạn người dùng và phiên bản tùy chỉnh",
-          "everything": "Tất cả trong Pro, cộng thêm:",
-          "limits": "Giới hạn tùy chỉnh theo nhu cầu",
-          "masking": "Che dấu và phân loại dữ liệu",
-          "roles": "Vai trò tùy chỉnh và quy trình yêu cầu vai trò",
-          "scim": "Cung cấp người dùng SCIM và đồng bộ thư mục",
-          "secret": "Tích hợp trình quản lý bí mật bên ngoài",
-          "sso": "SSO doanh nghiệp (OAuth2, OIDC, LDAP tùy chỉnh)",
           "support": "Hỗ trợ chuyên dụng với SLA"
         },
         "free": {
           "backup": "Sao lưu tự động và hoàn tác một cú nhấp",
           "dcm": "Quản lý thay đổi cơ sở dữ liệu hoàn chỉnh",
           "git": "Kiểm soát phiên bản và di chuyển schema dựa trên Git",
-          "iam": "Các tính năng IAM và bảo mật cơ bản",
-          "limits": "Tối đa 20 người dùng và 10 phiên bản",
-          "schema": "Sơ đồ schema và xuất dữ liệu",
-          "sql-editor": "Trình soạn SQL trên web với hỗ trợ AI",
-          "sql-review": "Đánh giá SQL với hơn 200 quy tắc",
           "support": "Hỗ trợ cộng đồng"
-        },
-        "pro": {
-          "audit-log": "Nhật ký kiểm toán hạn chế",
-          "batch-query": "Khả năng truy vấn hàng loạt",
-          "db-groups": "Nhóm cơ sở dữ liệu",
-          "everything": "Tất cả trong Miễn phí, cộng thêm:",
-          "groups": "Quản lý nhóm người dùng",
-          "limits": "Người dùng không giới hạn với $20/người dùng/tháng, 10 phiên bản",
-          "query-policy": "Chính sách truy vấn cho quản trị",
-          "read-only": "Kết nối chỉ đọc phiên bản",
-          "sso": "Google & GitHub SSO",
-          "support": "Hỗ trợ qua email"
         }
       }
     }

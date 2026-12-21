@@ -32,7 +32,8 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*Da
 			db_schema.metadata,
 			db_schema.raw_dump,
 			db_schema.config,
-			instance.workspace
+			instance.workspace,
+			db_schema.xmin::text
 		FROM db_schema
 		JOIN instance ON instance.resource_id = db_schema.instance
 		WHERE db_schema.instance = ? AND db_schema.db_name = ?`, find.InstanceID, find.DatabaseName)
@@ -46,12 +47,13 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*Da
 	}
 
 	var metadata, schema, config []byte
-	var workspace string
+	var workspace, version string
 	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
 		&metadata,
 		&schema,
 		&config,
 		&workspace,
+		&version,
 	); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -63,18 +65,33 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*Da
 	if err != nil {
 		return nil, err
 	}
-	dbMetadata.workspace = workspace
+	dbMetadata.version = version
 
 	s.dbSchemaCache.Add(getDBSchemaCacheKey(find.InstanceID, find.DatabaseName), dbMetadata)
 
 	return dbMetadata, nil
 }
 
-// GetDBSchemaSnapshot gets the schema for a database with cache.
+// GetDBSchemaSnapshot is GetDBSchema without parsing a schema this process has
+// already parsed. It asks the database whether the row is still the parsed one,
+// so a write by any replica shows at once.
 func (s *Store) GetDBSchemaSnapshot(ctx context.Context, workspaceID string, instanceID, databaseName string) (*DatabaseMetadata, error) {
 	cacheKey := getDBSchemaCacheKey(instanceID, databaseName)
-	if v, ok := s.dbSchemaCache.Get(cacheKey); ok && v.workspace == workspaceID {
-		return v, nil
+	if v, ok := s.dbSchemaCache.Get(cacheKey); ok {
+		// Every write gives the row a new xmin.
+		var current bool
+		if err := s.GetDB().QueryRowContext(ctx, `
+			SELECT EXISTS (
+				SELECT 1
+				FROM db_schema
+				JOIN instance ON instance.resource_id = db_schema.instance
+				WHERE db_schema.instance = $1 AND db_schema.db_name = $2 AND instance.workspace = $3 AND db_schema.xmin::text = $4
+			)`, instanceID, databaseName, workspaceID, v.version).Scan(&current); err != nil {
+			return nil, errors.Wrap(err, "failed to check the database schema version")
+		}
+		if current {
+			return v, nil
+		}
 	}
 	return s.GetDBSchema(ctx, &FindDBSchemaMessage{Workspace: workspaceID, InstanceID: instanceID, DatabaseName: databaseName})
 }
@@ -178,8 +195,6 @@ func (s *Store) UpsertDBSchema(
 		return false, err
 	}
 
-	s.dbSchemaCache.Remove(getDBSchemaCacheKey(instanceID, databaseName))
-
 	return stored, nil
 }
 
@@ -214,8 +229,6 @@ func (s *Store) UpdateDBSchema(ctx context.Context, instanceID, databaseName str
 	if err != nil {
 		return err
 	}
-
-	s.dbSchemaCache.Remove(getDBSchemaCacheKey(instanceID, databaseName))
 
 	return nil
 }

@@ -80,7 +80,7 @@ const (
 	PlanType_PLAN_TYPE_UNSPECIFIED PlanType = 0
 	// Free plan with basic features and no cost.
 	PlanType_FREE PlanType = 1
-	// Existing Team licenses and legacy Cloud subscriptions.
+	// Existing signed Team licenses only. Not available for purchase.
 	PlanType_TEAM PlanType = 2
 	// Enterprise plan with advanced features and dedicated support.
 	PlanType_ENTERPRISE PlanType = 3
@@ -1604,8 +1604,6 @@ type Subscription struct {
 	OrgName     string                 `protobuf:"bytes,7,opt,name=org_name,json=orgName,proto3" json:"org_name,omitempty"`
 	// Whether high availability (multiple replicas) is enabled.
 	Ha bool `protobuf:"varint,8,opt,name=ha,proto3" json:"ha,omitempty"`
-	// Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag.
-	Etag string `protobuf:"bytes,9,opt,name=etag,proto3" json:"etag,omitempty"`
 	// Plan defaults with license overrides applied. Older servers may omit this
 	// field. A present but empty policy grants no features.
 	Entitlements  *SubscriptionEntitlements `protobuf:"bytes,10,opt,name=entitlements,proto3" json:"entitlements,omitempty"`
@@ -1697,13 +1695,6 @@ func (x *Subscription) GetHa() bool {
 		return x.Ha
 	}
 	return false
-}
-
-func (x *Subscription) GetEtag() string {
-	if x != nil {
-		return x.Etag
-	}
-	return ""
 }
 
 func (x *Subscription) GetEntitlements() *SubscriptionEntitlements {
@@ -2015,8 +2006,6 @@ type PlanLimitConfig struct {
 	Offer *PlanOffer `protobuf:"bytes,8,opt,name=offer,proto3" json:"offer,omitempty"`
 	// Eligible feature upgrades in preference order, independent of checkout.
 	UpgradeTargets []PlanType `protobuf:"varint,9,rep,packed,name=upgrade_targets,json=upgradeTargets,proto3,enum=bytebase.v1.PlanType" json:"upgrade_targets,omitempty"`
-	// Replaces upgrade_targets for workspaces on legacy Cloud billing.
-	LegacyCloudUpgradeTargets []PlanType `protobuf:"varint,10,rep,packed,name=legacy_cloud_upgrade_targets,json=legacyCloudUpgradeTargets,proto3,enum=bytebase.v1.PlanType" json:"legacy_cloud_upgrade_targets,omitempty"`
 	// Every registration is active, regardless of the stored activation bit.
 	ActivateAllInstances bool `protobuf:"varint,11,opt,name=activate_all_instances,json=activateAllInstances,proto3" json:"activate_all_instances,omitempty"`
 	unknownFields        protoimpl.UnknownFields
@@ -2112,13 +2101,6 @@ func (x *PlanLimitConfig) GetOffer() *PlanOffer {
 func (x *PlanLimitConfig) GetUpgradeTargets() []PlanType {
 	if x != nil {
 		return x.UpgradeTargets
-	}
-	return nil
-}
-
-func (x *PlanLimitConfig) GetLegacyCloudUpgradeTargets() []PlanType {
-	if x != nil {
-		return x.LegacyCloudUpgradeTargets
 	}
 	return nil
 }
@@ -2294,7 +2276,7 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\x0fFIXED_PRICE_OFF\x10\x03\"\x1a\n" +
 	"\x18ListPurchasePlansRequest\"L\n" +
 	"\x19ListPurchasePlansResponse\x12/\n" +
-	"\x05plans\x18\x01 \x03(\v2\x19.bytebase.v1.PurchasePlanR\x05plans\"\xb9\x03\n" +
+	"\x05plans\x18\x01 \x03(\v2\x19.bytebase.v1.PurchasePlanR\x05plans\"\xab\x03\n" +
 	"\fSubscription\x12/\n" +
 	"\x04plan\x18\x01 \x01(\x0e2\x15.bytebase.v1.PlanTypeB\x04\xe2A\x01\x03R\x04plan\x12\x1a\n" +
 	"\x05seats\x18\x02 \x01(\x05B\x04\xe2A\x01\x03R\x05seats\x12\"\n" +
@@ -2303,10 +2285,10 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\fexpires_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\vexpiresTime\x12 \n" +
 	"\btrialing\x18\x06 \x01(\bB\x04\xe2A\x01\x03R\btrialing\x12\x1f\n" +
 	"\borg_name\x18\a \x01(\tB\x04\xe2A\x01\x03R\aorgName\x12\x14\n" +
-	"\x02ha\x18\b \x01(\bB\x04\xe2A\x01\x03R\x02ha\x12\x18\n" +
-	"\x04etag\x18\t \x01(\tB\x04\xe2A\x01\x03R\x04etag\x12O\n" +
+	"\x02ha\x18\b \x01(\bB\x04\xe2A\x01\x03R\x02ha\x12O\n" +
 	"\fentitlements\x18\n" +
-	" \x01(\v2%.bytebase.v1.SubscriptionEntitlementsB\x04\xe2A\x01\x03R\fentitlements\"\xfe\x03\n" +
+	" \x01(\v2%.bytebase.v1.SubscriptionEntitlementsB\x04\xe2A\x01\x03R\fentitlementsJ\x04\b\t\x10\n" +
+	"R\x04etag\"\xfe\x03\n" +
 	"\x18SubscriptionEntitlements\x124\n" +
 	"\bfeatures\x18\x01 \x03(\x0e2\x18.bytebase.v1.PlanFeatureR\bfeatures\x12E\n" +
 	"\x11instance_features\x18\x02 \x03(\x0e2\x18.bytebase.v1.PlanFeatureR\x10instanceFeatures\x12,\n" +
@@ -2328,7 +2310,7 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12/\n" +
 	"\x05value\x18\x02 \x01(\v2\x19.bytebase.v1.FeatureGroupR\x05value:\x028\x01\"D\n" +
 	"\fFeatureGroup\x124\n" +
-	"\bfeatures\x18\x01 \x03(\x0e2\x18.bytebase.v1.PlanFeatureR\bfeatures\"\xe5\x04\n" +
+	"\bfeatures\x18\x01 \x03(\x0e2\x18.bytebase.v1.PlanFeatureR\bfeatures\"\xb1\x04\n" +
 	"\x0fPlanLimitConfig\x12)\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x15.bytebase.v1.PlanTypeR\x04type\x124\n" +
 	"\x16maximum_instance_count\x18\x02 \x01(\x05R\x14maximumInstanceCount\x12,\n" +
@@ -2338,10 +2320,9 @@ const file_v1_subscription_service_proto_rawDesc = "" +
 	"\x18audit_log_retention_days\x18\x06 \x01(\x05R\x15auditLogRetentionDays\x12@\n" +
 	"\x1crequires_instance_activation\x18\a \x01(\bR\x1arequiresInstanceActivation\x12,\n" +
 	"\x05offer\x18\b \x01(\v2\x16.bytebase.v1.PlanOfferR\x05offer\x12>\n" +
-	"\x0fupgrade_targets\x18\t \x03(\x0e2\x15.bytebase.v1.PlanTypeR\x0eupgradeTargets\x12V\n" +
-	"\x1clegacy_cloud_upgrade_targets\x18\n" +
-	" \x03(\x0e2\x15.bytebase.v1.PlanTypeR\x19legacyCloudUpgradeTargets\x124\n" +
-	"\x16activate_all_instances\x18\v \x01(\bR\x14activateAllInstances\"\xdb\x01\n" +
+	"\x0fupgrade_targets\x18\t \x03(\x0e2\x15.bytebase.v1.PlanTypeR\x0eupgradeTargets\x124\n" +
+	"\x16activate_all_instances\x18\v \x01(\bR\x14activateAllInstancesJ\x04\b\n" +
+	"\x10\vR\x1clegacy_cloud_upgrade_targets\"\xdb\x01\n" +
 	"\tPlanOffer\x122\n" +
 	"\x15self_service_purchase\x18\x01 \x01(\bR\x13selfServicePurchase\x12&\n" +
 	"\x0ffree_seat_count\x18\x02 \x01(\x05R\rfreeSeatCount\x126\n" +
@@ -2526,32 +2507,31 @@ var file_v1_subscription_service_proto_depIdxs = []int32{
 	2,  // 27: bytebase.v1.PlanLimitConfig.features:type_name -> bytebase.v1.PlanFeature
 	30, // 28: bytebase.v1.PlanLimitConfig.offer:type_name -> bytebase.v1.PlanOffer
 	1,  // 29: bytebase.v1.PlanLimitConfig.upgrade_targets:type_name -> bytebase.v1.PlanType
-	1,  // 30: bytebase.v1.PlanLimitConfig.legacy_cloud_upgrade_targets:type_name -> bytebase.v1.PlanType
-	0,  // 31: bytebase.v1.PlanOffer.intervals:type_name -> bytebase.v1.BillingInterval
-	28, // 32: bytebase.v1.PlanConfig.FeatureGroupsEntry.value:type_name -> bytebase.v1.FeatureGroup
-	6,  // 33: bytebase.v1.SubscriptionService.GetSubscription:input_type -> bytebase.v1.GetSubscriptionRequest
-	7,  // 34: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:input_type -> bytebase.v1.ExportVCSProviderUsersRequest
-	9,  // 35: bytebase.v1.SubscriptionService.UploadLicense:input_type -> bytebase.v1.UploadLicenseRequest
-	10, // 36: bytebase.v1.SubscriptionService.CreatePurchase:input_type -> bytebase.v1.CreatePurchaseRequest
-	14, // 37: bytebase.v1.SubscriptionService.UpdatePurchase:input_type -> bytebase.v1.UpdatePurchaseRequest
-	15, // 38: bytebase.v1.SubscriptionService.CancelPurchase:input_type -> bytebase.v1.CancelPurchaseRequest
-	16, // 39: bytebase.v1.SubscriptionService.GetPaymentInfo:input_type -> bytebase.v1.GetPaymentInfoRequest
-	12, // 40: bytebase.v1.SubscriptionService.VerifyCheckoutSession:input_type -> bytebase.v1.VerifyCheckoutSessionRequest
-	22, // 41: bytebase.v1.SubscriptionService.ListPurchasePlans:input_type -> bytebase.v1.ListPurchasePlansRequest
-	24, // 42: bytebase.v1.SubscriptionService.GetSubscription:output_type -> bytebase.v1.Subscription
-	8,  // 43: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:output_type -> bytebase.v1.ExportVCSProviderUsersResponse
-	24, // 44: bytebase.v1.SubscriptionService.UploadLicense:output_type -> bytebase.v1.Subscription
-	11, // 45: bytebase.v1.SubscriptionService.CreatePurchase:output_type -> bytebase.v1.PurchaseResponse
-	11, // 46: bytebase.v1.SubscriptionService.UpdatePurchase:output_type -> bytebase.v1.PurchaseResponse
-	11, // 47: bytebase.v1.SubscriptionService.CancelPurchase:output_type -> bytebase.v1.PurchaseResponse
-	17, // 48: bytebase.v1.SubscriptionService.GetPaymentInfo:output_type -> bytebase.v1.PaymentInfo
-	13, // 49: bytebase.v1.SubscriptionService.VerifyCheckoutSession:output_type -> bytebase.v1.VerifyCheckoutSessionResponse
-	23, // 50: bytebase.v1.SubscriptionService.ListPurchasePlans:output_type -> bytebase.v1.ListPurchasePlansResponse
-	42, // [42:51] is the sub-list for method output_type
-	33, // [33:42] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	0,  // 30: bytebase.v1.PlanOffer.intervals:type_name -> bytebase.v1.BillingInterval
+	28, // 31: bytebase.v1.PlanConfig.FeatureGroupsEntry.value:type_name -> bytebase.v1.FeatureGroup
+	6,  // 32: bytebase.v1.SubscriptionService.GetSubscription:input_type -> bytebase.v1.GetSubscriptionRequest
+	7,  // 33: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:input_type -> bytebase.v1.ExportVCSProviderUsersRequest
+	9,  // 34: bytebase.v1.SubscriptionService.UploadLicense:input_type -> bytebase.v1.UploadLicenseRequest
+	10, // 35: bytebase.v1.SubscriptionService.CreatePurchase:input_type -> bytebase.v1.CreatePurchaseRequest
+	14, // 36: bytebase.v1.SubscriptionService.UpdatePurchase:input_type -> bytebase.v1.UpdatePurchaseRequest
+	15, // 37: bytebase.v1.SubscriptionService.CancelPurchase:input_type -> bytebase.v1.CancelPurchaseRequest
+	16, // 38: bytebase.v1.SubscriptionService.GetPaymentInfo:input_type -> bytebase.v1.GetPaymentInfoRequest
+	12, // 39: bytebase.v1.SubscriptionService.VerifyCheckoutSession:input_type -> bytebase.v1.VerifyCheckoutSessionRequest
+	22, // 40: bytebase.v1.SubscriptionService.ListPurchasePlans:input_type -> bytebase.v1.ListPurchasePlansRequest
+	24, // 41: bytebase.v1.SubscriptionService.GetSubscription:output_type -> bytebase.v1.Subscription
+	8,  // 42: bytebase.v1.SubscriptionService.ExportVCSProviderUsers:output_type -> bytebase.v1.ExportVCSProviderUsersResponse
+	24, // 43: bytebase.v1.SubscriptionService.UploadLicense:output_type -> bytebase.v1.Subscription
+	11, // 44: bytebase.v1.SubscriptionService.CreatePurchase:output_type -> bytebase.v1.PurchaseResponse
+	11, // 45: bytebase.v1.SubscriptionService.UpdatePurchase:output_type -> bytebase.v1.PurchaseResponse
+	11, // 46: bytebase.v1.SubscriptionService.CancelPurchase:output_type -> bytebase.v1.PurchaseResponse
+	17, // 47: bytebase.v1.SubscriptionService.GetPaymentInfo:output_type -> bytebase.v1.PaymentInfo
+	13, // 48: bytebase.v1.SubscriptionService.VerifyCheckoutSession:output_type -> bytebase.v1.VerifyCheckoutSessionResponse
+	23, // 49: bytebase.v1.SubscriptionService.ListPurchasePlans:output_type -> bytebase.v1.ListPurchasePlansResponse
+	41, // [41:50] is the sub-list for method output_type
+	32, // [32:41] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_v1_subscription_service_proto_init() }

@@ -183,7 +183,7 @@ type ListUsersRequest struct {
 	//
 	// Supported filter:
 	// - name: the user name, support "==" and ".contains()" operator.
-	// - email: the user email, support "==" and ".contains()" operator.
+	// - email: the user email, support "==", "in [xx]" and ".contains()" operator.
 	// - state: check State enum for values, support "==" operator.
 	// - project: the project full name in "projects/{id}" format, support "==" operator.
 	//
@@ -191,6 +191,7 @@ type ListUsersRequest struct {
 	// name == "ed"
 	// name.contains("ed")
 	// email == "ed@bytebase.com"
+	// email in ["ed@bytebase.com"]
 	// email.contains("ed")
 	// state == "DELETED"
 	// project == "projects/sample-project"

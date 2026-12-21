@@ -584,7 +584,7 @@ func send(t *testing.T, ch chan<- struct{}) {
 func TestAIReviewExecutorChecksTheSettingAgain(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	db, stores, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO workspace (resource_id) VALUES ('ws');
 		INSERT INTO principal (name, email, password_hash) VALUES ('creator', 'creator@example.com', 'unused');
@@ -642,13 +642,10 @@ func TestAIReviewExecutorChecksTheSettingAgain(t *testing.T) {
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "is not enabled")
 
-	// A switch-off written outside this process leaves the cached copy on.
+	// A switch-off written outside this process stops the review too.
 	_, err = db.ExecContext(ctx, `UPDATE setting SET value = '{"enabled": true}' WHERE workspace = 'ws' AND name = 'AI'`)
 	require.NoError(t, err)
-	cached, err := stores.GetAISetting(ctx, "ws")
-	require.NoError(t, err)
-	require.True(t, cached.SqlReviewEnabled)
 	results, err = executor.reviewWith(ctx, "p", issue.UID, nil)
-	require.NoError(t, err, "the run read the switch-off past the cache")
+	require.NoError(t, err)
 	require.Empty(t, results)
 }

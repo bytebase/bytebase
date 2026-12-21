@@ -89,11 +89,8 @@ export const getMemberBinding = (
         });
       }
       // Mark as pending (no principal) only when we can trust the lookup —
-      // i.e. the current user has permission to list or get users.
-      isPending =
-        !realUser &&
-        (hasWorkspacePermissionV2("bb.users.list") ||
-          hasWorkspacePermissionV2("bb.users.get"));
+      // i.e. the current user can list users, which is how members are loaded.
+      isPending = !realUser && hasWorkspacePermissionV2("bb.users.list");
     }
 
     memberBinding = {

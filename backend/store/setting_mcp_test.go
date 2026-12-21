@@ -18,7 +18,7 @@ func TestMCPSettingsWithNoRowAreReadWrite(t *testing.T) {
 	fixture := newStorePostgresFixture(t, "")
 	ctx, s := fixture.ctx, fixture.store
 
-	settings, err := s.GetMCPSettingsUncached(ctx, "default")
+	settings, err := s.GetMCPSettings(ctx, "default")
 	require.NoError(t, err)
 	require.Equal(t, storepb.MCPSetting_READ_WRITE, settings.GetCapability())
 
@@ -28,7 +28,7 @@ func TestMCPSettingsWithNoRowAreReadWrite(t *testing.T) {
 		Value:     &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY},
 	})
 	require.NoError(t, err)
-	settings, err = s.GetMCPSettingsUncached(ctx, "default")
+	settings, err = s.GetMCPSettings(ctx, "default")
 	require.NoError(t, err)
 	require.Equal(t, storepb.MCPSetting_READ_ONLY, settings.GetCapability(), "a saved row is read as saved")
 }
@@ -84,14 +84,14 @@ func TestSaveMCPSettingReadsProjectsUnderTheLock(t *testing.T) {
 	require.Equal(t, storepb.MCPSetting_READ_WRITE, gotCurrent.GetCapability(), "no row starts from Read-write with all projects")
 	require.Equal(t, map[string]bool{"active": true}, gotActive, "archived and missing projects are not active")
 
-	settings, err := s.GetMCPSettingsUncached(ctx, "default")
+	settings, err := s.GetMCPSettings(ctx, "default")
 	require.NoError(t, err)
 	require.Equal(t, storepb.MCPSetting_READ_ONLY, store.MCPMode(settings))
 	projects, limited := store.MCPAllowedProjects(settings)
 	require.True(t, limited)
 	require.Equal(t, []string{"active"}, projects)
 
-	other, err := s.GetMCPSettingsUncached(ctx, "other")
+	other, err := s.GetMCPSettings(ctx, "other")
 	require.NoError(t, err)
 	require.Equal(t, storepb.MCPSetting_DISABLED, store.MCPMode(other), "another workspace's row is not written")
 }
@@ -110,11 +110,11 @@ func TestPurgingAProjectRemovesItFromTheMCPList(t *testing.T) {
 	}
 
 	require.NoError(t, s.DeleteProjects(ctx, "default", "project-a"))
-	other, err := s.GetMCPSettingsUncached(ctx, "other")
+	other, err := s.GetMCPSettings(ctx, "other")
 	require.NoError(t, err)
 	otherProjects, _ := store.MCPAllowedProjects(other)
 	require.Equal(t, []string{"other", "project-a"}, otherProjects, "another workspace's list is not pruned")
-	settings, err := s.GetMCPSettingsUncached(ctx, "default")
+	settings, err := s.GetMCPSettings(ctx, "default")
 	require.NoError(t, err)
 	projects, limited := store.MCPAllowedProjects(settings)
 	require.True(t, limited)
@@ -189,7 +189,7 @@ func waitForBlockedBackends(t *testing.T, fixture *storePostgresFixture, n int) 
 
 func requireMCPSetting(t *testing.T, fixture *storePostgresFixture, mode storepb.MCPSetting_Capability, projects []string) {
 	t.Helper()
-	settings, err := fixture.store.GetMCPSettingsUncached(fixture.ctx, "default")
+	settings, err := fixture.store.GetMCPSettings(fixture.ctx, "default")
 	require.NoError(t, err)
 	require.Equal(t, mode, store.MCPMode(settings))
 	got, limited := store.MCPAllowedProjects(settings)

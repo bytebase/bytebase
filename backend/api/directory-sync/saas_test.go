@@ -40,7 +40,7 @@ func newSCIMServer(t *testing.T, stores *store.Store, workspaceID string, saas b
 	require.NoError(t, licenses.StoreLicense(ctx, workspaceID, devEnterpriseLicense))
 
 	e := echo.New()
-	NewService(stores, licenses, nil, &config.Profile{SaaS: saas}).RegisterDirectorySyncRoutes(e.Group(""))
+	NewService(stores, licenses, &config.Profile{SaaS: saas}).RegisterDirectorySyncRoutes(e.Group(""))
 	return e
 }
 

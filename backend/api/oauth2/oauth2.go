@@ -29,6 +29,8 @@ const (
 	refreshTokenPrefix = "bb_refresh_"
 	authCodePrefix     = "bb_code_"
 
+	tokenHashPrefixLen = 8
+
 	authCodeExpiry = 10 * time.Minute
 	// accessTokenExpiry aliases the shared constant so the /mcp middleware's
 	// legacy-audience migration window (one access-token lifetime from process
@@ -141,6 +143,24 @@ func generateRefreshToken() (string, error) {
 
 func verifySecret(hash, secret string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(secret)) == nil
+}
+
+// tokenHashPrefix returns up to the first 8 characters of a SHA-256 base64url
+// hash so operators can correlate log lines without exposing credentials.
+func tokenHashPrefix(hash string) string {
+	if len(hash) <= tokenHashPrefixLen {
+		return hash
+	}
+	return hash[:tokenHashPrefixLen]
+}
+
+// hashPrefix hashes a raw credential and returns its 8-character correlation
+// prefix, or "" when raw is empty.
+func hashPrefix(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	return tokenHashPrefix(auth.HashToken(raw))
 }
 
 func verifyPKCE(codeVerifier, codeChallenge, method string) bool {

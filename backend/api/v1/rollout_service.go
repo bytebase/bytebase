@@ -1366,11 +1366,7 @@ func (s *RolloutService) canUserRunEnvironmentTasks(ctx context.Context, user *s
 	if err != nil {
 		return false, common.Wrapf(err, common.Internal, "failed to get workspace IAM policy")
 	}
-	roles := utils.GetUserFormattedRolesMap(ctx, s.store, common.GetWorkspaceIDFromContext(ctx), user, policy.Policy)
-	workspaceRoles := utils.GetUserFormattedRolesMap(ctx, s.store, common.GetWorkspaceIDFromContext(ctx), user, workspacePolicy.Policy)
-	for k := range workspaceRoles {
-		roles[k] = true
-	}
+	roles := utils.GetUserFormattedRolesMap(ctx, s.store, common.GetWorkspaceIDFromContext(ctx), user, policy.Policy, workspacePolicy.Policy)
 
 	for _, role := range p.Roles {
 		if roles[role] {

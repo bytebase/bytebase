@@ -170,6 +170,14 @@ export class PlanDetailPage {
     return this.page.getByRole("menuitem", { name, exact: true });
   }
 
+  async confirmLifecycleAction(action: "Close" | "Reopen"): Promise<void> {
+    await this.page
+      .getByRole("dialog", { name: action, exact: true })
+      .getByRole("button", { name: action, exact: true })
+      .last()
+      .click();
+  }
+
   // Confirm a "Run task" run-confirmation dialog (shared by the header Run·stage
   // slot and the deploy-section Run — both open PlanDetailTaskRolloutActionPanel).
   async confirmRunTaskDialog(): Promise<void> {
@@ -249,6 +257,15 @@ export class PlanDetailPage {
     }
   }
 
+  // Every task is folded on load, and a folded task shows no Run or Rerun.
+  async expandFirstTask() {
+    const header = this.page.getByTestId("deploy-task-header").first();
+    const toggle = header.locator("[aria-expanded]").first();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false", { timeout: 15_000 });
+    await header.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  }
+
   async runTask() {
     // Match only buttons with exact text "Run" (not "Run check", "Run Tasks").
     // Use getByRole with exact name to avoid substring matches.
@@ -262,8 +279,10 @@ export class PlanDetailPage {
     await confirmDialog.getByRole("button", { name: "Run" }).click();
   }
 
+  // Scoped to the section, because the plan header repeats its name.
   getSectionToggle(sectionName: string): Locator {
     return this.page
+      .locator(`#plan-phase-${sectionName.toLowerCase()}`)
       .getByText(sectionName, { exact: true })
       .first()
       .locator("..")

@@ -1,6 +1,6 @@
 import { create as createProto } from "@bufbuild/protobuf";
 import { createContextValues } from "@connectrpc/connect";
-import { uniq } from "lodash-es";
+import { chunk, uniq } from "lodash-es";
 import { userServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { userNamePrefix } from "@/lib/resourceName";
@@ -16,7 +16,6 @@ import {
 } from "@/types";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
-  BatchGetUsersRequestSchema,
   CreateUserRequestSchema,
   DeleteUserRequestSchema,
   GetUserRequestSchema,
@@ -25,16 +24,19 @@ import {
   UpdateEmailRequestSchema,
   UpdateUserRequestSchema,
 } from "@/types/proto-es/v1/user_service_pb";
-import { celString } from "@/utils/v1/celLiteral";
+import { celString, celStringList } from "@/utils/v1/celLiteral";
 import { ensureUserFullName } from "@/utils/v1/user";
 import type { AppSliceCreator, UserFilter, UserSlice } from "./types";
-import { callOptions, isMissingOrForbidden } from "./utils";
+import { callOptions } from "./utils";
 
 const UNKNOWN_PROJECT_NAME_LEGACY = "projects/-";
 
-// The user service refuses a service account's or workload identity's email,
-// and one refused name fails a whole batch. Creators and approvers carry such
-// emails under `users/`.
+// How many emails one list filter holds. The server refuses a filter over
+// 100,000 characters, which 200 emails of the longest kind stay under.
+const LIST_EMAILS_MAX = 200;
+
+// The user service does not serve a service account's or workload identity's
+// email. Creators and approvers carry such emails under `users/`.
 const isServedByUserService = (name: string) =>
   getAccountTypeByEmail(extractUserEmail(name)) === AccountType.USER;
 
@@ -137,29 +139,36 @@ export const createUserSlice: AppSliceCreator<UserSlice> = (set, get) => {
         .map((name) => ensureUserFullName(name));
 
       if (missing.length > 0) {
-        try {
-          const response = await userServiceClientConnect.batchGetUsers(
-            createProto(BatchGetUsersRequestSchema, { names: missing }),
-            { contextValues: createContextValues().set(silentContextKey, true) }
-          );
+        // List, not BatchGetUsers: an IAM policy can hold an email with no
+        // account, and one such name fails that whole call. A chunk that fails
+        // leaves its users unknown.
+        const results = await Promise.allSettled(
+          chunk(missing, LIST_EMAILS_MAX).map((part) =>
+            userServiceClientConnect.listUsers(
+              createProto(ListUsersRequestSchema, {
+                filter: `email in ${celStringList(part.map(extractUserEmail))}`,
+                pageSize: part.length,
+                showDeleted: true,
+              }),
+              {
+                contextValues: createContextValues().set(
+                  silentContextKey,
+                  true
+                ),
+              }
+            )
+          )
+        );
+        const found = results.flatMap((result) =>
+          result.status === "fulfilled" ? result.value.users : []
+        );
+        if (found.length > 0) {
           set((state) => ({
             usersByName: {
               ...state.usersByName,
-              ...Object.fromEntries(
-                response.users.map((user) => [user.name, user])
-              ),
+              ...Object.fromEntries(found.map((user) => [user.name, user])),
             },
           }));
-        } catch (error) {
-          // Batch is all-or-nothing; refetch per name so one stale name isn't
-          // fatal. Other errors skip the fallback: this returns unknown users
-          // rather than throwing, so retrying each name would only amplify an
-          // outage.
-          if (isMissingOrForbidden(error)) {
-            await Promise.all(
-              missing.map((name) => get().fetchUser(name, true))
-            );
-          }
         }
       }
 

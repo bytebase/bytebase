@@ -62,7 +62,7 @@ func (e *AIReviewExecutor) reviewWith(ctx context.Context, projectID string, iss
 	// The review skips an AI review that is off, but the switch can change
 	// before this read. Switched off, the AI review reaches no provider and
 	// reports no finding, so the rules' results post as they are.
-	aiSetting, err := e.store.GetAISettingUncached(ctx, project.Workspace)
+	aiSetting, err := e.store.GetAISetting(ctx, project.Workspace)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get AI setting")
 	}
@@ -277,11 +277,9 @@ func (e *AIReviewExecutor) reviewWith(ctx context.Context, projectID string, iss
 }
 
 // checkAISetting reports why the workspace AI setting does not allow the
-// review, if it does not. It reads past the setting cache, which only this
-// process's writes refresh, so a switch-off written anywhere else stops the
-// review too.
+// review, if it does not.
 func (e *AIReviewExecutor) checkAISetting(ctx context.Context, workspace string) error {
-	setting, err := e.store.GetAISettingUncached(ctx, workspace)
+	setting, err := e.store.GetAISetting(ctx, workspace)
 	if err != nil {
 		return errors.Wrapf(err, "failed to get AI setting")
 	}

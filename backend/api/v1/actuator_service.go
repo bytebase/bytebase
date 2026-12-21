@@ -120,9 +120,7 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 	if workspaceID != "" {
 		serverInfo.Workspace = common.FormatWorkspace(workspaceID)
 		serverInfo.McpSetting = actuatorMCPSetting(ctx, s.store, workspaceID)
-		// Read past the setting cache like the review gates, so the switch shown
-		// to users without bb.settings.get matches what the review enforces.
-		aiSetting, err := s.store.GetAISettingUncached(ctx, workspaceID)
+		aiSetting, err := s.store.GetAISetting(ctx, workspaceID)
 		if err != nil {
 			slog.Error("failed to read the AI setting", slog.String("workspace", workspaceID), log.BBError(err))
 		}
@@ -298,16 +296,11 @@ func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID strin
 }
 
 func (s *ActuatorService) getUnlicensedFeatures(ctx context.Context, workspaceID string, features []v1pb.PlanFeature) []v1pb.PlanFeature {
-	var unlicensedFeatures []v1pb.PlanFeature
-	for _, feature := range features {
-		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, feature); err != nil {
-			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-				return nil
-			}
-			unlicensedFeatures = append(unlicensedFeatures, feature)
-		}
+	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
+	if err != nil {
+		return nil
 	}
-	return unlicensedFeatures
+	return slices.DeleteFunc(slices.Clone(features), policy.HasFeature)
 }
 
 // convertToV1PasswordRestriction converts store PasswordRestriction to v1 PasswordRestriction.

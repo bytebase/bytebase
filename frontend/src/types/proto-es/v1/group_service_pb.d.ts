@@ -105,11 +105,13 @@ export declare type ListGroupsRequest = Message<"bytebase.v1.ListGroupsRequest">
    * The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
    *
    * Supported filter:
+   * - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
    * - title: the group title, support "==" and ".contains()" operator.
    * - email: the group email, support "==" and ".contains()" operator.
    * - project: the project full name in "projects/{id}" format, support "==" operator.
    *
    * For example:
+   * name in ["groups/dba@bytebase.com", "groups/{id}"]
    * title == "dba"
    * email == "dba@bytebase.com"
    * title.contains("dba")
@@ -156,6 +158,92 @@ export declare type ListGroupsResponse = Message<"bytebase.v1.ListGroupsResponse
  * Use `create(ListGroupsResponseSchema)` to create a new message.
  */
 export declare const ListGroupsResponseSchema: GenMessage<ListGroupsResponse>;
+
+/**
+ * Request message for searching groups.
+ *
+ * @generated from message bytebase.v1.SearchGroupsRequest
+ */
+export declare type SearchGroupsRequest = Message<"bytebase.v1.SearchGroupsRequest"> & {
+  /**
+   * The maximum number of groups to return. The service may return fewer than
+   * this value.
+   * If unspecified, at most 10 groups will be returned.
+   * The maximum value is 1000; values above 1000 will be coerced to 1000.
+   *
+   * @generated from field: int32 page_size = 1;
+   */
+  pageSize: number;
+
+  /**
+   * A page token, received from a previous `SearchGroups` call.
+   * Provide this to retrieve the subsequent page.
+   *
+   * When paginating, all other parameters provided to `SearchGroups` must match
+   * the call that provided the page token.
+   *
+   * @generated from field: string page_token = 2;
+   */
+  pageToken: string;
+
+  /**
+   * Filter is used to filter groups returned in the search.
+   * The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
+   *
+   * Supported filter:
+   * - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
+   * - title: the group title, support "==" and ".contains()" operator.
+   * - email: the group email, support "==" and ".contains()" operator.
+   * - project: the project full name in "projects/{id}" format, support "==" operator.
+   *
+   * For example:
+   * name in ["groups/dba@bytebase.com", "groups/{id}"]
+   * title == "dba"
+   * email == "dba@bytebase.com"
+   * title.contains("dba")
+   * email.contains("dba")
+   * project == "projects/sample-project"
+   * You can combine filter conditions like:
+   * title.contains("dba") || email.contains("dba")
+   *
+   * @generated from field: string filter = 3;
+   */
+  filter: string;
+};
+
+/**
+ * Describes the message bytebase.v1.SearchGroupsRequest.
+ * Use `create(SearchGroupsRequestSchema)` to create a new message.
+ */
+export declare const SearchGroupsRequestSchema: GenMessage<SearchGroupsRequest>;
+
+/**
+ * Response message for searching groups.
+ *
+ * @generated from message bytebase.v1.SearchGroupsResponse
+ */
+export declare type SearchGroupsResponse = Message<"bytebase.v1.SearchGroupsResponse"> & {
+  /**
+   * The groups from the specified request.
+   *
+   * @generated from field: repeated bytebase.v1.Group groups = 1;
+   */
+  groups: Group[];
+
+  /**
+   * A token, which can be sent as `page_token` to retrieve the next page.
+   * If this field is omitted, there are no subsequent pages.
+   *
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message bytebase.v1.SearchGroupsResponse.
+ * Use `create(SearchGroupsResponseSchema)` to create a new message.
+ */
+export declare const SearchGroupsResponseSchema: GenMessage<SearchGroupsResponse>;
 
 /**
  * Request message for creating a group.
@@ -404,6 +492,19 @@ export declare const GroupService: GenService<{
     methodKind: "unary";
     input: typeof ListGroupsRequestSchema;
     output: typeof ListGroupsResponseSchema;
+  },
+  /**
+   * Searches the groups the caller can read: every group with the bb.groups.get
+   * permission, otherwise the groups the caller is a member of. A group the
+   * caller cannot read is left out, as if it did not exist.
+   * Permissions required: bb.groups.get OR caller is the group member
+   *
+   * @generated from rpc bytebase.v1.GroupService.SearchGroups
+   */
+  searchGroups: {
+    methodKind: "unary";
+    input: typeof SearchGroupsRequestSchema;
+    output: typeof SearchGroupsResponseSchema;
   },
   /**
    * Creates a new group.

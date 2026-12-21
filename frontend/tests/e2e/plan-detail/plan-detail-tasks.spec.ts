@@ -65,7 +65,8 @@ test.afterAll(async () => {
 // Helper — create + submit a plan against env.database with the given SQL
 // through the UI (the real user workflow: plan + draft review issue, then
 // "Ready for Review"), so a rollout auto-creates under the permissive settings
-// this file sets. Navigate to its detail page; return the plan id.
+// this file sets. Navigate to its detail page and open its task; return the
+// plan id.
 async function createPlanAndNavigate(
   titlePrefix: string,
   sql: string,
@@ -79,6 +80,7 @@ async function createPlanAndNavigate(
   });
   await planPage.goto(projectId, planId);
   await planPage.dismissModals();
+  await planPage.expandFirstTask();
   return planId;
 }
 
@@ -132,9 +134,6 @@ test.describe("Expanded task statement preview is height-bounded, not clipped (B
   // Monaco's own height was invisible and unscrollable. The fix makes the
   // ReadonlyMonaco respect its max (256) so the editor itself is bounded and
   // scrolls internally; a "Statement truncated due to large size." hint renders.
-  //
-  // DeployTaskList auto-expands the FIRST task on load, so a single-task plan
-  // renders the statement preview without any extra click.
 
   test("the statement editor is clamped to ~256px and shows the truncation hint", async () => {
     test.setTimeout(180_000);
@@ -154,8 +153,8 @@ test.describe("Expanded task statement preview is height-bounded, not clipped (B
 
     await createPlanAndNavigate("E2E Task Clip", sql);
 
-    // The first (only) task auto-expands → its ReadonlyMonaco statement preview
-    // renders inside the deploy task list.
+    // The open task's ReadonlyMonaco statement preview renders inside the
+    // deploy task list.
     const editor = page.locator(".task-list .monaco-editor").first();
     await expect(editor).toBeVisible({ timeout: 30_000 });
     // Let Monaco settle its auto-height.

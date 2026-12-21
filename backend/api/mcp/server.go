@@ -78,7 +78,7 @@ type Server struct {
 type serverStore interface {
 	GetWorkspaceID(context.Context) (string, error)
 	GetWorkspaceProfileSetting(context.Context, string) (*storepb.WorkspaceProfileSetting, error)
-	GetMCPSettingsUncached(context.Context, string) (*storepb.MCPSetting, error)
+	GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error)
 	DeleteOAuth2RefreshTokensByUserAndClient(context.Context, string, string) error
 	// CreateAuditLog records the connection denials this package emits itself.
 	// They happen in echo middleware, outside both connect chains, so the audit
@@ -234,7 +234,9 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 	// check is inert, and since tool handlers run on the initialize request's
 	// context, a substituted-but-valid bearer would be admitted while the tool
 	// executed under the session's original identity.
-	s.httpHandler = mcpauth.RequireBearerToken(s.verifySessionBinding, nil)(refuseSessionlessProtocol(streamable))
+	s.httpHandler = observeTransportErrors(
+		mcpauth.RequireBearerToken(s.verifySessionBinding, nil)(refuseSessionlessProtocol(streamable)),
+	)
 
 	return s, nil
 }
@@ -264,7 +266,114 @@ const (
 	// abandoned form is left to hold a closing session (see SessionTimeout at
 	// the handler).
 	formAnswerTimeout = confirmationLifetime + time.Minute
+
+	sessionHashPrefixLen = 8
 )
+
+// statusRecorder records the HTTP status code written by a downstream handler
+// while implementing Unwrap and Flush so SSE streaming and http.ResponseController
+// keep working unchanged.
+type statusRecorder struct {
+	http.ResponseWriter
+	status      int
+	wroteHeader bool
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	if !r.wroteHeader && (code < 100 || code >= 200) {
+		r.status = code
+		r.wroteHeader = true
+	}
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Write(p []byte) (int, error) {
+	if !r.wroteHeader {
+		r.status = http.StatusOK
+		r.wroteHeader = true
+	}
+	return r.ResponseWriter.Write(p)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
+func (r *statusRecorder) Flush() {
+	if !r.wroteHeader {
+		r.status = http.StatusOK
+		r.wroteHeader = true
+	}
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+// hashPrefix returns up to the first 8 characters of the SHA-256 base64url hash
+// of raw, or "" when raw is empty.
+func hashPrefix(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	hash := auth.HashToken(raw)
+	if len(hash) <= sessionHashPrefixLen {
+		return hash
+	}
+	return hash[:sessionHashPrefixLen]
+}
+
+// observeTransportErrors logs 4xx/5xx responses written directly by the MCP
+// HTTP transport and bearer-binding wrapper (echo.WrapHandler returns nil, so
+// Echo's request error logger does not see them).
+func observeTransportErrors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{
+			ResponseWriter: w,
+			status:         http.StatusOK,
+		}
+		next.ServeHTTP(rec, r)
+
+		if rec.status < http.StatusBadRequest {
+			return
+		}
+		protocolVersion := r.Header.Get("MCP-Protocol-Version")
+		// refuseSessionlessProtocol already logged this downgrade probe at debug level.
+		if rec.status == http.StatusBadRequest && protocolVersion >= sessionlessProtocolVersion {
+			return
+		}
+
+		ctx := r.Context()
+		sessionID := r.Header.Get("Mcp-Session-Id")
+		attrs := []slog.Attr{
+			slog.String("method", r.Method),
+			slog.Int("status", rec.status),
+			slog.Bool("has_session_id", sessionID != ""),
+		}
+		if sessionID != "" {
+			attrs = append(attrs, slog.String("session_hash", hashPrefix(sessionID)))
+		}
+		if clientID := getOAuth2ClientID(ctx); clientID != "" {
+			attrs = append(attrs, slog.String("client_id", clientID))
+		}
+		if workspace := getWorkspaceID(ctx); workspace != "" {
+			attrs = append(attrs, slog.String("workspace", workspace))
+		}
+		if principal := getUserEmail(ctx); principal != "" {
+			attrs = append(attrs, slog.String("principal", principal))
+		}
+		if protocolVersion != "" {
+			attrs = append(attrs, slog.String("protocol_version", protocolVersion))
+		}
+		if ua := r.UserAgent(); ua != "" {
+			attrs = append(attrs, slog.String("user_agent", ua))
+		}
+		level := slog.LevelWarn
+		if rec.status >= http.StatusInternalServerError {
+			level = slog.LevelError
+		}
+		slog.LogAttrs(ctx, level, "MCP transport request failed", attrs...)
+	})
+}
 
 // negotiateLegacyProtocol keeps a session's recorded revision equal to the one
 // its handshake answered.
@@ -429,17 +538,17 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		// Extract Authorization header
 		authHeader := c.Request().Header.Get("Authorization")
 		if authHeader == "" {
-			return s.unauthorized(c, "authorization required")
+			return s.unauthorized(c, slog.LevelDebug, "missing_authorization", "authorization required", mcpAuthIdentity{})
 		}
 
 		// Validate Bearer format
 		parts := strings.Fields(authHeader)
 		if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
-			return s.unauthorized(c, "authorization header format must be Bearer {token}")
+			return s.unauthorized(c, slog.LevelWarn, "invalid_authorization_format", "authorization header format must be Bearer {token}", mcpAuthIdentity{})
 		}
 		tokenStr := parts[1]
 		if _, revoked := s.revokedAccessTokens.Load(tokenStr); revoked {
-			return s.unauthorized(c, "token revoked")
+			return s.unauthorized(c, slog.LevelWarn, "token_revoked", "token revoked", mcpAuthIdentity{})
 		}
 
 		// Parse and validate JWT
@@ -454,19 +563,24 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 			return nil, errors.New("invalid token key id")
 		})
 		if err != nil {
-			if strings.Contains(err.Error(), "expired") {
-				return s.unauthorized(c, "token expired")
+			// Extract identity claims only after signature verification succeeded;
+			// forged tokens must never populate log attribution fields.
+			if errors.Is(err, jwt.ErrTokenExpired) && !errors.Is(err, jwt.ErrTokenSignatureInvalid) {
+				return s.unauthorized(c, slog.LevelInfo, "token_expired", "token expired", verifiedAuthIdentity(claims))
 			}
-			return s.unauthorized(c, "invalid token")
+			if strings.Contains(err.Error(), "expired") {
+				return s.unauthorized(c, slog.LevelWarn, "invalid_token", "token expired", mcpAuthIdentity{})
+			}
+			return s.unauthorized(c, slog.LevelWarn, "invalid_token", "invalid token", mcpAuthIdentity{})
 		}
 
 		if !token.Valid {
-			return s.unauthorized(c, "invalid token")
+			return s.unauthorized(c, slog.LevelWarn, "invalid_token", "invalid token", mcpAuthIdentity{})
 		}
 
 		identity, errMsg := extractTokenIdentity(claims)
 		if errMsg != "" {
-			return s.unauthorized(c, errMsg)
+			return s.unauthorized(c, slog.LevelWarn, tokenIdentityRejectReason(errMsg), errMsg, verifiedAuthIdentity(claims))
 		}
 		sub, clientID, workspaceID, aud := identity.sub, identity.clientID, identity.workspaceID, identity.aud
 		allowed, err := s.audienceAllowed(c.Request().Context(), aud, workspaceID)
@@ -478,7 +592,11 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 			return echo.NewHTTPError(http.StatusServiceUnavailable, "cannot verify token audience; retry shortly")
 		}
 		if !allowed {
-			return s.unauthorized(c, "invalid token: audience mismatch")
+			return s.unauthorized(c, slog.LevelWarn, "audience_mismatch", "invalid token: audience mismatch", mcpAuthIdentity{
+				clientID:  clientID,
+				workspace: workspaceID,
+				principal: sub,
+			})
 		}
 
 		// Establish the delegated identity that carries this request's principal
@@ -803,16 +921,76 @@ func audienceMatches(aud any, want string) bool {
 	return false
 }
 
+type mcpAuthIdentity struct {
+	clientID  string
+	workspace string
+	principal string
+}
+
+func verifiedAuthIdentity(claims jwt.MapClaims) mcpAuthIdentity {
+	var id mcpAuthIdentity
+	if sub, ok := claims["sub"].(string); ok {
+		id.principal = sub
+	}
+	if clientID, ok := claims["client_id"].(string); ok {
+		id.clientID = clientID
+	}
+	if workspaceID, ok := claims["workspace_id"].(string); ok {
+		id.workspace = workspaceID
+	}
+	return id
+}
+
+func tokenIdentityRejectReason(errMsg string) string {
+	switch errMsg {
+	case "invalid token: missing subject":
+		return "missing_subject"
+	case "invalid token: missing audience":
+		return "missing_audience"
+	case "invalid token: missing workspace":
+		return "missing_workspace"
+	default:
+		return "invalid_token"
+	}
+}
+
+func logMCPAuthRejected(r *http.Request, level slog.Level, reason string, id mcpAuthIdentity) {
+	sessionID := r.Header.Get("Mcp-Session-Id")
+	attrs := []slog.Attr{
+		slog.String("method", r.Method),
+		slog.Int("status", http.StatusUnauthorized),
+		slog.String("reason", reason),
+		slog.Bool("has_session_id", sessionID != ""),
+	}
+	if sessionID != "" {
+		attrs = append(attrs, slog.String("session_hash", hashPrefix(sessionID)))
+	}
+	if id.clientID != "" {
+		attrs = append(attrs, slog.String("client_id", id.clientID))
+	}
+	if id.workspace != "" {
+		attrs = append(attrs, slog.String("workspace", id.workspace))
+	}
+	if id.principal != "" {
+		attrs = append(attrs, slog.String("principal", id.principal))
+	}
+	if ua := r.UserAgent(); ua != "" {
+		attrs = append(attrs, slog.String("user_agent", ua))
+	}
+	slog.LogAttrs(r.Context(), level, "MCP auth rejected", attrs...)
+}
+
 // unauthorized writes a 401 with an RFC 9728 / MCP-authorization-spec
 // WWW-Authenticate header so compliant MCP clients can auto-discover the
 // authorization server. The header references the host-global protected
 // resource metadata endpoint (served by the oauth2 package).
-func (s *Server) unauthorized(c *echo.Context, errDescription string) error {
+func (s *Server) unauthorized(c *echo.Context, level slog.Level, reason, errDescription string, id mcpAuthIdentity) error {
 	resourceMetadataURL, err := s.buildResourceMetadataURL(c)
 	if err != nil {
 		slog.Error("failed to resolve external URL for MCP discovery", log.BBError(err))
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "OAuth2 discovery is unavailable").Wrap(err)
 	}
+	logMCPAuthRejected(c.Request(), level, reason, id)
 	c.Response().Header().Set(
 		"WWW-Authenticate",
 		fmt.Sprintf(

@@ -709,6 +709,7 @@ func TestTheApprovalReadsAreServed(t *testing.T) {
 		v1connect.WorkspaceServiceGetIamPolicyProcedure,
 		v1connect.GroupServiceGetGroupProcedure,
 		v1connect.GroupServiceListGroupsProcedure,
+		v1connect.GroupServiceSearchGroupsProcedure,
 		v1connect.GroupServiceBatchGetGroupsProcedure,
 		v1connect.RoleServiceGetRoleProcedure,
 		v1connect.RoleServiceListRolesProcedure,
@@ -1194,7 +1195,7 @@ type mcpGateStore struct {
 	err     error
 }
 
-func (s mcpGateStore) GetMCPSettingsUncached(context.Context, string) (*storepb.MCPSetting, error) {
+func (s mcpGateStore) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
 	if s.err != nil {
 		return nil, s.err
 	}

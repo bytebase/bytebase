@@ -19,7 +19,7 @@ import { buildCELExpr as actualBuildCELExpr } from "@/modules/cel/logic/build";
 import { ExprSchema } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
 import { CelService } from "@/types/proto-es/v1/cel_service_pb";
 import { SettingSchema, WorkspaceApprovalSetting_Rule_Source as Source, WorkspaceApprovalSetting_RuleSchema } from "@/types/proto-es/v1/setting_service_pb";
-import { PlanType, SubscriptionSchema } from "@/types/proto-es/v1/subscription_service_pb";
+import { PlanFeature, PlanType, SubscriptionSchema } from "@/types/proto-es/v1/subscription_service_pb";
 import { RuleEditSheet } from "./RuleEditSheet";
 import { ApprovalDraftSaveError } from "./approvalDraftSave";
 
@@ -114,7 +114,10 @@ beforeEach(() => {
   saved.setting = undefined;
   validation.getSetting.mockReset().mockImplementation(async () => saved.setting);
   validation.updateSetting.mockReset().mockImplementation(async (request) => request.setting);
-  validation.getSubscription.mockReset().mockResolvedValue(create(SubscriptionSchema, { plan: PlanType.ENTERPRISE }));
+  validation.getSubscription.mockReset().mockResolvedValue(create(SubscriptionSchema, {
+    plan: PlanType.ENTERPRISE,
+    entitlements: { features: [PlanFeature.FEATURE_APPROVAL_WORKFLOW] },
+  }));
   validation.getRole.mockReset().mockImplementation(async (request) => ({ name: request.name }));
   cel.refresh.mockReset().mockResolvedValue(undefined);
 });

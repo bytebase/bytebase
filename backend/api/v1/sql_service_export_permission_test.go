@@ -78,8 +78,7 @@ func newExportAccessFixture(ctx context.Context, t *testing.T) *exportAccessFixt
 		InstanceID: "test", DatabaseName: "db", ProjectID: "project-a", Metadata: &storepb.DatabaseMetadata{},
 	})
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	return &exportAccessFixture{
 		service:  &SQLService{store: stores, iamManager: iamManager},
 		instance: instance,

@@ -753,11 +753,13 @@ paths:
              The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
              Supported filter:
+             - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
              - title: the group title, support "==" and ".contains()" operator.
              - email: the group email, support "==" and ".contains()" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
 
              For example:
+             name in ["groups/dba@bytebase.com", "groups/{id}"]
              title == "dba"
              email == "dba@bytebase.com"
              title.contains("dba")
@@ -939,6 +941,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.BatchGetGroupsResponse'
+  /v1/groups:search:
+    post:
+      tags:
+        - GroupService
+      summary: SearchGroups
+      description: |-
+        Searches the groups the caller can read: every group with the bb.groups.get
+         permission, otherwise the groups the caller is a member of. A group the
+         caller cannot read is left out, as if it did not exist.
+         Permissions required: bb.groups.get OR caller is the group member
+      operationId: GroupService_SearchGroups
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/bytebase.v1.SearchGroupsRequest'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/bytebase.v1.SearchGroupsResponse'
   /v1/idps:
     get:
       tags:
@@ -23843,7 +23869,7 @@ paths:
 
              Supported filter:
              - name: the service account name, support "==" and ".contains()" operator.
-             - email: the service account email, support "==" and ".contains()" operator.
+             - email: the service account email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -23851,6 +23877,7 @@ paths:
              name.contains("ed")
              state == "DELETED"
              email == "ed@service.bytebase.com"
+             email in ["ed@service.bytebase.com"]
              email.contains("ed")
           schema:
             type: string
@@ -24159,7 +24186,7 @@ paths:
 
              Supported filter:
              - name: the workload identity name, support "==" and ".contains()" operator.
-             - email: the workload identity email, support "==" and ".contains()" operator.
+             - email: the workload identity email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -24167,6 +24194,7 @@ paths:
              name.contains("ed")
              state == "DELETED"
              email == "ed@workload.bytebase.com"
+             email in ["ed@workload.bytebase.com"]
              email.contains("ed")
           schema:
             type: string
@@ -25167,7 +25195,7 @@ paths:
 
              Supported filter:
              - name: the user name, support "==" and ".contains()" operator.
-             - email: the user email, support "==" and ".contains()" operator.
+             - email: the user email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
 
@@ -25175,6 +25203,7 @@ paths:
              name == "ed"
              name.contains("ed")
              email == "ed@bytebase.com"
+             email in ["ed@bytebase.com"]
              email.contains("ed")
              state == "DELETED"
              project == "projects/sample-project"
@@ -26320,7 +26349,7 @@ paths:
 
              Supported filter:
              - name: the service account name, support "==" and ".contains()" operator.
-             - email: the service account email, support "==" and ".contains()" operator.
+             - email: the service account email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -26328,6 +26357,7 @@ paths:
              name.contains("ed")
              state == "DELETED"
              email == "ed@service.bytebase.com"
+             email in ["ed@service.bytebase.com"]
              email.contains("ed")
           schema:
             type: string
@@ -26476,7 +26506,7 @@ paths:
 
              Supported filter:
              - name: the workload identity name, support "==" and ".contains()" operator.
-             - email: the workload identity email, support "==" and ".contains()" operator.
+             - email: the workload identity email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -26484,6 +26514,7 @@ paths:
              name.contains("ed")
              state == "DELETED"
              email == "ed@workload.bytebase.com"
+             email in ["ed@workload.bytebase.com"]
              email.contains("ed")
           schema:
             type: string
@@ -34403,11 +34434,13 @@ components:
              The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
              Supported filter:
+             - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
              - title: the group title, support "==" and ".contains()" operator.
              - email: the group email, support "==" and ".contains()" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
 
              For example:
+             name in ["groups/dba@bytebase.com", "groups/{id}"]
              title == "dba"
              email == "dba@bytebase.com"
              title.contains("dba")
@@ -35368,7 +35401,7 @@ components:
 
              Supported filter:
              - name: the service account name, support "==" and ".contains()" operator.
-             - email: the service account email, support "==" and ".contains()" operator.
+             - email: the service account email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -35376,6 +35409,7 @@ components:
              name.contains("ed")
              state == "DELETED"
              email == "ed@service.bytebase.com"
+             email in ["ed@service.bytebase.com"]
              email.contains("ed")
       title: ListServiceAccountsRequest
       additionalProperties: false
@@ -35496,7 +35530,7 @@ components:
 
              Supported filter:
              - name: the user name, support "==" and ".contains()" operator.
-             - email: the user email, support "==" and ".contains()" operator.
+             - email: the user email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
 
@@ -35504,6 +35538,7 @@ components:
              name == "ed"
              name.contains("ed")
              email == "ed@bytebase.com"
+             email in ["ed@bytebase.com"]
              email.contains("ed")
              state == "DELETED"
              project == "projects/sample-project"
@@ -35569,7 +35604,7 @@ components:
 
              Supported filter:
              - name: the workload identity name, support "==" and ".contains()" operator.
-             - email: the workload identity email, support "==" and ".contains()" operator.
+             - email: the workload identity email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -35577,6 +35612,7 @@ components:
              name.contains("ed")
              state == "DELETED"
              email == "ed@workload.bytebase.com"
+             email in ["ed@workload.bytebase.com"]
              email.contains("ed")
       title: ListWorkloadIdentitiesRequest
       additionalProperties: false
@@ -37223,12 +37259,6 @@ components:
             $ref: '#/components/schemas/bytebase.v1.PlanType'
           title: upgrade_targets
           description: Eligible feature upgrades in preference order, independent of checkout.
-        legacyCloudUpgradeTargets:
-          type: array
-          items:
-            $ref: '#/components/schemas/bytebase.v1.PlanType'
-          title: legacy_cloud_upgrade_targets
-          description: Replaces upgrade_targets for workspaces on legacy Cloud billing.
         activateAllInstances:
           type: boolean
           title: activate_all_instances
@@ -40190,6 +40220,70 @@ components:
              If this field is omitted, there are no subsequent pages.
       title: SearchDatabasesResponse
       additionalProperties: false
+    bytebase.v1.SearchGroupsRequest:
+      type: object
+      properties:
+        pageSize:
+          type: integer
+          title: page_size
+          format: int32
+          description: |-
+            The maximum number of groups to return. The service may return fewer than
+             this value.
+             If unspecified, at most 10 groups will be returned.
+             The maximum value is 1000; values above 1000 will be coerced to 1000.
+        pageToken:
+          type: string
+          title: page_token
+          description: |-
+            A page token, received from a previous `SearchGroups` call.
+             Provide this to retrieve the subsequent page.
+
+             When paginating, all other parameters provided to `SearchGroups` must match
+             the call that provided the page token.
+        filter:
+          type: string
+          title: filter
+          description: |-
+            Filter is used to filter groups returned in the search.
+             The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
+
+             Supported filter:
+             - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
+             - title: the group title, support "==" and ".contains()" operator.
+             - email: the group email, support "==" and ".contains()" operator.
+             - project: the project full name in "projects/{id}" format, support "==" operator.
+
+             For example:
+             name in ["groups/dba@bytebase.com", "groups/{id}"]
+             title == "dba"
+             email == "dba@bytebase.com"
+             title.contains("dba")
+             email.contains("dba")
+             project == "projects/sample-project"
+             You can combine filter conditions like:
+             title.contains("dba") || email.contains("dba")
+      title: SearchGroupsRequest
+      additionalProperties: false
+      description: Request message for searching groups.
+    bytebase.v1.SearchGroupsResponse:
+      type: object
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.Group'
+          title: groups
+          description: The groups from the specified request.
+        nextPageToken:
+          type: string
+          title: next_page_token
+          description: |-
+            A token, which can be sent as `page_token` to retrieve the next page.
+             If this field is omitted, there are no subsequent pages.
+      title: SearchGroupsResponse
+      additionalProperties: false
+      description: Response message for searching groups.
     bytebase.v1.SearchIssuesRequest:
       type: object
       properties:
@@ -41407,11 +41501,6 @@ components:
           type: boolean
           title: ha
           description: Whether high availability (multiple replicas) is enabled.
-          readOnly: true
-        etag:
-          type: string
-          title: etag
-          description: Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag.
           readOnly: true
         entitlements:
           allOf:

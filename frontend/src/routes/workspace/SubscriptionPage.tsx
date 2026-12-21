@@ -1,3 +1,4 @@
+import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { createContextValues } from "@connectrpc/connect";
 import dayjs from "dayjs";
 import {
@@ -41,10 +42,11 @@ import { getResourceId, workspaceNamePrefix } from "@/lib/resourceName";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { ENTERPRISE_INQUIRE_LINK } from "@/types";
-import { planDefaultLimits } from "@/types/legacyEntitlements";
 import { effectiveLimit, planTitleKey } from "@/types/plan";
+import planData from "@/types/plan.yaml";
 import {
   BillingInterval,
+  PlanConfigSchema,
   PlanFeature,
   PlanType,
   type PurchasePlan,
@@ -56,7 +58,11 @@ import {
   CloudSeatPricing,
   formatUSD,
 } from "./CloudSeatBilling";
-import { PurchaseSection } from "./PurchaseSection";
+
+// Catalog defaults are for comparing plans, not the current workspace's limits.
+const freePlan = fromJson(PlanConfigSchema, planData as JsonValue).plans.find(
+  (plan) => plan.type === PlanType.FREE
+);
 
 interface SubscriptionPageProps {
   onRequireEnterprise?: () => void;
@@ -82,7 +88,7 @@ export function SubscriptionPage({
     isExpired,
     instanceCountLimit,
     instanceLicenseCount,
-    hasUnifiedInstanceLicense,
+    hasSplitInstanceLicense: showAssignments,
     userCountLimit,
   } = useSubscriptionState();
   const {
@@ -141,9 +147,6 @@ export function SubscriptionPage({
     ? t("subscription.upload-license")
     : t("subscription.replace-license");
 
-  const showAssignments =
-    !hasUnifiedInstanceLicense &&
-    (currentPlan === PlanType.TEAM || currentPlan === PlanType.ENTERPRISE);
   const canManageAssignments = allowManageInstanceLicenses && showAssignments;
   const canUploadLicense =
     showSelfHostedPlans && allowManage && !editingLicense;
@@ -152,10 +155,12 @@ export function SubscriptionPage({
       ? t("common.unlimited")
       : String(limit);
   const freeLimits =
-    showSelfHostedPlans &&
-    (subscription && activeCard === PlanType.FREE
-      ? { seats: userCountLimit, instances: instanceCountLimit }
-      : planDefaultLimits(PlanType.FREE));
+    subscription && activeCard === PlanType.FREE
+      ? {
+          maximumSeatCount: userCountLimit,
+          maximumInstanceCount: instanceCountLimit,
+        }
+      : freePlan;
 
   const handleCopy = async () => {
     if (await writeTextToClipboard(workspaceId)) {
@@ -339,29 +344,20 @@ export function SubscriptionPage({
             features={subscription.entitlements.features}
           />
         )}
-      {isSaaSMode && subscription && !isCloud && !isExpired && (
-        <PurchaseSection
-          key={workspaceResourceName}
-          onRequireEnterprise={onRequireEnterprise}
-        />
-      )}
       {showSelfHostedPlans && (
         <SelfHostedPlans
           currentPlan={activeCard}
           limits={
             freeLimits
               ? t("subscription.plan.free.limits", {
-                  seats: formatLimit(freeLimits.seats),
-                  instances: formatLimit(freeLimits.instances),
+                  seats: formatLimit(freeLimits.maximumSeatCount),
+                  instances: formatLimit(freeLimits.maximumInstanceCount),
                 })
               : undefined
           }
           onContact={
             allowManage &&
-            (isFreePlan ||
-              currentPlan === PlanType.TEAM ||
-              isExpired ||
-              subscription?.trialing)
+            (activeCard !== PlanType.ENTERPRISE || subscription?.trialing)
               ? onRequireEnterprise
               : undefined
           }
@@ -703,7 +699,6 @@ function CloudPlanCard({
   const [offer, setOffer] = useState<PurchasePlan | "loading" | "failed">(
     "loading"
   );
-  const poll = useAppStore((s) => s.pollSubscriptionUntil);
 
   useEffect(() => {
     if (offer !== "loading") return;
@@ -742,21 +737,6 @@ function CloudPlanCard({
       item.freeCount > 0
   );
   const canPurchase = plan?.selfServicePurchase && !!rate;
-  useEffect(() => {
-    if (
-      !allowManage ||
-      offer === "loading" ||
-      canPurchase ||
-      !new URL(window.location.href).searchParams.get("session_id")
-    )
-      return;
-    // A legacy replacement may finish before the Cloud offer loads.
-    const controller = new AbortController();
-    void poll((s) => s.plan === PlanType.TEAM && !s.trialing, {
-      signal: controller.signal,
-    });
-    return () => controller.abort();
-  }, [allowManage, canPurchase, offer, poll]);
   return (
     <section className="grid rounded-sm border border-block-border @2xl:grid-cols-2">
       <div className="flex min-w-0 flex-col gap-4 p-4 @3xl:p-6">

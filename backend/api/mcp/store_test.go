@@ -25,6 +25,7 @@ type testServerStore struct {
 	// deletedRefreshGrants records the (user, client) pairs the reauthorize
 	// tool asked to revoke.
 	deletedRefreshGrants [][2]string
+	deleteRefreshErr     error
 }
 
 func newTestServerStore() *testServerStore {
@@ -48,7 +49,7 @@ func (s *testServerStore) GetWorkspaceProfileSetting(_ context.Context, workspac
 	return s.workspaceProfile, nil
 }
 
-func (s *testServerStore) GetMCPSettingsUncached(context.Context, string) (*storepb.MCPSetting, error) {
+func (s *testServerStore) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
 	if s.capabilityErr != nil {
 		return nil, s.capabilityErr
 	}
@@ -57,6 +58,9 @@ func (s *testServerStore) GetMCPSettingsUncached(context.Context, string) (*stor
 
 func (s *testServerStore) DeleteOAuth2RefreshTokensByUserAndClient(_ context.Context, userEmail, clientID string) error {
 	s.deletedRefreshGrants = append(s.deletedRefreshGrants, [2]string{userEmail, clientID})
+	if s.deleteRefreshErr != nil {
+		return s.deleteRefreshErr
+	}
 	return nil
 }
 

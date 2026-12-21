@@ -12,7 +12,6 @@ import (
 func TestGetAuthSecretKeepsFirstSuccessfulRead(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	// NewMetadataDB disables the store cache, as HA does.
 	db, s, _ := testcontainer.NewMetadataDB(t)
 
 	_, err := db.ExecContext(ctx, `DELETE FROM server_config`)

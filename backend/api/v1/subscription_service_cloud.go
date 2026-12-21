@@ -26,7 +26,7 @@ import (
 )
 
 func managedCloudPurchase(existing *store.SubscriptionMessage) bool {
-	return existing != nil && existing.Payload.GetStripeSubscriptionId() != "" &&
+	return existing != nil && existing.Payload.GetPlan() == storepb.SubscriptionPayload_CLOUD && existing.Payload.GetStripeSubscriptionId() != "" &&
 		(existing.Payload.Status == storepb.SubscriptionPayload_ACTIVE || existing.Payload.Status == storepb.SubscriptionPayload_PAUSED)
 }
 
@@ -80,8 +80,11 @@ func reserveCloudBilling(ctx context.Context, stores *store.Store, workspace str
 	return row, nil
 }
 
-func (s *SubscriptionService) prepareCloudPurchase(ctx context.Context, plan v1pb.PlanType, interval v1pb.BillingInterval, seats int32) (*pricing.PriceModel, string, error) {
-	model, err := pricing.NewPriceModel(convertV1PlanToStore(plan), convertV1IntervalToStore(interval), seats)
+func (s *SubscriptionService) prepareCloudPurchase(ctx context.Context, interval v1pb.BillingInterval, seats int32) (*pricing.PriceModel, string, error) {
+	if interval != v1pb.BillingInterval_MONTH {
+		return nil, "", connect.NewError(connect.CodeInvalidArgument, errors.New("only monthly billing is available for Cloud seats"))
+	}
+	model, err := pricing.NewPriceModel(storepb.SubscriptionPayload_CLOUD, storepb.SubscriptionPayload_MONTH, seats)
 	if err != nil {
 		return nil, "", connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -112,16 +115,12 @@ func expirePendingCloudCheckout(ctx context.Context, stores *store.Store, curren
 }
 
 func (s *SubscriptionService) createCloudCheckout(ctx context.Context, workspace string, existing *store.SubscriptionMessage, req *v1pb.CreatePurchaseRequest) (*connect.Response[v1pb.PurchaseResponse], error) {
-	model, buyer, err := s.prepareCloudPurchase(ctx, req.Plan, req.Interval, req.Seats)
+	model, buyer, err := s.prepareCloudPurchase(ctx, req.Interval, req.Seats)
 	if err != nil {
 		return nil, err
 	}
 	var pending *storepb.SubscriptionPayload
-	if existing != nil && existing.Payload.Plan != storepb.SubscriptionPayload_CLOUD {
-		if err := closeTierCheckout(existing); err != nil {
-			return nil, err
-		}
-	} else if existing != nil && existing.Payload.Status != storepb.SubscriptionPayload_CANCELED {
+	if existing != nil && existing.Payload.Status != storepb.SubscriptionPayload_CANCELED {
 		info, err := stripeplugin.GetCloudCheckout(workspace, existing.Payload)
 		if err != nil {
 			return nil, cloudBillingError(err)
@@ -194,7 +193,7 @@ func (s *SubscriptionService) updateCloudSeats(ctx context.Context, existing *st
 	if req.Etag == "" || req.Etag != existing.Etag {
 		return nil, cloudSubscriptionChanged()
 	}
-	model, buyer, err := s.prepareCloudPurchase(ctx, req.Plan, req.Interval, req.Seats)
+	model, buyer, err := s.prepareCloudPurchase(ctx, req.Interval, req.Seats)
 	if err != nil {
 		return nil, err
 	}
@@ -335,9 +334,9 @@ func (s *SubscriptionService) cancelCloudPurchase(ctx context.Context, existing 
 				}
 			}
 			if immediate {
-				err = stripeplugin.CancelCloudSubscriptionImmediately(sub, existing.Workspace)
+				err = stripeplugin.CancelCloudSubscriptionImmediately(sub)
 			} else {
-				err = stripeplugin.CancelCloudSubscription(sub, existing.Workspace, feedback, comment)
+				err = stripeplugin.CancelCloudSubscription(sub, feedback, comment)
 				next = proto.CloneOf(p)
 				next.CloudCancelPending = false
 				next.CloudCancelAtPeriodEnd = true

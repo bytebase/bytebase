@@ -26,7 +26,7 @@ import {
   type SimpleExpr,
 } from "@/modules/cel/types";
 import { useAppStore } from "@/stores/app";
-import { featureDecision, subscriptionEntitlements } from "@/types/plan";
+import { featureDecision } from "@/types/plan";
 import { ExprSchema as ConditionSchema } from "@/types/proto-es/google/type/expr_pb";
 import { State } from "@/types/proto-es/v1/common_pb";
 import { GetInstanceRequestSchema } from "@/types/proto-es/v1/instance_service_pb";
@@ -554,8 +554,7 @@ export async function validateApprovalRuleDraft(
     subscription = undefined;
   }
   assertAccess(context, false);
-  const policy = subscriptionEntitlements(subscription);
-  if (!subscription || !policy)
+  if (!subscription?.entitlements)
     throw new Error(
       "The approval workflow feature is unverified because its subscription could not be refreshed."
     );
@@ -563,8 +562,10 @@ export async function validateApprovalRuleDraft(
     ? timestampDate(subscription.expiresTime).getTime()
     : undefined;
   if (
-    featureDecision(policy, PlanFeature.FEATURE_APPROVAL_WORKFLOW) !==
-      "AVAILABLE" ||
+    featureDecision(
+      subscription.entitlements,
+      PlanFeature.FEATURE_APPROVAL_WORKFLOW
+    ) !== "AVAILABLE" ||
     (expiresAt !== undefined &&
       (!Number.isFinite(expiresAt) || expiresAt < Date.now()))
   )

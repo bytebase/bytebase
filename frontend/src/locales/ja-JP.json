@@ -5323,9 +5323,6 @@
       },
       "legacy-team": {
         "title": "Team（旧プラン）"
-      },
-      "team": {
-        "title": "プロ"
       }
     },
     "plan-compare": "プランを比較",
@@ -5334,7 +5331,6 @@
       "accept-terms-prefix": "以下に同意します：",
       "and": "および",
       "billing-period": "請求期間",
-      "cancel": "サブスクリプションをキャンセル",
       "cancel-dialog": {
         "comment-label": "その他に共有したいことはありますか？（任意）",
         "comment-placeholder": "改善のため、詳しくお聞かせください...",
@@ -5354,29 +5350,11 @@
         "reason-label": "解約の理由を教えてください（必須）",
         "title": "サブスクリプションを解約"
       },
-      "cancel-pending": "サブスクリプションはキャンセル済みで、{{date}} に終了します。",
-      "canceled": "サブスクリプションがキャンセルされました",
       "custom": "カスタム",
-      "discount": {
-        "month-off": "{{value}} ヶ月無料",
-        "percentage-off": "初月 {{value}}% オフ",
-        "price-off": "${{value}} オフ"
-      },
-      "enterprise-description": "コンプライアンスを維持しながら、ビジネスを安全にスケールします。",
-      "free-description": "個人開発者、サイドプロジェクト、実験向けに設計されています。",
       "manage-invoices": "請求書を管理",
-      "next-period-price": "次期間の金額",
-      "payment-info": "支払い情報",
-      "pending-description": "お支払いの確認中です。通常は数秒で完了します。",
       "pending-title": "購入を完了しています...",
-      "per-user-per-month": "/ ユーザー / 月",
       "privacy-policy": "プライバシーポリシー",
-      "pro-description": "本番環境対応のアプリケーションを開発するチーム向けに構築されています。",
-      "seats": "ユーザー数",
-      "see-comparison": "機能の詳細比較を見る",
-      "subscribe": "今すぐ購読",
       "terms-of-service": "利用規約",
-      "total-price": "合計金額",
       "update": "サブスクリプションを更新"
     },
     "replace-license": "ライセンスを更新",

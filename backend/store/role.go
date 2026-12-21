@@ -114,11 +114,10 @@ func (s *Store) CreateRole(ctx context.Context, create *RoleMessage) (*RoleMessa
 	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
 		return nil, err
 	}
-	s.rolesCache.Add(create.ResourceID, create)
 	return create, nil
 }
 
-// GetRole returns a role by ID with strong/consistent reads (no cache).
+// GetRole returns a role by ID.
 func (s *Store) GetRole(ctx context.Context, find *FindRoleMessage) (*RoleMessage, error) {
 	roles, err := s.ListRoles(ctx, find)
 	if err != nil {
@@ -130,19 +129,7 @@ func (s *Store) GetRole(ctx context.Context, find *FindRoleMessage) (*RoleMessag
 	if len(roles) > 1 {
 		return nil, &common.Error{Code: common.Conflict, Err: errors.Errorf("found %d roles with filter %+v, expect 1", len(roles), find)}
 	}
-	role := roles[0]
-
-	s.rolesCache.Add(role.ResourceID, role)
-	return role, nil
-}
-
-// GetRoleSnapshot returns a role by ID with snapshot reads (with cache).
-// Trades consistency for performance.
-func (s *Store) GetRoleSnapshot(ctx context.Context, workspaceID string, resourceID string) (*RoleMessage, error) {
-	if v, ok := s.rolesCache.Get(resourceID); ok {
-		return v, nil
-	}
-	return s.GetRole(ctx, &FindRoleMessage{Workspace: workspaceID, ResourceID: &resourceID})
+	return roles[0], nil
 }
 
 // ListRoles returns a list of roles.
@@ -192,7 +179,6 @@ func (s *Store) ListRoles(ctx context.Context, find *FindRoleMessage) ([]*RoleMe
 		for _, v := range rolePermissions.Permissions {
 			role.Permissions[v] = true
 		}
-		s.rolesCache.Add(role.ResourceID, role)
 		roles = append(roles, role)
 	}
 
@@ -252,7 +238,6 @@ func (s *Store) UpdateRole(ctx context.Context, patch *UpdateRoleMessage) (*Role
 	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(&role.Name, &role.Description, &permissionBytes); err != nil {
 		return nil, err
 	}
-	s.rolesCache.Remove(patch.ResourceID)
 	var rolePermissions storepb.RolePermissions
 	if err := common.ProtojsonUnmarshaler.Unmarshal(permissionBytes, &rolePermissions); err != nil {
 		return nil, err
@@ -261,7 +246,6 @@ func (s *Store) UpdateRole(ctx context.Context, patch *UpdateRoleMessage) (*Role
 		role.Permissions[v] = true
 	}
 
-	s.rolesCache.Add(role.ResourceID, role)
 	return role, nil
 }
 
@@ -280,6 +264,5 @@ func (s *Store) DeleteRole(ctx context.Context, workspace string, resourceID str
 	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
 		return err
 	}
-	s.rolesCache.Remove(resourceID)
 	return nil
 }

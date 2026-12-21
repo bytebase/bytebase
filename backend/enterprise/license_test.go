@@ -30,7 +30,7 @@ import (
 func newTestLicenseService(t *testing.T, sub *v1pb.Subscription) *LicenseService {
 	t.Helper()
 	const workspace = "test-workspace"
-	_, st, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	_, st, _ := testcontainer.NewMetadataDB(t)
 	_, err := st.CreateWorkspace(t.Context(), &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
 	require.NoError(t, err)
 	require.NoError(t, st.UpdateLicense(t.Context(), workspace, "test-license"))
@@ -128,9 +128,6 @@ func TestSubscriptionEntitlementParity(t *testing.T) {
 				}
 				if tt.sub.Plan == v1pb.PlanType_FREE {
 					target := v1pb.PlanType_ENTERPRISE
-					if s.saas {
-						target = v1pb.PlanType_TEAM
-					}
 					require.Equal(t, target, minimum[v1pb.PlanFeature_FEATURE_AUDIT_LOG])
 					require.NotContains(t, policy.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG)
 					require.ErrorContains(t, s.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_AUDIT_LOG), target.String()+" feature")
@@ -154,7 +151,7 @@ func TestSubscriptionWithEntitlementsIsolatedResponses(t *testing.T) {
 		Plan:        v1pb.PlanType_TEAM,
 		ExpiresTime: timestamppb.New(time.Now().Add(time.Hour)),
 		Trialing:    true,
-		Etag:        "original",
+		Seats:       12,
 	}
 	s := &LicenseService{}
 	original := proto.CloneOf(sub)
@@ -165,7 +162,7 @@ func TestSubscriptionWithEntitlementsIsolatedResponses(t *testing.T) {
 	require.NotEmpty(t, first.GetEntitlements().GetFeatures())
 	require.Contains(t, first.Entitlements.InstanceFeatures, v1pb.PlanFeature_FEATURE_DATA_MASKING)
 	require.NotEmpty(t, first.Entitlements.Requirements)
-	first.Etag = "changed"
+	first.Seats++
 	first.ExpiresTime.Seconds++
 	first.Entitlements.Features[0] = v1pb.PlanFeature_FEATURE_UNSPECIFIED
 	first.Entitlements.InstanceFeatures[0] = v1pb.PlanFeature_FEATURE_UNSPECIFIED
@@ -326,7 +323,7 @@ func TestParseLicenseExpiredIsInvalid(t *testing.T) {
 func TestLoadSubscriptionFromDB(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
-	_, stores, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	_, stores, _ := testcontainer.NewMetadataDB(t)
 
 	_, err := stores.GetDB().ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('default')`)
 	require.NoError(t, err)
@@ -383,10 +380,8 @@ func TestLoadSubscriptionFromDB(t *testing.T) {
 	require.Equal(t, int32(20), response.GetEntitlements().GetMaximumSeatCount())
 	require.NotContains(t, response.Entitlements.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG)
 
-	// A warm standalone read needs neither another query nor verification.
-	canceled, cancelRead := context.WithCancel(ctx)
-	cancelRead()
-	cached, err := service.LoadSubscriptionFromDB(canceled, "default")
+	// A second read of the same license does not verify it again.
+	cached, err := service.LoadSubscriptionFromDB(ctx, "default")
 	require.NoError(t, err)
 	require.Same(t, stored, cached)
 	before, err := stores.GetSystemSetting(ctx, "default")
@@ -406,7 +401,7 @@ func TestLicenseReplacementAcrossReplicas(t *testing.T) {
 	_, st, dsn := testcontainer.NewMetadataDB(t)
 	_, err := st.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
 	require.NoError(t, err)
-	replica, err := store.New(ctx, dsn, false)
+	replica, err := store.New(ctx, dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, replica.Close()) })
 	writer, err := NewLicenseService(common.ReleaseModeDev, st, false, "")
@@ -535,7 +530,7 @@ func TestCloudSeatLifecycleAcrossReplicas(t *testing.T) {
 		require.Equal(t, want, sub.Seats)
 		require.Equal(t, int32(10), sub.Instances)
 		require.Equal(t, int32(10), sub.ActiveInstances)
-		require.Empty(t, sub.Etag)
+		require.Nil(t, sub.Entitlements)
 		policy, err := reader.Entitlements(ctx, workspace)
 		require.NoError(t, err)
 		require.Equal(t, int(want), policy.UserLimit)

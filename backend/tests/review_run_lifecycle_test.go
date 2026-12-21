@@ -355,7 +355,7 @@ func actuatorAISQLReviewEnabled(ctx context.Context, t *testing.T, ctl *controll
 }
 
 // setStoredAISQLReviewEnabled writes the switch straight into the metadata
-// database, past the server and its setting cache.
+// database, past the server.
 func setStoredAISQLReviewEnabled(ctx context.Context, t *testing.T, ctl *controller, enabled bool) {
 	t.Helper()
 	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))

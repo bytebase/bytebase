@@ -30,9 +30,8 @@ func TestDeleteCloudWorkspaceBilling(t *testing.T) {
 	profile := &config.Profile{SaaS: true}
 	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
 	require.NoError(t, err)
-	authService := NewAuthService(stores, "test-secret", licenses, profile, nil)
-	manager, err := iam.NewManager(stores, licenses, true)
-	require.NoError(t, err)
+	authService := NewAuthService(stores, "test-secret", licenses, profile)
+	manager := iam.NewManager(stores, true)
 	s := NewWorkspaceService(stores, manager, profile, licenses, authService)
 
 	paid := func(plan storepb.SubscriptionPayload_Plan, status storepb.SubscriptionPayload_Status) *storepb.SubscriptionPayload {
@@ -66,6 +65,9 @@ func TestDeleteCloudWorkspaceBilling(t *testing.T) {
 		wantCalls int32
 	}{
 		{"unpaid", nil, 0, 0},
+		{"settled", &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_CANCELED}, 0, 0},
+		{"unsettled", &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_TEAM, StripeCheckoutSessionId: "cs_old"}, connect.CodeFailedPrecondition, 0},
+		{"replacement", &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_CANCELED, StripeCheckoutSessionId: "cs_old"}, connect.CodeFailedPrecondition, 0},
 		{"canceled", paid(storepb.SubscriptionPayload_CLOUD, storepb.SubscriptionPayload_CANCELED), 0, 0},
 		{"active", active(), 0, 2},
 		{"paused", paid(storepb.SubscriptionPayload_CLOUD, storepb.SubscriptionPayload_PAUSED), 0, 2},
