@@ -825,8 +825,8 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 	}
 }
 
-// HA caches neither groups nor roles, so a lookup per project would send
-// thousands of queries.
+// Groups and roles are not cached, so a lookup per project would send thousands
+// of queries.
 func TestProjectPermissionLookupsDoNotGrowWithProjects(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -859,6 +859,10 @@ func TestProjectPermissionLookupsDoNotGrowWithProjects(t *testing.T) {
 		CREATE VIEW user_group AS SELECT * FROM user_group_table WHERE (SELECT nextval('loads')) > 0;
 		ALTER TABLE role RENAME TO role_table;
 		CREATE VIEW role AS SELECT * FROM role_table WHERE (SELECT nextval('loads')) > 0;
+		ALTER TABLE project RENAME TO project_table;
+		CREATE VIEW project AS SELECT * FROM project_table WHERE (SELECT nextval('loads')) > 0;
+		ALTER TABLE policy RENAME TO policy_table;
+		CREATE VIEW policy AS SELECT * FROM policy_table WHERE (SELECT nextval('loads')) > 0;
 	`)
 	require.NoError(t, err)
 
@@ -918,4 +922,53 @@ func TestProjectResponsesCarryTheirOwnWebhooks(t *testing.T) {
 		"projects/project-b": {"b"},
 		"projects/project-c": nil,
 	}, got)
+}
+
+func TestCheckPermissionOnProjects(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('ws-a'), ('ws-b');
+		INSERT INTO project (resource_id, workspace, name, deleted) VALUES
+			('granted', 'ws-a', '', FALSE), ('granted-archived', 'ws-a', '', TRUE), ('denied', 'ws-a', '', FALSE),
+			('no-policy', 'ws-a', '', FALSE), ('foreign', 'ws-b', '', FALSE);
+	`)
+	require.NoError(t, err)
+	for _, policy := range []struct{ workspace, project, member string }{
+		{"ws-a", "granted", "users/dev@example.com"},
+		{"ws-a", "granted-archived", "users/dev@example.com"},
+		{"ws-a", "denied", "users/other@example.com"},
+		{"ws-b", "foreign", "users/dev@example.com"},
+	} {
+		_, err := stores.PatchIamPolicy(ctx, policy.workspace, storepb.Policy_PROJECT, common.FormatProject(policy.project), func(p *storepb.IamPolicy) error {
+			p.Bindings = []*storepb.Binding{{Role: "roles/projectOwner", Members: []string{policy.member}}}
+			return nil
+		})
+		require.NoError(t, err)
+	}
+
+	manager := iam.NewManager(stores, false)
+	user := &store.UserMessage{Email: "dev@example.com", Type: storepb.PrincipalType_END_USER}
+	for _, tc := range []struct {
+		projects []string
+		want     bool
+		wantErr  string
+	}{
+		{projects: nil},
+		{projects: []string{"granted"}, want: true},
+		{projects: []string{"granted", "granted-archived"}, want: true},
+		{projects: []string{"granted", "denied"}},
+		{projects: []string{"no-policy"}},
+		{projects: []string{"granted", "missing"}, wantErr: `project "missing" not found`},
+		{projects: []string{"foreign"}, wantErr: `project "foreign" not found`},
+	} {
+		got, err := manager.CheckPermission(ctx, permission.ProjectsGet, user, "ws-a", tc.projects...)
+		if tc.wantErr != "" {
+			require.ErrorContains(t, err, tc.wantErr, "%v", tc.projects)
+			continue
+		}
+		require.NoError(t, err, "%v", tc.projects)
+		require.Equal(t, tc.want, got, "%v", tc.projects)
+	}
 }

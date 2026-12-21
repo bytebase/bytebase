@@ -1085,8 +1085,6 @@ func (s *Store) DeleteInstance(ctx context.Context, workspace string, resourceID
 		return errors.Wrap(err, "failed to commit transaction")
 	}
 
-	s.dbSchemaCache.Purge()
-
 	return nil
 }
 

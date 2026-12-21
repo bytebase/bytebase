@@ -20,7 +20,7 @@ func TestInstanceQuotaConcurrentWrites(t *testing.T) {
 		t.Run(operation, func(t *testing.T) {
 			t.Parallel()
 			ctx, db, s, dsn := newInstanceProjectFixtureWithDSN(t)
-			other, err := store.New(ctx, dsn, false)
+			other, err := store.New(ctx, dsn)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, other.Close()) })
 			const workers = 4

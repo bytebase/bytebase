@@ -11,7 +11,7 @@ import (
 func TestDeleteProjectsEvictsCachedSchemas(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	db, s, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO workspace (resource_id) VALUES ('default');
 		INSERT INTO project (resource_id, workspace, name, deleted) VALUES

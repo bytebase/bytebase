@@ -82,35 +82,37 @@ func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission
 		return true, nil
 	}
 
+	// Without a project, only the workspace policy can grant.
+	if len(projectIDs) == 0 {
+		return false, nil
+	}
+	projects, err := m.store.ListProjects(ctx, &store.FindProjectMessage{Workspace: workspaceID, ResourceIDs: projectIDs, ShowDeleted: true})
+	if err != nil {
+		return false, err
+	}
+	exists := make(map[string]bool, len(projects))
+	for _, project := range projects {
+		exists[project.ResourceID] = true
+	}
+	policies, err := m.store.ListProjectIamPolicies(ctx, workspaceID, projectIDs)
+	if err != nil {
+		return false, err
+	}
 	for _, projectID := range projectIDs {
-		project, err := m.store.GetProject(ctx, &store.FindProjectMessage{
-			Workspace:   workspaceID,
-			ResourceID:  &projectID,
-			ShowDeleted: true,
-		})
-		if err != nil {
-			return false, err
-		}
-		if project == nil {
+		if !exists[projectID] {
 			return false, errors.Errorf("project %q not found", projectID)
 		}
-		policyMessage, err := m.store.GetProjectIamPolicy(ctx, workspaceID, project.ResourceID)
-		if err != nil {
-			return false, err
-		}
 		// Project-level: allUsers means "all workspace members", which is safe.
-		if !policyGrants(policyMessage.Policy, false /* skipAllUsers */, projectWideOnly) {
+		if !policyGrants(policies[projectID], false /* skipAllUsers */, projectWideOnly) {
 			return false, nil
 		}
 	}
-	// Without a project, only the workspace policy can grant.
-	return len(projectIDs) > 0, nil
+	return true, nil
 }
 
 // newPolicyChecker returns a function that reports whether one policy grants the
 // user the permission. A role or group that cannot be looked up grants nothing.
-// In HA every lookup reads the database, so the function looks up the user's
-// groups and each role once, however many policies it checks.
+// It looks up the user's groups and each role once, however many policies it checks.
 func (m *Manager) newPolicyChecker(ctx context.Context, p permission.Permission, user *store.UserMessage, workspaceID string) func(policy *storepb.IamPolicy, skipAllUsers bool, projectWideOnly bool) bool {
 	rolePermissions := map[string]map[permission.Permission]bool{}
 	getPermissions := func(role string) map[permission.Permission]bool {
@@ -122,7 +124,7 @@ func (m *Manager) newPolicyChecker(ctx context.Context, p permission.Permission,
 		return perms
 	}
 	getUserGroups := sync.OnceValue(func() map[string]bool {
-		groupNames, _ := m.store.GetMemberGroupNamesSnapshot(ctx, workspaceID, formatUserNameByType(user))
+		groupNames, _ := m.store.GetMemberGroupNames(ctx, workspaceID, formatUserNameByType(user))
 		return groupNames
 	})
 	return func(policy *storepb.IamPolicy, skipAllUsers bool, projectWideOnly bool) bool {
@@ -134,7 +136,7 @@ func (m *Manager) newPolicyChecker(ctx context.Context, p permission.Permission,
 // Role format is roles/{role}. The caller must not modify the result.
 func (m *Manager) GetPermissions(ctx context.Context, workspaceID string, roleName string) (map[permission.Permission]bool, error) {
 	resourceID := strings.TrimPrefix(roleName, "roles/")
-	role, err := m.store.GetRoleSnapshot(ctx, workspaceID, resourceID)
+	role, err := m.store.GetRole(ctx, &store.FindRoleMessage{Workspace: workspaceID, ResourceID: &resourceID})
 	if err != nil {
 		return nil, err
 	}

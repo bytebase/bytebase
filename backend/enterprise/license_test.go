@@ -30,7 +30,7 @@ import (
 func newTestLicenseService(t *testing.T, sub *v1pb.Subscription) *LicenseService {
 	t.Helper()
 	const workspace = "test-workspace"
-	_, st, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	_, st, _ := testcontainer.NewMetadataDB(t)
 	_, err := st.CreateWorkspace(t.Context(), &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
 	require.NoError(t, err)
 	require.NoError(t, st.UpdateLicense(t.Context(), workspace, "test-license"))
@@ -323,7 +323,7 @@ func TestParseLicenseExpiredIsInvalid(t *testing.T) {
 func TestLoadSubscriptionFromDB(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
-	_, stores, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	_, stores, _ := testcontainer.NewMetadataDB(t)
 
 	_, err := stores.GetDB().ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('default')`)
 	require.NoError(t, err)
@@ -380,10 +380,8 @@ func TestLoadSubscriptionFromDB(t *testing.T) {
 	require.Equal(t, int32(20), response.GetEntitlements().GetMaximumSeatCount())
 	require.NotContains(t, response.Entitlements.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG)
 
-	// A warm standalone read needs neither another query nor verification.
-	canceled, cancelRead := context.WithCancel(ctx)
-	cancelRead()
-	cached, err := service.LoadSubscriptionFromDB(canceled, "default")
+	// A second read of the same license does not verify it again.
+	cached, err := service.LoadSubscriptionFromDB(ctx, "default")
 	require.NoError(t, err)
 	require.Same(t, stored, cached)
 	before, err := stores.GetSystemSetting(ctx, "default")
@@ -403,7 +401,7 @@ func TestLicenseReplacementAcrossReplicas(t *testing.T) {
 	_, st, dsn := testcontainer.NewMetadataDB(t)
 	_, err := st.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
 	require.NoError(t, err)
-	replica, err := store.New(ctx, dsn, false)
+	replica, err := store.New(ctx, dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, replica.Close()) })
 	writer, err := NewLicenseService(common.ReleaseModeDev, st, false, "")

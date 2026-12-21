@@ -17,8 +17,7 @@ import (
 // parallel subtests on one instance depend on: the instance sync marks deleted
 // every database the instance's sync list leaves out, so createDatabase writes
 // that list from every database it has registered rather than from a read of
-// the instance, which the server can serve from a cache filled before another
-// subtest's update. The out-of-band write below stands in for such a read.
+// the instance, which can predate another subtest's update. The out-of-band write below stands in for such a read.
 func TestCreateDatabaseKeepsEarlierDatabasesRegistered(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)

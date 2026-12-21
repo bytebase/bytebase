@@ -14,10 +14,10 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func TestBatchGetUserGroupsSnapshot(t *testing.T) {
+func TestBatchGetUserGroups(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	_, s, _ := testcontainer.NewMetadataDB(t)
 
 	const alice, bob, carol, nobody = "users/alice@example.com", "users/bob@example.com", "users/carol@example.com", "users/nobody@example.com"
 	for _, workspace := range []string{"workspace-a", "workspace-b"} {
@@ -32,46 +32,38 @@ func TestBatchGetUserGroupsSnapshot(t *testing.T) {
 		_, err := s.CreateGroup(ctx, &store.GroupMessage{Workspace: workspace, ID: id, Email: email, Title: id, Payload: payload})
 		require.NoError(t, err)
 	}
-	createGroup("workspace-a", "dev-a", "dev@example.com", alice, bob)
+	// A payload may list the same member more than once.
+	createGroup("workspace-a", "dev-a", "dev@example.com", alice, bob, carol, alice)
 	createGroup("workspace-a", "no-email", "", alice, "users/not-bob@example.com")
 	createGroup("workspace-b", "dev-b", "dev@example.com", alice)
 	createGroup("workspace-b", "ops-b", "ops@example.com", bob)
 
-	// Cache bob alone, so that the batch below mixes a hit with misses. Raw SQL
-	// changes the groups without purging the cache.
-	bobGroups, err := s.GetUserGroupsSnapshot(ctx, "workspace-a", bob)
-	require.NoError(t, err)
-	require.Equal(t, []string{"groups/dev@example.com"}, bobGroups)
-	_, err = db.ExecContext(ctx, `
-		DELETE FROM user_group WHERE id = 'dev-a';
-		INSERT INTO user_group (workspace, id, email, name, payload) VALUES ('workspace-a', 'new-a', 'new@example.com', 'new-a',
-			'{"members": [{"member": "users/alice@example.com"}, {"member": "users/bob@example.com"}, {"member": "users/carol@example.com"}, {"member": "users/alice@example.com"}]}');
-	`)
-	require.NoError(t, err)
-
 	users := []string{alice, bob, carol, nobody, alice}
-	got, err := s.BatchGetUserGroupsSnapshot(ctx, "workspace-a", users)
+	got, err := s.BatchGetUserGroups(ctx, "workspace-a", users)
 	require.NoError(t, err)
-	require.Equal(t, []string{"groups/new@example.com", "groups/no-email"}, got[alice])
-	require.Equal(t, bobGroups, got[bob])
-	require.Equal(t, []string{"groups/new@example.com"}, got[carol])
+	require.Equal(t, []string{"groups/dev@example.com", "groups/no-email"}, got[alice])
+	require.Equal(t, []string{"groups/dev@example.com"}, got[bob])
+	require.Equal(t, []string{"groups/dev@example.com"}, got[carol])
 	require.Empty(t, got[nobody])
 
-	got, err = s.BatchGetUserGroupsSnapshot(ctx, "workspace-b", users)
+	got, err = s.BatchGetUserGroups(ctx, "workspace-b", users)
 	require.NoError(t, err)
 	require.Equal(t, []string{"groups/dev@example.com"}, got[alice])
 	require.Equal(t, []string{"groups/ops@example.com"}, got[bob])
 
-	s.PurgeGroupCaches()
-	got, err = s.BatchGetUserGroupsSnapshot(ctx, "workspace-a", users)
+	// One user takes the query that filters by member.
+	bobGroups, err := s.GetUserGroups(ctx, "workspace-a", bob)
 	require.NoError(t, err)
-	require.Equal(t, []string{"groups/new@example.com"}, got[bob])
+	require.Equal(t, []string{"groups/dev@example.com"}, bobGroups)
+	got, err = s.BatchGetUserGroups(ctx, "workspace-a", nil)
+	require.NoError(t, err)
+	require.Empty(t, got)
 }
 
-func TestGroupWritesPurgeSnapshots(t *testing.T) {
+func TestGroupWritesChangeMemberships(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	db, s, _ := testcontainer.NewMetadataDB(t)
 
 	const workspace, alice, renamed = "workspace-a", "users/alice@example.com", "users/alice2@example.com"
 	_, err := s.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
@@ -79,10 +71,9 @@ func TestGroupWritesPurgeSnapshots(t *testing.T) {
 	_, err = db.ExecContext(ctx, `INSERT INTO principal (name, email, password_hash) VALUES ('alice', 'alice@example.com', 'x')`)
 	require.NoError(t, err)
 	payload := &storepb.GroupPayload{Members: []*storepb.GroupMember{{Member: alice, Role: storepb.GroupMember_MEMBER}}}
-	// Each check also caches both members' groups for the next write to purge.
 	requireGroups := func(aliceGroups, renamedGroups []string) {
 		t.Helper()
-		got, err := s.BatchGetUserGroupsSnapshot(ctx, workspace, []string{alice, renamed})
+		got, err := s.BatchGetUserGroups(ctx, workspace, []string{alice, renamed})
 		require.NoError(t, err)
 		require.Equal(t, aliceGroups, got[alice])
 		require.Equal(t, renamedGroups, got[renamed])
@@ -93,8 +84,7 @@ func TestGroupWritesPurgeSnapshots(t *testing.T) {
 		require.NoError(t, err)
 		return group
 	}
-	_, err = s.BatchGetUserGroupsSnapshot(ctx, workspace, []string{alice, renamed})
-	require.NoError(t, err)
+	requireGroups(nil, nil)
 
 	_, err = s.CreateGroup(ctx, &store.GroupMessage{Workspace: workspace, ID: "dev", Email: "dev@example.com", Payload: payload})
 	require.NoError(t, err)
@@ -123,12 +113,11 @@ func TestGroupWritesPurgeSnapshots(t *testing.T) {
 	requireGroups(nil, []string{"groups/no-email"})
 }
 
-// A replica in HA must see another replica's change at once.
-func TestSnapshotsBypassCacheInHA(t *testing.T) {
+func TestReplicaSeesGroupAndRoleWritesAtOnce(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	_, writer, dsn := testcontainer.NewMetadataDB(t)
-	reader, err := store.New(ctx, dsn, false /* enableCache */)
+	reader, err := store.New(ctx, dsn)
 	require.NoError(t, err)
 	defer reader.Close()
 
@@ -137,16 +126,16 @@ func TestSnapshotsBypassCacheInHA(t *testing.T) {
 	require.NoError(t, err)
 	requireGroups := func(want ...string) {
 		t.Helper()
-		groups, err := reader.GetUserGroupsSnapshot(ctx, workspace, alice)
+		groups, err := reader.GetUserGroups(ctx, workspace, alice)
 		require.NoError(t, err)
 		require.ElementsMatch(t, want, groups)
-		names, err := reader.GetMemberGroupNamesSnapshot(ctx, workspace, alice)
+		names, err := reader.GetMemberGroupNames(ctx, workspace, alice)
 		require.NoError(t, err)
 		require.ElementsMatch(t, want, slices.Collect(maps.Keys(names)))
 	}
 	requirePermissions := func(want ...permission.Permission) {
 		t.Helper()
-		role, err := reader.GetRoleSnapshot(ctx, workspace, "reader")
+		role, err := reader.GetRole(ctx, &store.FindRoleMessage{Workspace: workspace, ResourceID: new("reader")})
 		require.NoError(t, err)
 		require.ElementsMatch(t, want, slices.Collect(maps.Keys(role.Permissions)))
 	}
@@ -167,10 +156,10 @@ func TestSnapshotsBypassCacheInHA(t *testing.T) {
 	requirePermissions(permission.RolesGet)
 }
 
-func TestGetMemberGroupNames(t *testing.T) {
+func TestGroupNameLookups(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	_, s, _ := testcontainer.NewMetadataDB(t)
 
 	const alice, bot = "users/alice@example.com", "serviceAccounts/bot@service.bytebase.com"
 	for _, workspace := range []string{"workspace-a", "workspace-b"} {
@@ -240,28 +229,26 @@ func TestGetMemberGroupNames(t *testing.T) {
 		}
 	}
 
-	snapshot := func() map[string]bool {
-		got, err := s.GetMemberGroupNamesSnapshot(ctx, "workspace-b", alice)
+	// The batch lookup resolves every name as the single one does.
+	for _, workspace := range []string{"workspace-a", "workspace-b"} {
+		var groupNames []string
+		want := map[string]*store.GroupMessage{}
+		for _, identifier := range candidates {
+			name := "groups/" + identifier
+			groupNames = append(groupNames, name)
+			group, err := s.GetGroupByName(ctx, workspace, name)
+			require.NoError(t, err)
+			if group != nil {
+				want[name] = group
+			}
+		}
+		got, err := s.BatchGetGroupsByName(ctx, workspace, groupNames)
 		require.NoError(t, err)
-		return got
+		require.Len(t, got, len(want), workspace)
+		for name, group := range want {
+			require.NotNil(t, got[name], "%s in %s", name, workspace)
+			require.Equal(t, group.ID, got[name].ID, "%s in %s", name, workspace)
+			require.Equal(t, workspace, got[name].Workspace)
+		}
 	}
-	require.Equal(t, names("only-b", "legacy@example.com"), snapshot())
-
-	// A change made by another process reaches only the uncached read at once.
-	_, err := db.ExecContext(ctx, `UPDATE user_group SET payload = '{}' WHERE workspace = 'workspace-b' AND id = 'only-b'`)
-	require.NoError(t, err)
-	fresh, err := s.GetMemberGroupNames(ctx, "workspace-b", alice)
-	require.NoError(t, err)
-	require.Empty(t, fresh)
-	require.Equal(t, names("only-b", "legacy@example.com"), snapshot())
-
-	// A change made by this process reaches both.
-	_, err = s.UpdateGroup(ctx, &store.UpdateGroupMessage{Workspace: "workspace-b", ID: "dev-b", Payload: payload(alice)})
-	require.NoError(t, err)
-	require.Equal(t, names("dev-b", "dev@example.com"), snapshot())
-	_, err = s.CreateGroup(ctx, &store.GroupMessage{Workspace: "workspace-b", ID: "new-b", Payload: payload(alice)})
-	require.NoError(t, err)
-	require.Equal(t, names("dev-b", "dev@example.com", "new-b"), snapshot())
-	require.NoError(t, s.DeleteGroup(ctx, "workspace-b", "dev-b"))
-	require.Equal(t, names("new-b"), snapshot())
 }

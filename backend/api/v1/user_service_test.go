@@ -69,7 +69,6 @@ func TestUserReadsLoadGroupsOncePerRequest(t *testing.T) {
 	require.Equal(t, wantGroups, gotGroups)
 	require.Equal(t, 1, groupLoads())
 
-	stores.PurgeGroupCaches()
 	names := []string{"users/carol@example.com", "users/bob@example.com", "users/alice@example.com", "users/bob@example.com"}
 	batch, err := service.BatchGetUsers(ctx, connect.NewRequest(&v1pb.BatchGetUsersRequest{Names: names}))
 	require.NoError(t, err)

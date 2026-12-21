@@ -67,9 +67,9 @@ func TestSCIMGroupDeleteExposingLegacyIDExceedsSeatLimit(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
-func TestRejectedPathlessGroupReplacePreservesCache(t *testing.T) {
+func TestRejectedPathlessGroupReplaceLeavesGroupUnchanged(t *testing.T) {
 	ctx := t.Context()
-	_, stores, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	_, stores, _ := testcontainer.NewMetadataDB(t)
 	e := newSCIMServer(t, stores, "ws", false)
 	user, err := stores.CreateUser(ctx, &store.UserMessage{Email: "new@example.com"})
 	require.NoError(t, err)
@@ -97,9 +97,6 @@ func TestRejectedPathlessGroupReplacePreservesCache(t *testing.T) {
 	e.ServeHTTP(res, req)
 	require.Equal(t, http.StatusConflict, res.Code, "%s", res.Body.String())
 
-	cached, err := stores.GetGroup(ctx, &store.FindGroupMessage{Workspace: "ws", Email: &group.Email})
-	require.NoError(t, err)
-	require.True(t, proto.Equal(before, cached.Payload), "cached group changed: %v", cached.Payload)
 	stored, err := stores.GetGroup(ctx, &store.FindGroupMessage{Workspace: "ws", ID: &group.ID})
 	require.NoError(t, err)
 	require.True(t, proto.Equal(before, stored.Payload), "stored group changed: %v", stored.Payload)

@@ -255,9 +255,6 @@ func (s *Store) UpdateServiceAccount(ctx context.Context, sa *ServiceAccountMess
 		updated.Project = &project.String
 	}
 
-	// Also update the unified cache if this SA is in there
-	s.userEmailCache.Remove(sa.Email)
-
 	return &updated, nil
 }
 

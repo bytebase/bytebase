@@ -96,3 +96,68 @@ func TestSearchGroups(t *testing.T) {
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	})
 }
+
+func TestBatchGetGroups(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default'), ('other');
+		INSERT INTO user_group (id, workspace, email, name, payload) VALUES
+			('dev-id', 'default', 'dev@example.com', 'Dev', '{"members": [{"member": "users/dev@example.com", "role": "MEMBER"}]}'),
+			('no-email', 'default', NULL, 'No email', '{"members": [{"member": "users/dev@example.com", "role": "MEMBER"}]}'),
+			('ops-id', 'default', 'ops@example.com', 'Ops', '{}'),
+			('other-dev-id', 'other', 'dev@example.com', 'Other dev', '{}'),
+			('other-only-id', 'other', 'other-only@example.com', 'Other only', '{"members": [{"member": "users/dev@example.com", "role": "MEMBER"}]}');
+
+		-- Every query that reads user_group advances the sequence.
+		CREATE SEQUENCE group_loads MINVALUE 0 START 0;
+		SELECT nextval('group_loads');
+		ALTER TABLE user_group RENAME TO user_group_table;
+		CREATE VIEW user_group AS SELECT * FROM user_group_table WHERE (SELECT nextval('group_loads')) > 0;
+	`)
+	require.NoError(t, err)
+	_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), func(policy *storepb.IamPolicy) error {
+		policy.Bindings = []*storepb.Binding{{Role: "roles/workspaceMember", Members: []string{"users/reader@example.com"}}}
+		return nil
+	})
+	require.NoError(t, err)
+	service := &GroupService{store: stores, iamManager: iam.NewManager(stores, false)}
+	groupLoads := func() (n int) {
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT last_value FROM group_loads`).Scan(&n))
+		return n
+	}
+
+	const dev, noEmail, ops = "groups/dev@example.com", "groups/no-email", "groups/ops@example.com"
+	for _, tc := range []struct {
+		name, caller string
+		names, want  []string
+		denied       bool
+	}{
+		{name: "a reader gets every group, in the requested order", caller: "reader@example.com", names: []string{ops, dev, noEmail, dev}, want: []string{"Ops", "Dev", "No email", "Dev"}},
+		{name: "a member gets their groups", caller: "dev@example.com", names: []string{"groups/dev-id", noEmail}, want: []string{"Dev", "No email"}},
+		{name: "a group the caller may not read fails the batch", caller: "dev@example.com", names: []string{dev, ops}, denied: true},
+		{name: "a missing group fails the batch", caller: "reader@example.com", names: []string{dev, "groups/missing@example.com"}},
+		{name: "a group in another workspace is missing", caller: "dev@example.com", names: []string{"groups/other-only@example.com"}},
+	} {
+		denied := false
+		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+		callerCtx = common.WithSetPermissionDenied(callerCtx, func() { denied = true })
+		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: tc.caller})
+		before := groupLoads()
+		resp, err := service.BatchGetGroups(callerCtx, connect.NewRequest(&v1pb.BatchGetGroupsRequest{Names: tc.names}))
+		require.Equal(t, 1, groupLoads()-before, "%s: the groups are read in one query", tc.name)
+		require.Equal(t, tc.denied, denied, tc.name)
+		if tc.want == nil {
+			require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), tc.name)
+			require.ErrorContains(t, err, tc.names[len(tc.names)-1]+`" not found`, tc.name)
+			continue
+		}
+		require.NoError(t, err, tc.name)
+		var titles []string
+		for _, group := range resp.Msg.Groups {
+			titles = append(titles, group.Title)
+		}
+		require.Equal(t, tc.want, titles, tc.name)
+	}
+}

@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -269,6 +270,11 @@ func (s *ReviewConfigService) convertToV1ReviewConfigs(ctx context.Context, revi
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list tag policy"))
 	}
 
+	environments, err := s.store.GetEnvironment(ctx, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get environments"))
+	}
+
 	for _, policy := range tagPolicies {
 		p := &v1pb.TagPolicy{}
 		if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(policy.Payload), p); err != nil {
@@ -285,14 +291,10 @@ func (s *ReviewConfigService) convertToV1ReviewConfigs(ctx context.Context, revi
 			if err != nil {
 				return nil, err
 			}
-			environment, err := s.store.GetEnvironmentByID(ctx, common.GetWorkspaceIDFromContext(ctx), environmentID)
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get environment %s", environmentID))
-			}
-			if environment == nil {
+			if !slices.ContainsFunc(environments.GetEnvironments(), func(e *storepb.EnvironmentSetting_Environment) bool { return e.Id == environmentID }) {
 				continue
 			}
-			config.Resources = append(config.Resources, common.FormatEnvironment(environment.Id))
+			config.Resources = append(config.Resources, common.FormatEnvironment(environmentID))
 		case storepb.Policy_PROJECT:
 			projectID, err := common.GetProjectID(policy.Resource)
 			if err != nil {

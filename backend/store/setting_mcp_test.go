@@ -17,7 +17,7 @@ func TestMCPSettingsWithNoRowAreReadWrite(t *testing.T) {
 	fixture := newStorePostgresFixture(t, "")
 	ctx, s := fixture.ctx, fixture.store
 
-	settings, err := s.GetMCPSettingsUncached(ctx, "default")
+	settings, err := s.GetMCPSettings(ctx, "default")
 	require.NoError(t, err)
 	require.Equal(t, storepb.MCPSetting_READ_WRITE, settings.GetCapability())
 
@@ -27,7 +27,7 @@ func TestMCPSettingsWithNoRowAreReadWrite(t *testing.T) {
 		Value:     &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY},
 	})
 	require.NoError(t, err)
-	settings, err = s.GetMCPSettingsUncached(ctx, "default")
+	settings, err = s.GetMCPSettings(ctx, "default")
 	require.NoError(t, err)
 	require.Equal(t, storepb.MCPSetting_READ_ONLY, settings.GetCapability(), "a saved row is read as saved")
 }

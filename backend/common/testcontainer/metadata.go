@@ -63,13 +63,6 @@ func migrateTemplate(ctx context.Context) error {
 // connections. The copies are not dropped; the container takes them with it.
 func NewMetadataDB(t *testing.T) (*sql.DB, *store.Store, string) {
 	t.Helper()
-	return NewMetadataDBWithCache(t, false)
-}
-
-// NewMetadataDBWithCache is NewMetadataDB with the Store's cache enabled, for the few tests whose
-// subject is the cache itself.
-func NewMetadataDBWithCache(t *testing.T, enableCache bool) (*sql.DB, *store.Store, string) {
-	t.Helper()
 	startMetadata(t)
 	ctx := context.Background()
 	name := fmt.Sprintf("bbtest_%d", metaDatabaseSeq.Add(1))
@@ -80,7 +73,7 @@ func NewMetadataDBWithCache(t *testing.T, enableCache bool) (*sql.DB, *store.Sto
 	dsn := metadataURL(name)
 	db, err := sql.Open("pgx", dsn)
 	require.NoError(t, err)
-	s, err := store.New(ctx, dsn, enableCache)
+	s, err := store.New(ctx, dsn)
 	require.NoError(t, err)
 
 	t.Cleanup(func() {

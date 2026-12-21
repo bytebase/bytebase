@@ -19,10 +19,10 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func setupSemanticTypeTestService(t *testing.T, enableCache bool, roles map[string]string) (*SettingService, *store.Store) {
+func setupSemanticTypeTestService(t *testing.T, roles map[string]string) (*SettingService, *store.Store) {
 	t.Helper()
 	ctx := context.Background()
-	db, stores, _ := testcontainer.NewMetadataDBWithCache(t, enableCache)
+	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('default');`)
 	require.NoError(t, err)
 	for email, role := range roles {
@@ -65,8 +65,7 @@ func TestGetSettingForMCPSessions(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	const salt = "mcp-test-salt-7f3a"
-	// Cache stays on to verify stripping an MCP response does not mutate the cached value.
-	service, stores := setupSemanticTypeTestService(t, true, map[string]string{
+	service, stores := setupSemanticTypeTestService(t, map[string]string{
 		"admin@example.com":  "roles/workspaceAdmin",
 		"dba@example.com":    "roles/workspaceDBA",
 		"member@example.com": "roles/workspaceMember",
@@ -145,7 +144,7 @@ func TestGetSettingForMCPSessions(t *testing.T) {
 
 func TestSemanticTypesSettingV11ValidationAndTerraformRoundTrip(t *testing.T) {
 	t.Parallel()
-	service, _ := setupSemanticTypeTestService(t, false, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	service, _ := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
 	callerCtx := settingCallerContext("admin@example.com", false)
 
 	for _, reserved := range []string{
@@ -197,7 +196,7 @@ func TestSemanticTypesSettingV11ValidationAndTerraformRoundTrip(t *testing.T) {
 
 func TestSemanticTypesSettingV0BackwardCompatibility(t *testing.T) {
 	t.Parallel()
-	service, stores := setupSemanticTypeTestService(t, false, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	service, stores := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
 	callerCtx := settingCallerContext("admin@example.com", false)
 
 	const longSub = "12345678901234567" // 17 bytes (> 16-byte v1.1 limit)

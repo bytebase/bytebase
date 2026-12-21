@@ -114,12 +114,9 @@ func TestSetIamPolicyCompareAndSwap(t *testing.T) {
 	require.Nil(t, projectPolicyMembers(ctx, t, s, "default", "roles/projectDeveloper"))
 }
 
-// The compare has to read the row it is about to write, not a cached copy.
-// Nothing in a server deployment invalidates another process's cache, and the
-// recovery CLI opens its own store against the same database, so a cache can
-// disagree with the row -- and comparing against it would accept exactly the
-// stale write the etag exists to reject.
-func TestSetIamPolicyComparesAgainstTheRowNotTheCache(t *testing.T) {
+// The compare has to read the row it is about to write: another replica can have
+// replaced the policy since the caller read its etag.
+func TestSetIamPolicyRejectsAnEtagAnotherReplicaReplaced(t *testing.T) {
 	t.Parallel()
 	const seedSQL = `
 		INSERT INTO policy (workspace, resource_type, resource, type, payload, inherit_from_parent)
@@ -128,12 +125,11 @@ func TestSetIamPolicyComparesAgainstTheRowNotTheCache(t *testing.T) {
 	fixture := newStorePostgresFixture(t, seedSQL)
 	ctx := fixture.ctx
 
-	cached, err := store.New(ctx, fixture.pgURL, true)
+	replica, err := store.New(ctx, fixture.pgURL)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, cached.Close()) })
+	t.Cleanup(func() { require.NoError(t, replica.Close()) })
 
-	// Warm the cache, then write through a store that does not share it.
-	stale, err := cached.GetProjectIamPolicy(ctx, "default", "project-a")
+	stale, err := replica.GetProjectIamPolicy(ctx, "default", "project-a")
 	require.NoError(t, err)
 	require.NotEmpty(t, stale.Etag)
 
@@ -146,13 +142,7 @@ func TestSetIamPolicyComparesAgainstTheRowNotTheCache(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// The cached read still reports the pre-write etag, which is the whole
-	// hazard; the write must reject it anyway.
-	cachedAfter, err := cached.GetProjectIamPolicy(ctx, "default", "project-a")
-	require.NoError(t, err)
-	require.Equal(t, stale.Etag, cachedAfter.Etag, "the cache is expected to be stale here")
-
-	_, _, err = cached.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
+	_, _, err = replica.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
 		Workspace:    "default",
 		ResourceType: storepb.Policy_PROJECT,
 		Resource:     common.FormatProject("project-a"),
@@ -161,16 +151,14 @@ func TestSetIamPolicyComparesAgainstTheRowNotTheCache(t *testing.T) {
 	})
 	require.ErrorIs(t, err, store.ErrIamPolicyEtagMismatch)
 
-	// Rejecting is only half of it. The caller refetches to pick up the etag it
-	// lost to, and being served the same stale one from here would conflict
-	// again forever -- so the entry the write proved stale is gone.
-	recovered, err := cached.GetProjectIamPolicy(ctx, "default", "project-a")
+	// The refetch a refused caller makes picks up the etag it lost to.
+	recovered, err := replica.GetProjectIamPolicy(ctx, "default", "project-a")
 	require.NoError(t, err)
-	require.NotEqual(t, stale.Etag, recovered.Etag, "the stale cache entry must not survive the conflict")
-	require.Nil(t, projectPolicyMembers(ctx, t, cached, "default", "roles/projectDeveloper"))
+	require.NotEqual(t, stale.Etag, recovered.Etag)
+	require.Nil(t, projectPolicyMembers(ctx, t, replica, "default", "roles/projectDeveloper"))
 
 	// And the retry that etag carries now lands.
-	_, _, err = cached.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
+	_, _, err = replica.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
 		Workspace:    "default",
 		ResourceType: storepb.Policy_PROJECT,
 		Resource:     common.FormatProject("project-a"),
@@ -317,8 +305,7 @@ func TestPatchWorkspaceIamPolicyMerges(t *testing.T) {
 		members["roles/workspaceMember"])
 }
 
-// A merge that reads the policy before the write -- through a cache another
-// node never invalidates -- writes back a policy missing whatever that node
+// A merge that reads the policy before the write writes back a policy missing whatever that node
 // changed. Approving a role grant while an admin revokes someone in the same
 // project put the revoked member back.
 func TestPatchIamPolicyMergesIntoTheStoredPolicy(t *testing.T) {
@@ -331,12 +318,11 @@ func TestPatchIamPolicyMergesIntoTheStoredPolicy(t *testing.T) {
 	ctx := fixture.ctx
 	resource := common.FormatProject("project-a")
 
-	merging, err := store.New(ctx, fixture.pgURL, true)
+	merging, err := store.New(ctx, fixture.pgURL)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, merging.Close()) })
 
-	// This node has read the policy and cached it. Another node then revokes the
-	// developer.
+	// This node has read the policy. Another node then revokes the developer.
 	_, err = merging.GetProjectIamPolicy(ctx, "default", "project-a")
 	require.NoError(t, err)
 
@@ -386,47 +372,4 @@ func TestPatchIamPolicyRollsBackAFailedMutation(t *testing.T) {
 
 	require.Equal(t, []string{"users/dev@example.com"},
 		projectPolicyMembers(ctx, t, s, "default", "roles/projectDeveloper"))
-}
-
-// A write must not publish what it just wrote into the cache. The advisory lock
-// ends with the commit, so two writers can commit in one order and reach the
-// cache in the other, and the loser's snapshot would then sit in the cache
-// until the entry expires -- which is what permission checks read. Observed
-// here without racing goroutines: after a write, the row is changed out of
-// band, and a read that still saw the written value would prove the write had
-// published it.
-func TestSetIamPolicyDoesNotPublishItsOwnWrite(t *testing.T) {
-	t.Parallel()
-	const seedSQL = `
-		INSERT INTO policy (workspace, resource_type, resource, type, payload, inherit_from_parent)
-			VALUES ('default', 'PROJECT', 'projects/project-a', 'IAM', '` + ownerAndDeveloperPolicy + `', FALSE);
-	`
-	fixture := newStorePostgresFixture(t, seedSQL)
-	ctx := fixture.ctx
-
-	cached, err := store.New(ctx, fixture.pgURL, true)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, cached.Close()) })
-
-	_, _, err = cached.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
-		Workspace:    "default",
-		ResourceType: storepb.Policy_PROJECT,
-		Resource:     common.FormatProject("project-a"),
-		Policy:       iamPolicy(t, map[string][]string{"roles/projectOwner": {"users/owner@example.com"}}),
-	})
-	require.NoError(t, err)
-
-	// Stand in for the writer that committed second: the row moves on without
-	// this process's cache being told.
-	_, err = fixture.db.ExecContext(ctx, `
-		UPDATE policy SET payload = $1, updated_at = now()
-		WHERE workspace = 'default' AND resource_type = 'PROJECT'
-		  AND resource = 'projects/project-a' AND type = 'IAM'`,
-		`{"bindings":[{"role":"roles/projectReleaser","members":["users/releaser@example.com"]}]}`)
-	require.NoError(t, err)
-
-	require.Equal(t, []string{"users/releaser@example.com"},
-		projectPolicyMembers(ctx, t, cached, "default", "roles/projectReleaser"),
-		"the write must leave nothing cached, so this read reaches the row")
-	require.Nil(t, projectPolicyMembers(ctx, t, cached, "default", "roles/projectOwner"))
 }

@@ -1172,10 +1172,9 @@ func credentialProofKind(credential *v1pb.CredentialProof) (storepb.LoginAttempt
 // strictly weaker than the factor.
 //
 // Single-use proofs are spent here, in the same step that accepts them, the
-// way the login path spends a recovery code: `user` is the pointer the store's
-// user cache handed out, so consuming one by editing it in place and leaving
-// the write to a caller would desynchronize that cache from the row on every
-// path that then writes nothing, or whose write fails.
+// way the login path spends a recovery code: leaving the write to a caller would
+// keep the proof usable on every path that then writes nothing, or whose write
+// fails.
 func (s *UserService) verifyCredentialProof(ctx context.Context, user *store.UserMessage, credential *v1pb.CredentialProof, touchesFactor bool) error {
 	liveMFA := user.MFAConfig.GetOtpSecret() != ""
 	// GetProof, not the field: a nil credential must land in the default
@@ -1413,7 +1412,7 @@ func convertToUsers(ctx context.Context, stores *store.Store, users []*store.Use
 	for _, user := range users {
 		userNames = append(userNames, common.FormatUserEmail(user.Email))
 	}
-	userGroups, err := stores.BatchGetUserGroupsSnapshot(ctx, workspaceID, userNames)
+	userGroups, err := stores.BatchGetUserGroups(ctx, workspaceID, userNames)
 	if err != nil {
 		return nil, err
 	}

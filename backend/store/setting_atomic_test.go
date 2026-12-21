@@ -19,19 +19,12 @@ import (
 )
 
 // newSettingAtomicFixture boots a real PostgreSQL, migrates the schema, seeds
-// the workspace and an empty WORKSPACE_PROFILE row, and returns a store with
-// the setting cache ENABLED — the production non-HA shape, so the tests also
-// pin that the cache reflects committed state.
+// the workspace and an empty WORKSPACE_PROFILE row.
 func newSettingAtomicFixture(t *testing.T) (context.Context, *sql.DB, *store.Store) {
-	t.Helper()
-	return newSettingAtomicFixtureWithCache(t, true)
-}
-
-func newSettingAtomicFixtureWithCache(t *testing.T, enableCache bool) (context.Context, *sql.DB, *store.Store) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, enableCache)
+	db, s, _ := testcontainer.NewMetadataDB(t)
 
 	_, err := db.ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('default');`)
 	require.NoError(t, err)
@@ -55,7 +48,7 @@ func mustProfile(t *testing.T, setting *store.SettingMessage) *storepb.Workspace
 // TestUpdateSettingAtomicInterleaving pins the lost-update protection: while
 // one update holds the row lock inside its apply callback, a concurrent update
 // to a DIFFERENT field must wait behind it and then merge onto the committed
-// result — both mutations survive in the final row and in the setting cache.
+// result — both mutations survive in the final row.
 // Against a read-then-UpsertSetting implementation this fails: the second
 // update merges onto a stale read and silently reverts the first's field.
 func TestUpdateSettingAtomicInterleaving(t *testing.T) {
@@ -132,18 +125,12 @@ func TestUpdateSettingAtomicInterleaving(t *testing.T) {
 	}
 
 	// Both mutations survive in the database ...
-	fresh, err := s.GetSettingUncached(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
+	fresh, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
 	require.NoError(t, err)
 	freshProfile := mustProfile(t, fresh)
 	require.True(t, freshProfile.EnableMetricCollection, "first update's field must survive")
 	require.True(t, freshProfile.Watermark,
 		"second update's field must survive")
-	// ... and in the setting cache.
-	cached, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
-	require.NoError(t, err)
-	cachedProfile := mustProfile(t, cached)
-	require.True(t, cachedProfile.EnableMetricCollection)
-	require.True(t, cachedProfile.Watermark)
 }
 
 // TestUpdateSettingAtomicApplyAbort pins that an error from apply aborts the
@@ -167,7 +154,7 @@ func TestUpdateSettingAtomicApplyAbort(t *testing.T) {
 		}, nil)
 	require.ErrorIs(t, err, sentinel)
 
-	fresh, err := s.GetSettingUncached(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
+	fresh, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
 	require.NoError(t, err)
 	require.False(t, mustProfile(t, fresh).EnableMetricCollection)
 	cached, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
@@ -254,7 +241,7 @@ func TestUpsertSettingAtomicMergesConcurrentWritesOnAMissingRow(t *testing.T) {
 		}
 	}
 
-	fresh, err := s.GetSettingUncached(ctx, "default", storepb.SettingName_AI)
+	fresh, err := s.GetSetting(ctx, "default", storepb.SettingName_AI)
 	require.NoError(t, err)
 	setting, ok := fresh.Value.(*storepb.AISetting)
 	require.True(t, ok)
@@ -266,13 +253,11 @@ func TestUpsertSettingAtomicMergesConcurrentWritesOnAMissingRow(t *testing.T) {
 	require.Equal(t, "second", cached.Model)
 }
 
-// TestUpdateSettingAtomicPublishOrder pins that the setting cache is published
-// in commit order: while one update is paused between its commit and its cache
-// publish (test hook), a later update must not be able to commit and publish —
-// otherwise the paused update's older value would overwrite the newer one in
-// the cache, serving reverted state until the next refresh. Red against an
-// implementation whose commit releases the row lock before an unordered cache
-// write.
+// TestUpdateSettingAtomicPublishOrder pins that postCommit callbacks run one at a
+// time with the committed value: while one update is paused between its commit
+// and its publish (test hook), a later update must not be able to publish —
+// otherwise the paused update's older value would overwrite the newer one in the
+// state derived from the setting.
 func TestUpdateSettingAtomicPublishOrder(t *testing.T) {
 	t.Parallel()
 	ctx, _, s := newSettingAtomicFixture(t)
@@ -347,7 +332,7 @@ func TestUpdateSettingAtomicPublishOrder(t *testing.T) {
 	// mutex — that is the connection-pool deadlock cycle — so the commit must
 	// land while the first still holds the publish window.
 	require.Eventually(t, func() bool {
-		committed, err := s.GetSettingUncached(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
+		committed, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
 		if err != nil {
 			return false
 		}
@@ -375,14 +360,6 @@ func TestUpdateSettingAtomicPublishOrder(t *testing.T) {
 		}
 	}
 
-	// The served cache must hold the final committed state: the second update
-	// ran after the first's commit, so its merge carries BOTH fields.
-	cached, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
-	require.NoError(t, err)
-	cachedProfile := mustProfile(t, cached)
-	require.True(t, cachedProfile.EnableMetricCollection, "cache must not serve pre-first-update state")
-	require.True(t, cachedProfile.Watermark,
-		"cache must not be overwritten by the earlier committer's stale publish")
 	postCommitMu.Lock()
 	defer postCommitMu.Unlock()
 	require.Len(t, postCommitSeen, 2, "both postCommit callbacks must run")
@@ -394,42 +371,13 @@ func TestUpdateSettingAtomicPublishOrder(t *testing.T) {
 	}
 }
 
-// TestSettingCacheNoFillFromUncachedReads pins that uncached reads do not
-// populate the setting cache: GetSettingUncached (and ListSettings under it)
-// runs outside the publish-ordering mutex, so a fill from that path could
-// cache a pre-commit snapshot after a newer value was already published.
-// Uncached readers must leave publication to the ordered paths.
-func TestSettingCacheNoFillFromUncachedReads(t *testing.T) {
+// TestGetSettingDoesNotWaitForPublish pins that a read never touches the
+// publish-ordering mutex — otherwise every setting read in the process
+// serializes behind a single lock, including while a writer sits in its
+// commit-to-publish window.
+func TestGetSettingDoesNotWaitForPublish(t *testing.T) {
 	t.Parallel()
-	ctx, db, s := newSettingAtomicFixture(t)
-	// Drop the seed's cache entry so the next cached read must fill.
-	s.DeleteCache()
-
-	// An uncached read must not leave a cache entry behind ...
-	_, err := s.GetSettingUncached(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
-	require.NoError(t, err)
-
-	// ... so after an out-of-band change, a cached read serves the new value.
-	_, err = db.ExecContext(ctx, `
-		UPDATE setting SET value = jsonb_set(value, '{enableMetricCollection}', 'true')
-		WHERE workspace = 'default' AND name = 'WORKSPACE_PROFILE';
-	`)
-	require.NoError(t, err)
-
-	cached, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
-	require.NoError(t, err)
-	require.True(t, mustProfile(t, cached).EnableMetricCollection,
-		"GetSetting must not serve a snapshot cached by an uncached read")
-}
-
-// TestGetSettingCacheDisabledNotSerialized pins the HA read path: with the
-// cache disabled (store.New(..., !profile.HA)), GetSetting must go straight to
-// the database and never touch the publish-ordering mutex — otherwise every
-// setting read in an HA process serializes behind a single lock, including
-// while a writer sits in its commit-to-publish window.
-func TestGetSettingCacheDisabledNotSerialized(t *testing.T) {
-	t.Parallel()
-	ctx, _, s := newSettingAtomicFixtureWithCache(t, false)
+	ctx, _, s := newSettingAtomicFixture(t)
 
 	pause := make(chan struct{})
 	resume := make(chan struct{})
@@ -460,8 +408,7 @@ func TestGetSettingCacheDisabledNotSerialized(t *testing.T) {
 		t.Fatal("writer never reached the publish window")
 	}
 
-	// The writer holds the publish mutex; a cache-disabled read must still
-	// complete (it reads committed state and consults no cache).
+	// The writer holds the publish mutex; a read must still complete.
 	readResult := make(chan error, 1)
 	go func() {
 		setting, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
@@ -474,7 +421,7 @@ func TestGetSettingCacheDisabledNotSerialized(t *testing.T) {
 	case err := <-readResult:
 		require.NoError(t, err)
 	case <-time.After(5 * time.Second):
-		t.Fatal("cache-disabled GetSetting blocked behind the publish mutex")
+		t.Fatal("GetSetting blocked behind the publish mutex")
 	}
 
 	close(resume)
@@ -488,8 +435,8 @@ func TestGetSettingCacheDisabledNotSerialized(t *testing.T) {
 
 // TestUpdateSettingAtomicPublishSurvivesCancellation pins that publication
 // completes even when the request context dies right after commit: the write
-// is already durable, so the cache refresh and postCommit must not depend on
-// the caller still listening. Red against a publish path that re-reads on the
+// is already durable, so postCommit must not depend on the caller still
+// listening. Red against a publish path that re-reads on the
 // request context — the canceled read was swallowed and postCommit silently
 // skipped, leaving derived runtime state diverged from the database forever.
 func TestUpdateSettingAtomicPublishSurvivesCancellation(t *testing.T) {
@@ -524,11 +471,6 @@ func TestUpdateSettingAtomicPublishSurvivesCancellation(t *testing.T) {
 
 	require.NotNil(t, observed, "postCommit must run despite request cancellation after commit")
 	require.True(t, observed.EnableMetricCollection, "postCommit must observe the committed state")
-
-	cached, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
-	require.NoError(t, err)
-	require.True(t, mustProfile(t, cached).EnableMetricCollection,
-		"the served cache must reflect the committed write despite request cancellation")
 }
 
 // TestListSettingsSkipsNamesThisBuildDoesNotKnow pins that a setting row a
@@ -568,7 +510,7 @@ func TestListSettingsSkipsNamesThisBuildDoesNotKnow(t *testing.T) {
 // TestListSettingsRefusesAnUnparsedRow pins that a row this build cannot parse
 // fails the read rather than reading back absent.
 //
-// GetSettingUncached reads through this, so a skipped row would reach 24
+// GetSetting reads through this, so a skipped row would reach 24
 // callers as "no such setting" — which resolves to the setting's default, and
 // enforcement would then run one policy while the console showed another. That
 // is BOT-100's defect widened to every setting.
@@ -576,7 +518,7 @@ func TestListSettingsRefusesAnUnparsedRow(t *testing.T) {
 	t.Parallel()
 	// Cache off: the fixture's own write would otherwise serve every read from
 	// memory, and the point is what the database hands back.
-	ctx, db, s := newSettingAtomicFixtureWithCache(t, false)
+	ctx, db, s := newSettingAtomicFixture(t)
 
 	// By hand, because no store call writes a value its own message rejects.
 	_, err := db.ExecContext(ctx,
@@ -586,7 +528,7 @@ func TestListSettingsRefusesAnUnparsedRow(t *testing.T) {
 	_, err = s.ListSettings(ctx, &store.FindSettingMessage{Workspace: "default"})
 	require.Error(t, err, "an unparseable row fails the list")
 
-	setting, err := s.GetSettingUncached(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
+	setting, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
 	require.Error(t, err, "the read must not report a row it cannot parse as absent")
 	require.Nil(t, setting)
 }
@@ -601,8 +543,7 @@ func TestListSettingsRefusesAnUnparsedRow(t *testing.T) {
 // announcements erased.
 func TestUpdateSettingAtomicRefusesAnUnparsedRow(t *testing.T) {
 	t.Parallel()
-	// Cache off: the point is what the locked row hands the writer.
-	ctx, db, s := newSettingAtomicFixtureWithCache(t, false)
+	ctx, db, s := newSettingAtomicFixture(t)
 
 	// By hand, because no store call writes a value its own message rejects.
 	_, err := db.ExecContext(ctx,
@@ -622,92 +563,4 @@ func TestUpdateSettingAtomicRefusesAnUnparsedRow(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(ctx,
 		`SELECT value::text FROM setting WHERE name = 'WORKSPACE_PROFILE' AND workspace = 'default'`).Scan(&stored))
 	require.Contains(t, stored, "externalUrl", "the refused write must leave the row as it found it")
-}
-
-// The first fill is held inside the lock until every other read has missed
-// the cache, so each of them waits for the lock and then looks again.
-func TestSimultaneousSettingMissesReadTheDatabaseOnce(t *testing.T) {
-	t.Parallel()
-	ctx, _, s := newSettingAtomicFixture(t)
-	s.DeleteCache()
-	var misses, fills atomic.Int32
-	firstFillStarted := make(chan struct{})
-	releaseFirstFill := make(chan struct{})
-	s.SetSettingMissHookForTest(func() { misses.Add(1) })
-	s.SetSettingFillHookForTest(func() {
-		if fills.Add(1) == 1 {
-			close(firstFillStarted)
-			<-releaseFirstFill
-		}
-	})
-	results := make(chan error, 5)
-	read := func() {
-		_, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
-		results <- err
-	}
-
-	go read()
-	<-firstFillStarted
-	for range 4 {
-		go read()
-	}
-	require.Eventually(t, func() bool { return misses.Load() == 5 }, 10*time.Second, time.Millisecond)
-	close(releaseFirstFill)
-	for range 5 {
-		require.NoError(t, <-results)
-	}
-
-	require.Equal(t, int32(1), fills.Load())
-}
-
-// Colliding keys: WORKSPACE_PROFILE in two workspaces, with the second read
-// waiting behind the first workspace's fill.
-func TestSettingFillWaitingBehindAnotherWorkspaceReadsItsOwnRow(t *testing.T) {
-	t.Parallel()
-	ctx, db, s := newSettingAtomicFixture(t)
-	_, err := db.ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('other');`)
-	require.NoError(t, err)
-	_, err = s.UpsertSetting(ctx, &store.SettingMessage{
-		Name:      storepb.SettingName_WORKSPACE_PROFILE,
-		Workspace: "other",
-		Value:     &storepb.WorkspaceProfileSetting{DisallowPasswordSignin: true},
-	})
-	require.NoError(t, err)
-	s.DeleteCache()
-	var misses, fills atomic.Int32
-	firstFillStarted := make(chan struct{})
-	releaseFirstFill := make(chan struct{})
-	s.SetSettingMissHookForTest(func() { misses.Add(1) })
-	s.SetSettingFillHookForTest(func() {
-		if fills.Add(1) == 1 {
-			close(firstFillStarted)
-			<-releaseFirstFill
-		}
-	})
-	type readResult struct {
-		setting *store.SettingMessage
-		err     error
-	}
-	read := func(workspace string, results chan<- readResult) {
-		setting, err := s.GetSetting(ctx, workspace, storepb.SettingName_WORKSPACE_PROFILE)
-		results <- readResult{setting: setting, err: err}
-	}
-
-	defaultResult, otherResult := make(chan readResult, 1), make(chan readResult, 1)
-	go read("default", defaultResult)
-	<-firstFillStarted
-	go read("other", otherResult)
-	require.Eventually(t, func() bool { return misses.Load() == 2 }, 10*time.Second, time.Millisecond)
-	close(releaseFirstFill)
-
-	other := <-otherResult
-	require.NoError(t, other.err)
-	require.True(t, mustProfile(t, other.setting).DisallowPasswordSignin)
-	first := <-defaultResult
-	require.NoError(t, first.err)
-	require.False(t, mustProfile(t, first.setting).DisallowPasswordSignin)
-	require.Equal(t, int32(2), fills.Load())
-	cached, err := s.GetSetting(ctx, "default", storepb.SettingName_WORKSPACE_PROFILE)
-	require.NoError(t, err)
-	require.False(t, mustProfile(t, cached).DisallowPasswordSignin)
 }

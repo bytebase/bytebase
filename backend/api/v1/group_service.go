@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"sync"
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
@@ -58,18 +59,43 @@ func (s *GroupService) GetGroup(ctx context.Context, req *connect.Request[v1pb.G
 
 // BatchGetGroups get groups in batch.
 func (s *GroupService) BatchGetGroups(ctx context.Context, request *connect.Request[v1pb.BatchGetGroupsRequest]) (*connect.Response[v1pb.BatchGetGroupsResponse], error) {
+	user, ok := GetUserFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("user not found"))
+	}
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	groups, err := s.store.BatchGetGroupsByName(ctx, workspaceID, request.Msg.Names)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	// One check answers for every group the user is not a member of.
+	canGetAny := sync.OnceValues(func() (bool, error) {
+		return s.iamManager.CheckPermission(ctx, permission.GroupsGet, user, workspaceID)
+	})
 	response := &v1pb.BatchGetGroupsResponse{}
 	for _, name := range request.Msg.Names {
-		group, err := s.GetGroup(ctx, connect.NewRequest(&v1pb.GetGroupRequest{Name: name}))
-		if err != nil {
-			// Missing and forbidden answer alike: a different code would tell the
-			// caller a group exists that they may not read.
-			if code := connect.CodeOf(err); code == connect.CodeNotFound || code == connect.CodePermissionDenied {
-				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("group %q not found", name))
+		// Missing and forbidden answer alike: a different code would tell the
+		// caller a group exists that they may not read.
+		notFound := connect.NewError(connect.CodeNotFound, errors.Errorf("group %q not found", name))
+		group := groups[name]
+		if group == nil {
+			return nil, notFound
+		}
+		if getMemberInGroup(user, group) == nil {
+			ok, err := canGetAny()
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check permission"))
 			}
+			if !ok {
+				common.SetPermissionDenied(ctx)
+				return nil, notFound
+			}
+		}
+		v1Group, err := s.convertToV1Group(group)
+		if err != nil {
 			return nil, err
 		}
-		response.Groups = append(response.Groups, group.Msg)
+		response.Groups = append(response.Groups, v1Group)
 	}
 	return connect.NewResponse(response), nil
 }

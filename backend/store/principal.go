@@ -82,10 +82,6 @@ func (s *Store) BatchGetUsersByIDs(ctx context.Context, ids []int) ([]*UserMessa
 // GetUserByEmail gets the user by email, including a deactivated one. It returns
 // nil if no user has the email.
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (*UserMessage, error) {
-	if v, ok := s.userEmailCache.Get(email); ok && s.enableCache {
-		return v, nil
-	}
-
 	users, err := s.BatchGetUsersByEmails(ctx, "" /* workspace */, []string{email})
 	if err != nil {
 		return nil, err
@@ -166,9 +162,6 @@ func (s *Store) BatchGetUsersByEmails(ctx context.Context, workspace string, ema
 		return nil, errors.Wrapf(err, "failed to scan rows")
 	}
 
-	for _, user := range users {
-		s.userEmailCache.Add(user.Email, user)
-	}
 	return users, nil
 }
 
@@ -189,9 +182,6 @@ func (s *Store) ListUsers(ctx context.Context, find *FindUserMessage) ([]*UserMe
 		return nil, err
 	}
 
-	for _, user := range users {
-		s.userEmailCache.Add(user.Email, user)
-	}
 	return users, nil
 }
 
@@ -359,7 +349,6 @@ func (s *Store) ConsumeRecoveryCode(ctx context.Context, userID int, code string
 		}
 		return false, errors.Wrapf(err, "failed to consume recovery code")
 	}
-	s.userEmailCache.Remove(email)
 	return true, nil
 }
 
@@ -403,7 +392,6 @@ func (s *Store) SetPendingMFAState(ctx context.Context, userID int, tempOtpSecre
 	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(&email); err != nil {
 		return errors.Wrapf(err, "failed to set pending mfa state")
 	}
-	s.userEmailCache.Remove(email)
 	return nil
 }
 
@@ -460,7 +448,6 @@ func (s *Store) UpdateUserMFAConfigIfPending(ctx context.Context, userID int, ex
 		return nil, err
 	}
 
-	s.userEmailCache.Add(updatedUser.Email, updatedUser)
 	return updatedUser, nil
 }
 
@@ -556,7 +543,6 @@ func (s *Store) CreateUserWithMembership(ctx context.Context, create *UserMessag
 		return nil, err
 	}
 
-	s.userEmailCache.Add(user.Email, user)
 	return user, nil
 }
 
@@ -590,13 +576,7 @@ func (s *Store) admitPrincipal(ctx context.Context, email, workspace string, ins
 	if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	if workspace != "" {
-		s.evictIamPolicyCache(workspace, storepb.Policy_WORKSPACE, common.FormatWorkspace(workspace))
-	}
-	return nil
+	return tx.Commit()
 }
 
 // Lock the optional SSO grant and all affected seat counts before changing
@@ -749,8 +729,6 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 		return nil, err
 	}
 
-	s.userEmailCache.Remove(currentUser.Email)
-	s.userEmailCache.Add(updatedUser.Email, updatedUser)
 	return updatedUser, nil
 }
 
@@ -808,12 +786,6 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 	// 2. Update Policies
 	// Update IAM policies: bindings->members array contains user references
 	// Update MASKING_EXEMPTION policies: exemptions->members field contains user references
-	var invalidatedPolicies []struct {
-		Workspace    string
-		ResourceType storepb.Policy_Resource
-		Resource     string
-		Type         storepb.Policy_Type
-	}
 
 	// 3a. Update IAM policy bindings
 	iamPolicySQL := `
@@ -852,42 +824,11 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 			  FROM jsonb_array_elements(payload->'bindings') AS binding,
 				   jsonb_array_elements_text(binding->'members') AS member
 			  WHERE member = $1
-		  )
-		RETURNING workspace, resource_type, resource, type`
+		  )`
 
-	rows, err := tx.QueryContext(ctx, iamPolicySQL, oldUserRef, newUserRef, storepb.Policy_IAM.String())
-	if err != nil {
+	if _, err := tx.ExecContext(ctx, iamPolicySQL, oldUserRef, newUserRef, storepb.Policy_IAM.String()); err != nil {
 		return nil, errors.Wrapf(err, "failed to update IAM policies")
 	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var workspace, resourceTypeStr, resource, typeStr string
-		if err := rows.Scan(&workspace, &resourceTypeStr, &resource, &typeStr); err != nil {
-			return nil, errors.Wrapf(err, "failed to scan updated IAM policy")
-		}
-
-		var invalidation struct {
-			Workspace    string
-			ResourceType storepb.Policy_Resource
-			Resource     string
-			Type         storepb.Policy_Type
-		}
-		invalidation.Workspace = workspace
-		invalidation.Resource = resource
-
-		if val, ok := storepb.Policy_Resource_value[resourceTypeStr]; ok {
-			invalidation.ResourceType = storepb.Policy_Resource(val)
-		}
-		if val, ok := storepb.Policy_Type_value[typeStr]; ok {
-			invalidation.Type = storepb.Policy_Type(val)
-		}
-		invalidatedPolicies = append(invalidatedPolicies, invalidation)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
 
 	// 3b. Update MASKING_EXEMPTION policy exemptions
 	maskingPolicySQL := `
@@ -930,42 +871,11 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 			  FROM jsonb_array_elements(payload->'exemptions') AS exemption,
 			       jsonb_array_elements_text(exemption->'members') AS member
 			  WHERE member = $1
-		  )
-		RETURNING workspace, resource_type, resource, type`
+		  )`
 
-	rows, err = tx.QueryContext(ctx, maskingPolicySQL, oldUserRef, newUserRef, storepb.Policy_MASKING_EXEMPTION.String())
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to update MASKING_EXCEPTION policies")
+	if _, err := tx.ExecContext(ctx, maskingPolicySQL, oldUserRef, newUserRef, storepb.Policy_MASKING_EXEMPTION.String()); err != nil {
+		return nil, errors.Wrapf(err, "failed to update MASKING_EXEMPTION policies")
 	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var workspace, resourceTypeStr, resource, typeStr string
-		if err := rows.Scan(&workspace, &resourceTypeStr, &resource, &typeStr); err != nil {
-			return nil, errors.Wrapf(err, "failed to scan updated MASKING_EXEMPTION policy")
-		}
-
-		var invalidation struct {
-			Workspace    string
-			ResourceType storepb.Policy_Resource
-			Resource     string
-			Type         storepb.Policy_Type
-		}
-		invalidation.Workspace = workspace
-		invalidation.Resource = resource
-
-		if val, ok := storepb.Policy_Resource_value[resourceTypeStr]; ok {
-			invalidation.ResourceType = storepb.Policy_Resource(val)
-		}
-		if val, ok := storepb.Policy_Type_value[typeStr]; ok {
-			invalidation.Type = storepb.Policy_Type(val)
-		}
-		invalidatedPolicies = append(invalidatedPolicies, invalidation)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
 
 	if err := updateReference("UPDATE saved_query_star SET principal = $1 WHERE principal = $2"); err != nil {
 		return nil, err
@@ -1148,20 +1058,6 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-
-	// 6. Update caches
-	s.userEmailCache.Remove(user.Email)
-
-	// Invalidate policy cache for updated policies
-	for _, p := range invalidatedPolicies {
-		s.policyCache.Remove(getPolicyCacheKey(p.Workspace, p.ResourceType, p.Resource, p.Type))
-	}
-
-	// Purge all group caches — email change is rare and affects groups cross-workspace.
-	s.PurgeGroupCaches()
-
-	// Re-populate user cache
-	s.userEmailCache.Add(updatedUser.Email, updatedUser)
 
 	return updatedUser, nil
 }

@@ -114,7 +114,7 @@ type fakeMCPCeilingReader struct {
 	fn func(ctx context.Context, workspace string) (*storepb.MCPSetting, error)
 }
 
-func (f fakeMCPCeilingReader) GetMCPSettingsUncached(ctx context.Context, workspace string) (*storepb.MCPSetting, error) {
+func (f fakeMCPCeilingReader) GetMCPSettings(ctx context.Context, workspace string) (*storepb.MCPSetting, error) {
 	return f.fn(ctx, workspace)
 }
 
@@ -380,7 +380,7 @@ func TestRefreshTokenLoggingSuccessAndFailures(t *testing.T) {
 			consumed, err := f.stores.ConsumeOAuth2RefreshToken(ctx, f.clientID, auth.HashToken(rawRace))
 			require.NoError(t, err)
 			require.True(t, consumed)
-			return origCeiling.GetMCPSettingsUncached(ctx, ws)
+			return origCeiling.GetMCPSettings(ctx, ws)
 		}}
 		status, body = f.postForm("/api/oauth2/token", url.Values{
 			"grant_type":    {"refresh_token"},
@@ -832,7 +832,7 @@ func TestMCPCeilingReaderContract(t *testing.T) {
 	require.NoError(t, err)
 
 	// Missing row defaults to READ_WRITE (matches CreateWorkspace without an MCP setting row).
-	settings, err := reader.GetMCPSettingsUncached(ctx, "ws-without-row")
+	settings, err := reader.GetMCPSettings(ctx, "ws-without-row")
 	require.NoError(t, err)
 	require.NotNil(t, settings)
 	require.Equal(t, storepb.MCPSetting_READ_WRITE, settings.Capability)
@@ -844,7 +844,7 @@ func TestMCPCeilingReaderContract(t *testing.T) {
 		Value:     &storepb.MCPSetting{Capability: storepb.MCPSetting_DISABLED},
 	})
 	require.NoError(t, err)
-	settings, err = reader.GetMCPSettingsUncached(ctx, workspaceID)
+	settings, err = reader.GetMCPSettings(ctx, workspaceID)
 	require.NoError(t, err)
 	require.NotNil(t, settings)
 	require.Equal(t, storepb.MCPSetting_DISABLED, settings.Capability)
@@ -856,7 +856,7 @@ func TestMCPCeilingReaderContract(t *testing.T) {
 		Value:     &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY},
 	})
 	require.NoError(t, err)
-	settings, err = reader.GetMCPSettingsUncached(ctx, workspaceID)
+	settings, err = reader.GetMCPSettings(ctx, workspaceID)
 	require.NoError(t, err)
 	require.NotNil(t, settings)
 	require.Equal(t, storepb.MCPSetting_READ_ONLY, settings.Capability)
@@ -864,7 +864,7 @@ func TestMCPCeilingReaderContract(t *testing.T) {
 	// Store lookup failure returns (nil, err).
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()
-	settings, err = reader.GetMCPSettingsUncached(canceledCtx, workspaceID)
+	settings, err = reader.GetMCPSettings(canceledCtx, workspaceID)
 	require.Error(t, err)
 	require.Nil(t, settings)
 }

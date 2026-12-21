@@ -115,7 +115,7 @@ func (s *IssueService) checkAReviewerRuns(ctx context.Context) error {
 		return nil
 	}
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	aiSetting, err := s.store.GetAISettingUncached(ctx, workspaceID)
+	aiSetting, err := s.store.GetAISetting(ctx, workspaceID)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get AI setting"))
 	}
@@ -208,7 +208,7 @@ func startReview(ctx context.Context, profile *config.Profile, stores *store.Sto
 // run resolves that run's findings on the old SQL.
 func aiReviewStarts(ctx context.Context, stores *store.Store, issue *store.IssueMessage) (bool, error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	aiSetting, err := stores.GetAISettingUncached(ctx, workspaceID)
+	aiSetting, err := stores.GetAISetting(ctx, workspaceID)
 	if err != nil {
 		return false, errors.Wrapf(err, "failed to get AI setting")
 	}

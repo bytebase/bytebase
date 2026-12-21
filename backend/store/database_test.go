@@ -19,7 +19,7 @@ const inheritedEnvironmentSeed = `
 func TestGetDatabaseInheritsInstanceEnvironment(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	db, s, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, inheritedEnvironmentSeed)
 	require.NoError(t, err)
 	requireEnvironment := func(environment string) {
@@ -46,7 +46,7 @@ func TestGetDatabaseInheritsInstanceEnvironment(t *testing.T) {
 func TestGetDatabaseOfArchivedInstance(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	db, s, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, inheritedEnvironmentSeed)
 	require.NoError(t, err)
 	requireFound := func(found, showDeleted bool) {
