@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
@@ -156,6 +158,22 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 			newTable, auth.MCPCeilingLocation))
 	}
 	return nil
+}
+
+// refuseScriptOutsideMCPProjects holds a script to the allowed projects before
+// the user is asked to run it. The run checks each statement again, and reports
+// why a script cannot be analyzed.
+func (s *SQLService) refuseScriptOutsideMCPProjects(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, script, schema string) error {
+	limit, err := mcpProjectLimitFromContext(ctx)
+	if err != nil || limit == nil {
+		return err
+	}
+	spans, err := s.queryEnv().ScriptSpans(ctx, instance, database, script, schema)
+	if err != nil {
+		slog.Debug("failed to analyze a script before asking the user to run it", log.BBError(err))
+		return nil
+	}
+	return s.refuseStatementOutsideMCPProjects(ctx, instance, database, spans)
 }
 
 // readsTables reports whether every span is a SELECT that reads a table, found

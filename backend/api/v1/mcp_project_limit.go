@@ -15,6 +15,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
@@ -33,8 +34,8 @@ type mcpProjectLimitEntry struct {
 	// sharedInstance refuses a request on an instance that holds a database
 	// of a project not allowed (R4).
 	sharedInstance bool
-	// refused refuses the method under selected projects.
-	refused bool
+	// refused, when set, is why the method is refused under selected projects.
+	refused string
 	// filter removes items of projects not allowed from the response (R2) and
 	// returns their names.
 	filter func(resp any, allowed func(project string) bool) (hidden []string)
@@ -90,7 +91,7 @@ var mcpProjectLimitTable = map[string]mcpProjectLimitEntry{
 
 	v1connect.InstanceServiceGetInstanceProcedure:        mcpLimitWorkspace,
 	v1connect.InstanceServiceListInstancesProcedure:      mcpLimitWorkspace,
-	v1connect.InstanceServiceCreateInstanceProcedure:     {refused: true},
+	v1connect.InstanceServiceCreateInstanceProcedure:     {refused: "a new instance can hold databases of a project this workspace keeps out of MCP"},
 	v1connect.InstanceServiceSyncInstanceProcedure:       {workspace: true, sharedInstance: true},
 	v1connect.InstanceServiceBatchSyncInstancesProcedure: {workspace: true, sharedInstance: true},
 
@@ -284,16 +285,38 @@ func (e mcpProjectLimitEntry) listNote(msg any) string {
 		"A workspace admin can change the projects under " + auth.MCPCeilingLocation + "."
 }
 
+// NewMCPProjectLimitCheck returns the interceptor's check, for an MCP tool that
+// refuses a write before it asks the user to confirm it.
+func NewMCPProjectLimitCheck(stores *store.Store) func(ctx context.Context, workspace string, settings *storepb.MCPSetting, procedure string, request proto.Message) error {
+	in := &mcpProjectLimitInterceptor{store: stores}
+	return func(ctx context.Context, workspace string, settings *storepb.MCPSetting, procedure string, request proto.Message) error {
+		ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, workspace)
+		limit, err := mcpProjectLimitFromContext(withMCPSettings(ctx, settings))
+		if err != nil || limit == nil {
+			return err
+		}
+		_, err = in.check(ctx, limit, procedure, request)
+		return err
+	}
+}
+
 func mcpProjectLimitRefusal(procedure string) error {
+	return mcpProjectLimitRefusalBecause(procedure, "it reaches a project this workspace keeps out of MCP")
+}
+
+func mcpProjectLimitRefusalBecause(procedure, reason string) error {
 	return connect.NewError(connect.CodePermissionDenied, errors.Errorf(
-		"%s is not available to this MCP session because it reaches a project this workspace keeps out of MCP. A workspace admin chooses the projects MCP may reach under %s",
-		procedure, auth.MCPCeilingLocation))
+		"%s is not available to this MCP session because %s. A workspace admin chooses the projects MCP may reach under %s",
+		procedure, reason, auth.MCPCeilingLocation))
 }
 
 func (in *mcpProjectLimitInterceptor) check(ctx context.Context, limit *mcpProjectLimit, procedure string, msg any) (mcpProjectLimitEntry, error) {
 	entry, ok := mcpProjectLimitTable[procedure]
-	if !ok || entry.refused {
+	if !ok {
 		return entry, mcpProjectLimitRefusal(procedure)
+	}
+	if entry.refused != "" {
+		return entry, mcpProjectLimitRefusalBecause(procedure, entry.refused)
 	}
 	resources, err := populateRawResources(ctx, in.store, msg, procedure)
 	if err != nil {

@@ -102,6 +102,17 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	a.True(result.isError, result.text)
 	a.Contains(result.text, "keeps out of MCP")
 
+	// A write the limit refuses is refused before the user is asked to run it.
+	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
+	user := &formAnswerer{answer: &mcp.ElicitResult{Action: "accept", Content: map[string]any{"choice": "run"}}}
+	writer := openMCPSessionWithOptions(ctx, t, ctl, token, &mcp.ClientOptions{ElicitationHandler: user.handle})
+	t.Cleanup(func() { writer.Close() })
+	result = queryDatabaseOnSession(ctx, t, writer, allowedName, "INSERT INTO t VALUES (2)")
+	a.True(result.isError, result.text)
+	a.Contains(result.text, "cannot tell which databases")
+	a.NotContains(result.text, "cannot always tell which statements")
+	a.Empty(user.asked())
+
 	// "ed" is part of both databases' names.
 	result = queryDatabaseOnSession(ctx, t, session, "ed", "SELECT * FROM t")
 	a.True(result.isError, result.text)
@@ -144,6 +155,13 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	status, raw = callAPI("DatabaseService/ListDatabases", map[string]any{"parent": allowed.Name})
 	a.Equal(200, status, raw)
 	a.NotContains(raw, "may be incomplete")
+
+	// With every project on the instance allowed, the write asks and runs.
+	a.NoError(ctl.limitMCPToProjects(ctx, allowed.Name, excluded.Name))
+	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
+	result = queryDatabaseOnSession(ctx, t, writer, allowedName, "INSERT INTO t VALUES (2)")
+	a.False(result.isError, result.text)
+	a.Len(user.asked(), 1)
 
 	// Tightening the list binds the open session's next call.
 	a.NoError(ctl.limitMCPToProjects(ctx, excluded.Name))

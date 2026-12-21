@@ -127,6 +127,8 @@ func (*approvalRulesChange) confirmedProcedure() string {
 }
 func (*approvalRulesChange) confirmedResource() string { return approvalSettingName }
 
+func (c *approvalRulesChange) confirmedRequest() proto.Message { return c.request }
+
 func (*approvalRulesChange) requiredFeature() v1pb.PlanFeature {
 	return v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW
 }
@@ -1332,7 +1334,7 @@ func changeTooLong(needed, room int, tooLong string, rules adminRules, link stri
 // confirmAdminChange asks the user to confirm w, or reads their answer. It
 // returns the result that ends the call, or nil when the user chose the action and
 // what the form showed still reads as it did when they were asked.
-func (s *Server) confirmAdminChange(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, digest []byte, form *adminForm, subject adminSubject, unasked unaskedWrite, shown string) *mcp.CallToolResult {
+func (s *Server) confirmAdminChange(ctx context.Context, req *mcp.CallToolRequest, w askedWrite, digest []byte, form *adminForm, subject adminSubject, unasked unaskedWrite, shown string) *mcp.CallToolResult {
 	reply, answered := s.signedReply(ctx, req, w, digest)
 	if !answered {
 		return s.askToConfirm(ctx, w, digest, form.message, confirmChoice{action: subject.action(), description: form.description}, unasked)

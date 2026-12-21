@@ -9,9 +9,11 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -60,6 +62,10 @@ func (*justInTimeChange) confirmedProcedure() string {
 }
 
 func (c *justInTimeChange) confirmedResource() string { return c.project }
+
+func (c *justInTimeChange) confirmedRequest() proto.Message {
+	return &v1pb.UpdateProjectRequest{Project: &v1pb.Project{Name: c.project}}
+}
 
 func (c *justInTimeChange) state() string {
 	if c.enabled {

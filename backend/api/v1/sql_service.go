@@ -401,6 +401,9 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	// After the data source checks, so a request they refuse is refused before
 	// the user is asked.
 	if mcpWrite && !mcpWriteConfirmed(ctx, request) {
+		if err := s.refuseScriptOutsideMCPProjects(ctx, instance, database, statement, request.GetSchema()); err != nil {
+			return nil, err
+		}
 		return nil, mcpConfirmationRequired(database, request.GetSchema())
 	}
 	driver, err := s.dbFactory.GetDataSourceDriver(ctx, instance, dataSource, db.ConnectionContext{

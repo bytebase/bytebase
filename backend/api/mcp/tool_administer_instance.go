@@ -65,6 +65,8 @@ func (c *instanceCreation) confirmedResource() string {
 	return common.FormatProjectInstance(c.projectID, c.request.GetInstanceId())
 }
 
+func (c *instanceCreation) confirmedRequest() proto.Message { return c.request }
+
 func (c *instanceCreation) dataSource() *v1pb.DataSource {
 	return c.request.GetInstance().GetDataSources()[0]
 }

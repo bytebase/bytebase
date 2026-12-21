@@ -66,7 +66,7 @@ func TestConfirmedToolsRefuseAnUnlicensedWriteAsItsHandlerDoes(t *testing.T) {
 	require.NoError(t, err)
 	_, settings := v1connect.NewSettingServiceHandler(apiv1.NewSettingService(stores, &config.Profile{}, licenses, iamManager))
 	_, policies := v1connect.NewOrgPolicyServiceHandler(apiv1.NewOrgPolicyService(stores, licenses, iamManager))
-	production, err := NewServer(stores, &config.Profile{Mode: common.ReleaseModeDev}, revalidationSecret, nil, licenses)
+	production, err := NewServer(stores, &config.Profile{Mode: common.ReleaseModeDev}, revalidationSecret, nil, licenses, nil)
 	require.NoError(t, err)
 	free, err := licenses.LoadSubscriptionFromDB(ctx, "ws-test")
 	require.NoError(t, err)

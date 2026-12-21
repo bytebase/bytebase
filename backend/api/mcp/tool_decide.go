@@ -13,10 +13,12 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/audit"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -88,6 +90,13 @@ func (d *issueDecision) verb() string {
 func (d *issueDecision) confirmedProcedure() string { return d.procedure }
 
 func (d *issueDecision) confirmedResource() string { return d.issue }
+
+func (d *issueDecision) confirmedRequest() proto.Message {
+	if d.procedure == v1connect.IssueServiceApproveIssueProcedure {
+		return &v1pb.ApproveIssueRequest{Name: d.issue}
+	}
+	return &v1pb.RejectIssueRequest{Name: d.issue}
+}
 
 func (d *issueDecision) pastTense() string {
 	if d.procedure == v1connect.IssueServiceApproveIssueProcedure {

@@ -725,6 +725,34 @@ func TestConfirmedToolsRefuseAnUnaskedAnswerWithoutALicense(t *testing.T) {
 	}
 }
 
+func TestConfirmedToolsCheckTheProjectLimitBeforeAsking(t *testing.T) {
+	const reason = "it reaches a project this workspace keeps out of MCP"
+	for _, tool := range confirmedTools(t) {
+		t.Run(tool.name, func(t *testing.T) {
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			s, gated, session := connectToGatedServer(t, tool.api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user)
+			s.checkProjectLimit = func(_ context.Context, workspace string, settings *storepb.MCPSetting, procedure string, request proto.Message) error {
+				require.Equal(t, "ws-test", workspace)
+				require.Equal(t, storepb.MCPSetting_READ_WRITE, settings.GetCapability())
+				require.Equal(t, tool.procedure, procedure)
+				want, err := decodeRequest(procedure, []byte("{}"))
+				require.NoError(t, err)
+				require.IsType(t, want, request)
+				return connect.NewError(connect.CodePermissionDenied, errors.New(reason))
+			}
+
+			res := callConfirmedTool(t, session, tool.call)
+			require.True(t, res.IsError)
+			refused := resultToolError(t, res)
+			require.Equal(t, "PERMISSION_DENIED", refused.Code)
+			require.Equal(t, tool.notDone+": "+reason, refused.Message)
+			require.Contains(t, refused.Suggestion, tool.console)
+			require.Zero(t, user.asked.Load())
+			require.Zero(t, gated.attempted.Load())
+		})
+	}
+}
+
 func TestUnlicensedWriteLeavesTheCeilingUnread(t *testing.T) {
 	stores, license := newCeilingStore(storepb.MCPSetting_READ_ONLY), &testLicense{}
 	license.remove()

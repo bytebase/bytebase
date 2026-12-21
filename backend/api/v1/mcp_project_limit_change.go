@@ -73,7 +73,7 @@ func (in *mcpProjectLimitInterceptor) refuseSharedInstances(ctx context.Context,
 		return connect.NewError(connect.CodeInternal, err)
 	}
 	if len(shared) > 0 {
-		return mcpProjectLimitRefusal(procedure)
+		return mcpProjectLimitRefusalBecause(procedure, "it acts on an instance that also holds databases of a project this workspace keeps out of MCP")
 	}
 	return nil
 }

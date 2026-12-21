@@ -17,6 +17,7 @@ import (
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -62,6 +63,11 @@ type Server struct {
 	// NewServer binds it and tests replace it.
 	checkFeature func(ctx context.Context, workspace string, feature v1pb.PlanFeature) error
 
+	// checkProjectLimit is the internal chain's check of a request against the
+	// projects MCP may reach. It needs the concrete store, so NewServer takes
+	// it and tests replace it.
+	checkProjectLimit ProjectLimitCheck
+
 	// planCheckPollBudgetOverride lets tests shorten the plan-check poll budget.
 	// Zero means use the default (planCheckPollBudget).
 	planCheckPollBudgetOverride time.Duration
@@ -86,6 +92,10 @@ type serverStore interface {
 	CreateAuditLog(context.Context, string, *storepb.AuditLog) error
 }
 
+// ProjectLimitCheck refuses, with PermissionDenied, a request to procedure that
+// reaches past the projects settings allow MCP.
+type ProjectLimitCheck func(ctx context.Context, workspace string, settings *storepb.MCPSetting, procedure string, request proto.Message) error
+
 // NewServer creates a new MCP server. internalAPI is the internal API handler
 // chain tool calls dispatch to in memory; it is never bound to a listener.
 // It takes the concrete store; tests reach newServerWithStore with a fake.
@@ -95,7 +105,7 @@ type serverStore interface {
 // holding a nil pointer, which no later nil test catches, so without this the
 // failure moves from a returned error here to a nil-receiver panic on the first
 // ceiling read inside authMiddleware.
-func NewServer(stores *store.Store, profile *config.Profile, secret string, internalAPI http.Handler, licenses *enterprise.LicenseService) (*Server, error) {
+func NewServer(stores *store.Store, profile *config.Profile, secret string, internalAPI http.Handler, licenses *enterprise.LicenseService, checkProjectLimit ProjectLimitCheck) (*Server, error) {
 	if stores == nil {
 		return nil, errors.New("store is required")
 	}
@@ -108,6 +118,7 @@ func NewServer(stores *store.Store, profile *config.Profile, secret string, inte
 	}
 	s.maskingSkipsUnactivated = maskingSkipsUnactivatedUnder(licenses)
 	s.checkFeature = licenses.IsFeatureEnabled
+	s.checkProjectLimit = checkProjectLimit
 	return s, nil
 }
 
@@ -161,7 +172,10 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 		maskingSkipsUnactivated: func(context.Context, string) bool { return true },
 		// Until then the handlers alone check the license.
 		checkFeature: func(context.Context, string, v1pb.PlanFeature) error { return nil },
-		timeouts:     timeouts,
+		checkProjectLimit: func(context.Context, string, *storepb.MCPSetting, string, proto.Message) error {
+			return nil
+		},
+		timeouts: timeouts,
 	}
 	s.registerTools()
 

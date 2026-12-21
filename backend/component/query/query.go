@@ -88,15 +88,7 @@ func (e Env) Run(
 	queryContext db.QueryContext,
 	optionalAccessCheck AccessCheck,
 ) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
-	statements, err := parser.SplitMultiSQL(instance.Metadata.GetEngine(), statement)
-	if err != nil {
-		// Engines without splitter support (e.g. Redis) and statements that fail to
-		// split (e.g. MongoDB parse errors) fall back to treating the entire
-		// statement as a single unit. Where GetQuerySpan is supported (e.g. MongoDB),
-		// it re-parses the raw text and surfaces the parse error; otherwise
-		// RunStatements returns nil spans.
-		statements = []omnianalysis.QuerySpanStatement{{Text: statement}}
-	}
+	statements, err := splitScript(instance, statement)
 	// A script-scoped engine's statements share state, as a SQL Server variable lives as long
 	// as its batch ("DECLARE @meta int = 1; SELECT @meta"), so the script is split for its
 	// spans and executed whole.
@@ -149,6 +141,25 @@ func (e Env) Run(
 	}
 
 	return allResults, allSpans, totalDuration, nil
+}
+
+// splitScript splits script into its statements. With an error it returns the
+// whole script as one: engines without splitter support (e.g. Redis) and
+// scripts that fail to split (e.g. MongoDB parse errors) are one unit. Where
+// GetQuerySpan is supported (e.g. MongoDB), it re-parses the raw text and
+// surfaces the parse error; otherwise there are no spans.
+func splitScript(instance *store.InstanceMessage, script string) ([]omnianalysis.QuerySpanStatement, error) {
+	statements, err := parser.SplitMultiSQL(instance.Metadata.GetEngine(), script)
+	if err != nil {
+		return []omnianalysis.QuerySpanStatement{{Text: script}}, err
+	}
+	return statements, nil
+}
+
+// ScriptSpans resolves the spans of a script without running it.
+func (e Env) ScriptSpans(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, script, schema string) ([]*omnianalysis.ResolvedSpan, error) {
+	statements, _ := splitScript(instance, script)
+	return BuildSpans(ctx, e.Store, e.schemas.get, instance, database, statements, schema)
 }
 
 // RunStatements runs statements as one execution of originalStatement: it

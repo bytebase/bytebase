@@ -295,6 +295,49 @@ func TestMCPProjectLimitCheck(t *testing.T) {
 	}
 }
 
+func TestMCPProjectLimitCheckForTools(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	in := newMCPProjectLimitFixture(ctx, t)
+	check := NewMCPProjectLimitCheck(in.store)
+	limited := store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{"allowed"}, true)
+	issue := func(target string) *v1pb.ApproveIssueRequest {
+		return &v1pb.ApproveIssueRequest{Name: strings.Replace(storedPlan(t, in, target), "/plans/", "/issues/", 1)}
+	}
+	const sharedReason = "because it acts on an instance that also holds databases of a project this workspace keeps out of MCP"
+	for _, tc := range []struct {
+		name, procedure string
+		request         proto.Message
+		// want is the refusal's reason, or empty for a request let through.
+		want string
+	}{
+		{"an issue on an unshared instance", v1connect.IssueServiceApproveIssueProcedure, issue("instances/solo/databases/orders"), ""},
+		{"an issue on a shared instance", v1connect.IssueServiceApproveIssueProcedure, issue("instances/shared/databases/orders"), sharedReason},
+		{"a setting of an allowed project", v1connect.ProjectServiceUpdateProjectProcedure,
+			&v1pb.UpdateProjectRequest{Project: &v1pb.Project{Name: "projects/allowed"}}, ""},
+		{"exemptions of an allowed project", v1connect.OrgPolicyServiceUpdatePolicyProcedure,
+			&v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Name: "projects/allowed/policies/masking_exemption"}}, ""},
+		{"exemptions of an excluded project", v1connect.OrgPolicyServiceUpdatePolicyProcedure,
+			&v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Name: "projects/excluded/policies/masking_exemption"}}, "because it reaches a project this workspace keeps out of MCP"},
+		{"an identity in an excluded project", v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure,
+			&v1pb.CreateWorkloadIdentityRequest{Parent: "projects/excluded"}, "because it reaches a project this workspace keeps out of MCP"},
+		{"a new instance in an allowed project", v1connect.InstanceServiceCreateInstanceProcedure,
+			&v1pb.CreateInstanceRequest{Parent: new("projects/allowed")}, "because a new instance can hold databases of a project this workspace keeps out of MCP"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.NoError(t, check(ctx, "default", &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}, tc.procedure, tc.request), "all projects")
+			err := check(ctx, "default", limited, tc.procedure, tc.request)
+			if tc.want == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
 func TestMCPProjectLimitUnderAllProjectsReadsNothing(t *testing.T) {
 	t.Parallel()
 	// A nil store panics on any read.

@@ -12,10 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 	spb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -55,6 +57,14 @@ type confirmableWrite interface {
 	confirmedResource() string
 }
 
+// askedWrite is a confirmableWrite checked before the user is asked.
+type askedWrite interface {
+	confirmableWrite
+	// confirmedRequest names every resource the confirmed request will, so the
+	// project limit refuses the two alike.
+	confirmedRequest() proto.Message
+}
+
 // auditedWrite is a write whose audit row names another resource than its
 // confirmation does.
 type auditedWrite interface {
@@ -76,9 +86,10 @@ type unaskedWrite struct {
 }
 
 // refuseWithoutForm returns the refusal for a client that cannot show the
-// confirmation form, or nil for one that can. While the license or the ceiling
-// refuses the write, another client would not help, so that is the answer then.
-func (s *Server) refuseWithoutForm(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, unasked unaskedWrite) *mcp.CallToolResult {
+// confirmation form, or nil for one that can. While the license, the ceiling or
+// the project limit refuses the write, another client would not help, so that is
+// the answer then.
+func (s *Server) refuseWithoutForm(ctx context.Context, req *mcp.CallToolRequest, w askedWrite, unasked unaskedWrite) *mcp.CallToolResult {
 	if canShowConfirmation(req) {
 		return nil
 	}
@@ -92,11 +103,12 @@ func (s *Server) refuseWithoutForm(ctx context.Context, req *mcp.CallToolRequest
 	})
 }
 
-// checkBeforeAsking holds w against the license and then the ceiling. It only
-// spares the user a question, since the handler and the gate decide the write.
-// The license goes first because the console is subject to it too, so the
-// ceiling refusal's advice would be wrong without it.
-func (s *Server) checkBeforeAsking(ctx context.Context, w confirmableWrite, unasked unaskedWrite) error {
+// checkBeforeAsking holds w against the license, then the ceiling and the
+// project limit. It only spares the user a question, since the handler, the gate
+// and the limit's interceptor decide the write. The license goes first because
+// the console is subject to it too, so the advice of the other refusals would be
+// wrong without it.
+func (s *Server) checkBeforeAsking(ctx context.Context, w askedWrite, unasked unaskedWrite) error {
 	workspace := getWorkspaceID(ctx)
 	if workspace == "" {
 		return errors.Errorf("cannot check %s against the license and the MCP capability ceiling, so %s: no workspace on the session", w.confirmedProcedure(), unasked.notDone)
@@ -113,10 +125,10 @@ func (s *Server) checkBeforeAsking(ctx context.Context, w confirmableWrite, unas
 	return s.checkWriteCeiling(ctx, w, workspace, unasked)
 }
 
-// checkWriteCeiling holds w against the workspace's live ceiling, in the gate's
-// words. No interceptor sees a call refused here, so a policy refusal is
+// checkWriteCeiling holds w against the workspace's live ceiling and the
+// projects it allows, in the words of the gate and the limit's interceptor. No interceptor sees a call refused here, so a policy refusal is
 // streamed as the gate's is.
-func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, workspace string, unasked unaskedWrite) error {
+func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace string, unasked unaskedWrite) error {
 	procedure := w.confirmedProcedure()
 	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
 	if err != nil {
@@ -125,7 +137,7 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, work
 	settings, readErr := s.store.GetMCPSettings(ctx, workspace)
 	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, procedure, class)
 	if refusal == nil {
-		return nil
+		return s.checkWriteProjects(ctx, w, workspace, settings, unasked)
 	}
 	if readErr != nil {
 		slog.Warn("failed to read the MCP capability ceiling before asking the user to confirm",
@@ -137,6 +149,19 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, work
 	}
 	s.streamRefusedWrite(ctx, w, refusal.Reason)
 	return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
+}
+
+func (s *Server) checkWriteProjects(ctx context.Context, w askedWrite, workspace string, settings *storepb.MCPSetting, unasked unaskedWrite) error {
+	err := s.checkProjectLimit(ctx, workspace, settings, w.confirmedProcedure(), w.confirmedRequest())
+	if err == nil {
+		return nil
+	}
+	var refusal *connect.Error
+	if !errors.As(err, &refusal) || refusal.Code() != connect.CodePermissionDenied {
+		return errors.Wrapf(err, "cannot check %s against the projects MCP may reach, so %s", w.confirmedProcedure(), unasked.notDone)
+	}
+	s.streamRefusedWrite(ctx, w, refusal.Message())
+	return &toolError{Code: "PERMISSION_DENIED", Message: fmt.Sprintf("%s: %s", unasked.notDone, refusal.Message()), Suggestion: unasked.inConsole}
 }
 
 // streamRefusedWrite streams what the gate would for w: one line under the
@@ -230,9 +255,8 @@ func (c confirmChoice) schema() map[string]any {
 // elicitDatabaseChoice. A client on the 2026-07-28 protocol answers and echoes
 // the state itself.
 //
-// It checks the license and the ceiling last, so a call that needs no write, or
-// whose request is refused, keeps its own answer.
-func (s *Server) askToConfirm(ctx context.Context, w confirmableWrite, digest []byte, message string, choice confirmChoice, unasked unaskedWrite) *mcp.CallToolResult {
+// It runs checkBeforeAsking last, so a call that needs no write, or whose request is refused, keeps its own answer.
+func (s *Server) askToConfirm(ctx context.Context, w askedWrite, digest []byte, message string, choice confirmChoice, unasked unaskedWrite) *mcp.CallToolResult {
 	if err := s.checkBeforeAsking(ctx, w, unasked); err != nil {
 		return formatToolError(err)
 	}
