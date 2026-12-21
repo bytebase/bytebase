@@ -18,12 +18,14 @@ const project = (id: string, title: string, state = State.ACTIVE) => ({
 const mocks = vi.hoisted(() => ({
   fetchProjectList: vi.fn(),
   batchGetOrFetchProjects: vi.fn(),
+  getProjectByName: vi.fn(),
 }));
 
 vi.mock("@/stores/app", () => {
   const state = {
     fetchProjectList: mocks.fetchProjectList,
     batchGetOrFetchProjects: mocks.batchGetOrFetchProjects,
+    getProjectByName: mocks.getProjectByName,
   };
   const useAppStore = (selector: (s: unknown) => unknown) => selector(state);
   useAppStore.getState = () => state;
@@ -81,13 +83,18 @@ const button = (text: string, scope: ParentNode = document.body) =>
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.fetchProjectList.mockResolvedValue({ projects: catalog });
+  // As the real store: a name not found resolves to one shared placeholder, and
+  // the batch lookup leaves out the default project.
+  mocks.getProjectByName.mockImplementation(
+    (name: string) =>
+      [...catalog, project("legacy", "Legacy reports", State.DELETED)].find(
+        (p) => p.name === name
+      ) ?? project("-1", "")
+  );
   mocks.batchGetOrFetchProjects.mockImplementation(async (names: string[]) =>
-    names.map(
-      (name) =>
-        [...catalog, project("legacy", "Legacy reports", State.DELETED)].find(
-          (p) => p.name === name
-        ) ?? { name, title: "", state: State.ACTIVE }
-    )
+    names
+      .filter((name) => name !== "projects/default")
+      .map((name) => mocks.getProjectByName(name))
   );
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -113,6 +120,36 @@ describe("MCPProjectScopeField", () => {
       undefined
     );
     expect(container.querySelector("table")).toBeNull();
+  });
+
+  test("looks up the default project and a missing one only once", async () => {
+    const lookup = mocks.batchGetOrFetchProjects.getMockImplementation();
+    // Stops a repeating lookup, which would otherwise hang the test.
+    mocks.batchGetOrFetchProjects.mockImplementation((names: string[]) =>
+      mocks.batchGetOrFetchProjects.mock.calls.length > 10
+        ? new Promise(() => {})
+        : lookup?.(names)
+    );
+    await renderField({
+      allProjects: false,
+      projects: ["projects/default", "projects/gone"],
+    });
+
+    expect(mocks.batchGetOrFetchProjects).toHaveBeenCalledTimes(1);
+    expect(
+      [...container.querySelectorAll("tbody tr")].map(
+        (row) => row.querySelector("td")?.textContent
+      )
+    ).toEqual(["Default project", "gone"]);
+  });
+
+  test("a failed lookup leaves the project IDs", async () => {
+    mocks.batchGetOrFetchProjects.mockRejectedValue(new Error("offline"));
+    mocks.getProjectByName.mockReturnValue(project("-1", ""));
+    await renderField({ allProjects: false, projects: ["projects/catalog"] });
+
+    expect(mocks.batchGetOrFetchProjects).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("tbody td")?.textContent).toBe("catalog");
   });
 
   test("turning the switch off keeps the list it had", async () => {

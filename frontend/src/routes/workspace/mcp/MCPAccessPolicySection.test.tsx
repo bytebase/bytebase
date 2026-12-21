@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   storedSetting: { value: undefined as unknown },
   fetchProjectList: vi.fn(),
   batchGetOrFetchProjects: vi.fn(),
+  getProjectByName: vi.fn(),
   loadServerInfo: vi.fn(),
   refreshServerInfo: vi.fn(),
   serverInfo: {
@@ -66,6 +67,7 @@ vi.mock("@/stores/app", () => {
     getOrFetchSettingByName: mocks.getOrFetchSettingByName,
     fetchProjectList: mocks.fetchProjectList,
     batchGetOrFetchProjects: mocks.batchGetOrFetchProjects,
+    getProjectByName: mocks.getProjectByName,
     loadServerInfo: mocks.loadServerInfo,
     refreshServerInfo: mocks.refreshServerInfo,
     get settingsByName() {
@@ -182,8 +184,23 @@ beforeEach(async () => {
   storePolicy(MCPSetting_Capability.READ_ONLY);
   mocks.upsertSetting.mockResolvedValue(undefined);
   mocks.fetchProjectList.mockResolvedValue({ projects });
+  // As the real store: a name not found resolves to one shared placeholder, and
+  // the batch lookup leaves out the default project.
+  mocks.getProjectByName.mockImplementation(
+    (name: string) =>
+      [
+        ...projects,
+        { name: "projects/default", title: "Default", state: State.ACTIVE },
+      ].find((p) => p.name === name) ?? {
+        name: "projects/-1",
+        title: "",
+        state: State.ACTIVE,
+      }
+  );
   mocks.batchGetOrFetchProjects.mockImplementation(async (names: string[]) =>
-    projects.filter((p) => names.includes(p.name))
+    names
+      .filter((name) => name !== "projects/default")
+      .map((name) => mocks.getProjectByName(name))
   );
   ({ MCPAccessPolicySection } = await import("./MCPAccessPolicySection"));
 });
@@ -642,10 +659,14 @@ describe("MCPAccessPolicySection", () => {
       );
       view.unmount();
 
-      storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
+      storePolicy(MCPSetting_Capability.READ_ONLY, [
+        "projects/catalog",
+        "projects/default",
+        "projects/gone",
+      ]);
       view = await render();
       expect(view.container.textContent).toContain(
-        "settings.mcp.policy.projects.view-selected(Catalog)"
+        "settings.mcp.policy.projects.view-selected(Catalog, Default, gone)"
       );
       view.unmount();
     });

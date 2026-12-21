@@ -63,16 +63,23 @@ export function MCPProjectScopeField({
     const missing = projects.filter((name) => !known[name]);
     if (missing.length === 0) return;
     let cancelled = false;
-    void useAppStore
-      .getState()
+    const store = useAppStore.getState();
+    void store
       .batchGetOrFetchProjects(missing)
-      .then((fetched) => {
+      .catch(() => [])
+      .then(() => {
         if (cancelled) return;
-        setKnown((prev) => {
-          const next = { ...prev };
-          for (const p of fetched) next[p.name] = p;
-          return next;
-        });
+        // Every name gets an entry, a placeholder when it was not found, or
+        // this effect would look it up again without end.
+        setKnown((prev) => ({
+          ...prev,
+          ...Object.fromEntries(
+            missing.map((name) => [
+              name,
+              useAppStore.getState().getProjectByName(name),
+            ])
+          ),
+        }));
       });
     return () => {
       cancelled = true;

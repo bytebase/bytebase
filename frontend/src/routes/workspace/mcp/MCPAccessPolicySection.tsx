@@ -28,6 +28,7 @@ import {
   Setting_SettingName,
   SettingValueSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
+import { extractProjectResourceName } from "@/utils";
 import { MCPCapabilityLadder } from "./MCPCapabilityLadder";
 import {
   type MCPProjectScope,
@@ -102,14 +103,16 @@ export function MCPAccessPolicySection() {
     void (async () => {
       const stored = await readStoredScope();
       if (!stored || stored.allProjects) return;
-      const fetched = await useAppStore
+      await useAppStore
         .getState()
         .batchGetOrFetchProjects(stored.projects)
         .catch(() => []);
       if (cancelled) return;
       setViewProjects(
         stored.projects.map(
-          (name) => fetched.find((p) => p.name === name)?.title || name
+          (name) =>
+            useAppStore.getState().getProjectByName(name).title ||
+            extractProjectResourceName(name)
         )
       );
     })();
