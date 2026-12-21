@@ -426,12 +426,12 @@ func TestSetNextApproverRolesThroughGroups(t *testing.T) {
 	developer := store.ProjectRole{ProjectID: "project-b", Role: "roles/projectDeveloper"}
 	require.ElementsMatch(t, []store.ProjectRole{{ProjectID: "project-a", Role: "roles/projectOwner"}, developer}, roles("project-a", "project-b"))
 
-	// Leaving a group takes effect at once on the replica that made the change.
+	// Leaving a group takes effect at once.
 	_, err = stores.UpdateGroup(ctx, &store.UpdateGroupMessage{ID: "dba", Workspace: "default", Payload: &storepb.GroupPayload{}})
 	require.NoError(t, err)
 	require.ElementsMatch(t, []store.ProjectRole{developer}, roles("project-a", "project-b"))
 
-	// HA does not cache groups, so they are looked up once, not once per project.
+	// The groups are looked up once, not once per project.
 	// Every query that reads user_group advances the sequence.
 	_, err = db.ExecContext(ctx, `
 		CREATE SEQUENCE group_loads MINVALUE 0 START 0;

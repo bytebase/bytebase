@@ -28,7 +28,7 @@ func TestIsDatabaseNameCaseSensitive(t *testing.T) {
 func TestUpdateInstanceClearsEnvironmentInBulk(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	db, s, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO workspace (resource_id) VALUES ('default');
 		INSERT INTO instance (resource_id, workspace, environment) VALUES ('instance-a', 'default', 'prod');
@@ -53,7 +53,7 @@ func TestUpdateInstanceClearsEnvironmentInBulk(t *testing.T) {
 func TestDeleteInstanceEvictsCachedSchemas(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	db, s, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO workspace (resource_id) VALUES ('default');
 		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A');

@@ -665,16 +665,8 @@ func (s *AuthService) getAndVerifyUser(ctx context.Context, request *v1pb.LoginR
 		return nil, invalidCredentialsError
 	}
 
-	// Convert AccountMessage to UserMessage for downstream use.
-	user, err := s.store.ResolvePrincipalAsUser(ctx, account)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to resolve principal %q", account.Email))
-	}
-	if user == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("user %q not found", account.Email))
-	}
 	s.clearLoginAttempt(ctx, email, storepb.LoginAttemptKind_PASSWORD)
-	return user, nil
+	return account.AsUser(), nil
 }
 
 func challengeMFACode(user *store.UserMessage, mfaCode string) error {

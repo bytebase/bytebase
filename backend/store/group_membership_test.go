@@ -15,7 +15,7 @@ import (
 func TestPatchGroupMembershipsConcurrentClaims(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	db, s, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `INSERT INTO workspace(resource_id) VALUES ('ws'), ('other')`)
 	require.NoError(t, err)
 	for _, workspace := range []string{"ws", "other"} {

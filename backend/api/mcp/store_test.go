@@ -49,7 +49,7 @@ func (s *testServerStore) GetWorkspaceProfileSetting(_ context.Context, workspac
 	return s.workspaceProfile, nil
 }
 
-func (s *testServerStore) GetMCPSettingsUncached(context.Context, string) (*storepb.MCPSetting, error) {
+func (s *testServerStore) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
 	if s.capabilityErr != nil {
 		return nil, s.capabilityErr
 	}

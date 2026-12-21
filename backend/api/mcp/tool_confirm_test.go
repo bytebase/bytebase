@@ -52,7 +52,7 @@ func (s *ceilingStore) set(capability storepb.MCPSetting_Capability) {
 	s.current.Store(int32(capability))
 }
 
-func (s *ceilingStore) GetMCPSettingsUncached(context.Context, string) (*storepb.MCPSetting, error) {
+func (s *ceilingStore) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
 	s.reads.Add(1)
 	return &storepb.MCPSetting{Capability: storepb.MCPSetting_Capability(s.current.Load())}, nil
 }

@@ -949,7 +949,7 @@ func (s *SavedQueryService) callerGroups(ctx context.Context, user *store.UserMe
 		return nil, nil
 	default:
 	}
-	groups, err := s.store.GetUserGroupsSnapshot(ctx, common.GetWorkspaceIDFromContext(ctx), common.FormatUserEmail(user.Email))
+	groups, err := s.store.GetUserGroups(ctx, common.GetWorkspaceIDFromContext(ctx), common.FormatUserEmail(user.Email))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve groups: %v", err))
 	}

@@ -308,15 +308,7 @@ func resolvePrincipal(ctx context.Context, stores *store.Store, profile *config.
 		return nil, err
 	}
 
-	// Convert to UserMessage for context storage.
-	user, err := stores.ResolvePrincipalAsUser(ctx, account)
-	if err != nil {
-		return nil, err
-	}
-	if user == nil {
-		return nil, errs.Errorf("user %q not found", account.Email)
-	}
-	return user, nil
+	return account.AsUser(), nil
 }
 
 // verifyWorkspaceMembership checks that the account is a member of the workspace.
@@ -338,7 +330,7 @@ func verifyWorkspaceMembership(ctx context.Context, stores *store.Store, profile
 		}
 		userMember := common.FormatUserEmail(account.Email)
 		getUserGroups := sync.OnceValue(func() map[string]bool {
-			groupNames, _ := stores.GetMemberGroupNamesSnapshot(ctx, workspaceID, userMember)
+			groupNames, _ := stores.GetMemberGroupNames(ctx, workspaceID, userMember)
 			return groupNames
 		})
 		for _, binding := range iamPolicy.Policy.Bindings {

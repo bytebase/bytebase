@@ -502,7 +502,7 @@ func TestCloudRejectsLicenseUpload(t *testing.T) {
 	ctx := createCloud(t, "cloud")
 	_, err := cloud.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{}))
 	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
-	system, err := cloud.store.GetSystemSettingUncached(ctx, "cloud")
+	system, err := cloud.store.GetSystemSetting(ctx, "cloud")
 	require.NoError(t, err)
 	require.Empty(t, system.License)
 }

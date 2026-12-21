@@ -75,11 +75,6 @@ func (s *Store) SetIamPolicy(ctx context.Context, set *SetIamPolicyMessage) (*Ia
 		return nil, nil, err
 	}
 	if set.ExpectedEtag != "" && set.ExpectedEtag != previous.Etag {
-		// The locked row just disagreed with what this process has cached, which
-		// only an out-of-band writer can cause -- the recovery CLI opens its own
-		// store against the same database. Drop it so the refetch the caller
-		// makes next is not served the etag it already lost with.
-		s.evictIamPolicyCache(set.Workspace, set.ResourceType, set.Resource)
 		return nil, nil, ErrIamPolicyEtagMismatch
 	}
 	if set.ValidateReplaced != nil {
@@ -98,7 +93,6 @@ func (s *Store) SetIamPolicy(ctx context.Context, set *SetIamPolicyMessage) (*Ia
 	if err := tx.Commit(); err != nil {
 		return nil, nil, errors.Wrap(err, "failed to commit transaction")
 	}
-	s.evictIamPolicyCache(set.Workspace, set.ResourceType, set.Resource)
 
 	return previous, &IamPolicyMessage{Policy: set.Policy, Etag: generateEtag(policy.UpdatedAt)}, nil
 }
@@ -137,7 +131,6 @@ func (s *Store) PatchIamPolicy(ctx context.Context, workspace string, resourceTy
 	if err := tx.Commit(); err != nil {
 		return nil, errors.Wrap(err, "failed to commit transaction")
 	}
-	s.evictIamPolicyCache(workspace, resourceType, resource)
 
 	return &IamPolicyMessage{Policy: current.Policy, Etag: generateEtag(policy.UpdatedAt)}, nil
 }
@@ -159,8 +152,7 @@ func acquireIamPolicyLock(ctx context.Context, tx *sql.Tx, workspace string, res
 	return AcquireAdvisoryXactLockWithStringKey(ctx, tx, AdvisoryLockKeyIamPolicy, fmt.Sprintf("%s/%s/%s", workspace, resourceType, resource))
 }
 
-// lockIamPolicyImpl locks one IAM policy row and returns the policy it holds,
-// reading past the policy cache so the etag reflects the row being replaced. A
+// lockIamPolicyImpl locks one IAM policy row and returns the policy it holds. A
 // resource whose policy was never written has no row, and reads as the empty
 // policy.
 func lockIamPolicyImpl(ctx context.Context, tx *sql.Tx, workspace string, resourceType storepb.Policy_Resource, resource string) (*IamPolicyMessage, error) {
@@ -200,16 +192,6 @@ func writeIamPolicyImpl(ctx context.Context, tx *sql.Tx, workspace string, resou
 		// Enforce cannot be false while creating a policy.
 		Enforce: true,
 	})
-}
-
-// evictIamPolicyCache drops this process's cached copy of one IAM policy. A
-// write evicts rather than publishing what it just wrote: the advisory lock ends
-// with the commit, so two writers can commit in one order and reach the cache in
-// the other, leaving the older policy cached until the entry expires -- and
-// permission checks read this cache. Eviction is safe under every interleaving,
-// because it never installs a value; the next read repopulates it from the row.
-func (s *Store) evictIamPolicyCache(workspace string, resourceType storepb.Policy_Resource, resource string) {
-	s.policyCache.Remove(getPolicyCacheKey(workspace, resourceType, resource, storepb.Policy_IAM))
 }
 
 func (s *Store) GetWorkspaceIamPolicy(ctx context.Context, workspaceID string) (*IamPolicyMessage, error) {
@@ -281,7 +263,7 @@ func (s *Store) GetProjectIamPolicy(ctx context.Context, workspaceID string, pro
 // ListProjectIamPolicies returns the IAM policy of each named project, keyed by
 // project resource ID, in one query. Callers needing several projects' policies
 // use this instead of GetProjectIamPolicy in a loop, which costs a round trip
-// per project whenever the cache is cold. A project with no stored policy is
+// per project. A project with no stored policy is
 // absent from the map; treat that as an empty policy.
 func (s *Store) ListProjectIamPolicies(ctx context.Context, workspaceID string, projectIDs []string) (map[string]*storepb.IamPolicy, error) {
 	if len(projectIDs) == 0 {
@@ -399,24 +381,30 @@ func formatEffectiveQueryDataPolicy(policy *storepb.QueryDataPolicy) *EffectiveQ
 
 func (s *Store) GetEffectiveQueryDataPolicy(ctx context.Context, workspaceID string, projectFullName string) (*EffectiveQueryDataPolicy, error) {
 	workspaceResource := common.FormatWorkspace(workspaceID)
-	workspacePolicy, err := s.getQueryDataPolicy(ctx, workspaceID, workspaceResource)
+	policies, err := s.ListPolicies(ctx, &FindPolicyMessage{
+		Workspace: workspaceID,
+		Resources: []string{workspaceResource, projectFullName},
+		Type:      new(storepb.Policy_QUERY_DATA),
+		ShowAll:   true,
+	})
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "failed to list query data policies")
 	}
-	projectPolicy, err := s.getQueryDataPolicy(ctx, workspaceID, projectFullName)
-	if err != nil {
-		return nil, err
+	workspacePolicy, projectPolicy := &storepb.QueryDataPolicy{}, &storepb.QueryDataPolicy{}
+	for _, policy := range policies {
+		p := projectPolicy
+		if policy.Resource == workspaceResource {
+			p = workspacePolicy
+		}
+		if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(policy.Payload), p); err != nil {
+			return nil, errors.Wrapf(err, "failed to unmarshal query data policy")
+		}
 	}
 
 	formatWorkspacePolicy := formatEffectiveQueryDataPolicy(workspacePolicy)
 	formatProjectPolicy := formatEffectiveQueryDataPolicy(projectPolicy)
 
-	maximumResultSize, err := s.GetSQLResultSize(ctx, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-
-	queryTimeout, err := s.GetQueryTimeoutInSeconds(ctx, workspaceID)
+	workspaceProfile, err := s.GetWorkspaceProfileSetting(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -424,35 +412,10 @@ func (s *Store) GetEffectiveQueryDataPolicy(ctx context.Context, workspaceID str
 	return &EffectiveQueryDataPolicy{
 		DisableCopyData:          formatWorkspacePolicy.DisableCopyData,
 		MaximumResultRows:        min(formatWorkspacePolicy.MaximumResultRows, formatProjectPolicy.MaximumResultRows),
-		MaximumResultSize:        maximumResultSize,
-		MaxQueryTimeoutInSeconds: queryTimeout,
+		MaximumResultSize:        getSQLResultSize(workspaceProfile),
+		MaxQueryTimeoutInSeconds: getQueryTimeoutInSeconds(workspaceProfile),
 		AllowAdminDataSource:     formatWorkspacePolicy.AllowAdminDataSource,
 	}, nil
-}
-
-func (s *Store) getQueryDataPolicy(ctx context.Context, workspaceID string, resource string) (*storepb.QueryDataPolicy, error) {
-	resourceType, _, err := common.GetPolicyResourceTypeAndResource(resource)
-	if err != nil {
-		return nil, err
-	}
-	policy, err := s.GetPolicy(ctx, &FindPolicyMessage{
-		Workspace:    workspaceID,
-		ResourceType: &resourceType,
-		Resource:     &resource,
-		Type:         new(storepb.Policy_QUERY_DATA),
-	})
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get policy")
-	}
-	if policy == nil {
-		return &storepb.QueryDataPolicy{}, nil
-	}
-
-	p := &storepb.QueryDataPolicy{}
-	if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(policy.Payload), p); err != nil {
-		return nil, errors.Wrapf(err, "failed to unmarshal query data policy")
-	}
-	return p, nil
 }
 
 // GetDefaultReviewRulePolicy returns the review rule policy a new workspace
@@ -713,8 +676,7 @@ type FindPolicyMessage struct {
 	Workspace    string
 	ResourceType *storepb.Policy_Resource
 	Resource     *string
-	// Resources matches any of several resources. Unlike Resource it is never
-	// cached, so it is for batch reads rather than single lookups.
+	// Resources matches any of several resources.
 	Resources []string
 	Type      *storepb.Policy_Type
 	// ShowAll will show all policies regardless of the enforce status.
@@ -734,12 +696,6 @@ type UpdatePolicyMessage struct {
 
 // GetPolicy gets a policy.
 func (s *Store) GetPolicy(ctx context.Context, find *FindPolicyMessage) (*PolicyMessage, error) {
-	if find.ResourceType != nil && find.Resource != nil && find.Type != nil {
-		if v, ok := s.policyCache.Get(getPolicyCacheKey(find.Workspace, *find.ResourceType, *find.Resource, *find.Type)); ok && s.enableCache {
-			return v, nil
-		}
-	}
-
 	// We will always return the resource regardless of its deleted state.
 	find.ShowAll = true
 	policies, err := s.ListPolicies(ctx, find)
@@ -747,20 +703,12 @@ func (s *Store) GetPolicy(ctx context.Context, find *FindPolicyMessage) (*Policy
 		return nil, err
 	}
 	if len(policies) == 0 {
-		// Cache the policy for not found as well to reduce the look up latency.
-		if find.ResourceType != nil && find.Resource != nil && find.Type != nil {
-			s.policyCache.Add(getPolicyCacheKey(find.Workspace, *find.ResourceType, *find.Resource, *find.Type), nil)
-		}
 		return nil, nil
 	}
 	if len(policies) > 1 {
 		return nil, &common.Error{Code: common.Conflict, Err: errors.Errorf("found %d policies with filter %+v, expect 1", len(policies), find)}
 	}
-	policy := policies[0]
-
-	s.policyCache.Add(getPolicyCacheKey(policy.Workspace, policy.ResourceType, policy.Resource, policy.Type), policy)
-
-	return policy, nil
+	return policies[0], nil
 }
 
 // ListPolicies lists all policies.
@@ -838,10 +786,6 @@ func (s *Store) ListPolicies(ctx context.Context, find *FindPolicyMessage) ([]*P
 		return nil, err
 	}
 
-	for _, policy := range policyList {
-		s.policyCache.Add(getPolicyCacheKey(policy.Workspace, policy.ResourceType, policy.Resource, policy.Type), policy)
-	}
-
 	return policyList, nil
 }
 
@@ -864,8 +808,6 @@ func (s *Store) CreatePolicy(ctx context.Context, create *PolicyMessage) (*Polic
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-
-	s.policyCache.Add(getPolicyCacheKey(policy.Workspace, policy.ResourceType, policy.Resource, policy.Type), policy)
 
 	return policy, nil
 }
@@ -908,8 +850,6 @@ func (s *Store) UpdatePolicy(ctx context.Context, patch *UpdatePolicyMessage) (*
 		return nil, err
 	}
 
-	s.policyCache.Add(getPolicyCacheKey(patch.Workspace, patch.ResourceType, patch.Resource, patch.Type), policy)
-
 	return policy, nil
 }
 
@@ -931,7 +871,6 @@ func (s *Store) DeletePolicy(ctx context.Context, policy *PolicyMessage) error {
 		return err
 	}
 
-	s.policyCache.Remove(getPolicyCacheKey(policy.Workspace, policy.ResourceType, policy.Resource, policy.Type))
 	return nil
 }
 

@@ -266,8 +266,15 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *connect.Re
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	databases := make([]*v1pb.Database, 0, len(req.Msg.Names))
-	// The databases of one request usually share a project, so each project is checked once.
-	granted, activeProjects := map[string]bool{}, map[string]bool{}
+	projectIDs := map[string]bool{}
+	for _, database := range found {
+		projectIDs[database.ProjectID] = true
+	}
+	granted, err := s.iamManager.GetProjectsWithPermission(ctx, permission.DatabasesGet, user, common.GetWorkspaceIDFromContext(ctx), slices.Collect(maps.Keys(projectIDs)))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check permission"))
+	}
+	activeProjects := map[string]bool{}
 	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
 	for _, name := range req.Msg.Names {
 		projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(name)
@@ -283,13 +290,6 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *connect.Re
 		}
 		if err := validateDatabaseParent(projectID, instanceID, databaseID, databaseMessage, parent); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
-		}
-		if _, checked := granted[databaseMessage.ProjectID]; !checked {
-			ok, err := s.iamManager.CheckPermission(ctx, permission.DatabasesGet, user, common.GetWorkspaceIDFromContext(ctx), databaseMessage.ProjectID)
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err.Error()))
-			}
-			granted[databaseMessage.ProjectID] = ok
 		}
 		if !granted[databaseMessage.ProjectID] {
 			// Same code and message as a missing database: a different one would

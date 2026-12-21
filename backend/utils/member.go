@@ -265,7 +265,7 @@ func GetUserIAMPolicyBindings(ctx context.Context, stores *store.Store, workspac
 func NewUserBindingsGetter(ctx context.Context, stores *store.Store, workspace string, user *store.UserMessage) func(policy *storepb.IamPolicy) []*storepb.Binding {
 	userMemberName := formatMemberNameByType(user)
 	getUserGroups := sync.OnceValue(func() map[string]bool {
-		groupNames, err := stores.GetMemberGroupNamesSnapshot(ctx, workspace, userMemberName)
+		groupNames, err := stores.GetMemberGroupNames(ctx, workspace, userMemberName)
 		if err != nil {
 			slog.Error("failed to get the groups of the user", slog.String("user", userMemberName), log.BBError(err))
 		}

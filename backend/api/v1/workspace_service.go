@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -612,19 +613,29 @@ func (s *WorkspaceService) sendInviteEmails(ctx context.Context, workspaceID str
 		workspaceTitle = ws.Payload.GetTitle()
 	}
 
+	var groupNames []string
+	for _, binding := range oldPolicy.GetBindings() {
+		groupNames = append(groupNames, binding.Members...)
+	}
+	for _, delta := range deltas {
+		groupNames = append(groupNames, delta.Member)
+	}
+	groupNames = slices.DeleteFunc(groupNames, func(member string) bool { return !strings.HasPrefix(member, common.GroupPrefix) })
+	groups, err := s.store.BatchGetGroupsByName(ctx, workspaceID, groupNames)
+	if err != nil {
+		slog.Warn("failed to get groups for invite emails", log.BBError(err))
+		return
+	}
+
 	// Build set of members who already existed in the old policy (any role).
 	existingMembers := make(map[string]bool)
 	for _, binding := range oldPolicy.GetBindings() {
 		for _, member := range binding.Members {
 			if email, ok := strings.CutPrefix(member, common.UserNamePrefix); ok {
 				existingMembers[email] = true
-			} else if groupName, ok := strings.CutPrefix(member, common.GroupPrefix); ok {
+			} else if group := groups[member]; group != nil {
 				// Expand group to individual members.
-				group, err := s.store.GetGroupByName(ctx, workspaceID, common.GroupPrefix+groupName)
-				if err != nil || group == nil || group.Payload == nil {
-					continue
-				}
-				for _, m := range group.Payload.Members {
+				for _, m := range group.Payload.GetMembers() {
 					if email, ok := strings.CutPrefix(m.Member, common.UserNamePrefix); ok {
 						existingMembers[email] = true
 					}
@@ -652,12 +663,8 @@ func (s *WorkspaceService) sendInviteEmails(ctx context.Context, workspaceID str
 			continue
 		}
 		// Group member — expand to individual users.
-		if groupName, ok := strings.CutPrefix(delta.Member, common.GroupPrefix); ok {
-			group, err := s.store.GetGroupByName(ctx, workspaceID, common.GroupPrefix+groupName)
-			if err != nil || group == nil || group.Payload == nil {
-				continue
-			}
-			for _, m := range group.Payload.Members {
+		if group := groups[delta.Member]; group != nil {
+			for _, m := range group.Payload.GetMembers() {
 				if email, ok := strings.CutPrefix(m.Member, common.UserNamePrefix); ok {
 					if !existingMembers[email] {
 						invites[email] = roleName

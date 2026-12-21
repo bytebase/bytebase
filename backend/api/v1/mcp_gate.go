@@ -23,7 +23,7 @@ import (
 // database. Named for what it does rather than for what satisfies it, per the
 // convention for a single-method interface.
 type mcpSettingsReader interface {
-	GetMCPSettingsUncached(ctx context.Context, workspace string) (*storepb.MCPSetting, error)
+	GetMCPSettings(ctx context.Context, workspace string) (*storepb.MCPSetting, error)
 }
 
 // mcpSettingsContextKey carries the MCP settings the gate already resolved, so
@@ -44,7 +44,7 @@ func mcpSettingsForCurrentWorkspace(ctx context.Context, reader mcpSettingsReade
 	if settings, ok := mcpSettingsFromContext(ctx); ok {
 		return settings, nil
 	}
-	return reader.GetMCPSettingsUncached(ctx, workspaceID)
+	return reader.GetMCPSettings(ctx, workspaceID)
 }
 
 // internalMCPGateInterceptor refuses, before dispatch, every request an MCP
@@ -65,7 +65,7 @@ func mcpSettingsForCurrentWorkspace(ctx context.Context, reader mcpSettingsReade
 // refuses regardless of what RBAC would have said, and the refusal is streamed.
 //
 // The ceiling is read live, per request, with no caching anywhere in the path
-// (store.GetMCPSettingsUncached). An admin tightening the ceiling binds the next
+// (store.GetMCPSettings). An admin tightening the ceiling binds the next
 // request of a session already open; work already admitted finishes.
 //
 // A policy denial is marked (common.SetPermissionDenied), so the audit
@@ -193,7 +193,7 @@ func (in *internalMCPGateInterceptor) refuseByCeiling(ctx context.Context, proce
 		return nil, false, connect.NewError(connect.CodeInternal, errors.Errorf(
 			"%s cannot be checked against the MCP capability ceiling: no workspace on the request", procedure))
 	}
-	settings, err := in.store.GetMCPSettingsUncached(ctx, workspaceID)
+	settings, err := in.store.GetMCPSettings(ctx, workspaceID)
 
 	// The agent gets no storage detail either way: the shared sentence names
 	// the state and the remedy, never the error. What it does get is the right

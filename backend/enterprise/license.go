@@ -343,11 +343,7 @@ func (s *LicenseService) readSubscription(ctx context.Context, workspaceID strin
 		}
 		return s.parseStoredLicense(terms.License, workspaceID, uncached)
 	}
-	getSetting := s.store.GetSetting
-	if uncached {
-		getSetting = s.store.GetSettingUncached
-	}
-	setting, err := getSetting(ctx, workspaceID, storepb.SettingName_SYSTEM)
+	setting, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_SYSTEM)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get system setting")
 	}
@@ -361,8 +357,7 @@ func (s *LicenseService) readSubscription(ctx context.Context, workspaceID strin
 	return s.parseStoredLicense(system.License, workspaceID, uncached)
 }
 
-// Read the setting before joining a flight. The store caches it on standalone
-// servers and reads it fresh in HA. A late verification of an older license
+// Read the setting before joining a flight. A late verification of an older license
 // can never populate or satisfy a lookup for its replacement.
 func (s *LicenseService) parseStoredLicense(license, workspaceID string, uncached bool) (*v1pb.Subscription, error) {
 	if license == "" {
@@ -479,7 +474,7 @@ func (s *LicenseService) IsFeatureEnabledForInstance(ctx context.Context, worksp
 }
 
 // GetUserLimitUncached returns the effective user limit read directly from the
-// database, bypassing the per-replica subscription and setting caches. Metrics
+// database, bypassing the per-replica subscription cache. Metrics
 // collection uses this so replicas derive equivalent values from shared
 // metadata. A metadata read failure is returned as an error instead of silently
 // falling back to the Free plan.
@@ -500,7 +495,7 @@ type VerifiedState struct {
 	InstanceLimit int
 }
 
-// GetVerifiedStateUncached bypasses all setting and subscription caches. It is
+// GetVerifiedStateUncached bypasses the subscription cache. It is
 // used by state-metric collection so every replica observes the same verified
 // license state for a scrape.
 func (s *LicenseService) GetVerifiedStateUncached(ctx context.Context, workspaceID string) (*VerifiedState, error) {

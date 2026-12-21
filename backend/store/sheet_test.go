@@ -10,10 +10,10 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func TestSheetFullCacheWithoutEnableCache(t *testing.T) {
+func TestSheetFullCache(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, false)
+	db, s, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO workspace (resource_id) VALUES ('default');
 		INSERT INTO project (resource_id, workspace, name) VALUES

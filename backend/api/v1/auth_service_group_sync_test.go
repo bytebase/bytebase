@@ -45,7 +45,7 @@ func TestSyncUserGroupsSeatChanges(t *testing.T) {
 
 	checkMembership := func(user *store.UserMessage, want string) {
 		t.Helper()
-		groups, err := stores.GetUserGroupsSnapshot(ctx, workspace, common.FormatUserEmail(user.Email))
+		groups, err := stores.GetUserGroups(ctx, workspace, common.FormatUserEmail(user.Email))
 		require.NoError(t, err)
 		require.Equal(t, []string{"groups/" + want + "@example.com"}, groups)
 	}

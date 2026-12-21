@@ -130,7 +130,6 @@ func (s *Store) getSheetsFull(ctx context.Context, sha256Hexes ...string) (map[s
 	sha256Hexes = common.Uniq(validSheetSha256Hexes(sha256Hexes))
 	result := make(map[string]*SheetMessage, len(sha256Hexes))
 	var misses []string
-	// Ignores enableCache: content never changes for a hash, so replicas cannot disagree.
 	for _, sha256Hex := range sha256Hexes {
 		if v, ok := s.sheetFullCache.Get(sha256Hex); ok {
 			result[sha256Hex] = v

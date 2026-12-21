@@ -564,7 +564,7 @@ func (s *Service) refuseIssuanceByCeiling(ctx context.Context, workspaceID strin
 		// consume with the error that names the real problem.
 		return nil
 	}
-	settings, err := s.mcpCeiling.GetMCPSettingsUncached(ctx, workspaceID)
+	settings, err := s.mcpCeiling.GetMCPSettings(ctx, workspaceID)
 	switch verdict := auth.ClassifyMCPCeiling(settings, err); {
 	case verdict == auth.MCPCeilingServes:
 		return nil

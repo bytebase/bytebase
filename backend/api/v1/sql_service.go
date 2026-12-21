@@ -918,11 +918,17 @@ func (s *SQLService) getQueryBindings(ctx context.Context, user *store.UserMessa
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
 	}
+	// Each granted role request adds a binding, so many bindings can share a role.
+	rolePermissions := map[string]map[permission.Permission]bool{}
 	var bindings []queryBinding
 	for _, binding := range utils.GetUserIAMPolicyBindings(ctx, s.store, workspaceID, user, workspacePolicy.Policy, projectPolicy.Policy) {
-		permissions, err := s.iamManager.GetPermissions(ctx, workspaceID, binding.Role)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get permissions"))
+		permissions, ok := rolePermissions[binding.Role]
+		if !ok {
+			permissions, err = s.iamManager.GetPermissions(ctx, workspaceID, binding.Role)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get permissions"))
+			}
+			rolePermissions[binding.Role] = permissions
 		}
 		bindings = append(bindings, queryBinding{permissions: permissions, condition: binding.Condition.GetExpression()})
 	}
@@ -1470,8 +1476,7 @@ func (s *SQLService) resolveWriteTargets(
 		return nil, nil
 	}
 
-	// Cache-first: GetQuerySpan already fetched and cached this database's metadata earlier in
-	// the same request, so reuse it instead of issuing a second store query on the write path.
+	// GetQuerySpan already parsed this database's metadata earlier in the same request.
 	dbMeta, err := s.store.GetDBSchemaSnapshot(ctx, common.GetWorkspaceIDFromContext(ctx), database.InstanceID, database.DatabaseName)
 	if err != nil {
 		return nil, err

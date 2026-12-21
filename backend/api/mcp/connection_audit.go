@@ -22,7 +22,7 @@ import (
 // per-request gate cannot disagree about one workspace.
 func (s *Server) refuseByCeiling(c *echo.Context, delegated auth.DelegatedMCPCredential) error {
 	ctx := c.Request().Context()
-	settings, err := s.store.GetMCPSettingsUncached(ctx, delegated.WorkspaceID)
+	settings, err := s.store.GetMCPSettings(ctx, delegated.WorkspaceID)
 	verdict := auth.ClassifyMCPCeiling(settings, err)
 	if verdict == auth.MCPCeilingServes {
 		return nil

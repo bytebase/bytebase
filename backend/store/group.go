@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -76,14 +77,42 @@ func (s *Store) GetGroupByName(ctx context.Context, workspace, name string) (*Gr
 	return group, nil
 }
 
-// GetGroup gets a group.
-func (s *Store) GetGroup(ctx context.Context, find *FindGroupMessage) (*GroupMessage, error) {
-	if find.Email != nil && find.Workspace != "" {
-		if v, ok := s.groupCache.Get(getGroupCacheKey(find.Workspace, &GroupMessage{Email: *find.Email})); ok && s.enableCache {
-			return v, nil
+// BatchGetGroupsByName is GetGroupByName for many names, keyed by name, in one
+// query. A name that matches no group is absent from the result.
+func (s *Store) BatchGetGroupsByName(ctx context.Context, workspace string, names []string) (map[string]*GroupMessage, error) {
+	groupByName := make(map[string]*GroupMessage, len(names))
+	if len(names) == 0 {
+		return groupByName, nil
+	}
+	identifiers := make([]string, 0, len(names))
+	for _, name := range names {
+		identifiers = append(identifiers, strings.TrimPrefix(name, "groups/"))
+	}
+	groups, err := s.ListGroups(ctx, &FindGroupMessage{
+		Workspace: workspace,
+		FilterQ:   qb.Q().Space("(user_group.email = ANY(?) OR user_group.id = ANY(?))", identifiers, identifiers),
+	})
+	if err != nil {
+		return nil, err
+	}
+	byEmail, byID := make(map[string]*GroupMessage, len(groups)), make(map[string]*GroupMessage, len(groups))
+	for _, group := range groups {
+		byEmail[group.Email], byID[group.ID] = group, group
+	}
+	for i, name := range names {
+		group := byID[identifiers[i]]
+		if strings.Contains(identifiers[i], "@") && byEmail[identifiers[i]] != nil {
+			group = byEmail[identifiers[i]]
+		}
+		if group != nil {
+			groupByName[name] = group
 		}
 	}
+	return groupByName, nil
+}
 
+// GetGroup gets a group.
+func (s *Store) GetGroup(ctx context.Context, find *FindGroupMessage) (*GroupMessage, error) {
 	groups, err := s.ListGroups(ctx, find)
 	if err != nil {
 		return nil, err
@@ -128,7 +157,7 @@ func (s *Store) ListGroups(ctx context.Context, find *FindGroupMessage) ([]*Grou
 		where.And("email = ?", *v)
 	}
 	if v := find.Member; v != nil {
-		where.And("user_group.payload->'members' @> jsonb_build_array(jsonb_build_object('member', ?::TEXT))", *v)
+		where.And("?", groupHasMember(*v))
 	}
 
 	q := qb.Q()
@@ -169,14 +198,7 @@ func (s *Store) ListGroups(ctx context.Context, find *FindGroupMessage) ([]*Grou
 	if err != nil {
 		return nil, err
 	}
-	groups, err := scanGroups(rows)
-	if err != nil {
-		return nil, err
-	}
-	for _, group := range groups {
-		s.groupCache.Add(getGroupCacheKey(group.Workspace, group), group)
-	}
-	return groups, nil
+	return scanGroups(rows)
 }
 
 func scanGroups(rows *sql.Rows) ([]*GroupMessage, error) {
@@ -257,7 +279,6 @@ func (s *Store) CreateGroup(ctx context.Context, create *GroupMessage) (*GroupMe
 		return nil, err
 	}
 
-	s.PurgeGroupCaches()
 	return create, nil
 }
 
@@ -283,8 +304,7 @@ func (s *Store) writeGroupMembership(ctx context.Context, workspace string, writ
 // PatchGroupMemberships computes a claim's changes from locked group payloads.
 // A move between groups must be measured as one seat change.
 func (s *Store) PatchGroupMemberships(ctx context.Context, workspace string, patches func([]*GroupMessage) []*UpdateGroupMessage) error {
-	var changed bool
-	err := s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
+	return s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
 			SELECT id, workspace, email, name, description, payload
 			FROM user_group
@@ -307,19 +327,14 @@ func (s *Store) PatchGroupMemberships(ctx context.Context, workspace string, pat
 			if _, err := tx.ExecContext(ctx, `UPDATE user_group SET payload = $1 WHERE workspace = $2 AND id = $3`, payload, workspace, patch.ID); err != nil {
 				return err
 			}
-			changed = true
 		}
 		return nil
 	})
-	if err == nil && changed {
-		s.PurgeGroupCaches()
-	}
-	return err
 }
 
 // UpdateGroup updates a group.
 // groupPrincipalToken is how a group is named inside a saved-query binding:
-// its email, or its ID when it has none — matching what GetUserGroupsSnapshot
+// its email, or its ID when it has none — matching what GetUserGroups
 // emits for the caller's principal set.
 func groupPrincipalToken(id, email string) string {
 	if email != "" {
@@ -438,7 +453,6 @@ func (s *Store) UpdateGroup(ctx context.Context, patch *UpdateGroupMessage) (*Gr
 	}
 
 	group.Workspace = patch.Workspace
-	s.PurgeGroupCaches()
 	return &group, nil
 }
 
@@ -451,13 +465,9 @@ func (s *Store) DeleteGroup(ctx context.Context, workspace string, id string) er
 	}
 
 	// Scanning the deleted row fails when the group does not exist.
-	if err := s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
+	return s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, query, args...).Scan(&id)
-	}); err != nil {
-		return err
-	}
-	s.PurgeGroupCaches()
-	return nil
+	})
 }
 
 // RemoveMemberFromAllGroups removes a user from all groups in a workspace via a single SQL update.
@@ -481,69 +491,90 @@ func (s *Store) RemoveMemberFromAllGroups(ctx context.Context, workspaceID strin
 	}); err != nil {
 		return errors.Wrapf(err, "failed to remove member %q from groups in workspace %q", member, workspaceID)
 	}
-	s.PurgeGroupCaches()
 	return nil
 }
 
-// GetUserGroupsSnapshot returns groups for a user with snapshot reads (with cache).
+// GetUserGroups returns the names of the groups a user belongs to.
 // userName format is "users/{email}".
-// Trades consistency for performance.
-func (s *Store) GetUserGroupsSnapshot(ctx context.Context, workspaceID string, userName string) ([]string, error) {
-	userGroups, err := s.BatchGetUserGroupsSnapshot(ctx, workspaceID, []string{userName})
+func (s *Store) GetUserGroups(ctx context.Context, workspaceID string, userName string) ([]string, error) {
+	userGroups, err := s.BatchGetUserGroups(ctx, workspaceID, []string{userName})
 	if err != nil {
 		return nil, err
 	}
 	return userGroups[userName], nil
 }
 
-// BatchGetUserGroupsSnapshot is GetUserGroupsSnapshot for many users, keyed by user name.
-// It lists the workspace's groups at most once, however many users miss the cache.
-func (s *Store) BatchGetUserGroupsSnapshot(ctx context.Context, workspaceID string, userNames []string) (map[string][]string, error) {
+// BatchGetUserGroups is GetUserGroups for many users, keyed by user name. It sends
+// one query, however many users there are.
+func (s *Store) BatchGetUserGroups(ctx context.Context, workspaceID string, userNames []string) (map[string][]string, error) {
 	userGroups := make(map[string][]string, len(userNames))
-	missing := make(map[string]bool)
-	for _, userName := range userNames {
-		if v, ok := s.memberGroupsCache.Get(getMemberGroupsCacheKey(workspaceID, userName)); ok && s.enableCache {
-			userGroups[userName] = v
-		} else {
-			missing[userName] = true
-		}
-	}
-	if len(missing) == 0 {
+	if len(userNames) == 0 {
 		return userGroups, nil
 	}
-
-	find := &FindGroupMessage{Workspace: workspaceID}
-	if len(missing) == 1 {
-		for userName := range missing {
-			find.Member = &userName
-		}
+	wanted := make(map[string]bool, len(userNames))
+	for _, userName := range userNames {
+		wanted[userName] = true
 	}
-	groups, err := s.ListGroups(ctx, find)
+	where := qb.Q().Space("user_group.workspace = ?", workspaceID)
+	if len(userNames) == 1 {
+		where.And("?", groupHasMember(userNames[0]))
+	}
+	// Read only the member names: parsing whole payloads costs several times more.
+	query, args, err := qb.Q().Space(`
+		SELECT
+			user_group.id,
+			user_group.email,
+			jsonb_path_query_array(user_group.payload, '$.members[*].member')
+		FROM user_group
+		WHERE ?
+		ORDER BY user_group.email ASC, user_group.id ASC
+	`, where).ToSQL()
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrapf(err, "failed to build sql")
 	}
-
-	for _, group := range groups {
-		groupName := formatGroupName(group)
+	rows, err := s.GetDB().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to list the groups of users")
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var group GroupMessage
+		var email sql.NullString
+		var membersJSON []byte
+		if err := rows.Scan(&group.ID, &email, &membersJSON); err != nil {
+			return nil, err
+		}
+		group.Email = email.String
+		var members []string
+		if err := json.Unmarshal(membersJSON, &members); err != nil {
+			return nil, errors.Wrapf(err, "failed to parse the members of group %s", group.ID)
+		}
+		groupName := formatGroupName(&group)
 		// A payload may list the same member more than once.
 		seen := make(map[string]bool)
-		for _, m := range group.Payload.GetMembers() {
-			if missing[m.Member] && !seen[m.Member] {
-				seen[m.Member] = true
-				userGroups[m.Member] = append(userGroups[m.Member], groupName)
+		for _, member := range members {
+			if wanted[member] && !seen[member] {
+				seen[member] = true
+				userGroups[member] = append(userGroups[member], groupName)
 			}
 		}
 	}
-	for userName := range missing {
-		s.memberGroupsCache.Add(getMemberGroupsCacheKey(workspaceID, userName), userGroups[userName])
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return userGroups, nil
+}
+
+// groupHasMember matches the groups a member is in. The member is in the form a
+// group payload stores, such as "users/{email}". idx_user_group_payload serves it.
+func groupHasMember(member string) *qb.Query {
+	return qb.Q().Space("user_group.payload @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('member', ?::TEXT)))", member)
 }
 
 // GetMemberGroupNames returns every name by which a policy can name a group the
 // member belongs to, resolved as GetGroupByName does. A group with an email also
 // answers to its ID. The member is in the form a group payload stores, such as
-// "users/{email}".
+// "users/{email}". It is a query, so call it once per check, not once per group.
 func (s *Store) GetMemberGroupNames(ctx context.Context, workspaceID string, member string) (map[string]bool, error) {
 	q := qb.Q().Space(`
 		SELECT
@@ -554,9 +585,8 @@ func (s *Store) GetMemberGroupNames(ctx context.Context, workspaceID string, mem
 				WHERE other.workspace = user_group.workspace AND other.email = user_group.id
 			)
 		FROM user_group
-		WHERE user_group.workspace = ?
-			AND user_group.payload @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('member', ?::TEXT)))
-	`, workspaceID, member)
+		WHERE user_group.workspace = ? AND ?
+	`, workspaceID, groupHasMember(member))
 	query, args, err := q.ToSQL()
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to build sql")
@@ -586,22 +616,6 @@ func (s *Store) GetMemberGroupNames(ctx context.Context, workspaceID string, mem
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return names, nil
-}
-
-// GetMemberGroupNamesSnapshot is GetMemberGroupNames with a one-minute cache,
-// which HA bypasses: call it once per check, not once per group. The caller must
-// not modify the result.
-func (s *Store) GetMemberGroupNamesSnapshot(ctx context.Context, workspaceID string, member string) (map[string]bool, error) {
-	cacheKey := getMemberGroupsCacheKey(workspaceID, member)
-	if v, ok := s.memberGroupNamesCache.Get(cacheKey); ok && s.enableCache {
-		return v, nil
-	}
-	names, err := s.GetMemberGroupNames(ctx, workspaceID, member)
-	if err != nil {
-		return nil, err
-	}
-	s.memberGroupNamesCache.Add(cacheKey, names)
 	return names, nil
 }
 

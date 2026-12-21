@@ -649,12 +649,12 @@ numeric principal IDs would avoid rewrites entirely but are a
 platform-wide convention change outside this design's scope.
 
 The caller's principal set expands cheaply — groups are flat (members are
-users, one hop) and `GetUserGroupsSnapshot` is cached in
-`memberGroupsCache`: `principals(u) = {users/u} ∪ {groups/g …}`, typically a
+users, one hop) and `GetUserGroups` reads only the caller's groups through
+`idx_user_group_payload`: `principals(u) = {users/u} ∪ {groups/g …}`, typically a
 handful. Bindings carry `user:`/`group:` members (the IamPolicy invariant
 above), so the only format boundary is group *membership*, stored
 resource-name-style (`GroupMember.member = users/{email}`):
-`GetUserGroupsSnapshot`'s reverse index matches `users/{u}` to find the
+`GetUserGroups` matches `users/{u}` to find the
 caller's groups, then emits each as `group:{email}` for the probe — exactly
 the conversion the existing IAM group-expansion already performs. (`creator`
 is a typed **principal** resource name — `users/{email}` or

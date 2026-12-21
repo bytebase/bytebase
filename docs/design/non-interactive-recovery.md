@@ -124,6 +124,10 @@ one. Two conditions stay:
   When no server runs and recovery starts PostgreSQL itself, do not start Bytebase until recovery
   exits: a server in another container cannot see recovery's PostgreSQL either.
 
+> **Superseded on 2026-12-21.** The server no longer caches users, settings, policies, roles or
+> groups, with or without `--ha`, so a recovery change is live at once and the command says
+> "Live now." The rest of D5 records the original decision.
+
 **D5 · The user, setting and policy caches expire after one minute.** `userEmailCache`,
 `settingCache` and `policyCache` become `expirable.LRU` with a one-minute lifetime, the type and
 lifetime `rolesCache` and the group caches already use. An entry is dropped one minute after it was

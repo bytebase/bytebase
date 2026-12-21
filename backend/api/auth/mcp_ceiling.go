@@ -44,7 +44,7 @@ func (v MCPCeilingVerdict) IsPolicy() bool {
 	}
 }
 
-// ClassifyMCPCeiling turns the result of store.GetMCPSettingsUncached into the
+// ClassifyMCPCeiling turns the result of store.GetMCPSettings into the
 // verdict its caller acts on. Everything this build cannot act on refuses; what
 // the split decides is the message and the audit row. A value nobody can
 // interpret never succeeds on retry; an outage may.

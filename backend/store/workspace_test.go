@@ -214,7 +214,7 @@ func TestListWorkspacesByEmailEvaluatesBindingConditions(t *testing.T) {
 func TestLookupsHonorWorkspace(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	db, s, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO workspace (resource_id) VALUES ('ws-a'), ('ws-b');
 		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'ws-a', 'Project A');
@@ -224,8 +224,8 @@ func TestLookupsHonorWorkspace(t *testing.T) {
 	`)
 	require.NoError(t, err)
 
-	// The owner's first read caches the schema, and its second shows that the
-	// other workspace's miss leaves the entry usable.
+	// The owner's first read caches the schema, which the other workspace must not
+	// be served.
 	for _, tc := range []struct {
 		workspace string
 		found     bool
