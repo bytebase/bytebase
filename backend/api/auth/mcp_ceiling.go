@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"google.golang.org/protobuf/proto"
-
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -157,21 +155,12 @@ const (
 	MCPScopeReadWrite = "mcp:read-write"
 )
 
-// EffectiveMCPSetting narrows a workspace's setting to the mode its grant was
-// approved with, so a connection does no more than the narrower of the two.
-// byGrant reports that the grant, not the workspace, is the narrower one. A
-// grant with no stored mode follows the workspace, as do every state but a
-// read-write workspace, which is the only one a grant can narrow.
-func EffectiveMCPSetting(settings *storepb.MCPSetting, grantScope string) (_ *storepb.MCPSetting, byGrant bool) {
-	if settings == nil || grantScope != MCPScopeReadOnly || settings.Capability != storepb.MCPSetting_READ_WRITE {
-		return settings, false
-	}
-	narrowed, ok := proto.Clone(settings).(*storepb.MCPSetting)
-	if !ok {
-		return settings, false
-	}
-	narrowed.Capability = storepb.MCPSetting_READ_ONLY
-	return narrowed, true
+// MCPGrantIsReadOnly reports whether a grant limits its connection to reads. The
+// limit applies beside the workspace's setting and is never written into it, so
+// it holds whatever else the setting carries. A grant with no stored mode sets
+// no limit and follows the workspace.
+func MCPGrantIsReadOnly(grantScope string) bool {
+	return grantScope == MCPScopeReadOnly
 }
 
 // MCPGrantReadOnlyWayOut is what a refusal caused by a Read only grant tells the
@@ -199,10 +188,9 @@ func (r *MCPCeilingRefusal) IsPolicy() bool {
 }
 
 // RefuseMCPMethodByCeiling holds a method's class against a read of the
-// workspace's ceiling, narrowed to the grant's mode by EffectiveMCPSetting, and
-// returns nil when the result serves it. The
-// per-request gate enforces it; a tool that asks the user to confirm a write
-// reads it first, so both give one answer in one wording.
+// workspace's ceiling and then against the grant's mode, and returns nil when
+// both serve it. The per-request gate enforces it; a tool that asks the user to
+// confirm a write reads it first, so both give one answer in one wording.
 //
 // DISABLED reaches the serving table, which holds an explicit empty list for it,
 // so a mode that serves nothing reads as an ordinary per-method denial naming
@@ -210,7 +198,6 @@ func (r *MCPCeilingRefusal) IsPolicy() bool {
 // workspace-level sentence.
 func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, grantScope, procedure string, class v1pb.MCPMethodClass) *MCPCeilingRefusal {
 	verdict := ClassifyMCPCeiling(settings, readErr)
-	settings, byGrant := EffectiveMCPSetting(settings, grantScope)
 	switch verdict {
 	case MCPCeilingServes, MCPCeilingDisabled:
 	default:
@@ -225,20 +212,20 @@ func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, grant
 		// caller gets if they ever part company.
 		return &MCPCeilingRefusal{Verdict: MCPCeilingUnserved, Reason: fmt.Sprintf("%s is refused: %s", procedure, MCPCeilingUnserved.Refusal())}
 	}
-	if slices.Contains(served, class) {
-		return nil
+	if !slices.Contains(served, class) {
+		return &MCPCeilingRefusal{Verdict: verdict, Reason: fmt.Sprintf(
+			"%s is a %v method and this workspace's MCP capability ceiling is %v, which serves %s. "+
+				"Ask a workspace admin to raise the MCP ceiling under %s, "+
+				"or perform this action signed in to the Bytebase console instead",
+			procedure, class, mode, describeServedClasses(served), MCPCeilingLocation)}
 	}
-	if byGrant {
+	if MCPGrantIsReadOnly(grantScope) && !slices.Contains(mcpServingClasses[storepb.MCPSetting_READ_ONLY], class) {
 		return &MCPCeilingRefusal{Verdict: verdict, ByGrant: true, Reason: fmt.Sprintf(
 			"%s is a %v method and this MCP connection was approved as Read only. "+
 				"%s, or perform this action signed in to the Bytebase console instead",
 			procedure, class, MCPGrantReadOnlyWayOut)}
 	}
-	return &MCPCeilingRefusal{Verdict: verdict, Reason: fmt.Sprintf(
-		"%s is a %v method and this workspace's MCP capability ceiling is %v, which serves %s. "+
-			"Ask a workspace admin to raise the MCP ceiling under %s, "+
-			"or perform this action signed in to the Bytebase console instead",
-		procedure, class, mode, describeServedClasses(served), MCPCeilingLocation)}
+	return nil
 }
 
 // describeServedClasses renders a mode's serving list for a denial message.

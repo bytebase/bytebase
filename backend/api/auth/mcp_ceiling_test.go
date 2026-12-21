@@ -92,42 +92,10 @@ func TestRefusalsDistinguishTheStoredStates(t *testing.T) {
 	require.Contains(t, MCPCeilingUnserved.Refusal(), "not one this build serves")
 }
 
-// TestEffectiveMCPSetting pins D15 of docs/design/mcp-consent-layout.md: a
-// connection does no more than the narrower of the workspace's mode and the
-// mode it was approved with, and a grant with no stored mode follows the
-// workspace.
-func TestEffectiveMCPSetting(t *testing.T) {
-	ceiling := func(capability storepb.MCPSetting_Capability) *storepb.MCPSetting {
-		return &storepb.MCPSetting{Capability: capability}
-	}
-	for _, tt := range []struct {
-		name        string
-		workspace   storepb.MCPSetting_Capability
-		scope       string
-		want        storepb.MCPSetting_Capability
-		wantByGrant bool
-	}{
-		{"read-write workspace, read-only grant", storepb.MCPSetting_READ_WRITE, MCPScopeReadOnly, storepb.MCPSetting_READ_ONLY, true},
-		{"read-write workspace, read-write grant", storepb.MCPSetting_READ_WRITE, MCPScopeReadWrite, storepb.MCPSetting_READ_WRITE, false},
-		{"read-write workspace, no stored mode", storepb.MCPSetting_READ_WRITE, "", storepb.MCPSetting_READ_WRITE, false},
-		{"read-only workspace, read-only grant", storepb.MCPSetting_READ_ONLY, MCPScopeReadOnly, storepb.MCPSetting_READ_ONLY, false},
-		{"read-only workspace, read-write grant", storepb.MCPSetting_READ_ONLY, MCPScopeReadWrite, storepb.MCPSetting_READ_ONLY, false},
-		{"disabled workspace, read-only grant", storepb.MCPSetting_DISABLED, MCPScopeReadOnly, storepb.MCPSetting_DISABLED, false},
-		{"a value from a newer build", 99, MCPScopeReadOnly, 99, false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			stored := ceiling(tt.workspace)
-			got, byGrant := EffectiveMCPSetting(stored, tt.scope)
-			require.Equal(t, tt.want, got.Capability)
-			require.Equal(t, tt.wantByGrant, byGrant)
-			require.Equal(t, tt.workspace, stored.Capability, "the workspace's own setting is not changed")
-		})
-	}
-	got, byGrant := EffectiveMCPSetting(nil, MCPScopeReadOnly)
-	require.Nil(t, got)
-	require.False(t, byGrant)
-}
-
+// TestRefuseMCPMethodByCeiling includes the table of D15 in
+// docs/design/mcp-consent-layout.md: a connection does no more than the narrower
+// of the workspace's mode and the mode it was approved with, and a grant with no
+// stored mode follows the workspace.
 func TestRefuseMCPMethodByCeiling(t *testing.T) {
 	const procedure = "/bytebase.v1.IssueService/ApproveIssue"
 	ceiling := func(capability storepb.MCPSetting_Capability) *storepb.MCPSetting {
@@ -153,6 +121,9 @@ func TestRefuseMCPMethodByCeiling(t *testing.T) {
 		{"a read-write grant in a read-write workspace serves a write", ceiling(storepb.MCPSetting_READ_WRITE), nil, MCPScopeReadWrite, v1pb.MCPMethodClass_WRITE, "", false, false},
 		{"a read-only grant serves a read", ceiling(storepb.MCPSetting_READ_WRITE), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_READ, "", false, false},
 		{"a read-only grant in a read-write workspace refuses a write", ceiling(storepb.MCPSetting_READ_WRITE), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_WRITE, "is a WRITE method and this MCP connection was approved as Read only", true, true},
+		{"a read-only workspace refuses a read-write grant's write", ceiling(storepb.MCPSetting_READ_ONLY), nil, MCPScopeReadWrite, v1pb.MCPMethodClass_WRITE, "this workspace's MCP capability ceiling is READ_ONLY", true, false},
+		{"a disabled workspace refuses a read-only grant's read", ceiling(storepb.MCPSetting_DISABLED), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_READ, "ceiling is DISABLED, which serves no method", true, false},
+		{"a read-only grant does not make an unserved value served", ceiling(99), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_READ, MCPCeilingUnserved.Refusal(), true, false},
 		{"a read-only workspace is named before a read-only grant", ceiling(storepb.MCPSetting_READ_ONLY), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_WRITE, "this workspace's MCP capability ceiling is READ_ONLY", true, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

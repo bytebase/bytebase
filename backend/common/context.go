@@ -71,8 +71,8 @@ type Resource struct {
 // DelegatedGrant is the OAuth2 grant state of the delegated MCP credential a
 // request arrived with on the internal MCP transport. It is grant identity,
 // not authorization state: roles and membership are re-resolved live per
-// request. The MCP gate narrows the workspace's mode to Scope
-// (auth.EffectiveMCPSetting).
+// request. The MCP gate holds a request to the narrower of the workspace's mode
+// and Scope (auth.RefuseMCPMethodByCeiling).
 //
 // Scope and Resource are the grant's STORED values, copied verbatim from the
 // verified credential, and their empty states are load-bearing:

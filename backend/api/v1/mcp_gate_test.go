@@ -1343,22 +1343,22 @@ func TestMCPGateUnderAReadOnlyCeiling(t *testing.T) {
 }
 
 // TestMCPGateUnderAReadOnlyGrant holds a connection approved as Read only to
-// reads in a Read-write workspace, and stamps the narrowed setting for every
-// later reader: the SQL clamp and the server info an AI tool reads.
+// reads in a Read-write workspace, and leaves the workspace's setting as stored
+// for every later reader, since it can carry limits the grant knows nothing of.
 func TestMCPGateUnderAReadOnlyGrant(t *testing.T) {
 	grantContext := func(class v1pb.MCPMethodClass, scope string) *common.AuthContext {
 		return &common.AuthContext{MCPMethodClass: class, DelegatedGrant: &common.DelegatedGrant{Scope: scope}}
 	}
 
-	t.Run("a READ method is served under the narrowed setting", func(t *testing.T) {
-		got := invokeMCPGate(t, readWriteCeiling(), grantContext(v1pb.MCPMethodClass_READ, auth.MCPScopeReadOnly),
+	t.Run("a READ method is served, with the workspace's setting stamped unchanged", func(t *testing.T) {
+		stored := &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}
+		got := invokeMCPGate(t, mcpGateStore{ceiling: stored.Capability}, grantContext(v1pb.MCPMethodClass_READ, auth.MCPScopeReadOnly),
 			v1connect.DatabaseServiceGetDatabaseProcedure, connect.NewRequest(&v1pb.GetDatabaseRequest{}))
 		require.NoError(t, got.err)
 		require.True(t, got.dispatched)
 		settings, ok := mcpSettingsFromContext(got.dispatchedCtx)
 		require.True(t, ok)
-		require.Equal(t, storepb.MCPSetting_READ_ONLY, settings.Capability)
-		require.True(t, mcpNarrowedByGrant(got.dispatchedCtx))
+		require.True(t, proto.Equal(stored, settings), "the grant must not rewrite the workspace's setting: %v", settings)
 	})
 
 	t.Run("a WRITE method is refused, naming the connection and not the admin", func(t *testing.T) {
@@ -1378,7 +1378,6 @@ func TestMCPGateUnderAReadOnlyGrant(t *testing.T) {
 			v1connect.SheetServiceCreateSheetProcedure, connect.NewRequest(&v1pb.CreateSheetRequest{}))
 		require.NoError(t, got.err)
 		require.True(t, got.dispatched)
-		require.False(t, mcpNarrowedByGrant(got.dispatchedCtx))
 	})
 }
 

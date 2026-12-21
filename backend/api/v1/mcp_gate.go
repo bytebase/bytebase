@@ -35,18 +35,12 @@ func withMCPSettings(ctx context.Context, settings *storepb.MCPSetting) context.
 	return context.WithValue(ctx, mcpSettingsContextKey{}, settings)
 }
 
-// mcpNarrowedByGrantContextKey marks a request whose stamped setting is
-// narrower than the workspace's because its grant was approved as Read only, so
-// a later refusal names the connection rather than the workspace.
-type mcpNarrowedByGrantContextKey struct{}
-
-func withMCPNarrowedByGrant(ctx context.Context) context.Context {
-	return context.WithValue(ctx, mcpNarrowedByGrantContextKey{}, true)
-}
-
-func mcpNarrowedByGrant(ctx context.Context) bool {
-	narrowed, ok := ctx.Value(mcpNarrowedByGrantContextKey{}).(bool)
-	return ok && narrowed
+// mcpGrantIsReadOnly reports whether this request came over an MCP connection
+// approved as Read only. The stamped setting is the workspace's alone, so a
+// reader that needs the effective mode applies both.
+func mcpGrantIsReadOnly(ctx context.Context) bool {
+	authCtx, ok := common.GetAuthContextFromContext(ctx)
+	return ok && authCtx.DelegatedGrant != nil && auth.MCPGrantIsReadOnly(authCtx.DelegatedGrant.Scope)
 }
 
 func mcpSettingsFromContext(ctx context.Context) (*storepb.MCPSetting, bool) {
@@ -190,13 +184,8 @@ func (in *internalMCPGateInterceptor) refuse(ctx context.Context, req connect.An
 		return ctx, policyDenial, err
 	}
 	// Stamped before the request-shape table runs, so an entry that keys on the
-	// workspace policy reads the resolution this request was admitted under. It
-	// is the effective setting, narrowed to the grant's mode.
-	settings, byGrant := auth.EffectiveMCPSetting(settings, grantScope)
+	// workspace policy reads the resolution this request was admitted under.
 	ctx = withMCPSettings(ctx, settings)
-	if byGrant {
-		ctx = withMCPNarrowedByGrant(ctx)
-	}
 	if err := refuseByRequestShape(ctx, procedure, req.Any()); err != nil {
 		return ctx, true, err
 	}
@@ -204,7 +193,7 @@ func (in *internalMCPGateInterceptor) refuse(ctx context.Context, req connect.An
 }
 
 // refuseByCeiling holds the method's class against the workspace's live
-// ceiling, narrowed to the grant's mode, and returns the workspace's settings it
+// ceiling and the grant's mode, and returns the workspace's settings it
 // resolved so the request can be held against the same read further in.
 func (in *internalMCPGateInterceptor) refuseByCeiling(ctx context.Context, procedure, grantScope string, class v1pb.MCPMethodClass) (*storepb.MCPSetting, bool, error) {
 	// The internal auth interceptor puts the delegated credential's workspace

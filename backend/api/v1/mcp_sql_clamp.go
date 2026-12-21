@@ -41,7 +41,11 @@ func mcpReadOnlyClampApplies(ctx context.Context) (bool, error) {
 		return false, connect.NewError(connect.CodeInternal, errors.New(
 			"this MCP request cannot be checked against the workspace MCP capability ceiling, so it fails closed"))
 	}
-	return store.MCPMode(settings) == storepb.MCPSetting_READ_ONLY, nil
+	return mcpCeilingIsReadOnly(settings) || mcpGrantIsReadOnly(ctx), nil
+}
+
+func mcpCeilingIsReadOnly(settings *storepb.MCPSetting) bool {
+	return store.MCPMode(settings) == storepb.MCPSetting_READ_ONLY
 }
 
 // refuseNonReadOnlyStatement refuses a request nonReadReason does not show to be
@@ -128,10 +132,11 @@ func describeClampUnit(index, total int) string {
 }
 
 // refuseClampedStatement wraps a reason in the denial the gate set the shape
-// for: what refused, why, and the two ways out. The gate's stamp says whether
-// the workspace or the connection's Read only grant is the one that refused.
+// for: what refused, why, and the two ways out. It names the connection's Read
+// only grant only when the workspace itself would have allowed the write.
 func refuseClampedStatement(ctx context.Context, reason string) error {
-	if mcpNarrowedByGrant(ctx) {
+	settings, _ := mcpSettingsFromContext(ctx)
+	if mcpGrantIsReadOnly(ctx) && !mcpCeilingIsReadOnly(settings) {
 		return connect.NewError(connect.CodePermissionDenied, errors.Errorf(
 			"this MCP connection was approved as Read only, so it may only run statements Bytebase can show are reads: %s. "+
 				"%s, or run this statement signed in to the Bytebase console instead", reason, auth.MCPGrantReadOnlyWayOut))

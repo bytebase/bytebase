@@ -28,7 +28,7 @@ const mcpResourcePath = "/mcp"
 // The scopes are tiers rather than additive permissions, which is why a request
 // naming several of them reduces to the highest one instead of their union. The
 // consent page posts the one mode the person picked, and the MCP gate enforces
-// it (auth.EffectiveMCPSetting).
+// it (auth.RefuseMCPMethodByCeiling).
 var scopeLadder = []string{auth.MCPScopeReadOnly, auth.MCPScopeReadWrite}
 
 // grantParams is the validated resource/scope pair consented for one grant.

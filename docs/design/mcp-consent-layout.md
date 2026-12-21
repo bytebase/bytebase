@@ -197,14 +197,19 @@ workspace mode caps it either way.
 | Read-only | Any | Read-only |
 | Disabled | Any | Refused, as today |
 
-- **One function narrows the setting and records which side narrowed it,** in
-  `backend/api/auth/mcp_ceiling.go`. Every point that holds a delegated MCP request against the ceiling
-  reads through it: the per-request gate (`backend/api/v1/mcp_gate.go`), which stamps the effective
-  mode and its cause for the SQL clamp (`mcp_sql_clamp.go`), and the check before a tool asks to
-  confirm a write (`backend/api/mcp/tool_confirm.go`). A Read only grant then refuses WRITE methods and
-  holds `SQLService/Query` to reads, exactly as a Read-only workspace does today.
+- **The grant is a limit of its own, applied beside the workspace's setting and never written into
+  it.** The setting is the workspace's policy: where it stores the mode can change, and it can carry
+  other limits, such as the projects MCP may reach (`mcp-allowed-projects.md`, PR #22482). So a Read
+  only grant holds whatever shape the setting takes, and every other limit in it still applies.
+- **Every point that holds a delegated MCP request against the ceiling applies both.** The per-request
+  gate (`backend/api/v1/mcp_gate.go`) and the check before a tool asks to confirm a write
+  (`backend/api/mcp/tool_confirm.go`) share one function in `backend/api/auth/mcp_ceiling.go`: a method
+  the workspace serves is still refused when a Read only grant does not serve it. The gate stamps the
+  workspace's setting unchanged, and the SQL clamp (`mcp_sql_clamp.go`) applies when the workspace or
+  the grant is Read only. A Read only grant then refuses WRITE methods and holds `SQLService/Query` to
+  reads, exactly as a Read-only workspace does today.
 - **An MCP caller reading server info sees the effective mode.** `actuatorMCPSetting`
-  (`backend/api/v1/actuator_service.go`) returns what the gate stamped, so an AI tool is told what it
+  (`backend/api/v1/actuator_service.go`) narrows the mode in its answer, so an AI tool is told what it
   may do. The consent page, the token endpoint, the settings page and the in-console agent are not
   MCP calls and read the workspace mode unnarrowed.
 - **A grant with no stored mode follows the workspace,** as it does today. These are most existing
@@ -253,21 +258,21 @@ One PR: this doc first, then the code.
 - **Docs.** This file; D10 and the consent row of States in `mcp-capability-ladder.md`, which now
   point here for the summary and the fold; the user docs' consent screenshot is a docs-site follow-up.
 - **Backend.**
-  - `backend/api/auth/mcp_ceiling.go`: the narrowing function of D15, with its cause, and the refusal
-    wording of D16.
-  - `backend/api/v1/mcp_gate.go`, `mcp_sql_clamp.go` and `backend/api/mcp/tool_confirm.go` read
-    through it; the clamp words its refusal from the cause.
+  - `backend/api/auth/mcp_ceiling.go`: the grant's limit of D15, and the refusal wording of D16.
+  - `backend/api/v1/mcp_gate.go`, `mcp_sql_clamp.go`, `actuator_service.go` and
+    `backend/api/mcp/tool_confirm.go` apply it; none of them changes the workspace's setting.
   - `backend/api/oauth2/resource.go`: `checkConsentedScope` admits a wider request and the token
     response echoes the stored mode (D17); the comments on it and on `canonicalizeScope` stop saying
     clients ask for every mode. `backend/common/context.go`: the `DelegatedGrant` comment (D15).
   - `backend/api/mcp/server.go`: `serverInstructions` says DML and DDL run "when the workspace's MCP
     access policy is Read-write"; it names the connection's permission too, since the instructions
     are the same for every session.
-  - Tests in their owning packages: the narrowing table of D15 as a pure-function test; the gate
-    refusing a WRITE method and the clamp refusing a write statement for a Read only grant in a
-    Read-write workspace, each with D16's wording for both causes; the confirm check refusing before
-    it asks; server info returning the effective mode to an MCP caller; the token endpoint taking an
-    equal, a wider and a narrower scope (D17); the authorization endpoint storing the posted mode.
+  - Tests in their owning packages: the table of D15 as a pure-function test; the gate stamping the
+    workspace's setting unchanged under a Read only grant; the gate refusing a WRITE method and the
+    clamp refusing a write statement for a Read only grant in a Read-write workspace, each with
+    D16's wording for both causes; the confirm check refusing before it asks; server info returning
+    the effective mode to an MCP caller; the token endpoint taking an equal, a wider and a narrower
+    scope (D17); the authorization endpoint storing the posted mode.
   - `backend/tests`: each test mints the grant for the layer it tests. `mintMCPOAuthToken` consents
     to `mcp:read-write`, so a write succeeds or is refused later (ACL, masking, the workspace). The
     grant's own refusal is tested at the gate, clamp and confirm layers above and in the browser.

@@ -365,7 +365,8 @@ func TestMCPClampRefusesWhatItCannotShowIsARead(t *testing.T) {
 // TestMCPClampNamesAReadOnlyGrant words the refusal for a connection approved as
 // Read only in a Read-write workspace: the admin cannot help, the person can.
 func TestMCPClampNamesAReadOnlyGrant(t *testing.T) {
-	ctx := withMCPNarrowedByGrant(context.Background())
+	readOnlyGrant := contextWithAuth(&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Scope: auth.MCPScopeReadOnly}})
+	ctx := withMCPSettings(readOnlyGrant, &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
 	err := refuseNonReadOnlyStatement(ctx, storepb.Engine_POSTGRES, "DELETE FROM t")
 	require.Error(t, err)
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
@@ -374,6 +375,13 @@ func TestMCPClampNamesAReadOnlyGrant(t *testing.T) {
 	require.Contains(t, err.Error(), "Bytebase console")
 	require.NotContains(t, err.Error(), "raise the MCP ceiling")
 	require.NotContains(t, err.Error(), "workspace's MCP capability ceiling is READ_ONLY")
+
+	// In a Read-only workspace the admin has to act first, whatever the grant.
+	ctx = withMCPSettings(readOnlyGrant, &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY})
+	err = refuseNonReadOnlyStatement(ctx, storepb.Engine_POSTGRES, "DELETE FROM t")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "workspace's MCP capability ceiling is READ_ONLY")
+	require.NotContains(t, err.Error(), "approved as Read only")
 }
 
 // TestMCPClampBatchTailIsClassifiedOnEveryEngine walks one adversarial batch —
@@ -483,22 +491,21 @@ func TestMCPClampAppliesOnlyToReadOnlyMCPSessions(t *testing.T) {
 }
 
 // TestMCPClampReadsTheCeilingTheGateResolved is the agreement the three
-// enforcement points rest on. The gate resolves the effective ceiling (the
-// workspace's, narrowed by the grant) once per request and stamps it; the clamp holds the same request against that
-// same value rather than reading the setting again. One resolution per request
-// is what makes it impossible for the gate to admit a call the clamp then
-// judges under a different ceiling.
+// enforcement points rest on. The gate resolves the workspace ceiling once per
+// request and stamps it; the clamp holds the same request against that same
+// value, and against the grant, rather than reading the setting again. One
+// resolution per request is what makes it impossible for the gate to admit a
+// call the clamp then judges under a different ceiling.
 func TestMCPClampReadsTheCeilingTheGateResolved(t *testing.T) {
 	for _, row := range []struct {
 		name       string
 		stores     mcpGateStore
 		grantScope string
-		effective  storepb.MCPSetting_Capability
 		clamped    bool
 	}{
-		{name: "read-only", stores: readOnlyCeiling(), effective: storepb.MCPSetting_READ_ONLY, clamped: true},
-		{name: "read-write", stores: readWriteCeiling(), effective: storepb.MCPSetting_READ_WRITE, clamped: false},
-		{name: "read-write under a Read only grant", stores: readWriteCeiling(), grantScope: auth.MCPScopeReadOnly, effective: storepb.MCPSetting_READ_ONLY, clamped: true},
+		{name: "read-only", stores: readOnlyCeiling(), clamped: true},
+		{name: "read-write", stores: readWriteCeiling(), clamped: false},
+		{name: "read-write under a Read only grant", stores: readWriteCeiling(), grantScope: auth.MCPScopeReadOnly, clamped: true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			got := invokeMCPGate(t, row.stores, &common.AuthContext{
@@ -511,7 +518,7 @@ func TestMCPClampReadsTheCeilingTheGateResolved(t *testing.T) {
 
 			settings, ok := mcpSettingsFromContext(got.dispatchedCtx)
 			require.True(t, ok, "the gate must hand the handler the settings it resolved")
-			require.Equal(t, row.effective, settings.Capability)
+			require.Equal(t, row.stores.ceiling, settings.Capability)
 
 			clamped, err := mcpReadOnlyClampApplies(got.dispatchedCtx)
 			require.NoError(t, err)
