@@ -52,12 +52,11 @@ leave the default project out, since they pick where work belongs. This one offe
 without it a limited workspace could not open those databases to MCP, or sync a workspace instance
 over MCP (R4). It comes last, in the picker and in the list, with a line on what it holds.
 
-The admin's control is a switch, "Allow all projects", under the mode on the MCP access policy, on
-by default. Its label names the on state and stays the same when off, as the UX guideline asks; the
-line below the label says what the current state means. When off, "Add projects" appears on the
-switch's row and opens a searchable list of active projects, and a table below shows the listed
-projects, an archived one marked. Emptying the list shows why
-it cannot be saved and keeps Save disabled. A list its projects' purge left empty does not block a
+The admin's control is a switch under the mode on the MCP access policy, on by default. Its label
+names the scope in force, "All projects" or "Selected projects", as the instance form's switch for
+syncing databases does, and the line below it says what that means for new projects. When off, "Add
+projects" opens a searchable list of active projects, and a table shows the listed projects, an
+archived one marked. Emptying the list shows why it cannot be saved and keeps Save disabled. A list its projects' purge left empty does not block a
 save of the mode alone, and the page then says that no project is left to reach. The list is read
 with `GetSetting`, since actuator info leaves it out. Under Disabled the field is hidden and a save
 changes the mode alone, which keeps the stored list. The page shows the scope to every member and

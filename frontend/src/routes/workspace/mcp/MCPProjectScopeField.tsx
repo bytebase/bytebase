@@ -6,7 +6,6 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { FormField } from "@/components/ui/form";
 import { IconButton } from "@/components/ui/icon-button";
 import {
   Popover,
@@ -114,11 +113,15 @@ export function MCPProjectScopeField({
   };
 
   return (
-    <FormField
-      spacing="section"
-      title={t("settings.mcp.policy.projects.title")}
-      description={t("settings.mcp.policy.projects.description")}
-    >
+    <div className="flex flex-col gap-y-3">
+      <div className="flex flex-col gap-y-1">
+        <h4 className="text-base font-medium text-main">
+          {t("settings.mcp.policy.projects.title")}
+        </h4>
+        <p className="textinfolabel">
+          {t("settings.mcp.policy.projects.description")}
+        </p>
+      </div>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
         <label className="flex items-start gap-x-2">
           <Switch
@@ -131,7 +134,9 @@ export function MCPProjectScopeField({
           />
           <span className="flex flex-col">
             <span className="text-sm text-main">
-              {t("settings.mcp.policy.projects.allow-all")}
+              {allProjects
+                ? t("settings.mcp.policy.projects.all")
+                : t("settings.mcp.policy.projects.selected")}
             </span>
             <span className="text-xs text-control-light">
               {allProjects
@@ -226,7 +231,7 @@ export function MCPProjectScopeField({
             </Table>
           </div>
         ))}
-    </FormField>
+    </div>
   );
 }
 

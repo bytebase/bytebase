@@ -264,6 +264,25 @@ describe("MCPProjectScopeField", () => {
     });
   });
 
+  test("the switch names the current scope, and its accessible name stays the same", async () => {
+    const shown = () => {
+      const control = container.querySelector(
+        '[role="switch"][aria-label="settings.mcp.policy.projects.allow-all"]'
+      );
+      return control?.closest("label")?.textContent;
+    };
+
+    await renderField({ allProjects: true, projects: [] });
+    expect(shown()).toBe(
+      "settings.mcp.policy.projects.allsettings.mcp.policy.projects.allow-all-on"
+    );
+
+    await renderField({ allProjects: false, projects: ["projects/catalog"] });
+    expect(shown()).toBe(
+      "settings.mcp.policy.projects.selectedsettings.mcp.policy.projects.allow-all-off"
+    );
+  });
+
   test("lists the default project last, with what it holds", async () => {
     await renderField({
       allProjects: false,
