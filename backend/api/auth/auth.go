@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -336,6 +337,10 @@ func verifyWorkspaceMembership(ctx context.Context, stores *store.Store, profile
 			return errs.Wrap(err, "failed to get workspace IAM policy")
 		}
 		userMember := common.FormatUserEmail(account.Email)
+		getUserGroups := sync.OnceValue(func() map[string]bool {
+			groupNames, _ := stores.GetMemberGroupNamesSnapshot(ctx, workspaceID, userMember)
+			return groupNames
+		})
 		for _, binding := range iamPolicy.Policy.Bindings {
 			for _, member := range binding.Members {
 				if member == userMember {
@@ -345,11 +350,8 @@ func verifyWorkspaceMembership(ctx context.Context, stores *store.Store, profile
 					return nil
 				}
 				// Check group membership.
-				if strings.HasPrefix(member, common.GroupPrefix) {
-					groupNames, _ := stores.GetMemberGroupNamesSnapshot(ctx, workspaceID, userMember)
-					if groupNames[member] {
-						return nil
-					}
+				if strings.HasPrefix(member, common.GroupPrefix) && getUserGroups()[member] {
+					return nil
 				}
 			}
 		}

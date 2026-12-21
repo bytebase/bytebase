@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	pkgerrors "github.com/pkg/errors"
@@ -250,6 +251,13 @@ func userMessageFromAccount(account *store.AccountMessage) *store.UserMessage {
 // GetUserIAMPolicyBindings return the valid bindings for the user.
 func GetUserIAMPolicyBindings(ctx context.Context, stores *store.Store, workspace string, user *store.UserMessage, policies ...*storepb.IamPolicy) []*storepb.Binding {
 	userMemberName := formatMemberNameByType(user)
+	getUserGroups := sync.OnceValue(func() map[string]bool {
+		groupNames, err := stores.GetMemberGroupNamesSnapshot(ctx, workspace, userMemberName)
+		if err != nil {
+			slog.Error("failed to get the groups of the user", slog.String("user", userMemberName), log.BBError(err))
+		}
+		return groupNames
+	})
 
 	var bindings []*storepb.Binding
 
@@ -265,16 +273,9 @@ func GetUserIAMPolicyBindings(ctx context.Context, stores *store.Store, workspac
 					hasUser = true
 					break
 				}
-				if strings.HasPrefix(member, common.GroupPrefix) {
-					groupNames, err := stores.GetMemberGroupNamesSnapshot(ctx, workspace, userMemberName)
-					if err != nil {
-						slog.Error("failed to get the groups of the user", slog.String("user", userMemberName), log.BBError(err))
-						continue
-					}
-					if groupNames[member] {
-						hasUser = true
-						break
-					}
+				if strings.HasPrefix(member, common.GroupPrefix) && getUserGroups()[member] {
+					hasUser = true
+					break
 				}
 			}
 			// Compiling a condition costs far more than the membership check, so

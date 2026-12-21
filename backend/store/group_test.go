@@ -2,11 +2,13 @@ package store_test
 
 import (
 	"database/sql"
+	"maps"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
@@ -15,7 +17,7 @@ import (
 func TestBatchGetUserGroupsSnapshot(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDB(t)
+	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
 
 	const alice, bob, carol, nobody = "users/alice@example.com", "users/bob@example.com", "users/carol@example.com", "users/nobody@example.com"
 	for _, workspace := range []string{"workspace-a", "workspace-b"} {
@@ -121,10 +123,54 @@ func TestGroupWritesPurgeSnapshots(t *testing.T) {
 	requireGroups(nil, []string{"groups/no-email"})
 }
 
+// A replica in HA must see another replica's change at once.
+func TestSnapshotsBypassCacheInHA(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	_, writer, dsn := testcontainer.NewMetadataDB(t)
+	reader, err := store.New(ctx, dsn, false /* enableCache */)
+	require.NoError(t, err)
+	defer reader.Close()
+
+	const workspace, alice = "workspace-a", "users/alice@example.com"
+	_, err = writer.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
+	require.NoError(t, err)
+	requireGroups := func(want ...string) {
+		t.Helper()
+		groups, err := reader.GetUserGroupsSnapshot(ctx, workspace, alice)
+		require.NoError(t, err)
+		require.ElementsMatch(t, want, groups)
+		names, err := reader.GetMemberGroupNamesSnapshot(ctx, workspace, alice)
+		require.NoError(t, err)
+		require.ElementsMatch(t, want, slices.Collect(maps.Keys(names)))
+	}
+	requirePermissions := func(want ...permission.Permission) {
+		t.Helper()
+		role, err := reader.GetRoleSnapshot(ctx, workspace, "reader")
+		require.NoError(t, err)
+		require.ElementsMatch(t, want, slices.Collect(maps.Keys(role.Permissions)))
+	}
+
+	requireGroups()
+	_, err = writer.CreateGroup(ctx, &store.GroupMessage{Workspace: workspace, ID: "dev", Payload: &storepb.GroupPayload{Members: []*storepb.GroupMember{{Member: alice}}}})
+	require.NoError(t, err)
+	requireGroups("groups/dev")
+	_, err = writer.UpdateGroup(ctx, &store.UpdateGroupMessage{Workspace: workspace, ID: "dev", Payload: &storepb.GroupPayload{}})
+	require.NoError(t, err)
+	requireGroups()
+
+	_, err = writer.CreateRole(ctx, &store.RoleMessage{Workspace: workspace, ResourceID: "reader", Permissions: map[permission.Permission]bool{permission.ProjectsGet: true}})
+	require.NoError(t, err)
+	requirePermissions(permission.ProjectsGet)
+	_, err = writer.UpdateRole(ctx, &store.UpdateRoleMessage{Workspace: workspace, ResourceID: "reader", Permissions: &map[permission.Permission]bool{permission.RolesGet: true}})
+	require.NoError(t, err)
+	requirePermissions(permission.RolesGet)
+}
+
 func TestGetMemberGroupNames(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, s, _ := testcontainer.NewMetadataDB(t)
+	db, s, _ := testcontainer.NewMetadataDBWithCache(t, true)
 
 	const alice, bot = "users/alice@example.com", "serviceAccounts/bot@service.bytebase.com"
 	for _, workspace := range []string{"workspace-a", "workspace-b"} {

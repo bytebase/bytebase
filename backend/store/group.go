@@ -502,7 +502,7 @@ func (s *Store) BatchGetUserGroupsSnapshot(ctx context.Context, workspaceID stri
 	userGroups := make(map[string][]string, len(userNames))
 	missing := make(map[string]bool)
 	for _, userName := range userNames {
-		if v, ok := s.memberGroupsCache.Get(getMemberGroupsCacheKey(workspaceID, userName)); ok {
+		if v, ok := s.memberGroupsCache.Get(getMemberGroupsCacheKey(workspaceID, userName)); ok && s.enableCache {
 			userGroups[userName] = v
 		} else {
 			missing[userName] = true
@@ -512,7 +512,13 @@ func (s *Store) BatchGetUserGroupsSnapshot(ctx context.Context, workspaceID stri
 		return userGroups, nil
 	}
 
-	groups, err := s.ListGroups(ctx, &FindGroupMessage{Workspace: workspaceID})
+	find := &FindGroupMessage{Workspace: workspaceID}
+	if len(missing) == 1 {
+		for userName := range missing {
+			find.Member = &userName
+		}
+	}
+	groups, err := s.ListGroups(ctx, find)
 	if err != nil {
 		return nil, err
 	}
@@ -583,11 +589,12 @@ func (s *Store) GetMemberGroupNames(ctx context.Context, workspaceID string, mem
 	return names, nil
 }
 
-// GetMemberGroupNamesSnapshot is GetMemberGroupNames with a one-minute cache.
-// Trades consistency for performance. The caller must not modify the result.
+// GetMemberGroupNamesSnapshot is GetMemberGroupNames with a one-minute cache,
+// which HA bypasses: call it once per check, not once per group. The caller must
+// not modify the result.
 func (s *Store) GetMemberGroupNamesSnapshot(ctx context.Context, workspaceID string, member string) (map[string]bool, error) {
 	cacheKey := getMemberGroupsCacheKey(workspaceID, member)
-	if v, ok := s.memberGroupNamesCache.Get(cacheKey); ok {
+	if v, ok := s.memberGroupNamesCache.Get(cacheKey); ok && s.enableCache {
 		return v, nil
 	}
 	names, err := s.GetMemberGroupNames(ctx, workspaceID, member)

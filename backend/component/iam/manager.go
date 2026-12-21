@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/pkg/errors"
 
@@ -63,8 +64,9 @@ func (m *Manager) GetProjectsWithPermission(ctx context.Context, p permission.Pe
 	if err != nil {
 		return nil, err
 	}
+	policyGrants := m.newPolicyChecker(ctx, p, user, workspaceID)
 	for projectID, policy := range policies {
-		granted[projectID] = m.policyGrants(ctx, p, user, workspaceID, policy, false /* skipAllUsers */, false /* projectWideOnly */)
+		granted[projectID] = policyGrants(policy, false /* skipAllUsers */, false /* projectWideOnly */)
 	}
 	return granted, nil
 }
@@ -74,8 +76,9 @@ func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission
 	if err != nil {
 		return false, err
 	}
+	policyGrants := m.newPolicyChecker(ctx, p, user, workspaceID)
 	// In SaaS mode, skip allUsers for workspace-level IAM (members must be explicit).
-	if m.policyGrants(ctx, p, user, workspaceID, policyMessage.Policy, m.saas, projectWideOnly) {
+	if policyGrants(policyMessage.Policy, m.saas, projectWideOnly) {
 		return true, nil
 	}
 
@@ -96,7 +99,7 @@ func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission
 			return false, err
 		}
 		// Project-level: allUsers means "all workspace members", which is safe.
-		if !m.policyGrants(ctx, p, user, workspaceID, policyMessage.Policy, false /* skipAllUsers */, projectWideOnly) {
+		if !policyGrants(policyMessage.Policy, false /* skipAllUsers */, projectWideOnly) {
 			return false, nil
 		}
 	}
@@ -104,18 +107,27 @@ func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission
 	return len(projectIDs) > 0, nil
 }
 
-// policyGrants reports whether one policy grants the user the permission. A role
-// or group that cannot be looked up grants nothing.
-func (m *Manager) policyGrants(ctx context.Context, p permission.Permission, user *store.UserMessage, workspaceID string, policy *storepb.IamPolicy, skipAllUsers bool, projectWideOnly bool) bool {
+// newPolicyChecker returns a function that reports whether one policy grants the
+// user the permission. A role or group that cannot be looked up grants nothing.
+// In HA every lookup reads the database, so the function looks up the user's
+// groups and each role once, however many policies it checks.
+func (m *Manager) newPolicyChecker(ctx context.Context, p permission.Permission, user *store.UserMessage, workspaceID string) func(policy *storepb.IamPolicy, skipAllUsers bool, projectWideOnly bool) bool {
+	rolePermissions := map[string]map[permission.Permission]bool{}
 	getPermissions := func(role string) map[permission.Permission]bool {
-		perms, _ := m.GetPermissions(ctx, workspaceID, role)
+		perms, ok := rolePermissions[role]
+		if !ok {
+			perms, _ = m.GetPermissions(ctx, workspaceID, role)
+			rolePermissions[role] = perms
+		}
 		return perms
 	}
-	getUserGroups := func() map[string]bool {
+	getUserGroups := sync.OnceValue(func() map[string]bool {
 		groupNames, _ := m.store.GetMemberGroupNamesSnapshot(ctx, workspaceID, formatUserNameByType(user))
 		return groupNames
+	})
+	return func(policy *storepb.IamPolicy, skipAllUsers bool, projectWideOnly bool) bool {
+		return check(user, p, policy, getPermissions, getUserGroups, skipAllUsers, projectWideOnly)
 	}
-	return check(user, p, policy, getPermissions, getUserGroups, skipAllUsers, projectWideOnly)
 }
 
 // GetPermissions returns all permissions for the given role.
