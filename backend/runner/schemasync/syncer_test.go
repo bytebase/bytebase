@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -253,15 +254,13 @@ func TestTrySyncAllSkipsDatabasesInArchivedProjects(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	syncer := NewSyncer(s, nil, nil, nil)
-	syncer.trySyncAll(ctx)
-
-	queued := 0
-	syncer.databaseSyncMap.Range(func(_, _ any) bool {
-		queued++
-		return true
+	var opened atomic.Int32
+	syncer := newSyncerWithDriver(t, s, func() (db.Driver, error) {
+		opened.Add(1)
+		return &poolTestDriver{}, nil
 	})
-	require.Zero(t, queued)
+	syncer.trySyncAll(ctx)
+	require.Zero(t, opened.Load())
 
 	archived = false
 	require.NoError(t, s.UpdateProjects(ctx, &store.UpdateProjectMessage{
@@ -270,11 +269,7 @@ func TestTrySyncAllSkipsDatabasesInArchivedProjects(t *testing.T) {
 		Delete:     &archived,
 	}))
 	syncer.trySyncAll(ctx)
-	syncer.databaseSyncMap.Range(func(_, _ any) bool {
-		queued++
-		return true
-	})
-	require.Equal(t, 1, queued)
+	require.Equal(t, int32(1), opened.Load())
 }
 
 func TestCanScheduleInstanceSyncRequiresActiveProject(t *testing.T) {
@@ -397,21 +392,23 @@ func TestSyncCyclesReadEachProjectOnce(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
-	metrics := productmetrics.New(nil, nil)
-	syncer := NewSyncer(stores, nil, nil, metrics)
-
-	before := metadataSelectCount(t)
-	syncer.trySyncAll(ctx)
-	require.Equal(t, databaseCount, queuedDatabaseCount(syncer))
-	// The advisory lock, instances, databases, and the project.
-	require.Equal(t, uint64(4), metadataSelectCount(t)-before)
-
+	databases, err := stores.ListDatabases(ctx, &store.FindDatabaseMessage{})
+	require.NoError(t, err)
 	archived := true
 	require.NoError(t, stores.UpdateProjects(ctx, &store.UpdateProjectMessage{
 		ResourceID: projectID,
 		Workspace:  "default",
 		Delete:     &archived,
 	}))
+	metrics := productmetrics.New(nil, nil)
+	syncer := NewSyncer(stores, nil, nil, metrics)
+
+	before := metadataSelectCount(t)
+	syncer.trySyncAll(ctx)
+	// The advisory lock, instances, databases, and the project.
+	require.Equal(t, uint64(4), metadataSelectCount(t)-before)
+
+	syncer.SyncDatabasesAsync(databases)
 	before = metadataSelectCount(t)
 	require.NoError(t, syncer.syncQueuedDatabases(ctx))
 	require.Zero(t, queuedDatabaseCount(syncer))
@@ -472,6 +469,61 @@ func TestSyncQueuedDatabasesKeepsRequestsMadeDuringDrain(t *testing.T) {
 	require.NoError(t, syncer.syncQueuedDatabases(ctx))
 	require.Zero(t, queuedDatabaseCount(syncer))
 	require.Len(t, opened, activeCount+archivedCount-MaximumOutstanding)
+}
+
+func TestTrySyncAllSyncsEachDatabaseOnceAcrossReplicas(t *testing.T) {
+	ctx := context.Background()
+	stores := setupSyncerStore(ctx, t)
+	const databaseCount = 3
+	_, err := stores.CreateInstance(ctx, &store.InstanceMessage{
+		ResourceID: "instance-a",
+		Workspace:  "default",
+		Metadata: &storepb.Instance{
+			Activation:   true,
+			SyncInterval: durationpb.New(time.Hour),
+			LastSyncTime: timestamppb.Now(),
+			DataSources:  []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
+		},
+	})
+	require.NoError(t, err)
+	_, err = stores.GetDB().ExecContext(ctx, `
+		INSERT INTO db (instance, name, project)
+		SELECT 'instance-a', 'app' || i, 'project-a' FROM generate_series(1, $1::int) i
+	`, databaseCount)
+	require.NoError(t, err)
+
+	opened := make(chan struct{}, databaseCount)
+	release := make(chan struct{})
+	replicaA := newSyncerWithDriver(t, stores, func() (db.Driver, error) {
+		opened <- struct{}{}
+		<-release
+		return &poolTestDriver{}, nil
+	})
+	var openedByB atomic.Int32
+	replicaB := newSyncerWithDriver(t, stores, func() (db.Driver, error) {
+		openedByB.Add(1)
+		return &poolTestDriver{}, nil
+	})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		replicaA.trySyncAll(ctx)
+	}()
+	for range databaseCount {
+		<-opened
+	}
+	replicaB.trySyncAll(ctx)
+	require.Zero(t, openedByB.Load(), "replica A is still syncing")
+	close(release)
+	<-done
+	replicaB.trySyncAll(ctx)
+	require.Zero(t, openedByB.Load(), "replica A has synced every database")
+
+	_, err = stores.GetDB().ExecContext(ctx, "UPDATE db SET metadata = metadata - 'lastSyncTime' WHERE name = 'app1'")
+	require.NoError(t, err)
+	replicaB.trySyncAll(ctx)
+	require.Equal(t, int32(1), openedByB.Load())
 }
 
 func TestTrySyncAllStopsInstancesOfProjectArchivedMidRound(t *testing.T) {
