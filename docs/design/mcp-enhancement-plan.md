@@ -76,6 +76,7 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **Serving protocol 2026-07-28 is P1.**
 - **An Antigravity plugin and server listing is P1.**
 - **A "via MCP" label on actions made through MCP is P2.**
+- **Telling an open session that its access changed is P2.** It follows allowed projects.
 - **Customized mode comes after the rest of P0 and P1.** It is important and less urgent. Setup for
   each AI tool and connection choices come after Customized.
 - **Priority follows the user journey.** What blocks the journey, or blocks MCP use from growing, is P0.
@@ -114,6 +115,7 @@ one of its sub-issues.
 | Setup for each AI tool ([BYT-10593](https://linear.app/bytebase/issue/BYT-10593)) | Set up | P2 | Tools people use are missing from the page |
 | Connection choices ([BYT-10830](https://linear.app/bytebase/issue/BYT-10830)) | Sign in | P2 | Every connection reaches all the projects the admin allows, and nothing can be chosen before sign-in |
 | Require a read-only data source ([BYT-10622](https://linear.app/bytebase/issue/BYT-10622)) | Admin allows it | P2 | There is a workaround |
+| Access change note ([BYT-10840](https://linear.app/bytebase/issue/BYT-10840)) | Keep using it | P2 | A change applies on the next call, but the AI tool is not told. After access widens, it may go on assuming it is blocked |
 | Record the data source that ran a query ([BYT-10832](https://linear.app/bytebase/issue/BYT-10832)) | Record | P2 | Nobody is stopped |
 | MCP columns in the audit log export ([BYT-10787](https://linear.app/bytebase/issue/BYT-10787)) | Record | P2 | Audit log search already returns them |
 | The "via MCP" label ([BYT-10831](https://linear.app/bytebase/issue/BYT-10831)) | Record | P2 | An issue or approval made through MCP looks the same as one made in the console. The audit log already tells them apart |
@@ -124,7 +126,8 @@ one of its sub-issues.
 
 **Today.** `MCPSetting` holds one field, `capability`. `mcpServingClasses` in
 `backend/api/auth/mcp_ceiling.go` maps it to whole method classes: Read-only serves every READ
-method, and Read-write adds every WRITE method. Nothing in the setting names a project.
+method, and Read-write adds every WRITE method. Nothing in the setting names a project. A change to
+the setting applies to an open session's next call.
 
 **Industry standard.** An admin-set ceiling with a read-only level is common, and control over single
 capabilities exists in the larger data platforms.
@@ -150,6 +153,9 @@ Project limits are usually set by the person who connects, as in
   writes, or allow schemas without data.
 - **A read can run on the admin data source.** It does so when an instance has no read-only one, and
   no policy forbids that.
+- **An open session is not told when access changes.** A refusal gives the reason, so narrowed access
+  shows at the next blocked call. Widened access shows nothing, and the AI tool may go on assuming it
+  is blocked.
 
 ### Allowed projects (P0)
 
@@ -224,6 +230,21 @@ Its design doc settles:
 
 The workaround is to give each instance a read-only data source and turn off "Allow querying the admin
 data source". Promote if that is not enough for a release.
+
+### Access change note (P2)
+
+Bytebase remembers the mode and the allowed projects each open session last saw. When they differ on
+a later call, that call's result starts with a one-time note. The note says access changed, gives the
+mode now, and tells the AI tool to list projects again and tell the user. It builds on allowed
+projects.
+
+- **Every tool, in any MCP client.** The note comes with the result of whichever call is next.
+- **It never names a project that was removed.**
+- **Disabled needs no note.** The refusal already gives the reason.
+- **An idle session is not alerted.** AI tools support that only through opt-in previews today.
+
+Its design doc settles the note's wording, and where "last saw" lives on protocol 2026-07-28, which
+has no session.
 
 ## Setting up and connecting
 
@@ -596,13 +617,15 @@ Each enhancement is one pull request: its design doc, backend and pages.
 | 9 | Customized: design doc, row table, enforcement, settings page and consent page | P1 | 2 and 6 |
 | 8 | Setup: tool tests, connector and failed sign-in log | P2 | 1 |
 | 15 | The "via MCP" label: design doc, stored origin and pages | P2 | Any time |
+| 16 | Access change note: design doc, what a session last saw, and the note on every tool | P2 | 2 |
 | 11 | Connection choices: design doc, projects at sign-in with their enforcement, Connect section and consent page | P2 | 4, 6 and 9 |
 
 The rows are in the order the work starts, and a number is a name that stays when the order changes.
 There is no 3, 5, 10 or 12: each was the pages of the pull request before it, and is now part of it.
 The short consent page (6) comes before skipping confirmations (4), which adds a row to it.
 Customized (9) follows the other P0 and P1 pull requests. Setup (8) and connection choices (11) follow
-Customized. The "via MCP" label (15) needs none of the others.
+Customized. The "via MCP" label (15) needs none of the others. The access change note (16) follows
+allowed projects (2).
 
 The picker's display has an owner and its own issue. Confirming in Claude Desktop is counted after its
 trial. The Antigravity Marketplace listing is a submission to Google, not a pull request.
