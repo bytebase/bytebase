@@ -34,6 +34,8 @@ import type {
   ToolExecutor,
 } from "../logic/types";
 import {
+  isAgentRunLeasePending,
+  subscribeAgentRunLeases,
   withAgentPersistenceLock,
   withAgentRunLease,
 } from "../logic/runOwnership";
@@ -55,6 +57,15 @@ import {
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+// Waits that take milliseconds locally pass vi.waitFor's 1 s default on a slow CI
+// runner. Stay below testTimeout so a real failure still reports its assertion.
+const waitFor = vi.waitFor;
+vi.waitFor = (callback, options) =>
+  waitFor(
+    callback,
+    typeof options === "number" ? options : { timeout: 10_000, ...options }
+  );
 
 const mocks = vi.hoisted(() => ({
   aiChat: vi.fn(),
@@ -2678,12 +2689,24 @@ describe("AgentInput", () => {
   const waitForLeaseRelease = async (chatId: string) => {
     const { workspaceName, userEmail } = useAgentStore.getState();
     const key = getAgentStateKey(workspaceName!, userEmail!)!;
-    await act(async () => {
-      await vi.waitFor(async () => {
-        expect(
-          (await withAgentRunLease(key, chatId, async () => true)).acquired
-        ).toBe(true);
+    const released = () =>
+      new Promise<void>((resolve) => {
+        const check = () => {
+          if (isAgentRunLeasePending(key, chatId)) return;
+          unsubscribe();
+          resolve();
+        };
+        const unsubscribe = subscribeAgentRunLeases(check);
+        check();
       });
+    await act(async () => {
+      do {
+        await released();
+      } while (
+        !(await withAgentRunLease(key, chatId, async () => true)).acquired
+      );
+      // A write still queued when a test ends merges its chats into the next test's store.
+      await useAgentStore.getState().flushRunPersistence();
     });
   };
 
@@ -4468,6 +4491,8 @@ describe("AgentInput", () => {
       expect(mocks.runAgentLoop).not.toHaveBeenCalled();
       expect(mocks.resolvePendingApiCall).not.toHaveBeenCalled();
       expect(view.container.querySelector("[data-agent-token-budget]")).toBeNull();
+      // Recovery publishes the interrupted chat before it releases the lease that Retry needs.
+      await waitForLeaseRelease(chat.id);
       await act(async () => {
         retryActionRef.current?.();
         await vi.waitFor(() => expect(store.getChat(chat.id)?.runId).toBeNull(), { timeout: 5000 });
