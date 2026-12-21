@@ -13,11 +13,14 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -519,4 +522,70 @@ func setupProjectInstanceLifecycleAPITest(t *testing.T) (context.Context, *store
 	})
 	require.NoError(t, err)
 	return ctx, stores, projectID, instanceID, databaseName
+}
+
+type batchSyncTestDriver struct {
+	db.Driver
+	err error
+}
+
+func (*batchSyncTestDriver) Close(context.Context) error { return nil }
+
+func (d *batchSyncTestDriver) SyncInstance(context.Context) (*db.InstanceMetadata, error) {
+	return &db.InstanceMetadata{}, d.err
+}
+
+func TestBatchSyncInstancesContinuesAfterFailure(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := metadataDB.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A');
+	`)
+	require.NoError(t, err)
+
+	instanceIDs := []string{"first", "bad", "last"}
+	request := &v1pb.BatchSyncInstancesRequest{Parent: new("projects/project-a")}
+	for _, instanceID := range instanceIDs {
+		_, err := stores.CreateInstance(ctx, &store.InstanceMessage{
+			ResourceID: instanceID,
+			Workspace:  "default",
+			ProjectID:  new("project-a"),
+			Metadata:   &storepb.Instance{DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		})
+		require.NoError(t, err)
+		request.Requests = append(request.Requests, &v1pb.SyncInstanceRequest{Name: "projects/project-a/instances/" + instanceID})
+	}
+
+	licenseService := newInstanceServiceTestLicenseService(t, stores)
+	factory := dbfactory.New(stores, licenseService)
+	factory.OpenDriver = func(_ context.Context, _ storepb.Engine, config db.ConnectionConfig) (db.Driver, error) {
+		if config.ConnectionContext.InstanceID == "bad" {
+			return &batchSyncTestDriver{err: errors.New("connection refused")}, nil
+		}
+		return &batchSyncTestDriver{}, nil
+	}
+	service := &InstanceService{
+		store:          stores,
+		licenseService: licenseService,
+		dbFactory:      factory,
+		schemaSyncer:   schemasync.NewSyncer(stores, factory, licenseService, nil),
+	}
+
+	_, err = service.BatchSyncInstances(ctx, connect.NewRequest(request))
+
+	synced := map[string]bool{}
+	for _, instanceID := range instanceIDs {
+		instance, err := stores.GetInstanceByResourceID(ctx, instanceID)
+		require.NoError(t, err)
+		synced[instanceID] = instance.Metadata.LastSyncTime != nil
+	}
+	require.Equal(t, map[string]bool{"first": true, "bad": false, "last": true}, synced)
+
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	require.ErrorContains(t, err, "failed to sync projects/project-a/instances/bad: ")
+	require.ErrorContains(t, err, "connection refused")
+	require.NotContains(t, err.Error(), "instances/first")
+	require.NotContains(t, err.Error(), "instances/last")
 }

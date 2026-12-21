@@ -273,7 +273,7 @@ enum PlanType {
   // Free plan with basic features and no cost.
   FREE = 1;
 
-  // Existing Team licenses and legacy Cloud subscriptions.
+  // Existing signed Team licenses only. Not available for purchase.
   TEAM = 2;
 
   // Enterprise plan with advanced features and dedicated support.
@@ -287,6 +287,9 @@ enum PlanType {
 // A workspace's subscription. Use entitlements for feature checks and limits
 // rather than inferring them from the plan or the license claims below.
 message Subscription {
+  reserved 9;
+  reserved "etag";
+
   // Effective plan after license validation. An expired license resolves to FREE.
   PlanType plan = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 
@@ -311,9 +314,6 @@ message Subscription {
 
   // Whether high availability (multiple replicas) is enabled.
   bool ha = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
-
-  // Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag.
-  string etag = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Plan defaults with license overrides applied. Older servers may omit this
   // field. A present but empty policy grants no features.
@@ -468,6 +468,9 @@ message FeatureGroup {
 
 // Defaults for one plan before license overrides.
 message PlanLimitConfig {
+  reserved 10;
+  reserved "legacy_cloud_upgrade_targets";
+
   PlanType type = 1;
 
   // Default registration limit: a positive instance count or -1 for unlimited.
@@ -497,9 +500,6 @@ message PlanLimitConfig {
 
   // Eligible feature upgrades in preference order, independent of checkout.
   repeated PlanType upgrade_targets = 9;
-
-  // Replaces upgrade_targets for workspaces on legacy Cloud billing.
-  repeated PlanType legacy_cloud_upgrade_targets = 10;
 
   // Every registration is active, regardless of the stored activation bit.
   bool activate_all_instances = 11;

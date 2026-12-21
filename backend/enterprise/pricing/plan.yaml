@@ -1,5 +1,4 @@
-# Shared groups are additive. Collaboration preserves the existing Team subset
-# of the advanced product features.
+# Shared groups are additive.
 featureGroups:
   core:
     features:
@@ -36,7 +35,7 @@ featureGroups:
       - FEATURE_ENVIRONMENT_MANAGEMENT
       - FEATURE_IM_NOTIFICATIONS
       - FEATURE_TERRAFORM_PROVIDER
-  collaboration:
+  advanced:
     features:
       - FEATURE_BATCH_QUERY
       - FEATURE_INSTANCE_READ_ONLY_CONNECTION
@@ -46,8 +45,6 @@ featureGroups:
       - FEATURE_DISALLOW_SELF_SERVICE_SIGNUP
       - FEATURE_AUDIT_LOG
       - FEATURE_DATABASE_GROUPS
-  advanced:
-    features:
       - FEATURE_RESTRICT_COPYING_DATA
       - FEATURE_SHAREPOINT_EXPORT
       - FEATURE_RISK_ASSESSMENT
@@ -83,31 +80,16 @@ plans:
     groups: [core]
     features: [FEATURE_COMMUNITY_SUPPORT]
     upgradeTargets: [ENTERPRISE]
-    legacyCloudUpgradeTargets: [TEAM, ENTERPRISE]
     maximumInstanceCount: 10
     maximumSeatCount: 20
-  - type: TEAM
-    groups: [core, collaboration]
-    features: [FEATURE_EMAIL_SUPPORT]
-    upgradeTargets: [ENTERPRISE]
-    legacyCloudUpgradeTargets: [ENTERPRISE]
-    maximumInstanceCount: 10
-    maximumSeatCount: -1
-    auditLogRetentionDays: 7
-    requiresInstanceActivation: true
-    offer:
-      selfServicePurchase: true
-      pricePerSeatPerMonth: 2000
-      intervals: [MONTH, YEAR]
   - type: ENTERPRISE
-    groups: [core, collaboration, advanced, orgScale]
+    groups: [core, advanced, orgScale]
     maximumInstanceCount: -1
     maximumSeatCount: -1
     auditLogRetentionDays: -1
     requiresInstanceActivation: true
-    offer: {}
   - type: CLOUD
-    groups: [core, collaboration, advanced]
+    groups: [core, advanced]
     features: [FEATURE_EMAIL_SUPPORT]
     maximumInstanceCount: 10
     maximumSeatCount: -1

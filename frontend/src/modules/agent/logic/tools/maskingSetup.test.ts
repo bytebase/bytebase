@@ -371,13 +371,23 @@ describe("getMaskingSetup", () => {
     [PlanType.FREE, false, "Free"],
     [PlanType.FREE, true, "Community"],
     [PlanType.TEAM, false, "Team (legacy)"],
-    [PlanType.TEAM, true, "Pro"],
+    [PlanType.TEAM, true, "Team (legacy)"],
   ])(
     "names the current plan and required plan for unavailable masking on %s (SaaS: %s)",
     async (plan, isSaaSMode, title) => {
       await i18n.changeLanguage("en-US");
       mocks.state.isSaaSMode = () => isSaaSMode;
-      mocks.state.subscription = create(SubscriptionSchema, { plan });
+      mocks.state.subscription = create(SubscriptionSchema, {
+        plan,
+        entitlements: {
+          requirements: [
+            {
+              feature: PlanFeature.FEATURE_DATA_MASKING,
+              minimumPlan: PlanType.ENTERPRISE,
+            },
+          ],
+        },
+      });
 
       const result = await getMaskingSetup({ workspaceName });
 
@@ -429,7 +439,7 @@ describe("getMaskingSetup", () => {
     ).toBeUndefined();
   });
 
-  test("keeps server grants but replaces old self-hosted Team upgrade targets", async () => {
+  test("keeps server grants without suggesting a retired upgrade", async () => {
     await i18n.changeLanguage("en-US");
     mocks.state.subscription = create(SubscriptionSchema, {
       plan: PlanType.FREE,
@@ -447,17 +457,10 @@ describe("getMaskingSetup", () => {
     const result = await getMaskingSetup({ workspaceName });
     expect(result.features.classification).toBe("available");
     expect(result.features.masking).toBe("unavailable");
-    expect(result.featureRequirements.masking).toMatchObject({
-      minimumPlan: "ENTERPRISE",
-      minimumPlanTitle: "Enterprise",
-      reason: "plan-does-not-include-feature",
-    });
-    mocks.state.isSaaSMode = () => true;
-    const legacyCloud = await getMaskingSetup({ workspaceName });
-    expect(legacyCloud.featureRequirements.masking).toMatchObject({
-      minimumPlan: "TEAM",
-      minimumPlanTitle: "Pro",
-    });
+    expect(result.featureRequirements.masking.reason).toBe(
+      "feature-unavailable"
+    );
+    expect(result.featureRequirements.masking.minimumPlan).toBeUndefined();
   });
 
   test("distinguishes an expired subscription from a plan upgrade and instance licensing", async () => {

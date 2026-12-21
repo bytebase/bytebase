@@ -1,7 +1,6 @@
 package stripe
 
 import (
-	"fmt"
 	"strconv"
 	"time"
 
@@ -21,27 +20,6 @@ const CloudOrderKey = "cloud_order_id"
 
 var ErrCloudSubscriptionChanged = errors.New("subscription changed; refresh Cloud billing before trying again")
 var ErrCloudCheckoutPending = errors.New("checkout is awaiting payment confirmation")
-
-func configureCloudCheckout(params *CheckoutParams, checkout *stripego.CheckoutSessionParams) error {
-	model := params.PriceModel
-	if params.Workspace == "" || params.IdempotencyKey == "" || params.ExpiresAt == 0 ||
-		params.PromotionCode != "" || model.Interval != storepb.SubscriptionPayload_MONTH || model.GetPrice() <= 0 {
-		return errors.New("invalid Cloud checkout parameters")
-	}
-	checkout.SetIdempotencyKey(params.IdempotencyKey)
-	checkout.ExpiresAt = stripego.Int64(params.ExpiresAt)
-	checkout.SubscriptionData.Metadata[CloudCheckoutKey] = params.IdempotencyKey
-	checkout.SubscriptionData.Metadata[CloudOrderKey] = params.IdempotencyKey
-	checkout.Metadata = checkout.SubscriptionData.Metadata
-	// A checkout must not expire locally while a delayed payment can still settle.
-	checkout.AllowedPaymentMethodTypes = []*string{stripego.String("card")}
-	line := checkout.LineItems[0]
-	line.PriceData.ProductData.Name = stripego.String("Bytebase Cloud additional seats")
-	line.PriceData.ProductData.Description = stripego.String(fmt.Sprintf("%d seats and %d instances included", model.Plan.FreeSeatCount, model.Plan.InstanceCount))
-	line.PriceData.UnitAmount = stripego.Int64(model.Plan.PricePerSeatPerMonth)
-	line.Quantity = stripego.Int64(int64(model.Seats - model.Plan.FreeSeatCount))
-	return nil
-}
 
 // GetCloudCheckout verifies session ownership. A nil session means the reservation
 // was committed before the Stripe request returned.
@@ -201,11 +179,18 @@ func PrepareCloudSeatUpdate(workspace string, current *storepb.SubscriptionPaylo
 }
 
 // CancelCloudSubscription leaves the current paid term intact.
-func CancelCloudSubscription(sub *stripego.Subscription, workspace, feedback, comment string) error {
+func CancelCloudSubscription(sub *stripego.Subscription, feedback, comment string) error {
 	if sub.CancelAtPeriodEnd {
 		return nil
 	}
-	updated, err := CancelSubscription(sub.ID, workspace, false, feedback, comment)
+	params := &stripego.SubscriptionParams{CancelAtPeriodEnd: stripego.Bool(true)}
+	if feedback != "" {
+		params.CancellationDetails = &stripego.SubscriptionCancellationDetailsParams{Feedback: stripego.String(feedback)}
+		if comment != "" {
+			params.CancellationDetails.Comment = stripego.String(comment)
+		}
+	}
+	updated, err := stripesubscription.Update(sub.ID, params)
 	if err != nil {
 		return err
 	}
@@ -217,8 +202,11 @@ func CancelCloudSubscription(sub *stripego.Subscription, workspace, feedback, co
 
 // CancelCloudSubscriptionImmediately stops billing for a deleted workspace or
 // a subscription with no paid term left, without crediting unpaid time.
-func CancelCloudSubscriptionImmediately(sub *stripego.Subscription, workspace string) error {
-	canceled, err := cancelImmediately(sub.ID, workspace, false, "", "")
+func CancelCloudSubscriptionImmediately(sub *stripego.Subscription) error {
+	canceled, err := stripesubscription.Cancel(sub.ID, &stripego.SubscriptionCancelParams{
+		InvoiceNow: stripego.Bool(false),
+		Prorate:    stripego.Bool(false),
+	})
 	if err != nil {
 		return err
 	}

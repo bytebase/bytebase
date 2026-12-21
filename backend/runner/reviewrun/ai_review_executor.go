@@ -380,7 +380,7 @@ func (e *AIReviewExecutor) sheetStatement(ctx context.Context, sheets map[string
 // request's prompt, and the database's engine. A database whose schema is not
 // synced cannot be reviewed.
 func (e *AIReviewExecutor) resolveAIReviewTarget(ctx context.Context, checkTarget *plancheck.CheckTarget, rulePolicy *storepb.ReviewRulePolicy, request *aireview.Request) (aireview.Tools, storepb.Engine, error) {
-	instance, database, err := plancheck.ResolveDatabaseTarget(ctx, e.store, checkTarget.Target)
+	instance, database, err := plancheck.ResolveDatabaseTarget(ctx, e.store, checkTarget.ProjectID, checkTarget.Target)
 	if err != nil {
 		return nil, storepb.Engine_ENGINE_UNSPECIFIED, err
 	}

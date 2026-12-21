@@ -27825,7 +27825,7 @@ The syntax and semantics of CEL are documented at https://github.com/google/cel-
 
 Supported filter:
 - environment: the environment full name in &#34;environments/{id}&#34; format, support &#34;==&#34; operator.
-- name: the database name, support &#34;.contains()&#34; operator.
+- name: the database name, support &#34;.contains()&#34; operator; or the full name in &#34;instances/{id}/databases/{name}&#34; or &#34;projects/{project}/instances/{id}/databases/{name}&#34; format, support &#34;in [xx]&#34; operator.
 - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
 - instance: the instance full name in &#34;instances/{id}&#34; or &#34;projects/{project}/instances/{id}&#34; format, support &#34;==&#34; operator.
 - engine: the database engine, check Engine enum for values. Support &#34;==&#34;, &#34;in [xx]&#34;, &#34;!(in [xx])&#34; operator.
@@ -27840,6 +27840,7 @@ project == &#34;projects/{project resource id}&#34;
 instance == &#34;instances/{instance resource id}&#34;
 instance == &#34;projects/{project resource id}/instances/{instance resource id}&#34;
 name.contains(&#34;database name&#34;)
+name in [&#34;instances/{instance resource id}/databases/{database name}&#34;]
 engine == &#34;MYSQL&#34;
 engine in [&#34;MYSQL&#34;, &#34;POSTGRES&#34;]
 !(engine in [&#34;MYSQL&#34;, &#34;POSTGRES&#34;])
@@ -33366,7 +33367,7 @@ The syntax and semantics of CEL are documented at https://github.com/google/cel-
 
 Supported filters:
 - name: the project name, support &#34;==&#34; and &#34;.contains()&#34; operator.
-- resource_id: the project id, support &#34;==&#34; and &#34;.contains()&#34; operator.
+- resource_id: the project id, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator.
 - exclude_default: if not include the default project, should be &#34;true&#34; or &#34;false&#34;, support &#34;==&#34; operator.
 - state: check the State enum for the values, support &#34;==&#34; operator.
 - labels.{key}: the project label, support &#34;==&#34; and &#34;in&#34; operators.
@@ -33375,6 +33376,7 @@ For example:
 name == &#34;project name&#34;
 name.contains(&#34;project name&#34;)
 resource_id == &#34;project id&#34;
+resource_id in [&#34;project id 1&#34;, &#34;project id 2&#34;]
 resource_id.contains(&#34;project id&#34;)
 exclude_default == true
 state == &#34;DELETED&#34;
@@ -39391,13 +39393,6 @@ the plan without enabling self-service purchase. </p></td>
                 </tr>
               
                 <tr>
-                  <td>legacy_cloud_upgrade_targets</td>
-                  <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
-                  <td>repeated</td>
-                  <td><p>Replaces upgrade_targets for workspaces on legacy Cloud billing. </p></td>
-                </tr>
-              
-                <tr>
                   <td>activate_all_instances</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
@@ -39716,13 +39711,6 @@ Zero means no activation slots; a negative value means unlimited. </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Whether high availability (multiple replicas) is enabled. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>etag</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag. </p></td>
                 </tr>
               
                 <tr>
@@ -40488,7 +40476,7 @@ the response that produced it was redacted. </p></td>
               <tr>
                 <td>TEAM</td>
                 <td>2</td>
-                <td><p>Existing Team licenses and legacy Cloud subscriptions.</p></td>
+                <td><p>Existing signed Team licenses only. Not available for purchase.</p></td>
               </tr>
             
               <tr>

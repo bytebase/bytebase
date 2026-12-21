@@ -78,8 +78,7 @@ func (s *Store) GetWorkspaceByID(ctx context.Context, resourceID string) (*Works
 	return &workspace, nil
 }
 
-// GetWorkspacePricingVersion decodes the version strictly: discarding an unknown
-// enum here would incorrectly re-enable legacy billing on an older replica.
+// GetWorkspacePricingVersion rejects unrecognized pricing versions.
 func (s *Store) GetWorkspacePricingVersion(ctx context.Context, workspaceID string) (storepb.WorkspacePayload_PricingVersion, error) {
 	return getWorkspacePricingVersion(ctx, s.GetDB(), workspaceID)
 }
@@ -100,7 +99,7 @@ func getWorkspacePricingVersion(ctx context.Context, db rowQuerier, workspaceID 
 
 func decodePricingVersion(data []byte) (storepb.WorkspacePayload_PricingVersion, error) {
 	var payload storepb.WorkspacePayload
-	//nolint:forbidigo // Unknown versions must not decode as legacy billing.
+	//nolint:forbidigo // Unknown versions must not select a default policy.
 	if err := protojson.Unmarshal(data, &payload); err != nil {
 		return 0, err
 	}
@@ -148,7 +147,7 @@ func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace stri
 		return &CapacityTerms{Cloud: true}, nil
 	}
 
-	// A paused or renewing tier keeps its billing model even without a live license.
+	// Unresolved historical billing must not authorize a second purchase.
 	if billing != nil {
 		var sub storepb.SubscriptionPayload
 		//nolint:forbidigo // Unknown billing models must not be treated as Free.
@@ -346,7 +345,7 @@ func (s *Store) lockBillingWorkspace(ctx context.Context, tx *sql.Tx, workspace 
 		}
 		return terms.Cloud, nil
 	}
-	// A tier replacement can arrive between cancellation and a new Cloud checkout.
+	// Signed-license deletion must not bypass Cloud billing after a pricing change.
 	version, err := getWorkspacePricingVersion(ctx, tx, id)
 	return version == storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, err
 }
@@ -359,8 +358,7 @@ func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) err
 	return s.deleteBillingWorkspace(ctx, resourceID, true, nil)
 }
 
-// DeleteTierWorkspace verifies that no checkout or subscription replaced the
-// one the caller closed at Stripe before taking the workspace lock.
+// DeleteTierWorkspace rechecks that the signed-license workspace has no unresolved billing.
 func (s *Store) DeleteTierWorkspace(ctx context.Context, resourceID string, checked *SubscriptionMessage) error {
 	return s.deleteBillingWorkspace(ctx, resourceID, false, checked)
 }
@@ -387,12 +385,13 @@ func (s *Store) deleteBillingWorkspace(ctx context.Context, resourceID string, c
 		return errors.Wrap(err, "failed to check workspace subscription")
 	}
 	if cloud {
-		if sub != nil && (!sub.MatchesBilling(true) || sub.Payload.Status != storepb.SubscriptionPayload_CANCELED || sub.HasTierCheckout()) {
+		if sub != nil && !sub.IsSettledHistory() &&
+			(sub.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD || sub.Payload.Status != storepb.SubscriptionPayload_CANCELED) {
 			return ErrCloudBillingUnresolved
 		}
 	} else if sub != nil || checked != nil {
-		if sub == nil || checked == nil || checked.Workspace != resourceID || !sub.MatchesBilling(false) ||
-			(!sub.UpdatedAt.Equal(checked.UpdatedAt) && !sub.isTierCancellationOf(checked)) {
+		if sub == nil || checked == nil || checked.Workspace != resourceID || !sub.IsSettledHistory() ||
+			!sub.UpdatedAt.Equal(checked.UpdatedAt) {
 			return ErrCloudBillingUnresolved
 		}
 	}

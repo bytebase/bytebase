@@ -557,6 +557,25 @@ func GetListProjectFilter(workspace, filter string) (*qb.Query, error) {
 
 	var getFilter func(expr celast.Expr) (*qb.Query, error)
 
+	parseToResourceIDsSQL := func(value any) (*qb.Query, error) {
+		rawIDs, ok := value.([]any)
+		if !ok {
+			return nil, errors.Errorf("invalid resource_id filter %v", value)
+		}
+		if len(rawIDs) == 0 {
+			return nil, errors.Errorf("empty resource_id filter")
+		}
+		var ids []string
+		for _, rawID := range rawIDs {
+			id, ok := rawID.(string)
+			if !ok {
+				return nil, errors.Errorf("invalid resource_id filter %v", rawID)
+			}
+			ids = append(ids, id)
+		}
+		return qb.Q().Space("project.resource_id = ANY(?)", ids), nil
+	}
+
 	parseToSQL := func(variable, value any) (*qb.Query, error) {
 		switch variable {
 		case "name":
@@ -647,7 +666,9 @@ func GetListProjectFilter(workspace, filter string) (*qb.Query, error) {
 				}
 			case celoperators.In:
 				variable, value := getVariableAndValueFromExpr(expr)
-				if labelKey, ok := strings.CutPrefix(variable, "labels."); ok {
+				if variable == "resource_id" {
+					return parseToResourceIDsSQL(value)
+				} else if labelKey, ok := strings.CutPrefix(variable, "labels."); ok {
 					return buildLabelFilterSQL("project.setting", labelKey, value)
 				}
 				return nil, errors.Errorf("unexpected %v operator for %v", functionName, variable)

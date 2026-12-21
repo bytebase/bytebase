@@ -57,7 +57,7 @@ vi.mock("react-i18next", () => ({
         "settings.general.workspace.default-landing-page.go-to-sql-editor":
           "Go to SQL Editor",
         "subscription.plan.free.title": "Free",
-        "subscription.plan.team.title": "Team",
+        "subscription.plan.legacy-team.title": "Team (legacy)",
         "subscription.plan.enterprise.title": "Enterprise",
       })[key] ?? key,
   }),

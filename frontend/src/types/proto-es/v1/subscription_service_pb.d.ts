@@ -628,13 +628,6 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
   ha: boolean;
 
   /**
-   * Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag.
-   *
-   * @generated from field: string etag = 9;
-   */
-  etag: string;
-
-  /**
    * Plan defaults with license overrides applied. Older servers may omit this
    * field. A present but empty policy grants no features.
    *
@@ -873,13 +866,6 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
   upgradeTargets: PlanType[];
 
   /**
-   * Replaces upgrade_targets for workspaces on legacy Cloud billing.
-   *
-   * @generated from field: repeated bytebase.v1.PlanType legacy_cloud_upgrade_targets = 10;
-   */
-  legacyCloudUpgradeTargets: PlanType[];
-
-  /**
    * Every registration is active, regardless of the stored activation bit.
    *
    * @generated from field: bool activate_all_instances = 11;
@@ -981,7 +967,7 @@ export enum PlanType {
   FREE = 1,
 
   /**
-   * Existing Team licenses and legacy Cloud subscriptions.
+   * Existing signed Team licenses only. Not available for purchase.
    *
    * @generated from enum value: TEAM = 2;
    */

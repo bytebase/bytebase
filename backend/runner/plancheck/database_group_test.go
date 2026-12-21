@@ -126,7 +126,7 @@ func setupPlancheckStore(ctx context.Context, t *testing.T) *store.Store {
 
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO workspace (resource_id) VALUES ('default');
-		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A'), ('project-b', 'default', 'Project B');
 	`)
 	require.NoError(t, err)
 

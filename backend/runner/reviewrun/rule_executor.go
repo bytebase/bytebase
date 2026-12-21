@@ -159,7 +159,7 @@ var errMetadataNotSynced = errors.New("metadata not synced")
 // A database whose schema is not synced cannot be reviewed. A target on an
 // engine with no reviewer returns errNoRuleReviewer before its schema is read.
 func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.ProjectMessage, checkTarget *plancheck.CheckTarget) (*reviewTarget, error) {
-	instance, database, err := plancheck.ResolveDatabaseTarget(ctx, e.store, checkTarget.Target)
+	instance, database, err := plancheck.ResolveDatabaseTarget(ctx, e.store, checkTarget.ProjectID, checkTarget.Target)
 	if err != nil {
 		return nil, err
 	}

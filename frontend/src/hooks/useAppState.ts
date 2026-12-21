@@ -80,8 +80,8 @@ export function useSubscriptionState() {
   const instanceLicenseCount = useAppStore((state) =>
     state.instanceLicenseCount()
   );
-  const hasUnifiedInstanceLicense = useAppStore((state) =>
-    state.hasUnifiedInstanceLicense()
+  const hasSplitInstanceLicense = useAppStore((state) =>
+    state.hasSplitInstanceLicense()
   );
   return {
     subscription,
@@ -95,7 +95,7 @@ export function useSubscriptionState() {
     instanceCountLimit,
     userCountLimit,
     instanceLicenseCount,
-    hasUnifiedInstanceLicense,
+    hasSplitInstanceLicense,
   };
 }
 

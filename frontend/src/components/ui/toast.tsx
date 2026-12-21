@@ -96,7 +96,7 @@ function ToastDescription({
     <BaseToast.Description
       {...props}
       className={cn(
-        "text-sm leading-5 text-control-light whitespace-pre-wrap",
+        "max-h-60 overflow-y-auto text-sm leading-5 text-control-light whitespace-pre-wrap wrap-anywhere",
         className
       )}
     />
