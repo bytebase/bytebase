@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -155,8 +156,24 @@ func (m *Manager) BatchGetUserGroups(ctx context.Context, workspaceID string, us
 
 func check(user *store.UserMessage, p permission.Permission, policy *storepb.IamPolicy, getPermissions func(role string) map[permission.Permission]bool, getUserGroups func() map[string]bool, skipAllUsers bool, projectWideOnly bool) bool {
 	userName := formatUserNameByType(user)
+	includesUser := func(member string) bool {
+		if member == common.AllUsers {
+			return !skipAllUsers
+		}
+		if strings.HasPrefix(member, common.GroupPrefix) {
+			return getUserGroups()[member]
+		}
+		return member == userName
+	}
 
 	for _, binding := range policy.GetBindings() {
+		if !getPermissions(binding.GetRole())[p] {
+			continue
+		}
+		if !slices.ContainsFunc(binding.GetMembers(), includesUser) {
+			continue
+		}
+		// Compiling a condition is expensive, so check it last.
 		if !utils.ValidateIAMBinding(binding) {
 			continue
 		}
@@ -171,20 +188,7 @@ func check(user *store.UserMessage, p permission.Permission, policy *storepb.Iam
 				continue
 			}
 		}
-		if !getPermissions(binding.GetRole())[p] {
-			continue
-		}
-		for _, member := range binding.GetMembers() {
-			if member == common.AllUsers && !skipAllUsers {
-				return true
-			}
-			if member == userName {
-				return true
-			}
-			if strings.HasPrefix(member, common.GroupPrefix) && getUserGroups()[member] {
-				return true
-			}
-		}
+		return true
 	}
 	return false
 }
