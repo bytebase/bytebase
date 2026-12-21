@@ -39,6 +39,36 @@ func TestGetAccountListFilter(t *testing.T) {
 			wantErr:  false,
 		},
 		{
+			name:     "email list",
+			filter:   `email in ["a@example.com", "B@Example.com"]`,
+			wantSQL:  "(email = ANY($1))",
+			wantArgs: []any{[]string{"a@example.com", "b@example.com"}},
+		},
+		{
+			name:        "empty email list",
+			filter:      `email in []`,
+			wantErr:     true,
+			errContains: "empty email filter",
+		},
+		{
+			name:        "email list with a number",
+			filter:      `email in ["a@example.com", 1]`,
+			wantErr:     true,
+			errContains: "invalid email filter",
+		},
+		{
+			name:        "email in a string",
+			filter:      `email in "a@example.com"`,
+			wantErr:     true,
+			errContains: "invalid email filter",
+		},
+		{
+			name:        "name list",
+			filter:      `name in ["ed"]`,
+			wantErr:     true,
+			errContains: `only "email" supports "in" operator`,
+		},
+		{
 			name:     "name contains",
 			filter:   `name.contains("ED")`,
 			wantSQL:  "(LOWER(name) LIKE $1 ESCAPE '\\')",

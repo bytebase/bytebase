@@ -81,3 +81,85 @@ func TestUserReadsLoadGroupsOncePerRequest(t *testing.T) {
 	}
 	require.Equal(t, 2, groupLoads())
 }
+
+// The UI reads users by email with ListUsers instead of BatchGetUsers, which
+// fails as a whole on a missing user, so both must see the same users.
+func TestListUsersByEmail(t *testing.T) {
+	t.Parallel()
+	const workspaceID = "default"
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, workspaceID)
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspaceID}, "admin@example.com")
+	require.NoError(t, err)
+	_, err = stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: "other"}, "outsider@example.com")
+	require.NoError(t, err)
+	for _, email := range []string{"member@example.com", "deactivated@example.com", "outsider@example.com", "unasked@example.com"} {
+		_, err := stores.CreateUser(ctx, &store.UserMessage{Email: email, Name: email})
+		require.NoError(t, err)
+	}
+	for _, email := range []string{"member@example.com", "deactivated@example.com", "invited@example.com", "unasked@example.com"} {
+		_, err := stores.PatchWorkspaceIamPolicy(ctx, &store.PatchIamPolicyMessage{
+			Workspace: workspaceID, Member: common.FormatUserEmail(email), Roles: []string{common.FormatRole(store.WorkspaceMemberRole)},
+		})
+		require.NoError(t, err)
+	}
+	_, err = db.ExecContext(ctx, `UPDATE principal SET deleted = TRUE WHERE email = 'deactivated@example.com'`)
+	require.NoError(t, err)
+
+	asked := []string{"member@example.com", "deactivated@example.com", "invited@example.com", "outsider@example.com"}
+	const filter = `email in ["Member@Example.com", "deactivated@example.com", "invited@example.com", "outsider@example.com"]`
+	for _, tc := range []struct {
+		name string
+		saas bool
+		want map[string]v1pb.State
+	}{
+		{
+			name: "self-hosted",
+			want: map[string]v1pb.State{
+				"users/member@example.com":      v1pb.State_ACTIVE,
+				"users/deactivated@example.com": v1pb.State_DELETED,
+				"users/outsider@example.com":    v1pb.State_ACTIVE,
+			},
+		},
+		{
+			name: "SaaS sees workspace members only",
+			saas: true,
+			want: map[string]v1pb.State{
+				"users/member@example.com":      v1pb.State_ACTIVE,
+				"users/deactivated@example.com": v1pb.State_DELETED,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			iamManager, err := iam.NewManager(stores, nil, tc.saas)
+			require.NoError(t, err)
+			service := NewUserService(stores, "", nil, &config.Profile{SaaS: tc.saas}, iamManager)
+
+			listed, err := service.ListUsers(ctx, connect.NewRequest(&v1pb.ListUsersRequest{
+				Filter: filter, PageSize: int32(len(asked)), ShowDeleted: true,
+			}))
+			require.NoError(t, err)
+			got := map[string]v1pb.State{}
+			for _, user := range listed.Msg.Users {
+				got[user.Name] = user.State
+			}
+			require.Equal(t, tc.want, got)
+			require.Empty(t, listed.Msg.NextPageToken)
+
+			for _, email := range asked {
+				batch, err := service.BatchGetUsers(ctx, connect.NewRequest(&v1pb.BatchGetUsersRequest{Names: []string{common.FormatUserEmail(email)}}))
+				state, ok := tc.want[common.FormatUserEmail(email)]
+				if !ok {
+					require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), email)
+					continue
+				}
+				require.NoError(t, err)
+				require.Equal(t, state, batch.Msg.Users[0].State, email)
+			}
+
+			_, err = service.ListUsers(ctx, connect.NewRequest(&v1pb.ListUsersRequest{Filter: `email in []`}))
+			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		})
+	}
+}

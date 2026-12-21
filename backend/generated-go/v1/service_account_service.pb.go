@@ -258,7 +258,7 @@ type ListServiceAccountsRequest struct {
 	//
 	// Supported filter:
 	// - name: the service account name, support "==" and ".contains()" operator.
-	// - email: the service account email, support "==" and ".contains()" operator.
+	// - email: the service account email, support "==", "in [xx]" and ".contains()" operator.
 	// - state: check State enum for values, support "==" operator.
 	//
 	// For example:
@@ -266,6 +266,7 @@ type ListServiceAccountsRequest struct {
 	// name.contains("ed")
 	// state == "DELETED"
 	// email == "ed@service.bytebase.com"
+	// email in ["ed@service.bytebase.com"]
 	// email.contains("ed")
 	Filter        string `protobuf:"bytes,5,opt,name=filter,proto3" json:"filter,omitempty"`
 	unknownFields protoimpl.UnknownFields

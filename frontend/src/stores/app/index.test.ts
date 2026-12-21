@@ -178,7 +178,6 @@ const mocks = vi.hoisted(() => ({
   deleteIdentityProvider: vi.fn(),
   listUsers: vi.fn(),
   getUser: vi.fn(),
-  batchGetUsers: vi.fn(),
   createUser: vi.fn(),
   updateUser: vi.fn(),
   updateEmail: vi.fn(),
@@ -315,7 +314,6 @@ vi.mock("@/api", () => ({
     getCurrentUser: mocks.getCurrentUser,
     listUsers: mocks.listUsers,
     getUser: mocks.getUser,
-    batchGetUsers: mocks.batchGetUsers,
     createUser: mocks.createUser,
     updateUser: mocks.updateUser,
     updateEmail: mocks.updateEmail,
@@ -1187,7 +1185,7 @@ describe("useAppStore", () => {
   });
 
   test("batchGetOrFetchUsers fetches missing users and returns unknown fallback", async () => {
-    mocks.batchGetUsers.mockResolvedValue({ users: [userB] });
+    mocks.listUsers.mockResolvedValue({ users: [userB] });
     const store = createAppStore();
     store.setState({ usersByName: { [userA.name]: userA } });
 
@@ -1195,13 +1193,13 @@ describe("useAppStore", () => {
       .getState()
       .batchGetOrFetchUsers([userA.name, "user:carol@example.com"]);
 
-    expect(mocks.batchGetUsers).toHaveBeenCalledWith(
-      expect.objectContaining({ names: [userB.name] }),
+    expect(mocks.listUsers).toHaveBeenCalledWith(
+      expect.objectContaining({ filter: `email in ["${userB.email}"]` }),
       expect.anything()
     );
     expect(result.map((u) => u.name)).toEqual([userA.name, userB.name]);
 
-    mocks.batchGetUsers.mockResolvedValueOnce({ users: [] });
+    mocks.listUsers.mockResolvedValueOnce({ users: [] });
     const missing = await store
       .getState()
       .batchGetOrFetchUsers(["users/missing@example.com"]);
@@ -1675,13 +1673,13 @@ describe("useAppStore", () => {
         ],
       })
     );
-    mocks.batchGetUsers.mockResolvedValue({ users: [userA] });
+    mocks.listUsers.mockResolvedValue({ users: [userA] });
     const store = createAppStore();
 
     await store.getState().loadWorkspacePermissionState();
 
-    expect(mocks.batchGetUsers).toHaveBeenCalledWith(
-      expect.objectContaining({ names: [userA.name] }),
+    expect(mocks.listUsers).toHaveBeenCalledWith(
+      expect.objectContaining({ filter: `email in ["${userA.email}"]` }),
       expect.anything()
     );
     expect(store.getState().usersByName[userA.name]).toBe(userA);
