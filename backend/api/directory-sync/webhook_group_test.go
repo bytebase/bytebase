@@ -151,7 +151,7 @@ func TestSCIMGroupPushMembers(t *testing.T) {
 			return fmt.Sprintf(`{"Operations":[{"op":"replace","value":{"members":%s}}]}`, list(members))
 		}, status: http.StatusOK, want: []string{"c", "a", "b", "a"}},
 		{name: "patch add", method: http.MethodPatch, existing: []string{"old", "b"}, body: patch("Add"), status: http.StatusOK, want: []string{"old", "b", "c", "a"}},
-		{name: "patch remove", method: http.MethodPatch, existing: []string{"a", "old", "b", "deleted", "c"}, body: patch("Remove"), status: http.StatusOK, want: []string{"old", "deleted"}},
+		{name: "patch remove", method: http.MethodPatch, existing: []string{"a", "old", "b", "deleted", "c"}, body: patch("Remove"), status: http.StatusOK, want: []string{"old"}},
 		{name: "patch one operation per member", method: http.MethodPatch, existing: []string{"old"}, body: func(members []string) string {
 			var operations []string
 			for _, m := range members {
@@ -202,6 +202,83 @@ func TestSCIMGroupPushMembers(t *testing.T) {
 			require.Equal(t, oneMember, allMembers, "query count grows with the members pushed")
 		})
 	}
+}
+
+func TestSCIMGroupRemoveMembersByPath(t *testing.T) {
+	ctx := t.Context()
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	e := newSCIMServer(t, stores, "ws", false)
+	ids := map[string]int{}
+	for _, name := range []string{"a", "b", "c", "deactivated"} {
+		user, err := stores.CreateUser(ctx, &store.UserMessage{Email: name + "@example.com"})
+		require.NoError(t, err)
+		ids[name] = user.ID
+		if name == "deactivated" {
+			_, err := stores.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, false)
+			require.NoError(t, err)
+		}
+	}
+
+	removeFilter := func(filter string) string {
+		return fmt.Sprintf(`{"op":"remove","path":%q}`, "members["+filter+"]")
+	}
+	remove := func(id any) string { return removeFilter(fmt.Sprintf(`value eq "%v"`, id)) }
+	add := func(id int) string {
+		return fmt.Sprintf(`{"op":"add","path":"members","value":[{"value":"%d"}]}`, id)
+	}
+	patch := func(t *testing.T, operations ...string) (members []string, queries int) {
+		payload := &storepb.GroupPayload{}
+		for _, name := range []string{"a", "b", "deactivated"} {
+			payload.Members = append(payload.Members, &storepb.GroupMember{Member: "users/" + name + "@example.com"})
+		}
+		_, err := stores.CreateGroup(ctx, &store.GroupMessage{Workspace: "ws", ID: "team", Title: "Team", Payload: payload})
+		require.NoError(t, err)
+
+		body := fmt.Sprintf(`{"Operations":[%s]}`, strings.Join(operations, ","))
+		req := httptest.NewRequestWithContext(ctx, http.MethodPatch, "/workspaces/ws/Groups/team", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+scimTestToken)
+		res := httptest.NewRecorder()
+		before := metadataQueryCount(t)
+		e.ServeHTTP(res, req)
+		queries = metadataQueryCount(t) - before
+		require.Equal(t, http.StatusOK, res.Code, "%s", res.Body.String())
+
+		group, err := stores.GetGroup(ctx, &store.FindGroupMessage{Workspace: "ws", ID: new("team")})
+		require.NoError(t, err)
+		for _, m := range group.Payload.Members {
+			members = append(members, strings.TrimSuffix(strings.TrimPrefix(m.Member, "users/"), "@example.com"))
+		}
+		require.NoError(t, stores.DeleteGroup(ctx, "ws", "team"))
+		return members, queries
+	}
+
+	for _, tc := range []struct {
+		name       string
+		operations []string
+		want       []string
+	}{
+		{name: "one member", operations: []string{remove(ids["a"])}, want: []string{"b", "deactivated"}},
+		{name: "one operation per member", operations: []string{remove(ids["a"]), remove(ids["b"])}, want: []string{"deactivated"}},
+		{name: "remove and add", operations: []string{remove(ids["a"]), add(ids["c"])}, want: []string{"b", "deactivated", "c"}},
+		{name: "add and remove the same member", operations: []string{add(ids["c"]), remove(ids["c"])}, want: []string{"a", "b", "deactivated"}},
+		{name: "unknown and malformed IDs", operations: []string{remove(424242), remove("not-a-number"), remove(""), remove(ids["b"])}, want: []string{"a", "deactivated"}},
+		{name: "user outside the group", operations: []string{remove(ids["c"])}, want: []string{"a", "b", "deactivated"}},
+		{name: "deactivated user", operations: []string{remove(ids["deactivated"])}, want: []string{"a", "b"}},
+		{name: "RFC 7644 spelling", operations: []string{removeFilter(fmt.Sprintf(`Value EQ"%d"`, ids["a"]))}, want: []string{"b", "deactivated"}},
+		{name: "unsupported filters", operations: []string{
+			removeFilter(fmt.Sprintf(`value ne "%d"`, ids["a"])),
+			removeFilter(fmt.Sprintf(`value eq "%d" or value eq "%d"`, ids["a"], ids["b"])),
+		}, want: []string{"a", "b", "deactivated"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, _ := patch(t, tc.operations...)
+			require.Equal(t, tc.want, got)
+		})
+	}
+
+	_, oneMember := patch(t, remove(ids["a"]))
+	_, allMembers := patch(t, remove(ids["a"]), remove(ids["b"]), remove(ids["deactivated"]), add(ids["c"]))
+	require.Equal(t, oneMember, allMembers, "query count grows with the operations")
 }
 
 // metadataQueryCount returns how many statements the stores in this process
