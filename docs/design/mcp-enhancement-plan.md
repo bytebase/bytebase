@@ -75,6 +75,7 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **A user sets skips per connection, in the connection's address.** The consent page shows the result.
 - **Serving protocol 2026-07-28 is P1.**
 - **An Antigravity plugin and server listing is P1.**
+- **A "via MCP" label on actions made through MCP is P2.**
 - **Customized mode comes after the rest of P0 and P1.** It is important and less urgent. Setup for
   each AI tool and connection choices come after Customized.
 - **Priority follows the user journey.** What blocks the journey, or blocks MCP use from growing, is P0.
@@ -112,6 +113,7 @@ ranked here.
 | Require a read-only data source ([BYT-10622](https://linear.app/bytebase/issue/BYT-10622)) | Admin allows it | P2 | There is a workaround |
 | Record the data source that ran a query | Record | P2 | Nobody is stopped |
 | MCP columns in the audit log export ([BYT-10787](https://linear.app/bytebase/issue/BYT-10787)) | Record | P2 | Audit log search already returns them |
+| The "via MCP" label | Record | P2 | An issue or approval made through MCP looks the same as one made in the console. The audit log already tells them apart |
 | Remove the `bb.oauth2.access` audience | Upkeep | P2 | Nobody is stopped |
 | List and revoke single connections | Sign in | P3 | Disabled stops every connection |
 
@@ -503,19 +505,35 @@ security review requires it. The grant's stored config can gain an ID then, with
 ## What the record shows
 
 **Today.** An audit log entry from MCP carries `mcp_delegation`, with the client, the stored scope and
-a session correlation ID.
+a session correlation ID, and the audit log page shows a badge beside the person on those entries.
+Nothing else stores where an action came from. An issue, a comment or an approval made through MCP
+looks the same as one made in the console.
 
 **Industry standard.** Products mark the calls that came through MCP or a token:
 [Google Cloud](https://docs.cloud.google.com/mcp/audit-logging) gives MCP calls their own service
 name, and
 [GitHub](https://docs.github.com/en/enterprise-cloud@latest/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/identifying-audit-log-events-performed-by-an-access-token)
-records the token's type, hash and scopes. Bytebase already meets this.
+records the token's type, hash and scopes. Bytebase already meets this. Linear also marks the action
+where people read it: a comment made through its MCP server shows "via MCP" beside the author's name.
 
 **Problem.** The exported file drops the MCP fields, and no entry says which data source ran a query.
-Neither blocks anyone.
+A reviewer reading an issue cannot see that an AI tool created or approved it for the person named.
+None of these blocks anyone.
 
-**Plan.** Both are P2. The export columns are small enough to pick up at any time. Recording the data
-source is promoted together with requiring a read-only one, where it shows that the rule works.
+**Plan.** All three are P2. The export columns are small enough to pick up at any time. Recording the
+data source is promoted together with requiring a read-only one, where it shows that the rule works.
+
+### The "via MCP" label (P2)
+
+Bytebase stores that an action came through MCP on the action itself, and shows "via MCP" beside the
+person's name wherever that action is shown.
+
+- **Which actions.** The ones someone else later reads and decides on, such as creating an issue,
+  approving or rejecting one, and requesting access. Reads and setting changes stay in the audit log.
+- **What the label says.** "via MCP", and nothing about the AI tool. The tool's name is the tool's own
+  claim, and the audit log entry has it.
+- **What stays the same.** The person named is the one who acted, with their own permissions. The
+  label adds where the action came from, and changes no check.
 
 ## Clients and upkeep
 
@@ -574,13 +592,14 @@ Each enhancement is one pull request: its design doc, backend and pages.
 | 14 | Antigravity plugin: design doc, plugin, and the Remote Agents callback once tested | P1 | 1 |
 | 9 | Customized: design doc, row table, enforcement, settings page and consent page | P1 | 2 and 6 |
 | 8 | Setup: tool tests, connector and failed sign-in log | P2 | 1 |
+| 15 | The "via MCP" label: design doc, stored origin and pages | P2 | Any time |
 | 11 | Connection choices: design doc, projects at sign-in with their enforcement, Connect section and consent page | P2 | 4, 6 and 9 |
 
 The rows are in the order the work starts, and a number is a name that stays when the order changes.
 There is no 3, 5, 10 or 12: each was the pages of the pull request before it, and is now part of it.
 The short consent page (6) comes before skipping confirmations (4), which adds a row to it.
 Customized (9) follows the other P0 and P1 pull requests. Setup (8) and connection choices (11) follow
-Customized.
+Customized. The "via MCP" label (15) needs none of the others.
 
 The picker's display has an owner and its own issue. Confirming in Claude Desktop is counted after its
 trial. The Antigravity Marketplace listing is a submission to Google, not a pull request.
