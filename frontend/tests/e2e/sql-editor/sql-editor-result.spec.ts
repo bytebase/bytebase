@@ -374,7 +374,7 @@ test.describe("Vertical display keeps row Copy and cell Expand actions separate"
         );
         await expect.poll(() => rowBlock.evaluate((block) => block.clientWidth)).toBeLessThanOrEqual(340);
       }
-      const copy = rowBlock.getByRole("button", { name: enUS.common.copy, exact: true });
+      const copy = rowBlock.getByRole("button", { name: enUS.common["copy-row"], exact: true });
       const expandButtons = rowBlock.locator("dd").getByRole("button").filter({
         has: page.locator("svg.lucide-expand"),
       });

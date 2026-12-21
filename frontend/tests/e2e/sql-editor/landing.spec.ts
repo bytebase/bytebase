@@ -564,7 +564,7 @@ for (const width of [320, 390, 1280]) {
     await expect(composer).toBeVisible();
     await expect(composer).toHaveCount(1);
     await expect(input).toHaveAttribute("rows", "1");
-    await expect(composer).toContainText(`Context: ${projectTitle}`);
+    await expect(composer).toContainText(projectTitle);
     await expect(composer.getByRole("button", { name: "Show databases in this project", exact: true })).toBeEnabled();
     await expect(composer.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
@@ -1922,7 +1922,7 @@ test("Project SQL Agent composer and access grants coexist without duplicate nav
   const executions = observeExecutionRequests(page);
   await openHome(page);
   await expect(sqlComposer(page)).toBeVisible();
-  await expect(sqlComposer(page)).toContainText(`Context: ${projectTitle}`);
+  await expect(sqlComposer(page)).toContainText(projectTitle);
   await expect(page.getByRole("button", { name: enUS.agent.self, exact: true })).toHaveCount(0);
   await expect(accessGrantSection(page).getByText(fixture.active.query, { exact: true })).toBeVisible();
   for (const section of [sqlComposer(page), databaseSection(page), historySection(page)]) {
@@ -2085,12 +2085,13 @@ test.describe("restricted landing", () => {
     },
   });
 
-  test("does not expose saved queries or enable database selection without their permissions", async ({ page }) => {
+  test("offers databases but no saved queries without their permissions", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openHome(page);
-    await expect(page.getByRole("button", { name: "Query database", exact: true })).toBeDisabled();
-    await expect(databaseSection(page).getByRole("button", { name: env.database, exact: true })).toBeDisabled();
-    await expect(databaseSection(page).getByRole("button", { name: "Find database", exact: true })).toBeDisabled();
+    // The caller can still request access from the editor.
+    await expect(page.getByRole("button", { name: "Query database", exact: true })).toBeEnabled();
+    await expect(databaseSection(page).getByRole("button", { name: env.database, exact: true })).toBeEnabled();
+    await expect(databaseSection(page).getByRole("button", { name: "Find database", exact: true })).toBeEnabled();
     await expect(landingHeader(page).getByRole("button", { name: "Open saved query", exact: true })).toBeDisabled();
     await expect(historySection(page).getByText("No query history in this project yet.", { exact: true })).toBeVisible();
     await expect(page.getByText(savedQueries[0].title, { exact: true })).toHaveCount(0);

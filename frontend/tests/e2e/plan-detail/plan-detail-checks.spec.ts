@@ -190,10 +190,9 @@ test.describe("WARNING-level review rule", () => {
       },
     ]);
 
-    // CHANGES summary line carries the warning count ("1 passed, 1 warning").
-    // Scope the search to the plan body and match a numeric warning count.
+    // CHANGES summary line counts a warning as a P1 ("1 passed, 1 P1").
     await expect(
-      page.getByText(/\d+\s+warning/i).first(),
+      page.locator("#plan-phase-changes").getByText(/\b1 P1\b/).first(),
     ).toBeVisible({ timeout: 15_000 });
 
     // Rollout still auto-created — DEPLOY is "Not started", no manual

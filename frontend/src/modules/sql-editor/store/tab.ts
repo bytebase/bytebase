@@ -439,6 +439,9 @@ export const useSQLEditorTabsStore: UseBoundStore<
 
     async initProject(project, isCurrent) {
       if (isCurrent && !isCurrent()) return;
+      // The editor-state subscriber must not hydrate this project again later:
+      // that would drop tabs opened since.
+      _lastInitializedProject = project;
       // Dedupe concurrent inits for the same project. During bootstrap
       // the editor-state subscriber fires a fire-and-forget initProject
       // while SQLEditorRouteShell separately awaits initProject and then

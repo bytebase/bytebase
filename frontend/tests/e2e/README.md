@@ -17,7 +17,9 @@ Playwright-based end-to-end tests for Bytebase. Starts a disposable Bytebase ser
 
 2. **`psql` client** on PATH — required for DDL setup (the Bytebase query API is read-only; tests connect directly to the sample Postgres via Unix socket).
 
-3. **Playwright Chromium** — installed automatically. `globalSetup` runs
+3. **`unzip`** on PATH — the export specs read the downloaded archive with it.
+
+4. **Playwright Chromium** — installed automatically. `globalSetup` runs
    `playwright install chromium` before booting the server, so a fresh checkout
    or a `@playwright/test` version bump (which invalidates the cached browser)
    self-heals on the next run. Playwright browsers live in a global cache keyed

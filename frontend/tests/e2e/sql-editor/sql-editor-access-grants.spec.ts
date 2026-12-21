@@ -298,7 +298,7 @@ test.describe("ACCESS pane Request-access-grant button opens the grant drawer", 
 // the query to SUCCEED so masked cells render. Masking applies to admins too
 // (sql-editor-export.spec.ts asserts the mask marker on-screen as admin).
 // The masked column is seeded the same way as that spec's "Masking ↔ export
-// security" block: register a scoped full-mask semantic type, create a
+// security" block: register a scoped semantic type, create a
 // throwaway schema via psql, and bind the column through the catalog —
 // all restored in afterAll. workers=1, so overwriting the shared
 // SEMANTIC_TYPES workspace setting cannot race the export spec.
@@ -307,9 +307,9 @@ test.describe("L7 — masked-cell popover offers Request unmask", () => {
   const SCHEMA = "qa_unmask_l7";
   const TABLE = "secret";
   const COLUMN = "email_addr";
-  // Unique full-mask substitution (not the default "******") so the cell
-  // provably carries OUR semantic type — see the export spec for why.
-  const MASK_MARKER = "QAL7MASKED";
+  // A new workspace starts with a masking rule that full-masks every column
+  // with a semantic type. The popover's title proves the type is OURS.
+  const MASK_MARKER = "******";
   const STATEMENT = `SELECT id, ${COLUMN} FROM ${SCHEMA}.${TABLE} ORDER BY id;`;
 
   let adminEditor: SqlEditorPage;
@@ -331,7 +331,6 @@ test.describe("L7 — masked-cell popover offers Request unmask", () => {
               id: SEMANTIC_TYPE_ID,
               title: "QA L7 Unmask",
               description: "L7 masked-cell popover e2e",
-              algorithm: { fullMask: { substitution: MASK_MARKER } },
             },
           ],
         },
@@ -408,7 +407,7 @@ test.describe("L7 — masked-cell popover offers Request unmask", () => {
     await adminPage.waitForTimeout(1500);
     await adminEditor.runPreparedQuery(STATEMENT);
 
-    // The full mask replaces the value with OUR marker — masking is live.
+    // The full mask replaces the value — masking is live.
     await expect(
       adminPage.getByText(MASK_MARKER).first(),
       "the seeded semantic type must mask the cell",
