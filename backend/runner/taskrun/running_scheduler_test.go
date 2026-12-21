@@ -2,9 +2,11 @@ package taskrun
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/bus"
@@ -407,4 +409,61 @@ func TestTaskRunsBeyondCapWaitForRoom(t *testing.T) {
 	scheduler.runs.Wait()
 	requireCounts(0, 0, total)
 	require.Zero(t, scheduler.inFlight.Load())
+}
+
+func TestTaskRunsFinishDespiteFailedWrites(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	s := setupRolloutCreatorStore(ctx, t)
+	// 101 and 102 execute; 103 fails before that because its task is unreadable.
+	// The trigger rejects the first three final statuses; a rollback keeps nextval.
+	_, err := s.GetDB().ExecContext(ctx, `
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default');
+		INSERT INTO plan (id, creator, project, name, description)
+			VALUES (101, 'creator@example.com', 'project-a', 'Plan A', '');
+		INSERT INTO plan_webhook_delivery (project, plan_id, event_type) VALUES ('project-a', 101, 'PIPELINE_FAILED');
+		INSERT INTO task (id, project, plan_id, instance, environment, type, payload) VALUES
+			(101, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_CREATE', '{}'),
+			(102, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_CREATE', '{}'),
+			(103, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_CREATE', '{"skipped": "invalid"}');
+		INSERT INTO task_run (id, project, task_id, attempt, status)
+			SELECT id, project, id, 0, 'AVAILABLE' FROM task;
+		CREATE SEQUENCE writes;
+		CREATE FUNCTION reject_write() RETURNS trigger AS $$
+		BEGIN
+			IF nextval('writes') <= 3 THEN RAISE EXCEPTION 'unavailable'; END IF;
+			RETURN NEW;
+		END $$ LANGUAGE plpgsql;
+		CREATE TRIGGER reject_write BEFORE UPDATE ON task_run
+			FOR EACH ROW WHEN (NEW.status IN ('DONE', 'FAILED')) EXECUTE FUNCTION reject_write();
+	`)
+	require.NoError(t, err)
+
+	b, err := bus.New()
+	require.NoError(t, err)
+	scheduler := NewScheduler(s, b, nil, nil, &config.Profile{ReplicaID: "replica-a"}, nil)
+	executed := make(chan int64, 10)
+	scheduler.Register(storepb.Task_DATABASE_CREATE, executorFunc(func(_, _ context.Context, _ *store.TaskMessage, taskRunUID int64) (*storepb.TaskRunResult, error) {
+		executed <- taskRunUID
+		if taskRunUID == 102 {
+			return nil, errors.New("syntax error near \xff\x00")
+		}
+		return &storepb.TaskRunResult{}, nil
+	}))
+	require.NoError(t, scheduler.scheduleRunningTaskRuns(ctx))
+	scheduler.runs.Wait()
+
+	require.Len(t, executed, 2, "saving again must not execute again")
+	taskRuns, err := s.ListTaskRuns(ctx, &store.FindTaskRunMessage{ProjectID: "project-a"})
+	require.NoError(t, err)
+	got := map[int64]string{}
+	for _, taskRun := range taskRuns {
+		detail, _, _ := strings.Cut(taskRun.ResultProto.Detail, ":")
+		got[taskRun.ID] = taskRun.Status.String() + " " + detail
+	}
+	require.Equal(t, map[int64]string{
+		101: "DONE ",
+		102: `FAILED syntax error near \xff\x00`,
+		103: "FAILED failed to get task",
+	}, got)
 }
