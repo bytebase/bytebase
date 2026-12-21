@@ -54,9 +54,10 @@ over MCP (R4). It comes last, in the picker and in the list, with a line on what
 
 The admin's control is a switch under the mode on the MCP access policy, on by default. Its label
 names the scope in force, "All projects" or "Selected projects", as the instance form's switch for
-syncing databases does, and the line below it says what that means for new projects. When off, "Add
-projects" opens a searchable list of active projects, and a table shows the listed projects, an
-archived one marked. Emptying the list shows why it cannot be saved and keeps Save disabled. A list its projects' purge left empty does not block a
+syncing databases does, and the line below it says what that means for new projects. When off, an
+"Add projects" button at the end of the switch's row opens a searchable list of active projects, so
+it stays in one place however long the list is. A table below shows the listed projects, an archived
+one marked. Emptying the list shows why it cannot be saved and keeps Save disabled. A list its projects' purge left empty does not block a
 save of the mode alone, and the page then says that no project is left to reach. The list is read
 with `GetSetting`, since actuator info leaves it out. Under Disabled the field is hidden and a save
 changes the mode alone, which keeps the stored list. The page shows the scope to every member and
