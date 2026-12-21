@@ -11,7 +11,7 @@ warn() { printf 'WARN  %-28s %s\n' "$1" "$2"; }
 bad()  { printf 'FAIL  %-28s %s\n' "$1" "$2"; fail=1; }
 
 v=$(node --version 2>/dev/null || true)
-case "$v" in v2[4-9].*|v[3-9]*) ok node "$v" ;; "") bad node "missing" ;; *) warn node "$v (CI uses 24.18.1; build_init.sh requires >= 24.15)" ;; esac
+case "$v" in v2[4-9].*|v[3-9]*) ok node "$v" ;; "") bad node "missing" ;; *) warn node "$v (CI uses 26.13.0; build_init.sh requires >= 24.15)" ;; esac
 
 # The pnpm that build.sh runs: the one corepack picks inside frontend/.
 want=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("packageManager","").split("@")[-1].split("+")[0])' frontend/package.json 2>/dev/null)
