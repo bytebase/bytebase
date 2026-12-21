@@ -39391,13 +39391,6 @@ the plan without enabling self-service purchase. </p></td>
                 </tr>
               
                 <tr>
-                  <td>legacy_cloud_upgrade_targets</td>
-                  <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
-                  <td>repeated</td>
-                  <td><p>Replaces upgrade_targets for workspaces on legacy Cloud billing. </p></td>
-                </tr>
-              
-                <tr>
                   <td>activate_all_instances</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
@@ -39716,13 +39709,6 @@ Zero means no activation slots; a negative value means unlimited. </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Whether high availability (multiple replicas) is enabled. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>etag</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>Revision for legacy SaaS purchases. Cloud uses PaymentInfo.etag. </p></td>
                 </tr>
               
                 <tr>
@@ -40488,7 +40474,7 @@ the response that produced it was redacted. </p></td>
               <tr>
                 <td>TEAM</td>
                 <td>2</td>
-                <td><p>Existing Team licenses and legacy Cloud subscriptions.</p></td>
+                <td><p>Existing signed Team licenses only. Not available for purchase.</p></td>
               </tr>
             
               <tr>

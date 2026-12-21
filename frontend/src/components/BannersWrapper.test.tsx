@@ -35,7 +35,6 @@ const translations: Record<string, string> = {
   "subscription.plan.enterprise.title": "Enterprise",
   "subscription.plan-features": "{{plan}} Features",
   "subscription.plan.free.title": "Free",
-  "subscription.plan.team.title": "Pro",
   "subscription.plan.legacy-team.title": "Team (legacy)",
   "subscription.purchase.subscribe": "Subscribe now",
   "subscription.purchase.update": "Update Subscription",
@@ -324,10 +323,10 @@ describe("BannersWrapper", () => {
       needConfigureExternalUrl: false,
       serverInfo: { unlicensedFeatures: ["FEATURE_BATCH_QUERY"] },
     });
-    mocks.getMinimumRequiredPlan.mockReturnValue(PlanType.TEAM);
+    mocks.getMinimumRequiredPlan.mockReturnValue(PlanType.ENTERPRISE);
     const { container, unmount } = renderIntoContainer(<BannersWrapper />);
 
-    expect(container.textContent).toContain("Pro Features on Free");
+    expect(container.textContent).toContain("Enterprise Features on Free");
     expect(container.textContent).toContain("Upgrade");
     unmount();
   });
@@ -337,7 +336,7 @@ describe("BannersWrapper", () => {
       needConfigureExternalUrl: false,
       serverInfo: { unlicensedFeatures: ["FEATURE_BATCH_QUERY"] },
     });
-    mocks.getMinimumRequiredPlan.mockReturnValue(PlanType.TEAM);
+    mocks.getMinimumRequiredPlan.mockReturnValue(PlanType.ENTERPRISE);
     const { container, unmount } = renderIntoContainer(<BannersWrapper />);
 
     const banner = container.querySelector(".bb-banner-scroll");

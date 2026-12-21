@@ -91,55 +91,45 @@ func TestCatalogFeatures(t *testing.T) {
 	type targets map[v1pb.PlanType][]v1pb.PlanFeature
 	teamTargets := targets{v1pb.PlanType_ENTERPRISE: slices.Concat(advanced, orgScale)}
 	for _, tc := range []struct {
-		plan        v1pb.PlanType
-		features    []v1pb.PlanFeature
-		upgrades    targets
-		legacyCloud targets
+		plan     v1pb.PlanType
+		features []v1pb.PlanFeature
+		upgrades targets
 	}{
 		{
 			plan:     v1pb.PlanType_FREE,
 			features: append(core, v1pb.PlanFeature_FEATURE_COMMUNITY_SUPPORT),
 			upgrades: targets{v1pb.PlanType_ENTERPRISE: slices.Concat(collaboration, advanced, orgScale)},
-			legacyCloud: targets{
-				v1pb.PlanType_TEAM:       slices.Concat(collaboration, email),
-				v1pb.PlanType_ENTERPRISE: slices.Concat(advanced, orgScale),
-			},
 		},
 		{
-			plan:        v1pb.PlanType_TEAM,
-			features:    slices.Concat(core, collaboration, email),
-			upgrades:    teamTargets,
-			legacyCloud: teamTargets,
+			plan:     v1pb.PlanType_TEAM,
+			features: slices.Concat(core, collaboration, email),
+			upgrades: teamTargets,
 		},
 		{plan: v1pb.PlanType_ENTERPRISE, features: slices.Concat(core, collaboration, advanced, orgScale)},
 		{plan: v1pb.PlanType_CLOUD, features: slices.Concat(core, collaboration, advanced, email)},
 	} {
 		t.Run(tc.plan.String(), func(t *testing.T) {
 			sub := &v1pb.Subscription{Plan: tc.plan}
-			check := func(policy Entitlements, upgrades targets) {
-				t.Helper()
-				want := make(map[v1pb.PlanFeature]v1pb.PlanType)
-				for target, features := range upgrades {
-					for _, f := range features {
-						want[f] = target
-					}
-				}
-				response := policy.Proto()
-				require.ElementsMatch(t, tc.features, response.Features)
-				require.Len(t, response.Requirements, len(want))
-				got := make(map[v1pb.PlanFeature]v1pb.PlanType)
-				for _, r := range response.Requirements {
-					got[r.Feature] = r.MinimumPlan
-				}
-				require.Equal(t, want, got)
-				for id, name := range v1pb.PlanFeature_name {
-					f := v1pb.PlanFeature(id)
-					require.Equal(t, slices.Contains(tc.features, f), policy.HasFeature(f), name)
-					require.Equal(t, want[f], policy.MinimumPlan(f), name)
+			policy := Resolve(sub)
+			want := make(map[v1pb.PlanFeature]v1pb.PlanType)
+			for target, features := range tc.upgrades {
+				for _, f := range features {
+					want[f] = target
 				}
 			}
-			check(Resolve(sub), tc.upgrades)
-			check(ResolveLegacyCloud(sub), tc.legacyCloud)
+			response := policy.Proto()
+			require.ElementsMatch(t, tc.features, response.Features)
+			require.Len(t, response.Requirements, len(want))
+			got := make(map[v1pb.PlanFeature]v1pb.PlanType)
+			for _, r := range response.Requirements {
+				got[r.Feature] = r.MinimumPlan
+			}
+			require.Equal(t, want, got)
+			for id, name := range v1pb.PlanFeature_name {
+				f := v1pb.PlanFeature(id)
+				require.Equal(t, slices.Contains(tc.features, f), policy.HasFeature(f), name)
+				require.Equal(t, want[f], policy.MinimumPlan(f), name)
+			}
 		})
 	}
 }
@@ -175,15 +165,16 @@ func TestCloudLimits(t *testing.T) {
 	}
 }
 
-func TestUpgradePriorityIndependentOfCatalogOrderAndOffers(t *testing.T) {
-	data := strings.Replace(string(catalogYAML), "[TEAM, ENTERPRISE]", "[ENTERPRISE, TEAM]", 1)
-	data = strings.Replace(data, "offer: {}", "", 1)
-	c, err := loadCatalog([]byte(data))
-	require.NoError(t, err)
-	p := c.profiles[v1pb.PlanType_FREE]
-	policy := resolveProfile(&v1pb.Subscription{Plan: v1pb.PlanType_FREE}, p.config, p.legacyCloudRequirements)
-	require.Equal(t, v1pb.PlanType_ENTERPRISE, policy.MinimumPlan(v1pb.PlanFeature_FEATURE_DATABASE_GROUPS))
-	require.Equal(t, v1pb.PlanType_TEAM, policy.MinimumPlan(v1pb.PlanFeature_FEATURE_EMAIL_SUPPORT))
+func TestLegacyTeamLimits(t *testing.T) {
+	policy := Resolve(&v1pb.Subscription{Plan: v1pb.PlanType_TEAM, Seats: 8, Instances: 12, ActiveInstances: 4})
+	require.Equal(t, 8, policy.UserLimit)
+	require.Equal(t, 12, policy.InstanceLimit)
+	require.Equal(t, 4, policy.ActivatedInstanceLimit)
+	require.True(t, policy.Proto().RequiresInstanceActivation)
+	require.Equal(t, 7, policy.AuditLogRetentionDays())
+	defaults := Resolve(&v1pb.Subscription{Plan: v1pb.PlanType_TEAM}).Proto()
+	require.Equal(t, int32(-1), defaults.MaximumSeatCount)
+	require.Equal(t, int32(10), defaults.MaximumInstanceCount)
 }
 
 func TestCatalogRejectsInvalidConfiguration(t *testing.T) {
@@ -191,17 +182,21 @@ func TestCatalogRejectsInvalidConfiguration(t *testing.T) {
 		{"missing group", "[core]", "[missing]", "unknown or empty group"},
 		{"duplicate membership", "[core]", "[core, core]", "duplicate feature"},
 		{"unknown feature", "FEATURE_IAM", "FEATURE_UNKNOWN", "FEATURE_UNKNOWN"},
-		{"invalid plan", "type: TEAM", "type: 99", "invalid or duplicate plan"},
+		{"invalid plan", "type: FREE", "type: 99", "invalid or duplicate plan"},
 		{"unknown upgrade", "upgradeTargets: [ENTERPRISE]", "upgradeTargets: [99]", "invalid or duplicate upgrade target"},
 		{"self upgrade", "upgradeTargets: [ENTERPRISE]", "upgradeTargets: [FREE]", "invalid or duplicate upgrade target"},
-		{"duplicate legacy upgrade", "[TEAM, ENTERPRISE]", "[TEAM, TEAM]", "duplicate upgrade target"},
+		{"self-hosted offer", "type: ENTERPRISE", "type: ENTERPRISE\n    offer: {}", "only Cloud can have a purchase offer"},
+		{"retired plan", "type: FREE", "type: TEAM", "invalid or duplicate plan"},
+		{"retired target", "upgradeTargets: [ENTERPRISE]", "upgradeTargets: [TEAM]", "invalid or duplicate upgrade target"},
+		{"duplicate upgrade", "upgradeTargets: [ENTERPRISE]", "upgradeTargets: [ENTERPRISE, ENTERPRISE]", "duplicate upgrade target"},
 		{"conflicting activation", "activateAllInstances: true", "activateAllInstances: true\n    requiresInstanceActivation: true", "conflicting instance activation"},
 		{"invalid capacity", "maximumSeatCount: 20", "maximumSeatCount: -2", "invalid limit"},
 		{"missing Cloud allowance", "freeSeatCount: 10", "", "requires included seats"},
 		{"inactive Cloud instances", "activateAllInstances: true", "activateAllInstances: false", "active instances"},
 		{"missing retention", "auditLogRetentionDays: 7", "", "audit retention"},
-		{"invalid price", "pricePerSeatPerMonth: 2000", "pricePerSeatPerMonth: -1", "price"},
-		{"duplicate interval", "[MONTH, YEAR]", "[YEAR, YEAR]", "duplicate billing interval"},
+		{"invalid price", "pricePerSeatPerMonth: 5000", "pricePerSeatPerMonth: -1", "price"},
+		{"duplicate interval", "[MONTH]", "[MONTH, MONTH]", "only monthly Cloud billing is supported"},
+		{"annual interval", "[MONTH]", "[YEAR]", "only monthly Cloud billing is supported"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := strings.Replace(string(catalogYAML), tc.before, tc.after, 1)
@@ -212,23 +207,15 @@ func TestCatalogRejectsInvalidConfiguration(t *testing.T) {
 }
 
 func TestCatalogOffers(t *testing.T) {
-	require.Equal(t, []storepb.SubscriptionPayload_Plan{storepb.SubscriptionPayload_TEAM, storepb.SubscriptionPayload_ENTERPRISE, storepb.SubscriptionPayload_CLOUD}, Offers())
-	team := GetPlanLimit(storepb.SubscriptionPayload_TEAM)
-	require.True(t, team.SelfServicePurchase)
-	require.Equal(t, int64(2000), team.PricePerSeatPerMonth)
-	require.Equal(t, int32(-1), team.MaximumSeatCount)
-	require.Equal(t, int32(10), team.InstanceCount)
-	require.Equal(t, []BillingMethodConfig{{Interval: storepb.SubscriptionPayload_MONTH}, {Interval: storepb.SubscriptionPayload_YEAR}}, team.BillingMethods)
-	enterprise := GetPlanLimit(storepb.SubscriptionPayload_ENTERPRISE)
-	require.False(t, enterprise.SelfServicePurchase)
-	require.Empty(t, enterprise.BillingMethods)
-	require.Zero(t, enterprise.InstanceCount)
+	require.Len(t, plans.profiles, 3)
+	require.NotContains(t, plans.profiles, v1pb.PlanType_TEAM)
+	require.Nil(t, GetPlanLimit(storepb.SubscriptionPayload_TEAM))
+	require.Nil(t, GetPlanLimit(storepb.SubscriptionPayload_ENTERPRISE))
 	cloud := GetPlanLimit(storepb.SubscriptionPayload_CLOUD)
 	require.True(t, cloud.SelfServicePurchase)
 	require.Equal(t, int64(5000), cloud.PricePerSeatPerMonth)
 	require.Equal(t, int32(10), cloud.FreeSeatCount)
 	require.Equal(t, int32(-1), cloud.MaximumSeatCount)
 	require.Equal(t, int32(10), cloud.InstanceCount)
-	require.Equal(t, []BillingMethodConfig{{Interval: storepb.SubscriptionPayload_MONTH}}, cloud.BillingMethods)
 	require.Nil(t, GetPlanLimit(storepb.SubscriptionPayload_PLAN_UNSPECIFIED))
 }

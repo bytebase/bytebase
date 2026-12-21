@@ -90,15 +90,8 @@ func TestSubscriptionServiceEntitlements(t *testing.T) {
 				Instances:   10,
 			})
 			require.NoError(t, err)
-			var etag string
 			if tc.saas {
 				require.NoError(t, licenses.StoreLicense(ctx, workspace, license))
-				billing, err := service.store.UpsertSubscription(ctx, workspace, &storepb.SubscriptionPayload{
-					Plan:   storepb.SubscriptionPayload_TEAM,
-					Status: storepb.SubscriptionPayload_ACTIVE,
-				})
-				require.NoError(t, err)
-				etag = billing.Etag
 			} else {
 				upload, err := service.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{License: license}))
 				require.NoError(t, err)
@@ -114,10 +107,15 @@ func TestSubscriptionServiceEntitlements(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, v1pb.PlanType_TEAM, current.Msg.Plan)
 			require.Equal(t, int32(12), current.Msg.GetEntitlements().GetMaximumSeatCount())
+			require.Contains(t, current.Msg.Entitlements.Features, v1pb.PlanFeature_FEATURE_BATCH_QUERY)
+			require.NotContains(t, current.Msg.Entitlements.Features, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW)
+			require.Equal(t, int32(7), current.Msg.Entitlements.AuditLogRetentionDays)
+			offers, err := service.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
+			require.NoError(t, err)
+			require.Empty(t, offers.Msg.Plans)
 			requireSeatGuardLimit(ctx, t, service, 12)
-			require.Equal(t, etag, current.Msg.Etag)
 			require.Nil(t, cached.Entitlements)
-			require.Empty(t, cached.Etag)
+			require.True(t, proto.Equal(current.Msg, licenses.SubscriptionWithEntitlements(cached)))
 		})
 	}
 }
@@ -129,8 +127,6 @@ func TestCloudPricing(t *testing.T) {
 }
 
 func checkCloudPricing(t *testing.T, mode common.ReleaseMode) {
-	t.Setenv("STRIPE_PROMOTION_CODE_TEAM_MONTH", "")
-	t.Setenv("STRIPE_PROMOTION_CODE_TEAM_YEAR", "")
 	s, createWorkspace := newTestSubscriptionServiceForMode(t, true, mode)
 	for _, tc := range []struct {
 		name           string
@@ -175,18 +171,16 @@ func checkCloudPricing(t *testing.T, mode common.ReleaseMode) {
 			require.Equal(t, tc.want, sub.Msg.Plan)
 			offers, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
 			require.NoError(t, err)
-			require.NotEmpty(t, offers.Msg.Plans)
-			offer := offers.Msg.Plans[0]
-			require.Len(t, offer.Additionals, 1)
 			if tc.want == v1pb.PlanType_CLOUD {
 				require.Len(t, offers.Msg.Plans, 1)
+				offer := offers.Msg.Plans[0]
+				require.Len(t, offer.Additionals, 1)
 				require.Equal(t, v1pb.PlanType_CLOUD, offer.Type)
 				require.Equal(t, int32(5000), offer.Additionals[0].UnitPrice)
 				require.Equal(t, int32(10), sub.Msg.Entitlements.MaximumSeatCount)
 				require.Equal(t, int32(10), sub.Msg.Entitlements.MaximumInstanceCount)
 			} else {
-				require.Equal(t, v1pb.PlanType_TEAM, offer.Type)
-				require.Equal(t, int32(2000), offer.Additionals[0].UnitPrice)
+				require.Empty(t, offers.Msg.Plans)
 				if tc.want != v1pb.PlanType_FREE {
 					require.Equal(t, int32(17), sub.Msg.Seats)
 					require.Equal(t, int32(14), sub.Msg.Instances)
@@ -295,14 +289,7 @@ func TestWorkspacePricingVersion(t *testing.T) {
 
 	legacyPlans, err := s.ListPurchasePlans(legacy, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
 	require.NoError(t, err)
-	require.Len(t, legacyPlans.Msg.Plans, 2)
-	team := legacyPlans.Msg.Plans[0]
-	require.Equal(t, v1pb.PlanType_TEAM, team.Type)
-	require.True(t, team.SelfServicePurchase)
-	require.Len(t, team.Additionals, 1)
-	require.Equal(t, int32(2000), team.Additionals[0].UnitPrice)
-	require.Zero(t, team.Additionals[0].FreeCount)
-	require.Equal(t, v1pb.PlanType_ENTERPRISE, legacyPlans.Msg.Plans[1].Type)
+	require.Empty(t, legacyPlans.Msg.Plans)
 	plans, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
 	require.NoError(t, err)
 	require.Len(t, plans.Msg.Plans, 1)

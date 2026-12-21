@@ -128,9 +128,6 @@ func TestSubscriptionEntitlementParity(t *testing.T) {
 				}
 				if tt.sub.Plan == v1pb.PlanType_FREE {
 					target := v1pb.PlanType_ENTERPRISE
-					if s.saas {
-						target = v1pb.PlanType_TEAM
-					}
 					require.Equal(t, target, minimum[v1pb.PlanFeature_FEATURE_AUDIT_LOG])
 					require.NotContains(t, policy.Features, v1pb.PlanFeature_FEATURE_AUDIT_LOG)
 					require.ErrorContains(t, s.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_AUDIT_LOG), target.String()+" feature")
@@ -154,7 +151,7 @@ func TestSubscriptionWithEntitlementsIsolatedResponses(t *testing.T) {
 		Plan:        v1pb.PlanType_TEAM,
 		ExpiresTime: timestamppb.New(time.Now().Add(time.Hour)),
 		Trialing:    true,
-		Etag:        "original",
+		Seats:       12,
 	}
 	s := &LicenseService{}
 	original := proto.CloneOf(sub)
@@ -165,7 +162,7 @@ func TestSubscriptionWithEntitlementsIsolatedResponses(t *testing.T) {
 	require.NotEmpty(t, first.GetEntitlements().GetFeatures())
 	require.Contains(t, first.Entitlements.InstanceFeatures, v1pb.PlanFeature_FEATURE_DATA_MASKING)
 	require.NotEmpty(t, first.Entitlements.Requirements)
-	first.Etag = "changed"
+	first.Seats++
 	first.ExpiresTime.Seconds++
 	first.Entitlements.Features[0] = v1pb.PlanFeature_FEATURE_UNSPECIFIED
 	first.Entitlements.InstanceFeatures[0] = v1pb.PlanFeature_FEATURE_UNSPECIFIED
@@ -535,7 +532,7 @@ func TestCloudSeatLifecycleAcrossReplicas(t *testing.T) {
 		require.Equal(t, want, sub.Seats)
 		require.Equal(t, int32(10), sub.Instances)
 		require.Equal(t, int32(10), sub.ActiveInstances)
-		require.Empty(t, sub.Etag)
+		require.Nil(t, sub.Entitlements)
 		policy, err := reader.Entitlements(ctx, workspace)
 		require.NoError(t, err)
 		require.Equal(t, int(want), policy.UserLimit)

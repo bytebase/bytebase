@@ -39,19 +39,20 @@ test.each([PlanType.PLAN_TYPE_UNSPECIFIED, 99 as PlanType])(
   }
 );
 
-test.each([PlanType.TEAM, PlanType.ENTERPRISE])(
-  "normalizes negative claims from a legacy server on plan %s",
-  (plan) => {
-    const policy = subscriptionEntitlements(
-      create(SubscriptionSchema, { plan, seats: -2, activeInstances: -2 })
-    );
-    expect(effectiveLimit(policy?.maximumSeatCount)).toBe(Number.MAX_VALUE);
-    expect(effectiveLimit(policy?.maximumActiveInstanceCount)).toBe(
-      Number.MAX_VALUE
-    );
-    expect(policy?.requiresInstanceActivation).toBe(false);
-  }
-);
+test("normalizes negative Enterprise claims from a legacy server", () => {
+  const policy = subscriptionEntitlements(
+    create(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+      seats: -2,
+      activeInstances: -2,
+    })
+  );
+  expect(effectiveLimit(policy?.maximumSeatCount)).toBe(Number.MAX_VALUE);
+  expect(effectiveLimit(policy?.maximumActiveInstanceCount)).toBe(
+    Number.MAX_VALUE
+  );
+  expect(policy?.requiresInstanceActivation).toBe(false);
+});
 
 test("legacy Free seats use the plan default, but zero activation slots stay zero", () => {
   const policy = subscriptionEntitlements(
@@ -61,26 +62,34 @@ test("legacy Free seats use the plan default, but zero activation slots stay zer
   expect(policy?.maximumActiveInstanceCount).toBe(0);
 });
 
-test("legacy recommendations follow the deployment without changing grants", () => {
-  const subscription = create(SubscriptionSchema, { plan: PlanType.FREE });
-  const selfHosted = subscriptionEntitlements(subscription, false);
-  const legacyCloud = subscriptionEntitlements(subscription, true);
-  expect(selfHosted?.features).toEqual(legacyCloud?.features);
-  expect(minimumPlan(selfHosted, PlanFeature.FEATURE_BATCH_QUERY)).toBe(
+test("only the server supplies Team license entitlements", () => {
+  const license = create(SubscriptionSchema, {
+    plan: PlanType.TEAM,
+    seats: 12,
+  });
+  expect(subscriptionEntitlements(license)).toBeUndefined();
+  license.entitlements = create(SubscriptionEntitlementsSchema, {
+    maximumSeatCount: 12,
+    maximumActiveInstanceCount: 3,
+    requiresInstanceActivation: true,
+    features: [PlanFeature.FEATURE_BATCH_QUERY],
+  });
+  expect(subscriptionEntitlements(license)).toBe(license.entitlements);
+});
+
+test("Free never recommends a Team purchase", () => {
+  const policy = subscriptionEntitlements(
+    create(SubscriptionSchema, { plan: PlanType.FREE })
+  );
+  expect(minimumPlan(policy, PlanFeature.FEATURE_BATCH_QUERY)).toBe(
     PlanType.ENTERPRISE
   );
-  expect(minimumPlan(legacyCloud, PlanFeature.FEATURE_BATCH_QUERY)).toBe(
-    PlanType.TEAM
-  );
-  expect(minimumPlan(legacyCloud, PlanFeature.FEATURE_DATA_MASKING)).toBe(
-    PlanType.ENTERPRISE
-  );
-  expect(minimumPlan(selfHosted, PlanFeature.FEATURE_IAM)).toBe(
+  expect(minimumPlan(policy, PlanFeature.FEATURE_IAM)).toBe(
     PlanType.PLAN_TYPE_UNSPECIFIED
   );
 });
 
-test("old Team-only targets without a self-hosted upgrade stay unavailable", () => {
+test("old Team-only targets without a replacement stay unavailable", () => {
   const feature = PlanFeature.FEATURE_EMAIL_SUPPORT;
   const subscription = create(SubscriptionSchema, {
     plan: PlanType.FREE,
@@ -88,18 +97,18 @@ test("old Team-only targets without a self-hosted upgrade stay unavailable", () 
       requirements: [{ feature, minimumPlan: PlanType.TEAM }],
     },
   });
-  const policy = subscriptionEntitlements(subscription, false);
+  const policy = subscriptionEntitlements(subscription);
   expect(minimumPlan(policy, feature)).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
   expect(featureDecision(policy, feature)).toBe("UNAVAILABLE");
-  expect(
-    minimumPlan(subscriptionEntitlements(subscription, true), feature)
-  ).toBe(PlanType.TEAM);
+  expect(minimumPlan(subscription.entitlements, feature)).toBe(
+    PlanType.PLAN_TYPE_UNSPECIFIED
+  );
 });
 
 test("Cloud is a subscription label, never a legacy fallback or upgrade target", () => {
   expect(planTitleKey(PlanType.CLOUD)).toBe("subscription.plan.cloud.title");
   const subscription = create(SubscriptionSchema, { plan: PlanType.CLOUD });
-  expect(subscriptionEntitlements(subscription, true)).toBeUndefined();
+  expect(subscriptionEntitlements(subscription)).toBeUndefined();
   const feature = PlanFeature.FEATURE_DIRECTORY_SYNC;
   const policy = create(SubscriptionEntitlementsSchema, {
     requirements: [{ feature, minimumPlan: PlanType.CLOUD }],

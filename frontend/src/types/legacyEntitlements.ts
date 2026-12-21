@@ -37,19 +37,13 @@ export function planDefaultLimits(type: PlanType) {
   };
 }
 
-export function legacyEntitlements(
-  subscription: Subscription,
-  isSaaSMode: boolean
-) {
+export function legacyEntitlements(subscription: Subscription) {
   const { plans, instanceFeatures } = getCatalog();
   const plan = plans.find((p) => p.type === subscription.plan);
   if (!plan) return undefined;
 
-  const targets = isSaaSMode
-    ? plan.legacyCloudUpgradeTargets
-    : plan.upgradeTargets;
   const minimum = new Map<PlanFeature, PlanType>();
-  for (const type of targets) {
+  for (const type of plan.upgradeTargets) {
     const target = plans.find((p) => p.type === type);
     for (const feature of target?.features ?? []) {
       if (!plan.features.includes(feature) && !minimum.has(feature)) {

@@ -1066,7 +1066,6 @@ var auditRecordedFields = []string{
 	"bytebase.v1.StreamMetadata.name",
 	"bytebase.v1.StreamMetadata.owner",
 	"bytebase.v1.StreamMetadata.table_name",
-	"bytebase.v1.Subscription.etag",
 	"bytebase.v1.Subscription.org_name",
 	"bytebase.v1.SwitchWorkspaceRequest.workspace",
 	"bytebase.v1.SyncDatabaseRequest.name",

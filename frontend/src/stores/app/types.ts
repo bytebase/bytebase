@@ -86,11 +86,8 @@ import type {
   QueryRequest,
 } from "@/types/proto-es/v1/sql_service_pb";
 import type {
-  BillingInterval,
-  PaymentInfo,
   PlanFeature,
   PlanType,
-  PurchasePlan,
   Subscription,
 } from "@/types/proto-es/v1/subscription_service_pb";
 import type {
@@ -249,8 +246,6 @@ export type WorkspaceSlice = {
   // invalidate requests without triggering new reads for the old view.
   staleActivation?: WeakSet<Instance | Database>;
   // Subscription purchase metadata (SaaS).
-  purchasePlans: PurchasePlan[];
-  paymentInfo?: PaymentInfo;
   loadServerInfo: () => Promise<ActuatorInfo | undefined>;
   refreshServerInfo: () => Promise<ActuatorInfo | undefined>;
   fetchServerInfo: () => Promise<ActuatorInfo | undefined>;
@@ -351,21 +346,6 @@ export type WorkspaceSlice = {
     predicate: (subscription: Subscription) => boolean,
     options?: { timeoutMs?: number; intervalMs?: number; signal?: AbortSignal }
   ) => Promise<Subscription | undefined>;
-  createPurchase: (
-    plan: PlanType,
-    interval: BillingInterval,
-    seats: number
-  ) => Promise<string>;
-  updatePurchase: (
-    plan: PlanType,
-    interval: BillingInterval,
-    seats: number,
-    etag: string
-  ) => Promise<string>;
-  cancelPurchase: (feedback: string, comment: string) => Promise<void>;
-  fetchPaymentInfo: () => Promise<PaymentInfo | undefined>;
-  verifyCheckoutSession: (sessionId: string) => Promise<string>;
-  fetchPurchasePlans: () => Promise<PurchasePlan[] | undefined>;
 };
 
 export type IamSlice = {

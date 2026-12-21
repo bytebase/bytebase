@@ -16,6 +16,22 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
+func TestSettledBillingHistory(t *testing.T) {
+	for _, plan := range []storepb.SubscriptionPayload_Plan{
+		storepb.SubscriptionPayload_TEAM, storepb.SubscriptionPayload_ENTERPRISE, storepb.SubscriptionPayload_CLOUD, 99,
+	} {
+		for _, status := range []storepb.SubscriptionPayload_Status{
+			storepb.SubscriptionPayload_ACTIVE, storepb.SubscriptionPayload_PAUSED, storepb.SubscriptionPayload_CANCELED, storepb.SubscriptionPayload_STATUS_UNSPECIFIED,
+		} {
+			row := &store.SubscriptionMessage{Payload: &storepb.SubscriptionPayload{Plan: plan, Status: status, StripeSubscriptionId: "sub_old"}}
+			want := (plan == storepb.SubscriptionPayload_TEAM || plan == storepb.SubscriptionPayload_ENTERPRISE) && status == storepb.SubscriptionPayload_CANCELED
+			require.Equal(t, want, row.IsSettledHistory(), "%v %v", plan, status)
+			row.Payload.StripeCheckoutSessionId = "cs_other"
+			require.False(t, row.IsSettledHistory(), "%v %v", plan, status)
+		}
+	}
+}
+
 func TestCloudCapacityAfterConcurrentCancellation(t *testing.T) {
 	f := newStorePostgresFixture(t, `INSERT INTO workspace(resource_id, payload) VALUES ('cloud', '{"pricingVersion":"CLOUD"}')`)
 	_, err := enterprise.NewLicenseService(common.ReleaseModeDev, f.store, true, "")
@@ -109,101 +125,6 @@ func TestCloudCheckoutRechecksTierAfterWaiting(t *testing.T) {
 	require.Equal(t, storepb.SubscriptionPayload_ACTIVE, after.Payload.Status)
 	_, err = stores.GetWorkspacePricingVersion(ctx, "ws")
 	require.NoError(t, err)
-}
-
-func TestTierSubscriptionAndLicenseAreAtomic(t *testing.T) {
-	ctx := t.Context()
-	db, stores, _ := testcontainer.NewMetadataDB(t)
-	_, err := db.ExecContext(ctx, `INSERT INTO workspace(resource_id) VALUES ('first'), ('second'), ('missing-setting')`)
-	require.NoError(t, err)
-	active := &storepb.SubscriptionPayload{
-		Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_ACTIVE,
-		StripeSubscriptionId: "sub_old",
-	}
-	for _, workspace := range []string{"first", "second"} {
-		_, err := stores.UpsertSetting(ctx, &store.SettingMessage{
-			Workspace: workspace, Name: storepb.SettingName_SYSTEM, Value: &storepb.SystemSetting{},
-		})
-		require.NoError(t, err)
-		ok, err := stores.CompareAndSwapTierSubscription(ctx, workspace, nil, active, "initial")
-		require.NoError(t, err)
-		require.True(t, ok)
-	}
-	old, err := stores.GetSubscriptionByWorkspace(ctx, "first")
-	require.NoError(t, err)
-	require.NotNil(t, old)
-	replacement := &storepb.SubscriptionPayload{
-		Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_ACTIVE,
-		StripeSubscriptionId: "sub_new",
-	}
-	ok, err := stores.CompareAndSwapTierSubscription(ctx, "first", old, replacement, "new")
-	require.NoError(t, err)
-	require.True(t, ok)
-	canceled := &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_CANCELED}
-	ok, err = stores.CompareAndSwapTierSubscription(ctx, "first", old, canceled, "")
-	require.NoError(t, err)
-	require.False(t, ok)
-	_, err = stores.CompareAndSwapTierSubscription(ctx, "second", old, canceled, "")
-	require.Error(t, err)
-	for _, tc := range []struct{ workspace, id, license string }{
-		{"first", "sub_new", "new"}, {"second", "sub_old", "initial"},
-	} {
-		row, err := stores.GetSubscriptionByWorkspace(ctx, tc.workspace)
-		require.NoError(t, err)
-		require.NotNil(t, row)
-		require.Equal(t, tc.id, row.Payload.StripeSubscriptionId)
-		setting, err := stores.GetSystemSetting(ctx, tc.workspace)
-		require.NoError(t, err)
-		require.Equal(t, tc.license, setting.License)
-	}
-
-	_, err = stores.CompareAndSwapTierSubscription(ctx, "missing-setting", nil, active, "initial")
-	require.Error(t, err)
-	row, err := stores.GetSubscriptionByWorkspace(ctx, "missing-setting")
-	require.NoError(t, err)
-	require.Nil(t, row)
-}
-
-func TestTierCheckoutReservation(t *testing.T) {
-	ctx := t.Context()
-	_, stores, _ := testcontainer.NewMetadataDB(t)
-	_, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
-	require.NoError(t, err)
-	for _, ws := range []string{"first", "second"} {
-		_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: ws}, "admin@example.com")
-		require.NoError(t, err)
-		ok, err := stores.SetTierCheckout(ctx, ws, nil, storepb.SubscriptionPayload_TEAM, "cs_original")
-		require.NoError(t, err)
-		require.True(t, ok)
-	}
-	first, err := stores.GetSubscriptionByWorkspace(ctx, "first")
-	require.NoError(t, err)
-	_, err = stores.SetTierCheckout(ctx, "second", first, storepb.SubscriptionPayload_TEAM, "cs_wrong")
-	require.Error(t, err)
-	second, err := stores.GetSubscriptionByWorkspace(ctx, "second")
-	require.NoError(t, err)
-	require.Equal(t, "cs_original", second.Payload.StripeCheckoutSessionId)
-	require.ErrorIs(t, stores.DeleteCloudWorkspace(ctx, "first"), store.ErrCloudBillingUnresolved)
-
-	type result struct {
-		ok  bool
-		err error
-	}
-	results := make(chan result, 2)
-	go func() {
-		ok, err := stores.SetTierCheckout(ctx, "first", first, storepb.SubscriptionPayload_TEAM, "cs_new")
-		results <- result{ok, err}
-	}()
-	go func() {
-		ok, err := stores.CompareAndSwapCloudSubscription(ctx, "first", first, &storepb.SubscriptionPayload{
-			Plan: storepb.SubscriptionPayload_CLOUD, CloudCheckoutId: "checkout", Seat: 12,
-		})
-		results <- result{ok, err}
-	}()
-	a, b := <-results, <-results
-	require.NoError(t, a.err)
-	require.NoError(t, b.err)
-	require.NotEqual(t, a.ok, b.ok)
 }
 
 func TestCloudSubscriptionCompareAndSwap(t *testing.T) {

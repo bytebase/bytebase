@@ -22,13 +22,10 @@ type Entitlements struct {
 // Resolve uses the profile's default upgrade targets after license expiry and fallback.
 func Resolve(sub *v1pb.Subscription) Entitlements {
 	p := plans.profiles[sub.GetPlan()]
+	if sub.GetPlan() == v1pb.PlanType_TEAM {
+		p = plans.legacyTeam
+	}
 	return resolveProfile(sub, p.config, p.requirements)
-}
-
-// ResolveLegacyCloud preserves upgrade targets for workspaces on legacy Cloud billing.
-func ResolveLegacyCloud(sub *v1pb.Subscription) Entitlements {
-	p := plans.profiles[sub.GetPlan()]
-	return resolveProfile(sub, p.config, p.legacyCloudRequirements)
 }
 
 func resolveProfile(sub *v1pb.Subscription, p *v1pb.PlanLimitConfig, requirements []*v1pb.FeatureRequirement) Entitlements {

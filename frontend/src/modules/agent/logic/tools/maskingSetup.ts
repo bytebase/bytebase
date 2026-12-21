@@ -219,7 +219,7 @@ export async function getMaskingSetup({
     verifiedSubscription.plan !== PlanType.PLAN_TYPE_UNSPECIFIED &&
     PlanType[verifiedSubscription.plan] !== undefined &&
     sameContext()
-      ? subscriptionEntitlements(verifiedSubscription, state.isSaaSMode())
+      ? subscriptionEntitlements(verifiedSubscription)
       : undefined;
   const subscriptionKnown = !!policy;
   const currentPlan = subscriptionKnown
