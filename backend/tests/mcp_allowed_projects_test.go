@@ -127,9 +127,40 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	a.Equal(200, status, raw)
 	a.Contains(raw, allowedDB.Name)
 	a.NotContains(raw, excludedDB.Name)
+	a.Contains(raw, "this list may be incomplete")
+
+	status, raw = callAPI("ProjectService/SearchProjects", map[string]any{})
+	a.Equal(200, status, raw)
+	a.NotContains(raw, excluded.Name)
+	a.Contains(raw, "this list may be incomplete")
+
+	status, raw = callAPI("DatabaseService/ListDatabases", map[string]any{"parent": allowed.Name})
+	a.Equal(200, status, raw)
+	a.NotContains(raw, "may be incomplete")
+
+	result = queryDatabaseOnSession(ctx, t, session, allowedName[:len(allowedName)-1], "SELECT * FROM t")
+	a.True(result.isError, result.text)
+	a.Contains(result.text, allowedDB.Name)
 
 	// Tightening the list binds the open session's next call.
 	a.NoError(ctl.limitMCPToProjects(ctx, excluded.Name))
 	status, raw = callAPI("DatabaseService/GetDatabase", map[string]any{"name": allowedDB.Name})
 	a.Equal(403, status, raw)
+
+	// Under all projects a list is complete and says nothing.
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+		Setting: &v1pb.Setting{
+			Name: "settings/" + v1pb.Setting_MCP.String(),
+			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{
+				ProjectScope: v1pb.MCPSetting_ALL_PROJECTS,
+			}}},
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.project_scope"}},
+	}))
+	a.NoError(err)
+	status, raw = callAPI("ProjectService/SearchProjects", map[string]any{})
+	a.Equal(200, status, raw)
+	a.Contains(raw, allowed.Name)
+	a.Contains(raw, excluded.Name)
+	a.NotContains(raw, "may be incomplete")
 }

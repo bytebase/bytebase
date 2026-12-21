@@ -10,6 +10,8 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+
+	"github.com/bytebase/bytebase/backend/api/auth"
 )
 
 func TestResolve_ProjectPopulated(t *testing.T) {
@@ -249,6 +251,43 @@ func TestResolve_UnreadableProjectIsNotFound(t *testing.T) {
 			require.Equal(t, "DATABASE_NOT_FOUND", te.Code)
 			require.Contains(t, te.Suggestion, "projects where you lack bb.databases.get")
 			require.Contains(t, te.Suggestion, "projects this workspace keeps out of MCP")
+		})
+	}
+}
+
+// Under the project limit the exact name may be in a project left out of the
+// list, so part of a name does not settle which database is meant.
+func TestResolve_PartOfANameUnderTheProjectLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name, database string
+		limited        bool
+		refused        bool
+	}{
+		{name: "part of a name", database: "employee", limited: true, refused: true},
+		{name: "exact name", database: "employee_db", limited: true},
+		{name: "exact name in another case", database: "Employee_DB", limited: true},
+		{name: "part of a name under all projects", database: "employee"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := &listingAPI{databases: hrAndFinanceDatabases(), readable: []string{"projects/hr"}}
+			s := newTestServerWithMock(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.limited {
+					w.Header().Set(auth.MCPProjectLimitNoteHeader, "limited")
+				}
+				api.ServeHTTP(w, r)
+			}))
+
+			resolved, err := s.resolveDatabase(testContext(), tc.database, "", "")
+			if !tc.refused {
+				require.NoError(t, err)
+				require.Equal(t, "instances/prod-pg/databases/employee_db", resolved.resourceName)
+				return
+			}
+			var te *toolError
+			require.ErrorAs(t, err, &te)
+			require.Equal(t, "DATABASE_NOT_FOUND", te.Code)
+			require.Contains(t, te.Suggestion, "instances/prod-pg/databases/employee_db")
+			require.Contains(t, te.Suggestion, auth.MCPCeilingLocation)
 		})
 	}
 }

@@ -69,6 +69,11 @@ func ClassifyMCPCeiling(settings *storepb.MCPSetting, err error) MCPCeilingVerdi
 // MCPCeilingLocation is where an admin changes the ceiling; every refusal names it.
 const MCPCeilingLocation = "Integration > MCP > Access policy"
 
+// MCPProjectLimitNoteHeader is on an internal API response whose list leaves
+// out projects MCP may not reach. Its value is the sentence that tells the
+// agent so.
+const MCPProjectLimitNoteHeader = "X-Bytebase-Mcp-Project-Limit-Note"
+
 // Refusal is what a door tells the caller it is refusing: what is wrong with
 // this workspace's ceiling, and what an admin does about it. Empty for
 // MCPCeilingServes, which refuses nothing.

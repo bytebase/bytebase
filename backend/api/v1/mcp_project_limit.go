@@ -228,6 +228,9 @@ func (in *mcpProjectLimitInterceptor) WrapUnary(next connect.UnaryFunc) connect.
 			return resp, err
 		}
 		entry.filter(resp.Any(), limit.allows)
+		if note := entry.listNote(req.Any()); note != "" {
+			resp.Header().Set(auth.MCPProjectLimitNoteHeader, note)
+		}
 		return resp, nil
 	}
 }
@@ -264,6 +267,17 @@ func mcpProjectLimitFromContext(ctx context.Context) (*mcpProjectLimit, error) {
 		return nil, nil
 	}
 	return &mcpProjectLimit{workspace: common.GetWorkspaceIDFromContext(ctx), projects: projects}, nil
+}
+
+// listNote tells the agent that the list it asked for leaves out projects, or
+// is empty for a list held to one project, which is complete, and for any
+// other method.
+func (e mcpProjectLimitEntry) listNote(msg any) string {
+	if e.filter == nil || len(parentProject(msg)) > 0 {
+		return ""
+	}
+	return "This workspace limits MCP to selected projects, so this list may be incomplete. Tell the user. " +
+		"A workspace admin can change the projects under " + auth.MCPCeilingLocation + "."
 }
 
 func mcpProjectLimitRefusal(procedure string) error {

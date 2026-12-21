@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 )
 
@@ -97,7 +98,9 @@ func formatProjectName(project string) string {
 // It never lists under the workspace parent: that needs bb.databases.list at
 // the workspace, which project roles lack, and with stdout audit logging on,
 // each refusal there would stream a permission denial on every resolve.
-func (s *Server) listDatabases(ctx context.Context, filter, project string) ([]databaseEntry, error) {
+//
+// limited reports that the list leaves out projects MCP may not reach.
+func (s *Server) listDatabases(ctx context.Context, filter, project string) (databases []databaseEntry, limited bool, err error) {
 	path, required := "/bytebase.v1.DatabaseService/SearchDatabases", "bb.databases.get"
 	body := map[string]any{
 		"filter":   filter,
@@ -108,19 +111,20 @@ func (s *Server) listDatabases(ctx context.Context, filter, project string) ([]d
 		body["parent"] = formatProjectName(project)
 	}
 
-	var databases []databaseEntry
 	for {
 		resp, err := s.apiRequest(ctx, path, body)
 		if err != nil {
-			return nil, errors.Wrap(err, "failed to list databases")
+			return nil, false, errors.Wrap(err, "failed to list databases")
 		}
 		if err := checkAPIResponse(resp, "list databases", required); err != nil {
-			return nil, err
+			return nil, false, err
 		}
+
+		limited = limited || resp.Headers.Get(auth.MCPProjectLimitNoteHeader) != ""
 
 		var listResp listDatabasesResponse
 		if err := json.Unmarshal(resp.Body, &listResp); err != nil {
-			return nil, errors.Wrap(err, "failed to parse database list")
+			return nil, false, errors.Wrap(err, "failed to parse database list")
 		}
 		databases = append(databases, listResp.Databases...)
 
@@ -129,7 +133,7 @@ func (s *Server) listDatabases(ctx context.Context, filter, project string) ([]d
 		}
 		body["pageToken"] = listResp.NextPageToken
 	}
-	return databases, nil
+	return databases, limited, nil
 }
 
 // matchDatabases applies tiered matching (exact > case-insensitive > substring) and
@@ -203,11 +207,26 @@ func candidateView(matches []databaseEntry) *resolvedDatabase {
 
 // resolveDatabase resolves a database name to a unique resource using tiered matching.
 func (s *Server) resolveDatabase(ctx context.Context, database, instance, project string) (*resolvedDatabase, error) {
-	databases, err := s.listDatabases(ctx, buildDatabaseFilter(database, instance), project)
+	databases, limited, err := s.listDatabases(ctx, buildDatabaseFilter(database, instance), project)
 	if err != nil {
 		return nil, err
 	}
-	return matchDatabases(databases, database, instance, project)
+	resolved, err := matchDatabases(databases, database, instance, project)
+	if err != nil {
+		return nil, err
+	}
+	// The database of that exact name may be in a project left out of the list,
+	// so a match on part of the name must not stand in for it.
+	if limited && !resolved.ambiguous && !strings.EqualFold(extractDatabaseName(resolved.resourceName), database) {
+		return nil, &toolError{
+			Code:    "DATABASE_NOT_FOUND",
+			Message: fmt.Sprintf("no database named %q in the projects MCP may reach", database),
+			Suggestion: fmt.Sprintf("the closest match is %s. Use its exact name only if the user means that database. "+
+				"This workspace limits MCP to selected projects, so %q may be in another one. "+
+				"A workspace admin can change the projects under %s", resolved.resourceName, database, auth.MCPCeilingLocation),
+		}
+	}
+	return resolved, nil
 }
 
 // resolveTarget resolves the database a tool was asked for and settles any

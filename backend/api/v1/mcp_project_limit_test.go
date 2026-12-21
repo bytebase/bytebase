@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -351,6 +352,36 @@ func TestMCPProjectLimitFiltersLists(t *testing.T) {
 	grants := &v1pb.SearchMyAccessGrantsResponse{AccessGrants: []*v1pb.AccessGrant{{Name: "projects/excluded/accessGrants/1"}}}
 	filterAccessGrants(grants, allowed)
 	require.Empty(t, grants.AccessGrants)
+}
+
+func TestMCPProjectLimitListNote(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, procedure string
+		msg             any
+		noted           bool
+	}{
+		{"projects", v1connect.ProjectServiceSearchProjectsProcedure, &v1pb.SearchProjectsRequest{}, true},
+		{"all projects of a workspace", v1connect.ProjectServiceListProjectsProcedure, &v1pb.ListProjectsRequest{}, true},
+		{"databases the user can view", v1connect.DatabaseServiceSearchDatabasesProcedure, &v1pb.SearchDatabasesRequest{}, true},
+		{"databases of an instance", v1connect.DatabaseServiceListDatabasesProcedure, &v1pb.ListDatabasesRequest{Parent: "instances/shared"}, true},
+		{"databases of one project", v1connect.DatabaseServiceListDatabasesProcedure, &v1pb.ListDatabasesRequest{Parent: "projects/allowed"}, false},
+		{"issues of every project", v1connect.IssueServiceSearchIssuesProcedure, &v1pb.SearchIssuesRequest{Parent: "projects/-"}, true},
+		{"issues of one project", v1connect.IssueServiceSearchIssuesProcedure, &v1pb.SearchIssuesRequest{Parent: "projects/allowed"}, false},
+		{"not a list", v1connect.ProjectServiceGetProjectProcedure, &v1pb.GetProjectRequest{Name: "projects/allowed"}, false},
+		{"workspace configuration", v1connect.InstanceServiceListInstancesProcedure, &v1pb.ListInstancesRequest{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			note := mcpProjectLimitTable[tc.procedure].listNote(tc.msg)
+			if !tc.noted {
+				require.Empty(t, note)
+				return
+			}
+			require.Contains(t, note, "may be incomplete")
+			require.Contains(t, note, auth.MCPCeilingLocation)
+		})
+	}
 }
 
 // TestMCPProjectLimitTableCoversServedMethods holds the table to the proto
