@@ -54,13 +54,11 @@ func NewSyncer(stores *store.Store, dbFactory *dbfactory.DBFactory, licenseServi
 
 // Syncer is the schema syncer.
 type Syncer struct {
-	sync.Mutex
-
 	store           *store.Store
 	dbFactory       *dbfactory.DBFactory
 	licenseService  *enterprise.LicenseService
 	productMetrics  *productmetrics.ProductMetrics
-	databaseSyncMap sync.Map // map[string]*store.DatabaseMessage
+	databaseSyncMap sync.Map // map[string]*store.DatabaseMessage, requested syncs only
 }
 
 // Run will run the schema syncer once.
@@ -109,6 +107,8 @@ func (s *Syncer) Run(ctx context.Context, wg *sync.WaitGroup) {
 	sp.Wait()
 }
 
+// trySyncAll syncs the instances and databases that are due. It holds the advisory
+// lock until every sync has finished, so that no other replica finds them still due.
 func (s *Syncer) trySyncAll(ctx context.Context) {
 	startedAt := time.Now()
 	result := productmetrics.ResultFailure
@@ -212,6 +212,7 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		return
 	}
 	activeProjects := map[string]bool{}
+	dbwp := pool.New().WithMaxGoroutines(MaximumOutstanding)
 	for _, database := range databases {
 		database := database
 		if database.Deleted {
@@ -246,8 +247,14 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 			continue
 		}
 
-		s.databaseSyncMap.Store(database.String(), database)
+		dbwp.Go(func() {
+			if err := s.syncDatabase(ctx, database); err != nil {
+				syncFailed.Store(true)
+			}
+		})
 	}
+	dbwp.Wait()
+
 	if !syncFailed.Load() {
 		result = productmetrics.ResultSuccess
 	}
@@ -318,31 +325,8 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 		}
 		s.databaseSyncMap.Delete(key)
 		dbwp.Go(func() {
-			slog.Debug("Sync database schema", slog.String("instance", database.InstanceID), slog.String("database", database.DatabaseName))
-			if err := s.SyncDatabaseSchema(ctx, database); err != nil {
+			if err := s.syncDatabase(ctx, database); err != nil {
 				syncFailed.Store(true)
-				slog.Debug("Failed to sync database schema",
-					slog.String("instance", database.InstanceID),
-					slog.String("databaseName", database.DatabaseName),
-					log.BBError(err))
-				// Save sync error to database metadata
-				if _, updateErr := s.store.UpdateDatabase(ctx, &store.UpdateDatabaseMessage{
-					InstanceID:   database.InstanceID,
-					DatabaseName: database.DatabaseName,
-					MetadataUpdates: []func(*storepb.DatabaseMetadata){
-						func(md *storepb.DatabaseMetadata) {
-							md.SyncStatus = storepb.SyncStatus_SYNC_STATUS_FAILED
-							md.SyncError = err.Error()
-							md.LastSyncTime = timestamppb.Now()
-						},
-					},
-				}); updateErr != nil {
-					syncFailed.Store(true)
-					slog.Error("Failed to update database sync error",
-						slog.String("instance", database.InstanceID),
-						slog.String("database", database.DatabaseName),
-						log.BBError(updateErr))
-				}
 			}
 		})
 	}
@@ -353,6 +337,36 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 	}
 	result = productmetrics.ResultSuccess
 	return nil
+}
+
+// syncDatabase syncs a database schema and records a failure in the database metadata.
+func (s *Syncer) syncDatabase(ctx context.Context, database *store.DatabaseMessage) error {
+	slog.Debug("Sync database schema", slog.String("instance", database.InstanceID), slog.String("database", database.DatabaseName))
+	err := s.SyncDatabaseSchema(ctx, database)
+	if err == nil {
+		return nil
+	}
+	slog.Debug("Failed to sync database schema",
+		slog.String("instance", database.InstanceID),
+		slog.String("databaseName", database.DatabaseName),
+		log.BBError(err))
+	if _, updateErr := s.store.UpdateDatabase(ctx, &store.UpdateDatabaseMessage{
+		InstanceID:   database.InstanceID,
+		DatabaseName: database.DatabaseName,
+		MetadataUpdates: []func(*storepb.DatabaseMetadata){
+			func(md *storepb.DatabaseMetadata) {
+				md.SyncStatus = storepb.SyncStatus_SYNC_STATUS_FAILED
+				md.SyncError = err.Error()
+				md.LastSyncTime = timestamppb.Now()
+			},
+		},
+	}); updateErr != nil {
+		slog.Error("Failed to update database sync error",
+			slog.String("instance", database.InstanceID),
+			slog.String("database", database.DatabaseName),
+			log.BBError(updateErr))
+	}
+	return err
 }
 
 func (s *Syncer) canScheduleInstanceSync(ctx context.Context, instance *store.InstanceMessage, activeProjects map[string]bool) (bool, error) {
