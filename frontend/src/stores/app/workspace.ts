@@ -21,12 +21,7 @@ import {
 } from "@/stores/workspaceSwitchChannel";
 import { defaultAppProfile } from "@/types/appProfile";
 import { PresetRoleType } from "@/types/iam/role";
-import {
-  effectiveLimit,
-  featureDecision,
-  minimumPlan,
-  subscriptionEntitlements,
-} from "@/types/plan";
+import { effectiveLimit, featureDecision, minimumPlan } from "@/types/plan";
 import { SwitchWorkspaceRequestSchema } from "@/types/proto-es/v1/auth_service_pb";
 import {
   DatabaseChangeMode,
@@ -46,7 +41,6 @@ import {
   PlanType,
   type Subscription,
   type SubscriptionEntitlements,
-  SubscriptionSchema,
   UploadLicenseRequestSchema,
 } from "@/types/proto-es/v1/subscription_service_pb";
 import { UpdateWorkspaceRequestSchema } from "@/types/proto-es/v1/workspace_service_pb";
@@ -107,8 +101,8 @@ function hasUnifiedLicense(policy?: SubscriptionEntitlements) {
 
 function refreshActivation(state: AppStoreState, subscription: Subscription) {
   if (!state.subscription) return;
-  const previous = subscriptionEntitlements(state.subscription);
-  const unified = hasUnifiedLicense(subscriptionEntitlements(subscription));
+  const previous = state.subscription.entitlements;
+  const unified = hasUnifiedLicense(subscription.entitlements);
   if (unified === hasUnifiedLicense(previous)) return;
 
   // Keep mounted resources and drafts. A unified license masks the stored
@@ -144,7 +138,7 @@ function subscriptionState(state: AppStoreState, subscription: Subscription) {
     ...refreshActivation(state, subscription),
     subscription,
     subscriptionRequest: undefined,
-    subscriptionReadFailed: false,
+    subscriptionReadFailed: !subscription.entitlements,
   };
 }
 
@@ -219,10 +213,9 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
   }
 
   let publishingLicense: Promise<Subscription | undefined> | undefined;
-  const bootstrap = createProto(SubscriptionSchema, { plan: PlanType.FREE });
   const policy = () => {
     if (get().subscriptionUnavailable()) return undefined;
-    return subscriptionEntitlements(get().subscription ?? bootstrap);
+    return get().subscription?.entitlements;
   };
 
   const unknownEnvironment = createUnknownEnvironment();
@@ -254,8 +247,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     subscriptionServiceClientConnect
       .getSubscription(createProto(GetSubscriptionRequestSchema, {}))
       .then((subscription) =>
-        !isExpiredSubscription(subscription) &&
-        subscriptionEntitlements(subscription)
+        subscription.entitlements && !isExpiredSubscription(subscription)
           ? subscription
           : undefined
       )
@@ -603,7 +595,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
 
     subscriptionUnavailable: () =>
       !!get().subscriptionReadFailed &&
-      (!get().subscription || get().isExpired()),
+      (!get().subscription?.entitlements || get().isExpired()),
 
     loadSubscription: async () => {
       if (publishingLicense) return publishingLicense;

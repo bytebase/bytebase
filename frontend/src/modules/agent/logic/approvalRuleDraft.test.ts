@@ -237,7 +237,10 @@ beforeEach(() => {
   mocks.permission.mockReturnValue(true);
   mocks.feature.mockReturnValue(true);
   mocks.getSubscription.mockResolvedValue(
-    create(SubscriptionSchema, { plan: PlanType.ENTERPRISE })
+    create(SubscriptionSchema, {
+      plan: PlanType.ENTERPRISE,
+      entitlements: { features: [PlanFeature.FEATURE_APPROVAL_WORKFLOW] },
+    })
   );
   mocks.refreshTokens.mockResolvedValue(undefined);
   mocks.agent.currentChatId = context.chatId;
@@ -555,6 +558,14 @@ describe("validated approval rule drafts", () => {
   });
 
   it("checks the fresh policy instead of the license name", async () => {
+    mocks.getSubscription.mockResolvedValueOnce(
+      create(SubscriptionSchema, { plan: PlanType.ENTERPRISE })
+    );
+    await expect(validateApprovalRuleDraft(input, context)).rejects.toThrow(
+      /unverified/i
+    );
+    expect(mocks.getSetting).not.toHaveBeenCalled();
+
     mocks.getSubscription.mockResolvedValueOnce(
       create(SubscriptionSchema, {
         plan: PlanType.ENTERPRISE,
@@ -1841,7 +1852,7 @@ describe("validated approval rule drafts", () => {
 
     it("uses fresh subscription feature evidence instead of a stale cached plan", async () => {
       mocks.getSubscription.mockResolvedValue(
-        create(SubscriptionSchema, { plan: PlanType.FREE })
+        create(SubscriptionSchema, { plan: PlanType.FREE, entitlements: {} })
       );
       await expect(validateApprovalRuleDraft(input, context)).rejects.toThrow(
         /feature|subscription/i
@@ -1853,6 +1864,7 @@ describe("validated approval rule drafts", () => {
       mocks.getSubscription.mockResolvedValue(
         create(SubscriptionSchema, {
           plan: PlanType.ENTERPRISE,
+          entitlements: { features: [PlanFeature.FEATURE_APPROVAL_WORKFLOW] },
           expiresTime: timestampFromDate(new Date(Date.now() - 1_000)),
         })
       );

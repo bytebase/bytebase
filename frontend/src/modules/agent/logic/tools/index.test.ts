@@ -31,6 +31,7 @@ import {
   WorkspaceApprovalSetting_Rule_Source as ApprovalSource,
 } from "@/types/proto-es/v1/setting_service_pb";
 import {
+  PlanFeature,
   PlanType,
   SubscriptionSchema,
 } from "@/types/proto-es/v1/subscription_service_pb";
@@ -2699,7 +2700,10 @@ beforeEach(() => {
       typeof useAppStore.getState
     >["currentUser"],
     workspaceResourceName: () => "workspaces/example",
-    subscription: create(SubscriptionSchema, { plan: PlanType.FREE }),
+    subscription: create(SubscriptionSchema, {
+      plan: PlanType.FREE,
+      entitlements: {},
+    }),
     policyMapByName: {},
     policyRequests: {},
   });
@@ -5281,7 +5285,10 @@ describe("agent tools referenced project", () => {
     "previews and dispatches a database-referenced SELECT after ordinary approval: %s",
     async (history) => {
       useAppStore.setState({
-        subscription: create(SubscriptionSchema, { plan: PlanType.ENTERPRISE }),
+        subscription: create(SubscriptionSchema, {
+          plan: PlanType.ENTERPRISE,
+          entitlements: { features: [PlanFeature.FEATURE_QUERY_POLICY] },
+        }),
       });
       databaseApi.getDatabase.mockResolvedValue(
         create(DatabaseSchema$, {

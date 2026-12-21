@@ -469,6 +469,18 @@ const webhookA = createProto(WebhookSchema, {
   url: "https://example.com/hook-a",
 });
 
+const enterpriseLicense = (active: number) =>
+  createProto(SubscriptionSchema, {
+    plan: PlanType.ENTERPRISE,
+    entitlements: {
+      features: [PlanFeature.FEATURE_DATA_MASKING],
+      instanceFeatures: [PlanFeature.FEATURE_DATA_MASKING],
+      maximumInstanceCount: 10,
+      maximumActiveInstanceCount: active,
+      requiresInstanceActivation: active < 10,
+    },
+  });
+
 const timestampSeconds = (seconds: number) => ({
   seconds: BigInt(seconds),
   nanos: 0,
@@ -2643,9 +2655,13 @@ describe("useAppStore", () => {
     store.setState({
       subscription: createProto(SubscriptionSchema, {
         plan: PlanType.ENTERPRISE,
-        seats: -1,
-        instances: -1,
-        activeInstances: -1,
+        entitlements: {
+          maximumSeatCount: -1,
+          maximumInstanceCount: -1,
+          maximumActiveInstanceCount: -1,
+          features: [PlanFeature.FEATURE_DATA_MASKING],
+          instanceFeatures: [PlanFeature.FEATURE_DATA_MASKING],
+        },
         expiresTime: timestampSeconds(
           Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30
         ),
@@ -2684,8 +2700,13 @@ describe("useAppStore", () => {
     store.setState({
       subscription: createProto(SubscriptionSchema, {
         plan: PlanType.ENTERPRISE,
-        instances: 50,
-        activeInstances: 20,
+        entitlements: {
+          maximumInstanceCount: 50,
+          maximumActiveInstanceCount: 20,
+          requiresInstanceActivation: true,
+          features: [PlanFeature.FEATURE_DATA_MASKING],
+          instanceFeatures: [PlanFeature.FEATURE_DATA_MASKING],
+        },
         expiresTime: timestampSeconds(
           Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30
         ),
@@ -2824,22 +2845,72 @@ describe("useAppStore", () => {
     );
   });
 
-  test("does not apply bootstrap grants after a failed initial policy read", async () => {
+  test("waits for server entitlements before granting Free features and capacity", async () => {
     const store = createAppStore();
     const feature = PlanFeature.FEATURE_IAM;
-    expect(store.getState().hasFeature(feature)).toBe(true);
+    expect(store.getState().hasFeature(feature)).toBe(false);
+    expect(store.getState().userCountLimit()).toBe(0);
     mocks.getSubscription.mockRejectedValueOnce(new Error("offline"));
     expect(await store.getState().loadSubscription()).toBeUndefined();
     expect(store.getState().subscriptionUnavailable()).toBe(true);
     expect(store.getState().hasFeature(feature)).toBe(false);
     expect(store.getState().userCountLimit()).toBe(0);
     mocks.getSubscription.mockResolvedValueOnce(
-      createProto(SubscriptionSchema, { plan: PlanType.FREE })
+      createProto(SubscriptionSchema, {
+        plan: PlanType.FREE,
+        entitlements: { features: [feature], maximumSeatCount: 20 },
+      })
     );
     await store.getState().loadSubscription();
     expect(store.getState().subscriptionUnavailable()).toBe(false);
     expect(store.getState().hasFeature(feature)).toBe(true);
     expect(store.getState().userCountLimit()).toBe(20);
+  });
+
+  test.each([
+    PlanType.FREE,
+    PlanType.TEAM,
+    PlanType.ENTERPRISE,
+    PlanType.CLOUD,
+  ])(
+    "does not infer features or limits from plan %s without entitlements",
+    async (plan) => {
+      const store = createAppStore();
+      mocks.getSubscription.mockResolvedValueOnce(
+        createProto(SubscriptionSchema, { plan, seats: 30, instances: 15 })
+      );
+      const state = store.getState();
+      expect(await state.loadSubscription()).toBeUndefined();
+      expect(state.subscriptionUnavailable()).toBe(true);
+      expect(state.hasFeature(PlanFeature.FEATURE_IAM)).toBe(false);
+      expect(state.userCountLimit()).toBe(0);
+      expect(state.instanceCountLimit()).toBe(0);
+      expect(
+        state.getMinimumRequiredPlan(PlanFeature.FEATURE_DATA_MASKING)
+      ).toBe(PlanType.PLAN_TYPE_UNSPECIFIED);
+    }
+  );
+
+  test("retries a license upload response missing its policy instead of inferring access", async () => {
+    const store = createAppStore();
+    mocks.uploadLicense.mockResolvedValueOnce(
+      createProto(SubscriptionSchema, { plan: PlanType.ENTERPRISE, seats: 18 })
+    );
+    mocks.getActuatorInfo.mockResolvedValueOnce(
+      createProto(ActuatorInfoSchema)
+    );
+    await store.getState().uploadLicense("license");
+    expect(store.getState().subscriptionUnavailable()).toBe(true);
+    expect(store.getState().userCountLimit()).toBe(0);
+    expect(store.getState().hasFeature(PlanFeature.FEATURE_DATA_MASKING)).toBe(
+      false
+    );
+    mocks.getSubscription.mockResolvedValueOnce(enterpriseLicense(10));
+    await store.getState().loadSubscription();
+    expect(store.getState().subscriptionUnavailable()).toBe(false);
+    expect(store.getState().hasFeature(PlanFeature.FEATURE_DATA_MASKING)).toBe(
+      true
+    );
   });
 
   test("requires a resolved Cloud policy and retries a missing policy without guessing offers", async () => {
@@ -2915,6 +2986,7 @@ describe("useAppStore", () => {
       });
       const subscription = createProto(SubscriptionSchema, {
         plan: PlanType.ENTERPRISE,
+        entitlements: { features: [PlanFeature.FEATURE_WATERMARK] },
       });
       store.setState({
         instancesByName: { [instance.name]: instance },
@@ -2945,6 +3017,7 @@ describe("useAppStore", () => {
     const store = createAppStore();
     const previous = createProto(SubscriptionSchema, {
       plan: PlanType.ENTERPRISE,
+      entitlements: { features: [PlanFeature.FEATURE_IAM] },
     });
     let resolve!: (value: typeof previous) => void;
     const response = new Promise<typeof previous>((done) => {
@@ -2961,7 +3034,10 @@ describe("useAppStore", () => {
     const upload = state.uploadLicense("license");
     await state.switchWorkspace("workspaces/next", false, false);
     expect(store.getState().subscription).toBeUndefined();
-    const next = createProto(SubscriptionSchema, { plan: PlanType.FREE });
+    const next = createProto(SubscriptionSchema, {
+      plan: PlanType.FREE,
+      entitlements: {},
+    });
     state.setSubscription(next);
     resolve(previous);
     await upload;
@@ -2974,7 +3050,13 @@ describe("useAppStore", () => {
   test("does not apply a late response over a newer policy", async () => {
     const store = createAppStore();
     mocks.getSubscription.mockResolvedValueOnce(
-      createProto(SubscriptionSchema, { plan: PlanType.ENTERPRISE })
+      createProto(SubscriptionSchema, {
+        plan: PlanType.ENTERPRISE,
+        entitlements: {
+          maximumSeatCount: 12,
+          features: [PlanFeature.FEATURE_IAM],
+        },
+      })
     );
     const stale = store.getState().refreshSubscription();
     store.getState().setSubscription(
@@ -2993,6 +3075,7 @@ describe("useAppStore", () => {
     store.setState({
       subscription: createProto(SubscriptionSchema, {
         plan: PlanType.ENTERPRISE,
+        entitlements: { features: [PlanFeature.FEATURE_DATA_MASKING] },
         expiresTime: timestampSeconds(
           Math.floor(Date.now() / 1000) - 60 * 60 * 24
         ),
@@ -3082,7 +3165,13 @@ describe("useAppStore", () => {
 
   test("publishes the uploaded license and its assignment count together", async () => {
     const store = createAppStore();
-    const team = createProto(SubscriptionSchema, { plan: PlanType.TEAM });
+    const team = createProto(SubscriptionSchema, {
+      plan: PlanType.TEAM,
+      entitlements: {
+        maximumInstanceCount: 10,
+        maximumActiveInstanceCount: 10,
+      },
+    });
     const unified = createProto(ActuatorInfoSchema, {
       totalInstanceCount: 3,
       activatedInstanceCount: 3,
@@ -3131,10 +3220,11 @@ describe("useAppStore", () => {
 
   test("a failed concurrent refresh cannot discard a successful upload", async () => {
     const store = createAppStore();
-    const team = createProto(SubscriptionSchema, { plan: PlanType.TEAM });
-    const enterprise = createProto(SubscriptionSchema, {
-      plan: PlanType.ENTERPRISE,
+    const team = createProto(SubscriptionSchema, {
+      plan: PlanType.TEAM,
+      entitlements: {},
     });
+    const enterprise = enterpriseLicense(2);
     const info = createProto(ActuatorInfoSchema, { activatedInstanceCount: 0 });
     const counts = Promise.withResolvers<typeof info>();
     store.setState({
@@ -3171,11 +3261,7 @@ describe("useAppStore", () => {
       instances: 10,
       activeInstances: 10,
     });
-    const split = createProto(SubscriptionSchema, {
-      plan: PlanType.ENTERPRISE,
-      instances: 10,
-      activeInstances: 2,
-    });
+    const split = enterpriseLicense(2);
     const name = "instances/sample";
     const dbName = name + "/databases/sample";
     const cached = {
@@ -3248,11 +3334,7 @@ describe("useAppStore", () => {
 
     function beginWrites(unified: boolean) {
       const store = createAppStore();
-      const subscription = createProto(SubscriptionSchema, {
-        plan: PlanType.ENTERPRISE,
-        instances: 10,
-        activeInstances: unified ? 10 : 2,
-      });
+      const subscription = enterpriseLicense(unified ? 10 : 2);
       const instance = createProto(InstanceSchema, {
         name,
         activation: unified,
@@ -3300,12 +3382,9 @@ describe("useAppStore", () => {
     test.each([true, false])(
       "keeps committed changes and current activation (unified: %s)",
       async (unified) => {
-        const { store, subscription, gate, writes } = beginWrites(!unified);
+        const { store, gate, writes } = beginWrites(!unified);
         mocks.searchProjects.mockResolvedValue({ projects: [projectA] });
-        store.getState().setSubscription({
-          ...subscription,
-          activeInstances: unified ? 10 : 2,
-        });
+        store.getState().setSubscription(enterpriseLicense(unified ? 10 : 2));
         gate.resolve();
         await writes;
 
@@ -3342,7 +3421,10 @@ describe("useAppStore", () => {
     const store = createAppStore();
     const info = createProto(ActuatorInfoSchema, { totalInstanceCount: 3 });
     store.setState({ serverInfo: info });
-    const license = createProto(SubscriptionSchema, { plan: PlanType.TEAM });
+    const license = createProto(SubscriptionSchema, {
+      plan: PlanType.TEAM,
+      entitlements: {},
+    });
     mocks.uploadLicense.mockResolvedValueOnce(license);
     mocks.getActuatorInfo.mockRejectedValueOnce(new Error("offline"));
 
@@ -3361,9 +3443,7 @@ describe("useAppStore", () => {
 
   test("a forced count refresh waits for the accepted license and its counts", async () => {
     const store = createAppStore();
-    const license = createProto(SubscriptionSchema, {
-      plan: PlanType.ENTERPRISE,
-    });
+    const license = enterpriseLicense(2);
     const info = createProto(ActuatorInfoSchema, { activatedInstanceCount: 1 });
     const counts = Promise.withResolvers<typeof info>();
     mocks.uploadLicense.mockResolvedValueOnce(license);
@@ -3396,9 +3476,7 @@ describe("useAppStore", () => {
     mocks.getActuatorInfo
       .mockReturnValueOnce(stale.promise)
       .mockResolvedValueOnce(split);
-    mocks.uploadLicense.mockResolvedValueOnce(
-      createProto(SubscriptionSchema, { plan: PlanType.ENTERPRISE })
-    );
+    mocks.uploadLicense.mockResolvedValueOnce(enterpriseLicense(2));
 
     const pending = store.getState().loadServerInfo();
     await store.getState().uploadLicense("split");
@@ -3418,9 +3496,7 @@ describe("useAppStore", () => {
     });
     const counts = Promise.withResolvers<typeof previous>();
     mocks.getActuatorInfo.mockReturnValueOnce(counts.promise);
-    mocks.uploadLicense.mockResolvedValueOnce(
-      createProto(SubscriptionSchema, { plan: PlanType.ENTERPRISE })
-    );
+    mocks.uploadLicense.mockResolvedValueOnce(enterpriseLicense(2));
 
     const upload = store.getState().uploadLicense("split");
     await vi.waitFor(() =>
@@ -3449,6 +3525,7 @@ describe("useAppStore", () => {
     const trial = createProto(SubscriptionSchema, {
       plan: PlanType.ENTERPRISE,
       trialing: true,
+      entitlements: { features: [PlanFeature.FEATURE_APPROVAL_WORKFLOW] },
     });
     mocks.getSubscription.mockResolvedValueOnce(trial);
     await store.getState().loadSubscription();
@@ -3674,14 +3751,19 @@ describe("useAppStore", () => {
   test("retries individual reads when a subscription refresh reveals a trial", async () => {
     const store = createAppStore();
     store.setState({
-      subscription: createProto(SubscriptionSchema, { plan: PlanType.FREE }),
+      subscription: createProto(SubscriptionSchema, {
+        plan: PlanType.FREE,
+        entitlements: { maximumInstanceCount: 10 },
+      }),
     });
     mocks.getSubscription.mockResolvedValueOnce(
       createProto(SubscriptionSchema, {
         plan: PlanType.ENTERPRISE,
         trialing: true,
-        instances: 10,
-        activeInstances: 10,
+        entitlements: {
+          maximumInstanceCount: 10,
+          maximumActiveInstanceCount: 10,
+        },
       })
     );
     const name = "instances/prod";
@@ -3723,14 +3805,19 @@ describe("useAppStore", () => {
       const store = createAppStore();
       store.setState({
         serverInfo: createProto(ActuatorInfoSchema, { saas: true }),
-        subscription: createProto(SubscriptionSchema, { plan: PlanType.FREE }),
+        subscription: createProto(SubscriptionSchema, {
+          plan: PlanType.FREE,
+          entitlements: { maximumInstanceCount: 10 },
+        }),
       });
       mocks.getSubscription.mockResolvedValueOnce(
         createProto(SubscriptionSchema, {
           plan: PlanType.ENTERPRISE,
           trialing: true,
-          instances: 10,
-          activeInstances: 10,
+          entitlements: {
+            maximumInstanceCount: 10,
+            maximumActiveInstanceCount: 10,
+          },
         })
       );
       const name = "instances/prod/databases/main";
@@ -4333,11 +4420,7 @@ describe("useAppStore", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const previous = useAppStore.getState();
     const name = "instances/i1/databases/db1";
-    const split = createProto(SubscriptionSchema, {
-      plan: PlanType.ENTERPRISE,
-      instances: 10,
-      activeInstances: 2,
-    });
+    const split = enterpriseLicense(2);
     mocks.getDatabase.mockResolvedValueOnce(
       createProto(DatabaseSchema$, {
         name,
@@ -4366,9 +4449,7 @@ describe("useAppStore", () => {
       expect(container.textContent).toBe(`${name}:false`);
 
       await act(async () => {
-        useAppStore
-          .getState()
-          .setSubscription({ ...split, activeInstances: 10 });
+        useAppStore.getState().setSubscription(enterpriseLicense(10));
       });
       expect(container.textContent).toBe(`${name}:true`);
       expect(mocks.getDatabase).toHaveBeenCalledOnce();

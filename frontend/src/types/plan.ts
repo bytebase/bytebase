@@ -1,10 +1,8 @@
 import {
   PlanFeature,
   PlanType,
-  type Subscription,
   type SubscriptionEntitlements,
 } from "@/types/proto-es/v1/subscription_service_pb";
-import { legacyEntitlements } from "./legacyEntitlements";
 
 export function planTitleKey(plan?: PlanType, isSaaSMode = true) {
   switch (plan) {
@@ -19,20 +17,6 @@ export function planTitleKey(plan?: PlanType, isSaaSMode = true) {
     case PlanType.CLOUD:
       return "subscription.plan.cloud.title";
   }
-}
-
-const cache = new WeakMap<Subscription, SubscriptionEntitlements>();
-
-export function subscriptionEntitlements(subscription?: Subscription) {
-  if (!subscription) return undefined;
-  if (subscription.entitlements || subscription.plan === PlanType.CLOUD) {
-    return subscription.entitlements;
-  }
-  const cached = cache.get(subscription);
-  if (cached) return cached;
-  const policy = legacyEntitlements(subscription);
-  if (policy) cache.set(subscription, policy);
-  return policy;
 }
 
 // The server groups recommendations by upgrade preference, not enum value.
