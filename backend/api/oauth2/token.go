@@ -50,50 +50,71 @@ type issuedGrant struct {
 	scope       string
 }
 
+// tokenLogContext carries non-secret correlation fields for structured token
+// endpoint logs. Credential fields always hold 8-character SHA-256 prefixes,
+// never raw tokens or codes.
+type tokenLogContext struct {
+	grantType string
+	clientID  string
+	workspace string
+	principal string
+	tokenHash string
+	codeHash  string
+	expiredAt time.Time
+}
+
 func (s *Service) handleToken(c *echo.Context) error {
 	ctx := c.Request().Context()
 
 	var req tokenRequest
 	if err := c.Bind(&req); err != nil {
-		return oauth2Error(c, http.StatusBadRequest, "invalid_request", "failed to parse request")
+		return logTokenReject(c, http.StatusBadRequest, "invalid_request", "failed to parse request", "bind_failed", tokenLogContext{}, err)
+	}
+	logCtx := tokenLogContext{
+		grantType: req.GrantType,
+		tokenHash: hashPrefix(req.RefreshToken),
+		codeHash:  hashPrefix(req.Code),
 	}
 	// Bind keeps only the first value of a repeated parameter; the raw values are
 	// what the resource/scope checks need in order to reject repeats outright.
 	formValues, err := c.FormValues()
 	if err != nil {
-		return oauth2Error(c, http.StatusBadRequest, "invalid_request", "failed to parse request")
+		logCtx.clientID, _ = s.extractClientCredentials(c, &req)
+		return logTokenReject(c, http.StatusBadRequest, "invalid_request", "failed to parse request", "form_parse_failed", logCtx, err)
 	}
 
 	// Authenticate client
 	clientID, clientSecret := s.extractClientCredentials(c, &req)
+	logCtx.clientID = clientID
 	if clientID == "" {
-		return oauth2Error(c, http.StatusUnauthorized, "invalid_client", "client authentication required")
+		return logTokenReject(c, http.StatusUnauthorized, "invalid_client", "client authentication required", "missing_client_id", logCtx, nil)
 	}
 
 	client, err := s.store.GetOAuth2Client(ctx, clientID)
 	if err != nil {
-		return oauth2Error(c, http.StatusInternalServerError, "server_error", "failed to lookup client")
+		return logTokenReject(c, http.StatusInternalServerError, "server_error", "failed to lookup client", "client_lookup_failed", logCtx, err)
 	}
 	if client == nil {
-		return oauth2Error(c, http.StatusUnauthorized, "invalid_client", "client not found")
+		return logTokenReject(c, http.StatusUnauthorized, "invalid_client", "client not found", "client_not_found", logCtx, nil)
 	}
+	logCtx.workspace = client.Workspace
 
 	// Dynamic registration creates only public clients. Keep secret verification
 	// for confidential clients registered before that restriction.
 	if client.Config.TokenEndpointAuthMethod != "none" {
 		if !verifySecret(client.ClientSecretHash, clientSecret) {
-			return oauth2Error(c, http.StatusUnauthorized, "invalid_client", "invalid client credentials")
+			return logTokenReject(c, http.StatusUnauthorized, "invalid_client", "invalid client credentials", "invalid_client_secret", logCtx, nil)
 		}
 	}
 
 	// Handle grant types
 	switch req.GrantType {
 	case "authorization_code":
-		return s.handleAuthorizationCodeGrant(c, client, &req, formValues)
+		return s.handleAuthorizationCodeGrant(c, client, &req, formValues, logCtx)
 	case "refresh_token":
-		return s.handleRefreshTokenGrant(c, client, &req, formValues)
+		return s.handleRefreshTokenGrant(c, client, &req, formValues, logCtx)
 	default:
-		return oauth2Error(c, http.StatusBadRequest, "unsupported_grant_type", "grant_type must be authorization_code or refresh_token")
+		return logTokenReject(c, http.StatusBadRequest, "unsupported_grant_type", "grant_type must be authorization_code or refresh_token", "unsupported_grant_type", logCtx, nil)
 	}
 }
 
@@ -113,21 +134,21 @@ func (*Service) extractClientCredentials(c *echo.Context, req *tokenRequest) (cl
 	return req.ClientID, req.ClientSecret
 }
 
-func (s *Service) handleAuthorizationCodeGrant(c *echo.Context, client *store.OAuth2ClientMessage, req *tokenRequest, formValues url.Values) error {
+func (s *Service) handleAuthorizationCodeGrant(c *echo.Context, client *store.OAuth2ClientMessage, req *tokenRequest, formValues url.Values, logCtx tokenLogContext) error {
 	ctx := c.Request().Context()
 
 	// Validate grant type is allowed
 	if !slices.Contains(client.Config.GrantTypes, "authorization_code") {
-		return oauth2Error(c, http.StatusBadRequest, "unauthorized_client", "client not authorized for authorization_code grant")
+		return logTokenReject(c, http.StatusBadRequest, "unauthorized_client", "client not authorized for authorization_code grant", "grant_type_not_allowed", logCtx, nil)
 	}
 
-	authCode, failure := s.validateAuthorizationCode(ctx, client, req, formValues)
+	authCode, failure := s.validateAuthorizationCode(ctx, client, req, formValues, &logCtx)
 	if failure != nil {
-		return tokenFailure(c, failure)
+		return tokenFailure(c, failure, logCtx)
 	}
 
 	if failure := s.refuseIssuanceByCeiling(ctx, grantWorkspace(authCode.Workspace, client.Workspace)); failure != nil {
-		return tokenFailure(c, failure)
+		return tokenFailure(c, failure, logCtx)
 	}
 
 	// Consume the code after all validations pass. This atomic delete is the
@@ -138,24 +159,26 @@ func (s *Service) handleAuthorizationCodeGrant(c *echo.Context, client *store.OA
 	// code replayable on a transient error).
 	consumed, err := s.store.ConsumeOAuth2AuthorizationCode(ctx, client.ClientID, req.Code)
 	if err != nil {
-		slog.Error("failed to consume OAuth2 authorization code", slog.String("code", req.Code), log.BBError(err))
-		return oauth2Error(c, http.StatusInternalServerError, "server_error", "failed to consume authorization code")
+		return logTokenReject(c, http.StatusInternalServerError, "server_error", "failed to consume authorization code", "code_consume_failed", logCtx, err)
 	}
 	if !consumed {
-		return oauth2Error(c, http.StatusBadRequest, "invalid_grant", "invalid or expired code")
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "invalid or expired code", "code_consume_race", logCtx, nil)
 	}
 
 	// Get user
 	user, err := s.store.GetUserByEmail(ctx, authCode.UserEmail)
-	if err != nil || user == nil {
-		return oauth2Error(c, http.StatusBadRequest, "invalid_grant", "user not found")
+	if err != nil {
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "user not found", "user_lookup_failed", logCtx, err)
+	}
+	if user == nil {
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "user not found", "user_not_found", logCtx, nil)
 	}
 
 	// Auth codes created before migration 3.18/0002 have no issued workspace,
 	// but their legacy OAuth client workspace was backfilled by 3.17/0009.
 	workspaceID, err := s.resolveBoundWorkspace(ctx, authCode.Workspace, client.Workspace, user.Email)
 	if err != nil {
-		return workspaceResolutionError(c, err)
+		return workspaceResolutionError(c, logCtx, err)
 	}
 
 	return s.issueTokens(c, client, issuedGrant{
@@ -163,64 +186,74 @@ func (s *Service) handleAuthorizationCodeGrant(c *echo.Context, client *store.OA
 		workspaceID: workspaceID,
 		resource:    authCode.Config.Resource,
 		scope:       authCode.Config.Scope,
-	})
+	}, logCtx)
 }
 
 // validateAuthorizationCode looks up the code and runs every check that must
 // pass before it may be consumed: client binding, expiry, redirect_uri, PKCE,
 // and the consented resource/scope. Returning a failure leaves the code intact
 // so the client can correct its request and retry.
-func (s *Service) validateAuthorizationCode(ctx context.Context, client *store.OAuth2ClientMessage, req *tokenRequest, formValues url.Values) (*store.OAuth2AuthorizationCodeMessage, *oauth2Failure) {
+func (s *Service) validateAuthorizationCode(ctx context.Context, client *store.OAuth2ClientMessage, req *tokenRequest, formValues url.Values, logCtx *tokenLogContext) (*store.OAuth2AuthorizationCodeMessage, *oauth2Failure) {
 	if req.Code == "" {
-		return nil, &oauth2Failure{code: "invalid_request", description: "code is required"}
+		return nil, &oauth2Failure{code: "invalid_request", description: "code is required", reason: "missing_code"}
 	}
 
 	authCode, err := s.store.GetOAuth2AuthorizationCode(ctx, client.ClientID, req.Code)
 	if err != nil {
-		return nil, &oauth2Failure{code: "server_error", description: "failed to lookup code"}
+		return nil, &oauth2Failure{code: "server_error", description: "failed to lookup code", reason: "code_lookup_failed", err: err}
 	}
 	if authCode == nil {
-		return nil, &oauth2Failure{code: "invalid_grant", description: "invalid or expired code"}
+		return nil, &oauth2Failure{code: "invalid_grant", description: "invalid or expired code", reason: "code_not_found"}
 	}
+	logCtx.workspace = grantWorkspace(authCode.Workspace, client.Workspace)
+	logCtx.principal = authCode.UserEmail
 
+	if failure := checkAuthorizationCode(authCode, client.ClientID, req, formValues, time.Now()); failure != nil {
+		if failure.reason == "code_expired" {
+			if err := s.store.DeleteOAuth2AuthorizationCode(ctx, client.ClientID, req.Code); err != nil {
+				slog.Warn("failed to delete expired OAuth2 authorization code",
+					slog.String("client_id", client.ClientID),
+					slog.String("code_hash", tokenHashPrefix(auth.HashToken(req.Code))),
+					log.BBError(err))
+			}
+		}
+		return nil, failure
+	}
+	return authCode, nil
+}
+
+func checkAuthorizationCode(authCode *store.OAuth2AuthorizationCodeMessage, clientID string, req *tokenRequest, formValues url.Values, now time.Time) *oauth2Failure {
 	// Validate code belongs to this client BEFORE deleting
 	// This prevents DoS where attacker with stolen code invalidates it for legitimate client
-	if authCode.ClientID != client.ClientID {
-		return nil, &oauth2Failure{code: "invalid_grant", description: "code was not issued to this client"}
+	if authCode.ClientID != clientID {
+		return &oauth2Failure{code: "invalid_grant", description: "code was not issued to this client", reason: "client_mismatch"}
 	}
 
-	// Validate code not expired
-	if time.Now().After(authCode.ExpiresAt) {
-		// Delete expired code
-		if err := s.store.DeleteOAuth2AuthorizationCode(ctx, client.ClientID, req.Code); err != nil {
-			slog.Warn("failed to delete expired OAuth2 authorization code", slog.String("code", req.Code), log.BBError(err))
-		}
-		return nil, &oauth2Failure{code: "invalid_grant", description: "code has expired"}
+	if now.After(authCode.ExpiresAt) {
+		return &oauth2Failure{code: "invalid_grant", description: "code has expired", reason: "code_expired", expiredAt: authCode.ExpiresAt}
 	}
 
-	// Validate redirect_uri matches
 	if req.RedirectURI != authCode.Config.RedirectUri {
-		return nil, &oauth2Failure{code: "invalid_grant", description: "redirect_uri mismatch"}
+		return &oauth2Failure{code: "invalid_grant", description: "redirect_uri mismatch", reason: "redirect_uri_mismatch"}
 	}
 
-	// Validate PKCE
 	if req.CodeVerifier == "" {
-		return nil, &oauth2Failure{code: "invalid_request", description: "code_verifier is required"}
+		return &oauth2Failure{code: "invalid_request", description: "code_verifier is required", reason: "missing_code_verifier"}
 	}
 	if !verifyPKCE(req.CodeVerifier, authCode.Config.CodeChallenge, authCode.Config.CodeChallengeMethod) {
-		return nil, &oauth2Failure{code: "invalid_grant", description: "invalid code_verifier"}
+		return &oauth2Failure{code: "invalid_grant", description: "invalid code_verifier", reason: "pkce_mismatch"}
 	}
 
 	if failure := checkConsentedResource(formValues, authCode.Config.Resource); failure != nil {
-		return nil, failure
+		return failure
 	}
 	if failure := checkConsentedScope(formValues, authCode.Config.Scope); failure != nil {
-		return nil, failure
+		return failure
 	}
 	if authCode.Config.Resource == "" {
-		return nil, legacyGrantFailure()
+		return legacyGrantFailure()
 	}
-	return authCode, nil
+	return nil
 }
 
 // legacyGrantFailure refuses a grant stored without a resource binding — a row
@@ -235,6 +268,7 @@ func legacyGrantFailure() *oauth2Failure {
 	return &oauth2Failure{
 		code:        "invalid_grant",
 		description: "this grant predates MCP resource binding and can no longer be used; re-authorize to get a new grant (run the reauthorize tool in an MCP session, or remove and reconnect this MCP server)",
+		reason:      "legacy_unbound_grant",
 	}
 }
 
@@ -242,7 +276,7 @@ func legacyGrantFailure() *oauth2Failure {
 // Two codes are not client errors and must not answer 4xx, which is what tells
 // a client to stop and re-authorize: server_error is a fault, and
 // temporarily_unavailable is a policy state an admin reverses.
-func tokenFailure(c *echo.Context, failure *oauth2Failure) error {
+func tokenFailure(c *echo.Context, failure *oauth2Failure, logCtx tokenLogContext) error {
 	status := http.StatusBadRequest
 	switch failure.code {
 	case "server_error":
@@ -251,25 +285,72 @@ func tokenFailure(c *echo.Context, failure *oauth2Failure) error {
 		status = http.StatusServiceUnavailable
 	default:
 	}
-	return oauth2Error(c, status, failure.code, failure.description)
+	if !failure.expiredAt.IsZero() {
+		logCtx.expiredAt = failure.expiredAt
+	}
+	return logTokenReject(c, status, failure.code, failure.description, failure.reason, logCtx, failure.err)
 }
 
-func (s *Service) handleRefreshTokenGrant(c *echo.Context, client *store.OAuth2ClientMessage, req *tokenRequest, formValues url.Values) error {
+func logTokenReject(c *echo.Context, status int, oauthError, description, reason string, logCtx tokenLogContext, err error) error {
+	attrs := []slog.Attr{
+		slog.String("path", c.Request().URL.Path),
+		slog.Int("status", status),
+		slog.String("oauth_error", oauthError),
+		slog.String("reason", reason),
+	}
+	if logCtx.grantType != "" {
+		attrs = append(attrs, slog.String("grant_type", logCtx.grantType))
+	}
+	if logCtx.clientID != "" {
+		attrs = append(attrs, slog.String("client_id", logCtx.clientID))
+	}
+	if logCtx.workspace != "" {
+		attrs = append(attrs, slog.String("workspace", logCtx.workspace))
+	}
+	if logCtx.principal != "" {
+		attrs = append(attrs, slog.String("principal", logCtx.principal))
+	}
+	if logCtx.tokenHash != "" {
+		attrs = append(attrs, slog.String("token_hash", logCtx.tokenHash))
+	}
+	if logCtx.codeHash != "" {
+		attrs = append(attrs, slog.String("code_hash", logCtx.codeHash))
+	}
+	if !logCtx.expiredAt.IsZero() {
+		attrs = append(attrs, slog.Time("expired_at", logCtx.expiredAt))
+	}
+	if ua := c.Request().UserAgent(); ua != "" {
+		attrs = append(attrs, slog.String("user_agent", ua))
+	}
+	if err != nil {
+		attrs = append(attrs, log.BBError(err))
+	}
+	// Policy ceiling refusals return 503 temporarily_unavailable so clients keep
+	// their grant; log them at Warn rather than Error to separate policy from faults.
+	level := slog.LevelWarn
+	if status >= http.StatusInternalServerError && oauthError != "temporarily_unavailable" {
+		level = slog.LevelError
+	}
+	slog.LogAttrs(c.Request().Context(), level, "OAuth2 token request rejected", attrs...)
+	return oauth2Error(c, status, oauthError, description)
+}
+
+func (s *Service) handleRefreshTokenGrant(c *echo.Context, client *store.OAuth2ClientMessage, req *tokenRequest, formValues url.Values, logCtx tokenLogContext) error {
 	ctx := c.Request().Context()
 
 	// Validate grant type is allowed
 	if !slices.Contains(client.Config.GrantTypes, "refresh_token") {
-		return oauth2Error(c, http.StatusBadRequest, "unauthorized_client", "client not authorized for refresh_token grant")
+		return logTokenReject(c, http.StatusBadRequest, "unauthorized_client", "client not authorized for refresh_token grant", "grant_type_not_allowed", logCtx, nil)
 	}
 
-	refreshToken, failure := s.validateRefreshTokenGrant(ctx, client, req, formValues)
+	refreshToken, failure := s.validateRefreshTokenGrant(ctx, client, req, formValues, &logCtx)
 	if failure != nil {
-		return tokenFailure(c, failure)
+		return tokenFailure(c, failure, logCtx)
 	}
 	tokenHash := auth.HashToken(req.RefreshToken)
 
 	if failure := s.refuseIssuanceByCeiling(ctx, grantWorkspace(refreshToken.Workspace, client.Workspace)); failure != nil {
-		return tokenFailure(c, failure)
+		return tokenFailure(c, failure, logCtx)
 	}
 
 	// Consume the refresh token after validations pass. This atomic delete is
@@ -279,17 +360,19 @@ func (s *Service) handleRefreshTokenGrant(c *echo.Context, client *store.OAuth2C
 	// left the token replayable on a transient error).
 	consumed, err := s.store.ConsumeOAuth2RefreshToken(ctx, client.ClientID, tokenHash)
 	if err != nil {
-		slog.Error("failed to consume OAuth2 refresh token", log.BBError(err))
-		return oauth2Error(c, http.StatusInternalServerError, "server_error", "failed to consume refresh token")
+		return logTokenReject(c, http.StatusInternalServerError, "server_error", "failed to consume refresh token", "consume_failed", logCtx, err)
 	}
 	if !consumed {
-		return oauth2Error(c, http.StatusBadRequest, "invalid_grant", "invalid refresh token")
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "invalid refresh token", "consume_race", logCtx, nil)
 	}
 
 	// Get user
 	user, err := s.store.GetUserByEmail(ctx, refreshToken.UserEmail)
-	if err != nil || user == nil {
-		return oauth2Error(c, http.StatusBadRequest, "invalid_grant", "user not found")
+	if err != nil {
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "user not found", "user_lookup_failed", logCtx, err)
+	}
+	if user == nil {
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "user not found", "user_not_found", logCtx, nil)
 	}
 
 	// Preserve the workspace binding from the refresh token. Legacy tokens fall
@@ -299,7 +382,7 @@ func (s *Service) handleRefreshTokenGrant(c *echo.Context, client *store.OAuth2C
 	// rather than waiting out the refresh token's 30-day expiry.
 	workspaceID, err := s.resolveBoundWorkspace(ctx, refreshToken.Workspace, client.Workspace, user.Email)
 	if err != nil {
-		return workspaceResolutionError(c, err)
+		return workspaceResolutionError(c, logCtx, err)
 	}
 
 	return s.issueTokens(c, client, issuedGrant{
@@ -307,7 +390,7 @@ func (s *Service) handleRefreshTokenGrant(c *echo.Context, client *store.OAuth2C
 		workspaceID: workspaceID,
 		resource:    refreshToken.Config.GetResource(),
 		scope:       refreshToken.Config.GetScope(),
-	})
+	}, logCtx)
 }
 
 // validateRefreshTokenGrant looks up the refresh token and runs every check
@@ -315,33 +398,45 @@ func (s *Service) handleRefreshTokenGrant(c *echo.Context, client *store.OAuth2C
 // consented resource/scope match, and the legacy resource-binding gate.
 // Returning a failure leaves the token intact so the client can correct its
 // request and retry — or, when the grant itself is retired, re-authorize.
-func (s *Service) validateRefreshTokenGrant(ctx context.Context, client *store.OAuth2ClientMessage, req *tokenRequest, formValues url.Values) (*store.OAuth2RefreshTokenMessage, *oauth2Failure) {
+func (s *Service) validateRefreshTokenGrant(ctx context.Context, client *store.OAuth2ClientMessage, req *tokenRequest, formValues url.Values, logCtx *tokenLogContext) (*store.OAuth2RefreshTokenMessage, *oauth2Failure) {
 	if req.RefreshToken == "" {
-		return nil, &oauth2Failure{code: "invalid_request", description: "refresh_token is required"}
+		return nil, &oauth2Failure{code: "invalid_request", description: "refresh_token is required", reason: "missing_refresh_token"}
 	}
 
 	tokenHash := auth.HashToken(req.RefreshToken)
 	refreshToken, err := s.store.GetOAuth2RefreshToken(ctx, client.ClientID, tokenHash)
 	if err != nil {
-		return nil, &oauth2Failure{code: "server_error", description: "failed to lookup refresh token"}
+		return nil, &oauth2Failure{code: "server_error", description: "failed to lookup refresh token", reason: "refresh_token_lookup_failed", err: err}
 	}
 	if refreshToken == nil {
-		return nil, &oauth2Failure{code: "invalid_grant", description: "invalid refresh token"}
+		return nil, &oauth2Failure{code: "invalid_grant", description: "invalid refresh token", reason: "not_found"}
 	}
+	logCtx.workspace = grantWorkspace(refreshToken.Workspace, client.Workspace)
+	logCtx.principal = refreshToken.UserEmail
 
+	if failure := checkRefreshToken(refreshToken, client.ClientID, formValues, time.Now()); failure != nil {
+		if failure.reason == "expired" {
+			if err := s.store.DeleteOAuth2RefreshToken(ctx, client.ClientID, tokenHash); err != nil {
+				slog.Warn("failed to delete expired OAuth2 refresh token",
+					slog.String("client_id", client.ClientID),
+					slog.String("token_hash", tokenHashPrefix(tokenHash)),
+					log.BBError(err))
+			}
+		}
+		return nil, failure
+	}
+	return refreshToken, nil
+}
+
+func checkRefreshToken(refreshToken *store.OAuth2RefreshTokenMessage, clientID string, formValues url.Values, now time.Time) *oauth2Failure {
 	// Validate token belongs to this client BEFORE deleting
 	// This prevents DoS where attacker with stolen token invalidates it for legitimate client
-	if refreshToken.ClientID != client.ClientID {
-		return nil, &oauth2Failure{code: "invalid_grant", description: "refresh token was not issued to this client"}
+	if refreshToken.ClientID != clientID {
+		return &oauth2Failure{code: "invalid_grant", description: "refresh token was not issued to this client", reason: "client_mismatch"}
 	}
 
-	// Validate not expired
-	if time.Now().After(refreshToken.ExpiresAt) {
-		// Delete expired token
-		if err := s.store.DeleteOAuth2RefreshToken(ctx, client.ClientID, tokenHash); err != nil {
-			slog.Warn("failed to delete expired OAuth2 refresh token", log.BBError(err))
-		}
-		return nil, &oauth2Failure{code: "invalid_grant", description: "refresh token has expired"}
+	if now.After(refreshToken.ExpiresAt) {
+		return &oauth2Failure{code: "invalid_grant", description: "refresh token has expired", reason: "expired", expiredAt: refreshToken.ExpiresAt}
 	}
 
 	// A refresh re-issues the grant as consented: the stored resource and scope
@@ -349,30 +444,29 @@ func (s *Service) validateRefreshTokenGrant(ctx context.Context, client *store.O
 	// rejected rather than honored. Checked before the token is consumed so a
 	// rejected refresh leaves the client able to retry correctly.
 	if failure := checkConsentedResource(formValues, refreshToken.Config.GetResource()); failure != nil {
-		return nil, failure
+		return failure
 	}
 	if failure := checkConsentedScope(formValues, refreshToken.Config.GetScope()); failure != nil {
-		return nil, failure
+		return failure
 	}
 	if refreshToken.Config.GetResource() == "" {
-		return nil, legacyGrantFailure()
+		return legacyGrantFailure()
 	}
-	return refreshToken, nil
+	return nil
 }
 
 // workspaceResolutionError maps the typed errors from resolveBoundWorkspace
 // onto RFC 6749 OAuth2 error responses. Invalid grant state and membership
 // failure are invalid_grant (400); infrastructure failures are server_error
 // (500) with the wrapped detail logged server-side, not leaked to the client.
-func workspaceResolutionError(c *echo.Context, err error) error {
+func workspaceResolutionError(c *echo.Context, logCtx tokenLogContext, err error) error {
 	if errors.Is(err, errWorkspaceNotBound) {
-		return oauth2Error(c, http.StatusBadRequest, "invalid_grant", "grant is not bound to a workspace; re-authorize")
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "grant is not bound to a workspace; re-authorize", "workspace_not_bound", logCtx, nil)
 	}
 	if errors.Is(err, errWorkspaceNotMember) {
-		return oauth2Error(c, http.StatusBadRequest, "invalid_grant", "user is no longer a member of the workspace")
+		return logTokenReject(c, http.StatusBadRequest, "invalid_grant", "user is no longer a member of the workspace", "workspace_not_member", logCtx, nil)
 	}
-	slog.Error("OAuth2 workspace resolution failed", log.BBError(err))
-	return oauth2Error(c, http.StatusInternalServerError, "server_error", "failed to resolve workspace")
+	return logTokenReject(c, http.StatusInternalServerError, "server_error", "failed to resolve workspace", "workspace_lookup_failed", logCtx, err)
 }
 
 // errWorkspaceNotMember signals that the user has been removed from the
@@ -474,10 +568,18 @@ func (s *Service) refuseIssuanceByCeiling(ctx context.Context, workspaceID strin
 		// deliberately kept so an admin can toggle the ceiling back.
 		// temporarily_unavailable is outside RFC 6749 §5.2, which enumerates
 		// ways the request or the grant is wrong; this is neither.
-		return &oauth2Failure{code: "temporarily_unavailable", description: verdict.Refusal()}
+		return &oauth2Failure{
+			code:        "temporarily_unavailable",
+			description: verdict.Refusal(),
+			reason:      "mcp_ceiling_refused",
+		}
 	default:
-		slog.Error("failed to read the MCP capability ceiling; cannot issue a token", log.BBError(err))
-		return &oauth2Failure{code: "server_error", description: verdict.Refusal()}
+		return &oauth2Failure{
+			code:        "server_error",
+			description: verdict.Refusal(),
+			reason:      "mcp_ceiling_lookup_failed",
+			err:         err,
+		}
 	}
 }
 
@@ -486,8 +588,11 @@ func (s *Service) refuseIssuanceByCeiling(ctx context.Context, workspaceID strin
 // sourced from the authorization code or refresh token being exchanged, not from
 // the client — clients are workspace-agnostic and cannot pick their own
 // resource or scope here.
-func (s *Service) issueTokens(c *echo.Context, client *store.OAuth2ClientMessage, grant issuedGrant) error {
+func (s *Service) issueTokens(c *echo.Context, client *store.OAuth2ClientMessage, grant issuedGrant, logCtx tokenLogContext) error {
 	ctx := c.Request().Context()
+	logCtx.clientID = client.ClientID
+	logCtx.workspace = grant.workspaceID
+	logCtx.principal = grant.userEmail
 
 	// Generate access token (JWT) with the workspace_id claim that
 	// downstream APIs (gRPC services, MCP middleware) use to scope requests.
@@ -495,23 +600,25 @@ func (s *Service) issueTokens(c *echo.Context, client *store.OAuth2ClientMessage
 	// only accepted at the /mcp endpoint the user consented to.
 	accessToken, err := auth.GenerateOAuth2AccessToken(grant.userEmail, client.ClientID, grant.workspaceID, grant.resource, grant.scope, s.secret, accessTokenExpiry)
 	if err != nil {
-		return oauth2Error(c, http.StatusInternalServerError, "server_error", fmt.Sprintf("failed to generate access token with error: %v", err))
+		return logTokenReject(c, http.StatusInternalServerError, "server_error", fmt.Sprintf("failed to generate access token with error: %v", err), "access_token_generate_failed", logCtx, err)
 	}
 
 	now := time.Now()
 
 	// Generate refresh token if allowed
 	var refreshTokenStr string
+	var newRefreshTokenHash string
 	if slices.Contains(client.Config.GrantTypes, "refresh_token") {
 		refreshTokenStr, err = generateRefreshToken()
 		if err != nil {
-			return oauth2Error(c, http.StatusInternalServerError, "server_error", "failed to generate refresh token")
+			return logTokenReject(c, http.StatusInternalServerError, "server_error", "failed to generate refresh token", "refresh_token_generate_failed", logCtx, err)
 		}
+		newRefreshTokenHash = auth.HashToken(refreshTokenStr)
 
 		// Store the refresh token with the whole grant preserved so a subsequent
 		// /token refresh re-issues for the same workspace, resource, and scope.
 		if _, err := s.store.CreateOAuth2RefreshToken(ctx, &store.OAuth2RefreshTokenMessage{
-			TokenHash: auth.HashToken(refreshTokenStr),
+			TokenHash: newRefreshTokenHash,
 			ClientID:  client.ClientID,
 			UserEmail: grant.userEmail,
 			Workspace: grant.workspaceID,
@@ -521,13 +628,31 @@ func (s *Service) issueTokens(c *echo.Context, client *store.OAuth2ClientMessage
 			},
 			ExpiresAt: now.Add(refreshTokenExpiry),
 		}); err != nil {
-			return oauth2Error(c, http.StatusInternalServerError, "server_error", "failed to store refresh token")
+			return logTokenReject(c, http.StatusInternalServerError, "server_error", "failed to store refresh token", "refresh_token_store_failed", logCtx, err)
 		}
 	}
 
 	if err := s.store.UpdateOAuth2ClientLastActiveAt(ctx, client.ClientID); err != nil {
 		slog.Warn("failed to update OAuth2 client last active", slog.String("clientID", client.ClientID), log.BBError(err))
 	}
+
+	attrs := []slog.Attr{
+		slog.String("path", c.Request().URL.Path),
+		slog.String("grant_type", logCtx.grantType),
+		slog.String("client_id", client.ClientID),
+		slog.String("workspace", grant.workspaceID),
+		slog.String("principal", grant.userEmail),
+	}
+	if logCtx.grantType == "refresh_token" && logCtx.tokenHash != "" {
+		attrs = append(attrs, slog.String("old_token_hash", logCtx.tokenHash))
+	}
+	if newRefreshTokenHash != "" {
+		attrs = append(attrs, slog.String("new_token_hash", tokenHashPrefix(newRefreshTokenHash)))
+	}
+	if ua := c.Request().UserAgent(); ua != "" {
+		attrs = append(attrs, slog.String("user_agent", ua))
+	}
+	slog.LogAttrs(ctx, slog.LevelInfo, "OAuth2 token issued", attrs...)
 
 	return c.JSON(http.StatusOK, &tokenResponse{
 		AccessToken:  accessToken,

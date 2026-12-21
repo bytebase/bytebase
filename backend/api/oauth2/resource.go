@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pkg/errors"
 
@@ -39,10 +40,14 @@ type grantParams struct {
 
 // oauth2Failure carries an RFC 6749 error code plus a description so a helper
 // can report why it refused without deciding how to render it — /authorize
-// redirects its errors, /token returns a JSON body.
+// redirects its errors, /token returns a JSON body. Optional reason, err, and
+// expiredAt enrich structured server logs without affecting wire responses.
 type oauth2Failure struct {
 	code        string
 	description string
+	reason      string
+	err         error
+	expiredAt   time.Time
 }
 
 // parseGrantParams extracts and validates the `resource` (RFC 8707) and `scope`
@@ -107,14 +112,14 @@ func (s *Service) parseGrantParams(ctx context.Context, values url.Values, works
 func checkConsentedResource(values url.Values, consented string) *oauth2Failure {
 	requested, err := singleValue(values, "resource")
 	if err != nil {
-		return &oauth2Failure{code: "invalid_target", description: err.Error()}
+		return &oauth2Failure{code: "invalid_target", description: err.Error(), reason: "invalid_resource"}
 	}
 	if requested == "" {
 		return nil
 	}
 	canonical, err := config.NormalizeExternalURL(requested)
 	if err != nil {
-		return &oauth2Failure{code: "invalid_target", description: err.Error()}
+		return &oauth2Failure{code: "invalid_target", description: err.Error(), reason: "invalid_resource"}
 	}
 	// Codes and refresh tokens issued before 3.22.1 read back with no resource.
 	// The parameter check accepts anything for them so the refusal such a grant
@@ -129,6 +134,7 @@ func checkConsentedResource(values url.Values, consented string) *oauth2Failure 
 		return &oauth2Failure{
 			code:        "invalid_target",
 			description: "resource does not match the resource this grant was authorized for",
+			reason:      "resource_mismatch",
 		}
 	}
 	return nil
@@ -153,19 +159,20 @@ func checkConsentedResource(values url.Values, consented string) *oauth2Failure 
 func checkConsentedScope(values url.Values, consented string) *oauth2Failure {
 	requested, err := singleValue(values, "scope")
 	if err != nil {
-		return &oauth2Failure{code: "invalid_scope", description: err.Error()}
+		return &oauth2Failure{code: "invalid_scope", description: err.Error(), reason: "invalid_scope"}
 	}
 	if requested == "" || consented == "" {
 		return nil
 	}
 	canonical, err := canonicalizeScope(requested)
 	if err != nil {
-		return &oauth2Failure{code: "invalid_scope", description: err.Error()}
+		return &oauth2Failure{code: "invalid_scope", description: err.Error(), reason: "invalid_scope"}
 	}
 	if canonical != consented {
 		return &oauth2Failure{
 			code:        "invalid_scope",
 			description: "scope cannot be changed when exchanging or refreshing a token; reconnect to authorize a different scope",
+			reason:      "scope_mismatch",
 		}
 	}
 	return nil
