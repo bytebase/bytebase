@@ -23,16 +23,19 @@ type SubscriptionMessage struct {
 }
 
 // A canceled subscription can still have an outstanding replacement checkout.
-func (sub *SubscriptionMessage) IsSettledHistory() bool {
+func (sub *SubscriptionMessage) IsSettled() bool {
 	p := sub.Payload
-	return (p.GetPlan() == storepb.SubscriptionPayload_TEAM || p.GetPlan() == storepb.SubscriptionPayload_ENTERPRISE) &&
-		p.Status == storepb.SubscriptionPayload_CANCELED && p.StripeCheckoutSessionId == ""
+	_, known := storepb.SubscriptionPayload_Plan_name[int32(p.GetPlan())]
+	return known && p.GetPlan() != storepb.SubscriptionPayload_PLAN_UNSPECIFIED &&
+		p.GetStatus() == storepb.SubscriptionPayload_CANCELED && p.StripeCheckoutSessionId == ""
 }
 
-func inactiveTier(p *storepb.SubscriptionPayload) bool {
-	return (p.GetPlan() == storepb.SubscriptionPayload_TEAM || p.GetPlan() == storepb.SubscriptionPayload_ENTERPRISE) &&
-		(p.Status == storepb.SubscriptionPayload_CANCELED ||
-			(p.Status == storepb.SubscriptionPayload_STATUS_UNSPECIFIED && p.StripeCheckoutSessionId != ""))
+// Cloud billing may replace a different billing record only after settlement.
+func (sub *SubscriptionMessage) AllowsCloudBilling() bool {
+	if sub == nil || sub.IsSettled() {
+		return true
+	}
+	return sub.Payload.GetPlan() == storepb.SubscriptionPayload_CLOUD && sub.Payload.GetStatus() != storepb.SubscriptionPayload_CANCELED
 }
 
 // UpsertSubscription creates or replaces a subscription.
@@ -57,7 +60,7 @@ func (s *Store) UpsertSubscription(ctx context.Context, workspace string, payloa
 	if err := common.ProtojsonUnmarshaler.Unmarshal(payloadBytes, sub.Payload); err != nil {
 		return nil, errors.Wrapf(err, "failed to unmarshal payload")
 	}
-	sub.Etag = fmt.Sprintf("%d", sub.UpdatedAt.UnixMilli())
+	sub.Etag = fmt.Sprint(sub.UpdatedAt.UnixMicro())
 	return sub, nil
 }
 
@@ -84,10 +87,7 @@ func getSubscriptionByWorkspace(ctx context.Context, db rowQuerier, workspace st
 	if err := common.ProtojsonUnmarshaler.Unmarshal(payload, sub.Payload); err != nil {
 		return nil, errors.Wrapf(err, "failed to unmarshal payload")
 	}
-	sub.Etag = generateEtag(sub.UpdatedAt)
-	if sub.Payload.Plan == storepb.SubscriptionPayload_CLOUD {
-		sub.Etag = fmt.Sprint(sub.UpdatedAt.UnixMicro())
-	}
+	sub.Etag = fmt.Sprint(sub.UpdatedAt.UnixMicro())
 	return sub, nil
 }
 
@@ -95,9 +95,8 @@ func getSubscriptionByWorkspace(ctx context.Context, db rowQuerier, workspace st
 // event only if the workspace and billing record are still the ones read.
 // A nil current record means insert only. No database lock spans a Stripe call.
 func (s *Store) CompareAndSwapCloudSubscription(ctx context.Context, workspace string, current *SubscriptionMessage, next *storepb.SubscriptionPayload) (bool, error) {
-	if next.GetPlan() != storepb.SubscriptionPayload_CLOUD ||
-		(current != nil && (current.Workspace != workspace ||
-			(current.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD && !current.IsSettledHistory()))) {
+	if next.GetPlan() != storepb.SubscriptionPayload_CLOUD || !current.AllowsCloudBilling() ||
+		(current != nil && current.Workspace != workspace) {
 		return false, errors.New("invalid Cloud subscription transition")
 	}
 	payload, err := protojson.Marshal(next)
@@ -112,8 +111,8 @@ func (s *Store) CompareAndSwapCloudSubscription(ctx context.Context, workspace s
 	if err := lockSeatQuota(ctx, tx, workspace); err != nil {
 		return false, err
 	}
-	eligible, err := s.lockBillingWorkspace(ctx, tx, workspace, true)
-	if err != nil || !eligible {
+	terms, err := s.lockBillingWorkspace(ctx, tx, workspace)
+	if err != nil || terms == nil || !terms.Cloud {
 		return false, err
 	}
 	var result sql.Result

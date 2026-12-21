@@ -9,9 +9,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
-	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -33,16 +31,16 @@ func checkStoredWorkspaceLogo(t *testing.T, currentID string) {
 	user := &store.UserMessage{Email: "admin@example.com"}
 	ctx := context.WithValue(t.Context(), common.UserContextKey, user)
 	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, currentID)
-	_, stores, _ := testcontainer.NewMetadataDB(t)
+	subscription, _ := newTestSubscriptionService(t, true)
+	stores, licenses := subscription.store, subscription.licenseService
 	profile := &config.Profile{Mode: mode, SaaS: true}
-	licenses, err := enterprise.NewLicenseService(mode, stores, true, "")
-	require.NoError(t, err)
 	service := NewWorkspaceService(stores, nil, profile, licenses, nil)
 	actuator := NewActuatorService(stores, profile, licenses, nil)
 	for id, version := range map[string]storepb.WorkspacePayload_PricingVersion{
 		"cloud":         storepb.WorkspacePayload_CLOUD,
 		"legacy":        storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
 		"team":          storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
+		"licensed":      storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
 		"future-name":   storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED,
 		"future-number": 999,
 	} {
@@ -52,7 +50,8 @@ func checkStoredWorkspaceLogo(t *testing.T, currentID string) {
 		}, user.Email)
 		require.NoError(t, err)
 	}
-	_, err = stores.UpsertSubscription(ctx, "team", &storepb.SubscriptionPayload{
+	installTestLicense(ctx, t, licenses, "licensed", v1pb.PlanType_ENTERPRISE)
+	_, err := stores.UpsertSubscription(ctx, "team", &storepb.SubscriptionPayload{
 		Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_ACTIVE,
 	})
 	require.NoError(t, err)
@@ -60,13 +59,14 @@ func checkStoredWorkspaceLogo(t *testing.T, currentID string) {
 	require.NoError(t, err)
 	_, err = stores.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = payload || '{"futureField":true}' WHERE resource_id = 'legacy'`)
 	require.NoError(t, err)
-	_, err = stores.GetWorkspacePricingVersion(ctx, "future-name")
+	_, err = stores.GetSaaSTerms(ctx, "future-name")
 	require.Error(t, err)
 
 	wantLogos := map[string]string{
 		"workspaces/cloud":         "",
 		"workspaces/legacy":        "",
-		"workspaces/team":          testWorkspaceLogo,
+		"workspaces/team":          "",
+		"workspaces/licensed":      testWorkspaceLogo,
 		"workspaces/future-name":   "",
 		"workspaces/future-number": "",
 	}
@@ -89,7 +89,7 @@ func checkStoredWorkspaceLogo(t *testing.T, currentID string) {
 	features, err := actuator.getUsedFeatures(ctx, currentID)
 	require.NoError(t, err)
 	require.NotContains(t, features, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO)
-	features, err = actuator.getUsedFeatures(ctx, "team")
+	features, err = actuator.getUsedFeatures(ctx, "licensed")
 	require.NoError(t, err)
 	require.Contains(t, features, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO)
 

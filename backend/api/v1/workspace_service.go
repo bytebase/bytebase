@@ -305,19 +305,15 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check subscription"))
 	}
-	if sub != nil && !sub.IsSettledHistory() && (!cloud || sub.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot cancel a subscription that does not match workspace billing"))
-	}
-	if cloud {
-		if sub != nil && sub.Payload.Status != storepb.SubscriptionPayload_CANCELED {
-			if err := s.closeCloudBilling(ctx, user, sub); err != nil {
-				return nil, err
-			}
+	if sub != nil && !sub.IsSettled() {
+		if !cloud || !sub.AllowsCloudBilling() {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot cancel a subscription that does not match workspace billing"))
 		}
-		err = s.store.DeleteCloudWorkspace(ctx, workspaceID)
-	} else {
-		err = s.store.DeleteTierWorkspace(ctx, workspaceID, sub)
+		if err := s.closeCloudBilling(ctx, user, sub); err != nil {
+			return nil, err
+		}
 	}
+	err = s.store.DeleteCloudWorkspace(ctx, workspaceID)
 	if errors.Is(err, store.ErrCloudBillingUnresolved) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cancel the subscription and wait for cancellation to complete before deleting this workspace"))
 	}

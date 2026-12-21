@@ -25,13 +25,23 @@ func TestUnresolvedBillingIsNotManagedAsCloud(t *testing.T) {
 		payload *storepb.SubscriptionPayload
 	}{
 		{"active", &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_ACTIVE, StripeSubscriptionId: "sub_old"}},
+		{"paused", &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_ENTERPRISE, Status: storepb.SubscriptionPayload_PAUSED, StripeSubscriptionId: "sub_old"}},
 		{"open", &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_TEAM, StripeCheckoutSessionId: "cs_old"}},
 		{"replacing", &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_CANCELED, StripeCheckoutSessionId: "cs_old"}},
+		{"cloud-replacing", &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_CANCELED, StripeCheckoutSessionId: "cs_old"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.WithValue(create(t, tc.name), common.UserContextKey, &store.UserMessage{Email: "buyer@example.com"})
 			before, err := s.store.UpsertSubscription(ctx, tc.name, tc.payload)
 			require.NoError(t, err)
+			current, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+			require.NoError(t, err)
+			require.Equal(t, v1pb.PlanType_CLOUD, current.Msg.Plan)
+			require.Equal(t, int32(10), current.Msg.Seats)
+			offers, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
+			require.NoError(t, err)
+			require.Len(t, offers.Msg.Plans, 1)
+			require.False(t, offers.Msg.Plans[0].SelfServicePurchase)
 			for _, plan := range []v1pb.PlanType{v1pb.PlanType_TEAM, v1pb.PlanType_CLOUD} {
 				_, err = s.CreatePurchase(ctx, connect.NewRequest(&v1pb.CreatePurchaseRequest{Plan: plan, Interval: v1pb.BillingInterval_MONTH, Seats: 12}))
 				require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
@@ -50,6 +60,23 @@ func TestUnresolvedBillingIsNotManagedAsCloud(t *testing.T) {
 			require.True(t, proto.Equal(before.Payload, after.Payload))
 		})
 	}
+}
+
+func TestSignedLicenseBlocksCloudCheckoutButNotSettledDeletion(t *testing.T) {
+	s, create := newTestSubscriptionService(t, true)
+	const workspace = "licensed"
+	ctx := create(t, workspace)
+	installTestLicense(ctx, t, s.licenseService, workspace, v1pb.PlanType_ENTERPRISE)
+	current, err := s.store.UpsertSubscription(ctx, workspace, &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_CANCELED,
+	})
+	require.NoError(t, err)
+	ok, err := s.store.CompareAndSwapCloudSubscription(ctx, workspace, current, &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_CLOUD, CloudCheckoutId: "checkout", Seat: 12,
+	})
+	require.NoError(t, err)
+	require.False(t, ok)
+	require.NoError(t, s.store.DeleteCloudWorkspace(ctx, workspace))
 }
 
 func TestUnresolvedCheckoutAcrossTrialExpiry(t *testing.T) {

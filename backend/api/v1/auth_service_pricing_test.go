@@ -199,18 +199,19 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 		_, err = s.validateLoginPermissions(ctx, user, "future", &v1pb.LoginRequest{MfaTempToken: &temp})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	})
-	t.Run("paused tier without a license retains Free behavior", func(t *testing.T) {
+	t.Run("a paused billing record cannot disable Cloud password and MFA policies", func(t *testing.T) {
 		_, err := stores.UpsertSubscription(ctx, "legacy", &storepb.SubscriptionPayload{
 			Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_PAUSED,
 		})
 		require.NoError(t, err)
 		restriction, err := getAccountRestriction(ctx, stores, licenses, true, "legacy")
 		require.NoError(t, err)
-		require.Equal(t, int32(8), restriction.GetPasswordRestriction().GetMinLength())
+		require.Equal(t, int32(16), restriction.GetPasswordRestriction().GetMinLength())
 		require.NoError(t, validateEmailWithDomains(ctx, licenses, stores, "legacy", user.Email, false))
 		challenge, err := s.checkMFARequired(ctx, user, "legacy", false, loginAuthMethodPassword)
 		require.NoError(t, err)
-		require.Nil(t, challenge)
+		require.NotNil(t, challenge)
+		require.NotEmpty(t, challenge.Msg.GetMfaTempToken())
 	})
 	t.Run("Cloud retains password and MFA policies without domain restrictions", func(t *testing.T) {
 		restriction, err := getAccountRestriction(ctx, stores, licenses, true, "cloud")

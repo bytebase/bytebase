@@ -17,19 +17,15 @@ func TestUnsettledHistoryBlocksCheckoutAndDeletion(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
-	first, err := f.store.GetSubscriptionByWorkspace(f.ctx, "first")
-	require.NoError(t, err)
-	require.ErrorIs(t, f.store.DeleteTierWorkspace(f.ctx, "second", first), store.ErrCloudBillingUnresolved)
 	for _, payload := range []*storepb.SubscriptionPayload{
 		{Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_ACTIVE},
 		{Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_PAUSED},
 		{Plan: storepb.SubscriptionPayload_TEAM, StripeCheckoutSessionId: "cs_old"},
 		{Plan: storepb.SubscriptionPayload_TEAM, Status: storepb.SubscriptionPayload_CANCELED, StripeCheckoutSessionId: "cs_old"},
+		{Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_CANCELED, StripeCheckoutSessionId: "cs_open"},
 	} {
 		current, err := f.store.UpsertSubscription(f.ctx, "first", payload)
 		require.NoError(t, err)
-		require.ErrorIs(t, f.store.DeleteTierWorkspace(f.ctx, "first", first), store.ErrCloudBillingUnresolved)
-		require.ErrorIs(t, f.store.DeleteTierWorkspace(f.ctx, "first", current), store.ErrCloudBillingUnresolved)
 		require.ErrorIs(t, f.store.DeleteCloudWorkspace(f.ctx, "first"), store.ErrCloudBillingUnresolved)
 		ok, err := f.store.CompareAndSwapCloudSubscription(f.ctx, "first", current, &storepb.SubscriptionPayload{
 			Plan: storepb.SubscriptionPayload_CLOUD, CloudCheckoutId: "checkout", Seat: 12,
