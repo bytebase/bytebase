@@ -262,8 +262,10 @@ export class PlanDetailPage {
     await confirmDialog.getByRole("button", { name: "Run" }).click();
   }
 
+  // Scoped to the section, because the plan header repeats its name.
   getSectionToggle(sectionName: string): Locator {
     return this.page
+      .locator(`#plan-phase-${sectionName.toLowerCase()}`)
       .getByText(sectionName, { exact: true })
       .first()
       .locator("..")

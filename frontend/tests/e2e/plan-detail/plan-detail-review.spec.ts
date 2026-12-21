@@ -64,6 +64,7 @@ import {
   authorMayApprove,
   seedReviewPlan,
   waitForApprovalStatus,
+  waitForRollout,
 } from "./plan-helpers";
 
 test.setTimeout(180_000);
@@ -653,20 +654,22 @@ test.describe("A step held only by a service account", () => {
     await integration.login(serviceAccount.email, serviceAccount.serviceKey);
     await integration.approveIssue(issueName);
     await waitForApprovalStatus(env.api, issueName, ["APPROVED"]);
+    await waitForRollout(env.api, `${env.project}/plans/${planId}`);
 
     await goReview(planId);
     await expect(planPage.reviewBadge("Approved")).toBeVisible({
       timeout: 15_000,
     });
+    const review = page.locator("#plan-phase-review");
     await expect(
-      page.getByText(`Approved by ${serviceAccountTitle}`),
+      review.getByText(`Approved by ${serviceAccountTitle}`),
     ).toBeVisible({ timeout: 15_000 });
     // One mark beside the step, one beside the approval in the activity.
     await expect(
-      page.getByText("Service Account", { exact: true }),
+      review.getByText("Service Account", { exact: true }),
     ).toHaveCount(2);
     await expect(
-      page.getByText(serviceAccountTitle, { exact: true }),
+      review.getByText(serviceAccountTitle, { exact: true }),
     ).toBeVisible();
   });
 });
@@ -2144,11 +2147,11 @@ test.describe("Inline comments open with review submission, plain comments stay 
       await expect(planPage.statementEditor).not.toHaveClass(/bb-thread-creatable/);
       await planPage.hoverStatementLine(2);
       await expect(planPage.addThreadGlyph).toHaveCount(0);
-      await expect(planPage.composerTrigger).toHaveCount(0);
+      // General comments are open from the draft onward.
+      await expect(planPage.composerTrigger).toBeVisible();
 
       await submitDraftForReviewViaUI(page);
       await expect(planPage.statementEditor).toHaveClass(/bb-thread-creatable/, { timeout: 15_000 });
-      await expect(planPage.composerTrigger).toBeVisible();
       await planPage.hoverStatementLine(2);
       await expect(planPage.addThreadGlyph).toBeVisible();
     });
@@ -2158,7 +2161,7 @@ test.describe("Inline comments open with review submission, plain comments stay 
       await planPage.composerEditor.fill(plainText);
       await planPage.composerSubmitButton.click();
       const timeline = page.locator("#plan-phase-review");
-      const plain = timeline.getByText(plainText, { exact: true });
+      const plain = timeline.getByRole("listitem").getByText(plainText, { exact: true });
       await expect(plain).toBeVisible({ timeout: 15_000 });
       // Not a thread: no card, and no Reply / Resolve on its row.
       await expect(timeline.getByTestId("comment-thread").filter({ hasText: plainText })).toHaveCount(0);
