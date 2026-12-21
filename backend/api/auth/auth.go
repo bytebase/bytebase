@@ -346,8 +346,8 @@ func verifyWorkspaceMembership(ctx context.Context, stores *store.Store, profile
 				}
 				// Check group membership.
 				if strings.HasPrefix(member, common.GroupPrefix) {
-					groupMembers, _ := stores.GetGroupMembersSnapshot(ctx, workspaceID, member)
-					if groupMembers != nil && groupMembers[userMember] {
+					groupNames, _ := stores.GetMemberGroupNamesSnapshot(ctx, workspaceID, userMember)
+					if groupNames[member] {
 						return nil
 					}
 				}

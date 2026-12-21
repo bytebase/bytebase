@@ -118,11 +118,11 @@ func (m *Manager) policyGrants(ctx context.Context, p permission.Permission, use
 		perms, _ := m.GetPermissions(ctx, workspaceID, role)
 		return perms
 	}
-	getGroupMembers := func(groupName string) map[string]bool {
-		members, _ := m.store.GetGroupMembersSnapshot(ctx, workspaceID, groupName)
-		return members
+	getUserGroups := func() map[string]bool {
+		groupNames, _ := m.store.GetMemberGroupNamesSnapshot(ctx, workspaceID, formatUserNameByType(user))
+		return groupNames
 	}
-	return check(user, p, policy, getPermissions, getGroupMembers, skipAllUsers, projectWideOnly)
+	return check(user, p, policy, getPermissions, getUserGroups, skipAllUsers, projectWideOnly)
 }
 
 func (m *Manager) ReloadCache(_ context.Context) error {
@@ -153,7 +153,7 @@ func (m *Manager) BatchGetUserGroups(ctx context.Context, workspaceID string, us
 	return m.store.BatchGetUserGroupsSnapshot(ctx, workspaceID, userNames)
 }
 
-func check(user *store.UserMessage, p permission.Permission, policy *storepb.IamPolicy, getPermissions func(role string) map[permission.Permission]bool, getGroupMembers func(groupName string) map[string]bool, skipAllUsers bool, projectWideOnly bool) bool {
+func check(user *store.UserMessage, p permission.Permission, policy *storepb.IamPolicy, getPermissions func(role string) map[permission.Permission]bool, getUserGroups func() map[string]bool, skipAllUsers bool, projectWideOnly bool) bool {
 	userName := formatUserNameByType(user)
 
 	for _, binding := range policy.GetBindings() {
@@ -181,7 +181,7 @@ func check(user *store.UserMessage, p permission.Permission, policy *storepb.Iam
 			if member == userName {
 				return true
 			}
-			if strings.HasPrefix(member, common.GroupPrefix) && getGroupMembers(member)[userName] {
+			if strings.HasPrefix(member, common.GroupPrefix) && getUserGroups()[member] {
 				return true
 			}
 		}
