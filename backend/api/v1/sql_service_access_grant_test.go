@@ -114,8 +114,7 @@ func TestAccessGrantDoesNotExemptExplain(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &SQLService{store: stores, iamManager: iamManager}
 	instance := &store.InstanceMessage{ResourceID: "test", Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
 	database := &store.DatabaseMessage{ProjectID: "grant-project", InstanceID: "test", DatabaseName: "db"}

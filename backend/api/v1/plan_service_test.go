@@ -227,8 +227,7 @@ func TestGetProjectIDsSearchFilter(t *testing.T) {
 		{"workspace allUsers in SaaS", true, "dev@example.com", common.AllUsers, devProjects},
 	} {
 		setPolicy(storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), binding("roles/workspaceAdmin", tc.workspaceMember, ""))
-		iamManager, err := iam.NewManager(stores, nil, tc.saas)
-		require.NoError(t, err)
+		iamManager := iam.NewManager(stores, tc.saas)
 		user := &store.UserMessage{Email: tc.email}
 
 		got, err := getProjectIDsSearchFilter(ctx, user, permission.IssuesGet, iamManager, stores)

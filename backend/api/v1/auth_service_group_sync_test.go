@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -20,9 +19,7 @@ func TestSyncUserGroupsSeatChanges(t *testing.T) {
 	subscriptions, createWorkspace := newTestSubscriptionService(t, false)
 	ctx := createWorkspace(t, workspace)
 	stores, licenses := subscriptions.store, subscriptions.licenseService
-	manager, err := iam.NewManager(stores, licenses, false)
-	require.NoError(t, err)
-	service := &AuthService{store: stores, iamManager: manager}
+	service := &AuthService{store: stores}
 
 	alice := &store.UserMessage{Email: "alice@example.com"}
 	bob := &store.UserMessage{Email: "bob@example.com"}
@@ -34,7 +31,7 @@ func TestSyncUserGroupsSeatChanges(t *testing.T) {
 		_, err := stores.CreateGroup(ctx, &store.GroupMessage{Workspace: workspace, ID: id, Email: id + "@example.com", Payload: payload})
 		require.NoError(t, err)
 	}
-	_, _, err = stores.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
+	_, _, err := stores.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
 		Workspace: workspace, ResourceType: storepb.Policy_WORKSPACE, Resource: common.FormatWorkspace(workspace),
 		Policy: &storepb.IamPolicy{Bindings: []*storepb.Binding{
 			{Role: "roles/workspaceAdmin", Members: []string{"users/admin@example.com"}},
@@ -48,7 +45,7 @@ func TestSyncUserGroupsSeatChanges(t *testing.T) {
 
 	checkMembership := func(user *store.UserMessage, want string) {
 		t.Helper()
-		groups, err := manager.GetUserGroups(ctx, workspace, user.Email)
+		groups, err := stores.GetUserGroupsSnapshot(ctx, workspace, common.FormatUserEmail(user.Email))
 		require.NoError(t, err)
 		require.Equal(t, []string{"groups/" + want + "@example.com"}, groups)
 	}

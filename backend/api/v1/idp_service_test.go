@@ -20,7 +20,7 @@ func TestCloudIdentityProviders(t *testing.T) {
 	subscription, _ := newTestSubscriptionService(t, true)
 	stores, licenses := subscription.store, subscription.licenseService
 	profile := &config.Profile{SaaS: true, ExternalURL: "https://example.com"}
-	auth := NewAuthService(stores, "test-secret", licenses, profile, nil)
+	auth := NewAuthService(stores, "test-secret", licenses, profile)
 	service := NewIdentityProviderService(stores, licenses, profile)
 	createWorkspaceWithProvider := func(t *testing.T, stores *store.Store, ws string) {
 		t.Helper()
@@ -70,7 +70,7 @@ func TestCloudIdentityProviders(t *testing.T) {
 
 		local, _ := newTestSubscriptionService(t, false)
 		createWorkspaceWithProvider(t, local.store, "legacy")
-		localAuth := NewAuthService(local.store, "test-secret", local.licenseService, local.profile, nil)
+		localAuth := NewAuthService(local.store, "test-secret", local.licenseService, local.profile)
 		check(localAuth)
 		installTestLicense(ctx, t, local.licenseService, "legacy", v1pb.PlanType_ENTERPRISE)
 		check(localAuth)

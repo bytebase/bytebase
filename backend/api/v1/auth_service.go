@@ -20,7 +20,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/config"
-	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -90,17 +89,15 @@ type AuthService struct {
 	secret         string
 	licenseService *enterprise.LicenseService
 	profile        *config.Profile
-	iamManager     *iam.Manager
 }
 
 // NewAuthService creates a new AuthService.
-func NewAuthService(store *store.Store, secret string, licenseService *enterprise.LicenseService, profile *config.Profile, iamManager *iam.Manager) *AuthService {
+func NewAuthService(store *store.Store, secret string, licenseService *enterprise.LicenseService, profile *config.Profile) *AuthService {
 	return &AuthService{
 		store:          store,
 		secret:         secret,
 		licenseService: licenseService,
 		profile:        profile,
-		iamManager:     iamManager,
 	}
 }
 
@@ -1105,7 +1102,7 @@ func (s *AuthService) switchWorkspaceInternal(ctx context.Context, user *store.U
 		response.Token = token
 	}
 
-	v1User, err := convertToUser(ctx, s.iamManager, user)
+	v1User, err := convertToUser(ctx, s.store, user)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to convert user"))
 	}
@@ -1146,7 +1143,7 @@ func (s *AuthService) finalizeLogin(ctx context.Context, header http.Header, web
 			slog.Error("failed to update user profile", log.BBError(err), slog.String("user", user.Email))
 		}
 
-		v1User, err := convertToUser(ctx, s.iamManager, user)
+		v1User, err := convertToUser(ctx, s.store, user)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
 		}

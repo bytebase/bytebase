@@ -217,13 +217,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 		return nil, errors.Wrap(err, "failed to get auth secret")
 	}
 
-	s.iamManager, err = iam.NewManager(stores, s.licenseService, profile.SaaS)
-	if err := s.iamManager.ReloadCache(ctx); err != nil {
-		return nil, errors.Wrapf(err, "failed to reload iam cache")
-	}
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to create iam manager")
-	}
+	s.iamManager = iam.NewManager(stores, profile.SaaS)
 	s.webhookManager = webhook.NewManager(stores, profile)
 	s.dbFactory = dbfactory.New(s.store, s.licenseService)
 
@@ -282,7 +276,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	// LSP server.
 	s.lspServer = lsp.NewServer(s.store, profile, secret, s.bus, s.iamManager, s.licenseService)
 
-	directorySyncServer := directorysync.NewService(s.store, s.licenseService, s.iamManager, profile)
+	directorySyncServer := directorysync.NewService(s.store, s.licenseService, profile)
 	oauth2Service := oauth2.NewService(stores, profile, secret)
 
 	stripeWebhookHandler := stripeapi.NewWebhookHandler(s.store, s.licenseService, profile.StripeWebhookSecret)

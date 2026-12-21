@@ -139,7 +139,7 @@ func (s *Store) GetRole(ctx context.Context, find *FindRoleMessage) (*RoleMessag
 // GetRoleSnapshot returns a role by ID with snapshot reads (with cache).
 // Trades consistency for performance.
 func (s *Store) GetRoleSnapshot(ctx context.Context, workspaceID string, resourceID string) (*RoleMessage, error) {
-	if v, ok := s.rolesCache.Get(resourceID); ok {
+	if v, ok := s.rolesCache.Get(resourceID); ok && s.enableCache {
 		return v, nil
 	}
 	return s.GetRole(ctx, &FindRoleMessage{Workspace: workspaceID, ResourceID: &resourceID})

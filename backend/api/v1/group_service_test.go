@@ -37,8 +37,7 @@ func TestSearchGroups(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &GroupService{store: stores, iamManager: iamManager}
 
 	as := func(email string) context.Context {

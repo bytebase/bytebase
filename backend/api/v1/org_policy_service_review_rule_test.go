@@ -182,8 +182,7 @@ func TestReviewRulePolicyService(t *testing.T) {
 	t.Parallel()
 	ctx := issueServiceTestContext()
 	stores := setupIssueServiceTestStore(ctx, t)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := NewOrgPolicyService(stores, nil, iamManager)
 
 	const (

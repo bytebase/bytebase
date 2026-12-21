@@ -32,8 +32,7 @@ func setupSemanticTypeTestService(t *testing.T, enableCache bool, roles map[stri
 		})
 		require.NoError(t, err)
 	}
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	return &SettingService{store: stores, iamManager: iamManager, profile: &config.Profile{}}, stores
 }
 

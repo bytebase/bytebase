@@ -243,8 +243,7 @@ func TestPrepareSampleProjectInstanceAdditionalLifecycleCoverage(t *testing.T) {
 	runner := samplerunner.NewRunner(fixture.manager)
 
 	t.Run("ACL denies callers without project permission", func(t *testing.T) {
-		iamManager, err := iam.NewManager(fixture.store, nil, true)
-		require.NoError(t, err)
+		iamManager := iam.NewManager(fixture.store, true)
 		aclInterceptor := apiv1.NewACLInterceptor(fixture.store, "", iamManager, fixture.profile)
 		injectIdentity := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 			return func(requestCtx context.Context, request connect.AnyRequest) (connect.AnyResponse, error) {
@@ -262,7 +261,7 @@ func TestPrepareSampleProjectInstanceAdditionalLifecycleCoverage(t *testing.T) {
 		t.Cleanup(server.Close)
 		client := v1connect.NewInstanceServiceClient(server.Client(), server.URL)
 
-		_, err = client.PrepareSampleProjectInstance(context.Background(), connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
+		_, err := client.PrepareSampleProjectInstance(context.Background(), connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
 			Parent: common.FormatProject(fixture.projectID),
 		}))
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))

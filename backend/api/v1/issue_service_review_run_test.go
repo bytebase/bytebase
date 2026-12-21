@@ -443,8 +443,7 @@ func TestReviewStartsWhenTheSQLIsSubmittedOrChanged(t *testing.T) {
 	setAIReviewForTest(ctx, t, stores, true)
 
 	issueService := newIssueServiceForTest(t, stores)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	planService := NewPlanService(stores, issueService.bus, iamManager, nil, &config.Profile{SQLReviewV2: true})
 	getRun := func(issueUID int64) *store.ReviewRunMessage {
 		t.Helper()
@@ -508,8 +507,7 @@ func TestAIReviewStartsOnADraft(t *testing.T) {
 	issueService := newIssueServiceForTest(t, stores)
 	issueService.profile = &config.Profile{}
 	issueService.licenseService = newEnterpriseLicenseService(ctx, t, stores)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	planService := NewPlanService(stores, issueService.bus, iamManager, issueService.licenseService, &config.Profile{})
 	getRun := func(issueUID int64) *store.ReviewRunMessage {
 		t.Helper()
@@ -807,8 +805,7 @@ func TestUpdatePlanStartsTheReviewBeforeTheChecks(t *testing.T) {
 
 	b, err := bus.New()
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := NewPlanService(stores, b, iamManager, nil, &config.Profile{SQLReviewV2: true})
 	// Unbuffered and not yet received, so either signal blocks the update: a
 	// slot not reset before the first signal stays DONE until the listener

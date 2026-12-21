@@ -334,8 +334,7 @@ func newIssueServiceForTest(t *testing.T, stores *store.Store) *IssueService {
 
 	b, err := bus.New()
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	return NewIssueService(stores, webhook.NewManager(stores, nil), b, nil, iamManager, &config.Profile{SQLReviewV2: true})
 }
 
@@ -419,16 +418,36 @@ func TestSetNextApproverRolesThroughGroups(t *testing.T) {
 	}
 
 	service := &IssueService{store: stores}
-	roles := func() []store.ProjectRole {
-		find := &store.FindIssueMessage{ProjectIDs: []string{"project-a", "project-b"}}
+	roles := func(projectIDs ...string) []store.ProjectRole {
+		find := &store.FindIssueMessage{ProjectIDs: projectIDs}
 		require.NoError(t, service.setNextApproverRoles(ctx, find, &store.UserMessage{Email: "dev@example.com", Type: storepb.PrincipalType_END_USER}))
 		return *find.NextApproverRoles
 	}
 	developer := store.ProjectRole{ProjectID: "project-b", Role: "roles/projectDeveloper"}
-	require.ElementsMatch(t, []store.ProjectRole{{ProjectID: "project-a", Role: "roles/projectOwner"}, developer}, roles())
+	require.ElementsMatch(t, []store.ProjectRole{{ProjectID: "project-a", Role: "roles/projectOwner"}, developer}, roles("project-a", "project-b"))
 
 	// Leaving a group takes effect at once on the replica that made the change.
 	_, err = stores.UpdateGroup(ctx, &store.UpdateGroupMessage{ID: "dba", Workspace: "default", Payload: &storepb.GroupPayload{}})
 	require.NoError(t, err)
-	require.ElementsMatch(t, []store.ProjectRole{developer}, roles())
+	require.ElementsMatch(t, []store.ProjectRole{developer}, roles("project-a", "project-b"))
+
+	// HA does not cache groups, so they are looked up once, not once per project.
+	// Every query that reads user_group advances the sequence.
+	_, err = db.ExecContext(ctx, `
+		CREATE SEQUENCE group_loads MINVALUE 0 START 0;
+		SELECT nextval('group_loads');
+		ALTER TABLE user_group RENAME TO user_group_table;
+		CREATE VIEW user_group AS SELECT * FROM user_group_table WHERE (SELECT nextval('group_loads')) > 0;
+	`)
+	require.NoError(t, err)
+	groupLoads := func(projectIDs ...string) int {
+		var before, after int
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT last_value FROM group_loads`).Scan(&before))
+		require.Equal(t, []store.ProjectRole{developer}, roles(projectIDs...))
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT last_value FROM group_loads`).Scan(&after))
+		return after - before
+	}
+	one := groupLoads("project-b")
+	require.Positive(t, one)
+	require.Equal(t, one, groupLoads("project-a", "project-b"))
 }

@@ -74,7 +74,7 @@ func (s *UserService) GetUser(ctx context.Context, request *connect.Request[v1pb
 	if len(users) == 0 {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user %q not found", email))
 	}
-	v1User, err := convertToUser(ctx, s.iamManager, users[0])
+	v1User, err := convertToUser(ctx, s.store, users[0])
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
 	}
@@ -119,7 +119,7 @@ func (s *UserService) BatchGetUsers(ctx context.Context, request *connect.Reques
 		}
 		orderedUsers = append(orderedUsers, user)
 	}
-	v1Users, err := convertToUsers(ctx, s.iamManager, orderedUsers)
+	v1Users, err := convertToUsers(ctx, s.store, orderedUsers)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert users"))
 	}
@@ -133,7 +133,7 @@ func (s *UserService) GetCurrentUser(ctx context.Context, _ *connect.Request[emp
 	if !ok || user == nil {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("authenticated user not found"))
 	}
-	v1User, err := convertToUser(ctx, s.iamManager, user)
+	v1User, err := convertToUser(ctx, s.store, user)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
 	}
@@ -198,7 +198,7 @@ func (s *UserService) ListUsers(ctx context.Context, request *connect.Request[v1
 		}
 	}
 
-	v1Users, err := convertToUsers(ctx, s.iamManager, users)
+	v1Users, err := convertToUsers(ctx, s.store, users)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert users"))
 	}
@@ -274,7 +274,7 @@ func (s *UserService) CreateUser(ctx context.Context, request *connect.Request[v
 		return nil, membershipWriteError(errors.Wrap(err, "failed to create user"))
 	}
 
-	userResponse, err := convertToUser(ctx, s.iamManager, user)
+	userResponse, err := convertToUser(ctx, s.store, user)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
 	}
@@ -422,7 +422,7 @@ func (s *UserService) UpdateUser(ctx context.Context, request *connect.Request[v
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update user"))
 	}
 
-	userResponse, err := convertToUser(ctx, s.iamManager, user)
+	userResponse, err := convertToUser(ctx, s.store, user)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
 	}
@@ -558,7 +558,7 @@ func (s *UserService) UndeleteUser(ctx context.Context, request *connect.Request
 		return nil, membershipWriteError(err)
 	}
 
-	v1User, err := convertToUser(ctx, s.iamManager, user)
+	v1User, err := convertToUser(ctx, s.store, user)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
 	}
@@ -624,7 +624,7 @@ func (s *UserService) UpdateEmail(ctx context.Context, request *connect.Request[
 		return nil, membershipWriteError(errors.Wrap(err, "failed to update user email"))
 	}
 
-	v1User, err := convertToUser(ctx, s.iamManager, user)
+	v1User, err := convertToUser(ctx, s.store, user)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
 	}
@@ -1388,15 +1388,15 @@ func firstTimeEnrollmentProofError(err error, rotation bool, credential *v1pb.Cr
 }
 
 func (s *UserService) convertUserResponse(ctx context.Context, user *store.UserMessage) (*connect.Response[v1pb.User], error) {
-	v1User, err := convertToUser(ctx, s.iamManager, user)
+	v1User, err := convertToUser(ctx, s.store, user)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
 	}
 	return connect.NewResponse(v1User), nil
 }
 
-func convertToUser(ctx context.Context, iamManager *iam.Manager, user *store.UserMessage) (*v1pb.User, error) {
-	v1Users, err := convertToUsers(ctx, iamManager, []*store.UserMessage{user})
+func convertToUser(ctx context.Context, stores *store.Store, user *store.UserMessage) (*v1pb.User, error) {
+	v1Users, err := convertToUsers(ctx, stores, []*store.UserMessage{user})
 	if err != nil {
 		return nil, err
 	}
@@ -1407,13 +1407,13 @@ func convertToUser(ctx context.Context, iamManager *iam.Manager, user *store.Use
 // enrollment state never appears here: the pending TOTP seed and recovery codes
 // are returned exactly once, by StartMFAEnrollment, and a read that carried
 // either would hand a reader the account's second factor.
-func convertToUsers(ctx context.Context, iamManager *iam.Manager, users []*store.UserMessage) ([]*v1pb.User, error) {
+func convertToUsers(ctx context.Context, stores *store.Store, users []*store.UserMessage) ([]*v1pb.User, error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	userNames := make([]string, 0, len(users))
 	for _, user := range users {
 		userNames = append(userNames, common.FormatUserEmail(user.Email))
 	}
-	userGroups, err := iamManager.BatchGetUserGroups(ctx, workspaceID, userNames)
+	userGroups, err := stores.BatchGetUserGroupsSnapshot(ctx, workspaceID, userNames)
 	if err != nil {
 		return nil, err
 	}

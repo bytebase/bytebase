@@ -3,34 +3,27 @@ package iam
 import (
 	"context"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
-	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
 type Manager struct {
-	store          *store.Store
-	licenseService *enterprise.LicenseService
-	saas           bool
+	store *store.Store
+	saas  bool
 }
 
-func NewManager(store *store.Store, licenseService *enterprise.LicenseService, saas bool) (*Manager, error) {
-	m := &Manager{
-		store:          store,
-		licenseService: licenseService,
-		saas:           saas,
-	}
-	return m, nil
+func NewManager(store *store.Store, saas bool) *Manager {
+	return &Manager{store: store, saas: saas}
 }
 
 // Check if the user has permission on the resource hierarchy.
@@ -71,8 +64,9 @@ func (m *Manager) GetProjectsWithPermission(ctx context.Context, p permission.Pe
 	if err != nil {
 		return nil, err
 	}
+	policyGrants := m.newPolicyChecker(ctx, p, user, workspaceID)
 	for projectID, policy := range policies {
-		granted[projectID] = m.policyGrants(ctx, p, user, workspaceID, policy, false /* skipAllUsers */, false /* projectWideOnly */)
+		granted[projectID] = policyGrants(policy, false /* skipAllUsers */, false /* projectWideOnly */)
 	}
 	return granted, nil
 }
@@ -82,8 +76,9 @@ func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission
 	if err != nil {
 		return false, err
 	}
+	policyGrants := m.newPolicyChecker(ctx, p, user, workspaceID)
 	// In SaaS mode, skip allUsers for workspace-level IAM (members must be explicit).
-	if m.policyGrants(ctx, p, user, workspaceID, policyMessage.Policy, m.saas, projectWideOnly) {
+	if policyGrants(policyMessage.Policy, m.saas, projectWideOnly) {
 		return true, nil
 	}
 
@@ -104,7 +99,7 @@ func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission
 			return false, err
 		}
 		// Project-level: allUsers means "all workspace members", which is safe.
-		if !m.policyGrants(ctx, p, user, workspaceID, policyMessage.Policy, false /* skipAllUsers */, projectWideOnly) {
+		if !policyGrants(policyMessage.Policy, false /* skipAllUsers */, projectWideOnly) {
 			return false, nil
 		}
 	}
@@ -112,27 +107,31 @@ func (m *Manager) doCheckPermission(ctx context.Context, p permission.Permission
 	return len(projectIDs) > 0, nil
 }
 
-// policyGrants reports whether one policy grants the user the permission. A role
-// or group that cannot be looked up grants nothing.
-func (m *Manager) policyGrants(ctx context.Context, p permission.Permission, user *store.UserMessage, workspaceID string, policy *storepb.IamPolicy, skipAllUsers bool, projectWideOnly bool) bool {
+// newPolicyChecker returns a function that reports whether one policy grants the
+// user the permission. A role or group that cannot be looked up grants nothing.
+// In HA every lookup reads the database, so the function looks up the user's
+// groups and each role once, however many policies it checks.
+func (m *Manager) newPolicyChecker(ctx context.Context, p permission.Permission, user *store.UserMessage, workspaceID string) func(policy *storepb.IamPolicy, skipAllUsers bool, projectWideOnly bool) bool {
+	rolePermissions := map[string]map[permission.Permission]bool{}
 	getPermissions := func(role string) map[permission.Permission]bool {
-		perms, _ := m.GetPermissions(ctx, workspaceID, role)
+		perms, ok := rolePermissions[role]
+		if !ok {
+			perms, _ = m.GetPermissions(ctx, workspaceID, role)
+			rolePermissions[role] = perms
+		}
 		return perms
 	}
-	getUserGroups := func() map[string]bool {
+	getUserGroups := sync.OnceValue(func() map[string]bool {
 		groupNames, _ := m.store.GetMemberGroupNamesSnapshot(ctx, workspaceID, formatUserNameByType(user))
 		return groupNames
+	})
+	return func(policy *storepb.IamPolicy, skipAllUsers bool, projectWideOnly bool) bool {
+		return check(user, p, policy, getPermissions, getUserGroups, skipAllUsers, projectWideOnly)
 	}
-	return check(user, p, policy, getPermissions, getUserGroups, skipAllUsers, projectWideOnly)
-}
-
-func (m *Manager) ReloadCache(_ context.Context) error {
-	m.store.PurgeGroupCaches()
-	return nil
 }
 
 // GetPermissions returns all permissions for the given role.
-// Role format is roles/{role}.
+// Role format is roles/{role}. The caller must not modify the result.
 func (m *Manager) GetPermissions(ctx context.Context, workspaceID string, roleName string) (map[permission.Permission]bool, error) {
 	resourceID := strings.TrimPrefix(roleName, "roles/")
 	role, err := m.store.GetRoleSnapshot(ctx, workspaceID, resourceID)
@@ -142,16 +141,7 @@ func (m *Manager) GetPermissions(ctx context.Context, workspaceID string, roleNa
 	if role == nil {
 		return nil, nil
 	}
-	return maps.Clone(role.Permissions), nil
-}
-
-func (m *Manager) GetUserGroups(ctx context.Context, workspaceID string, email string) ([]string, error) {
-	return m.store.GetUserGroupsSnapshot(ctx, workspaceID, common.FormatUserEmail(email))
-}
-
-// BatchGetUserGroups returns the groups of each user, keyed by user name "users/{email}".
-func (m *Manager) BatchGetUserGroups(ctx context.Context, workspaceID string, userNames []string) (map[string][]string, error) {
-	return m.store.BatchGetUserGroupsSnapshot(ctx, workspaceID, userNames)
+	return role.Permissions, nil
 }
 
 func check(user *store.UserMessage, p permission.Permission, policy *storepb.IamPolicy, getPermissions func(role string) map[permission.Permission]bool, getUserGroups func() map[string]bool, skipAllUsers bool, projectWideOnly bool) bool {

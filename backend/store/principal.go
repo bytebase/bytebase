@@ -1119,29 +1119,10 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 			  SELECT 1
 			  FROM jsonb_array_elements(payload->'members') AS member
 			  WHERE member->>'member' = $1
-		  )
-		RETURNING email`
-
-	rows, err = tx.QueryContext(ctx, userGroupSQL, oldUserRef, newUserRef)
-	if err != nil {
+		  )`
+	if _, err := tx.ExecContext(ctx, userGroupSQL, oldUserRef, newUserRef); err != nil {
 		return nil, errors.Wrapf(err, "failed to update user_group memberships")
 	}
-	defer rows.Close()
-
-	var invalidatedGroupEmails []string
-	for rows.Next() {
-		var email sql.NullString
-		if err := rows.Scan(&email); err != nil {
-			return nil, errors.Wrapf(err, "failed to scan updated group")
-		}
-		if email.Valid {
-			invalidatedGroupEmails = append(invalidatedGroupEmails, email.String)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
 
 	// 5. Update Audit Logs
 	// Update the audit log principal reference.
@@ -1177,9 +1158,7 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 	}
 
 	// Purge all group caches — email change is rare and affects groups cross-workspace.
-	if len(invalidatedGroupEmails) > 0 {
-		s.PurgeGroupCaches()
-	}
+	s.PurgeGroupCaches()
 
 	// Re-populate user cache
 	s.userEmailCache.Add(updatedUser.Email, updatedUser)

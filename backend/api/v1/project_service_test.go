@@ -778,8 +778,7 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-group"), "groups/team@example.com", "roles/projectDeveloper")
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-all-users"), common.AllUsers, "roles/projectViewer")
 
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &ProjectService{store: stores, iamManager: iamManager}
 	callerContext := func(email string) context.Context {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
@@ -824,6 +823,64 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 		}
 		require.Equal(t, want, search(email, ""), email)
 	}
+}
+
+// HA caches neither groups nor roles, so a lookup per project would send
+// thousands of queries.
+func TestProjectPermissionLookupsDoNotGrowWithProjects(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	const projectCount = 20
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO role (resource_id, workspace, name, description, permissions) VALUES ('reader', 'default', 'Reader', '', '{"permissions": ["bb.projects.get"]}');
+	`)
+	require.NoError(t, err)
+	var projectIDs []string
+	for i := range projectCount {
+		id := fmt.Sprintf("project-%d", i)
+		projectIDs = append(projectIDs, id)
+		_, err := db.ExecContext(ctx, `INSERT INTO project (resource_id, workspace, name) VALUES ($1, 'default', $1)`, id)
+		require.NoError(t, err)
+		_, err = stores.CreateGroup(ctx, &store.GroupMessage{Workspace: "default", ID: id, Payload: &storepb.GroupPayload{Members: []*storepb.GroupMember{{Member: "users/dev@example.com"}}}})
+		require.NoError(t, err)
+		_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject(id), func(policy *storepb.IamPolicy) error {
+			policy.Bindings = []*storepb.Binding{{Role: "roles/reader", Members: []string{"groups/" + id}}}
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	// Every query that reads one of these tables advances the sequence.
+	_, err = db.ExecContext(ctx, `
+		CREATE SEQUENCE loads MINVALUE 0 START 0;
+		SELECT nextval('loads');
+		ALTER TABLE user_group RENAME TO user_group_table;
+		CREATE VIEW user_group AS SELECT * FROM user_group_table WHERE (SELECT nextval('loads')) > 0;
+		ALTER TABLE role RENAME TO role_table;
+		CREATE VIEW role AS SELECT * FROM role_table WHERE (SELECT nextval('loads')) > 0;
+	`)
+	require.NoError(t, err)
+
+	iamManager := iam.NewManager(stores, false)
+	user := &store.UserMessage{Email: "dev@example.com", Type: storepb.PrincipalType_END_USER}
+	loads := func(projectIDs []string) int {
+		var before, after int
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT last_value FROM loads`).Scan(&before))
+		granted, err := iamManager.GetProjectsWithPermission(ctx, permission.ProjectsGet, user, "default", projectIDs)
+		require.NoError(t, err)
+		for _, id := range projectIDs {
+			require.True(t, granted[id], id)
+		}
+		ok, err := iamManager.CheckPermission(ctx, permission.ProjectsGet, user, "default", projectIDs...)
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT last_value FROM loads`).Scan(&after))
+		return after - before
+	}
+	one := loads(projectIDs[:1])
+	require.Positive(t, one)
+	require.Equal(t, one, loads(projectIDs))
 }
 
 func TestProjectResponsesCarryTheirOwnWebhooks(t *testing.T) {

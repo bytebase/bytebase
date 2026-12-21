@@ -257,8 +257,7 @@ func (s *Store) CreateGroup(ctx context.Context, create *GroupMessage) (*GroupMe
 		return nil, err
 	}
 
-	s.groupCache.Add(getGroupCacheKey(create.Workspace, create), create)
-	s.memberGroupNamesCache.Purge()
+	s.PurgeGroupCaches()
 	return create, nil
 }
 
@@ -439,33 +438,25 @@ func (s *Store) UpdateGroup(ctx context.Context, patch *UpdateGroupMessage) (*Gr
 	}
 
 	group.Workspace = patch.Workspace
-	s.groupCache.Add(getGroupCacheKey(group.Workspace, &group), &group)
-	s.memberGroupNamesCache.Purge()
+	s.PurgeGroupCaches()
 	return &group, nil
 }
 
 // DeleteGroup deletes a group.
 func (s *Store) DeleteGroup(ctx context.Context, workspace string, id string) error {
-	q := qb.Q().Space("DELETE FROM user_group WHERE id = ? AND workspace = ? RETURNING email", id, workspace)
+	q := qb.Q().Space("DELETE FROM user_group WHERE id = ? AND workspace = ? RETURNING id", id, workspace)
 	query, args, err := q.ToSQL()
 	if err != nil {
 		return errors.Wrapf(err, "failed to build sql")
 	}
 
-	var email sql.NullString
-	err = s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, query, args...).Scan(&email)
-	})
-	if err != nil {
+	// Scanning the deleted row fails when the group does not exist.
+	if err := s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, query, args...).Scan(&id)
+	}); err != nil {
 		return err
 	}
-
-	group := &GroupMessage{ID: id, Workspace: workspace}
-	if email.Valid {
-		group.Email = email.String
-	}
-	s.groupCache.Remove(getGroupCacheKey(workspace, group))
-	s.memberGroupNamesCache.Purge()
+	s.PurgeGroupCaches()
 	return nil
 }
 
@@ -490,10 +481,7 @@ func (s *Store) RemoveMemberFromAllGroups(ctx context.Context, workspaceID strin
 	}); err != nil {
 		return errors.Wrapf(err, "failed to remove member %q from groups in workspace %q", member, workspaceID)
 	}
-	// Purge caches since we can't know which groups were affected.
-	s.groupCache.Purge()
-	s.memberGroupNamesCache.Purge()
-	s.memberGroupsCache.Purge()
+	s.PurgeGroupCaches()
 	return nil
 }
 
@@ -514,7 +502,7 @@ func (s *Store) BatchGetUserGroupsSnapshot(ctx context.Context, workspaceID stri
 	userGroups := make(map[string][]string, len(userNames))
 	missing := make(map[string]bool)
 	for _, userName := range userNames {
-		if v, ok := s.memberGroupsCache.Get(getMemberGroupsCacheKey(workspaceID, userName)); ok {
+		if v, ok := s.memberGroupsCache.Get(getMemberGroupsCacheKey(workspaceID, userName)); ok && s.enableCache {
 			userGroups[userName] = v
 		} else {
 			missing[userName] = true
@@ -524,7 +512,13 @@ func (s *Store) BatchGetUserGroupsSnapshot(ctx context.Context, workspaceID stri
 		return userGroups, nil
 	}
 
-	groups, err := s.ListGroups(ctx, &FindGroupMessage{Workspace: workspaceID})
+	find := &FindGroupMessage{Workspace: workspaceID}
+	if len(missing) == 1 {
+		for userName := range missing {
+			find.Member = &userName
+		}
+	}
+	groups, err := s.ListGroups(ctx, find)
 	if err != nil {
 		return nil, err
 	}
@@ -595,11 +589,12 @@ func (s *Store) GetMemberGroupNames(ctx context.Context, workspaceID string, mem
 	return names, nil
 }
 
-// GetMemberGroupNamesSnapshot is GetMemberGroupNames with a one-minute cache.
-// Trades consistency for performance. The caller must not modify the result.
+// GetMemberGroupNamesSnapshot is GetMemberGroupNames with a one-minute cache,
+// which HA bypasses: call it once per check, not once per group. The caller must
+// not modify the result.
 func (s *Store) GetMemberGroupNamesSnapshot(ctx context.Context, workspaceID string, member string) (map[string]bool, error) {
 	cacheKey := getMemberGroupsCacheKey(workspaceID, member)
-	if v, ok := s.memberGroupNamesCache.Get(cacheKey); ok {
+	if v, ok := s.memberGroupNamesCache.Get(cacheKey); ok && s.enableCache {
 		return v, nil
 	}
 	names, err := s.GetMemberGroupNames(ctx, workspaceID, member)

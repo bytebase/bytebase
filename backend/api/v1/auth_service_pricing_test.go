@@ -17,7 +17,6 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
-	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -56,10 +55,8 @@ func TestCloudSignupPricing(t *testing.T) {
 				t.Helper()
 				licenses, err := enterprise.NewLicenseService(mode, stores, true, "")
 				require.NoError(t, err)
-				manager, err := iam.NewManager(stores, licenses, true)
-				require.NoError(t, err)
 				profile := &config.Profile{Mode: mode, SaaS: true, ExternalURL: "https://example.com"}
-				s := NewAuthService(stores, "test-secret", licenses, profile, manager)
+				s := NewAuthService(stores, "test-secret", licenses, profile)
 				if !tc.sso {
 					code := "123456"
 					sent, err := stores.UpsertEmailVerificationCodeIfCooldownExpired(ctx, &store.EmailVerificationCodeMessage{
@@ -156,7 +153,7 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 	ctx := t.Context()
 	subscription, _ := newTestSubscriptionService(t, true)
 	stores, licenses := subscription.store, subscription.licenseService
-	s := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true}, nil)
+	s := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true})
 	user := &store.UserMessage{
 		Email:     "member@example.org",
 		Type:      storepb.PrincipalType_END_USER,
@@ -250,7 +247,7 @@ func TestRefreshPricingPolicy(t *testing.T) {
 	stores := newAuthTestStore(t)
 	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
 	require.NoError(t, err)
-	s := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true}, nil)
+	s := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true})
 	user, err := stores.CreateUser(ctx, &store.UserMessage{Email: "member@example.com"})
 	require.NoError(t, err)
 	const configured = 5 * time.Minute
@@ -338,7 +335,7 @@ func TestDeleteWorkspaceWithUnavailableNextPolicy(t *testing.T) {
 	profile := &config.Profile{SaaS: true}
 	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
 	require.NoError(t, err)
-	s := NewAuthService(stores, "test-secret", licenses, profile, nil)
+	s := NewAuthService(stores, "test-secret", licenses, profile)
 	workspaces := NewWorkspaceService(stores, nil, profile, licenses, s)
 	req := connect.NewRequest(&v1pb.DeleteWorkspaceRequest{Name: "workspaces/current"})
 	resp, err := workspaces.DeleteWorkspace(ctx, req)
@@ -373,7 +370,7 @@ func TestSSOSeatAdmission(t *testing.T) {
 		require.NoError(t, err)
 	}
 	invite("pending@example.com", common.FormatRole(store.WorkspaceMemberRole))
-	service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true, ExternalURL: "https://example.com"}, nil)
+	service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true, ExternalURL: "https://example.com"})
 	req := ssoLoginRequest(t, stores, workspace, email)
 	_, err = service.getOrCreateUserWithIDP(ctx, req)
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
