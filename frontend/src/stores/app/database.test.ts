@@ -2,16 +2,18 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { silentContextKey } from "@/api/context-key";
 import {
   type BatchSyncDatabasesRequest,
   DatabaseSchema$,
+  type SearchDatabasesRequest,
 } from "@/types/proto-es/v1/database_service_pb";
 import { InstanceSchema } from "@/types/proto-es/v1/instance_service_pb";
 import { createDatabaseSlice } from "./database";
 
 const mocks = vi.hoisted(() => ({
   getDatabase: vi.fn(),
-  batchGetDatabases: vi.fn(),
+  searchDatabases: vi.fn(),
   listDatabases: vi.fn(),
   batchSyncDatabases: vi.fn(),
   batchFetchProjects: vi.fn(),
@@ -21,7 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api", () => ({
   databaseServiceClientConnect: {
     getDatabase: mocks.getDatabase,
-    batchGetDatabases: mocks.batchGetDatabases,
+    searchDatabases: mocks.searchDatabases,
     listDatabases: mocks.listDatabases,
     batchSyncDatabases: mocks.batchSyncDatabases,
   },
@@ -136,24 +138,106 @@ describe("database store project instance scope", () => {
     expect(mocks.removeDatabaseMetadataCache).toHaveBeenCalledOnce();
   });
 
-  test("retries a superseded batch without recording stale fallback errors", async () => {
-    const store = createStore();
-    const name = "instances/prod/databases/main";
-    const db = create(DatabaseSchema$, { name });
-    mocks.batchGetDatabases
-      .mockRejectedValueOnce(new ConnectError("missing", Code.NotFound))
-      .mockResolvedValue({ databases: [db] });
-    mocks.getDatabase.mockRejectedValueOnce(new Error("missing"));
-    const batch = store.batchFetchDatabases([name]);
-    await Promise.resolve();
-    expect(mocks.getDatabase).toHaveBeenCalledOnce();
-    store.activationRevision++;
-    expect(await batch).toEqual([db]);
-    expect(store.databaseErrorsByName).toEqual({});
-    expect(mocks.batchGetDatabases).toHaveBeenCalledTimes(2);
+  test.each([
+    ["an empty answer", () => Promise.resolve({ databases: [] })],
+    ["a failure", () => Promise.reject(new Error("unavailable"))],
+  ])(
+    "retries a batch superseded before %s without recording errors",
+    async (_, answer) => {
+      const store = createStore();
+      const name = "instances/prod/databases/main";
+      const db = create(DatabaseSchema$, { name });
+      mocks.searchDatabases
+        .mockImplementationOnce(answer)
+        .mockResolvedValue({ databases: [db] });
+      const batch = store.batchFetchDatabases([name]);
+      store.activationRevision++;
+      expect(await batch).toEqual([db]);
+      expect(store.databaseErrorsByName[name]).toBeUndefined();
+      expect(mocks.searchDatabases).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  describe("batch reads by name", () => {
+    const names = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, i) => `instances/prod/databases/db${i}`
+      );
+    // Answers like the server: what the caller can read, and nothing about the rest.
+    const serve = (readable: string[]) =>
+      mocks.searchDatabases.mockImplementation(
+        async ({ filter, pageSize }: SearchDatabasesRequest) => ({
+          databases: readable
+            .filter((name) => filter.includes(`"${name}"`))
+            .slice(0, pageSize)
+            .map((name) => create(DatabaseSchema$, { name })),
+        })
+      );
+
+    test("asks for the exact names", async () => {
+      serve(names(2));
+      await createStore().batchFetchDatabases(names(2), true);
+      const [request, options] = mocks.searchDatabases.mock.calls[0];
+      expect(request).toMatchObject({
+        filter:
+          'name in ["instances/prod/databases/db0", "instances/prod/databases/db1"]',
+        pageSize: 2,
+      });
+      expect(options.contextValues.get(silentContextKey)).toBe(true);
+    });
+
+    test.each([
+      { total: 100, hidden: 0, requests: 1 },
+      { total: 100, hidden: 1, requests: 1 },
+      { total: 100, hidden: 100, requests: 1 },
+      { total: 1000, hidden: 1, requests: 5 },
+    ])(
+      "reads $total names with $hidden hidden in $requests requests",
+      async ({ total, hidden, requests }) => {
+        const store = createStore();
+        const hiddenNames = names(hidden);
+        const readable = names(total).slice(hidden);
+        serve(readable);
+        const databases = await store.batchFetchDatabases(names(total));
+        expect(databases.map((database) => database.name)).toEqual(readable);
+        expect(Object.keys(store.databasesByName)).toEqual(readable);
+        expect(
+          names(total).filter((name) => store.databaseErrorsByName[name])
+        ).toEqual(hiddenNames);
+        for (const name of hiddenNames) {
+          expect(store.databaseErrorsByName[name]).toMatchObject({
+            code: Code.NotFound,
+          });
+        }
+        expect(mocks.searchDatabases).toHaveBeenCalledTimes(requests);
+        expect(mocks.getDatabase).not.toHaveBeenCalled();
+      }
+    );
+
+    test("clears the error of a database that can be read again", async () => {
+      const store = createStore();
+      const [name] = names(1);
+      serve([]);
+      await store.batchFetchDatabases([name]);
+      expect(store.databaseErrorsByName[name]).toBeDefined();
+      serve([name]);
+      await store.batchFetchDatabases([name]);
+      expect(store.databaseErrorsByName[name]).toBeUndefined();
+    });
+
+    test("reports a failed request without retrying it or blaming a database", async () => {
+      const store = createStore();
+      const failure = new ConnectError("unavailable", Code.Unavailable);
+      mocks.searchDatabases.mockRejectedValue(failure);
+      await expect(store.batchFetchDatabases(names(3))).rejects.toBe(failure);
+      expect(mocks.searchDatabases).toHaveBeenCalledOnce();
+      expect(mocks.getDatabase).not.toHaveBeenCalled();
+      expect(store.databaseErrorsByName).toEqual({});
+    });
   });
 
-  test("late lists and batch fallbacks cannot follow a workspace switch", async () => {
+  test("late lists and batch reads cannot follow a workspace switch", async () => {
     const store = createStore();
     const name = "instances/prod/databases/main";
     const current = create(DatabaseSchema$, { name });
@@ -165,13 +249,8 @@ describe("database store project instance scope", () => {
       databases: [stale],
       nextPageToken: "stale",
     });
-    mocks.batchGetDatabases.mockRejectedValueOnce(
-      new ConnectError("missing", Code.NotFound)
-    );
-    mocks.getDatabase.mockRejectedValueOnce(new Error("missing"));
+    mocks.searchDatabases.mockResolvedValueOnce({ databases: [] });
     const batch = store.batchGetOrFetchDatabases([name]);
-    await Promise.resolve();
-    expect(mocks.getDatabase).toHaveBeenCalledOnce();
     const list = store.fetchDatabases({
       parent: "instances/prod",
       pageSize: 10,
@@ -183,7 +262,7 @@ describe("database store project instance scope", () => {
     expect(await batch).toEqual([]);
     expect(await list).toEqual({ databases: [], nextPageToken: "" });
     expect(mocks.listDatabases).toHaveBeenCalledOnce();
-    expect(mocks.batchGetDatabases).toHaveBeenCalledOnce();
+    expect(mocks.searchDatabases).toHaveBeenCalledOnce();
     expect(store.databaseErrorsByName).toEqual({});
     expect(store.getDatabaseByName(name)).toBe(current);
     expect(mocks.removeDatabaseMetadataCache).not.toHaveBeenCalled();

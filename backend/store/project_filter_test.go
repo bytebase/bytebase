@@ -38,6 +38,36 @@ func TestGetListProjectFilter(t *testing.T) {
 			wantErr:  false,
 		},
 		{
+			name:     "resource_id list",
+			filter:   `resource_id in ["project-a", "project-b"]`,
+			wantSQL:  "(project.resource_id = ANY($1))",
+			wantArgs: []any{[]string{"project-a", "project-b"}},
+		},
+		{
+			name:        "empty resource_id list",
+			filter:      `resource_id in []`,
+			wantErr:     true,
+			errContains: "empty resource_id filter",
+		},
+		{
+			name:        "resource_id list with a number",
+			filter:      `resource_id in ["project-a", 1]`,
+			wantErr:     true,
+			errContains: "invalid resource_id filter",
+		},
+		{
+			name:        "resource_id in a string",
+			filter:      `resource_id in "project-a"`,
+			wantErr:     true,
+			errContains: "invalid resource_id filter",
+		},
+		{
+			name:        "name list",
+			filter:      `name in ["projects/project-a"]`,
+			wantErr:     true,
+			errContains: "operator for name",
+		},
+		{
 			name:     "exclude_default filter - true",
 			filter:   `exclude_default == true`,
 			wantSQL:  "(project.resource_id != $1 AND project.resource_id != 'default')",

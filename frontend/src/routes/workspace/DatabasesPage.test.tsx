@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { TransferProjectSheet as RealTransferProjectSheet } from "@/components/database/TransferProjectSheet";
-import { type Database, DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
+import { type BatchUpdateDatabasesRequest, type Database, DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -17,7 +17,6 @@ const mocks = vi.hoisted(() => ({
   currentRoute: { query: {} as Record<string, string> },
   batchSyncDatabases: vi.fn(),
   batchUpdateDatabases: vi.fn(),
-  transferDatabasesToProject: vi.fn(),
   pushNotification: vi.fn(),
   removeDatabaseMetadataCache: vi.fn(),
   useProductIntro: vi.fn(),
@@ -58,10 +57,6 @@ vi.mock("@/components/AdvancedSearch", () => ({
 
 vi.mock("@/components/EditEnvironmentSheet", () => ({
   EditEnvironmentSheet: () => null,
-}));
-
-vi.mock("@/components/database/transferDatabases", () => ({
-  transferDatabasesToProject: mocks.transferDatabasesToProject,
 }));
 
 vi.mock("@/components/ProjectSelect", () => ({
@@ -212,7 +207,6 @@ vi.mock("@/stores/app", () => {
     getDatabaseByName: (name: string) => mocks.databasesByName[name] ?? { name },
     removeDatabaseMetadataCache: mocks.removeDatabaseMetadataCache,
     serverInfo: { defaultProject: "projects/default" },
-    workspaceResourceName: () => "workspaces/test",
   };
   const useAppStore = (selector: (state: typeof appState) => unknown) =>
     selector(appState);
@@ -258,7 +252,7 @@ beforeEach(async () => {
   mocks.scopeValues = {};
   mocks.databasesByName = {};
   mocks.onSelectionChange = undefined;
-  mocks.transferDatabasesToProject.mockReset().mockResolvedValue(undefined);
+  mocks.batchUpdateDatabases.mockReset().mockResolvedValue(undefined);
   ({ DatabasesPage } = await import("./DatabasesPage"));
 });
 
@@ -273,6 +267,21 @@ describe("DatabasesPage", () => {
     name: "instances/shared/databases/second",
     project: "projects/source",
   });
+
+  const firstTransfer = [
+    { name: first.name, project: "projects/destination", paths: ["project"] },
+  ];
+
+  const submittedTransfers = () =>
+    mocks.batchUpdateDatabases.mock.calls.map(([request]) =>
+      (request as BatchUpdateDatabasesRequest).requests.map(
+        ({ database, updateMask }) => ({
+          name: database?.name,
+          project: database?.project,
+          paths: updateMask?.paths,
+        })
+      )
+    );
 
   async function openTransfer() {
     mocks.databasesByName = { [first.name]: first, [second.name]: second };
@@ -293,13 +302,12 @@ describe("DatabasesPage", () => {
 
     fireEvent.click(transfer);
 
-    await waitFor(() => expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith([first], "projects/destination", "workspaces/test"));
-    expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
+    await waitFor(() => expect(submittedTransfers()).toEqual([firstTransfer]));
     expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "false");
   });
 
   test("keeps a rejected review open and retries the same targets", async () => {
-    mocks.transferDatabasesToProject.mockRejectedValueOnce(new Error("transfer failed"));
+    mocks.batchUpdateDatabases.mockRejectedValueOnce(new Error("transfer failed"));
     const transfer = await openTransfer();
     fireEvent.click(transfer);
 
@@ -314,21 +322,18 @@ describe("DatabasesPage", () => {
     fireEvent.click(transfer);
 
     await waitFor(() => expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "false"));
-    expect(mocks.transferDatabasesToProject.mock.calls).toEqual([
-      [[first], "projects/destination", "workspaces/test"],
-      [[first], "projects/destination", "workspaces/test"],
-    ]);
+    expect(submittedTransfers()).toEqual([firstTransfer, firstTransfer]);
     expect(screen.getByTestId("database-table")).toHaveAttribute("data-refresh-token", "1");
     expect(mocks.pushNotification.mock.calls.filter(([notification]) => notification.style === "SUCCESS")).toHaveLength(1);
   });
 
   test("awaits transfer success before refreshing or closing the review", async () => {
     let finish!: () => void;
-    mocks.transferDatabasesToProject.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    mocks.batchUpdateDatabases.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
     const transfer = await openTransfer();
     act(() => { transfer.click(); transfer.click(); });
 
-    expect(mocks.transferDatabasesToProject).toHaveBeenCalledOnce();
+    expect(mocks.batchUpdateDatabases).toHaveBeenCalledOnce();
     expect(transfer).toBeDisabled();
     expect(screen.getByRole("button", { name: "common.cancel" })).toBeDisabled();
     expect(screen.getByTestId("database-table")).toHaveAttribute("data-refresh-token", "0");

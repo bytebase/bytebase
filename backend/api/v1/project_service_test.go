@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
@@ -750,41 +751,78 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 	ctx := context.Background()
 	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
-		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO workspace (resource_id) VALUES ('default'), ('other');
 		INSERT INTO project (resource_id, workspace, name, deleted) VALUES
 			('project-a', 'default', 'Project A', FALSE),
+			('project-all-users', 'default', 'Project All Users', FALSE),
 			('project-b', 'default', 'Project B', FALSE),
-			('project-c', 'default', 'Project C', TRUE);
+			('project-c', 'default', 'Project C', TRUE),
+			('project-d', 'default', 'Project D', FALSE),
+			('project-group', 'default', 'Project Group', FALSE),
+			('project-foreign', 'other', 'Project Foreign', FALSE);
+		INSERT INTO user_group (id, workspace, email, name, payload) VALUES
+			('team-id', 'default', 'team@example.com', 'Team', '{"members": [{"member": "users/member@example.com"}]}');
 	`)
 	require.NoError(t, err)
-	grant := func(resourceType storepb.Policy_Resource, resource, email, role string) {
+	grant := func(resourceType storepb.Policy_Resource, resource, member, role string) {
 		_, err := stores.PatchIamPolicy(ctx, "default", resourceType, resource, func(policy *storepb.IamPolicy) error {
-			policy.Bindings = append(policy.Bindings, &storepb.Binding{Role: role, Members: []string{common.FormatUserEmail(email)}})
+			policy.Bindings = append(policy.Bindings, &storepb.Binding{Role: role, Members: []string{member}})
 			return nil
 		})
 		require.NoError(t, err)
 	}
-	grant(storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), "admin@example.com", "roles/workspaceAdmin")
-	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "dev@example.com", "roles/projectDeveloper")
-	grant(storepb.Policy_PROJECT, common.FormatProject("project-c"), "dev@example.com", "roles/projectDeveloper")
+	grant(storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), "users/admin@example.com", "roles/workspaceAdmin")
+	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "users/dev@example.com", "roles/projectDeveloper")
+	grant(storepb.Policy_PROJECT, common.FormatProject("project-c"), "users/dev@example.com", "roles/projectDeveloper")
+	grant(storepb.Policy_PROJECT, common.FormatProject("project-d"), "users/dev@example.com", "roles/projectDeveloper")
+	grant(storepb.Policy_PROJECT, common.FormatProject("project-group"), "groups/team@example.com", "roles/projectDeveloper")
+	grant(storepb.Policy_PROJECT, common.FormatProject("project-all-users"), common.AllUsers, "roles/projectViewer")
 
 	iamManager, err := iam.NewManager(stores, nil, false)
 	require.NoError(t, err)
 	service := &ProjectService{store: stores, iamManager: iamManager}
-	for email, want := range map[string][]string{
-		"admin@example.com":  {"projects/project-a", "projects/project-b", "projects/project-c"},
-		"dev@example.com":    {"projects/project-b", "projects/project-c"},
-		"nobody@example.com": nil,
-	} {
+	callerContext := func(email string) context.Context {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
-		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
-		resp, err := service.SearchProjects(callerCtx, connect.NewRequest(&v1pb.SearchProjectsRequest{ShowDeleted: true}))
-		require.NoError(t, err, email)
+		return context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
+	}
+	search := func(email, filter string) []string {
+		resp, err := service.SearchProjects(callerContext(email), connect.NewRequest(&v1pb.SearchProjectsRequest{Filter: filter, PageSize: 10, ShowDeleted: true}))
+		require.NoError(t, err, "%s %s", email, filter)
 		var got []string
 		for _, project := range resp.Msg.Projects {
 			got = append(got, project.Name)
 		}
-		require.Equal(t, want, got, email)
+		return got
+	}
+	byID := `resource_id in ["project-a", "project-all-users", "project-b", "project-c", "project-group", "project-missing", "project-foreign"]`
+	for _, tc := range []struct {
+		email  string
+		filter string
+		want   []string
+	}{
+		{email: "admin@example.com", want: []string{"projects/project-a", "projects/project-all-users", "projects/project-b", "projects/project-c", "projects/project-d", "projects/project-group"}},
+		{email: "dev@example.com", want: []string{"projects/project-all-users", "projects/project-b", "projects/project-c", "projects/project-d"}},
+		{email: "member@example.com", want: []string{"projects/project-all-users", "projects/project-group"}},
+		{email: "nobody@example.com", want: []string{"projects/project-all-users"}},
+		{email: "admin@example.com", filter: byID, want: []string{"projects/project-a", "projects/project-all-users", "projects/project-b", "projects/project-c", "projects/project-group"}},
+		{email: "dev@example.com", filter: byID, want: []string{"projects/project-all-users", "projects/project-b", "projects/project-c"}},
+		{email: "member@example.com", filter: byID, want: []string{"projects/project-all-users", "projects/project-group"}},
+		{email: "nobody@example.com", filter: byID, want: []string{"projects/project-all-users"}},
+	} {
+		require.Equal(t, tc.want, search(tc.email, tc.filter), "%s %s", tc.email, tc.filter)
+	}
+
+	// BatchGetProjects authorizes each name with CheckPermission; search must return the same projects.
+	for _, email := range []string{"admin@example.com", "dev@example.com", "member@example.com", "nobody@example.com"} {
+		var want []string
+		for _, projectID := range []string{"project-a", "project-all-users", "project-b", "project-c", "project-d", "project-group"} {
+			ok, err := iamManager.CheckPermission(callerContext(email), permission.ProjectsGet, &store.UserMessage{Email: email}, "default", projectID)
+			require.NoError(t, err)
+			if ok {
+				want = append(want, common.FormatProject(projectID))
+			}
+		}
+		require.Equal(t, want, search(email, ""), email)
 	}
 }
 

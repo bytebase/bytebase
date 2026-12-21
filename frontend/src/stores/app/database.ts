@@ -1,10 +1,9 @@
 import { create as createProto } from "@bufbuild/protobuf";
-import { Code, createContextValues } from "@connectrpc/connect";
-import { uniq } from "lodash-es";
+import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
+import { chunk, uniq } from "lodash-es";
 import { databaseServiceClientConnect } from "@/api";
-import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
+import { silentContextKey } from "@/api/context-key";
 import {
-  BatchGetDatabasesRequestSchema,
   BatchSyncDatabasesRequestSchema,
   type BatchUpdateDatabasesRequest,
   BatchUpdateDatabasesRequestSchema,
@@ -14,6 +13,7 @@ import {
   GetDatabaseRequestSchema,
   GetDatabaseSchemaRequestSchema,
   ListDatabasesRequestSchema,
+  SearchDatabasesRequestSchema,
   SyncDatabaseRequestSchema,
   type UpdateDatabaseRequest,
   UpdateDatabaseRequestSchema,
@@ -24,14 +24,18 @@ import {
 } from "@/types/proto-es/v1/instance_service_pb";
 import { isValidDatabaseName } from "@/types/v1/database";
 import { unknownInstanceResource } from "@/types/v1/instance";
+import { celStringList } from "@/utils/v1/celLiteral";
 import { createUnknownDatabase, setDatabaseAccess } from "./databaseAccess";
 import type { AppSliceCreator, DatabaseSlice } from "./types";
 import {
   activationChangedInWorkspace,
   buildDatabaseFilter,
-  isMissingOrForbidden,
   toError,
 } from "./utils";
+
+// How many full names one search filter holds. The server refuses a filter over
+// 100,000 characters, which 200 names of the longest kind stay under.
+const SEARCH_NAMES_MAX = 200;
 
 // Inlined to keep the app store's load graph free of the `@/stores` barrel
 // that `@/utils/v1/database` pulls in.
@@ -218,68 +222,48 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
           ? []
           : get().batchFetchDatabases(validNames, silent);
       try {
-        const response = await databaseServiceClientConnect.batchGetDatabases(
-          createProto(BatchGetDatabasesRequestSchema, {
-            parent: "-",
-            names: validNames,
-          }),
-          {
-            // A revoked name fails the whole batch; ignoring it here keeps the
-            // interceptor from navigating to /403. The fallback renders the rest.
-            contextValues: createContextValues()
-              .set(ignoredCodesContextKey, [
-                // Listing any code replaces the middleware defaults, so
-                // NotFound is repeated here. Unauthenticated is left out: an
-                // ignored code short-circuits before the token refresh.
-                Code.NotFound,
-                Code.PermissionDenied,
-              ])
-              .set(silentContextKey, silent),
-          }
-        );
-        return (
-          (await upsertDatabases(revision, response.databases, { silent })) ??
-          retry()
-        );
-      } catch (error) {
-        if (get().activationRevision !== revision) return retry();
-        if (!isMissingOrForbidden(error)) throw error;
-        // Batch is all-or-nothing; refetch per name so one stale name isn't
-        // fatal. Raw gets, composed once: composeDatabases fans out to
-        // batchFetchProjects, so composing per database multiplies that call.
-        const settled = await Promise.allSettled(
-          validNames.map((name) =>
-            databaseServiceClientConnect.getDatabase(
-              createProto(GetDatabaseRequestSchema, { name }),
+        // Search, not BatchGetDatabases: callers hold names that go stale, and
+        // one database the caller cannot read fails that whole call.
+        const responses = await Promise.all(
+          chunk(validNames, SEARCH_NAMES_MAX).map((part) =>
+            databaseServiceClientConnect.searchDatabases(
+              createProto(SearchDatabasesRequestSchema, {
+                filter: `name in ${celStringList(part)}`,
+                pageSize: part.length,
+              }),
               {
                 contextValues: createContextValues().set(
                   silentContextKey,
-                  true
+                  silent
                 ),
               }
             )
           )
         );
         if (get().activationRevision !== revision) return retry();
-        // Record what did not come back, the way fetchByName does. A rejection
-        // here is one database missing from an already degraded view, not a
-        // reason to discard the ones that did resolve.
+        const found = responses.flatMap((response) => response.databases);
+        const foundNames = new Set(found.map((database) => database.name));
         set((state) => ({
-          databaseErrorsByName: settled.reduce(
-            (errors, result, index) =>
-              result.status === "rejected"
-                ? { ...errors, [validNames[index]]: toError(result.reason) }
-                : errors,
-            state.databaseErrorsByName
-          ),
+          databaseErrorsByName: {
+            ...state.databaseErrorsByName,
+            ...Object.fromEntries(
+              validNames.map((name) => [
+                name,
+                foundNames.has(name)
+                  ? undefined
+                  : new ConnectError(
+                      `database "${name}" not found`,
+                      Code.NotFound
+                    ),
+              ])
+            ),
+          },
         }));
-        const found = settled.flatMap((result) =>
-          result.status === "fulfilled" ? [result.value] : []
-        );
         if (!found.length) return [];
-        return (
-          (await upsertDatabases(revision, found, { silent: true })) ?? retry()
-        );
+        return (await upsertDatabases(revision, found, { silent })) ?? retry();
+      } catch (error) {
+        if (get().activationRevision !== revision) return retry();
+        throw error;
       }
     },
 

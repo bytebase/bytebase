@@ -688,7 +688,8 @@ export type SavedQuerySlice = {
   patchSavedQuery: (
     savedQuery: SavedQuery,
     updateMask: string[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    isCurrent?: () => boolean
   ) => Promise<SavedQuery | undefined>;
   deleteSavedQueryByName: (name: string) => Promise<void>;
   updateSavedQueryStar: (name: string, starred: boolean) => Promise<void>;

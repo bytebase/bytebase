@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -175,7 +176,8 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		if now.Before(nextSyncTime) {
 			continue
 		}
-		canSchedule, err := s.canScheduleInstanceSync(ctx, instance)
+		// This loop waits for free workers, so read the project again for each instance.
+		canSchedule, err := s.canScheduleInstanceSync(ctx, instance, map[string]bool{})
 		if err != nil {
 			syncFailed.Store(true)
 			slog.Error("Failed to determine whether instance sync can be scheduled",
@@ -209,6 +211,7 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		slog.Error("Failed to retrieve databases", log.BBError(err))
 		return
 	}
+	activeProjects := map[string]bool{}
 	for _, database := range databases {
 		database := database
 		if database.Deleted {
@@ -230,7 +233,7 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		if now.Before(nextSyncTime) {
 			continue
 		}
-		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database)
+		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database, activeProjects)
 		if err != nil {
 			syncFailed.Store(true)
 			slog.Error("Failed to determine whether database sync can be scheduled",
@@ -269,6 +272,14 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 		}
 	}()
 
+	// Drain a snapshot and drop entries with CompareAndDelete, so that a request made
+	// during the drain is not dropped because of a project read before it.
+	queued := maps.Collect(s.databaseSyncMap.Range)
+	if len(queued) == 0 {
+		result = productmetrics.ResultSuccess
+		return nil
+	}
+
 	instances, err := s.store.ListAllInstances(ctx, false)
 	if err != nil {
 		return errors.Wrap(err, "failed to list instances")
@@ -277,32 +288,35 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 	for _, instance := range instances {
 		instanceMap[instance.ResourceID] = instance
 	}
+	// A project can be archived after its databases were queued, so read it again.
+	activeProjects := map[string]bool{}
 	dbwp := pool.New().WithMaxGoroutines(MaximumOutstanding)
 	var syncFailed atomic.Bool
-	s.databaseSyncMap.Range(func(key, value any) bool {
+	for key, value := range queued {
 		database, ok := value.(*store.DatabaseMessage)
 		if !ok {
-			return true
+			continue
 		}
 
 		instance, ok := instanceMap[database.InstanceID]
 		if !ok {
-			s.databaseSyncMap.Delete(key)
-			return true
+			s.databaseSyncMap.CompareAndDelete(key, value)
+			continue
 		}
-		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database)
+		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database, activeProjects)
 		if err != nil {
 			syncFailed.Store(true)
 			slog.Error("Failed to determine whether queued database sync can be scheduled",
 				slog.String("instance", database.InstanceID),
 				slog.String("database", database.DatabaseName),
 				log.BBError(err))
-			return true
+			continue
+		}
+		if !canSchedule {
+			s.databaseSyncMap.CompareAndDelete(key, value)
+			continue
 		}
 		s.databaseSyncMap.Delete(key)
-		if !canSchedule {
-			return true
-		}
 		dbwp.Go(func() {
 			slog.Debug("Sync database schema", slog.String("instance", database.InstanceID), slog.String("database", database.DatabaseName))
 			if err := s.SyncDatabaseSchema(ctx, database); err != nil {
@@ -331,8 +345,7 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 				}
 			}
 		})
-		return true
-	})
+	}
 	dbwp.Wait()
 
 	if syncFailed.Load() {
@@ -342,34 +355,40 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 	return nil
 }
 
-func (s *Syncer) canScheduleInstanceSync(ctx context.Context, instance *store.InstanceMessage) (bool, error) {
+func (s *Syncer) canScheduleInstanceSync(ctx context.Context, instance *store.InstanceMessage, activeProjects map[string]bool) (bool, error) {
 	if instance.ProjectID == nil {
 		return true, nil
 	}
-	return s.isProjectActive(ctx, *instance.ProjectID)
+	return s.isProjectActive(ctx, *instance.ProjectID, activeProjects)
 }
 
-func (s *Syncer) canScheduleDatabaseSync(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage) (bool, error) {
+func (s *Syncer) canScheduleDatabaseSync(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, activeProjects map[string]bool) (bool, error) {
 	if database.Deleted {
 		return false, nil
 	}
-	canSchedule, err := s.canScheduleInstanceSync(ctx, instance)
+	canSchedule, err := s.canScheduleInstanceSync(ctx, instance, activeProjects)
 	if err != nil || !canSchedule {
 		return canSchedule, err
 	}
-	return s.isProjectActive(ctx, database.ProjectID)
+	return s.isProjectActive(ctx, database.ProjectID, activeProjects)
 }
 
-func (s *Syncer) isProjectActive(ctx context.Context, projectID string) (bool, error) {
+// isProjectActive reads each project once per activeProjects map, which must not
+// outlive a cycle. A failed read is not kept.
+func (s *Syncer) isProjectActive(ctx context.Context, projectID string, activeProjects map[string]bool) (bool, error) {
+	if active, ok := activeProjects[projectID]; ok {
+		return active, nil
+	}
 	project, err := s.store.GetProjectByResourceID(ctx, projectID)
 	if err != nil {
 		return false, errors.Wrapf(err, "failed to get project %q for schema sync", projectID)
 	}
 	if project == nil {
 		slog.Warn("project not found for schema sync", slog.String("project", projectID))
-		return false, nil
 	}
-	return !project.Deleted, nil
+	active := project != nil && !project.Deleted
+	activeProjects[projectID] = active
+	return active, nil
 }
 
 // SyncAllDatabases queues the databases. syncQueuedDatabases drops those whose
@@ -377,7 +396,7 @@ func (s *Syncer) isProjectActive(ctx context.Context, projectID string) (bool, e
 func (s *Syncer) SyncAllDatabases(ctx context.Context, instance *store.InstanceMessage) {
 	find := &store.FindDatabaseMessage{}
 	if instance != nil {
-		canSchedule, err := s.canScheduleInstanceSync(ctx, instance)
+		canSchedule, err := s.canScheduleInstanceSync(ctx, instance, map[string]bool{})
 		if err != nil {
 			slog.Error("Failed to determine whether instance sync can be scheduled",
 				slog.String("instance", instance.ResourceID),

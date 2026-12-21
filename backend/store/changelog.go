@@ -147,7 +147,44 @@ func buildListChangelogsQuery(find *FindChangelogMessage) (string, []any, error)
 		schemaExpr = "COALESCE(sh_cur.raw_dump, '')"
 	}
 
-	q := qb.Q().Space(`
+	// Every filter is on changelog and each join matches at most one row, so the
+	// page is complete before the joins and they run only for its rows.
+	page := qb.Q().Space("SELECT * FROM changelog WHERE changelog.instance = ?", find.InstanceID)
+
+	if v := find.ResourceID; v != nil {
+		page.And("changelog.resource_id = ?", *v)
+	}
+	if v := find.DatabaseName; v != nil {
+		page.And("changelog.db_name = ?", *v)
+	}
+	if v := find.Status; v != nil {
+		page.And("changelog.status = ?", string(*v))
+	}
+	if find.HasSyncHistory {
+		page.And("changelog.sync_history IS NOT NULL")
+	}
+	if v := find.CreatedAtBefore; v != nil {
+		page.And("changelog.created_at <= ?", *v)
+	}
+	if v := find.CreatedAtAfter; v != nil {
+		page.And("changelog.created_at >= ?", *v)
+	}
+	if v := find.CreatedAtStrictlyBefore; v != nil {
+		page.And("changelog.created_at < ?", *v)
+	}
+
+	// created_at defaults to now() and is not unique; resource_id is the
+	// primary key, and completes the ordering so offset pages stay stable.
+	page.Space("ORDER BY changelog.created_at DESC, changelog.resource_id DESC")
+	if v := find.Limit; v != nil {
+		page.Space("LIMIT ?", *v)
+	}
+	if v := find.Offset; v != nil {
+		page.Space("OFFSET ?", *v)
+	}
+
+	// A join may reorder the page, so the outer query sorts it again.
+	return qb.Q().Space(`
 		SELECT
 			changelog.resource_id,
 			changelog.created_at,
@@ -158,7 +195,7 @@ func buildListChangelogsQuery(find *FindChangelogMessage) (string, []any, error)
 			`+schemaExpr+`,
 			changelog.payload,
 			COALESCE(plan.name, '')
-		FROM changelog
+		FROM (?) changelog
 		LEFT JOIN sync_history sh_cur ON sh_cur.resource_id = changelog.sync_history
 		LEFT JOIN LATERAL (
 			SELECT task.project, task.plan_id
@@ -167,42 +204,21 @@ func buildListChangelogsQuery(find *FindChangelogMessage) (string, []any, error)
 			  AND task.id = (regexp_match(changelog.payload->>'taskRun', 'tasks/(\d+)/'))[1]::int
 		) task_info ON TRUE
 		LEFT JOIN plan ON plan.project = task_info.project AND plan.id = task_info.plan_id
-		WHERE changelog.instance = ?
-	`, find.InstanceID)
+		ORDER BY changelog.created_at DESC, changelog.resource_id DESC
+	`, page).ToSQL()
+}
 
-	if v := find.ResourceID; v != nil {
-		q.And("changelog.resource_id = ?", *v)
+// HasChangelog reports whether the database has any changelog.
+func (s *Store) HasChangelog(ctx context.Context, instanceID, databaseName string) (bool, error) {
+	query, args, err := qb.Q().Space("SELECT EXISTS (SELECT 1 FROM changelog WHERE instance = ? AND db_name = ?)", instanceID, databaseName).ToSQL()
+	if err != nil {
+		return false, errors.Wrapf(err, "failed to build sql")
 	}
-	if v := find.DatabaseName; v != nil {
-		q.And("changelog.db_name = ?", *v)
+	var exists bool
+	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(&exists); err != nil {
+		return false, errors.Wrapf(err, "failed to query")
 	}
-	if v := find.Status; v != nil {
-		q.And("changelog.status = ?", string(*v))
-	}
-	if find.HasSyncHistory {
-		q.And("changelog.sync_history IS NOT NULL")
-	}
-	if v := find.CreatedAtBefore; v != nil {
-		q.And("changelog.created_at <= ?", *v)
-	}
-	if v := find.CreatedAtAfter; v != nil {
-		q.And("changelog.created_at >= ?", *v)
-	}
-	if v := find.CreatedAtStrictlyBefore; v != nil {
-		q.And("changelog.created_at < ?", *v)
-	}
-
-	// created_at defaults to now() and is not unique; resource_id is the
-	// primary key, and completes the ordering so offset pages stay stable.
-	q.Space("ORDER BY changelog.created_at DESC, changelog.resource_id DESC")
-	if v := find.Limit; v != nil {
-		q.Space("LIMIT ?", *v)
-	}
-	if v := find.Offset; v != nil {
-		q.Space("OFFSET ?", *v)
-	}
-
-	return q.ToSQL()
+	return exists, nil
 }
 
 func (s *Store) ListChangelogs(ctx context.Context, find *FindChangelogMessage) ([]*ChangelogMessage, error) {

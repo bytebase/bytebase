@@ -47,7 +47,7 @@ func (e *StatementReportExecutor) RunForTarget(ctx context.Context, target *Chec
 		}, nil
 	}
 
-	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.Target)
+	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.ProjectID, target.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,32 @@ func (e *StatementReportExecutor) RunForTarget(ctx context.Context, target *Chec
 		Code:   common.Ok.Int32(),
 		Title:  "OK",
 	}
-	summaryReport, estimateWarning, err := GetSQLSummaryReport(ctx, e.store, e.dbFactory, database, fullSheet.Statement)
+	databaseSchema, err := e.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
+		Workspace:    instance.Workspace,
+		InstanceID:   database.InstanceID,
+		DatabaseName: database.DatabaseName,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if databaseSchema == nil {
+		return nil, errors.Errorf("database schema %s not found", database.String())
+	}
+	if databaseSchema.GetProto() == nil {
+		return nil, errors.Errorf("database schema metadata %s not found", database.String())
+	}
+	project, err := e.store.GetProject(ctx, &store.FindProjectMessage{Workspace: instance.Workspace, ResourceID: &database.ProjectID})
+	if err != nil {
+		return nil, err
+	}
+	driver, err := e.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
+		TenantMode: project.Setting.GetPostgresDatabaseTenantMode(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer driver.Close(ctx)
+	summaryReport, estimateWarning, err := GetSQLSummaryReport(ctx, instance, database, databaseSchema, driver, fullSheet.Statement)
 	if err != nil {
 		return nil, err
 	}
@@ -109,48 +134,15 @@ func (e *StatementReportExecutor) RunForTarget(ctx context.Context, target *Chec
 // rows could not be estimated.
 const AffectedRowsEstimateIncompleteTitle = "Affected rows estimate is incomplete"
 
-// GetSQLSummaryReport gets the SQL summary report for the given statement and database. The
-// returned warning is non-empty when some DML statements' affected rows could not be estimated.
-func GetSQLSummaryReport(ctx context.Context, stores *store.Store, dbFactory *dbfactory.DBFactory, database *store.DatabaseMessage, statement string) (*storepb.PlanCheckRunResult_Result_SqlSummaryReport, string, error) {
-	instance, err := stores.GetInstanceByResourceID(ctx, database.InstanceID)
-	if err != nil {
-		return nil, "", err
-	}
-	if instance == nil {
-		return nil, "", errors.Errorf("instance not found: %s", database.InstanceID)
-	}
-	databaseSchema, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    instance.Workspace,
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-	})
-	if err != nil {
-		return nil, "", err
-	}
-	if databaseSchema == nil {
-		return nil, "", errors.Errorf("database schema %s not found", database.String())
-	}
-	if databaseSchema.GetProto() == nil {
-		return nil, "", errors.Errorf("database schema metadata %s not found", database.String())
-	}
-
+// GetSQLSummaryReport gets the SQL summary report for the given statement and database, whose
+// synced schema and open driver the caller provides. The returned warning is non-empty when some
+// DML statements' affected rows could not be estimated.
+func GetSQLSummaryReport(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, databaseSchema *store.DatabaseMetadata, driver db.Driver, statement string) (*storepb.PlanCheckRunResult_Result_SqlSummaryReport, string, error) {
 	stmts, syntaxAdvices := parser.StatementsForChecks(instance.Metadata.GetEngine(), statement)
 	if len(syntaxAdvices) > 0 {
 		// Return nil as it should already be checked before running this function.
 		return nil, "", nil
 	}
-
-	project, err := stores.GetProject(ctx, &store.FindProjectMessage{Workspace: instance.Workspace, ResourceID: &database.ProjectID})
-	if err != nil {
-		return nil, "", err
-	}
-	driver, err := dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
-		TenantMode: project.Setting.GetPostgresDatabaseTenantMode(),
-	})
-	if err != nil {
-		return nil, "", err
-	}
-	defer driver.Close(ctx)
 
 	// The release check calls this for every engine.
 	if !engines.Supports(instance.Metadata.GetEngine(), engines.StatementReport) {

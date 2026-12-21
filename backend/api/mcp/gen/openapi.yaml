@@ -16773,7 +16773,7 @@ components:
 
              Supported filter:
              - environment: the environment full name in "environments/{id}" format, support "==" operator.
-             - name: the database name, support ".contains()" operator.
+             - name: the database name, support ".contains()" operator; or the full name in "instances/{id}/databases/{name}" or "projects/{project}/instances/{id}/databases/{name}" format, support "in [xx]" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
              - instance: the instance full name in "instances/{id}" or "projects/{project}/instances/{id}" format, support "==" operator.
              - engine: the database engine, check Engine enum for values. Support "==", "in [xx]", "!(in [xx])" operator.
@@ -16788,6 +16788,7 @@ components:
              instance == "instances/{instance resource id}"
              instance == "projects/{project resource id}/instances/{instance resource id}"
              name.contains("database name")
+             name in ["instances/{instance resource id}/databases/{database name}"]
              engine == "MYSQL"
              engine in ["MYSQL", "POSTGRES"]
              !(engine in ["MYSQL", "POSTGRES"])
@@ -22788,7 +22789,7 @@ components:
 
              Supported filters:
              - name: the project name, support "==" and ".contains()" operator.
-             - resource_id: the project id, support "==" and ".contains()" operator.
+             - resource_id: the project id, support "==", "in [xx]" and ".contains()" operator.
              - exclude_default: if not include the default project, should be "true" or "false", support "==" operator.
              - state: check the State enum for the values, support "==" operator.
              - labels.{key}: the project label, support "==" and "in" operators.
@@ -22797,6 +22798,7 @@ components:
              name == "project name"
              name.contains("project name")
              resource_id == "project id"
+             resource_id in ["project id 1", "project id 2"]
              resource_id.contains("project id")
              exclude_default == true
              state == "DELETED"

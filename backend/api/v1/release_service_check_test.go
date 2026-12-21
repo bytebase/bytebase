@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"context"
 	"strconv"
 	"testing"
 	"time"
@@ -8,15 +9,18 @@ import (
 	"connectrpc.com/connect"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/v1review/code"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -101,11 +105,12 @@ func TestCheckReleaseTargets(t *testing.T) {
 
 	notFound := func(name string) string { return "not_found: database " + name + " not found" }
 	for _, tc := range []struct {
-		name    string
-		project string
-		targets []string
-		want    []string
-		wantErr string
+		name         string
+		project      string
+		samplingSize int
+		targets      []string
+		want         []string
+		wantErr      string
 	}{
 		{name: "in target order with duplicates", targets: []string{stagingApp, teamApp, prodApp, stagingApp}, want: []string{stagingApp, teamApp, prodApp, stagingApp}},
 		{name: "group between databases", targets: []string{prodOrders, group, stagingApp}, want: []string{prodOrders, prodApp, stagingApp, teamApp, stagingApp}},
@@ -121,11 +126,18 @@ func TestCheckReleaseTargets(t *testing.T) {
 		{name: "project instance without its project", targets: []string{teamAppBare}, wantErr: notFound(teamAppBare)},
 		{name: "project instance through another project", project: "project-b", targets: []string{teamAppWrong}, wantErr: notFound(teamAppWrong)},
 		{name: "target naming another project before missing", targets: []string{teamAppWrong, prodMissing}, wantErr: `invalid_argument: database target "` + teamAppWrong + `" does not belong to project "project-a"`},
+		{name: "sampled databases", samplingSize: 2, targets: []string{stagingApp, teamApp, prodApp, prodOrders}, want: []string{stagingApp, teamApp}},
+		{name: "sampled group", samplingSize: 2, targets: []string{group}, want: []string{prodApp, stagingApp}},
+		{name: "sample across a database and a group", samplingSize: 2, targets: []string{prodOrders, group}, want: []string{prodOrders, prodApp}},
+		{name: "sample larger than the targets", samplingSize: 9, targets: []string{group}, want: []string{prodApp, stagingApp, teamApp}},
+		{name: "missing outside the sample", samplingSize: 1, targets: []string{prodApp, prodMissing}, wantErr: notFound(prodMissing)},
 	} {
 		project := tc.project
 		if project == "" {
 			project = "project-a"
 		}
+		_, err := stores.GetDB().ExecContext(ctx, `UPDATE project SET setting = jsonb_build_object('ciSamplingSize', $1::int) WHERE resource_id = $2`, tc.samplingSize, project)
+		require.NoError(t, err, tc.name)
 		resp, err := service.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
 			Parent:  common.FormatProject(project),
 			Targets: tc.targets,
@@ -144,6 +156,134 @@ func TestCheckReleaseTargets(t *testing.T) {
 			got = append(got, result.Target)
 		}
 		require.Equal(t, tc.want, got, tc.name)
+	}
+}
+
+type releaseCheckDriver struct {
+	db.Driver
+	onClose func()
+}
+
+func (d *releaseCheckDriver) Close(context.Context) error {
+	d.onClose()
+	return nil
+}
+
+func (*releaseCheckDriver) CountAffectedRows(context.Context, string) (int64, error) {
+	return 1, nil
+}
+
+// The files of a database share one driver, which is closed before the next
+// database's opens. A failed open is the result of each file.
+func TestCheckReleaseSharesDatabaseDriver(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	_, err := stores.GetDB().ExecContext(ctx, `
+		UPDATE instance SET metadata = '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}' WHERE resource_id = 'prod';
+		INSERT INTO db_schema (instance, db_name) SELECT instance, name FROM db;
+	`)
+	require.NoError(t, err)
+
+	var events []string
+	dbFactory := dbfactory.New(stores, nil)
+	dbFactory.OpenDriver = func(_ context.Context, _ storepb.Engine, config db.ConnectionConfig) (db.Driver, error) {
+		name := config.ConnectionContext.DatabaseName
+		if len(events) == 0 {
+			events = append(events, "refuse "+name)
+			return nil, errors.New("connection refused")
+		}
+		events = append(events, "open "+name)
+		return &releaseCheckDriver{onClose: func() { events = append(events, "close "+name) }}, nil
+	}
+
+	var files []*v1pb.Release_File
+	for _, version := range []string{"1", "2", "3"} {
+		files = append(files, &v1pb.Release_File{Path: version + ".sql", Version: version, Statement: []byte("DELETE FROM t WHERE id = " + version)})
+	}
+	resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+		Parent:  common.FormatProject("project-a"),
+		Targets: []string{prodApp, prodOrders},
+		Release: &v1pb.Release{Type: v1pb.Release_VERSIONED, Files: files},
+	}))
+	require.NoError(t, err)
+	require.Equal(t, []string{"refuse app", "open orders", "close orders"}, events)
+
+	require.Len(t, resp.Msg.Results, 6)
+	for _, result := range resp.Msg.Results[:3] {
+		require.Len(t, result.Advices, 1)
+		require.Equal(t, "Failed to check", result.Advices[0].Title)
+		require.Equal(t, "failed to get SQL summary report: connection refused", result.Advices[0].Content)
+	}
+	for _, result := range resp.Msg.Results[3:] {
+		require.Equal(t, int64(1), result.AffectedRows, "%s on %s", result.File, result.Target)
+	}
+}
+
+// An engine with neither a statement report nor SQL review is checked without
+// connecting, so a broken connection does not fail its files.
+func TestCheckReleaseWithoutDriver(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	_, err := stores.GetDB().ExecContext(ctx, `INSERT INTO db_schema (instance, db_name) SELECT instance, name FROM db`)
+	require.NoError(t, err)
+	dbFactory := dbfactory.New(stores, nil)
+	dbFactory.OpenDriver = func(context.Context, storepb.Engine, db.ConnectionConfig) (db.Driver, error) {
+		return nil, errors.New("connection refused")
+	}
+	for engine, want := range map[storepb.Engine]int{
+		storepb.Engine_CLICKHOUSE: 0,
+		storepb.Engine_MONGODB:    0,
+		storepb.Engine_POSTGRES:   1,
+	} {
+		_, err := stores.GetDB().ExecContext(ctx, `UPDATE instance SET metadata = jsonb_build_object('engine', $1::text, 'dataSources', '[{"id": "admin", "type": "ADMIN"}]'::jsonb) WHERE resource_id = 'prod'`, engine.String())
+		require.NoError(t, err, engine)
+		resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+			Parent:  common.FormatProject("project-a"),
+			Targets: []string{prodApp},
+			Release: &v1pb.Release{
+				Type:  v1pb.Release_VERSIONED,
+				Files: []*v1pb.Release_File{{Path: "1.sql", Version: "1", Statement: []byte("SELECT 1")}},
+			},
+		}))
+		require.NoError(t, err, engine)
+		require.Len(t, resp.Msg.Results, 1, engine)
+		require.Len(t, resp.Msg.Results[0].Advices, want, engine)
+	}
+}
+
+// The first database reports an error for every file, so the check stops once
+// the second has reported the maximum number of warnings about applied files.
+func TestCheckReleaseStopsAtMaximumAdvices(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	const fileCount = common.MaximumAdvicePerStatus + 10
+	_, err := stores.GetDB().ExecContext(ctx, `
+		UPDATE instance SET metadata = '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}' WHERE resource_id = 'prod';
+		INSERT INTO db_schema (instance, db_name) SELECT instance, name FROM db;
+		INSERT INTO revision (instance, db_name, version, payload) VALUES ('prod', 'orders', '1000', '{"type": "DECLARATIVE"}');
+		INSERT INTO revision (instance, db_name, version, payload)
+			SELECT 'prod', 'orders', version, '{"type": "VERSIONED", "sheetSha256": "applied"}' FROM generate_series(1, 100) version;
+	`)
+	require.NoError(t, err)
+	dbFactory := dbfactory.New(stores, nil)
+	dbFactory.OpenDriver = func(context.Context, storepb.Engine, db.ConnectionConfig) (db.Driver, error) {
+		return nil, errors.New("connection refused")
+	}
+
+	for _, releaseType := range []v1pb.Release_Type{v1pb.Release_VERSIONED, v1pb.Release_DECLARATIVE} {
+		var files []*v1pb.Release_File
+		for i := range fileCount {
+			version := strconv.Itoa(i + 1)
+			files = append(files, &v1pb.Release_File{Path: version + ".sql", Version: version, Statement: []byte("SELEC")})
+		}
+		resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+			Parent:  common.FormatProject("project-a"),
+			Targets: []string{prodApp, prodOrders},
+			Release: &v1pb.Release{Type: releaseType, Files: files},
+		}))
+		require.NoError(t, err, releaseType)
+		require.Len(t, resp.Msg.Results, fileCount+common.MaximumAdvicePerStatus, releaseType)
+		require.Equal(t, "Applied file has been modified", resp.Msg.Results[fileCount].Advices[0].Title, releaseType)
 	}
 }
 

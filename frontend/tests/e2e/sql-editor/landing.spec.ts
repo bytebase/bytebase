@@ -11,7 +11,7 @@ import { ActuatorInfoSchema } from "../../../src/types/proto-es/v1/actuator_serv
 import { AIChatMessageRole, AIChatRequestSchema, AIChatResponseSchema, type AIChatRequest } from "../../../src/types/proto-es/v1/ai_service_pb";
 import { ListDatabasesRequestSchema } from "../../../src/types/proto-es/v1/database_service_pb";
 import { GetIssueRequestSchema, IssueSchema } from "../../../src/types/proto-es/v1/issue_service_pb";
-import { BatchGetProjectsResponseSchema, ProjectSchema, SearchProjectsRequestSchema, SearchProjectsResponseSchema } from "../../../src/types/proto-es/v1/project_service_pb";
+import { ProjectSchema, SearchProjectsRequestSchema, SearchProjectsResponseSchema } from "../../../src/types/proto-es/v1/project_service_pb";
 import { SearchQueryHistoriesRequestSchema } from "../../../src/types/proto-es/v1/query_history_service_pb";
 import { GetSettingRequestSchema, SettingSchema } from "../../../src/types/proto-es/v1/setting_service_pb";
 import { PlanType, SubscriptionSchema } from "../../../src/types/proto-es/v1/subscription_service_pb";
@@ -176,7 +176,7 @@ function observeLandingDataRequests(page: Page) {
   page.on("request", (request) => {
     const pathname = new URL(request.url()).pathname;
     if (
-      /\/bytebase\.v1\.(?:DatabaseService\/(?:ListDatabases|GetDatabase|BatchGetDatabases|GetDatabaseMetadata)|QueryHistoryService\/SearchQueryHistories|SavedQueryService\/(?:SearchSavedQueries|GetSavedQuery)|AccessGrantService\/(?:SearchMyAccessGrants|ListAccessGrants))$/.test(pathname) ||
+      /\/bytebase\.v1\.(?:DatabaseService\/(?:ListDatabases|GetDatabase|SearchDatabases|GetDatabaseMetadata)|QueryHistoryService\/SearchQueryHistories|SavedQueryService\/(?:SearchSavedQueries|GetSavedQuery)|AccessGrantService\/(?:SearchMyAccessGrants|ListAccessGrants))$/.test(pathname) ||
       /\/(?:databases(?:\/[^/]+)?|queryHistories:search|savedQueries(?::search|\/[^/]+)|accessGrants(?::search)?)$/.test(pathname)
     ) requests.push(request.url());
   });
@@ -295,6 +295,7 @@ async function stubLandingAccessGrants(page: Page, { jit = true, licensed = true
     if (project.name === env.project) project.allowJustInTimeAccess = jit;
     await fulfillMessage(route, ProjectSchema, project);
   });
+  // Database hydration refreshes cached owning Projects through this method too.
   await page.route(/\/bytebase\.v1\.ProjectService\/SearchProjects(?:\?|$)/, async (route) => {
     const response = await route.fetch();
     const body = await response.body();
@@ -303,16 +304,6 @@ async function stubLandingAccessGrants(page: Page, { jit = true, licensed = true
       : fromJsonString(SearchProjectsResponseSchema, body.toString());
     for (const project of projects.projects) if (project.name === env.project) project.allowJustInTimeAccess = jit;
     await fulfillMessage(route, SearchProjectsResponseSchema, projects);
-  });
-  // Database hydration refreshes cached owning Projects through this method.
-  await page.route(/\/bytebase\.v1\.ProjectService\/BatchGetProjects(?:\?|$)/, async (route) => {
-    const response = await route.fetch();
-    const body = await response.body();
-    const projects = response.headers()["content-type"]?.includes("application/proto")
-      ? fromBinary(BatchGetProjectsResponseSchema, body)
-      : fromJsonString(BatchGetProjectsResponseSchema, body.toString());
-    for (const project of projects.projects) if (project.name === env.project) project.allowJustInTimeAccess = jit;
-    await fulfillMessage(route, BatchGetProjectsResponseSchema, projects);
   });
   if (!licensed) await page.route(/\/bytebase\.v1\.SubscriptionService\/GetSubscription(?:\?|$)/, async (route) => {
     await fulfillMessage(route, SubscriptionSchema, create(SubscriptionSchema, { plan: PlanType.FREE }));

@@ -6,9 +6,30 @@ import { openSavedQueryByName } from "@/modules/sql-editor/model/Sheet";
 import { useAppStore } from "@/stores/app";
 import { isValidProjectName } from "@/types";
 import { SavedQuerySchema } from "@/types/proto-es/v1/saved_query_service_pb";
+import { isSavedQueryWritableV1 } from "@/utils/v1/savedQuery";
 import { getSQLEditorEditorState } from "./editor";
 import { getSQLEditorTabsState } from "./tab";
 import type { SavedQuerySaveSlice, SQLEditorSliceCreator } from "./types";
+
+type SaveWorksheet = SavedQuerySaveSlice["maybeUpdateSavedQuery"];
+
+// Autosave and connection changes both write SQL and database. Order them
+// before async database resolution, independently for each worksheet.
+function serializeSaves(save: SaveWorksheet): SaveWorksheet {
+  const pending = new Map<string, ReturnType<SaveWorksheet>>();
+  return async (options) => {
+    const key = options.savedQuery ?? options.tabId;
+    const previous = pending.get(key);
+    const run = () => save(options);
+    const next = previous ? previous.then(run, run) : run();
+    pending.set(key, next);
+    try {
+      return await next;
+    } finally {
+      if (pending.get(key) === next) pending.delete(key);
+    }
+  };
+}
 
 export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
   SavedQuerySaveSlice
@@ -61,67 +82,106 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
     }
   },
 
-  maybeUpdateSavedQuery: async ({
-    tabId,
-    savedQuery,
-    title,
-    database,
-    statement,
-    folders,
-    signal,
-  }) => {
-    const tabStore = getSQLEditorTabsState();
-    const savedQueryStore = useAppStore.getState();
-
-    const connection = await extractSavedQueryConnection({ database });
-    const currentTab = tabStore.tabsById.get(tabId);
-    const nextConnection =
-      currentTab?.connection.instance === connection.instance &&
-      currentTab.connection.database === connection.database
-        ? { ...currentTab.connection, ...connection }
-        : connection;
-
-    // `title === undefined` means "don't change the title" — preserves
-    // the current title on auto-save calls that never pass one.
-    // `title === ""` is a real, explicit empty title that should be
-    // persisted (renders as the Untitled placeholder elsewhere).
-    const currentSheet = savedQuery
-      ? savedQueryStore.getSavedQueryByName(savedQuery)
-      : undefined;
-    if (savedQuery && !currentSheet) {
-      return;
-    }
-    const savedQueryTitle = title ?? currentSheet?.title ?? "";
-
-    if (savedQuery && currentSheet) {
-      const updateMask = ["title", "database", "content"];
-      const patched = {
-        ...currentSheet,
-        title: savedQueryTitle,
-        database,
-        content: new TextEncoder().encode(statement),
+  maybeUpdateSavedQuery: serializeSaves(
+    async ({
+      tabId,
+      connectionChange,
+      savedQuery,
+      title,
+      database,
+      statement,
+      folders,
+      signal,
+    }) => {
+      const isCurrent = () => {
+        const tab = getSQLEditorTabsState().tabsById.get(tabId);
+        return (
+          !signal?.aborted &&
+          !!tab &&
+          tab.savedQuery === savedQuery &&
+          tab.statement === statement &&
+          (connectionChange
+            ? connectionChange.isCurrent()
+            : tab.connection.database === database)
+        );
       };
-      if (!isUndefined(folders)) {
-        patched.folder = folders.join("/");
-        updateMask.push("folder");
-      }
-      const updated = await savedQueryStore.patchSavedQuery(
-        patched,
-        updateMask,
-        signal
-      );
-      if (!updated) {
+      if (!isCurrent()) return;
+      const connection = connectionChange
+        ? await extractSavedQueryConnection({ database })
+        : undefined;
+      if (!isCurrent() || (connection && connection.database !== database))
+        return;
+      const savedQueryStore = useAppStore.getState();
+
+      const currentSheet = savedQuery
+        ? savedQueryStore.getSavedQueryByName(savedQuery)
+        : undefined;
+      // A queued autosave may have lost write access while another save ran.
+      if (
+        savedQuery &&
+        (!currentSheet || !isSavedQueryWritableV1(currentSheet))
+      ) {
         return;
       }
-    }
+      const originalTitle = getSQLEditorTabsState().tabsById.get(tabId)?.title;
 
-    return tabStore.updateTab(tabId, {
-      status: "CLEAN",
-      connection: nextConnection,
-      title: savedQueryTitle,
-      savedQuery,
-    });
-  },
+      if (savedQuery && currentSheet) {
+        const updateMask = ["database", "content"];
+        const patched = {
+          ...currentSheet,
+          database,
+          content: new TextEncoder().encode(statement),
+        };
+        if (title !== undefined) {
+          patched.title = title;
+          updateMask.push("title");
+        }
+        if (!isUndefined(folders)) {
+          patched.folder = folders.join("/");
+          updateMask.push("folder");
+        }
+        // Edits or leaving the project invalidate the tab snapshot, not the
+        // server write. Never replace a newer cached worksheet.
+        const updated = await savedQueryStore.patchSavedQuery(
+          patched,
+          updateMask,
+          signal,
+          () =>
+            savedQueryStore.getSavedQueryByName(savedQuery) === currentSheet &&
+            (!connectionChange || isCurrent())
+        );
+        if (!updated) {
+          return;
+        }
+      }
+
+      const tabStore = getSQLEditorTabsState();
+      const tab = tabStore.tabsById.get(tabId);
+      if (!tab || tab.savedQuery !== savedQuery) return;
+      const applyTitle = title !== undefined && tab.title === originalTitle;
+      if (!isCurrent()) {
+        if (applyTitle && !connectionChange && !signal?.aborted) {
+          tabStore.updateTab(tabId, { title });
+        }
+        return;
+      }
+      const current = tab.connection;
+      return tabStore.updateTab(tabId, {
+        status: "CLEAN",
+        ...(connectionChange &&
+          connection && {
+            connection:
+              current?.database === database &&
+              current.instance === connection.instance
+                ? { ...current, ...connection }
+                : connection,
+            mode: connectionChange.mode,
+            batchQueryContext: connectionChange.batchQueryContext,
+          }),
+        ...(applyTitle && { title }),
+      });
+    }
+  ),
 
   createSavedQuery: async ({
     tabId,
@@ -132,7 +192,6 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
     signal,
   }) => {
     const editorStore = getSQLEditorEditorState();
-    const tabStore = getSQLEditorTabsState();
     const savedQueryStore = useAppStore.getState();
 
     const savedQueryTitle = title ?? "";
@@ -154,26 +213,16 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
     }
 
     if (tabId) {
+      const tabStore = getSQLEditorTabsState();
       const currentTab = tabStore.tabsById.get(tabId);
-      const statementChanged = currentTab?.statement !== statement;
+      if (!currentTab || currentTab.savedQuery) return;
+      const statementChanged = currentTab.statement !== statement;
       const databaseChanged =
-        !currentTab ||
         currentTab.connection.instance !== connection.instance ||
         currentTab.connection.database !== connection.database;
-      const nextConnection =
-        currentTab?.connection.instance === connection.instance &&
-        currentTab.connection.database === connection.database
-          ? { ...currentTab.connection, ...connection }
-          : connection;
       return tabStore.updateTab(tabId, {
         status: statementChanged || databaseChanged ? "DIRTY" : "CLEAN",
         title: savedQueryTitle,
-        statement: statementChanged
-          ? (currentTab?.statement ?? statement)
-          : statement,
-        connection: databaseChanged
-          ? (currentTab?.connection ?? connection)
-          : nextConnection,
         savedQuery: newSavedQuery.name,
       });
     }
