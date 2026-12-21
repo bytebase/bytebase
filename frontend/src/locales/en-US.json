@@ -2982,7 +2982,7 @@
         "write-caution": "An AI session with write access makes real changes. In clients that can't ask for confirmation, write queries run without asking. Approve only on a machine you control."
       },
       "title": "Connect {{clientName}} to Bytebase",
-      "workspace-label": "Granting access to workspace"
+      "workspace-label": "Workspace"
     }
   },
   "plan": {

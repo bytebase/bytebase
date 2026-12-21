@@ -61,14 +61,17 @@ let consentURL: string;
 
 // No teardown: registration has no delete endpoint, and a client nobody
 // authorizes grants nothing.
-async function registerConsent(clientName: string): Promise<string> {
+async function registerConsent(
+  clientName: string,
+  redirectUri = REDIRECT_URI
+): Promise<string> {
   const env = loadTestEnv();
   const { client_id } = await env.api.registerOAuth2Client(clientName, [
-    REDIRECT_URI,
+    redirectUri,
   ]);
   return `${env.baseURL}/oauth2/consent?${new URLSearchParams({
     client_id,
-    redirect_uri: REDIRECT_URI,
+    redirect_uri: redirectUri,
     state: "e2e",
     // The page only requires a challenge; the authorize POST verifies it, and
     // this spec never sends one.
@@ -196,6 +199,33 @@ test.describe("OAuth2 consent title", () => {
           card.getByRole("button", { name: label, exact: true })
         ).toBeInViewport({ ratio: 1 });
       }
+    });
+  }
+
+  test("D10: names Claude by its own site, and drops the name line", async ({ page }) => {
+    const url = await registerConsent(
+      "E2E another name",
+      "https://claude.ai/api/mcp/auth_callback"
+    );
+    await openConsent(page, { width: 375, height: 667, url });
+    const card = cardOf(page);
+    await expect(card.getByRole("heading", { level: 1 })).toHaveText(
+      enUS.oauth2.consent.title.replace("{{clientName}}", "Claude")
+    );
+    await expect(card.getByTestId("oauth2-consent-name-line")).toHaveCount(0);
+    await expect(card).not.toContainText("E2E another name");
+  });
+
+  for (const { width, height, shown } of [
+    { width: 639, height: 703, shown: false },
+    { width: 639, height: 704, shown: true },
+    { width: 640, height: 703, shown: true },
+  ]) {
+    test(`D6: the logo is ${shown ? "shown" : "hidden"} at ${width}x${height}`, async ({ page }) => {
+      await openConsent(page, { width, height });
+      const logo = cardOf(page).getByAltText("Bytebase", { exact: true });
+      await expect(logo).toHaveCount(1);
+      await expect(logo).toBeVisible({ visible: shown });
     });
   }
 
@@ -425,9 +455,14 @@ for (const state of STATES) {
         }) => {
           await answerAsSaaS(page);
           await openConsent(page, { width, height: 667, locale });
-          await expect(cardOf(page).getByRole("combobox")).toContainText(
-            LONG_WORKSPACE
-          );
+          const switcher = cardOf(page).getByRole("combobox", {
+            name: oauth2.consent["workspace-label"],
+            exact: true,
+          });
+          await expect(switcher).toContainText(LONG_WORKSPACE);
+          // I6: the switcher comes first.
+          await page.keyboard.press("Tab");
+          await expect(switcher).toBeFocused();
           expect(await sidewaysScroll(page)).toBe(0);
         });
       }
@@ -503,7 +538,7 @@ for (const state of STATES) {
           ).toBeLessThanOrEqual((await card.locator("form").boundingBox())!.y);
           for (const part of [
             card.getByRole("heading", { level: 1 }),
-            card.getByText(oauth2.consent["workspace-label"]),
+            card.getByText(oauth2.consent["workspace-label"], { exact: true }),
             card.getByText(oauth2.consent["account-label"]),
           ]) {
             await expect(part).toBeInViewport({ ratio: 1 });

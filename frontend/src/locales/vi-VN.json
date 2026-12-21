@@ -2982,7 +2982,7 @@
         "write-caution": "Phiên AI có quyền ghi sẽ tạo ra thay đổi thật. Trong các ứng dụng không thể hỏi xác nhận, truy vấn ghi sẽ chạy mà không hỏi. Chỉ phê duyệt trên máy bạn kiểm soát."
       },
       "title": "Kết nối {{clientName}} với Bytebase",
-      "workspace-label": "Cấp quyền truy cập vào workspace"
+      "workspace-label": "Workspace"
     }
   },
   "plan": {

@@ -212,7 +212,11 @@ export function OAuth2ConsentPage() {
           onValueChange={onSwitchWorkspace}
           disabled={submitting}
         >
-          <SelectTrigger size="sm" className="mt-1 w-full sm:mt-0">
+          <SelectTrigger
+            size="sm"
+            className="mt-1 w-full sm:mt-0"
+            aria-label={t("oauth2.consent.workspace-label")}
+          >
             <SelectValue className="min-w-0 truncate">
               {(name) => {
                 const ws = workspaceList.find((w) => w.name === name);

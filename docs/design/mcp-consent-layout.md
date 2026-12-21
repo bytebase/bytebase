@@ -166,8 +166,8 @@ added there and not here keeps the line, so the two drifting apart is safe. Reje
 on every card, which teaches people to skip it.
 
 **D11 · Every card's header names the workspace and the signed-in account.** "Workspace" with its
-title, or the switcher where there is one, and "Signed in as" with the account's email. A person with
-two accounts sees which one the AI tool will act as.
+title, or the switcher where there is one, which a screen reader announces by that label, and "Signed
+in as" with the account's email. A person with two accounts sees which one the AI tool will act as.
 
 **D12 · The body is a summary, with the full list folded.** This changes D10 of
 [mcp-capability-ladder.md](mcp-capability-ladder.md).

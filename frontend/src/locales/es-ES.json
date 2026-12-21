@@ -2982,7 +2982,7 @@
         "write-caution": "Una sesión de IA con acceso de escritura hace cambios reales. En los clientes que no pueden pedir confirmación, las consultas de escritura se ejecutan sin preguntar. Apruébela solo en una máquina que usted controle."
       },
       "title": "Conectar {{clientName}} a Bytebase",
-      "workspace-label": "Concediendo acceso al workspace"
+      "workspace-label": "Workspace"
     }
   },
   "plan": {

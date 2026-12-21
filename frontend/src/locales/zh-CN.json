@@ -2982,7 +2982,7 @@
         "write-caution": "具有写权限的 AI 会话会造成真实变更。在无法请求确认的客户端中，写入查询会直接执行而不询问。请仅在你可控的机器上批准。"
       },
       "title": "将 {{clientName}} 连接到 Bytebase",
-      "workspace-label": "授权访问的工作空间"
+      "workspace-label": "工作空间"
     }
   },
   "plan": {
