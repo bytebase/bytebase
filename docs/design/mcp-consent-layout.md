@@ -296,6 +296,11 @@ decide by.
   and not taken: a two-row box that scrolls, which hides most picks, and one line of names, which cuts them
   off and needs the panel to remove one. A long name wraps, picks that share a title also show their ID,
   and a project with a blank title is named by its ID everywhere on the page.
+- **The default project comes last,** as on the admin page (Peter Zhu, 2026-12-22): in the panel, below a
+  line, in view while the list above it scrolls, and before every page is loaded; among the names under the switch; and among the picks. It holds
+  what nobody assigned, so it is rarely the one to pick. The admin page always offers it. Here it may not
+  be available, so the page asks for it apart from the paged list, by the same rules (D19), and shows it
+  only if it comes back.
 - **Every project the form posts is on the page,** whatever the search holds and however many pages are
   loaded: the list of picks comes from the picks, never from the search.
 - **The names under the switch are never a search's result,** since only the panel searches.

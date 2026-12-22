@@ -388,6 +388,8 @@ export type IamSlice = {
 
 export interface ProjectFilter {
   query?: string;
+  /** Only the projects with these resource names. */
+  names?: readonly string[];
   excludeDefault?: boolean;
   state?: State;
   // label should be "{label key}:{label value}" format

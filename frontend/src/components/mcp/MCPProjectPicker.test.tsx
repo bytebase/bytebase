@@ -7,13 +7,20 @@ import type { Project } from "@/types/proto-es/v1/project_service_pb";
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mocks = vi.hoisted(() => ({ fetchProjectList: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  fetchProjectList: vi.fn(),
+  // Answers whether the default project is available.
+  fetchDefault: vi.fn(),
+}));
 
 const project = (id: string) => ({ name: `projects/${id}`, title: id });
 
 vi.mock("@/stores/app", () => {
   const state = {
-    fetchProjectList: mocks.fetchProjectList,
+    fetchProjectList: (params: { filter: { names?: string[] } }) =>
+      params.filter.names
+        ? mocks.fetchDefault(params)
+        : mocks.fetchProjectList(params),
     getProjectByName: () => ({ name: "projects/default", title: "Default" }),
     serverInfo: { defaultProject: "projects/default" },
   };
@@ -83,6 +90,7 @@ const openPanel = async (available: boolean) => {
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.fetchProjectList.mockResolvedValue({ projects: [project("a")] });
+  mocks.fetchDefault.mockResolvedValue({ projects: [] });
   const container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -95,22 +103,67 @@ afterEach(async () => {
 });
 
 describe("MCPProjectPicker", () => {
-  test("offers every project, the default one last, or only the available ones", async () => {
+  test("offers every project, the default one last", async () => {
     await openPanel(false);
     expect(mocks.fetchProjectList.mock.lastCall?.[0]).toMatchObject({
       mcpOnly: false,
       filter: { excludeDefault: true },
     });
+    expect(mocks.fetchDefault).not.toHaveBeenCalled();
     expect(rows()).toEqual(["a", "Default"]);
+  });
 
-    await act(async () => root.render(null));
-    await openPanel(true);
-    expect(mocks.fetchProjectList.mock.lastCall?.[0]).toMatchObject({
-      mcpOnly: true,
-      filter: { excludeDefault: false },
+  describe("with only the available projects", () => {
+    const DEFAULT = { name: "projects/default", title: "Default" };
+
+    test("the default one is last, before every page is loaded", async () => {
+      mocks.fetchDefault.mockResolvedValue({ projects: [DEFAULT] });
+      mocks.fetchProjectList.mockResolvedValueOnce({
+        projects: [project("a")],
+        nextPageToken: "2",
+      });
+      await openPanel(true);
+      expect(mocks.fetchProjectList.mock.lastCall?.[0]).toMatchObject({
+        mcpOnly: true,
+        filter: { excludeDefault: true },
+      });
+      expect(mocks.fetchDefault.mock.lastCall?.[0]).toMatchObject({
+        mcpOnly: true,
+        filter: { names: ["projects/default"] },
+      });
+      expect(rows()).toEqual(["a", "Default"]);
+      mocks.fetchProjectList.mockResolvedValue({ projects: [project("z")] });
+      await click("common.load-more");
+      expect(rows()).toEqual(["a", "z", "Default"]);
     });
-    // The server did not list the default project, so it is not available.
-    expect(rows()).toEqual(["a"]);
+
+    test("the default one is left out when it is not available", async () => {
+      await openPanel(true);
+      expect(mocks.fetchDefault).toHaveBeenCalled();
+      expect(rows()).toEqual(["a"]);
+    });
+
+    test("the default one can be the only one, and a search can leave it out", async () => {
+      mocks.fetchDefault.mockResolvedValue({ projects: [DEFAULT] });
+      mocks.fetchProjectList.mockResolvedValue({ projects: [] });
+      await openPanel(true);
+      expect(rows()).toEqual(["Default"]);
+      expect(document.body.textContent).not.toContain(`${P}.none-available`);
+      await searchFor("DEF");
+      expect(rows()).toEqual(["Default"]);
+      await searchFor("zzz");
+      expect(rows()).toEqual([]);
+      expect(document.body.textContent).toContain("common.no-data");
+    });
+
+    test("not learning whether the default one is available is a failed load", async () => {
+      mocks.fetchDefault.mockRejectedValueOnce(new Error("unavailable"));
+      await openPanel(true);
+      expect(document.body.textContent).toContain(`${P}.load-failed`);
+      mocks.fetchDefault.mockResolvedValue({ projects: [DEFAULT] });
+      await click("common.retry");
+      expect(rows()).toEqual(["a", "Default"]);
+    });
   });
 
   test("a search with no match can be cleared", async () => {

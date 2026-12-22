@@ -10,6 +10,7 @@ import {
 import { IconButton } from "@/components/ui/icon-button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { useAppStore } from "@/stores/app";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { extractProjectResourceName } from "@/utils";
 import { MCPConsentFold } from "./MCPConsentCard";
@@ -125,13 +126,17 @@ function PickedProjects({
   readonly onRemove: (name: string) => void;
 }) {
   const { t } = useTranslation();
+  const defaultName = useAppStore((state) => state.serverInfo?.defaultProject);
+  const defaultLast = picked.toSorted(
+    (a, b) => Number(a.name === defaultName) - Number(b.name === defaultName)
+  );
   return (
     <ul
       role="list"
       aria-label={t("common.projects")}
       className="flex flex-wrap gap-1.5"
     >
-      {picked.map((project) => {
+      {defaultLast.map((project) => {
         const { name } = project;
         const title = mcpProjectTitle(project);
         const shared = picked.some(
@@ -164,7 +169,8 @@ function PickedProjects({
 function AvailableProjects() {
   const { t } = useTranslation();
   const pages = useMCPProjectPages(true);
-  const { items, answered, failed, search } = pages;
+  const { items, answered, failed, search, defaultProject } = pages;
+  const projects = defaultProject ? [...items, defaultProject] : items;
 
   useEffect(() => {
     void search("");
@@ -172,20 +178,20 @@ function AvailableProjects() {
 
   return (
     <>
-      {items.length > 0 && (
+      {projects.length > 0 && (
         <ul
           role="list"
           aria-label={t("common.projects")}
           className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-main"
         >
-          {items.map((project) => (
+          {projects.map((project) => (
             <li key={project.name} className="min-w-0 wrap-anywhere">
               {mcpProjectTitle(project)}
             </li>
           ))}
         </ul>
       )}
-      {answered !== undefined && !failed && items.length === 0 && (
+      {answered !== undefined && !failed && projects.length === 0 && (
         <p className="text-sm text-control">
           {t("settings.mcp.policy.projects.none-available")}
         </p>

@@ -19,6 +19,12 @@ describe("getListProjectFilter", () => {
     expect(filter).not.toContain(QUOTED.toLowerCase());
     expect(filter).toContain(ESCAPED.toLowerCase());
   });
+
+  test("filters by resource name", () => {
+    expect(getListProjectFilter({ names: ["projects/a"] })).toBe(
+      'resource_id in ["a"]'
+    );
+  });
 });
 
 const mocks = vi.hoisted(() => ({

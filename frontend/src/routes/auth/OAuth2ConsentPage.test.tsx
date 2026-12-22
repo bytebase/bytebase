@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   },
   fetchImpl: vi.fn(),
   fetchProjectList: vi.fn(),
+  defaultProject: { value: "" },
 }));
 mocks.useAuthStore.mockImplementation(() => ({
   get isLoggedIn() {
@@ -54,6 +55,9 @@ mocks.useAppStore.mockImplementation((selector: (state: unknown) => unknown) =>
   selector({
     get workspaceList() {
       return mocks.workspaceList.value;
+    },
+    get serverInfo() {
+      return { defaultProject: mocks.defaultProject.value };
     },
     isSaaSMode: () => mocks.isSaaSMode.value,
     isLoggedIn: () => mocks.isLoggedIn.value,
@@ -176,6 +180,7 @@ beforeEach(async () => {
     title: "Acme Corp",
   };
   mocks.workspaceList.value = [];
+  mocks.defaultProject.value = "";
   mocks.currentRoute.value.query = {};
   mocks.currentRoute.value.fullPath = "/oauth2/consent";
   globalThis.fetch = mocks.fetchImpl as typeof fetch;
@@ -938,6 +943,40 @@ describe("OAuth2ConsentPage", () => {
       expect(toggleOf(container)).toHaveTextContent(/^common\.projectsuntitled$/);
       expect(removeOf(container, "untitled")).toBeInTheDocument();
       expect(within(container).getByRole("listitem")).toHaveTextContent("untitled");
+      unmount();
+    });
+
+    test("puts the default project last, among the names and the picks", async () => {
+      mocks.defaultProject.value = "projects/default";
+      mocks.fetchProjectList.mockImplementation(async ({ filter }: { filter: { names?: string[] } }) => ({
+        projects: filter.names ? [project("default", "Default")] : [project("a"), project("z")],
+        nextPageToken: "",
+      }));
+      const { container, unmount } = await renderConsent(4);
+      const listed = () =>
+        within(within(container).getByRole("list", { name: "common.projects" }))
+          .getAllByRole("listitem")
+          .map((item) => item.textContent);
+      await open(container);
+      expect(listed()).toEqual(["A", "Z", "Default"]);
+      await click(allSwitch(container));
+      await openPanel(container);
+      await click(box("Default"));
+      await click(box("Z"));
+      expect(listed()).toEqual(["Z", "Default"]);
+      unmount();
+    });
+
+    test("names the default project when it is the only one available", async () => {
+      mocks.defaultProject.value = "projects/default";
+      mocks.fetchProjectList.mockImplementation(async ({ filter }: { filter: { names?: string[] } }) => ({
+        projects: filter.names ? [project("default", "Default")] : [],
+        nextPageToken: "",
+      }));
+      const { container, unmount } = await renderConsent(4);
+      await open(container);
+      expect(within(container).getByRole("listitem")).toHaveTextContent("Default");
+      expect(container.textContent).not.toContain(`${S}.none-available`);
       unmount();
     });
 

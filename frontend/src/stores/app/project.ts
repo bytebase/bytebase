@@ -41,6 +41,11 @@ export const getListProjectFilter = (params: ProjectFilter): string => {
     const value = celString(search);
     list.push(`(name.contains(${value}) || resource_id.contains(${value}))`);
   }
+  if (params.names) {
+    list.push(
+      `resource_id in ${celStringList(params.names.map(getProjectName))}`
+    );
+  }
   if (params.labels) {
     list.push(...getLabelFilter(params.labels));
   }

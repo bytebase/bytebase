@@ -28,11 +28,16 @@ export const mcpProjectTitle = ({ name, title }: Project) =>
   title.trim() || extractProjectResourceName(name);
 
 /**
- * The active projects matching a query, a page at a time: all of them but the
- * default project, or, with `available`, only those MCP may reach and the
- * person can open, the default project included.
+ * The active projects matching a query, a page at a time: all of them, or, with
+ * `available`, only those MCP may reach and the person can open. The default
+ * project is apart, so that it can come last however many are still to load.
  */
 export function useMCPProjectPages(available: boolean) {
+  const defaultName = useAppStore(
+    (state) => state.serverInfo?.defaultProject ?? ""
+  );
+  // With `available`, the default project when the server lists it.
+  const [availableDefault, setAvailableDefault] = useState<Project>();
   // The query `items` answers, or undefined while a new one has no answer.
   const [answered, setAnswered] = useState<string>();
   const [failed, setFailed] = useState(false);
@@ -41,27 +46,50 @@ export function useMCPProjectPages(available: boolean) {
       setFailed(false);
       if (!pageToken) setAnswered(undefined);
       try {
-        const result = await useAppStore.getState().fetchProjectList({
-          signal,
-          filter: { query, excludeDefault: !available, state: State.ACTIVE },
-          pageSize: getDefaultPagination(),
-          pageToken,
-          mcpOnly: available,
-        });
-        if (!signal.aborted) setAnswered(query);
+        const { fetchProjectList } = useAppStore.getState();
+        const [result, defaultResult] = await Promise.all([
+          fetchProjectList({
+            signal,
+            filter: {
+              query,
+              excludeDefault: !available || defaultName !== "",
+              state: State.ACTIVE,
+            },
+            pageSize: getDefaultPagination(),
+            pageToken,
+            mcpOnly: available,
+          }),
+          available && defaultName && !pageToken
+            ? fetchProjectList({
+                signal,
+                filter: { names: [defaultName], state: State.ACTIVE },
+                pageSize: 1,
+                pageToken: "",
+                mcpOnly: true,
+              })
+            : undefined,
+        ]);
+        if (!signal.aborted) {
+          setAnswered(query);
+          if (defaultResult) setAvailableDefault(defaultResult.projects[0]);
+        }
         return { items: result.projects, nextPageToken: result.nextPageToken };
       } catch (error) {
         if (!signal.aborted) setFailed(true);
         throw error;
       }
     },
-    [available]
+    [available, defaultName]
   );
   const pages = usePaginatedSelect({ fetchPage });
   // usePaginatedSelect keeps the rows of the previous query until the next one
   // is answered.
   const items = answered === undefined ? [] : pages.items;
-  return { ...pages, items, answered, failed };
+  const defaultProject =
+    available || !defaultName
+      ? availableDefault
+      : useAppStore.getState().getProjectByName(defaultName);
+  return { ...pages, items, answered, failed, defaultProject };
 }
 
 /** Under a list of projects: that it is loading, failed, or has more. */
@@ -173,29 +201,21 @@ function PickerPanel({
   max,
 }: Required<Omit<MCPProjectPickerProps, "disabled">>) {
   const { t } = useTranslation();
-  const defaultProject = useAppStore(
-    (state) => state.serverInfo?.defaultProject ?? ""
-  );
   const [query, setQuery] = useState("");
   const pages = useMCPProjectPages(available);
-  const { items, answered, failed, search } = pages;
+  const { items, answered, failed, search, defaultProject } = pages;
 
   useEffect(() => {
     void search(query);
   }, [query, search]);
 
-  // Kept out of the paged list so it always comes last, however many projects
-  // are still to load.
-  const pinned =
-    !available && defaultProject
-      ? useAppStore.getState().getProjectByName(defaultProject)
-      : undefined;
   const keyword = query.trim().toLowerCase();
-  const pinnedMatches =
-    pinned !== undefined &&
-    [pinned.title, extractProjectResourceName(pinned.name)].some((text) =>
-      text.toLowerCase().includes(keyword)
-    );
+  const defaultMatches =
+    defaultProject !== undefined &&
+    [
+      defaultProject.title,
+      extractProjectResourceName(defaultProject.name),
+    ].some((text) => text.toLowerCase().includes(keyword));
 
   const full = selected.length >= max;
   const rowStyle = stylex.props(menuRowStyle("sm"));
@@ -216,7 +236,7 @@ function PickerPanel({
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate">{mcpProjectTitle(project)}</span>
           <span className="text-xs text-control-light wrap-anywhere">
-            {project.name === defaultProject
+            {project.name === defaultProject?.name
               ? t("settings.mcp.policy.projects.default-description")
               : extractProjectResourceName(project.name)}
           </span>
@@ -242,15 +262,18 @@ function PickerPanel({
       <div
         role="group"
         aria-label={t("settings.mcp.policy.projects.add")}
-        className="flex flex-col gap-y-2"
+        className="flex min-h-0 flex-col gap-y-2"
       >
         {items.length > 0 && (
-          <div className="max-h-72 overflow-y-auto">{items.map(row)}</div>
+          // Gives way in a short window, so the default project stays in view.
+          <div className="max-h-72 min-h-20 overflow-y-auto">
+            {items.map(row)}
+          </div>
         )}
         {answered !== undefined &&
           !failed &&
           items.length === 0 &&
-          !pinnedMatches && (
+          !defaultMatches && (
             <div className="flex flex-col items-center gap-y-2 px-3 py-6 text-center text-sm text-control-light">
               {available && !answered
                 ? t("settings.mcp.policy.projects.none-available")
@@ -268,10 +291,10 @@ function PickerPanel({
             </div>
           )}
         <MCPProjectPagesStatus pages={pages} query={query} />
-        {pinnedMatches && (
+        {defaultMatches && (
           <>
             {items.length > 0 && <Separator />}
-            {row(pinned)}
+            {row(defaultProject)}
           </>
         )}
       </div>

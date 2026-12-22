@@ -691,12 +691,17 @@ const PROJECTS = Array.from({ length: 60 }, (_, i) =>
   })
 );
 
+const DEFAULT_PROJECT = "projects/default";
+
 async function answerWithProjects(page: Page) {
   await changeAnswer(
     page,
     "ProjectService/SearchProjects",
     SearchProjectsResponseSchema,
     (list) => {
+      // The page asks for the default project apart; that answer stays real.
+      if (list.projects.some(({ name }) => name.startsWith(DEFAULT_PROJECT)))
+        return;
       list.projects = PROJECTS;
       list.nextPageToken = "";
     }
@@ -753,6 +758,11 @@ test.describe("OAuth2 consent, projects open", () => {
           panel.getByRole("textbox", { name: projects.search })
         ).toBeFocused();
         await expect(panel.getByRole("checkbox").first()).toBeVisible();
+        const last = panel.getByRole("checkbox").last();
+        await expect(last).toHaveAccessibleName(
+          new RegExp(projects["default-description"])
+        );
+        await expect(last).toBeInViewport({ ratio: 1 });
         for (const title of [/^Example project 0/, /^W+/]) {
           await page.keyboard.press("Tab");
           const box = panel.getByRole("checkbox", { name: title });
