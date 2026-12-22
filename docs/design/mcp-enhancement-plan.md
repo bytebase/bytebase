@@ -77,6 +77,8 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **An Antigravity plugin and server listing is P1.**
 - **A "via MCP" label on actions made through MCP is P2.**
 - **Telling an open session that its access changed is P2.** It follows allowed projects.
+- **Read-write serving more of the API is P0.** MCP refuses many actions that a user may take in the
+  console.
 - **Customized mode comes after the rest of P0 and P1.** It is important and less urgent. Setup for
   each AI tool and connection choices come after Customized.
 - **Priority follows the user journey.** What blocks the journey, or blocks MCP use from growing, is P0.
@@ -105,6 +107,7 @@ one of its sub-issues.
 | Google Antigravity ([BYT-10613](https://linear.app/bytebase/issue/BYT-10613)) | Sign in | P0 | The app shows only an error until the user finds Authenticate, and the page has no steps for it |
 | Allowed projects ([BYT-10805](https://linear.app/bytebase/issue/BYT-10805)) | Admin allows it | P0 | A customer cannot roll MCP out without it |
 | Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Change and approve | P0 | A customer's unattended agents stop at every approval |
+| Wider Read-write | Change and approve | P0 | MCP refuses 103 of the 223 API methods in every mode. A customer's agent could not classify columns across many tables, and no setting allows it |
 | Antigravity plugin and server list ([BYT-10828](https://linear.app/bytebase/issue/BYT-10828)) | Set up | P1 | Setup is a hand-edited config file, while other database tools install from Antigravity's Marketplace |
 | Short consent page ([BYT-10827](https://linear.app/bytebase/issue/BYT-10827)) | Sign in | P1 | The page is long, the buttons can be off screen, the AI tool's name is easy to miss, and the user cannot ask for less than the workspace allows |
 | Confirming in Claude Desktop ([BYT-10624](https://linear.app/bytebase/issue/BYT-10624)) | Change and approve | P1 | The user has to leave for the console |
@@ -127,7 +130,9 @@ one of its sub-issues.
 **Today.** `MCPSetting` holds one field, `capability`. `mcpServingClasses` in
 `backend/api/auth/mcp_ceiling.go` maps it to whole method classes: Read-only serves every READ
 method, and Read-write adds every WRITE method. Nothing in the setting names a project. A change to
-the setting applies to an open session's next call.
+the setting applies to an open session's next call. Of the 223 API methods, Read-only serves 74 and
+Read-write 46 more. The other 103 are refused in every mode: 32 as `FORBIDDEN` and 71 as `EXCLUDED`
+(`MCPMethodClass` in `proto/v1/v1/annotation.proto`).
 
 **Industry standard.** An admin-set ceiling with a read-only level is common, and control over single
 capabilities exists in the larger data platforms.
@@ -151,6 +156,10 @@ Project limits are usually set by the person who connects, as in
   the person's role would also remove their SQL Editor access, so there is no workaround.
 - **The modes are all or nothing.** An admin cannot allow proposing a change while refusing direct
   writes, or allow schemas without data.
+- **Read-write refuses much of what the user may do in the console.** Most of the 103 refused methods
+  are workspace administration, such as classifying a database's columns, moving a database to
+  another project, or managing groups and roles. The user's own roles allow them, and no MCP setting
+  does.
 - **A read can run on the admin data source.** It does so when an instance has no read-only one, and
   no policy forbids that.
 - **An open session is not told when access changes.** A refusal gives the reason, so narrowed access
@@ -190,6 +199,67 @@ Its design doc settles:
 - **Workspace-wide lists and instance metadata,** which can name an excluded database.
 - **Rolling upgrades.** A server that predates the field ignores it, because stored settings are
   decoded with unknown fields discarded. An older server does refuse an unknown mode.
+
+### Wider Read-write (P0)
+
+Read-write serves every API method the user's own roles allow, except a short list that stays refused.
+Its design doc sorts each of the 103 refused methods into one of three groups: served like any other
+write, served after the user confirms, or still refused.
+
+**Proposed: what stays refused.** About 42 methods.
+
+| Group | Methods | Examples |
+|---|---|---|
+| User credentials and accounts | 27 | Signing in, passwords and two-step verification, creating a user or a service account, a data source's password |
+| Ending the user's session, membership or workspace | 3 | `Logout`, `LeaveWorkspace`, `DeleteWorkspace` |
+| An admin connection to a database | 2 | `AdminExecute`, `GetTaskRunSession` |
+| Sending data to the AI service | 1 | `AIService/Chat` |
+| Billing and subscription | 9 | `SubscriptionService` |
+
+**What that opens.** About 61 methods.
+
+| Group | Methods |
+|---|---|
+| Instances, data sources and their databases | 10 |
+| Projects and their webhooks | 8 |
+| Users, groups, roles and service accounts, apart from their credentials | 15 |
+| Policies, SQL review configs, workspace settings and workspace IAM policy | 10 |
+| Moving a database between projects and environments, and database groups | 5 |
+| Identity providers and workload identities: reading, deleting and restoring | 5 |
+| Audit logs, query history and other users' saved queries | 5 |
+| Re-checking an issue's approval and activating an access grant | 2 |
+| A database's catalog | 1 |
+
+**Open questions.** Each is a risk of the proposal, for the design doc to settle.
+
+- **Approval.** Re-checking an issue's approval and activating an access grant can each let a request
+  pass with no approver deciding it. Serving them ends the rule that no approval is decided over MCP
+  without a confirmation.
+- **Rules that govern the agent's own work.** A database's project and environment decide which
+  approval, SQL review and masking rules apply to it. Roles, policies and the workspace IAM policy
+  decide what the user may do. An agent that can change them chooses the checks on its own changes.
+  Approval and masking rules already change only after the user confirms.
+- **Changes that cannot be undone, or that lock people out.** Purging a project, deleting an instance,
+  removing an admin's role, deleting an identity provider.
+- **Instructions hidden in data.** An agent reads query results and issue text that other people
+  wrote. The more it may do, the more such text can cause.
+- **Which writes ask the user first.** A confirmed action needs a form that shows what changes. Each
+  one joins the list an admin may let agents skip. A client that cannot show a form is refused a
+  confirmed action today.
+- **Data that leaves, or that belongs to someone else.** A webhook sends events to an address the
+  caller names. Audit logs and query history hold SQL that other people ran.
+- **Reads that return stored secrets.** Each newly served read needs a check of its response. The last
+  check found three.
+- **Credentials by another route.** Adding a data source and updating or importing instances carry
+  hosts and passwords. `UpdateDataSource` is refused for that reason.
+- **The project limit.** Under selected projects, a served method with no rule is refused. Each opened
+  method needs one, and moving a database between projects changes what the limit covers.
+- **Workspaces already on Read-write.** They gain every opened action on upgrade without choosing it.
+  Until Customized, Read-only is the only way to refuse.
+- **What the pages say.** Each opened method changes a row on the MCP settings page, the consent page
+  and the docs. The in-console agent runs every READ method without asking.
+- **Updates that replace a whole value.** `UpdateDatabaseCatalog` erases whatever the request leaves
+  out, so an agent that sends part of a catalog removes the classifications that masking uses.
 
 ### Customized mode (P1)
 
@@ -598,8 +668,6 @@ work that needs the same handler. Whichever lands first builds it.
 
 - **Remove the `bb.oauth2.access` audience** (P2). First confirm that no supported upgrade path runs a
   release that mints it beside a new one.
-- **Freeze the admin tools.** `administer_workspace` and the masking exemption and just-in-time
-  access tools get bug fixes, and no new actions or form layouts, until there is evidence of use.
 
 ## Pull requests
 
@@ -611,6 +679,7 @@ Each enhancement is one pull request: its design doc, backend and pages.
 | 2 | Allowed projects: design doc, setting, enforcement and settings page | P0 | This plan is approved |
 | 6 | Short consent page: design doc, title, summary, folded full list, and the permission choice with its enforcement | P1 | Any time, before 4 |
 | 4 | Skipping confirmations: design doc, address options in sign-in, setting, enforcement, settings page, Connect option and consent page | P0 | Design doc: now. Build: 2 and 6 |
+| 17 | Wider Read-write: design doc that sorts every refused method, then the method classes, confirmations, project-limit rules and page rows | P0 | Design doc: now |
 | 7 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 4 |
 | 13 | Tool labels for registries | P1 | Any time |
 | 14 | Antigravity plugin: design doc, plugin, and the Remote Agents callback once tested | P1 | 1 |
@@ -625,7 +694,8 @@ There is no 3, 5, 10 or 12: each was the pages of the pull request before it, an
 The short consent page (6) comes before skipping confirmations (4), which adds a row to it.
 Customized (9) follows the other P0 and P1 pull requests. Setup (8) and connection choices (11) follow
 Customized. The "via MCP" label (15) needs none of the others. The access change note (16) follows
-allowed projects (2).
+allowed projects (2). Wider Read-write (17) adds to the actions that ask, which skipping confirmations
+(4) lists, and to the rows that Customized (9) switches.
 
 The picker's display has an owner and its own issue. Confirming in Claude Desktop is counted after its
 trial. The Antigravity Marketplace listing is a submission to Google, not a pull request.
