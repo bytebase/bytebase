@@ -399,7 +399,7 @@ function SummaryItem({
       </dt>
       <dd
         className={cn(
-          "flex flex-wrap items-baseline gap-1.5 text-2xl font-bold tabular-nums",
+          "flex flex-wrap items-baseline gap-1.5 text-2xl font-semibold tabular-nums",
           limit === undefined ? "text-accent" : "text-main"
         )}
       >
@@ -548,7 +548,9 @@ function PlanPrice({
 }) {
   return (
     <p className="flex flex-wrap content-start items-baseline gap-x-2 text-sm text-control-light">
-      <span className="text-2xl font-bold text-main">{price}</span>
+      <span className="text-2xl font-semibold tabular-nums text-main">
+        {price}
+      </span>
       {description}
     </p>
   );

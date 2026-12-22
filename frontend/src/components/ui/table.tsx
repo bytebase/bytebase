@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from "react";
 import { ColumnResizeHandle } from "@/components/ui/column-resize-handle";
+import { typography } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 
 function Table({ className, ...props }: ComponentPropsWithoutRef<"table">) {
@@ -86,7 +87,8 @@ function TableHead({
   return (
     <th
       className={cn(
-        "h-10 px-4 py-2 text-left align-middle font-medium text-control-light",
+        "h-10 px-4 py-2 text-left align-middle text-control-light",
+        typography.groupLabel,
         sortable && "cursor-pointer select-none hover:text-control",
         resizable && "relative",
         className

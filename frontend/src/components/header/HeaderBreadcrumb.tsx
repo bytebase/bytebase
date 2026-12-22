@@ -125,10 +125,12 @@ export function WorkspaceSegment({
           appearance="secondary"
           size="sm"
           onClick={(event) => onSelectWorkspace(currentWorkspaceName, event)}
-          className="text-sm gap-x-1.5"
+          className="text-sm font-normal gap-x-1.5"
         >
           <Building2 className="size-4 text-control-light shrink-0" />
-          <span className="truncate max-w-40">{workspace?.title}</span>
+          <span className="truncate max-w-40" title={workspace?.title}>
+            {workspace?.title}
+          </span>
           {label && (
             <Badge
               variant={planVariant(currentPlan)}
@@ -145,10 +147,12 @@ export function WorkspaceSegment({
             const route = navigate.resolve({ name: WORKSPACE_ROUTE_LANDING });
             record(route.fullPath);
           }}
-          className="inline-flex items-center gap-x-1.5 rounded-xs px-2 py-1 text-sm font-medium text-control hover:bg-control-bg cursor-pointer no-underline"
+          className="inline-flex items-center gap-x-1.5 rounded-xs px-2 py-1 text-sm font-normal text-control hover:bg-control-bg cursor-pointer no-underline"
         >
           <Building2 className="size-4 text-control-light shrink-0" />
-          <span className="truncate max-w-40">{workspace?.title}</span>
+          <span className="truncate max-w-40" title={workspace?.title}>
+            {workspace?.title}
+          </span>
           {label && (
             <Badge
               variant={planVariant(currentPlan)}
@@ -270,7 +274,10 @@ export function ProjectSegment({
               className="min-w-0 text-sm gap-x-1.5"
             >
               <FolderKanban className="size-4 text-control-light shrink-0" />
-              <span className="truncate max-w-48" title={currentProject.title}>
+              <span
+                className="truncate max-w-48 font-semibold"
+                title={currentProject.title}
+              >
                 {currentProject.title}
               </span>
             </Button>
@@ -287,10 +294,13 @@ export function ProjectSegment({
                 });
                 record(resolvedRoute.fullPath);
               }}
-              className="inline-flex min-w-0 items-center gap-x-1.5 rounded-xs px-2 py-1 text-sm font-medium text-control hover:bg-control-bg cursor-pointer no-underline"
+              className="inline-flex min-w-0 items-center gap-x-1.5 rounded-xs px-2 py-1 text-sm font-normal text-control hover:bg-control-bg cursor-pointer no-underline"
             >
               <FolderKanban className="size-4 text-control-light shrink-0" />
-              <span className="truncate max-w-48" title={currentProject.title}>
+              <span
+                className="truncate max-w-48 font-semibold"
+                title={currentProject.title}
+              >
                 {currentProject.title}
               </span>
             </RouterLink>
@@ -312,7 +322,7 @@ export function ProjectSegment({
                   type="button"
                   appearance="secondary"
                   size="sm"
-                  className="min-w-0 text-sm gap-x-1.5 text-control-placeholder"
+                  className="min-w-0 text-sm font-normal gap-x-1.5 text-control-placeholder"
                 />
               )
             }
@@ -322,7 +332,9 @@ export function ProjectSegment({
             ) : (
               <>
                 <FolderKanban className="size-4 text-control-light shrink-0" />
-                <span className="truncate max-w-48">{t("project.select")}</span>
+                <span className="truncate max-w-48" title={t("project.select")}>
+                  {t("project.select")}
+                </span>
                 <ChevronDown className="size-3.5 shrink-0" />
               </>
             )}

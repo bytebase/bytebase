@@ -73,7 +73,10 @@ function BannerExternalUrl() {
       <div className="mx-auto px-3 py-3">
         <div className="flex flex-wrap items-center justify-between">
           <div className="flex w-0 flex-1 items-center">
-            <p className="ml-3 truncate font-medium text-accent-text">
+            <p
+              className="ml-3 truncate font-medium text-accent-text"
+              title={t("banner.external-url")}
+            >
               {t("banner.external-url")}
             </p>
           </div>
@@ -91,7 +94,7 @@ function BannerExternalUrl() {
                   appearance: "secondary",
                   size: "lg",
                   className:
-                    "bg-background pr-2 text-base text-accent shadow-xs hover:bg-control-bg",
+                    "max-w-full bg-background pr-2 text-accent shadow-xs hover:bg-control-bg",
                 })}
               >
                 {t("common.configure-now")}
@@ -140,12 +143,12 @@ function BannerSubscription({ isSaaSMode }: { isSaaSMode: boolean }) {
     <div className="bg-info">
       <div className="mx-auto px-3 py-1">
         <div className="flex flex-wrap items-center justify-center gap-x-2">
-          <p className="ml-3 truncate text-base font-medium text-accent-text">
+          <p className="ml-3 truncate text-sm font-medium text-accent-text">
             {content}
           </p>
           <RouterLink
             to={{ name: SETTING_ROUTE_WORKSPACE_SUBSCRIPTION }}
-            className="flex cursor-pointer items-center justify-center py-1 text-base font-medium text-accent-text underline hover:opacity-80"
+            className="flex cursor-pointer items-center justify-center py-1 text-sm font-medium text-accent-text underline hover:opacity-80"
           >
             {t("subscription.purchase.update")}
             <ShoppingCart className="ml-1 size-5 text-accent-text" />
@@ -268,7 +271,7 @@ function BannerUpgradeSubscription() {
       <Dialog open={showModal} onOpenChange={setShowModal}>
         <DialogContent className="max-w-lg">
           <div>
-            <DialogTitle className="mb-4 text-base font-medium">
+            <DialogTitle className="mb-4">
               {t("subscription.upgrade-now")}?
             </DialogTitle>
             <p>

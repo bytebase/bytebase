@@ -669,7 +669,7 @@ function PhaseSection({
       <div className="min-w-0 flex-1 pb-6">
         {status === "future" ? (
           <div className="py-0.5">
-            <span className="textlabel uppercase text-control-light">
+            <span className="text-xs font-medium uppercase text-control-light">
               {label}
             </span>
             {future ?? (
@@ -680,7 +680,9 @@ function PhaseSection({
           <div className="flex flex-col">
             {expanded ? (
               <div className="flex items-center gap-2 py-0.5">
-                <span className="textlabel uppercase text-main">{label}</span>
+                <span className="text-xs font-medium uppercase text-main">
+                  {label}
+                </span>
                 {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
                 <div className="flex-1" />
                 <span
@@ -693,7 +695,9 @@ function PhaseSection({
             ) : (
               <div className="cursor-pointer py-0.5" onClick={onToggle}>
                 <div className="flex items-center gap-2">
-                  <span className="textlabel uppercase">{label}</span>
+                  <span className="text-xs font-medium text-control uppercase">
+                    {label}
+                  </span>
                   {badge && (
                     <Badge variant={badge.variant}>{badge.label}</Badge>
                   )}

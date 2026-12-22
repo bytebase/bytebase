@@ -1033,7 +1033,7 @@ function TableDetailSheetContent({
               </div>
               <div className="rounded-sm border border-block-border">
                 <Table className="min-w-full divide-y divide-block-border">
-                  <thead className="bg-control-bg">
+                  <thead className="bg-control-bg text-xs">
                     <tr className="text-left text-sm text-control-light">
                       <th className="px-4 py-2 font-medium">
                         {t("common.name")}
@@ -1171,11 +1171,11 @@ function TableDetailSheetContent({
                   key={index.name}
                   className="rounded-sm border border-block-border"
                 >
-                  <div className="border-b border-block-border px-4 py-3 text-base font-medium text-main">
+                  <div className="border-b border-block-border px-4 py-3 text-base font-semibold text-main">
                     {index.name}
                   </div>
                   <Table className="min-w-full divide-y divide-block-border">
-                    <thead className="bg-control-bg">
+                    <thead className="bg-control-bg text-xs">
                       <tr className="text-left text-sm text-control-light">
                         <th className="px-4 py-2 font-medium">
                           {t("database.expression")}

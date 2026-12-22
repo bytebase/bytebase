@@ -195,7 +195,7 @@ export function IssueDetailTaskRunTable({
               >
                 {t("task.started")}
               </TableHead>
-              <TableHead className="sticky top-0 z-10 w-28 bg-control-bg/50 pr-6 whitespace-nowrap text-sm">
+              <TableHead className="sticky top-0 z-10 w-28 bg-control-bg/50 pr-6 whitespace-nowrap">
                 {t("task.execution-time")}
               </TableHead>
             </TableRow>

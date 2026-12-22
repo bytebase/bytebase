@@ -116,15 +116,40 @@ Do not replace the managed height with another fixed `h-*` or `size-*` value.
 
 ### Typography
 
+Use the self-hosted Zalando Sans (`font-sans`) for UI and prose, and Roboto
+Mono (`font-mono`) for code, SQL, JSON, and query values. Keep the system
+fallbacks for unsupported scripts and offline font failures. Use
+`tabular-nums` for comparable numbers in proportional text.
+
 | Role | Size / line height | Weight |
 | --- | --- | --- |
-| Caption, error, secondary row text | 12/16px | Regular |
-| Body, label, control text | 14/20px | Regular or medium |
-| Field title | 16/24px | Semibold |
-| Dialog or sheet title | 18px | Semibold |
-| Page section title | 24/32px | Bold |
+| Caption, hint, error, secondary row text | 12/16px | Regular |
+| Badge, group label, table header | 12/16px | Medium |
+| Body, description, field value, breadcrumb, inactive navigation | 14/20px | Regular |
+| Label, row title, button, current navigation item | 14/20px | Medium |
+| Page name in the top bar | 14/20px | Semibold |
+| Compact section, field, empty state, issue in a list | 16/24px | Semibold, medium for issues in lists |
+| Dialog, sheet, panel or group above 16px subheadings | 18/28px | Semibold |
+| Page or resource title, page-level form section, key metric | 24/32px | Semibold |
+| Code, SQL, query values | 14/20px | Regular mono |
+| Monaco, including diff and placeholder | 14/24px | Regular mono |
 
 - MUST use the role that matches the information hierarchy.
+- Keep parent titles distinct from their children. A project title sits
+  above its sections; an issue title sits above its activity and statement.
+  In a sheet with a 16px step heading, use compact 14px labels for fields.
+- Share the Tailwind type scale with StyleX and rich text through the
+  `--text-*`, `--text-*--line-height`, and `--font-weight-*` theme variables.
+  Shared overlay titles, group labels and results use the `typography`
+  recipes in `styles.stylex.ts`. Markdown retains heading levels, bold (700)
+  and italic emphasis; inline code must not enlarge the line box.
+- Use `text-xs`, `text-sm`, `text-base`, `text-lg`, and `text-2xl` with
+  their default line heights. Use `font-medium` for 500 and `font-semibold`
+  for 600. Keep the same role when switching a title into edit mode.
+- Compact controls retain their shared size variant. Touch input text may
+  use `pointer-coarse:text-base` to prevent focus zoom.
+- Text measurements MUST use the rendered font and refresh after a font swap.
+  Preserve user-resized columns, caret alignment, and selection.
 - MUST NOT introduce arbitrary `text-[...]` or `leading-[...]` values.
 - MUST NOT scale font size with viewport width or use negative letter spacing.
 - Text MUST wrap, truncate, or be constrained deliberately. It must not overlap

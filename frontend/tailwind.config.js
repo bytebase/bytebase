@@ -1,6 +1,3 @@
-const defaultTheme = require("tailwindcss/defaultTheme");
-// const colors = require("tailwindcss/colors");
-
 module.exports = {
   future: {
     // removeDeprecatedGapUtilities: true,
@@ -92,9 +89,6 @@ module.exports = {
         "matrix-green": "rgb(var(--color-matrix-green) / <alpha-value>)",
         "matrix-green-hover":
           "rgb(var(--color-matrix-green-hover) / <alpha-value>)",
-      },
-      fontFamily: {
-        sans: [...defaultTheme.fontFamily.sans],
       },
       spacing: {
         112: "28rem",

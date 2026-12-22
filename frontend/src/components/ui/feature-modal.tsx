@@ -120,7 +120,7 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
       <DialogContent className="max-w-2xl">
         <div>
           <div className="flex items-center justify-between border-b pb-2 mb-4">
-            <DialogTitle className="text-base font-medium">{title}</DialogTitle>
+            <DialogTitle>{title}</DialogTitle>
             <DialogClose
               aria-label={t("common.close")}
               className="rounded-xs p-1 text-control hover:bg-control-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
@@ -136,7 +136,7 @@ export function FeatureModal({ open, feature, instance, onOpenChange }: Props) {
                 <Sparkles className="size-6 text-accent" />
               )}
             </div>
-            <h3 className="flex self-center text-lg leading-6 font-medium">
+            <h3 className="flex self-center text-base font-semibold">
               {t(`dynamic.subscription.features.${featureKey}.title`)}
             </h3>
           </div>

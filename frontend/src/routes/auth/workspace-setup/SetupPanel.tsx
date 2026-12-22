@@ -92,7 +92,7 @@ function QueryPreview() {
                 <div className="border-t border-block-border py-2.5 text-main">
                   {email}
                 </div>
-                <div className="border-t border-block-border py-2.5 font-mono tracking-widest text-control-light">
+                <div className="border-t border-block-border py-2.5 font-mono text-control-light">
                   ******
                 </div>
               </Fragment>
@@ -115,7 +115,7 @@ const FRAME = "overflow-hidden rounded-sm border border-block-border";
 const pictureWidth = (width: number, height: number) =>
   `min(100%, clamp(32rem, 35vw, 50rem), calc((100dvh - 6rem) * ${width / height}))`;
 
-const CAPTION = "font-mono text-xs uppercase tracking-wider text-control-light";
+const CAPTION = "font-mono text-xs uppercase font-medium text-control-light";
 
 // A picture drawn at a fixed size and scaled as one, so a wide screen gets the
 // same picture larger.
@@ -326,14 +326,14 @@ function ProjectPreview({
       <div className="absolute inset-6 rounded-sm border border-control-border bg-background/60" />
       <div className="absolute top-10 left-11 max-w-[540px]">
         <div className={CAPTION}>{t("workspace-setup.panel.workspace")}</div>
-        <div className="mt-1 truncate text-lg font-semibold text-main">
+        <div className="mt-1 truncate text-base font-semibold text-main">
           {workspaceTitle}
         </div>
       </div>
       <div className="absolute top-[108px] left-11 flex h-[76px] w-[296px] items-center gap-x-3 rounded-sm border border-block-border bg-background px-4 text-main">
         <ProjectIcon className="size-9" />
         <div className="min-w-0">
-          <div className="truncate text-lg font-semibold">
+          <div className="truncate text-base font-semibold">
             {projectTitle || t("workspace-setup.project.your-project")}
           </div>
           <div className={CAPTION}>{t("common.project")}</div>

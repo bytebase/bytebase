@@ -319,7 +319,7 @@ export function BypassAndDeploySheet({
           )}
 
           <div className="flex flex-col gap-y-1">
-            <h3 className="textlabel uppercase">
+            <h3 className="text-xs font-medium text-control uppercase">
               {t("plan.navigator.review")}
             </h3>
             <div className="rounded-sm border">

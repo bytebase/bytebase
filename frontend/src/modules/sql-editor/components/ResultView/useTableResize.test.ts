@@ -46,6 +46,34 @@ function moveResize(clientX: number) {
 }
 
 describe("useTableResize", () => {
+  test("refreshes automatic widths after font swap without shrinking a dragged column", () => {
+    const previous = Object.getOwnPropertyDescriptor(document, "fonts");
+    const fonts = new EventTarget();
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: fonts,
+    });
+    try {
+      const { result, unmount } = renderHook(() => useTableResize(options));
+      startResize(result.current.onResizeStart, 1, 640);
+      moveResize(880);
+      fireEvent.pointerUp(document);
+      vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({
+        measureText: (text: string) => ({ width: text.length * 3 }),
+      } as CanvasRenderingContext2D);
+      act(() => {
+        fonts.dispatchEvent(new Event("loadingdone"));
+      });
+      expect(result.current.widths).toEqual([35, 880, 616]);
+      act(result.current.reset);
+      expect(result.current.widths).toEqual([35, 616, 616]);
+      unmount();
+    } finally {
+      if (previous) Object.defineProperty(document, "fonts", previous);
+      else Reflect.deleteProperty(document, "fonts");
+    }
+  });
+
   test.each([1, 2])(
     "widens long-value column %i beyond its initial maximum",
     (columnIndex) => {

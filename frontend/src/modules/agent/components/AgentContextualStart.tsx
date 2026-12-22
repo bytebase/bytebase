@@ -308,7 +308,7 @@ export function AgentContextualStart({
             <Icon className="size-4 shrink-0" aria-hidden="true" />
             <span className="min-w-0 truncate">{title}</span>
           </div>
-          <h2 className="mt-3 text-xl font-semibold text-main">{heading}</h2>
+          <h2 className="mt-3 text-base font-semibold text-main">{heading}</h2>
           {showAIConfigurationRecovery && (
             <div className="mt-4">
               <AgentAIConfigurationRecovery />

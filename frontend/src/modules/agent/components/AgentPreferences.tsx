@@ -60,7 +60,7 @@ export function AgentPreferences() {
     >
       <div className="mx-auto w-full max-w-172 px-4 pt-2 pb-4 @min-[540px]/agent-preferences:px-6 @min-[540px]/agent-preferences:pb-6">
         <header className="flex min-w-0 flex-col gap-2 py-6">
-          <h3 id={`${id}-title`} className="text-2xl font-bold text-main">
+          <h3 id={`${id}-title`} className="text-lg font-semibold text-main">
             {t("agent.preferences.title")}
           </h3>
           <p className="text-sm text-control-light">

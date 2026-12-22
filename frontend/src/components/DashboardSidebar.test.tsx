@@ -234,7 +234,7 @@ describe("DashboardSidebar", () => {
         expect(row.classList).toContain("text-main");
         expect(row.classList).toContain("text-sm");
         expect(row.classList).toContain("leading-5");
-        expect(row.classList).toContain("font-medium");
+        expect(row.classList).toContain(row.getAttribute("aria-current") === "page" ? "font-medium" : "font-normal");
         expect(row.classList).toContain("hover:bg-link-hover");
         expect(row.classList).not.toContain("outline-item");
         expect(row.classList).not.toContain("text-inherit");
@@ -244,7 +244,7 @@ describe("DashboardSidebar", () => {
     }
   });
 
-  test("uses regular secondary typography for child links", () => {
+  test("emphasizes only the active child in secondary navigation", () => {
     mocks.currentRoute.name = WORKSPACE_ROUTE_MEMBERS;
     const view = renderIntoContainer(<DashboardSidebar />);
     view.render();
@@ -253,8 +253,9 @@ describe("DashboardSidebar", () => {
         "nav > div:last-child > div > div a"
       );
       expect(children.length).toBeGreaterThan(0);
+      expect(view.container.querySelector('a[aria-current="page"]')).toHaveClass("font-medium");
       for (const child of children) {
-        expect(child.classList).toContain("font-normal");
+        expect(child.classList).toContain(child.getAttribute("aria-current") === "page" ? "font-medium" : "font-normal");
         expect(child.classList).toContain("text-control");
         expect(child.classList).not.toContain("text-inherit");
       }
@@ -354,6 +355,7 @@ describe("DashboardSidebar", () => {
       (link) => link.textContent?.includes("Databases")
     );
     expect(databaseLink?.className).toContain("router-link-active");
+    expect(databaseLink).toHaveClass("font-medium");
     expect(databaseLink?.getAttribute("aria-current")).toBe("page");
 
     unmount();

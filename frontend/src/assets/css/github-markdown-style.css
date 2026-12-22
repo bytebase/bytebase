@@ -4,11 +4,9 @@
   margin: 0;
   color: #24292f;
   background-color: #ffffff;
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif,
-    "Apple Color Emoji", "Segoe UI Emoji";
-  font-size: 14px;
-  line-height: 1.5;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
   word-wrap: break-word;
 }
 
@@ -65,7 +63,7 @@
 
 .markdown-body b,
 .markdown-body strong {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .markdown-body dfn {
@@ -115,8 +113,9 @@
 .markdown-body code,
 .markdown-body kbd,
 .markdown-body pre,
-.markdown-body samp {
-  font-family: monospace, monospace;
+.markdown-body samp,
+.markdown-body tt {
+  font-family: var(--font-mono);
   font-size: 1em;
   word-break: break-all;
 }
@@ -236,14 +235,7 @@
 .markdown-body kbd {
   display: inline-block;
   padding: 3px 5px;
-  font:
-    11px ui-monospace,
-    SFMono-Regular,
-    SF Mono,
-    Menlo,
-    Consolas,
-    Liberation Mono,
-    monospace;
+  font-size: 11px;
   line-height: 10px;
   color: #24292f;
   vertical-align: middle;
@@ -339,28 +331,12 @@
 
 .markdown-body tt,
 .markdown-body code {
-  font-family:
-    ui-monospace,
-    SFMono-Regular,
-    SF Mono,
-    Menlo,
-    Consolas,
-    Liberation Mono,
-    monospace;
   font-size: 12px;
 }
 
 .markdown-body pre {
   margin-top: 0;
   margin-bottom: 0;
-  font-family:
-    ui-monospace,
-    SFMono-Regular,
-    SF Mono,
-    Menlo,
-    Consolas,
-    Liberation Mono,
-    monospace;
   font-size: 12px;
   word-wrap: normal;
 }

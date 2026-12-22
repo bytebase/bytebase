@@ -1282,7 +1282,7 @@ export function IDPDetailPage() {
             >
               <div className="flex items-center gap-x-3 p-3 bg-control-bg rounded-xs">
                 <ProviderIcon className="w-5 h-5 text-control-light" />
-                <span className="text-base font-medium text-main">
+                <span className="text-sm font-medium text-main">
                   {identityProviderTypeToString(localIdp.type)}
                 </span>
               </div>

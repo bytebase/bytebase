@@ -18,7 +18,7 @@ export function RiskAssessmentPage() {
 
       <div className="flex flex-col gap-6">
         <div>
-          <h3 className="text-lg font-medium text-main mb-2">
+          <h3 className="text-base font-semibold text-main mb-2">
             {t("custom-approval.risk.how-it-works")}
           </h3>
           <p className="text-control-light">
@@ -27,7 +27,7 @@ export function RiskAssessmentPage() {
         </div>
 
         <div>
-          <h3 className="text-lg font-medium text-main mb-3">
+          <h3 className="text-base font-semibold text-main mb-3">
             {t("custom-approval.risk.risk-levels")}
           </h3>
           <div className="flex flex-col gap-3">
@@ -59,7 +59,7 @@ export function RiskAssessmentPage() {
         </div>
 
         <div>
-          <h3 className="text-lg font-medium text-main mb-2">
+          <h3 className="text-base font-semibold text-main mb-2">
             {t("custom-approval.risk.integration")}
           </h3>
           <p className="text-control-light">

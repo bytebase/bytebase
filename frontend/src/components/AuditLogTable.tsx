@@ -418,9 +418,7 @@ function JSONStringView({ jsonString }: { jsonString: string }) {
         >
           <DialogContent className="flex h-[calc(100vh-12rem)] w-[calc(100vw-12rem)] max-w-none flex-col p-0">
             <div className="flex items-center justify-between px-4 py-3 border-b">
-              <DialogTitle className="text-base font-medium">
-                {t("common.view-details")}
-              </DialogTitle>
+              <DialogTitle>{t("common.view-details")}</DialogTitle>
               <Button
                 appearance="secondary"
                 size="sm"

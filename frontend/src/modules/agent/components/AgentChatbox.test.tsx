@@ -245,6 +245,37 @@ describe("AgentChatbox", () => {
     expect(onSend).toHaveBeenCalledTimes(sendDisabled ? 0 : 1);
   });
 
+  test("realigns a wrapped mention when fonts change without a resize event", () => {
+    const previous = Object.getOwnPropertyDescriptor(document, "fonts");
+    const fonts = new EventTarget();
+    Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
+    try {
+      const ref = createRef<HTMLTextAreaElement>();
+      const { container } = renderChatbox({
+        textareaProps: {
+          textareaRef: ref,
+          value: "Inspect @Orders",
+          mentions: [{ range: { start: 8, end: 15 }, label: "Orders" }],
+          onChange: vi.fn(),
+        },
+      });
+      const input = ref.current!;
+      input.setSelectionRange(8, 15);
+      input.scrollTop = 20;
+      Object.defineProperty(input, "scrollHeight", { configurable: true, value: 80 });
+      act(() => { fonts.dispatchEvent(new Event("loadingdone")); });
+      const mirror = container.querySelector("[data-agent-inline-mention]")?.parentElement?.parentElement;
+      expect(mirror?.style.transform).toBe("translate(0px, -20px)");
+      expect(input.style.height).toBe("80px");
+      expect([input.selectionStart, input.selectionEnd]).toEqual([8, 15]);
+    } finally {
+      act(() => root?.unmount());
+      root = undefined;
+      if (previous) Object.defineProperty(document, "fonts", previous);
+      else Reflect.deleteProperty(document, "fonts");
+    }
+  });
+
   test("retains native editing, shortcut, and atomic resource-mention deletion handlers", () => {
     const onChange = vi.fn();
     const onKeyDown = vi.fn();

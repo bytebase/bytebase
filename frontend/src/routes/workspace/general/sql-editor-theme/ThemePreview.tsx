@@ -98,7 +98,7 @@ export function ThemePreview({ theme }: Readonly<ThemePreviewProps>) {
             mirroring the real `TabItem` (`border-r` + body `border-t`). The bar
             itself shows the editor background (the real `TabList` has no fill),
             not the surface tint. */}
-        <div className="flex items-stretch border-b border-block-border bg-background text-sm">
+        <div className="flex items-stretch overflow-x-auto whitespace-nowrap border-b border-block-border bg-background text-sm">
           <div className="flex h-9 items-center gap-x-2 border-r border-t-[3px] border-r-block-border border-t-accent bg-background px-3 text-accent">
             <span>{t("common.untitled")}</span>
             <X className="size-3.5" />
@@ -114,7 +114,7 @@ export function ThemePreview({ theme }: Readonly<ThemePreviewProps>) {
         </div>
 
         {/* Toolbar row */}
-        <div className="flex items-center gap-x-2 border-b border-block-border bg-background p-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-block-border bg-background p-2">
           <Button
             type="button"
             variant="default"
@@ -169,7 +169,7 @@ export function ThemePreview({ theme }: Readonly<ThemePreviewProps>) {
         <div className="flex flex-col border-t-2 border-block-border bg-background">
           {/* Result history tabs (query timestamps; active one accent), each
               with a close icon like the real editor. */}
-          <div className="flex items-center gap-x-4 border-b border-block-border px-3 text-sm">
+          <div className="flex flex-wrap items-center gap-x-4 border-b border-block-border px-3 text-sm tabular-nums">
             <span className="flex items-center gap-x-2 border-b-2 border-accent py-1.5 text-accent">
               9:19:44 AM
               <X className="size-3.5" />
@@ -182,8 +182,8 @@ export function ThemePreview({ theme }: Readonly<ThemePreviewProps>) {
           {/* Result toolbar — the real AdvancedSearch (left), row count + Copy
               all button (right). Same component the live result view renders, so
               it themes identically; static here (empty scopes, noop change). */}
-          <div className="flex items-center gap-x-3 border-b border-block-border px-3 py-2">
-            <div className="w-72 max-w-full">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-block-border px-3 py-2">
+            <div className="min-w-0 w-72 max-w-full">
               <AdvancedSearch
                 params={EMPTY_SEARCH}
                 scopeOptions={[]}
@@ -194,7 +194,7 @@ export function ThemePreview({ theme }: Readonly<ThemePreviewProps>) {
             <span className="shrink-0 text-sm text-control-light">
               50 {t("sql-editor.rows.self")}
             </span>
-            <div className="ml-auto flex shrink-0 items-center gap-x-1">
+            <div className="ml-auto flex min-w-0 max-w-full items-center gap-x-1 wrap-anywhere">
               <Switch checked={vertical} onCheckedChange={setVertical} />
               <span className="text-sm text-control-light">
                 {t("sql-editor.vertical-display")}

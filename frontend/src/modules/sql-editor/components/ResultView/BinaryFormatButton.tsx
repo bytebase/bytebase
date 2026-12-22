@@ -59,7 +59,7 @@ export function BinaryFormatButton({
         }
       />
       <PopoverContent align="start" className="w-52 p-2">
-        <div className="text-xs font-semibold mb-2">
+        <div className="text-xs font-medium mb-2">
           {t("sql-editor.column-display-format")}
         </div>
         <RadioGroup

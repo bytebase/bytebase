@@ -931,6 +931,10 @@ function OptionsSection({
         : [selectedRole, ...instanceRoles];
     return roles.map((role) => ({ label: role, value: role }));
   }, [instanceRoles, selectedRole]);
+  const roleLabel = selectedRole || t("instance.select-database-user");
+  const isolationLabel = selectedIsolation
+    ? isolationLevelLabels[selectedIsolation]
+    : t("plan.select-isolation-level");
   const oversizeTooltip = isSheetOversize
     ? t("issue.options-disabled-due-to-oversize")
     : undefined;
@@ -1106,16 +1110,18 @@ function OptionsSection({
 
   return (
     <div className="flex flex-col gap-y-2">
-      <h3 className="textlabel uppercase">{t("plan.options.self")}</h3>
+      <h3 className="text-xs font-medium text-control uppercase">
+        {t("plan.options.self")}
+      </h3>
       {shouldShow ? (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showInstanceRole && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("common.role.self")}
             </span>
             <Tooltip
@@ -1123,7 +1129,7 @@ function OptionsSection({
                 (!allowChange ? t("common.read-only") : oversizeTooltip) ?? ""
               }
             >
-              <div>
+              <div className="min-w-0 max-w-full">
                 <Select
                   disabled={!allowChange || isSheetOversize}
                   onValueChange={(value) => {
@@ -1138,12 +1144,12 @@ function OptionsSection({
                   }}
                   value={selectedRole || EMPTY_SELECT_VALUE}
                 >
-                  <SelectTrigger className="w-44" size="sm">
-                    <SelectValue>
-                      {instanceRoleOptions.find(
-                        (option) => option.value === selectedRole
-                      )?.label || t("instance.select-database-user")}
-                    </SelectValue>
+                  <SelectTrigger
+                    className="w-44 max-w-full"
+                    size="sm"
+                    title={roleLabel}
+                  >
+                    <SelectValue className="truncate">{roleLabel}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={EMPTY_SELECT_VALUE}>
@@ -1161,11 +1167,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showTransactionMode && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("issue.transaction-mode.label")}
             </span>
             <Tooltip content={oversizeTooltip}>
@@ -1188,11 +1194,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showIsolationLevel && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("plan.isolation-level.self")}
             </span>
             <Tooltip
@@ -1200,7 +1206,7 @@ function OptionsSection({
                 (!allowChange ? t("common.read-only") : oversizeTooltip) ?? ""
               }
             >
-              <div>
+              <div className="min-w-0 max-w-full">
                 <Select
                   disabled={!allowChange || isSheetOversize}
                   onValueChange={(value) => {
@@ -1215,11 +1221,13 @@ function OptionsSection({
                   }}
                   value={selectedIsolation || EMPTY_SELECT_VALUE}
                 >
-                  <SelectTrigger className="w-44" size="sm">
-                    <SelectValue>
-                      {selectedIsolation
-                        ? isolationLevelLabels[selectedIsolation]
-                        : t("plan.select-isolation-level")}
+                  <SelectTrigger
+                    className="w-44 max-w-full"
+                    size="sm"
+                    title={isolationLabel}
+                  >
+                    <SelectValue className="truncate">
+                      {isolationLabel}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -1238,11 +1246,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showPreBackup && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("task.prior-backup")}
             </span>
             <Tooltip content={preBackupTooltip ?? ""}>
@@ -1263,11 +1271,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showGhost && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("task.online-migration.self")}
             </span>
             <Tooltip content={ghostTooltip ?? ""}>
