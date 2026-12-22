@@ -3,9 +3,9 @@
 Status: proposed · 2026-12-22 · part of the [MCP enhancement
 plan](https://github.com/bytebase/bytebase/pull/22430), pull request 17
 
-MCP refuses 103 of the 223 v1 API methods in every mode. **Read-write will serve 70 of them, so that
+MCP refuses 103 of the 223 v1 API methods in every mode. **Read-write will serve 71 of them, so that
 an agent can do what its user may do in the console, except six groups of actions and the MCP access
-policy. A risky action asks the user to confirm first.** 33 methods stay refused.
+policy. A risky action asks the user to confirm first.** 32 methods stay refused.
 
 This document gives every one of the 103 a refused group, or a capability row, a category and an
 answer on asking first. Two later enhancements read it:
@@ -115,7 +115,7 @@ These meet a rule or come close to one, and do not ask:
 | An admin connection to a database | 1 | `SQLService/AdminExecute` |
 | Chatting with the AI service | 1 | `AIService/Chat`. An AI SQL review is not in this group: `RunReview` is served today, and sends a change to the AI service where an admin turned the review on |
 | Billing and subscription | 9 | All of `SubscriptionService`: `GetSubscription`, `UploadLicense`, `ListPurchasePlans`, `GetPaymentInfo`, `CreatePurchase`, `UpdatePurchase`, `CancelPurchase`, `VerifyCheckoutSession`, `ExportVCSProviderUsers` |
-| Other people's SQL | 1 | `SavedQueryService/ListSavedQueries`, which returns every saved query in full, private ones included. No console page shows them |
+| Other people's SQL | 0 | Only a request: sharing a saved query someone else created, below |
 
 These requests to served methods are refused too, the first three by W7:
 
@@ -134,7 +134,7 @@ refused in the handler for an MCP session. A membership check runs in the write'
 
 ## The rows
 
-After this change MCP serves 190 methods: 88 as READ and 102 as WRITE. Read-only serves the READ
+After this change MCP serves 191 methods: 89 as READ and 102 as WRITE. Read-only serves the READ
 ones. There are 22 rows, five of them reads. "Now" and "Added" count methods, and a method that
 serves several rows is counted once.
 
@@ -143,7 +143,7 @@ serves several rows is counted once.
 | Databases | read | Read database schemas and data | 13 | 1 |
 | Changes and access | read | Read plans, rollouts, issues and access grants | 26 | 1 |
 | Workspace | read | Read projects, instances and databases | 19 | 0 |
-| Workspace | read | **Read the audit log and everyone's query history** | 0 | 4 |
+| Workspace | read | **Read the audit log and other users' queries** | 0 | 5 |
 | Policies | read | **Read members, accounts, roles, policies and settings** (was "Read members, roles and policies") | 16 | 8 |
 | Databases | write | Run DML and DDL statements | – | – |
 | Databases | write | Export query results | 1 | 0 |
@@ -178,9 +178,9 @@ credential from the request.
 
 **The floor row** names what no mode serves: *Change the MCP access policy, sign in or change a
 user's password, email or MFA, end your session or membership, open an Admin mode session, use AI
-chat, change billing, list other users' saved queries, or, outside the audit log, show a stored
-secret.* "Create a service account key", "read or export the audit log" and "read other users' query
-history" leave it.
+chat, change billing, share a saved query someone else created, or, outside the audit log, show a
+stored secret.* "Create a service account key", "read or export the audit log" and "read other
+users' query history" leave it.
 
 ## Request kinds
 
@@ -207,7 +207,10 @@ confirmed decision names one, and the handler checks it against what is stored:
   action.
 - `ProjectService/SetIamPolicy` carries a whole policy. It is the grant for a new CI identity only
   when the tool makes it right after creating that identity, and the change from the stored policy
-  adds nothing else. Any other is a member change.
+  adds nothing else. That grant is part of creating the identity, under `manage_service_accounts`.
+  Any other is a member change.
+- `UpdateSetting` for the approval rules carries the whole list. The rules it adds, changes, moves
+  or removes decide the rows, by the settings table below.
 - `SQLService/Query` checks its own confirmation, as today.
 - `CreateAccessGrant`, a role request in `CreateIssue`, and `RetryIssueApproval` on either ask only
   when they would grant at once ([Access and role requests](#access-and-role-requests)).
@@ -231,7 +234,9 @@ asks.
 
 | Setting | Row | Asks |
 |---|---|---|
-| `WORKSPACE_APPROVAL` | Manage policies for database changes | `manage_change_policies` |
+| `WORKSPACE_APPROVAL`: rules for access requests and role requests | Manage policies for data access | `manage_data_policies` |
+| `WORKSPACE_APPROVAL`: the fallback rules, which decide where no other rule matches | Both policy rows | Both names, in one form |
+| `WORKSPACE_APPROVAL`: every other rule | Manage policies for database changes | `manage_change_policies` |
 | `ENVIRONMENT` | Manage policies for database changes | `manage_change_policies` |
 | `SEMANTIC_TYPES`, `DATA_CLASSIFICATION` | Manage policies for data access | `manage_data_policies` |
 | `WORKSPACE_PROFILE`: result size, query timeout, longest access request, watermark | Manage policies for data access | `manage_data_policies` |
@@ -276,8 +281,8 @@ still refused, since the request names that project.
 | `ServiceAccountService/GetServiceAccount`, `ListServiceAccounts` | Same | – | Project, for a project's account; otherwise Workspace |
 | `IdentityProviderService/GetIdentityProvider`, `ListIdentityProviders` | Same | – | Workspace |
 | `SettingService/ListSettings` | Same | – | Workspace |
-| `AuditLogService/SearchAuditLogs`, `ExportAuditLogs` | Read the audit log and everyone's query history | – | The request must name an allowed project |
-| `QueryHistoryService/ListQueryHistories`, `SQLService/ListQueryHistories` | Same | – | The request must name an allowed project |
+| `AuditLogService/SearchAuditLogs`, `ExportAuditLogs` | Read the audit log and other users' queries | – | The request must name an allowed project |
+| `QueryHistoryService/ListQueryHistories`, `SQLService/ListQueryHistories`, `SavedQueryService/ListSavedQueries` | Same | – | The request must name an allowed project |
 
 ### Databases, changes and access (WRITE)
 
@@ -372,14 +377,14 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 | Workspace administration | `manage_instances` | Manage instances | Adding or importing one; its connections, credentials, environment, activation and synced databases; archiving, restoring or deleting it; connecting to a server named in the request |
 | Workspace administration | `manage_databases` | Manage databases and database groups | A database's project, environment or labels; database groups |
 | Workspace administration | `manage_projects` | Manage projects | A project's rules, such as self-approval and required checks, its export destination and webhooks; archiving, restoring or deleting it |
-| Workspace administration | `manage_service_accounts` | Manage service accounts and workload identities | Creating, changing, re-keying, deleting or restoring one |
+| Workspace administration | `manage_service_accounts` | Manage service accounts and workload identities | Creating, changing, re-keying, deleting or restoring one, and the project role a new CI identity is created with |
 | Workspace administration | `manage_workspace_settings` | Manage workspace settings | The workspace profile, except its sign-in and query fields |
 | Workspace administration | `manage_connected_services` | Manage connected services | The AI, chat app, mail and export settings, and testing mail |
-| Workspace administration | `manage_members` | Manage users, members and groups | Which roles a user, group or account holds, in the workspace or a project; groups; a role request that is granted at once; deleting or restoring a user |
+| Workspace administration | `manage_members` | Manage users, members and groups | Which roles a user, group or account holds, in the workspace or a project, except the role a new CI identity is created with; groups; a role request that is granted at once; deleting or restoring a user |
 | Workspace administration | `manage_roles` | Manage custom roles | What a custom role allows. Giving a role to someone is the line above |
 | Workspace administration | `manage_sign_in` | Manage sign-in | Sign-in providers and testing one, sign-in rules, the directory sync token |
-| Workspace administration | `manage_change_policies` | Manage policies for database changes | Approval rules, SQL review, rollout policies and environments |
-| Workspace administration | `manage_data_policies` | Manage policies for data access | Masking rules, semantic types and data classification; a column's classification; query limits; a project's "Allow access grants" |
+| Workspace administration | `manage_change_policies` | Manage policies for database changes | Approval rules for database changes, SQL review, rollout policies and environments |
+| Workspace administration | `manage_data_policies` | Manage policies for data access | Approval rules for access and role requests; masking rules, semantic types and data classification; a column's classification; query limits; a project's "Allow access grants" |
 
 **One row has two.** "Approve or reject issues" keeps the two names skipping confirmations gives it.
 An admin who lets an agent approve database changes unattended would otherwise also let it approve
@@ -531,16 +536,18 @@ retrying its check, follows one rule:
 
 The handler evaluates the rules before it saves anything, and saves the answer with the request, as
 `CreateAccessGrant` does today. Without a confirmation it refuses a request it would grant at once,
-and the tool then asks: `request_access_grant` for an access request, `administer_workspace` for a
-role request. This replaces today's refusal (`refuseUnattendedMCPAccessGrant` in
+and a tool then asks: `request_access_grant` for the requests it can make, and
+`administer_workspace` for the rest, such as an access request for several databases, a role
+request, or a retry of either. This replaces today's refusal (`refuseUnattendedMCPAccessGrant` in
 `backend/api/v1/access_grant_service.go`).
 
 Approving or rejecting a role request asks, as an access request does. Every one of these forms
 shows what would be granted and binds the answer to it. For a role: who gets it, which may not be
 the requester, the role, the project, its condition, such as which databases it covers, and when it
-ends. For access: the databases, the statement, whether it is unmasked or exported, and when it
-ends. A long statement goes under the choice, as in `query_database`. The end shown is the one that
-is enforced. The issue's title is text the requester wrote.
+ends. For access: the databases, with the schema and container the grant is limited to, the
+statement, whether it is unmasked or exported, and when it ends. A long statement goes under the
+choice, as in `query_database`. The end shown is the one that is enforced. The issue's title is text
+the requester wrote.
 
 Filing a role request has handler checks to gain first, for every caller, tracked in BYT-10777 and
 BYT-10841. MCP serves it once both are fixed. `refuseGrantIssueCreation` in
@@ -561,8 +568,12 @@ The user's own permission decides which log they read, `bb.auditLogs.search` or
   under selected projects, an allowed project's log can show what a batch did in a project left out.
 
 The query history lists every user's statements in a project. No console page shows it, so the
-permission `bb.queryHistories.list` alone decides who reads it. Only a workspace admin has it by
-default.
+permission `bb.queryHistories.list` alone decides who reads it. By default a workspace admin has it
+for every project, and a project owner for their own.
+
+`ListSavedQueries` is served with it. `SearchSavedQueries` already returns every saved query of a
+project, private ones included, to a user who may read them all, so refusing the list would protect
+nothing.
 
 ### Reading a task run's session
 
@@ -586,7 +597,7 @@ Each newly served read was checked against its handler.
 | `GetTaskRunSession` | Current SQL of the task's session and those in a lock with it, by decision 3 |
 | `ListInstanceDatabase`, saved query policy | No secret |
 | Audit log | As the console shows it, above |
-| Query history | The statements as the users wrote them, by decision 25 |
+| Query history, saved queries | The statements as the users wrote them |
 
 ## Methods served in part today
 
@@ -641,7 +652,7 @@ happens unseen.
 - **A confirmation is not a limit.** The user's own client answers the form. An admin who wants no
   agent to do something uses Read-only now, and Customized later.
 - **Upgrade.** The plan says an upgrade changes nothing by itself, and this is an exception. A
-  Read-write workspace gains every action here, and a Read-only one gains the fourteen reads, on
+  Read-write workspace gains every action here, and a Read-only one gains the fifteen reads, on
   connections already approved, unless a connection is itself Read only. Until Customized, Read-only
   is the only way to refuse the writes. The release note says so. During a rolling upgrade an older
   server refuses the new actions.
@@ -715,6 +726,8 @@ methods.
   and, with a confirmation, on the approval rules, which changes nothing; a policy whose name and
   type disagree; creating a policy that exists; the role for CI granted to an identity that already
   existed, which is a member change; an environment removed; every setting read with no secret in
-  it; the audit log, the same over both.
+  it; the query history listed by a project owner, in their project and in another; approval rules
+  changed for one source, for the fallback, and by a removal, each needing its rows; the audit log,
+  the same over both.
 - **By hand**, in one client with forms and one without: classify columns across tables, delete a
   project, rotate a service account key.
