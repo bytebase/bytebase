@@ -37,7 +37,8 @@ import type {
   AgentMessage,
   AgentMessageMetadata,
 } from "../logic/types";
-import { createAgentStore, useAgentStore } from "../store/agent";
+import { withAgentRunLease } from "../logic/runOwnership";
+import { createAgentStore, getAgentStateKey, useAgentStore } from "../store/agent";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -1337,6 +1338,53 @@ describe("AgentChat", () => {
       expect(onRetry).toHaveBeenCalledOnce();
     } finally {
       unmount();
+    }
+  });
+
+  test.each(["error", "interruption"] as const)("offers the %s Retry and Resend only once this tab releases the chat's run lease", async (kind) => {
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      locks: {
+        request: vi.fn(async (name: string, _options: unknown, callback: (lock: { name: string }) => unknown) => callback({ name })),
+      },
+    });
+    const store = useAgentStore.getState();
+    const chat = store.ensureCurrentChat();
+    store.addMessage({ chatId: chat.id, role: "user", content: "Count databases" });
+    if (kind === "error") {
+      store.finishChatRun(chat.id, { status: "error", lastError: "Connection failed" });
+    } else {
+      store.startChatRun(chat.id, undefined, { runId: "run-1" });
+      store.interruptChatRun(chat.id);
+    }
+    let releaseLease!: () => void;
+    const held = withAgentRunLease(
+      getAgentStateKey(store.workspaceName!, store.userEmail!)!,
+      chat.id,
+      () => new Promise<void>((resolve) => { releaseLease = resolve; })
+    );
+    await vi.waitFor(() => expect(releaseLease).toBeDefined());
+    const onRetry = vi.fn();
+    const onResend = vi.fn();
+    const { container, render, unmount } = renderIntoContainer(<AgentChat onResend={onResend} onRetry={onRetry} />);
+    render();
+    const resend = () => within(container).getByRole("button", { name: "agent.resend-message" });
+    const retry = () =>
+      [...container.querySelectorAll("button")].find((button) => button.textContent === "agent.retry-last-chat-turn");
+    try {
+      expect(retry()).toBeUndefined();
+      expect(resend()).toBeDisabled();
+      await act(async () => {
+        releaseLease();
+        await held;
+      });
+      act(() => retry()?.click());
+      expect(onRetry).toHaveBeenCalledOnce();
+      act(() => resend().click());
+      expect(onResend).toHaveBeenCalledOnce();
+    } finally {
+      unmount();
+      vi.unstubAllGlobals();
     }
   });
 

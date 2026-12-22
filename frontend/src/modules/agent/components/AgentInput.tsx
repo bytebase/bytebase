@@ -103,8 +103,6 @@ import { getAgentRunFeedback } from "../logic/runFeedback";
 import {
   type AgentRunLease,
   hasAgentRunLease,
-  isAgentRunLeasePending,
-  subscribeAgentRunLeases,
   supportsAgentRunRecovery,
   withAgentRunLease,
 } from "../logic/runOwnership";
@@ -159,6 +157,7 @@ import type {
   Message,
   ToolExecutionResult,
 } from "../logic/types";
+import { useAgentRunLeasePending } from "../logic/useAgentRunLeasePending";
 import {
   type AgentState,
   getAgentStateKey,
@@ -727,19 +726,7 @@ export function AgentInput({
   const sqlHost = useAgentStore((s) => s.sqlEditorHost);
   const workspaceName = useAgentStore((s) => s.workspaceName);
   const userEmail = useAgentStore((s) => s.userEmail);
-  const localLeasePending = useSyncExternalStore(
-    subscribeAgentRunLeases,
-    () => {
-      const key =
-        workspaceName && userEmail
-          ? getAgentStateKey(workspaceName, userEmail)
-          : null;
-      return Boolean(
-        key && currentChatId && isAgentRunLeasePending(key, currentChatId)
-      );
-    },
-    () => false
-  );
+  const localLeasePending = useAgentRunLeasePending(currentChatId);
   const storagePressure = useAgentStore((s) => s.storagePressure);
   const sendWithEnter = useAgentStore((s) => s.preferences.sendWithEnter);
   const currentDraft = useAgentStore((s) =>

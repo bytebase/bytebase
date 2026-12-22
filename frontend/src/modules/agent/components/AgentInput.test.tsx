@@ -34,8 +34,6 @@ import type {
   ToolExecutor,
 } from "../logic/types";
 import {
-  isAgentRunLeasePending,
-  subscribeAgentRunLeases,
   withAgentPersistenceLock,
   withAgentRunLease,
 } from "../logic/runOwnership";
@@ -2680,22 +2678,12 @@ describe("AgentInput", () => {
   const waitForLeaseRelease = async (chatId: string) => {
     const { workspaceName, userEmail } = useAgentStore.getState();
     const key = getAgentStateKey(workspaceName!, userEmail!)!;
-    const released = () =>
-      new Promise<void>((resolve) => {
-        const check = () => {
-          if (isAgentRunLeasePending(key, chatId)) return;
-          unsubscribe();
-          resolve();
-        };
-        const unsubscribe = subscribeAgentRunLeases(check);
-        check();
-      });
     await act(async () => {
-      do {
-        await released();
-      } while (
-        !(await withAgentRunLease(key, chatId, async () => true)).acquired
-      );
+      await vi.waitFor(async () => {
+        expect(
+          (await withAgentRunLease(key, chatId, async () => true)).acquired
+        ).toBe(true);
+      });
       // A write still queued when a test ends merges its chats into the next test's store.
       await useAgentStore.getState().flushRunPersistence();
     });
@@ -4482,7 +4470,7 @@ describe("AgentInput", () => {
       expect(mocks.runAgentLoop).not.toHaveBeenCalled();
       expect(mocks.resolvePendingApiCall).not.toHaveBeenCalled();
       expect(view.container.querySelector("[data-agent-token-budget]")).toBeNull();
-      // Recovery publishes the interrupted chat before it releases the lease that Retry needs.
+      // The chat offers Retry only once recovery releases the lease.
       await waitForLeaseRelease(chat.id);
       await act(async () => {
         retryActionRef.current?.();
