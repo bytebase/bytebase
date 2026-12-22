@@ -88,6 +88,8 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **Re-checking an issue's approval is served.**
 - **Each newly served action joins one of the four capability categories.**
 - **A risky action, such as deleting a project, asks the user to confirm first.**
+- **The "Change policies" row splits in two:** policies for database changes, and policies for data
+  access.
 - **Customized mode is P0 and follows wider Read-write, which it depends on.** Once Read-write serves
   more, an admin needs a way to allow only part of it. Setup for each AI tool and connection choices
   come after Customized.
@@ -250,8 +252,8 @@ one fits. The rows and what asks first are proposed.
 | Workspace | Read and export the audit log | 2 | Export |
 | Policies | Read members, roles and policies (exists) | 1: list the settings it already reads one by one | – |
 | Policies | Manage groups, roles and workspace members | 7 | All |
-| Policies | Change the rules for database changes (splits "Change policies") | 3, and the policy methods: SQL review configs and where each applies, the SQL review rules switched on, the AI review policy, and the rollout policy | All |
-| Policies | Change the rules for data access (splits "Change policies") | 1, and the policy methods: each column's semantic type and classification, and the query data policy | All |
+| Policies | Manage policies for database changes (splits "Change policies") | 3, and the policy methods: SQL review configs and where each applies, the SQL review rules switched on, the AI review policy, and the rollout policy | All |
+| Policies | Manage policies for data access (splits "Change policies") | 1, and the policy methods: each column's semantic type and classification, and the query data policy | All |
 
 Today's "Change policies" row splits by what a rule governs. Approval rules move to the first row,
 and masking rules and the access-grant setting to the second. `OrgPolicyService/CreatePolicy` and
