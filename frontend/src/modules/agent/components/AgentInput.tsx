@@ -103,7 +103,9 @@ import { getAgentRunFeedback } from "../logic/runFeedback";
 import {
   type AgentRunLease,
   hasAgentRunLease,
+  isAgentRunLeasePending,
   supportsAgentRunRecovery,
+  waitForAgentRunLeaseRelease,
   withAgentRunLease,
 } from "../logic/runOwnership";
 import { isAgentSendShortcut } from "../logic/sendShortcut";
@@ -203,6 +205,10 @@ const setPendingProviderAttempt = (
   else pendingProviderAttempts.delete(controller);
   for (const listener of pendingAttemptListeners) listener();
 };
+
+// Finishing or recovering a run holds the lease for milliseconds after the chat
+// stops showing as running. Past this limit the message stays in the composer.
+const SEND_LEASE_WAIT_MS = 1_000;
 
 const withChatRunSegment = async (
   chatId: string,
@@ -4006,9 +4012,6 @@ export function AgentInput({
       });
     }
 
-    currentStore.clearError(sourceChatId);
-    setContinuationFailure(null);
-
     const text = submittedDraft.text.trim();
     if (!text) return;
     const mentions = getDraftResourceMentions(submittedDraft);
@@ -4033,7 +4036,30 @@ export function AgentInput({
         : sourceThread;
     if (!thread) return;
     const chatId = thread.id;
+    const scopeKey =
+      store.workspaceName &&
+      store.userEmail &&
+      getAgentStateKey(store.workspaceName, store.userEmail);
+    if (scopeKey && isAgentRunLeasePending(scopeKey, chatId)) {
+      if (
+        !(await waitForAgentRunLeaseRelease(
+          scopeKey,
+          chatId,
+          SEND_LEASE_WAIT_MS
+        ))
+      )
+        return;
+      // An earlier press may have sent this message while this one waited.
+      const { landingDraft: currentLandingDraft, getDraft } =
+        useAgentStore.getState();
+      const currentDraft = preserveDraft
+        ? currentLandingDraft
+        : getDraft(chat?.id ?? sourceChatId);
+      if (!isEqual(currentDraft, submittedDraft)) return;
+    }
     return withChatRunSegment(chatId, async (lease) => {
+      currentStore.clearError(sourceChatId);
+      setContinuationFailure(null);
       const latest = useAgentStore.getState().getChat(chatId);
       if (
         !latest ||

@@ -4485,6 +4485,142 @@ describe("AgentInput", () => {
     }
   });
 
+  describe("sending while this tab still holds the chat's run lease", () => {
+    const seed = async (kind: "error" | "interruption") => {
+      const store = useAgentStore.getState();
+      const page = { path: "/projects/orders", title: "Orders" };
+      const chat = store.createChat({ context: "projects/orders", page });
+      store.addMessage({ chatId: chat.id, role: "user", content: "Inspect this project." });
+      if (kind === "error") {
+        store.finishChatRun(chat.id, { status: "error", lastError: "Connection failed" });
+      } else {
+        store.startChatRun(chat.id, page, { runId: "stopped-run" });
+        store.interruptChatRun(chat.id);
+      }
+      store.setDraft(chat.id, { text: "My next question" });
+      mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, totalTokensUsed: 0 });
+      return { store, chat };
+    };
+    const holdLease = async (chatId: string) => {
+      const { workspaceName, userEmail } = useAgentStore.getState();
+      let release!: () => void;
+      const held = withAgentRunLease(
+        getAgentStateKey(workspaceName!, userEmail!)!,
+        chatId,
+        () => new Promise<void>((resolve) => { release = resolve; })
+      );
+      await vi.waitFor(() => expect(release).toBeDefined());
+      return async () => { release(); await held; };
+    };
+    const feedback = (chatId: string) => {
+      const { status, lastError, interrupted, interruptionReason } = useAgentStore.getState().getChat(chatId)!;
+      return { status, lastError, interrupted, interruptionReason };
+    };
+    const sent = (chatId: string) =>
+      useAgentStore.getState().getMessages(chatId).filter(({ role }) => role === "user").slice(1).map(({ content }) => content);
+    const press = async (container: HTMLElement, how: "click" | "Enter") => {
+      await act(async () => {
+        if (how === "click") within(container).getByRole("button", { name: "agent.send" }).click();
+        else container.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    };
+
+    test.each([
+      ["click", "error"],
+      ["Enter", "error"],
+      ["click", "interruption"],
+      ["Enter", "interruption"],
+    ] as const)("sends once after the lease is free: two presses by %s after an %s", async (how, kind) => {
+      enableAsynchronousRunRecovery();
+      const { store, chat } = await seed(kind);
+      const before = feedback(chat.id);
+      const release = await holdLease(chat.id);
+      const view = renderIntoContainer(<AgentInput />);
+      view.render();
+      try {
+        await press(view.container, how);
+        await press(view.container, how);
+        expect(sent(chat.id)).toEqual([]);
+        expect(feedback(chat.id)).toEqual(before);
+        expect(store.getDraft(chat.id).text).toBe("My next question");
+
+        await act(async () => {
+          await release();
+          await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalled());
+        });
+        await waitForLeaseRelease(chat.id);
+        expect(sent(chat.id)).toEqual(["My next question"]);
+        expect(mocks.runAgentLoop).toHaveBeenCalledOnce();
+        expect(store.getDraft(chat.id).text).toBe("");
+        expect(feedback(chat.id)).toMatchObject({ status: "idle", lastError: null, interrupted: false });
+      } finally {
+        view.unmount();
+      }
+    });
+
+    test("sends once when a second press waits for the first one's run", async () => {
+      enableAsynchronousRunRecovery();
+      const { store, chat } = await seed("error");
+      const view = renderIntoContainer(<AgentInput />);
+      view.render();
+      try {
+        const textarea = view.container.querySelector("textarea")!;
+        await act(async () => {
+          for (let i = 0; i < 2; i++)
+            textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+          await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalled());
+        });
+        await waitForLeaseRelease(chat.id);
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+        expect(sent(chat.id)).toEqual(["My next question"]);
+        expect(mocks.runAgentLoop).toHaveBeenCalledOnce();
+        expect(store.getDraft(chat.id).text).toBe("");
+      } finally {
+        view.unmount();
+      }
+    });
+
+    test("keeps the message when the lease is not free within a second", async () => {
+      enableAsynchronousRunRecovery();
+      const { store, chat } = await seed("interruption");
+      const before = feedback(chat.id);
+      const release = await holdLease(chat.id);
+      const view = renderIntoContainer(<AgentInput />);
+      view.render();
+      try {
+        await press(view.container, "Enter");
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1_100)); });
+        await act(release);
+        await waitForLeaseRelease(chat.id);
+        expect(sent(chat.id)).toEqual([]);
+        expect(feedback(chat.id)).toEqual(before);
+        expect(store.getDraft(chat.id).text).toBe("My next question");
+      } finally {
+        view.unmount();
+      }
+    });
+
+    test("keeps the message and the feedback when another tab takes the lease", async () => {
+      const checkLease = vi.fn(() => false);
+      enableAsynchronousRunRecovery(checkLease);
+      const { store, chat } = await seed("interruption");
+      const before = feedback(chat.id);
+      const view = renderIntoContainer(<AgentInput />);
+      view.render();
+      try {
+        checkLease.mockClear();
+        await press(view.container, "Enter");
+        expect(checkLease).toHaveBeenCalled();
+        expect(sent(chat.id)).toEqual([]);
+        expect(feedback(chat.id)).toEqual(before);
+        expect(store.getDraft(chat.id).text).toBe("My next question");
+      } finally {
+        view.unmount();
+      }
+    });
+  });
+
   test.each(["paused", "error", "user-stopped", "completed"] as const)("clears only a stale busy marker for %s work without executing it", async (status) => {
     let leaseAvailable = true;
     const checkLease = vi.fn(() => leaseAvailable);
