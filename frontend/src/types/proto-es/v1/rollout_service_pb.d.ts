@@ -1224,7 +1224,9 @@ export declare type TaskRunLogEntry_CommandExecute = Message<"bytebase.v1.TaskRu
   range?: Range | undefined;
 
   /**
-   * The executed statement.
+   * The full text of the executed statement, with no length limit. Set instead
+   * of `range` when Bytebase generated the SQL, as for a declarative release,
+   * because no sheet contains it. Empty otherwise.
    *
    * @generated from field: string statement = 4;
    */

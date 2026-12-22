@@ -5063,7 +5063,7 @@ Table identifies a database table.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | range | [Range](#bytebase-store-Range) |  | The byte offset range of the executed command in the sheet. Uses byte offsets (not character indices) for efficient slicing of sheet content bytes. Example: For &#34;SELECT 你好;&#34; in a UTF-8 sheet, range [0, 13) represents all 13 bytes. |
-| statement | [string](#string) |  | The statement to be executed. |
+| statement | [string](#string) |  | The full text of the executed statement, with no length limit. Set instead of `range` when Bytebase generated the SQL, as for a declarative release, because no sheet contains it. Empty otherwise. |
 | grouped_statements | [int32](#int32) |  | The number of statements in the range, when several were logged as one group. Unset otherwise. |
 
 

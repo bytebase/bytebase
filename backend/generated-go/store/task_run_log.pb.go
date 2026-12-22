@@ -465,7 +465,9 @@ type TaskRunLog_CommandExecute struct {
 	// Uses byte offsets (not character indices) for efficient slicing of sheet content bytes.
 	// Example: For "SELECT 你好;" in a UTF-8 sheet, range [0, 13) represents all 13 bytes.
 	Range *Range `protobuf:"bytes,1,opt,name=range,proto3" json:"range,omitempty"`
-	// The statement to be executed.
+	// The full text of the executed statement, with no length limit. Set instead
+	// of `range` when Bytebase generated the SQL, as for a declarative release,
+	// because no sheet contains it. Empty otherwise.
 	Statement string `protobuf:"bytes,2,opt,name=statement,proto3" json:"statement,omitempty"`
 	// The number of statements in the range, when several were logged as one
 	// group. Unset otherwise.

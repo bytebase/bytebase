@@ -42741,7 +42741,10 @@ components:
         statement:
           type: string
           title: statement
-          description: The executed statement.
+          description: |-
+            The full text of the executed statement, with no length limit. Set instead
+             of `range` when Bytebase generated the SQL, as for a declarative release,
+             because no sheet contains it. Empty otherwise.
         groupedStatements:
           type: integer
           title: grouped_statements
