@@ -133,7 +133,7 @@ func TestSettingModelRetriesAzureOpenAIRateLimitsButNotGuardrailBlocks(t *testin
 			recorder := &sleepRecorder{}
 			model := &settingModel{setting: azureOpenAISetting(provider.url + endpoint.path), sleep: recorder.sleep}
 			_, err := model.Chat(context.Background(), chatRequest())
-			require.EqualError(t, err, "OpenAI API returned status 400: "+azureContentFilter)
+			require.EqualError(t, err, "OpenAI API returned status 400: The response was filtered due to the prompt triggering content management policy.")
 			require.Equal(t, int32(1), provider.requests.Load())
 			require.Empty(t, recorder.waits)
 		})

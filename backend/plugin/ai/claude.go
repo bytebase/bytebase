@@ -124,6 +124,7 @@ func claudeContentFromToolCalls(toolCalls []*v1pb.AIChatToolCall) []json.RawMess
 
 type claudeErrorReply struct {
 	Error struct {
+		Message json.RawMessage `json:"message"`
 		Details struct {
 			ErrorCode string `json:"error_code"`
 		} `json:"details"`
@@ -135,9 +136,10 @@ type claudeErrorReply struct {
 // tells the two apart by details.error_code.
 func readClaudeFailure(httpErr *HTTPError) {
 	var reply claudeErrorReply
-	if err := json.Unmarshal([]byte(httpErr.Body), &reply); err != nil {
+	if err := json.Unmarshal([]byte(httpErr.body), &reply); err != nil {
 		return
 	}
+	httpErr.Message = readMessage(reply.Error.Message)
 	httpErr.QuotaExhausted = reply.Error.Details.ErrorCode == "enforced_spend_limit_reached"
 }
 

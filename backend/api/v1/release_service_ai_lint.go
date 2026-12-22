@@ -80,7 +80,7 @@ func (s *ReleaseService) runAIPoweredLintBatch(ctx context.Context, files []file
 	slog.Info("Parsing AI lint response", "responseLength", len(responseText))
 	advicesMap, err := parseBatchAILintResponse(responseText, files)
 	if err != nil {
-		slog.Error("Failed to parse AI response", "error", err, "response", responseText)
+		slog.Error("Failed to parse AI response", "error", err, "responseLength", len(responseText))
 		return nil, err
 	}
 
