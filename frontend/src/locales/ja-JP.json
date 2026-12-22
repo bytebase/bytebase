@@ -3984,12 +3984,6 @@
         "delete-title": "{{name}} 連携を削除しますか？"
       },
       "workspace": {
-        "access-token-duration": {
-          "description": "アクセストークンが更新を必要とするまで有効な期間です。期間を短くするとセキュリティが向上します。",
-          "hours": "時間",
-          "minutes": "分",
-          "self": "アクセストークンの有効期間"
-        },
         "account": "アカウント",
         "ai-assistant": {
           "api-key": {

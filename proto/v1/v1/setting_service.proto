@@ -308,8 +308,8 @@ message WorkspaceProfileSetting {
   // Password restriction settings.
   PasswordRestriction password_restriction = 17;
 
-  // The duration for access token. Default is 1 hour.
-  google.protobuf.Duration access_token_duration = 18;
+  // Deprecated: access tokens always last 1 hour, and the server ignores this field.
+  google.protobuf.Duration access_token_duration = 18 [deprecated = true];
 
   // Whether debug mode is enabled.
   bool enable_debug = 19;

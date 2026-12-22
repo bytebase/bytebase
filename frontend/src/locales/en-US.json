@@ -3984,12 +3984,6 @@
         "delete-title": "Delete {{name}} integration?"
       },
       "workspace": {
-        "access-token-duration": {
-          "description": "How long an access token stays valid before it must be refreshed. Shorter durations are more secure.",
-          "hours": "Hour(s)",
-          "minutes": "Minute(s)",
-          "self": "Access token duration"
-        },
         "account": "Account",
         "ai-assistant": {
           "api-key": {

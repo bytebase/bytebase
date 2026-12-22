@@ -3984,12 +3984,6 @@
         "delete-title": "¿Eliminar la integración {{name}}?"
       },
       "workspace": {
-        "access-token-duration": {
-          "description": "Cuánto tiempo permanecen válidos los tokens de acceso antes de requerir una renovación. Las duraciones más cortas mejoran la seguridad.",
-          "hours": "Hora(s)",
-          "minutes": "Minuto(s)",
-          "self": "Duración del token de acceso"
-        },
         "account": "Cuenta",
         "ai-assistant": {
           "api-key": {
