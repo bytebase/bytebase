@@ -5510,8 +5510,11 @@
       "attempt-n": "Attempt {{n}}",
       "attempt-reason": "failed: {{reason}}",
       "collapse-all": "Collapse all",
-      "commands-purged-notice": "Statement details were deleted under the log retention policy.",
       "expand-all": "Expand all",
+      "expired": {
+        "description": "The executed statements were permanently deleted at the end of the workspace's log retention period.",
+        "title": "This log has expired"
+      },
       "multiple-replicas-notice": "Server restart detected during execution. Logs are grouped by replica.",
       "previous-attempts": "Previous attempts",
       "replica-n": "Replica #{{n}}",

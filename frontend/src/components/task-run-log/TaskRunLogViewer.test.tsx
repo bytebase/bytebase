@@ -1113,7 +1113,7 @@ describe("TaskRunLogViewer release spine", () => {
   );
 
   test.each(["spine", "plain", "empty"] as const)(
-    "says that statements were deleted in the %s layout",
+    "says that the log has expired above the %s layout",
     (layout) => {
       const render = (commandsPurged: boolean) => {
         const entries = layout === "empty" ? [] : [marker(1, "008")];
@@ -1129,10 +1129,8 @@ describe("TaskRunLogViewer release spine", () => {
         view.unmount();
         return text;
       };
-      const notice =
-        "Statement details were deleted under the log retention policy.";
-      expect(render(true)).toContain(notice);
-      expect(render(false)).not.toContain(notice);
+      expect(render(true)).toMatch(/^This log has expired/);
+      expect(render(false)).not.toContain("expired");
     }
   );
 

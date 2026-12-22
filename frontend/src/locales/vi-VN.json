@@ -5510,8 +5510,11 @@
       "attempt-n": "Lần thử {{n}}",
       "attempt-reason": "thất bại: {{reason}}",
       "collapse-all": "Thu gọn tất cả",
-      "commands-purged-notice": "Chi tiết câu lệnh đã bị xóa theo chính sách lưu giữ nhật ký.",
       "expand-all": "Mở rộng tất cả",
+      "expired": {
+        "description": "Các câu lệnh đã thực thi đã bị xóa vĩnh viễn khi hết thời gian lưu giữ nhật ký của không gian làm việc.",
+        "title": "Nhật ký này đã hết hạn"
+      },
       "multiple-replicas-notice": "Phát hiện khởi động lại máy chủ trong quá trình thực thi. Nhật ký được nhóm theo bản sao.",
       "previous-attempts": "Các lần thử trước",
       "replica-n": "Bản sao #{{n}}",

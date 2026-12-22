@@ -5510,8 +5510,11 @@
       "attempt-n": "第 {{n}} 次尝试",
       "attempt-reason": "失败：{{reason}}",
       "collapse-all": "全部收起",
-      "commands-purged-notice": "语句详情已根据日志保留策略删除。",
       "expand-all": "全部展开",
+      "expired": {
+        "description": "已执行的语句已在工作区的日志保留时长到期后被永久删除。",
+        "title": "此日志已过期"
+      },
       "multiple-replicas-notice": "检测到执行期间服务重启，日志按副本分组显示。",
       "previous-attempts": "之前的尝试",
       "replica-n": "副本 #{{n}}",

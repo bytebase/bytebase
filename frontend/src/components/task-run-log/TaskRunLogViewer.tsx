@@ -265,17 +265,18 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
   const footerHelp = alertOwnsHelp ? null : help;
   const showRevisions =
     revisionsLink !== undefined && taskRunStatus === TaskRun_Status.DONE;
-  const purgedNotice = commandsPurged ? (
-    <p className="text-sm text-control-light">
-      {t("task-run.log-viewer.commands-purged-notice")}
-    </p>
+  const expiredNotice = commandsPurged ? (
+    <Alert
+      title={t("task-run.log-viewer.expired.title")}
+      description={t("task-run.log-viewer.expired.description")}
+    />
   ) : null;
   const withAlert = (node: ReactNode) =>
-    errorAlert || showRevisions || footerHelp || purgedNotice ? (
+    errorAlert || showRevisions || footerHelp || expiredNotice ? (
       <div className="flex flex-col gap-2">
         {errorAlert}
+        {expiredNotice}
         {node}
-        {purgedNotice}
         {footerHelp && <div className="flex justify-end">{footerHelp}</div>}
         {showRevisions && revisionsLink ? (
           <RevisionsLink target={revisionsLink} />
@@ -311,10 +312,10 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
         diagnosticHelp={renderHelp(narrow)}
       />
     );
-    return purgedNotice ? (
+    return expiredNotice ? (
       <div className="flex flex-col gap-2">
+        {expiredNotice}
         {spine}
-        {purgedNotice}
       </div>
     ) : (
       spine

@@ -5510,8 +5510,11 @@
       "attempt-n": "試行 {{n}}",
       "attempt-reason": "失敗: {{reason}}",
       "collapse-all": "すべて折りたたむ",
-      "commands-purged-notice": "ステートメントの詳細は、ログ保持ポリシーに従って削除されました。",
       "expand-all": "すべて展開",
+      "expired": {
+        "description": "実行されたステートメントは、ワークスペースのログ保持期間の終了後に完全に削除されました。",
+        "title": "このログは期限切れです"
+      },
       "multiple-replicas-notice": "実行中にサーバーの再起動が検出されました。ログはレプリカごとにグループ化されています。",
       "previous-attempts": "以前の試行",
       "replica-n": "レプリカ #{{n}}",

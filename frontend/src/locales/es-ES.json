@@ -5510,8 +5510,11 @@
       "attempt-n": "Intento {{n}}",
       "attempt-reason": "falló: {{reason}}",
       "collapse-all": "Contraer todo",
-      "commands-purged-notice": "Los detalles de las sentencias se eliminaron según la política de retención de registros.",
       "expand-all": "Expandir todo",
+      "expired": {
+        "description": "Las sentencias ejecutadas se eliminaron de forma permanente al finalizar el período de retención de registros del espacio de trabajo.",
+        "title": "Este registro ha caducado"
+      },
       "multiple-replicas-notice": "Se detectó un reinicio del servidor durante la ejecución. Los registros están agrupados por réplica.",
       "previous-attempts": "Intentos anteriores",
       "replica-n": "Réplica #{{n}}",

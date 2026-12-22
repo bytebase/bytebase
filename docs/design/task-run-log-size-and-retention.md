@@ -238,8 +238,8 @@ back runs `VACUUM FULL task_run_log` in a maintenance window, because it locks t
 `TaskRunLog` in the v1 API gets an output-only `commands_purged` field, set from
 `commandLogPurged`. Without it, an old successful run would look as if it ran nothing.
 
-- **Log viewer:** shows the remaining entries and one line: "Statement details were deleted under
-  the log retention policy."
+- **Log viewer:** shows an alert above the remaining entries: "This log has expired", and that the
+  executed statements were permanently deleted. It appears wherever a task run's log does.
 - **`bytebase-action rollout`:** a job run again on an old rollout reads old logs. It reports a
   cleaned run by status only, as it already does when a log cannot be read, instead of reporting
   that no commands ran.
