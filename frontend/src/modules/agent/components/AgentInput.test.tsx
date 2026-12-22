@@ -1415,8 +1415,8 @@ describe("AgentInput", () => {
       "deterministic SQL click and %s resolve through the common permission without a model",
       async (decision) => {
         let leaseAvailable = true;
-        if (decision === "cross-tab")
-          enableAsynchronousRunRecovery(() => leaseAvailable);
+        const checkLease = vi.fn(() => leaseAvailable);
+        if (decision === "cross-tab") enableAsynchronousRunRecovery(checkLease);
         else enableRunRecovery();
         mocks.currentUserEmail = "me@example.com";
         useAgentStore.setState({ userEmail: mocks.currentUserEmail });
@@ -1654,10 +1654,12 @@ describe("AgentInput", () => {
           }
           if (decision === "cross-tab") {
             leaseAvailable = false;
+            checkLease.mockClear();
             await act(async () => {
               within(view.container)
                 .getByRole("button", { name: "agent.api-permission-allow" })
                 .click();
+              await vi.waitFor(() => expect(checkLease).toHaveBeenCalled());
             });
             expect(post).not.toHaveBeenCalled();
             expect(store.getPendingAsk(chat.id)).toBeTruthy();
@@ -4470,7 +4472,7 @@ describe("AgentInput", () => {
       expect(mocks.runAgentLoop).not.toHaveBeenCalled();
       expect(mocks.resolvePendingApiCall).not.toHaveBeenCalled();
       expect(view.container.querySelector("[data-agent-token-budget]")).toBeNull();
-      // The chat offers Retry only once recovery releases the lease.
+      // The chat enables Retry only once recovery releases the lease.
       await waitForLeaseRelease(chat.id);
       await act(async () => {
         retryActionRef.current?.();
