@@ -289,8 +289,8 @@ decide by.
 - **"Available" means projects the workspace allows MCP to reach and this person can open.** The page
   lists only those, so it shows the result and not the policy: it does not say that a project was left
   out, nor name one. A person with none available sees that said, and can still connect.
-- **The switch reads "All available projects", with "Includes projects you can access later."** It is
-  on by default: that is what a connection gets today, and most people have no reason to narrow it.
+- **The switch reads "All available projects", with "Includes projects you can access later."** Off, the
+  line reads "Only the projects you pick." It is on by default: that is what a connection gets today, and most people have no reason to narrow it.
 - **At most 50 can be picked.** The access token carries the list on every request, and proxies commonly
   refuse a header line over 8 KB; 50 IDs of the longest kind stay under it. At 50 the other checkboxes
   are disabled and a line says why.

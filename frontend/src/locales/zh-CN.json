@@ -2953,6 +2953,16 @@
             "title": "读写"
           }
         },
+        "projects": {
+          "all": "全部可用项目",
+          "limit": "最多可选择 {{max}} 个项目。",
+          "load-failed": "无法加载项目。",
+          "none-available": "没有可供你使用的项目。",
+          "none-picked": "至少选择一个",
+          "switch": "所有可用项目",
+          "switch-off": "仅限你选择的项目。",
+          "switch-on": "包括你之后可以访问的项目。"
+        },
         "summary": {
           "changes": "变更与审批",
           "databases": "数据库访问",

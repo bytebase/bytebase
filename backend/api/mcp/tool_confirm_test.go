@@ -20,6 +20,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -275,8 +276,8 @@ func connectToGatedServer(t *testing.T, api http.Handler, stores *ceilingStore, 
 }
 
 // connectToGatedServerWithScope is connectToGatedServer with the grant
-// approved as scope.
-func connectToGatedServerWithScope(t *testing.T, api http.Handler, stores *ceilingStore, user *asker, scope string) (*Server, *gatedAPI, *mcp.ClientSession) {
+// approved as scope, and held to projects when there are any.
+func connectToGatedServerWithScope(t *testing.T, api http.Handler, stores *ceilingStore, user *asker, scope string, projects ...string) (*Server, *gatedAPI, *mcp.ClientSession) {
 	t.Helper()
 	gated := &gatedAPI{t: t, gate: apiv1.NewInternalMCPGateInterceptor(stores), next: api}
 	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
@@ -291,7 +292,7 @@ func connectToGatedServerWithScope(t *testing.T, api http.Handler, stores *ceili
 	if user != nil {
 		opts = &mcp.ClientOptions{ElicitationHandler: user.handle}
 	}
-	token := mintMCPToken(t, "alice@example.com", "client-A", "ws-test", scope, time.Hour)
+	token := mintMCPToken(t, "alice@example.com", "client-A", "ws-test", scope, time.Hour, projects...)
 	return s, gated, connectLegacy(t, ts.URL+mcpResourcePath, token, opts)
 }
 
@@ -760,10 +761,12 @@ func TestConfirmedToolsCheckTheProjectLimitBeforeAsking(t *testing.T) {
 	for _, tool := range confirmedTools(t) {
 		t.Run(tool.name, func(t *testing.T) {
 			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
-			s, gated, session := connectToGatedServer(t, tool.api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user)
-			s.checkProjectLimit = func(_ context.Context, workspace string, settings *storepb.MCPSetting, _ []string, procedure string, request proto.Message) error {
+			s, gated, session := connectToGatedServerWithScope(t, tool.api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user, auth.MCPScopeReadWrite, "a", "b")
+			s.checkProjectLimit = func(_ context.Context, workspace string, settings *storepb.MCPSetting, grantProjects []string, procedure string, request proto.Message) error {
 				require.Equal(t, "ws-test", workspace)
 				require.Equal(t, storepb.MCPSetting_READ_WRITE, settings.GetCapability())
+				// Not require: it would leave the client waiting for an answer.
+				assert.Equal(t, []string{"a", "b"}, grantProjects)
 				require.Equal(t, tool.procedure, procedure)
 				want, err := decodeRequest(procedure, []byte("{}"))
 				require.NoError(t, err)

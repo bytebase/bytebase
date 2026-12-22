@@ -27,6 +27,7 @@ import {
   MCPConsentActions,
   MCPConsentCard,
   MCPConsentFact,
+  MCPConsentFolds,
 } from "./MCPConsentCard";
 import type { MCPConsentPermissionScope } from "./MCPConsentCeiling";
 import {
@@ -37,6 +38,13 @@ import {
   MCPConsentSummary,
 } from "./MCPConsentCeiling";
 import { MCPConsentDisabled } from "./MCPConsentDisabled";
+import {
+  ALL_CONSENT_PROJECTS,
+  type ConsentProjects,
+  MCP_CONSENT_PROJECTS_VALUE_ID,
+  MCPConsentProjects,
+  pickedNoProject,
+} from "./MCPConsentProjects";
 import type { UndisclosedReason } from "./MCPConsentUndisclosed";
 import { MCPConsentUndisclosed } from "./MCPConsentUndisclosed";
 
@@ -62,6 +70,8 @@ export function OAuth2ConsentPage() {
   // What the person picks where there is a choice; Read and write first (D13).
   const [permission, setPermission] =
     useState<MCPConsentPermissionScope>("mcp:read-write");
+  const [projects, setProjects] =
+    useState<ConsentProjects>(ALL_CONSENT_PROJECTS);
 
   const loadWorkspace = useAppStore((state) => state.loadWorkspace);
   const loadWorkspaceList = useAppStore((state) => state.loadWorkspaceList);
@@ -371,6 +381,13 @@ export function OAuth2ConsentPage() {
     : "mcp:read-only";
   const mode = consentPermissionMode(postedScope);
   const writes = mode === MCPSetting_Capability.READ_WRITE;
+  const noProject = pickedNoProject(projects);
+  const allowDescribedBy = [
+    noProject && MCP_CONSENT_PROJECTS_VALUE_ID,
+    writes && CAUTION_ID,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <MCPConsentCard
       framed
@@ -392,6 +409,10 @@ export function OAuth2ConsentPage() {
           />
           <Input type="hidden" name="resource" value={resource} />
           <Input type="hidden" name="scope" value={postedScope} />
+          {!projects.all &&
+            projects.picked.map(({ name }) => (
+              <Input key={name} type="hidden" name="project" value={name} />
+            ))}
           <MCPConsentCaption />
           {writes && (
             <Alert
@@ -427,10 +448,10 @@ export function OAuth2ConsentPage() {
               type="submit"
               size="lg"
               className={MCP_CONSENT_ACTION_CLASS}
-              disabled={submitting}
+              disabled={submitting || noProject}
               name="action"
               value="allow"
-              aria-describedby={writes ? CAUTION_ID : undefined}
+              aria-describedby={allowDescribedBy || undefined}
             >
               {t("oauth2.consent.allow-access")}
             </Button>
@@ -444,7 +465,10 @@ export function OAuth2ConsentPage() {
         onChange={setPermission}
       />
       <MCPConsentSummary mode={mode} />
-      <MCPConsentFullList mode={mode} />
+      <MCPConsentFolds>
+        <MCPConsentProjects value={projects} onChange={setProjects} />
+        <MCPConsentFullList mode={mode} />
+      </MCPConsentFolds>
     </MCPConsentCard>
   );
 }

@@ -2953,6 +2953,16 @@
             "title": "Lectura y escritura"
           }
         },
+        "projects": {
+          "all": "Todos los disponibles",
+          "limit": "Puedes elegir hasta {{max}} proyectos.",
+          "load-failed": "No se pudieron cargar los proyectos.",
+          "none-available": "No tienes ningún proyecto disponible.",
+          "none-picked": "Elige al menos uno",
+          "switch": "Todos los proyectos disponibles",
+          "switch-off": "Solo los proyectos que elijas.",
+          "switch-on": "Incluye los proyectos a los que puedas acceder más adelante."
+        },
         "summary": {
           "changes": "Cambios y aprobaciones",
           "databases": "Acceso a bases de datos",

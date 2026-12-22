@@ -32,6 +32,8 @@ type ProjectAccess = {
     filter?: ProjectFilter;
     orderBy?: string;
     cache?: boolean;
+    // Only projects the workspace allows MCP to reach.
+    mcpOnly?: boolean;
   }) => Promise<{ projects: Project[]; nextPageToken?: string }>;
 };
 

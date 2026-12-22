@@ -2953,6 +2953,16 @@
             "title": "Đọc và ghi"
           }
         },
+        "projects": {
+          "all": "Tất cả dự án khả dụng",
+          "limit": "Bạn có thể chọn tối đa {{max}} dự án.",
+          "load-failed": "Không tải được danh sách dự án.",
+          "none-available": "Bạn không có dự án nào khả dụng.",
+          "none-picked": "Chọn ít nhất một dự án",
+          "switch": "Tất cả dự án khả dụng",
+          "switch-off": "Chỉ các dự án bạn chọn.",
+          "switch-on": "Bao gồm cả các dự án bạn có thể truy cập sau này."
+        },
         "summary": {
           "changes": "Thay đổi và phê duyệt",
           "databases": "Truy cập cơ sở dữ liệu",

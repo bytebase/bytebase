@@ -2953,6 +2953,16 @@
             "title": "Read and write"
           }
         },
+        "projects": {
+          "all": "All available",
+          "limit": "You can pick up to {{max}} projects.",
+          "load-failed": "The projects could not be loaded.",
+          "none-available": "No projects are available to you.",
+          "none-picked": "Pick at least one",
+          "switch": "All available projects",
+          "switch-off": "Only the projects you pick.",
+          "switch-on": "Includes projects you can access later."
+        },
         "summary": {
           "changes": "Changes and approvals",
           "databases": "Database access",

@@ -84,6 +84,7 @@ func TestAuthenticateDelegatedCarriesGrantVerbatim(t *testing.T) {
 				CorrelationID: "corr-1",
 				Scope:         "mcp:read-only",
 				Resource:      testResource,
+				Projects:      []string{"a", "b"},
 			},
 		},
 		{
@@ -125,6 +126,7 @@ func TestAuthenticateDelegatedCarriesGrantVerbatim(t *testing.T) {
 				"every internal-chain request must carry its delegated grant state")
 			require.Equal(t, row.cred.Scope, authContext.DelegatedGrant.Scope)
 			require.Equal(t, row.cred.Resource, authContext.DelegatedGrant.Resource)
+			require.Equal(t, row.cred.Projects, authContext.DelegatedGrant.Projects)
 			require.Equal(t, row.cred.ClientID, authContext.DelegatedGrant.ClientID)
 			require.Equal(t, row.cred.CorrelationID, authContext.DelegatedGrant.CorrelationID)
 		})

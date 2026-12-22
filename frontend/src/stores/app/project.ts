@@ -330,6 +330,7 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
           filter,
           orderBy: params.orderBy,
           showDeleted,
+          mcpOnly: params.mcpOnly,
         };
         const response = canList
           ? await projectServiceClientConnect.listProjects(

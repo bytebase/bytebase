@@ -1228,6 +1228,22 @@ export class BytebaseApiClient {
     return resp.json();
   }
 
+  async refreshOAuth2Token(params: {
+    clientId: string;
+    refreshToken: string;
+  }): Promise<{ access_token?: string; refresh_token?: string; error?: string; error_description?: string }> {
+    const resp = await fetch(`${this.baseURL}/api/oauth2/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: params.refreshToken,
+        client_id: params.clientId,
+      }),
+    });
+    return resp.json();
+  }
+
   // One MCP `initialize` round trip with a bearer token, to prove a consented
   // grant opens an MCP session. Returns the HTTP status and the raw body (the
   // server streams JSON-RPC as SSE).

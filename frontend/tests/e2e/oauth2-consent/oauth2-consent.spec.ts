@@ -18,6 +18,12 @@ import { expect, type Page, test } from "@playwright/test";
 import enUS from "../../../src/locales/en-US.json";
 import esES from "../../../src/locales/es-ES.json";
 import { ActuatorInfoSchema } from "../../../src/types/proto-es/v1/actuator_service_pb";
+import { State } from "../../../src/types/proto-es/v1/common_pb";
+import {
+  ListProjectsResponseSchema,
+  ProjectSchema,
+  SearchProjectsResponseSchema,
+} from "../../../src/types/proto-es/v1/project_service_pb";
 import type { MCPSetting_Capability } from "../../../src/types/proto-es/v1/setting_service_pb";
 import {
   ListWorkspacesResponseSchema,
@@ -311,6 +317,11 @@ const fullListToggle = (page: Page, messages: Messages) =>
     name: new RegExp(messages.oauth2.consent.mcp["full-list"]),
   });
 
+const projectsToggle = (page: Page, messages: Messages) =>
+  cardOf(page).getByRole("button", {
+    name: new RegExp(`^${messages.common.projects}`),
+  });
+
 for (const state of STATES) {
   test.describe(`OAuth2 consent layout, ${state.name}`, () => {
     test.beforeAll(() => setMode(state.mode));
@@ -505,6 +516,9 @@ for (const state of STATES) {
           const radio = card.getByRole("radio", {
             checked: true,
           });
+          const projects = projectsToggle(page, messages);
+          await page.keyboard.press("Shift+Tab");
+          await expect(projects).toBeFocused();
           if (choiceOf(state)) {
             await page.keyboard.press("Shift+Tab");
             await expect(radio).toBeFocused();
@@ -517,6 +531,7 @@ for (const state of STATES) {
           );
           const order = [
             ...(choiceOf(state) ? [radio] : []),
+            projects,
             toggle,
             card.getByRole("button", { name: common.cancel, exact: true }),
             card.getByRole("button", {
@@ -554,7 +569,7 @@ for (const state of STATES) {
         await expect(
           choiceOf(state)
             ? cardOf(page).getByRole("radio", { checked: true })
-            : fullListToggle(page, messages)
+            : projectsToggle(page, messages)
         ).toBeFocused();
         await expect(bodyOf(page)).not.toHaveRole("region");
       });
@@ -667,6 +682,80 @@ for (const state of STATES) {
     });
   });
 }
+
+// D18: titles come from people, so one is as wide as a title gets.
+const PROJECTS = Array.from({ length: 60 }, (_, i) =>
+  create(ProjectSchema, {
+    name: `projects/e2e-${i}`,
+    title: i === 1 ? "W".repeat(200) : `Example project ${i}`,
+    state: State.ACTIVE,
+  })
+);
+
+async function answerWithProjects(page: Page) {
+  for (const [method, schema] of [
+    ["ListProjects", ListProjectsResponseSchema],
+    ["SearchProjects", SearchProjectsResponseSchema],
+  ] as const) {
+    await changeAnswer(page, `ProjectService/${method}`, schema, (list) => {
+      list.projects = PROJECTS;
+      list.nextPageToken = "";
+    });
+  }
+}
+
+test.describe("OAuth2 consent, projects open", () => {
+  test.beforeAll(() => setMode("READ_WRITE"));
+
+  for (const { locale, messages } of LOCALES) {
+    const { oauth2 } = messages;
+    for (const window of PINNED_WINDOWS) {
+      test(`D18, I1, I4: picking projects keeps the decision in view at ${window.width}x${window.height}, ${locale}`, async ({
+        page,
+      }) => {
+        await answerWithProjects(page);
+        await openConsent(page, { ...window, locale });
+        const card = cardOf(page);
+        const toggle = projectsToggle(page, messages);
+        const allow = card.getByRole("button", {
+          name: oauth2.consent["allow-access"],
+          exact: true,
+        });
+        const fits = async () => {
+          expect(await sidewaysScroll(page)).toBe(0);
+          expect(
+            await bodyOf(page).evaluate((el) => el.scrollWidth - el.clientWidth)
+          ).toBe(0);
+          await expect(allow).toBeInViewport({ ratio: 1 });
+        };
+
+        await toggle.click();
+        await expect(card.getByText("Example project 59")).toBeVisible();
+        await fits();
+
+        await card.getByRole("switch").click();
+        await expect(toggle).toContainText(
+          oauth2.consent.mcp.projects["none-picked"]
+        );
+        await expect(allow).toBeDisabled();
+        await fits();
+
+        await card.getByRole("checkbox", { name: /^W+/ }).click();
+        await expect(toggle).toContainText("WWWW");
+        await expect(allow).toBeEnabled();
+        await fits();
+
+        // The keyboard reaches a project past the end of the list's window.
+        const last = card.getByRole("checkbox", { name: /^Example project 59/ });
+        await last.focus();
+        await page.keyboard.press("Space");
+        await expect(last).toBeChecked();
+        await expect(last).toBeInViewport();
+        await fits();
+      });
+    }
+  }
+});
 
 test.describe("OAuth2 consent with nothing to grant", () => {
   for (const { locale, messages } of LOCALES) {

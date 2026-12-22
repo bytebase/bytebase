@@ -293,9 +293,9 @@ func TestInternalRequestUsesLiveCallerIP(t *testing.T) {
 
 // mintMCPToken mints an MCP OAuth2 access token bound to this deployment's
 // canonical resource URI.
-func mintMCPToken(t *testing.T, email, clientID, workspaceID, scope string, ttl time.Duration) string {
+func mintMCPToken(t *testing.T, email, clientID, workspaceID, scope string, ttl time.Duration, projects ...string) string {
 	t.Helper()
-	token, err := auth.GenerateOAuth2AccessToken(email, clientID, workspaceID, "https://bb.example.com/mcp", scope, nil, revalidationSecret, ttl)
+	token, err := auth.GenerateOAuth2AccessToken(email, clientID, workspaceID, "https://bb.example.com/mcp", scope, projects, revalidationSecret, ttl)
 	require.NoError(t, err)
 	return token
 }

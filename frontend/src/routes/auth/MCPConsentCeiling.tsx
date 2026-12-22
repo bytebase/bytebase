@@ -1,5 +1,4 @@
 import type { TFunction } from "i18next";
-import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ChoiceCard } from "@/components/instance/ChoiceCard";
 import { MCPCapabilityList } from "@/components/mcp/MCPCapabilityList";
@@ -10,11 +9,6 @@ import {
   servedRows,
 } from "@/components/mcp/mcpCapabilityRows";
 import type { MCPServingMode } from "@/components/mcp/mcpPolicy";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
 import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
@@ -22,6 +16,7 @@ import {
   MCP_CONSENT_FACT_CLASS,
   MCP_CONSENT_FACT_COLUMN_CLASS,
   MCP_CONSENT_FOOTER_LINE_CLASS,
+  MCPConsentFold,
 } from "./MCPConsentCard";
 
 /** The scope the consent form posts, one per mode a person can pick. */
@@ -171,31 +166,22 @@ export function MCPConsentFullList({
   const total = MCP_CAPABILITY_ROWS.length;
   const count = servedRows(mode).length;
   return (
-    <Collapsible className="border-y border-block-border">
-      <CollapsibleTrigger className="group min-h-11 gap-x-3 text-sm">
-        <span className="shrink-0 font-medium text-main">
-          {t("oauth2.consent.mcp.full-list")}
-        </span>
-        <span className="ml-auto min-w-0 truncate text-control">
-          {count === total
-            ? t("oauth2.consent.mcp.full-list-all", { total })
-            : t("oauth2.consent.mcp.full-list-some", { count, total })}
-        </span>
-        <ChevronDown
-          className="size-4 shrink-0 text-control-light transition-transform group-data-[panel-open]:rotate-180"
-          aria-hidden="true"
-        />
-      </CollapsibleTrigger>
-      <CollapsiblePanel className="pb-3">
-        <MCPCapabilityList
-          mode={mode}
-          allowedHeading={t("oauth2.consent.mcp.title")}
-          refusedHeading={t("oauth2.consent.mcp.title-refused")}
-          headingLevel={3}
-          compact
-        />
-      </CollapsiblePanel>
-    </Collapsible>
+    <MCPConsentFold
+      label={t("oauth2.consent.mcp.full-list")}
+      value={
+        count === total
+          ? t("oauth2.consent.mcp.full-list-all", { total })
+          : t("oauth2.consent.mcp.full-list-some", { count, total })
+      }
+    >
+      <MCPCapabilityList
+        mode={mode}
+        allowedHeading={t("oauth2.consent.mcp.title")}
+        refusedHeading={t("oauth2.consent.mcp.title-refused")}
+        headingLevel={3}
+        compact
+      />
+    </MCPConsentFold>
   );
 }
 

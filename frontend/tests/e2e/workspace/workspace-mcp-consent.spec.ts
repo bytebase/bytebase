@@ -162,6 +162,48 @@ test.describe("The permission picked is the permission the connection gets (X4)"
   });
 });
 
+// D18 to D21: the connection reaches the projects picked, whatever else the
+// person can open.
+test.describe("The projects picked are the projects the connection reaches (X5)", () => {
+  test("one picked project answers and another is refused, also after a refresh", async ({ page }) => {
+    await setCapability("READ_WRITE");
+    const stamp = Date.now();
+    const picked = await env.api.createProject(`mcp-picked-${stamp}`, `MCP picked ${stamp}`);
+    const other = await env.api.createProject(`mcp-other-${stamp}`, `MCP other ${stamp}`);
+    const { verifier, challenge } = pkce();
+    await page.goto(authorizeUrl(`projects-${stamp}`, challenge));
+
+    const toggle = page.getByRole("button", { name: new RegExp(`^${enUS.common.projects}`) });
+    await expect(toggle).toContainText(CONSENT.mcp.projects.all, { timeout: 20_000 });
+    await toggle.click();
+    await page.getByRole("switch", { name: CONSENT.mcp.projects.switch }).click();
+    const allow = page.getByRole("button", { name: CONSENT["allow-access"], exact: true });
+    await expect(allow).toBeDisabled();
+    await page.getByRole("textbox", { name: enUS.settings.mcp.policy.projects.search }).fill(`mcp-picked-${stamp}`);
+    await page.getByRole("checkbox", { name: new RegExp(`MCP picked ${stamp}`) }).click();
+    await expect(toggle).toContainText(`MCP picked ${stamp}`);
+
+    const callback = waitForCallback(page);
+    await allow.click();
+    const code = (await callback).searchParams.get("code") ?? "";
+    expect(code).not.toBe("");
+    const token = await env.api.exchangeOAuth2Code({ clientId, code, codeVerifier: verifier, redirectUri });
+    expect(token.error, token.error_description).toBeUndefined();
+
+    const get = (accessToken: string, name: string) =>
+      env.api.mcpCallAPI(accessToken, "ProjectService/GetProject", { name });
+    expect(await get(token.access_token!, picked.name)).toContain(`MCP picked ${stamp}`);
+    const refused = await get(token.access_token!, other.name);
+    expect(refused).toContain("this connection was not approved for");
+    expect(refused).not.toContain(`MCP other ${stamp}`);
+
+    const refreshed = await env.api.refreshOAuth2Token({ clientId, refreshToken: token.refresh_token! });
+    expect(refreshed.error, refreshed.error_description).toBeUndefined();
+    expect(await get(refreshed.access_token!, picked.name)).toContain(`MCP picked ${stamp}`);
+    expect(await get(refreshed.access_token!, other.name)).toContain("this connection was not approved for");
+  });
+});
+
 test.describe("Cancel sends the client an access_denied error (X3)", () => {
   test("the callback carries error=access_denied and the state", async ({ page }) => {
     await setCapability("READ_ONLY");

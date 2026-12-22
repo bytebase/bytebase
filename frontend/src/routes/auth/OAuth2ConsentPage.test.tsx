@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
     },
   },
   fetchImpl: vi.fn(),
+  fetchProjectList: vi.fn(),
 }));
 mocks.useAuthStore.mockImplementation(() => ({
   get isLoggedIn() {
@@ -69,7 +70,9 @@ vi.mock("@/hooks/useAppState", () => ({
 }));
 
 vi.mock("@/stores/app", () => ({
-  useAppStore: mocks.useAppStore,
+  useAppStore: Object.assign(mocks.useAppStore, {
+    getState: () => ({ fetchProjectList: mocks.fetchProjectList }),
+  }),
 }));
 
 vi.mock("@/stores", () => ({
@@ -176,6 +179,8 @@ beforeEach(async () => {
   mocks.currentRoute.value.fullPath = "/oauth2/consent";
   globalThis.fetch = mocks.fetchImpl as typeof fetch;
   mocks.fetchImpl.mockReset();
+  mocks.fetchProjectList.mockReset();
+  mocks.fetchProjectList.mockResolvedValue({ projects: [], nextPageToken: "" });
   // Default: a served read-only ceiling, the page's ordinary case. Allow
   // renders only under one, so a failing default would leave every test that
   // is not about the ceiling asserting against the undisclosed card.
@@ -768,6 +773,146 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
+  describe("projects (D18)", () => {
+    const P = "oauth2.consent.mcp.projects";
+    const project = (id: string, title = id.toUpperCase()) => ({ name: `projects/${id}`, title });
+    const listOf = (...projects: { name: string; title: string }[]) =>
+      mocks.fetchProjectList.mockResolvedValue({ projects, nextPageToken: "" });
+    const toggleOf = (container: HTMLElement) =>
+      within(container).getByRole("button", { name: /^common\.projects/ });
+    const open = async (container: HTMLElement) => {
+      act(() => toggleOf(container).click());
+      await flushPromises();
+    };
+    const click = (element: HTMLElement) => act(() => element.click());
+    const allSwitch = (container: HTMLElement) => within(container).getByRole("switch");
+    const box = (container: HTMLElement, title: string) =>
+      within(container).getByRole("checkbox", { name: new RegExp(`^${title}`) });
+    const posted = (container: HTMLElement) =>
+      [...container.querySelectorAll<HTMLInputElement>('form input[name="project"]')].map((input) => input.value);
+    const allowOf = (container: HTMLElement) =>
+      within(container).getByRole("button", { name: "oauth2.consent.allow-access" });
+
+    test("is closed on load, says all available, posts no project and reads none", async () => {
+      const { container, unmount } = await renderConsent(4);
+      expect(toggleOf(container)).toHaveAttribute("aria-expanded", "false");
+      expect(toggleOf(container)).toHaveTextContent(`${P}.all`);
+      expect(posted(container)).toEqual([]);
+      expect(allowOf(container)).toBeEnabled();
+      expect(mocks.fetchProjectList).not.toHaveBeenCalled();
+      unmount();
+    });
+
+    test("opens to the names of the projects MCP may reach, with nothing to pick", async () => {
+      listOf(project("a"), project("b"));
+      const { container, unmount } = await renderConsent(3);
+      await open(container);
+      expect(mocks.fetchProjectList.mock.calls[0][0]).toMatchObject({ mcpOnly: true, filter: { state: 1 } });
+      expect(allSwitch(container)).toHaveAttribute("aria-checked", "true");
+      expect(allSwitch(container)).toHaveAccessibleName(`${P}.switch`);
+      expect(allSwitch(container)).toHaveAccessibleDescription(`${P}.switch-on`);
+      expect(within(container).getByText("A")).toBeInTheDocument();
+      expect(within(container).getByText("B")).toBeInTheDocument();
+      expect(within(container).queryByRole("checkbox")).toBeNull();
+      unmount();
+    });
+
+    test("holds the connection to what is picked, and the toggle says it", async () => {
+      listOf(project("a"), project("b"));
+      const { container, unmount } = await renderConsent(4);
+      await open(container);
+      click(allSwitch(container));
+      expect(toggleOf(container)).toHaveTextContent(`${P}.none-picked`);
+      expect(allowOf(container)).toBeDisabled();
+      expect(allowOf(container)).toHaveAccessibleDescription(new RegExp(`${P}\\.none-picked`));
+
+      click(box(container, "B"));
+      expect(toggleOf(container)).toHaveTextContent(/^common\.projectsB$/);
+      expect(posted(container)).toEqual(["projects/b"]);
+      expect(allowOf(container)).toBeEnabled();
+
+      click(box(container, "A"));
+      expect(toggleOf(container)).toHaveTextContent('settings.mcp.policy.projects.some:{"count":2}');
+      expect(posted(container)).toEqual(["projects/b", "projects/a"]);
+
+      click(box(container, "B"));
+      expect(posted(container)).toEqual(["projects/a"]);
+
+      click(allSwitch(container));
+      expect(toggleOf(container)).toHaveTextContent(`${P}.all`);
+      expect(posted(container)).toEqual([]);
+      unmount();
+    });
+
+    test("keeps the picks when the row is closed", async () => {
+      listOf(project("a"));
+      const { container, unmount } = await renderConsent(4);
+      await open(container);
+      click(allSwitch(container));
+      click(box(container, "A"));
+      click(toggleOf(container));
+      expect(posted(container)).toEqual(["projects/a"]);
+      await open(container);
+      expect(box(container, "A")).toHaveAttribute("aria-checked", "true");
+      unmount();
+    });
+
+    test("stops at 50 and says why", async () => {
+      listOf(...Array.from({ length: 51 }, (_, i) => project(`p${i}`, `Project ${i}.`)));
+      const { container, unmount } = await renderConsent(4);
+      await open(container);
+      click(allSwitch(container));
+      for (let i = 0; i < 49; i++) click(box(container, `Project ${i}\\.`));
+      expect(container.textContent).not.toContain(`${P}.limit`);
+      expect(box(container, "Project 50\\.")).not.toHaveAttribute("aria-disabled", "true");
+      click(box(container, "Project 49\\."));
+      expect(container.textContent).toContain(`${P}.limit:{"max":50}`);
+      expect(box(container, "Project 50\\.")).toHaveAttribute("aria-disabled", "true");
+      expect(box(container, "Project 0\\.")).not.toHaveAttribute("aria-disabled", "true");
+      expect(posted(container)).toHaveLength(50);
+      unmount();
+    });
+
+    test("says so when no project is available, and can still connect", async () => {
+      const { container, unmount } = await renderConsent(4);
+      await open(container);
+      expect(container.textContent).toContain(`${P}.none-available`);
+      expect(allowOf(container)).toBeEnabled();
+      unmount();
+    });
+
+    test("a list that fails to load can be retried, and the switch still works", async () => {
+      mocks.fetchProjectList.mockRejectedValueOnce(new Error("unavailable"));
+      const { container, unmount } = await renderConsent(4);
+      await open(container);
+      expect(container.textContent).toContain(`${P}.load-failed`);
+      expect(container.textContent).not.toContain(`${P}.none-available`);
+      click(allSwitch(container));
+      expect(allSwitch(container)).toHaveAttribute("aria-checked", "false");
+
+      listOf(project("a"));
+      click(within(container).getByRole("button", { name: "common.retry" }));
+      await flushPromises();
+      expect(container.textContent).not.toContain(`${P}.load-failed`);
+      expect(box(container, "A")).toBeInTheDocument();
+      unmount();
+    });
+
+    test("loads the pages after the first", async () => {
+      mocks.fetchProjectList
+        .mockResolvedValueOnce({ projects: [project("a")], nextPageToken: "next" })
+        .mockResolvedValueOnce({ projects: [project("b")], nextPageToken: "" });
+      const { container, unmount } = await renderConsent(4);
+      await open(container);
+      click(within(container).getByRole("button", { name: "common.load-more" }));
+      await flushPromises();
+      expect(mocks.fetchProjectList.mock.calls[1][0]).toMatchObject({ mcpOnly: true, pageToken: "next" });
+      expect(within(container).getByText("B")).toBeInTheDocument();
+      expect(within(container).queryByRole("button", { name: "common.load-more" })).toBeNull();
+      unmount();
+    });
+  });
+
   test("the header names the workspace and the signed-in account", async () => {
     const { container, unmount } = await renderConsent(4);
     const header = within(container).getByTestId("oauth2-consent-body").previousElementSibling;
@@ -816,6 +961,7 @@ describe("OAuth2ConsentPage", () => {
       "dana@example.com",
       "oauth2.consent.mcp.permission.label",
       "oauth2.consent.mcp.summary.title",
+      "common.projects",
       "oauth2.consent.mcp.full-list",
       "oauth2.consent.mcp.caption",
       "oauth2.consent.mcp.write-caution",

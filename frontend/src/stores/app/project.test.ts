@@ -167,6 +167,21 @@ describe("fetchProjectList", () => {
     expect(store.projectsByName).toEqual({});
   });
 
+  test.each([true, false])(
+    "asks for only the projects MCP may reach, when listing is %s",
+    async (canList) => {
+      mocks.hasWorkspacePermissionV2.mockReturnValue(canList);
+      const method = canList ? mocks.listProjects : mocks.searchProjects;
+      method.mockResolvedValue({ projects: [], nextPageToken: "" });
+      await createStore().fetchProjectList({ mcpOnly: true });
+      await createStore().fetchProjectList({});
+      expect(method.mock.calls.map(([request]) => request.mcpOnly)).toEqual([
+        true,
+        false,
+      ]);
+    }
+  );
+
   test("does not start an already canceled fetch", async () => {
     const controller = new AbortController();
     controller.abort();

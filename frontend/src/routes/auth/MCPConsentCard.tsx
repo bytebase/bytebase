@@ -1,8 +1,14 @@
+import { ChevronDown } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { MCPModeBadge } from "@/components/mcp/MCPModeBadge";
 import type { MCPMode } from "@/components/mcp/mcpPolicy";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
@@ -232,6 +238,44 @@ export function MCPConsentFact({
         <div className="min-w-0 sm:flex-1">{children}</div>
       </div>
     </div>
+  );
+}
+
+/** The folds at the end of the body, ruled off from each other. */
+export function MCPConsentFolds({
+  children,
+}: {
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="divide-y divide-block-border border-y border-block-border">
+      {children}
+    </div>
+  );
+}
+
+/** A row that says what it holds while closed, and opens to all of it. */
+export function MCPConsentFold({
+  label,
+  value,
+  children,
+}: {
+  readonly label: string;
+  readonly value: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className="group min-h-11 gap-x-3 text-sm">
+        <span className="shrink-0 font-medium text-main">{label}</span>
+        <span className="ml-auto min-w-0 truncate text-control">{value}</span>
+        <ChevronDown
+          className="size-4 shrink-0 text-control-light transition-transform group-data-[panel-open]:rotate-180"
+          aria-hidden="true"
+        />
+      </CollapsibleTrigger>
+      <CollapsiblePanel className="pb-3">{children}</CollapsiblePanel>
+    </Collapsible>
   );
 }
 

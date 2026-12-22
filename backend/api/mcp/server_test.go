@@ -207,6 +207,15 @@ func TestExtractTokenIdentityRequiresWorkspace(t *testing.T) {
 	require.Equal(t, "invalid token: missing workspace", errMsg)
 }
 
+func TestSessionFingerprintCoversTheProjects(t *testing.T) {
+	seen := map[string][]string{}
+	for _, projects := range [][]string{nil, {}, {"a"}, {"a", "b"}, {"ab"}} {
+		fingerprint := sessionFingerprint(auth.DelegatedMCPCredential{Principal: "p", WorkspaceID: "w", ClientID: "c", Projects: projects})
+		require.NotContains(t, seen, fingerprint, "%v reads as %v", projects, seen[fingerprint])
+		seen[fingerprint] = projects
+	}
+}
+
 func TestMCPAuthMiddlewareValidToken(t *testing.T) {
 	secret := "test-secret-key"
 	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
