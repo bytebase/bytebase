@@ -68,10 +68,7 @@ function Switch({
       className={cn(
         "relative inline-flex cursor-pointer items-center rounded-full transition-colors",
         sizeClasses.root,
-        // Off-track: a muted, text-derived neutral (`control` @ 30%) rather than
-        // the border token — so a saturated custom `border` color doesn't turn
-        // the off state into a colored fill. Checked uses the accent.
-        "bg-control/30 data-[checked]:bg-accent",
+        "bg-control-outline data-[checked]:bg-indicator",
         "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2",
         // Base UI renders the root as a span and exposes disabled state through
         // `data-disabled`, so native `:disabled` selectors do not apply here.

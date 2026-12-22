@@ -395,7 +395,7 @@ describe("InstanceDetailView", () => {
     expect(button).toHaveClass(
       "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
     );
-    expect(button).toHaveClass("bg-accent");
+    expect(button).toHaveClass("bg-primary");
   });
 
   it("places the syncing refresh action below the explanation", async () => {

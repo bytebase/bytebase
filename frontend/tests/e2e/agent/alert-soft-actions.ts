@@ -59,7 +59,7 @@ export async function expectUntintedAction(control: Locator) {
     const classes = node.classList;
     return {
       alertOverride: classes.contains("bg-background") && classes.contains("hover:text-control-hover"),
-      defaultAppearance: classes.contains("bg-transparent") || classes.contains("bg-accent") || classes.contains("hover:bg-control-bg"),
+      defaultAppearance: classes.contains("bg-transparent") || classes.contains("bg-primary") || classes.contains("hover:bg-control-bg"),
     };
   });
   expect(appearance).toEqual({ alertOverride: false, defaultAppearance: true });

@@ -34,14 +34,144 @@ const fixture = (over: Partial<SQLEditorTheme> = {}): SQLEditorTheme => {
 
 describe("themeToCssVars", () => {
   test("maps every chrome token to a --color-* CSS property", () => {
-    const vars = themeToCssVars(fixture().tokens);
-    expect(vars["--color-control"]).toBe("1 2 3");
-    expect(Object.keys(vars)).toHaveLength(SQL_EDITOR_THEME_TOKENS.length);
+    const { tokens } = fixture();
+    tokens["--color-main-text"] = "#ffffff";
+    tokens["--color-accent-text"] = "#ffffff";
+    const vars = themeToCssVars(tokens);
+    for (const token of SQL_EDITOR_THEME_TOKENS) {
+      expect(vars[token]).toBe(
+        tokens[token] === "#ffffff" ? "255 255 255" : "1 2 3"
+      );
+    }
   });
+  test("matches the workspace Night actions and soft states in a default light scope", () => {
+    const vars = themeToCssVars({ ...PRESET_BY_ID.light.tokens });
+    expect(vars).toMatchObject({
+      "--color-main": "11 17 15",
+      "--color-primary": "11 17 15",
+      "--color-primary-hover": "45 53 53",
+      "--color-primary-pressed": "45 53 53",
+      "--color-primary-text": "255 255 255",
+      "--color-primary-hover-text": "255 255 255",
+      "--color-primary-pressed-text": "255 255 255",
+      "--color-primary-disabled": "241 243 245",
+      "--color-primary-disabled-text": "90 99 105",
+      "--color-selected": "233 238 249",
+      "--color-selected-hover": "219 230 250",
+      "--color-selected-text": "28 73 190",
+      "--color-accent": "43 102 255",
+      "--color-indicator": "43 102 255",
+      "--color-control-outline": "117 127 140",
+      "--color-link": "28 73 190",
+    });
+  });
+  test("keeps the stronger custom light accent for links without changing saved tokens", () => {
+    const { tokens } = deriveThemeFromAnchors(lightAnchors, "Custom");
+    const vars = themeToCssVars(tokens);
+    expect(vars["--color-link"]).toBe("79 70 229");
+    expect(vars["--color-accent-hover"]).toBe("114 107 234");
+    expect(vars["--color-accent-text"]).toBe("255 255 255");
+    expect(vars["--color-accent-hover-text"]).toBe("0 0 0");
+    expect(vars["--color-primary"]).toBe("24 24 27");
+    expect(vars["--color-selected"]).toBe("234 233 252");
+    expect(vars["--color-selected-hover"]).toBe("220 218 250");
+    expect(vars["--color-selected-text"]).toBe("79 70 229");
+    expect(tokens).not.toHaveProperty("--color-primary");
+    expect(tokens).not.toHaveProperty("--color-selected");
+    expect(tokens).not.toHaveProperty("--color-link");
+  });
+  test.each([
+    { id: "dark", link: "192 198 252" },
+    { id: "solarized-dark", link: "113 181 229" },
+  ])("keeps links and filled controls readable in $id", ({ id, link }) => {
+    const vars = themeToCssVars(PRESET_BY_ID[id].tokens);
+    expect(vars["--color-link"]).toBe(link);
+    expect(vars["--color-accent-text"]).toBe("0 0 0");
+    expect(vars["--color-accent-hover-text"]).toBe("0 0 0");
+  });
+  test.each([
+    {
+      id: "dark",
+      selected: "38 39 55",
+      hover: "44 44 72",
+      text: "129 140 248",
+    },
+    {
+      id: "solarized-dark",
+      selected: "5 55 73",
+      hover: "8 62 85",
+      text: "95 172 225",
+    },
+  ])(
+    "uses light primary actions and subdued selections in $id",
+    ({ id, selected, hover, text }) => {
+      const vars = themeToCssVars(PRESET_BY_ID[id].tokens);
+      expect(vars["--color-primary"]).toBe(vars["--color-main"]);
+      expect(vars["--color-primary-text"]).toBe(vars["--color-main-text"]);
+      expect(vars["--color-primary-hover"]).toBe(vars["--color-main-hover"]);
+      expect(vars["--color-primary-pressed-text"]).toBe(
+        vars["--color-main-text"]
+      );
+      expect(vars["--color-primary-disabled"]).toBe(vars["--color-control-bg"]);
+      expect(vars["--color-selected"]).toBe(selected);
+      expect(vars["--color-selected-hover"]).toBe(hover);
+      expect(vars["--color-selected-text"]).toBe(text);
+    }
+  );
+  test("keeps custom dark selections readable on hover without mutating the saved accent", () => {
+    const { tokens } = deriveThemeFromAnchors(darkAnchors, "Custom");
+    const vars = themeToCssVars(tokens);
+    expect(vars["--color-selected-text"]).toBe("148 149 245");
+    expect(vars["--color-accent-hover"]).toBe("121 123 242");
+    expect(tokens["--color-accent"]).toBe(darkAnchors.accent);
+  });
+  test("lightens the stronger link color when selected hover reduces its contrast", () => {
+    const vars = themeToCssVars({
+      ...PRESET_BY_ID.dark.tokens,
+      "--color-background": "#101010",
+      "--color-control-bg": "#101010",
+      "--color-control-bg-hover": "#101010",
+      "--color-accent": "#ff0000",
+      "--color-accent-hover": "#707070",
+    });
+    expect(vars["--color-link"]).toBe("255 51 51");
+    expect(vars["--color-accent"]).toBe("255 0 0");
+  });
+  test("keeps primary labels readable when a saved theme has a saturated main color", () => {
+    const tokens = {
+      ...PRESET_BY_ID.dark.tokens,
+      "--color-main": "#00aa00",
+      "--color-main-hover": "#008800",
+      "--color-main-text": "#ffffff",
+    };
+    const vars = themeToCssVars(tokens);
+    expect(vars["--color-primary-text"]).toBe("0 0 0");
+    expect(vars["--color-primary-hover-text"]).toBe("255 255 255");
+    expect(vars["--color-primary-pressed-text"]).toBe("0 0 0");
+    expect(tokens["--color-main-text"]).toBe("#ffffff");
+  });
+  test.each([
+    { id: "light", rest: "255 255 255", hover: "255 255 255" },
+    { id: "dark", rest: "0 0 0", hover: "0 0 0" },
+    { id: "solarized-dark", rest: "255 255 255", hover: "0 0 0" },
+  ])(
+    "chooses destructive label contrast independently per state in $id",
+    ({ id, rest, hover }) => {
+      const { tokens } = PRESET_BY_ID[id];
+      const vars = themeToCssVars(tokens);
+      expect(vars["--color-error-text"]).toBe(rest);
+      expect(vars["--color-error-hover-text"]).toBe(hover);
+      expect(tokens).not.toHaveProperty("--color-error-text");
+      expect(tokens).not.toHaveProperty("--color-error-hover-text");
+    }
+  );
   test("normalizes the legacy warning foreground in saved dark token snapshots", () => {
     const tokens = {
-      ...deriveThemeFromAnchors(darkAnchors, "Saved custom theme").tokens,
+      ...PRESET_BY_ID.dark.tokens,
+      "--color-warning": "#f59e0b",
       "--color-warning-hover": "#b45309",
+      "--color-error-hover": "#b91c1c",
+      "--color-success-hover": "#15803d",
     };
     const savedTokens = { ...tokens };
 
@@ -54,7 +184,7 @@ describe("themeToCssVars", () => {
     expect(tokens).toEqual(savedTokens);
   });
   test.each([
-    { id: "light", warningHover: "180 83 9" },
+    { id: "light", warningHover: "122 56 12" },
     { id: "dark", warningHover: "253 224 71" },
     { id: "solarized-dark", warningHover: "204 153 0" },
   ])("preserves the $id preset warning foreground", ({ id, warningHover }) => {
@@ -114,6 +244,11 @@ const darkThemed = (over: Partial<SQLEditorTheme> = {}) =>
   });
 
 describe("isDarkTheme", () => {
+  test("preserves theme mode for midtones independently of text contrast", () => {
+    const theme = fixture();
+    theme.tokens["--color-background"] = "#999999";
+    expect(isDarkTheme(theme)).toBe(false);
+  });
   test("keys off the chrome background luminance, not monacoBase", () => {
     // A light theme that nonetheless carries a dark editor theme id.
     expect(isDarkTheme(lightThemed({ monacoBase: "Dark Modern" }))).toBe(false);
@@ -164,6 +299,56 @@ const darkAnchors: ThemeAnchors = {
   border: "#3f3f46",
 };
 
+describe("editor control contrast", () => {
+  test.each([
+    PRESET_BY_ID.light,
+    PRESET_BY_ID.dark,
+    PRESET_BY_ID["solarized-dark"],
+    deriveThemeFromAnchors(lightAnchors, "Custom light"),
+    deriveThemeFromAnchors(darkAnchors, "Custom dark"),
+    deriveThemeFromAnchors(
+      { ...lightAnchors, accent: "#fefefe" },
+      "Faint accent"
+    ),
+  ])(
+    "keeps indicators and links visible on plain and selected surfaces in $name",
+    ({ tokens }) => {
+      const saved = { ...tokens };
+      const vars = themeToCssVars(tokens);
+      const luminance = (key: string) => {
+        const [r, g, b] = vars[`--color-${key}`].split(" ").map((value) => {
+          const v = Number(value) / 255;
+          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const check = (fg: string, bg: string, minimum: number) => {
+        const a = luminance(fg);
+        const b = luminance(bg);
+        expect(
+          (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+          `${fg} on ${bg}`
+        ).toBeGreaterThanOrEqual(minimum);
+      };
+      for (const bg of [
+        "background",
+        "control-bg",
+        "control-bg-hover",
+        "selected",
+        "selected-hover",
+      ]) {
+        check("control-outline", bg, 3);
+        check("indicator", bg, 3);
+        check("link", bg, 4.5);
+      }
+      check("indicator-text", "indicator", 4.5);
+      check("selected-text", "selected", 4.5);
+      check("selected-text", "selected-hover", 4.5);
+      expect(tokens).toEqual(saved);
+    }
+  );
+});
+
 describe("deriveThemeFromAnchors", () => {
   test("complete + valid", () => {
     const t = deriveThemeFromAnchors(lightAnchors, "Brand");
@@ -202,37 +387,26 @@ describe("deriveThemeFromAnchors", () => {
     );
   });
   test.each([
-    { anchors: lightAnchors, warningHover: "#b45309" },
-    { anchors: darkAnchors, warningHover: "#fde047" },
+    { anchors: lightAnchors, preset: "light" },
+    { anchors: darkAnchors, preset: "dark" },
   ])(
-    "uses a readable warning foreground on $anchors.background",
-    ({ anchors, warningHover }) => {
+    "uses the $preset semantic palette for $anchors.background",
+    ({ anchors, preset }) => {
       const { tokens } = deriveThemeFromAnchors(anchors, "Brand");
-      expect(tokens["--color-warning-hover"]).toBe(warningHover);
-      expect(tokens).toMatchObject({
-        "--color-warning": "#f59e0b",
-        "--color-error": "#dc2626",
-        "--color-error-hover": "#b91c1c",
-        "--color-success": "#16a34a",
-        "--color-success-hover": "#15803d",
-        "--color-matrix-green": "#00cc00",
-        "--color-matrix-green-hover": "#88ff88",
-      });
+      for (const key of [
+        "--color-warning",
+        "--color-warning-hover",
+        "--color-error",
+        "--color-error-hover",
+        "--color-success",
+        "--color-success-hover",
+        "--color-matrix-green",
+        "--color-matrix-green-hover",
+      ] as const) {
+        expect(tokens[key]).toBe(PRESET_BY_ID[preset].tokens[key]);
+      }
     }
   );
-  test("status + matrix fixed (anchor-independent)", () => {
-    const a = deriveThemeFromAnchors(lightAnchors, "A").tokens;
-    const b = deriveThemeFromAnchors(darkAnchors, "B").tokens;
-    for (const k of [
-      "--color-error",
-      "--color-warning",
-      "--color-success",
-      "--color-matrix-green",
-    ] as const) {
-      expect(a[k]).toBe(b[k]);
-      expect(a[k]).toBe(PRESET_BY_ID.light.tokens[k]);
-    }
-  });
   test("info mirrors the accent (not a fixed status color)", () => {
     const t = deriveThemeFromAnchors(lightAnchors, "A").tokens;
     expect(t["--color-info"]).toBe(t["--color-accent"]);

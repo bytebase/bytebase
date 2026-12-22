@@ -451,7 +451,7 @@ describe("ProjectHomePage", () => {
       name: "sql-editor.project",
       params: { project: "orders" },
     });
-    expect(query.className).not.toContain("bg-accent");
+    expect(query.className).not.toContain("bg-primary");
     expect(mocks.probedPermissions).not.toContain("bb.plans.list");
   });
 
@@ -919,8 +919,8 @@ describe("ProjectHomePage", () => {
         targetProject: "projects/orders",
       },
     });
-    expect(transfer.classList.contains("bg-accent")).toBe(true);
-    expect(connectLink.classList.contains("bg-accent")).toBe(false);
+    expect(transfer.classList.contains("bg-primary")).toBe(true);
+    expect(connectLink.classList.contains("bg-primary")).toBe(false);
     expect(within(next).queryByRole("link", { name: "project.home.create-database" })).toBeNull();
     expect(screen.getByText("project.home.no-databases-transfer-connect-description")).toBeTruthy();
     expect(mocks.state.fetchDatabases).toHaveBeenCalledWith(

@@ -1,6 +1,7 @@
 # Product UI redesign
 
-**Status:** design agreed as mockups, nothing built · 2026-12-13 · Code references are to `main` at
+**Status:** Stage 1.1 (frontend colors) implemented. Typography and geometry are next.
+The original design is from 2026-12-13. Code references are to `main` at
 `c90703ebcc`.
 
 Give the product a modern look that people recognize from bytebase.com, without changing what it can
@@ -50,7 +51,7 @@ and its finish line, so a person or an agent can pick one up without reading the
 
 | ID | Work | Needs | Main files |
 | --- | --- | --- | --- |
-| **A** | [Color tokens](#3-color-a) | | `tailwind.css`, `tailwind.config.js`, SQL Editor themes, `button.tsx` |
+| **A** | [Color tokens](#3-color-a) (frontend implemented) | | `tailwind.css`, `tailwind.config.js`, SQL Editor themes, `button.tsx` |
 | **B** | [Font](#4-font-b) | | `tailwind.css`, `tailwind.config.js`, `package.json`, `monaco/core.ts` |
 | **C** | [Size and shape](#5-size-and-shape-c) | A | `tailwind.css`, `styles.stylex.ts`, `button.tsx`, `lib/utils.ts` |
 | **D** | [Shared components](#6-shared-components-d) | A, C | `components/ui/*` |
@@ -87,6 +88,13 @@ should need the same file. If yours does, the shared part belongs in D.
 cycle, so that no release ships half of the new look. Pages can follow at any pace.
 
 ## 3. Color (A)
+
+**Night with soft states.** Primary actions use white labels on Night (`#0b110f`),
+changing to `#2d3535` on hover and press. Disabled actions use `#5a6369` on
+`#f1f3f5` at full opacity. Selected modes use Ocean on `#e9eef9` (`#dbe6fa`
+on hover) so they don't compete with the primary action. Cobalt remains the focus
+and check color. Dark and custom SQL Editor themes derive these pairs from their
+own palettes without adding stored tokens.
 
 ### The palette
 
@@ -132,6 +140,7 @@ Keep the token names and replace the values in the `:root` block of
 --color-link-hover: 233 238 249;         /* #e9eef9  was #e5e7eb, a background */
 --color-block-border: 219 224 234;       /* #dbe0ea  was #e5e7eb */
 --color-control-border: 207 213 224;     /* #cfd5e0  was #d1d5db */
+--color-control-outline: 117 127 140;    /* #757f8c  essential boundaries */
 
 --color-info: 28 73 190;                 /* #1c49be  was #2563eb */
 --color-info-hover: 11 17 15;            /* #0b110f  was #1d4ed8 */
@@ -152,25 +161,16 @@ are derived here to match.
 ### Two changes that go with the values
 
 1. **The main button becomes near-black.** In [`button.tsx`](../../frontend/src/components/ui/button.tsx),
-   default `solid` becomes `bg-main text-main-text hover:bg-main-hover`, and default `ghost` becomes
-   `text-control hover:bg-control-bg`. Most buttons pass no `appearance`, so this reaches nearly every
-   main button at once. It also works in the SQL Editor's dark themes, where `main` is light and
-   `main-text` is dark.
-2. **Link text uses Ocean, not Cobalt.** Cobalt is only 4.1:1 on a selected row. `text-accent` has
-   about 250 uses, so don't edit them. Point the utility at the darker token in `tailwind.config.js`:
-
-   ```js
-   // theme.extend
-   textColor: {
-     // Cobalt is too light for text on soft fills; fills, borders and rings keep it.
-     accent: "rgb(var(--color-accent-hover) / <alpha-value>)",
-   },
-   ```
-
-   This was compiled against the installed Tailwind 4.3.3: `text-accent` changes, and `bg-accent`,
-   `border-accent` and `ring-accent` don't. It also adds no token, which matters for the SQL Editor
-   themes below. 35 lines already contain `hover:text-accent` or `hover:text-accent-hover`. Where the
-   resting color is `text-accent` too, the hover no longer shows, so change it to `hover:text-main`.
+   default `solid` uses `bg-primary text-primary-text` and the corresponding hover, pressed
+   and disabled pairs. In the light theme, `primary` and `primary-hover` reference `main`
+   and `main-hover`. Dark SQL Editor themes use a light fill with a dark label.
+   Default `ghost` uses `text-control hover:bg-control-bg`.
+2. **Link text uses Ocean, not Cobalt.** Cobalt is only 4.1:1 on a selected row. `text-accent`
+   uses `--color-link`, which defaults to Ocean. Fills, borders and rings keep Cobalt. In SQL Editor,
+   the theme picks the more legible accent shade and adjusts it if necessary for contrast on
+   plain, tinted and selected rows. Link and button label colors are computed at render time,
+   not stored as new tokens in saved themes. Links that change color
+   on hover use `hover:text-main`.
 
 ### Places that keep their own copy of a color
 
@@ -179,7 +179,7 @@ Changing `tailwind.css` alone leaves these behind.
 | File | What to do |
 | --- | --- |
 | [`theme/presets/light.ts`](../../frontend/src/modules/sql-editor/components/theme/presets/light.ts) | The SQL Editor's default theme repeats the whole token list. Copy the new values, or the editor stays on the old look. |
-| [`theme/derive.ts`](../../frontend/src/modules/sql-editor/components/theme/derive.ts) | `FIXED_TOKEN_VALUES` gives light **and dark** custom themes the same status colors. The new red, amber and green are about 2.5:1 on `#1e1e1e`. Use them for light backgrounds, and the values in `presets/dark.ts` for dark ones. |
+| [`theme/derive.ts`](../../frontend/src/modules/sql-editor/components/theme/derive.ts) | The new red, amber and green are about 2.5:1 on `#1e1e1e`. Derive custom status colors from the matching light or dark preset. |
 | [`announcement-theme.ts`](../../frontend/src/components/announcement-theme.ts) | Presets repeat `accent`, `warning` and `error`. Saved banners store the old hex, so `matchPresetKey` must still recognize it, or an admin's "Info" banner turns into "Custom". |
 | [`types/v1/environment.ts`](../../frontend/src/types/v1/environment.ts) | `DEFAULT_ENVIRONMENT_COLOR` is `#4f46e5`, and creating an environment **saves** it. See [decision 1](#9-decisions-still-open). Until that is settled, leave it. |
 | [`ProjectSettingsPage.tsx`](../../frontend/src/routes/project/ProjectSettingsPage.tsx) | The default color for a new issue label, in two places. Use `#1c49be`. |
@@ -194,12 +194,17 @@ A saved theme would not have it.
 
 ### After the swap, look at every `bg-accent`
 
-About 15 plain uses remain outside the shared components, and the color is right for most of them:
-checked boxes, progress dots, drag handles. Change the ones that act as a main button, such as
-`MembersPage.tsx` and `SetupPanel.tsx`. Leave `bg-accent/5` and `bg-accent/10`, which are selected
-states and come out close to Slate.
+Keep accent on checked boxes, progress dots and drag handles. Mode toggles and expiration
+chips on the Members page use the shared `selected` appearance. Segmented controls use the
+same opaque selection tint so the underlying border doesn't darken their background.
 
 ### Contrast
+
+Use the stronger control outline for fields and unchecked controls, not for
+dividers. Check outlines, checks and focus rings at 3:1 or better on plain,
+tinted and selected surfaces. In SQL Editor derive the outline and indicator
+colors at render time without changing saved themes. Keep the invalid border
+visible alongside focus, and mark selection with a line or check as well as tint.
 
 | Text | On white | On `#f5f6ff` | On `#e9eef9` |
 | --- | ---: | ---: | ---: |
@@ -216,8 +221,8 @@ states and come out close to Slate.
 White on `#2b66ff` is 4.7. Status text on its own 10% tint, as in a badge, is at least 5.3. Today's
 placeholder is 2.6 and warning text is 2.2.
 
-**Contract:** in "Color", `accent` becomes "selected state, focus and links", and `main` becomes
-"primary text and primary action".
+**Contract:** use `primary` for actions, `main` for text, `selected` for
+active modes and `accent` for focus, checks and links.
 
 **Done when:** `git grep -i 4f46e5 -- frontend/src` finds only the cases above that keep it on
 purpose, and the SQL Editor has been checked in the default light theme, the dark theme, Solarized

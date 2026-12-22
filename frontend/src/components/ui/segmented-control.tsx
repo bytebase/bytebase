@@ -62,9 +62,13 @@ export function SegmentedControl<T extends string>({
               "relative inline-flex flex-auto items-center justify-center transition-colors focus-within:outline-hidden focus-within:ring-2 focus-within:ring-accent focus-within:ring-inset",
               stylexProps.className,
               selected
-                ? appearance === "soft"
-                  ? "bg-accent/10 text-accent"
-                  : "bg-accent text-accent-text"
+                ? cn(
+                    "bg-selected text-selected-text",
+                    appearance === "solid"
+                      ? "inset-ring inset-ring-selected-text"
+                      : "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-selected-text",
+                    !optionDisabled && "hover:bg-selected-hover"
+                  )
                 : cn(
                     "bg-background text-control",
                     !optionDisabled && "hover:bg-control-bg"

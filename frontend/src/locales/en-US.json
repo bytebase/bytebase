@@ -4200,13 +4200,13 @@
         "sql-editor-theme": {
           "anchor": {
             "accent": "Accent",
-            "accent-tip": "Buttons, active tabs, links, and selections.",
+            "accent-tip": "Active tabs, links, selections, and focus rings.",
             "background": "Background",
             "background-tip": "The main editor canvas background.",
             "border": "Border",
             "border-tip": "Dividers and outlines around inputs, tables, and panels.",
             "text": "Text",
-            "text-tip": "Primary text and control color."
+            "text-tip": "Primary text, controls, and primary button backgrounds."
           },
           "custom": "Custom",
           "description": "Choose a built-in theme or define a custom one for the workspace SQL Editor.",

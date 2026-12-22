@@ -34,7 +34,7 @@ describe("BinaryFormatButton", () => {
       expect(button.querySelector("svg")).toHaveAttribute("width", "16");
       expect(button.querySelector("svg")).toHaveAttribute("height", "16");
       expect(button).toHaveAttribute("aria-label", "sql-editor.column-display-format");
-      expect(button).toHaveClass(format ? "bg-accent" : "border-control-border");
+      expect(button).toHaveClass(format ? "bg-selected" : "border-control-border");
     }
   );
 

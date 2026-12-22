@@ -53,7 +53,7 @@ describe("AgentPreferences", () => {
       expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
     }
     expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
-    expect(buttons.filter(button => button.classList.contains("bg-accent"))).toHaveLength(1);
+    expect(buttons.filter(button => button.classList.contains("bg-primary"))).toHaveLength(1);
     expect(buttons[0].parentElement).toHaveClass("flex-wrap", "gap-2");
   });
 

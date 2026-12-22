@@ -66,7 +66,8 @@ describe("SegmentedControl", () => {
     expect(segments.every((segment) => !segment.className.includes("border-l"))).toBe(
       true
     );
-    expect(segments[0]?.className).toContain("bg-accent");
+    expect(segments[0]?.className).toContain("bg-selected");
+    expect(segments[0]?.className).toContain("text-selected-text");
     expect(segments[4]?.className).toContain("cursor-not-allowed");
     expect(segments[4]?.className).toContain("opacity-50");
 
@@ -125,7 +126,7 @@ describe("SegmentedControl", () => {
     );
 
     const selectedDisabledSegment = container.querySelectorAll("label")[4];
-    expect(selectedDisabledSegment?.className).toContain("bg-accent");
+    expect(selectedDisabledSegment?.className).toContain("bg-selected");
     expect(selectedDisabledSegment?.className).not.toContain(
       "hover:bg-background"
     );

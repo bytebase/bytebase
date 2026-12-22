@@ -101,7 +101,7 @@ export function SelectionCopyTooltips() {
                         appearance="solid"
                         aria-label={t("common.copy-format")}
                         title={t("common.copy-format")}
-                        className="w-6 px-0 rounded-l-none border-l border-accent-text/30"
+                        className="w-6 px-0 rounded-l-none border-l border-primary-text/30"
                       >
                         <ChevronDownIcon
                           size={copyControlIconSize.compactLabel}

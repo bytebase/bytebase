@@ -457,7 +457,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
                   feature={PlanFeature.FEATURE_DATA_MASKING}
                   instance={instance}
                   clickable={false}
-                  className="inline-flex text-accent-text"
+                  className="inline-flex text-inherit"
                 />
               )}
               {t("settings.sensitive-data.mark-sensitive-data")}

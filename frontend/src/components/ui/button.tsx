@@ -14,6 +14,7 @@ const buttonStyles = cva(
       },
       appearance: {
         solid: "",
+        selected: "",
         soft: "",
         "soft-accent": "",
         outline: "border border-control-border bg-transparent",
@@ -34,7 +35,19 @@ const buttonStyles = cva(
       {
         variant: "default",
         appearance: "solid",
-        className: "bg-accent text-accent-text hover:bg-accent-hover",
+        className: [
+          "bg-primary text-primary-text",
+          "hover:bg-primary-hover hover:text-primary-hover-text",
+          "active:bg-primary-pressed active:text-primary-pressed-text",
+          "disabled:bg-primary-disabled disabled:text-primary-disabled-text disabled:opacity-100",
+          "aria-disabled:bg-primary-disabled aria-disabled:text-primary-disabled-text aria-disabled:opacity-100",
+        ],
+      },
+      {
+        variant: "default",
+        appearance: "selected",
+        className:
+          "bg-selected text-selected-text inset-ring inset-ring-selected-text enabled:hover:bg-selected-hover",
       },
       {
         variant: "default",
@@ -54,13 +67,8 @@ const buttonStyles = cva(
       },
       {
         variant: "default",
-        appearance: "secondary",
+        appearance: ["secondary", "ghost"],
         className: "text-control hover:bg-control-bg",
-      },
-      {
-        variant: "default",
-        appearance: "ghost",
-        className: "text-accent hover:bg-accent/10",
       },
       {
         variant: "default",
@@ -69,8 +77,9 @@ const buttonStyles = cva(
       },
       {
         variant: "destructive",
-        appearance: "solid",
-        className: "bg-error text-accent-text hover:bg-error-hover",
+        appearance: ["solid", "selected"],
+        className:
+          "bg-error text-error-text hover:bg-error-hover hover:text-error-hover-text",
       },
       {
         variant: "destructive",
@@ -81,7 +90,7 @@ const buttonStyles = cva(
         variant: "destructive",
         appearance: "outline",
         className:
-          "border-error text-error hover:bg-error hover:text-accent-text",
+          "border-error text-error hover:bg-error hover:text-error-text",
       },
       {
         variant: "destructive",
