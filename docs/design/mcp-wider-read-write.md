@@ -100,8 +100,8 @@ These meet a rule or come close to one, and do not ask:
 | Action | Why not |
 |---|---|
 | Change who their own saved query is shared with | The user shares SQL they wrote; it opens no data |
-| Create a project with a title and labels | It has no databases yet; moving one in asks. Each other setting it carries asks as changing it would |
-| Test a webhook at its stored address | The address was confirmed, or set in the console |
+| Create a project with a title and labels | It has no databases yet; moving one in asks. The user becomes its owner, as in the console. Each other setting it carries asks as changing it would |
+| Test a webhook at its stored address | The address was confirmed, or set in the console, and over MCP the message carries the stored title, not text from the request |
 | List Neon branches | The user's own Neon key goes to Neon, and nothing is stored |
 | Export the audit log | It returns the same entries as searching it |
 | File an access or role request that waits for an approver | Nothing is granted until a person approves |
@@ -240,7 +240,7 @@ asks.
 | `WORKSPACE_APPROVAL`: every other rule | Manage policies for database changes | `manage_change_policies` |
 | `ENVIRONMENT` | Manage policies for database changes | `manage_change_policies` |
 | `SEMANTIC_TYPES`, `DATA_CLASSIFICATION` | Manage policies for data access | `manage_data_policies` |
-| `WORKSPACE_PROFILE`: result size, query timeout, longest access request, watermark | Manage policies for data access | `manage_data_policies` |
+| `WORKSPACE_PROFILE`: result size, query timeout, longest access request, longest role grant, watermark | Manage policies for data access | `manage_data_policies` |
 | `WORKSPACE_PROFILE`: sign-up, MFA, password and email-code sign-in, password rules, domains, session lengths | Manage sign-in | `manage_sign_in` |
 | `WORKSPACE_PROFILE`: anything else | Manage workspace settings | `manage_workspace_settings` |
 | `AI`, `APP_IM`, `EMAIL`, `EXPORT` | Manage connected services | `manage_connected_services` |
@@ -301,7 +301,7 @@ groups".
 | Method | Asks | Selected projects |
 |---|---|---|
 | `InstanceService/UpdateInstance`, `BatchUpdateInstances` | – for only the title, external link, sync interval or labels · `manage_instances` for the environment, activation, synced databases and anything else | Instance |
-| `InstanceService/DeleteInstance` | `manage_instances` | Instance |
+| `InstanceService/DeleteInstance` | `manage_instances` | Instance. With `purge`, every project with tasks or query history on it must be allowed too, since they are deleted with it |
 | `InstanceService/UndeleteInstance` | `manage_instances` | Instance |
 | `InstanceService/AddDataSource`, `UpdateDataSource` | `manage_instances` | Refused |
 | `InstanceService/RemoveDataSource` | `manage_instances` | Instance |
@@ -474,8 +474,8 @@ request does not show:
   would erase it. Over MCP, a salt sent empty keeps the stored one.
 
 The other settings change only the fields in the mask. One field of the workspace profile reaches
-further: every MCP connection is tied to the external URL, so changing it disconnects them all, this
-one included, and the form says so. What happens to a stored secret differs:
+further: a connection signed in through Bytebase's consent page is tied to the external URL.
+Changing it disconnects them all, and the form says so. What happens to a stored secret differs:
 
 - **Mail and export** keep the stored secret when the request leaves it empty.
 - **AI** keeps the key unless the mask names it.
@@ -683,7 +683,8 @@ One pull request, by the plan's rule. It changes:
   `CreatePolicy` over MCP on a policy that exists.
 - **Audit.** `ListInstanceDatabase`, `TestIdentityProvider`, `TestWebhook` and `TestEmailSetting`
   record no audit entry today, and a successful `validate_only` call is skipped. Each is recorded
-  when the user confirmed it.
+  when the user confirmed it. A failed webhook test's error can hold the address, which is a
+  credential, so the entry leaves it out.
 - **Pages.** The rows in `frontend/src/components/mcp/mcpCapabilityRows.ts`, their titles, the
   summaries and the floor row in five locales. The MCP settings page reads them, and the consent
   page changes as above.
@@ -711,9 +712,9 @@ methods.
 - **Forms.** Every label is at most 48 characters. Every form of the generic path, with the longest
   IDs the API accepts, keeps to four lines of 70 columns, the account aside, and its title's own
   words to 48 characters. A stored secret never appears in a form, a result or an audit entry; a new
-  key or token appears in its own result and nowhere else. A replacement names what it removes, in
-  the message and not only in the list under the choice. A client without forms is refused with the
-  console's link, except for a direct statement.
+  key or token appears in its own result and nowhere else. A replacement on the generic path names
+  what it removes, in the message and not only in the list under the choice. A client without forms
+  is refused with the console's link, except for a direct statement.
 - **Selected projects.** Each entry, with a request for an allowed project, one left out, and one
   that spans both. Removing an environment that a left out project's database is in. Every people,
   role and sign-in change, served.
@@ -732,7 +733,8 @@ methods.
   existed, which is a member change; an environment removed; every setting read with no secret in
   it; the query history listed by a project owner, in their project and in another; saved queries
   listed by a role that may only list them; a fallback rule confirmed under one name only, which is
-  refused; approval rules changed for one source, for the fallback, and by a removal, each needing
-  its rows; the audit log, the same over both.
+  refused; a webhook test that fails, with no address in its audit entry; approval rules changed for
+  one source, for the fallback, and by a removal, each needing its rows; the audit log, the same
+  over both.
 - **By hand**, in one client with forms and one without: classify columns across tables, delete a
   project, rotate a service account key.
