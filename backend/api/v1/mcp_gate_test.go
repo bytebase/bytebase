@@ -22,6 +22,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // mcpClassification is one v1 RPC's MCP annotations, as the compiled
@@ -1192,12 +1193,17 @@ func TestMCPClassificationInventory(t *testing.T) {
 // backend/tests, now that a READ_ONLY ceiling admits a connection.
 type mcpGateStore struct {
 	ceiling storepb.MCPSetting_Capability
+	// setting is the whole stored setting, for a test that needs more than a ceiling.
+	setting *storepb.MCPSetting
 	err     error
 }
 
 func (s mcpGateStore) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
 	if s.err != nil {
 		return nil, s.err
+	}
+	if s.setting != nil {
+		return s.setting, nil
 	}
 	return &storepb.MCPSetting{Capability: s.ceiling}, nil
 }
@@ -1371,6 +1377,31 @@ func TestMCPGateUnderAReadOnlyGrant(t *testing.T) {
 		require.Contains(t, got.err.Error(), auth.MCPGrantReadOnlyWayOut)
 		require.NotContains(t, got.err.Error(), "raise the MCP ceiling")
 		require.True(t, got.auditMarked)
+	})
+
+	t.Run("under a project limit, both limits hold", func(t *testing.T) {
+		stored := store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{"allowed"}, true)
+		write := invokeMCPGate(t, mcpGateStore{setting: stored}, grantContext(v1pb.MCPMethodClass_WRITE, auth.MCPScopeReadOnly),
+			v1connect.SheetServiceCreateSheetProcedure, connect.NewRequest(&v1pb.CreateSheetRequest{}))
+		require.False(t, write.dispatched)
+		require.ErrorContains(t, write.err, "approved as Read only")
+
+		read := invokeMCPGate(t, mcpGateStore{setting: stored}, grantContext(v1pb.MCPMethodClass_READ, auth.MCPScopeReadOnly),
+			v1connect.SQLServiceQueryProcedure, connect.NewRequest(&v1pb.QueryRequest{}))
+		require.NoError(t, read.err)
+		clamped, err := mcpReadOnlyClampApplies(read.dispatchedCtx)
+		require.NoError(t, err)
+		require.True(t, clamped)
+		settings, ok := mcpSettingsFromContext(read.dispatchedCtx)
+		require.True(t, ok)
+		projects, limited := store.MCPAllowedProjects(settings)
+		require.True(t, limited)
+		require.Equal(t, []string{"allowed"}, projects)
+
+		told := actuatorMCPSetting(read.dispatchedCtx, nil, "ws-test")
+		require.Equal(t, v1pb.MCPSetting_READ_ONLY, told.GetCapability())
+		require.Equal(t, v1pb.MCPSetting_SELECTED_PROJECTS, told.GetProjectScope())
+		require.Empty(t, told.GetAllowedProjects())
 	})
 
 	t.Run("a Read and write grant is served a WRITE method", func(t *testing.T) {

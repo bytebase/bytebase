@@ -12,6 +12,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // unclassifiedEngineWrites are the engines with no registered read-only
@@ -466,6 +467,12 @@ func TestMCPClampAppliesOnlyToReadOnlyMCPSessions(t *testing.T) {
 			name: "an MCP session under a read-only ceiling is clamped",
 			ctx: withMCPSettings(contextWithAuth(withGrant),
 				&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY}),
+			applies: true,
+		},
+		{
+			name: "an MCP session under a read-only ceiling with a project limit is clamped",
+			ctx: withMCPSettings(contextWithAuth(withGrant),
+				store.NewMCPSetting(storepb.MCPSetting_READ_ONLY, []string{"allowed"}, true)),
 			applies: true,
 		},
 		{
