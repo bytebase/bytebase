@@ -262,7 +262,9 @@ the floor row when no row holds its pair.
 - **Refused**: refused whenever projects are selected.
 
 An archive or purge that moves databases or saved queries to the default project needs that project
-to be allowed.
+to be allowed. A purge can also delete what belongs to other projects, such as the tasks and query
+history on an instance, or saved queries made by a project's service account. Each of those projects
+must be allowed too.
 
 Users, groups, roles, accounts, sign-in, policies and settings are configuration, so the limit does
 not cover them (R3 and decision 16). It covers what changes a database or connects to one. One
@@ -300,7 +302,7 @@ groups".
 | Method | Asks | Selected projects |
 |---|---|---|
 | `InstanceService/UpdateInstance`, `BatchUpdateInstances` | – for only the title, external link, sync interval or labels · `manage_instances` for the environment, activation, synced databases and anything else | Instance |
-| `InstanceService/DeleteInstance` | `manage_instances` | Instance. With `purge`, every project with tasks or query history on it must be allowed too, since they are deleted with it |
+| `InstanceService/DeleteInstance` | `manage_instances` | Instance |
 | `InstanceService/UndeleteInstance` | `manage_instances` | Instance |
 | `InstanceService/AddDataSource`, `UpdateDataSource` | `manage_instances` | Refused |
 | `InstanceService/RemoveDataSource` | `manage_instances` | Instance |
@@ -472,6 +474,10 @@ request does not show:
 - **Semantic types.** MCP reads them without their masking salt, so a write that sends them back
   would erase it. Over MCP, a salt sent empty keeps the stored one.
 
+The review rules are a policy, and what a request turns on is not all that changes: a project's own
+policy replaces the workspace's, and one without `SYNTAX` turns every rule off. So the form shows
+the rules in effect before and after.
+
 The other settings change only the fields in the mask. One field of the workspace profile reaches
 further: a connection signed in through Bytebase's consent page is tied to the external URL.
 Changing it disconnects them all, and the form says so. What happens to a stored secret differs:
@@ -519,7 +525,7 @@ run again. When finding an approver fails, the product does not fall back to "ap
 |---|---|
 | The rules cannot be read, or a rule does not compile | The retry fails, nothing is saved, and the issue keeps waiting |
 | No rule matches, or the license has no approval workflow | No approval is needed. This is the rules' answer, on any path |
-| A rule fails while it is evaluated | That rule is skipped and the next one decides. Also true on any path |
+| A rule fails while it is evaluated for one database | The rule can still match on another database. If it matches on none, the next rule decides. Also true on any path |
 
 For a database change the server already retries on its own, so MCP gains speed there and no new
 outcome. An access request's check is finished when the request is created, so a retry does nothing.
@@ -732,8 +738,9 @@ methods.
   existed, which is a member change; an environment removed; every setting read with no secret in
   it; the query history listed by a project owner, in their project and in another; saved queries
   listed by a role that may only list them; a fallback rule confirmed under one name only, which is
-  refused; a webhook test that fails, with no address in its audit entry; approval rules changed for
-  one source, for the fallback, and by a removal, each needing its rows; the audit log, the same
+  refused; a webhook test that fails, with no address in its audit entry; a project's first review
+  rule policy, without `SYNTAX`, whose form says that every rule goes off; approval rules changed
+  for one source, for the fallback, and by a removal, each needing its rows; the audit log, the same
   over both.
 - **By hand**, in one client with forms and one without: classify columns across tables, delete a
   project, rotate a service account key.
