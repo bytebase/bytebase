@@ -31,10 +31,11 @@ export default mergeConfig(
       // Vitest's 5s/10s defaults are tuned for a fast machine. Setting up a
       // jsdom environment and rendering a page in one of the heavier
       // beforeEach hooks runs comfortably under them locally but not on the
-      // self-hosted CI runner, where the suite is several times slower. These
-      // are still far below any real hang.
-      testTimeout: 15000,
-      hookTimeout: 30000,
+      // self-hosted CI runner, where the suite is several times slower. A hook
+      // or test that imports a large module for the first time has taken 42s
+      // there.
+      testTimeout: 90000,
+      hookTimeout: 90000,
       // @stylexjs/unplugin (0.19.0, the current release) leaves a handle open
       // that never lets the Vite server close, so every run -- including a
       // single-file one -- used to sit for the default 10s on "close timed
