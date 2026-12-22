@@ -82,6 +82,8 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **Read-write refuses only six groups:** user credentials, ending the user's session, membership or
   workspace, an admin connection to a database, sending data to the AI service, billing, and other
   people's SQL. MCP reads the user's own query history and the saved queries they may read.
+- **Reading a running rollout task's database session is served.** It is a fixed read, and it also
+  shows the current SQL of the sessions in a lock with the task.
   Credentials that are not a user's, such as a service account's or a data source's, are served.
 - **Activating an access grant is served,** and the API itself activates only a grant that was
   approved.
@@ -216,7 +218,7 @@ Its design doc settles:
 ### Wider Read-write (P0)
 
 Read-write serves every API method the user's own roles allow, except six groups. Of the 103 methods
-refused today, 36 stay refused and 66 are served. One more is proposed to stay refused: the mail test.
+refused today, 35 stay refused and 67 are served. One more is proposed to stay refused: the mail test.
 
 **What stays refused.**
 
@@ -224,7 +226,7 @@ refused today, 36 stay refused and 66 are served. One more is proposed to stay r
 |---|---|---|
 | User credentials | 18 | Signing in, passwords and two-step verification, creating a user, changing a user's email |
 | Ending the user's session, membership or workspace | 3 | `Logout`, `LeaveWorkspace`, `DeleteWorkspace` |
-| An admin connection to a database | 2 | `AdminExecute`, `GetTaskRunSession` |
+| An admin connection to a database | 1 | `AdminExecute` |
 | Sending data to the AI service | 1 | `AIService/Chat` |
 | Billing and subscription | 9 | `SubscriptionService` |
 | Other people's SQL | 3 | `ListQueryHistories`, `ListSavedQueries` |
@@ -242,6 +244,7 @@ one fits. The rows and what asks first are proposed.
 | Category | Row | Methods added | Asks first |
 |---|---|---|---|
 | Databases | Manage saved queries (exists) | 2: read and change who a saved query is shared with | – |
+| Changes and access | Read plans, rollouts, issues and access grants (exists) | 1: read a running rollout task's database session | – |
 | Changes and access | Propose and roll out database changes (exists) | 1: re-check who must approve an issue | – |
 | Changes and access | Manage data access (exists) | 1: activate an approved access grant | – |
 | Workspace | Manage instances and databases (exists as "Add and sync") | 13: instances, data sources, and a database's project, environment and labels | Delete, import, a host or a password, and a database's project or environment |
@@ -263,6 +266,10 @@ downloading, and whether a query may use the admin data source.
 `SettingService/ListSettings` returns all ten workspace settings, among them the AI provider, chat app
 and mail settings, which hold secrets. MCP reads four today: approval rules, environments,
 semantic types and data classification. Proposed: the list returns the same four.
+
+`RolloutService/GetTaskRunSession` runs one fixed read of `pg_stat_activity` on the admin connection
+and takes no SQL from the caller. It returns the task run's session and the sessions blocking it or
+blocked by it, each with its current query text. As a read, Read-only serves it too.
 
 **Which actions ask first.** An action asks the user to confirm when it does one of four things.
 Every other action runs like any other write.
