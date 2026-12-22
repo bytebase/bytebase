@@ -2957,7 +2957,7 @@
           "all": "Todos los disponibles",
           "none-picked": "Elige al menos uno",
           "switch": "Todos los proyectos disponibles",
-          "switch-off": "Solo los proyectos que elijas.",
+          "switch-off": "Solo los proyectos que elijas. La configuración del espacio de trabajo no se limita.",
           "switch-on": "Incluye los proyectos a los que puedas acceder más adelante."
         },
         "summary": {

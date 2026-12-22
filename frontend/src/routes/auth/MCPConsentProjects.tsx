@@ -77,7 +77,7 @@ function ProjectChoice({ value, onChange }: Props) {
   return (
     <div className="flex flex-col gap-y-3">
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-col gap-y-1">
+        <div className="flex min-w-0 flex-1 flex-col gap-y-1">
           <label className="flex w-fit items-center gap-x-3">
             <span className="text-sm text-main">
               {t("oauth2.consent.mcp.projects.switch")}

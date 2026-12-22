@@ -2957,7 +2957,7 @@
           "all": "All available",
           "none-picked": "Pick at least one",
           "switch": "All available projects",
-          "switch-off": "Only the projects you pick.",
+          "switch-off": "Only the projects you pick. Workspace settings are not limited.",
           "switch-on": "Includes projects you can access later."
         },
         "summary": {

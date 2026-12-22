@@ -2957,7 +2957,7 @@
           "all": "Tất cả dự án khả dụng",
           "none-picked": "Chọn ít nhất một dự án",
           "switch": "Tất cả dự án khả dụng",
-          "switch-off": "Chỉ các dự án bạn chọn.",
+          "switch-off": "Chỉ các dự án bạn chọn. Cài đặt không gian làm việc không bị giới hạn.",
           "switch-on": "Bao gồm cả các dự án bạn có thể truy cập sau này."
         },
         "summary": {
