@@ -101,7 +101,7 @@ These meet a rule or come close to one, and do not ask:
 |---|---|
 | Change who their own saved query is shared with | The user shares SQL they wrote; it opens no data |
 | Create a project with a title and labels | It has no databases yet; moving one in asks. The user becomes its owner, as in the console. Each other setting it carries asks as changing it would |
-| Test a webhook at its stored address | The address was confirmed, or set in the console, and over MCP the message carries the stored title, not text from the request |
+| Test a webhook at its stored address | The address was confirmed, or set in the console, and over MCP the message names the webhook by its ID. A title could carry data out, and changing one does not ask |
 | List Neon branches | The user's own Neon key goes to Neon, and nothing is stored |
 | Export the audit log | It returns the same entries as searching it |
 | File an access or role request that waits for an approver | Nothing is granted until a person approves |
