@@ -4,8 +4,8 @@ Status: proposed · 2026-12-22 · part of the [MCP enhancement
 plan](https://github.com/bytebase/bytebase/pull/22430), pull request 17
 
 MCP refuses 103 of the 223 v1 API methods in every mode. **Read-write will serve 68 of them, so that
-an agent can do what its user may do in the console, except six groups of actions. A risky action
-asks the user to confirm first.** 35 methods stay refused.
+an agent can do what its user may do in the console, except six groups of actions and the MCP access
+policy. A risky action asks the user to confirm first.** 35 methods stay refused.
 
 This document gives every one of the 103 a refused group, or a capability row, a category and an
 answer on asking first. Two later enhancements read it:
@@ -15,7 +15,7 @@ answer on asking first. Two later enhancements read it:
 - Customized mode takes [The rows](#the-rows) and [Request kinds](#request-kinds), what each of its
   switches turns on.
 
-Nothing is built until the [questions for the owner](#questions-for-the-owner) are answered.
+Nothing is built until the [question for the owner](#question-for-the-owner) is answered.
 
 ## Decisions
 
@@ -51,7 +51,8 @@ Peter Zhu decided these on 2026-12-22. Everything else here is proposed.
     users, groups, roles and sign-in, and refuses a change to databases that reaches a project left
     out, such as moving a database there.
 17. Rotating the directory sync token is served, and the form warns what its holder can do.
-18. MCP changes every setting, the MCP access policy included, and tests the mail setting.
+18. MCP changes every setting except the MCP access policy, and tests the mail setting. Only the
+    console changes that policy, so an agent cannot loosen its own limits.
 19. Filing, deciding and retrying a role request are served.
 20. One row manages projects, with archiving and deleting. One manages instances, with deleting.
 21. Service accounts and workload identities share a row.
@@ -93,7 +94,6 @@ These meet a rule or come close to one, and do not ask:
 | Action | Why not |
 |---|---|
 | Change who their own saved query is shared with | The user shares SQL they wrote; it opens no data |
-| Restore a project | It undoes an archive, and brings back no sign-in |
 | Create a project with a title and labels | It has no databases yet; moving one in asks. Each other setting it carries asks as changing it would |
 | Test a webhook at its stored address | The address was confirmed, or set in the console |
 | List Neon branches | The user's own Neon key goes to Neon, and nothing is stored |
@@ -117,7 +117,9 @@ These requests to served methods are refused too, the first three by W7:
 | Any write after which the user is no longer a member of the workspace: `UserService/DeleteUser` on themselves, or a `WorkspaceService/SetIamPolicy`, `UpdateGroup` or `DeleteGroup` that removes their last binding, direct or through a group | Ending the user's membership |
 | `IdentityProviderService/TestIdentityProvider` with a user's sign-in: an LDAP user name and password, or an OAuth or OIDC code. Only an LDAP connection can be tested without one | User credentials |
 | `SavedQueryService/SetSavedQueryPolicy` on a query someone else created, which a custom role can allow | Other people's SQL |
-| `allow_missing` on any method that takes it, except where `administer_workspace` saves the first masking rules, as today, and on `UpdateSetting`, which has no create method: its form shows the whole value | Not a group. It turns an update into a create that sets fields outside the mask. The create method does the same, and its form shows them all |
+| Reading or changing the MCP access policy through `SettingService`: the mode, the allowed projects and the confirmations people may skip | Not a group. Decision 18. MCP cannot read it today either |
+| An access request that no one would have to approve, and a rollout of a release's plan that has no issue in a project that requires approval | Not a group. MCP refuses both today, and still does |
+| `allow_missing` on any method that takes it, with three exceptions: the first masking rules and a project's first masking exemption, which today's tools save this way, and `UpdateSetting`, which has no create method and whose form shows the whole value | Not a group. It turns an update into a create that sets fields outside the mask. The create method does the same, and its form shows them all |
 | `UpdateInstance` or `BatchUpdateInstances` with data sources | Not a group. It replaces the whole list and erases each password the request leaves out. `AddDataSource`, `UpdateDataSource` and `RemoveDataSource` change one at a time |
 
 What depends on stored data, such as a last binding or a query's creator, is
@@ -126,7 +128,7 @@ refused in the handler for an MCP session. A membership check runs in the write'
 ## The rows
 
 After this change MCP serves 188 methods: 86 as READ and 102 as WRITE. Read-only serves the READ
-ones. There are 23 rows, five of them reads. "Now" and "Added" count methods, and a method that
+ones. There are 22 rows, five of them reads. "Now" and "Added" count methods, and a method that
 serves several rows is counted once.
 
 | Category | Tier | Row | Now | Added |
@@ -151,7 +153,7 @@ serves several rows is counted once.
 | Policies | write | **Manage users, members and groups** | 0 | 6 |
 | Policies | write | **Manage custom roles** | 0 | 3 |
 | Policies | write | **Manage sign-in: providers, rules and directory sync** | 0 | 5 |
-| Policies | write | **Change the MCP access policy** | – | – |
+
 | Policies | write | **Manage policies for database changes** (from "Change policies") | 1 | 3 |
 | Policies | write | **Manage policies for data access** (from "Change policies") | 1 | 1 |
 | – | write | `OrgPolicyService` `UpdatePolicy`; `CreatePolicy` and `DeletePolicy` added | 1 | 2 |
@@ -170,10 +172,10 @@ deleting it.
 `DiscoverNeonBranches` are WRITE all the same: they connect to a server or a service, some with a
 credential from the request.
 
-**The floor row** names what no mode serves: *Sign in or change a user's password, email or MFA, end
-your session or membership, show a stored secret, open an Admin mode session, use AI chat, change
-billing, or read other users' query history.* "Change the MCP access policy", "create a service
-account key" and "read or export the audit log" leave it.
+**The floor row** names what no mode serves: *Change the MCP access policy, sign in or change a
+user's password, email or MFA, end your session or membership, open an Admin mode session, use AI
+chat, change billing, or, outside the audit log, show a stored secret or read other users' query
+history.* "Create a service account key" and "read or export the audit log" leave it.
 
 ## Request kinds
 
@@ -215,7 +217,8 @@ every one asks.
 | `DATA_QUERY`, row limit, copying, downloading and use of the admin data source | Manage policies for data access | `change_query_policies` |
 | `MASKING_EXEMPTION` | Manage data access | `change_masking_exemptions` |
 
-**Settings.** `UpdateSetting` is served for every setting, and every one asks.
+**Settings.** `UpdateSetting` is served for every setting but the MCP access policy, and every one
+asks.
 
 | Setting | Row | Asks |
 |---|---|---|
@@ -226,7 +229,7 @@ every one asks.
 | `WORKSPACE_PROFILE`: sign-up, MFA, password and email-code sign-in, password rules, domains, session lengths | Manage sign-in | `change_sign_in` |
 | `WORKSPACE_PROFILE`: anything else | Manage workspace settings | `change_workspace_settings` |
 | `AI`, `APP_IM`, `EMAIL`, `EXPORT` | Manage connected services | `change_connected_services` |
-| `MCP`: the mode, the allowed projects and the confirmations people may skip | Change the MCP access policy | `change_mcp_policy` |
+| `MCP` | None | Refused |
 
 A row is therefore a set of method-and-kind pairs. The check that every served method is in a row
 becomes a check that every pair is, and it moves from the document to a test. An action belongs on
@@ -307,14 +310,14 @@ Four of these answers are not obvious:
 
 ### Projects (WRITE)
 
-All are "Manage projects".
+All are "Manage projects", except that a request which sets "Allow access grants" also needs "Manage
+policies for data access", the row that holds that switch today.
 
 | Method | Asks | Selected projects |
 |---|---|---|
-
 | `ProjectService/CreateProject` | – with only a title and labels · otherwise as `UpdateProject` asks for each setting: `change_project_settings`, or `set_just_in_time_access` for access grants | Workspace. The new project is not on the list, so MCP cannot open it until an admin adds it |
 | `ProjectService/DeleteProject`, `BatchDeleteProjects` | `delete_projects` | Project |
-| `ProjectService/UndeleteProject` | – | Project |
+| `ProjectService/UndeleteProject` | `delete_projects`: task runs that were waiting when the project was archived start again | Project |
 | `ProjectService/AddWebhook`, `RemoveWebhook` | `change_project_settings` | Project |
 | `ProjectService/UpdateWebhook` | – for only the title · otherwise `change_project_settings` | Project |
 | `ProjectService/TestWebhook` | – for the stored address · `change_project_settings` for one in the request | Project |
@@ -360,21 +363,21 @@ Names are part of the API and never change once released.
 | Workspace administration | `add_instances` | Add an instance; now also import and the sample instance |
 | Workspace administration | `create_workload_identities` | Create an identity for CI |
 | Workspace administration | `set_just_in_time_access` | Turn a project's "Allow access grants" on or off |
-| Workspace administration | `change_approval_rules` | Approval rules for database changes |
+| Workspace administration | `change_approval_rules` | Approval rules: who must approve database changes, access requests and role requests |
 | Workspace administration | `change_masking_rules` | Masking rules; now also creating and deleting the policy, semantic types and data classification |
 | Changes and approvals | `reactivate_access_grants` | Give back access that was revoked |
 | Workspace administration | `change_instances` | An instance's connections, credentials, environment, activation and synced databases; connecting to a server named in the request |
 | Workspace administration | `delete_instances` | Archive or restore an instance, or delete it for good |
 | Workspace administration | `change_databases` | A database's project, environment or labels; database groups |
 | Workspace administration | `change_project_settings` | A project's rules, such as self-approval and required checks, its export destination and its webhooks |
-| Workspace administration | `delete_projects` | Archive a project, or delete it for good |
+| Workspace administration | `delete_projects` | Archive or restore a project, or delete it for good |
 | Workspace administration | `manage_service_accounts` | Create, re-key, delete or restore a service account; change, delete or restore a workload identity |
 | Workspace administration | `change_members` | Members of the workspace or a project, and their roles; filing a role request; groups; deleting or restoring a user |
 | Workspace administration | `change_roles` | Custom roles |
 | Workspace administration | `change_sign_in` | Sign-in providers and testing one, sign-in rules, the directory sync token |
 | Workspace administration | `change_workspace_settings` | The workspace profile, except its sign-in and query fields |
 | Workspace administration | `change_connected_services` | The AI, chat app, mail and export settings, and testing mail |
-| Workspace administration | `change_mcp_policy` | The MCP access policy |
+
 | Workspace administration | `change_sql_review` | SQL review configs, where each applies, the review rules switched on, and the AI review policy |
 | Workspace administration | `change_rollout_policies` | Rollout policies and environments |
 | Workspace administration | `change_query_policies` | Query data policies, and the workspace's query limits |
@@ -386,11 +389,13 @@ is routine work for one; changing members is not.
 ## How a confirmed action asks
 
 `administer_workspace` serves every newly confirmed action. It already takes an operation and its
-request body, and serves four changes that way. Those keep the forms and field checks they have.
-`call_api` stays the tool for a request that does not ask, and its refusal of one that does names
-`administer_workspace`.
+request body, and serves four changes that way: approval rules, masking rules, a new instance and a
+new workload identity. A request that one of those four forms covers today keeps that form. Any
+other request, such as a MySQL instance or an approval rule for role requests, takes the generic
+path below instead of being refused. `call_api` stays the tool for a request that does not ask, and
+its refusal of one that does names `administer_workspace`.
 
-For every other action one generic path does the work:
+The generic path:
 
 1. **Check** the license, the mode and the allowed projects, as `checkBeforeAsking` does today, so
    the user is not asked about a change that one of these refuses.
@@ -438,8 +443,17 @@ request does not show:
 - **Semantic types.** MCP reads them without their masking salt, so a write that sends them back
   would erase it. Over MCP, a salt sent empty keeps the stored one.
 
-The other settings change only the fields in the mask, and keep a stored secret that the request
-leaves empty.
+The other settings change only the fields in the mask. What happens to a stored secret differs:
+
+- **Mail and export** keep the stored secret when the request leaves it empty.
+- **AI** keeps the key unless the mask names it.
+- **A chat app** is replaced whole, and its credentials are checked with the provider. So the
+  request carries them all, since a read returns none.
+
+Two handler behaviors matter here. Checking an environment change with `validate_only` clears the
+databases and instances of a removed environment, although nothing should be saved. The handler
+returns before that, for every caller. Saving data classification also makes it the one every
+project uses, those left out included, and the form says so.
 
 ## Behavior per method
 
@@ -474,17 +488,20 @@ run again. When finding an approver fails, the product does not fall back to "ap
 | No rule matches, or the license has no approval workflow | No approval is needed. This is the rules' answer, on any path |
 | A rule fails while it is evaluated | That rule is skipped and the next one decides. Also true on any path |
 
-The server already retries on its own, so MCP gains speed here and no new outcome. An access request
-cannot pass through: its check is marked finished when the request is created, so a retry does
-nothing. A role request can: a retry that finds no approver grants the role, so it asks under
-`change_members`.
+For a database change the server already retries on its own, so MCP gains speed there and no new
+outcome. An access request cannot pass through: its check is marked finished when the request is
+created, so a retry does nothing. A role request can: a retry that finds no approver grants the
+role, so it asks under `change_members`.
 
 ### Role requests
 
 A role request is an issue that grants a project role once approved. Where no rule asks for an
 approval, filing one grants the role at once, so filing asks. Approving or rejecting one asks as an
-access request does. `refuseGrantIssueCreation` in `backend/api/v1/mcp_gate.go`, the same refusal in
-the issue handler and the one in the `decide_issue` tool go away.
+access request does. Each of these forms, and the one for a retry, shows the stored grant and binds
+the answer to it: who gets the role, which may not be the requester, the role, the project, the
+condition on it, such as which databases it covers, and when it ends. The issue's title is text the
+requester wrote. `refuseGrantIssueCreation` in `backend/api/v1/mcp_gate.go`, the same refusal in the
+issue handler and the one in the `decide_issue` tool go away.
 
 ### The audit log
 
@@ -493,7 +510,7 @@ The user's own permission decides which log they read, `bb.auditLogs.search` or
 `bb.auditLogs.export` on the workspace or a project. That brings three things with it:
 
 - **Other people's SQL.** A query's entry holds its statement. This is the one exception to the last
-  group of decision 1 ([Q2](#questions-for-the-owner)).
+  group of decision 1 ([Q1](#question-for-the-owner)).
 - **Older credentials.** Entries written before today's redaction can hold one
   ([audit-payload-redaction-from-proto.md](audit-payload-redaction-from-proto.md)). The console
   shows them too, and that document says to treat them as disclosed and rotate them.
@@ -518,7 +535,7 @@ Each newly served read was checked against its handler.
 | Users | No password, MFA secret or recovery code. Returns email, phone, last sign-in and whether MFA is on |
 | Service accounts | The key is returned only when made, never by a read |
 | Sign-in providers | The client secret and bind password are blanked |
-| `ListSettings`, `GetSetting` | An agent that changes a setting has to read it, so over MCP both this and `GetSetting` return all ten, where `GetSetting` serves four today (`mcpReadableSettings` in `backend/api/auth/auth.go`). The API already blanks every key, password and token in them. Masking salts are removed for MCP |
+| `ListSettings`, `GetSetting` | An agent that changes a setting has to read it, so over MCP both return every setting but the MCP access policy, where `GetSetting` serves four today (`mcpReadableSettings` in `backend/api/auth/auth.go`). The API already blanks every key, password and token in them. Masking salts are removed for MCP |
 | `GetTaskRunSession` | Current SQL of the task's session and those in a lock with it, by decision 3 |
 | `ListInstanceDatabase`, saved query policy | No secret |
 | Audit log | As the console shows it, above |
@@ -530,11 +547,11 @@ pull request too.
 
 | Method | Served today | Would add | Row and action |
 |---|---|---|---|
-| `ProjectService/UpdateProject` | The "Allow access grants" switch | Every other field. The title, labels, issue labels, retry policy and parallel tasks do not ask; the rest do, such as self-approval, required checks, how many databases a check samples, and the export destination | Manage projects · `change_project_settings` |
+| `ProjectService/UpdateProject` | The "Allow access grants" switch | Every other field. The switch stays in "Manage policies for data access". The title, labels, issue labels, retry policy and parallel tasks do not ask; the rest do, such as self-approval, required checks, how many databases a check samples, and the export destination | Manage projects · `change_project_settings` |
 | `ProjectService/SetIamPolicy` | The role grant for a new CI identity | Any change to a project's members | Manage users, members and groups · `change_members` |
 | `InstanceService/CreateInstance` | PostgreSQL with a password, in a project | Every engine, sign-in type and parent | Manage instances · `add_instances` |
 | `WorkloadIdentityService/CreateWorkloadIdentity` | GitHub and GitLab, one repository | Every provider and pattern | Manage service accounts and workload identities · `create_workload_identities` |
-| `SettingService/UpdateSetting` | The approval rules | Every other setting | By setting, above |
+| `SettingService/UpdateSetting` | The approval rules for database changes | The rest of the approval rules, and every other setting but the MCP access policy | By setting, above |
 | `IssueService/CreateIssue` | Database changes | Filing a role request | Manage users, members and groups · `change_members` |
 | `IssueService/ApproveIssue`, `RejectIssue` | Database changes and access requests | Role requests | Approve or reject issues · `decide_access_requests` |
 
@@ -546,10 +563,10 @@ page, so most of it follows by itself.
 
 | Part | Change |
 |---|---|
-| Full list | 23 capabilities, not 13: "All 23" for Read and write, "5 of 23" for Read only. D12, the States table and the tests say 13 today |
+| Full list | 22 capabilities, not 13: "All 22" for Read and write, "5 of 22" for Read only. D12, the States table and the tests say 13 today |
 | "This session may not" | The floor row's new text, shared with the settings page |
-| Summary | "Workspace administration" gains a line in view without opening the list: it includes users, roles, sign-in and the MCP access policy |
-| Caution | It says today that write queries run without asking in a client that can't ask. That stays true. It adds that other risky changes ask first, and are refused there |
+| Summary | "Workspace administration" gains a line in view without opening the list: it includes users, roles and sign-in |
+| Caution | It says today that write queries run without asking in a client that can't ask. That stays true. It adds that risky administration changes ask first, and are refused there. It must not say that every risky change asks: rolling out a database change does not, and follows the project's approval rules |
 | Projects picked | Its line "Only the projects you pick. Workspace settings are not limited." names what that now includes: "Workspace settings, users and roles are not limited." |
 
 **A connection approved before this release** as Read only stays so, and gains only the new reads.
@@ -572,9 +589,6 @@ happens unseen.
   and such text can now ask for more. The confirmation is the defense, so it shows what the request
   does, taken from the request and never from the agent's description. An action that an admin lets
   people skip loses that defense.
-- **An agent can widen its own access.** With `change_mcp_policy`, a user who may change settings
-  can have the agent raise the mode, add projects or let more confirmations be skipped. The form
-  shows the policy before and after ([Q1](#questions-for-the-owner)).
 - **A confirmation is not a limit.** The user's own client answers the form. An admin who wants no
   agent to do something uses Read-only now, and Customized later.
 - **Upgrade.** The plan says an upgrade changes nothing by itself, and this is an exception. A
@@ -599,7 +613,8 @@ One pull request, by the plan's rule. It changes:
   descriptions. What an agent needs to know about one operation moves to the notes in `search_api`.
 - **Handlers.** `ActivateAccessGrant`'s check; `GetTaskRunSession`'s; the stored-value check for
   each replacement above; the environment check under selected projects; the masking salts, on reads
-  and writes; `mcpReadableSettings` goes away.
+  and writes; `mcpReadableSettings` grows to every setting but the MCP access policy; environment
+  validation that writes nothing.
 - **Audit.** `ListInstanceDatabase`, `TestIdentityProvider`, `TestWebhook` and `TestEmailSetting`
   record no audit entry today, and a successful `validate_only` call is skipped. Each is recorded
   when the user confirmed it.
@@ -637,20 +652,17 @@ methods.
   project; sharing a saved query as its creator and as someone else; a catalog request that keeps
   other columns, a column's semantic type when only its classification is sent, and the other
   properties of an object schema; a change between the form and the write; semantic types written
-  back without their salt; an environment removed; every setting read with no secret in it; the
-  audit log, the same over both.
+  back without their salt; the MCP access policy refused, read or written, with a confirmation too;
+  a role request whose title misstates the grant; `validate_only` on a removed environment, which
+  clears nothing; an environment removed; every setting read with no secret in it; the audit log,
+  the same over both.
 - **By hand**, in one client with forms and one without: classify columns across tables, delete a
   project, rotate a service account key.
 
-## Questions for the owner
+## Question for the owner
 
-The first is assumed above; the second is not.
+The tables above keep refusing these.
 
-1. **May people skip the confirmation for changing the MCP access policy?** The plan says no action
-   is fixed as always asking. This one is different: once it is skipped, an agent can raise its own
-   limits, the list of skipped confirmations included, and nobody is asked again. Recommended: it
-   always asks, as the only exception.
-2. **Other people's SQL outside the audit log.** The audit log now shows it to whoever may read the
-   log. Keep refusing the three lists of other people's queries (as the tables have it), or serve
-   them to users who can see them in the console? Recommended: serve them, by the same reasoning as
-   decision 9.
+1. **Other people's SQL outside the audit log.** The audit log now shows it to whoever may read the
+   log. Keep refusing the three lists of other people's queries, or serve them to users who can see
+   them in the console? Recommended: serve them, by the same reasoning as decision 9.
