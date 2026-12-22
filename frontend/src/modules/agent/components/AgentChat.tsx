@@ -1327,7 +1327,6 @@ export function AgentChat({
     queuedMessageInFlight;
   const isChatActionBlocked =
     loading ||
-    runLeasePending ||
     currentChat?.status === "awaiting_user" ||
     currentChat?.archived ||
     Boolean(storagePressure) ||
@@ -2105,7 +2104,11 @@ export function AgentChat({
                 actions={
                   canRetry ? (
                     <AlertActions data-agent-interruption-actions>
-                      <AgentPrimaryAction actionKind="retry" onClick={onRetry}>
+                      <AgentPrimaryAction
+                        actionKind="retry"
+                        disabled={runLeasePending}
+                        onClick={onRetry}
+                      >
                         {t("agent.retry-last-chat-turn")}
                       </AgentPrimaryAction>
                     </AlertActions>
@@ -2162,6 +2165,7 @@ export function AgentChat({
                   <AgentPrimaryAction
                     actionKind="retry"
                     data-agent-retry
+                    disabled={runLeasePending}
                     onClick={onRetry}
                   >
                     {t("agent.retry-last-chat-turn")}

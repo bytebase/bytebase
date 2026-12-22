@@ -5,8 +5,8 @@ import {
   subscribeAgentRunLeases,
 } from "./runOwnership";
 
-// A chat action started while this tab holds the chat's run lease cannot take
-// it and is dropped, so controls that start one must wait for this to clear.
+// An action that needs the chat's run lease is dropped while this tab holds it,
+// so a control can use this to stay disabled until then.
 export const useAgentRunLeasePending = (chatId: string | null | undefined) => {
   const workspaceName = useAgentStore((s) => s.workspaceName);
   const userEmail = useAgentStore((s) => s.userEmail);

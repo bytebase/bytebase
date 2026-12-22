@@ -198,16 +198,13 @@ const renderIntoContainer = async (
   // The init effect awaits several times before it flips `ready`, which gates
   // the LSP status corner. Wait for the editor to report it rather than for a
   // fixed tick, which only usually outlasts that chain.
-  for (let tick = 0; tick < 50; tick++) {
-    if (
+  await vi.waitFor(() =>
+    expect(
       container
         .querySelector("[data-testid='monaco-editor']")
-        ?.getAttribute("data-ready") === "true"
-    ) {
-      break;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
+        ?.getAttribute("data-ready")
+    ).toBe("true")
+  );
 
   return {
     container,

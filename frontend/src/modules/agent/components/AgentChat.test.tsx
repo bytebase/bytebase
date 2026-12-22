@@ -1341,7 +1341,7 @@ describe("AgentChat", () => {
     }
   });
 
-  test.each(["error", "interruption"] as const)("offers the %s Retry and Resend only once this tab releases the chat's run lease", async (kind) => {
+  test.each(["error", "interruption"] as const)("enables the %s Retry and Resend only once this tab releases the chat's run lease", async (kind) => {
     vi.stubGlobal("navigator", {
       ...navigator,
       locks: {
@@ -1372,7 +1372,8 @@ describe("AgentChat", () => {
     const retry = () =>
       [...container.querySelectorAll("button")].find((button) => button.textContent === "agent.retry-last-chat-turn");
     try {
-      expect(retry()).toBeUndefined();
+      // Shown from the start, so the footer does not grow below the scrolled transcript.
+      expect(retry()).toBeDisabled();
       expect(resend()).toBeDisabled();
       await act(async () => {
         releaseLease();
