@@ -82,7 +82,9 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **Read-write refuses only five groups:** user credentials, ending the user's session, membership or
   workspace, an admin connection to a database, sending data to the AI service, and billing.
   Credentials that are not a user's, such as a service account's or a data source's, are served.
-- **Reactivating a revoked access grant is served.**
+- **Activating an access grant is served,** and the API itself activates only a grant that was
+  approved.
+- **Re-checking an issue's approval is served.**
 - **Each newly served action joins one of the four capability categories.**
 - **A risky action, such as deleting a project, asks the user to confirm first.**
 - **Customized mode comes after the rest of P0 and P1.** It is important and less urgent. Setup for
@@ -209,7 +211,7 @@ Its design doc settles:
 ### Wider Read-write (P0)
 
 Read-write serves every API method the user's own roles allow, except five groups. Of the 103 methods
-refused today, 33 stay refused and 69 are served. One is open: `RetryIssueApproval`.
+refused today, 33 stay refused and 69 are served. One more is proposed to stay refused: the mail test.
 
 **What stays refused.**
 
@@ -221,49 +223,59 @@ refused today, 33 stay refused and 69 are served. One is open: `RetryIssueApprov
 | Sending data to the AI service | 1 | `AIService/Chat` |
 | Billing and subscription | 9 | `SubscriptionService` |
 
-**What is served, by category.** The categories and their two placing questions are D16 in
-[mcp-capability-ladder.md](mcp-capability-ladder.md). The rows are proposed.
+`SettingService/TestEmailSetting` sends a test mail with a mail setting the caller supplies. MCP
+cannot save the mail setting, so the test has no use there. Proposed: it stays refused.
 
-| Category | Row | Methods | Asks first |
+**What is served, by category.** The categories and their two placing questions are D16 in
+[mcp-capability-ladder.md](mcp-capability-ladder.md). A served method joins a row that exists where
+one fits. The rows and what asks first are proposed.
+
+| Category | Row | Methods added | Asks first |
 |---|---|---|---|
+| Databases | Manage saved queries (exists) | 2: read and change who a saved query is shared with | – |
 | Databases | Read other people's query history and saved queries | 3 | – |
-| Changes and access | Reactivate a revoked access grant | 1 | – |
+| Changes and access | Propose and roll out database changes (exists) | 1: re-check who must approve an issue | – |
+| Changes and access | Manage data access (exists) | 1: activate an approved access grant | – |
+| Workspace | Manage instances and databases (exists as "Add and sync") | 13: instances, data sources, and a database's project, environment and labels | Delete, import, a host or a password, and a database's project or environment |
+| Workspace | Manage database groups | 3 | All |
+| Workspace | Manage the workspace and its projects | 9: the workspace's name and logo, projects, webhooks | Delete, and a webhook's address |
 | Workspace | Read users, service accounts and sign-in providers | 7 | – |
-| Workspace | Read and export the audit log | 2 | Export |
-| Workspace | Manage instances and their data sources | 11 | Delete, import, and any change to a host or a password |
-| Workspace | Manage projects and their webhooks | 8 | Delete, and a webhook's address |
-| Workspace | Move databases and manage database groups | 5 | All |
 | Workspace | Manage users, service accounts and sign-in providers | 14 | All but restoring |
-| Workspace | Change the workspace profile and test the mail setting | 2 | The mail test |
-| Policies | Read workspace settings and the saved-query policy | 2 | – |
+| Workspace | Read and export the audit log | 2 | Export |
+| Policies | Read members, roles and policies (exists) | 1: list the settings it already reads one by one | – |
 | Policies | Manage groups, roles and workspace members | 7 | All |
-| Policies | Manage policies and SQL review rules | 6 | All |
-| Policies | Classify a database's columns | 1 | Yes |
+| Policies | Change policies (exists) | 6: the other policy types, SQL review configs, and each column's semantic type and classification | All |
+
+The policy types are masking rules and masking exemptions, which MCP changes today, and the rollout
+policy, the data query policy, tags, and which SQL review config and AI review apply.
+`SettingService/ListSettings` returns all ten workspace settings, among them the AI provider, chat app
+and mail settings, which hold secrets. MCP reads four today: approval rules, environments,
+semantic types and data classification. Proposed: the list returns the same four.
 
 **Which actions ask first.** An action asks the user to confirm when it does one of four things.
 Every other action runs like any other write.
 
 1. It deletes something, or cannot be undone.
 2. It changes who may do what, or which rules apply: a role, a member, a policy, a database's project
-   or environment.
+   or environment, or which databases a group selects.
 3. It creates or changes a credential, or where one is sent.
 4. It sends data outside Bytebase.
 
 Each confirmed action joins the list an admin may let agents skip, and is refused in a client that
 cannot show the form.
 
+**The API change.** `ActivateAccessGrant` sets a grant active whatever its state, so it also starts
+one that is still waiting for approval. The console offers it only for a revoked grant. The handler
+gains a check that the grant was approved, for every caller.
+
 **Open questions.**
 
-- **`RetryIssueApproval`.** It works out again who must approve an issue whose first attempt failed,
-  and only the issue's creator can call it. If no rule matches on the retry, the issue counts as
-  approved with no approver: a grant starts, or a rollout is created. MCP refuses a new access request
-  that would need no approver, and a served retry would need the same check.
-- **A pending access grant.** `ActivateAccessGrant` sets a grant active whatever its state, so it also
-  starts one that is still waiting for approval. The console offers it only for a revoked grant.
-  Proposed: MCP serves it for a revoked grant only.
 - **Credentials that outlive MCP's limits.** A new service account's key works on the API directly,
   where the mode, the project list and confirmations do not apply. A sign-in provider decides who can
   sign in as whom. A data source's host receives its stored password.
+- **Other people's SQL.** The API already returns a project's whole query history to
+  a user with `bb.queryHistories.list`, and every saved query to one with `bb.savedQueries.list`.
+  Serving them gives the same users the same reads through an agent.
 - **Instructions hidden in data.** An agent reads query results and issue text that other people
   wrote. The more it may do, the more such text can cause.
 - **Reads that return stored secrets.** Each newly served read needs a check of its response. The last
@@ -277,7 +289,7 @@ cannot show the form.
 - **What the pages say.** Each row changes the MCP settings page, the consent page and the docs. The
   in-console agent runs every READ method without asking.
 - **Updates that replace a whole value.** `UpdateDatabaseCatalog` erases whatever the request leaves
-  out, so an agent that sends part of a catalog removes the classifications that masking uses.
+  out, so an agent that sends part of a catalog removes the semantic types that masking uses.
 
 ### Customized mode (P1)
 
