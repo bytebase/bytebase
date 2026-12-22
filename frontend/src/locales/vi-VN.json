@@ -3984,12 +3984,6 @@
         "delete-title": "Xóa tích hợp {{name}}?"
       },
       "workspace": {
-        "access-token-duration": {
-          "description": "Access token còn hiệu lực trong bao lâu trước khi cần làm mới. Thời lượng ngắn hơn giúp tăng cường bảo mật.",
-          "hours": "Giờ",
-          "minutes": "Phút",
-          "self": "Thời lượng access token"
-        },
         "account": "Tài khoản",
         "ai-assistant": {
           "api-key": {

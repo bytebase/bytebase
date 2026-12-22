@@ -683,9 +683,10 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
   passwordRestriction?: WorkspaceProfileSetting_PasswordRestriction | undefined;
 
   /**
-   * The duration for access token. Default is 1 hour.
+   * Deprecated: access tokens always last 1 hour, and the server ignores this field.
    *
-   * @generated from field: google.protobuf.Duration access_token_duration = 18;
+   * @generated from field: google.protobuf.Duration access_token_duration = 18 [deprecated = true];
+   * @deprecated
    */
   accessTokenDuration?: Duration | undefined;
 

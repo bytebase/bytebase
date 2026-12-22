@@ -51,8 +51,9 @@ const (
 	// instead of the audience.
 	TokenUseMCP      = "mcp"
 	apiTokenDuration = 1 * time.Hour
-	// DefaultAccessTokenDuration is the default access token expiration duration.
-	DefaultAccessTokenDuration = 1 * time.Hour
+	// AccessTokenDuration is the lifetime of web access tokens, and the longest
+	// any access token is accepted for after it was issued.
+	AccessTokenDuration = 1 * time.Hour
 	// OAuth2AccessTokenDuration is the lifetime of OAuth2 (MCP) access tokens,
 	// minted by the oauth2 token endpoint. It also bounds how long legacy
 	// bb.oauth2.access acceptance at /mcp outlives an upgrade: nothing mints
@@ -267,6 +268,12 @@ func (in *APIAuthInterceptor) authenticate(ctx context.Context, accessTokenStr s
 	if err := checkTokenAudience(claims); err != nil {
 		return nil, nil, err
 	}
+	expiry, err := AccessTokenExpiry(claims)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Open streams end at claims.ExpiresAt.
+	claims.ExpiresAt = jwt.NewNumericDate(expiry)
 
 	user, err := resolvePrincipal(ctx, in.store, in.profile, claims.Subject, claims.WorkspaceID)
 	if err != nil {

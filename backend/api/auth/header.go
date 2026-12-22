@@ -40,26 +40,6 @@ func GetTokenCookie(ctx context.Context, stores *store.Store, licenseService *en
 	}
 }
 
-// A failed policy read must not extend a workspace's shorter token lifetime.
-func GetAccessTokenDuration(ctx context.Context, store *store.Store, licenseService *enterprise.LicenseService, workspaceID string) (time.Duration, error) {
-	policy, err := licenseService.FeaturePolicy(ctx, workspaceID)
-	if err != nil {
-		return 0, err
-	}
-	if !policy.HasFeature(v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL) {
-		return DefaultAccessTokenDuration, nil
-	}
-
-	workspaceProfile, err := store.GetWorkspaceProfileSetting(ctx, workspaceID)
-	if err != nil {
-		return 0, err
-	}
-	if d := workspaceProfile.GetAccessTokenDuration(); d.GetSeconds() > 0 {
-		return d.AsDuration(), nil
-	}
-	return DefaultAccessTokenDuration, nil
-}
-
 func GetRefreshTokenDuration(ctx context.Context, store *store.Store, licenseService *enterprise.LicenseService, workspaceID string) time.Duration {
 	refreshTokenDuration := DefaultRefreshTokenDuration
 
