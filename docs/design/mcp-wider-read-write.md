@@ -200,12 +200,14 @@ confirmed decision names one, and the handler checks it against what is stored:
 
 - `ApproveIssue`, `RejectIssue` and `RetryIssueApproval` name an issue, and its type decides the
   action.
-- `ProjectService/SetIamPolicy` carries a whole policy, and only the change from the stored one
-  shows whether it is the grant for a new CI identity or another member change.
+- `ProjectService/SetIamPolicy` carries a whole policy. It is the grant for a new CI identity only
+  when the tool makes it right after creating that identity, and the change from the stored policy
+  adds nothing else. Any other is a member change.
 - `SQLService/Query` checks its own confirmation, as today.
 
 **Policy types.** `CreatePolicy`, `UpdatePolicy` and `DeletePolicy` are served for every type, and
-every one asks.
+every one asks. Today `CreatePolicy` replaces a policy that already exists. Over MCP that is refused
+in the same transaction, and the refusal names `UpdatePolicy`.
 
 | Policy type | Row | Asks |
 |---|---|---|
@@ -315,7 +317,7 @@ policies for data access", the row that holds that switch today.
 
 | Method | Asks | Selected projects |
 |---|---|---|
-| `ProjectService/CreateProject` | – with only a title and labels · otherwise as `UpdateProject` asks for each setting: `change_project_settings`, or `set_just_in_time_access` for access grants | Workspace. The new project is not on the list, so MCP cannot open it until an admin adds it |
+| `ProjectService/CreateProject` | – with only a title and labels · otherwise as `UpdateProject` asks for each setting: `change_project_settings`, or `set_just_in_time_access` for access grants | Workspace. The new project is not on the list, so MCP cannot open it until an admin adds it. A field that creating a project does not save, such as issue labels or the export destination, is refused and left to `UpdateProject` |
 | `ProjectService/DeleteProject`, `BatchDeleteProjects` | `delete_projects` | Project |
 | `ProjectService/UndeleteProject` | `delete_projects`: task runs that were waiting when the project was archived start again | Project |
 | `ProjectService/AddWebhook`, `RemoveWebhook` | `change_project_settings` | Project |
@@ -344,7 +346,7 @@ Bytebase; the API refuses them in Cloud.
 |---|---|---|---|
 | `WorkspaceService/UpdateWorkspace`: title and logo | Manage workspace settings | – | Workspace |
 | `SettingService/TestEmailSetting` | Manage connected services | `change_connected_services` | Workspace |
-| `ReviewConfigService/CreateReviewConfig`, `UpdateReviewConfig`, `DeleteReviewConfig` | Manage policies for database changes | `change_sql_review` | Workspace |
+| `ReviewConfigService/CreateReviewConfig`, `UpdateReviewConfig`, `DeleteReviewConfig` | Manage policies for database changes | `change_sql_review` | Workspace. Deleting a config also detaches it from every environment and project that uses it, projects left out included, and the form says how many |
 | `DatabaseCatalogService/UpdateDatabaseCatalog` | Manage policies for data access | `change_column_classification` | Project |
 | `OrgPolicyService/CreatePolicy`, `DeletePolicy`, and `UpdatePolicy` for the types it refuses today | By policy type | By policy type, above | Project for a project's policy; otherwise Workspace |
 
@@ -407,9 +409,10 @@ of a message and cuts a long one:
 - The title's own words take at most 48 characters, and a line at most 70. A long resource ID goes
   on to a second line, and is never cut. Only the account at the end may run past the width, as
   today.
-- The whole message is at most four lines. A longer list goes under the choice, in at most ten
-  rows, and the message says so, as for masking rules today. Full-screen Claude Code shows only the
-  first of those rows. A change that needs more is refused, as step 2 says.
+- The whole message is at most four lines. A longer list goes under the choice, in at most ten rows,
+  and the message says so, as for masking rules today. Full-screen Claude Code shows only the first
+  of those rows, so whatever the change deletes, turns off or gives access to is named in the
+  message itself. A change that does not fit this way is refused, as step 2 says.
 
 The generic path:
 
@@ -508,8 +511,9 @@ run again. When finding an approver fails, the product does not fall back to "ap
 
 For a database change the server already retries on its own, so MCP gains speed there and no new
 outcome. An access request cannot pass through: its check is marked finished when the request is
-created, so a retry does nothing. A role request can: a retry that finds no approver grants the
-role, so it asks under `change_members`.
+created, so a retry does nothing. One that a version before 3.24 left unfinished is refused, since
+the retry could grant access that nobody approved. A role request can: a retry that finds no
+approver grants the role, so it asks under `change_members`.
 
 ### Role requests
 
@@ -640,7 +644,8 @@ One pull request, by the plan's rule. It changes:
   each replacement above; the environment check under selected projects; the masking salts, on reads
   and writes; `mcpReadableSettings` grows to every setting but the MCP access policy;
   `validate_only` on environments and approval rules, which saves nothing; the two checks on filing
-  a role request; a policy's type matching its name.
+  a role request; a policy's type matching its name; `CreatePolicy` over MCP on a policy that
+  exists.
 - **Audit.** `ListInstanceDatabase`, `TestIdentityProvider`, `TestWebhook` and `TestEmailSetting`
   record no audit entry today, and a successful `validate_only` call is skipped. Each is recorded
   when the user confirmed it.
@@ -671,8 +676,9 @@ methods.
 - **Forms.** Every label is at most 48 characters. Every form of the generic path, with the longest
   IDs the API accepts, keeps to four lines of 70 columns, the account aside, and its title's own
   words to 48 characters. A stored secret never appears in a form, a result or an audit entry; a new
-  key or token appears in its own result and nowhere else. A replacement names what it removes. A
-  client without forms is refused with the console's link, except for a direct statement.
+  key or token appears in its own result and nowhere else. A replacement names what it removes, in
+  the message and not only in the list under the choice. A client without forms is refused with the
+  console's link, except for a direct statement.
 - **Selected projects.** Each entry, with a request for an allowed project, one left out, and one
   that spans both. Removing an environment that a left out project's database is in. Every people,
   role and sign-in change, served.
@@ -686,8 +692,9 @@ methods.
   a role request whose title misstates the grant, one whose duration and condition disagree, and one
   in a project that does not allow them; `validate_only` on a removed environment and, with a
   confirmation, on the approval rules, which changes nothing; a policy whose name and type disagree;
-  an environment removed; every setting read with no secret in it; the audit log, the same over
-  both.
+  creating a policy that exists; an access request left unfinished by an older version; the role for
+  CI granted to an identity that already existed, which is a member change; an environment removed;
+  every setting read with no secret in it; the audit log, the same over both.
 - **By hand**, in one client with forms and one without: classify columns across tables, delete a
   project, rotate a service account key.
 
