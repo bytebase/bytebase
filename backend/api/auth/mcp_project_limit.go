@@ -68,25 +68,31 @@ func (c MCPProjectLimitCause) Limits() string {
 	}
 }
 
+const mcpProjectsAdminWayOut = "A workspace admin chooses the projects MCP may reach under " + MCPCeilingLocation
+
 // WayOut is a sentence, without its period, that says who can change the limit.
 func (c MCPProjectLimitCause) WayOut() string {
-	return c.wayOutWith("To reach other projects, connect again and choose them on the consent page")
-}
-
-// WayOutOfAnyLimit is WayOut for what is refused under any limit, whichever
-// projects it holds.
-func (c MCPProjectLimitCause) WayOutOfAnyLimit() string {
-	return c.wayOutWith("To allow it, connect again and leave all available projects on")
-}
-
-func (c MCPProjectLimitCause) wayOutWith(person string) string {
-	const admin = "A workspace admin chooses the projects MCP may reach under " + MCPCeilingLocation
+	const person = "To reach other projects, connect again and choose them on the consent page"
 	switch c {
 	case MCPProjectsLimitedByGrant:
 		return person
 	case MCPProjectsLimitedByEither:
-		return person + " where it is offered. " + admin
+		return person + " where it is offered. " + mcpProjectsAdminWayOut
 	default:
-		return admin
+		return mcpProjectsAdminWayOut
+	}
+}
+
+// WayOutOfAnyLimit is WayOut for what is refused under any limit, whichever
+// projects it holds. Under both limits, lifting only one leaves it refused.
+func (c MCPProjectLimitCause) WayOutOfAnyLimit() string {
+	switch c {
+	case MCPProjectsLimitedByGrant:
+		return "To allow it, connect again and leave all available projects on"
+	case MCPProjectsLimitedByEither:
+		return "To allow it, a workspace admin has to let MCP reach all projects under " + MCPCeilingLocation +
+			", and then connect again and leave all available projects on"
+	default:
+		return mcpProjectsAdminWayOut
 	}
 }

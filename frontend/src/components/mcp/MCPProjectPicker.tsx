@@ -23,18 +23,23 @@ import { State } from "@/types/proto-es/v1/common_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { extractProjectResourceName, getDefaultPagination } from "@/utils";
 
+/** What to call a project: its title, or its ID when the title is blank. */
+export const mcpProjectTitle = ({ name, title }: Project) =>
+  title.trim() || extractProjectResourceName(name);
+
 /**
  * The active projects matching a query, a page at a time: all of them but the
  * default project, or, with `available`, only those MCP may reach and the
  * person can open, the default project included.
  */
 export function useMCPProjectPages(available: boolean) {
-  // The query `items` answers, or undefined before the first answer.
+  // The query `items` answers, or undefined while a new one has no answer.
   const [answered, setAnswered] = useState<string>();
   const [failed, setFailed] = useState(false);
   const fetchPage = useCallback(
     async (query: string, pageToken: string, signal: AbortSignal) => {
       setFailed(false);
+      if (!pageToken) setAnswered(undefined);
       try {
         const result = await useAppStore.getState().fetchProjectList({
           signal,
@@ -52,7 +57,11 @@ export function useMCPProjectPages(available: boolean) {
     },
     [available]
   );
-  return { ...usePaginatedSelect({ fetchPage }), answered, failed };
+  const pages = usePaginatedSelect({ fetchPage });
+  // usePaginatedSelect keeps the rows of the previous query until the next one
+  // is answered.
+  const items = answered === undefined ? [] : pages.items;
+  return { ...pages, items, answered, failed };
 }
 
 /** Under a list of projects: that it is loading, failed, or has more. */
@@ -205,7 +214,7 @@ function PickerPanel({
           onCheckedChange={() => onToggle(project)}
         />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate">{project.title}</span>
+          <span className="truncate">{mcpProjectTitle(project)}</span>
           <span className="text-xs text-control-light wrap-anywhere">
             {project.name === defaultProject
               ? t("settings.mcp.policy.projects.default-description")

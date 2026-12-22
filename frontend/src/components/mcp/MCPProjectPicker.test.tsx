@@ -138,11 +138,54 @@ describe("MCPProjectPicker", () => {
     mocks.fetchProjectList.mockRejectedValueOnce(new Error("unavailable"));
     await searchFor("b");
     expect(document.body.textContent).toContain(`${P}.load-failed`);
+    expect(rows()).toEqual([]);
 
     mocks.fetchProjectList.mockResolvedValue({ projects: [project("b")] });
     await click("common.retry");
     expect(mocks.fetchProjectList.mock.lastCall?.[0].filter.query).toBe("b");
     expect(document.body.textContent).not.toContain(`${P}.load-failed`);
     expect(rows()).toEqual(["b"]);
+  });
+
+  test("a new search drops the rows of the previous one at once", async () => {
+    await openPanel(true);
+    let answer: (page: { projects: unknown[] }) => void = () => {};
+    mocks.fetchProjectList.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    await searchFor("b");
+    expect(rows()).toEqual([]);
+    expect(document.body.querySelector('[role="status"]')).not.toBeNull();
+    expect(document.body.textContent).not.toContain("common.no-data");
+    await act(async () => answer({ projects: [project("b")] }));
+    await flush();
+    expect(rows()).toEqual(["b"]);
+  });
+
+  test("a failed next page keeps the rows and is retried", async () => {
+    mocks.fetchProjectList.mockResolvedValueOnce({
+      projects: [project("a")],
+      nextPageToken: "2",
+    });
+    await openPanel(true);
+    mocks.fetchProjectList.mockRejectedValueOnce(new Error("unavailable"));
+    await click("common.load-more");
+    expect(document.body.textContent).toContain(`${P}.load-failed`);
+    expect(rows()).toEqual(["a"]);
+
+    mocks.fetchProjectList.mockResolvedValue({ projects: [project("b")] });
+    await click("common.retry");
+    expect(mocks.fetchProjectList.mock.lastCall?.[0].pageToken).toBe("2");
+    expect(rows()).toEqual(["a", "b"]);
+  });
+
+  test("names a project with a blank title by its ID", async () => {
+    mocks.fetchProjectList.mockResolvedValue({
+      projects: [{ name: "projects/untitled", title: " " }],
+    });
+    await openPanel(true);
+    expect(rows()).toEqual(["untitled"]);
   });
 });

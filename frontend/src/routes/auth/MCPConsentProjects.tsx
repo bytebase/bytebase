@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   MCPProjectPagesStatus,
   MCPProjectPicker,
+  mcpProjectTitle,
   useMCPProjectPages,
 } from "@/components/mcp/MCPProjectPicker";
 import { IconButton } from "@/components/ui/icon-button";
@@ -46,7 +47,7 @@ export function MCPConsentProjects({ value, onChange }: Props) {
   } else if (picked.length === 0) {
     shown = t("oauth2.consent.mcp.projects.none-picked");
   } else if (picked.length === 1) {
-    shown = picked[0].title;
+    shown = mcpProjectTitle(picked[0]);
   }
   return (
     <MCPConsentFold
@@ -130,9 +131,11 @@ function PickedProjects({
       aria-label={t("common.projects")}
       className="flex flex-wrap gap-1.5"
     >
-      {picked.map(({ name, title }) => {
+      {picked.map((project) => {
+        const { name } = project;
+        const title = mcpProjectTitle(project);
         const shared = picked.some(
-          (other) => other.name !== name && other.title === title
+          (other) => other.name !== name && mcpProjectTitle(other) === title
         );
         const text = shared
           ? `${title} (${extractProjectResourceName(name)})`
@@ -177,7 +180,7 @@ function AvailableProjects() {
         >
           {items.map((project) => (
             <li key={project.name} className="min-w-0 wrap-anywhere">
-              {project.title}
+              {mcpProjectTitle(project)}
             </li>
           ))}
         </ul>

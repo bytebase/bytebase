@@ -211,9 +211,10 @@ the workspace allows and what such a connection gets today, and the person narro
 The caution is therefore on screen when the page opens.
 
 **D14 · The page posts the mode it showed as chosen, and the grant stores it.** The consent form sends
-`scope=mcp:read-only` or `scope=mcp:read-write`, one value, instead of forwarding the client's request.
+`scope=mcp:read-only` or `scope=mcp:read-write`, one mode, instead of forwarding the client's request;
+with projects picked, it adds the marker of D20.
 A page with no control posts `mcp:read-only`. The authorization endpoint already re-validates the
-posted scope and stores it on the code; nothing else changes there. The server does not hold the
+posted scope and stores it on the code; the mode changes nothing else there. The server does not hold the
 posted mode to the client's request: the person may only narrow what their workspace allows, and the
 workspace mode caps it either way.
 
@@ -293,7 +294,8 @@ decide by.
   and wrapping like the names shown while it is on. The admin page keeps its table. In a 375px window three
   picks took 265px as a table and take about 114px as labels, and the body has about 170px there. Considered
   and not taken: a two-row box that scrolls, which hides most picks, and one line of names, which cuts them
-  off and needs the panel to remove one. A long name wraps, and picks that share a title also show their ID.
+  off and needs the panel to remove one. A long name wraps, picks that share a title also show their ID,
+  and a project with a blank title is named by its ID everywhere on the page.
 - **Every project the form posts is on the page,** whatever the search holds and however many pages are
   loaded: the list of picks comes from the picks, never from the search.
 - **The names under the switch are never a search's result,** since only the panel searches.
@@ -307,7 +309,8 @@ decide by.
   refuse a header line over 8 KB; 50 IDs of the longest kind stay under it. At 50 the other checkboxes
   are disabled and a line in the panel says why.
 - **A list that fails to load** says so with a retry, in the panel too, and leaves the switch usable. A
-  search with no match offers to clear it.
+  search with no match offers to clear it. A new search drops the previous one's rows at once, so nothing
+  can be checked that does not match it.
 
 **D19 · The page reads the available projects with `SearchProjects`,** with a new request field
 `mcp_only`: only projects the workspace allows MCP to reach. `SearchProjects` returns only projects the
@@ -371,7 +374,8 @@ list goes through the limit of [mcp-allowed-projects.md](mcp-allowed-projects.md
   grant alone, it says the connection was not approved for the project and that connecting again lets
   the person choose it. Held by both, it says both. The note on a filtered list, and a database name
   that matches only what was left out, follow the same rule. What is refused under any limit, such as
-  adding an instance, says to leave all available projects on, since no pick would allow it.
+  adding an instance, says to leave all available projects on, since no pick would allow it. Held by both,
+  it says that an admin has to allow all projects first, since lifting one limit leaves the other.
 - **Server info tells an MCP caller `SELECTED_PROJECTS`** when either limits it, and still no list.
 - **The list is part of the session's identity** (`sessionFingerprint`), so a grant approved anew with
   other projects cannot continue a session opened under the old one.

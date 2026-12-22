@@ -1,4 +1,4 @@
-import { within } from "@testing-library/react";
+import { fireEvent, waitFor, within } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -893,6 +893,51 @@ describe("OAuth2ConsentPage", () => {
       await click(removeOf(container, "B"));
       expect(posted(container)).toEqual([]);
       expect(allowOf(container)).toBeDisabled();
+      unmount();
+    });
+
+    test("names all the available projects after a search in the panel", async () => {
+      const all = [project("a"), project("b")];
+      let gate = Promise.resolve();
+      mocks.fetchProjectList.mockImplementation(async ({ filter }: { filter: { query: string } }) => {
+        await gate;
+        return {
+          projects: all.filter(({ title }) => title.includes(filter.query.toUpperCase())),
+          nextPageToken: "",
+        };
+      });
+      const { container, unmount } = await renderConsent(4);
+      await open(container);
+      await click(allSwitch(container));
+      await openPanel(container);
+      fireEvent.change(within(document.body).getByRole("textbox"), { target: { value: "a" } });
+      await waitFor(() => expect(box("A")).toBeInTheDocument());
+      await waitFor(() => expect(within(document.body).queryByRole("checkbox", { name: /^B/ })).toBeNull());
+
+      let answer = () => {};
+      gate = new Promise((resolve) => {
+        answer = resolve;
+      });
+      await click(allSwitch(container));
+      expect(within(container).queryByText("A")).toBeNull();
+      await act(async () => answer());
+      await flushPromises();
+      expect(within(container).getByText("A")).toBeInTheDocument();
+      expect(within(container).getByText("B")).toBeInTheDocument();
+      unmount();
+    });
+
+    test("names a project with a blank title by its ID", async () => {
+      listOf(project("untitled", " "));
+      const { container, unmount } = await renderConsent(4);
+      await open(container);
+      expect(within(container).getByText("untitled")).toBeInTheDocument();
+      await click(allSwitch(container));
+      await openPanel(container);
+      await click(box("untitled"));
+      expect(toggleOf(container)).toHaveTextContent(/^common\.projectsuntitled$/);
+      expect(removeOf(container, "untitled")).toBeInTheDocument();
+      expect(within(container).getByRole("listitem")).toHaveTextContent("untitled");
       unmount();
     });
 

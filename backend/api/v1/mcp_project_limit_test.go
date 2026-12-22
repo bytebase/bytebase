@@ -264,6 +264,9 @@ func TestMCPProjectLimitNamesItsCause(t *testing.T) {
 			require.Equal(t, tc.grant != nil, strings.Contains(err.Error(), leaveAllOn), err.Error())
 			require.NotContains(t, err.Error(), pickProjects)
 			require.Equal(t, tc.workspace != nil, strings.Contains(err.Error(), auth.MCPCeilingLocation), err.Error())
+			// Under both limits, lifting only one leaves it refused.
+			require.Equal(t, tc.cause == auth.MCPProjectsLimitedByEither,
+				strings.Contains(err.Error(), "let MCP reach all projects under "+auth.MCPCeilingLocation+", and then connect again"), err.Error())
 		})
 	}
 }
