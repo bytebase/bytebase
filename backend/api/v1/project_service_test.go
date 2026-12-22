@@ -812,19 +812,11 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 	}
 
 	mcpOnly := func(email, filter string) []string {
-		var searched, listed []string
+		var searched []string
 		found, err := service.SearchProjects(callerContext(email), connect.NewRequest(&v1pb.SearchProjectsRequest{Filter: filter, PageSize: 10, McpOnly: true}))
 		require.NoError(t, err)
 		for _, project := range found.Msg.Projects {
 			searched = append(searched, project.Name)
-		}
-		if email == "admin@example.com" {
-			all, err := service.ListProjects(callerContext(email), connect.NewRequest(&v1pb.ListProjectsRequest{Filter: filter, PageSize: 10, McpOnly: true}))
-			require.NoError(t, err)
-			for _, project := range all.Msg.Projects {
-				listed = append(listed, project.Name)
-			}
-			require.Equal(t, searched, listed)
 		}
 		return searched
 	}
@@ -838,6 +830,10 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 	saveMCP("project-a", "project-b", "project-foreign")
 	require.Equal(t, []string{"projects/project-a", "projects/project-b"}, mcpOnly("admin@example.com", ""))
 	require.Equal(t, []string{"projects/project-b"}, mcpOnly("dev@example.com", ""), "an allowed project the caller cannot open is not named")
+	firstPage, err := service.SearchProjects(callerContext("dev@example.com"), connect.NewRequest(&v1pb.SearchProjectsRequest{PageSize: 1, McpOnly: true}))
+	require.NoError(t, err)
+	require.Len(t, firstPage.Msg.Projects, 1, "the hidden project-a takes no place on the page")
+	require.Empty(t, firstPage.Msg.NextPageToken, "the page token does not hint at the hidden project-a")
 	require.Equal(t, []string{"projects/project-b"}, mcpOnly("admin@example.com", `name.contains("project b") || resource_id.contains("project-d")`), "the filter narrows, whatever it holds")
 	saveMCP()
 	require.Empty(t, mcpOnly("admin@example.com", ""), "a list left empty is no project, never all")

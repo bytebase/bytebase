@@ -102,7 +102,7 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 				if table.Instance != "" || table.Server != "" {
 					return permissionDeniedError(ctx, errors.Errorf(
 						"This statement reads through a database link or linked server, which reaches another server, and %s. %s",
-						limit.cause.Limits(), limit.cause.WayOut()))
+						limit.cause.Limits(), limit.cause.WayOutOfAnyLimit()))
 				}
 				if objectUnplaceable(engine, table) {
 					unplaced = true

@@ -38,6 +38,12 @@ var scopeLadder = []string{auth.MCPScopeReadOnly, auth.MCPScopeReadWrite}
 // header line over 8 KB. The consent page stops at the same number.
 const maxGrantProjects = 50
 
+// projectLimitScope is posted beside the mode by a consent form that posts
+// projects. A release that cannot read the projects refuses the scope, where it
+// would otherwise ignore them and store a grant that reaches every project. It
+// is not in scopeLadder, so it is never stored and a client cannot ask for it.
+const projectLimitScope = "mcp:selected-projects"
+
 // maxGrantProjectIDLength is above the 63 characters a new project's ID can
 // have, since an older project's may not follow today's rule.
 const maxGrantProjectIDLength = 100
@@ -91,7 +97,7 @@ func parseGrantProjects(values url.Values) ([]string, error) {
 	projects := make([]string, 0, len(names))
 	for _, name := range names {
 		project, err := common.GetProjectID(name)
-		if err != nil || len(project) > maxGrantProjectIDLength {
+		if err != nil || project == "-" || len(project) > maxGrantProjectIDLength {
 			return nil, errors.Errorf("invalid project %q", name)
 		}
 		projects = append(projects, project)
@@ -136,7 +142,10 @@ func (s *Service) parseGrantParams(ctx context.Context, values url.Values, works
 	if err != nil {
 		return grantParams{}, &oauth2Failure{code: "invalid_scope", description: err.Error()}
 	}
-	scope, err := canonicalizeScope(requestedScope)
+	scopes := strings.Fields(requestedScope)
+	limited := slices.Contains(scopes, projectLimitScope)
+	scopes = slices.DeleteFunc(scopes, func(scope string) bool { return scope == projectLimitScope })
+	scope, err := canonicalizeScope(strings.Join(scopes, " "))
 	if err != nil {
 		return grantParams{}, &oauth2Failure{code: "invalid_scope", description: err.Error()}
 	}
@@ -144,6 +153,9 @@ func (s *Service) parseGrantParams(ctx context.Context, values url.Values, works
 	projects, err := parseGrantProjects(values)
 	if err != nil {
 		return grantParams{}, &oauth2Failure{code: "invalid_request", description: err.Error()}
+	}
+	if limited != (projects != nil) {
+		return grantParams{}, &oauth2Failure{code: "invalid_request", description: "project and the scope " + projectLimitScope + " must be sent together"}
 	}
 
 	// Every consent needs the trusted external URL now that every grant is

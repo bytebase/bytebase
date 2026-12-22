@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -325,33 +326,42 @@ func TestResolve_NameMatchesAnExcludedDatabase(t *testing.T) {
 	}
 }
 
-// A connection held to some projects may be what keeps a match out, so the tool
-// names both limits and both ways out.
-func TestResolve_ExcludedMatchOnAHeldConnection(t *testing.T) {
+// The tool names what keeps a match out, and sends the user to who can change it.
+func TestResolve_ExcludedMatchNamesItsCause(t *testing.T) {
 	const prod, staging = "instances/prod/databases/customer_db", "instances/staging/databases/customer_db"
-	resolve := func(databases ...map[string]any) (*resolvedDatabase, error) {
+	resolve := func(cause auth.MCPProjectLimitCause, databases ...map[string]any) (*resolvedDatabase, error) {
 		s := newTestServerWithMock(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Add(auth.MCPHiddenNameHeader, url.PathEscape(prod))
+			w.Header().Set(auth.MCPHiddenCauseHeader, strconv.Itoa(int(cause)))
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"databases": databases})
 		}))
-		ctx := withDelegatedIdentity(testContext(), auth.DelegatedMCPCredential{Projects: []string{"billing"}})
-		return s.resolveDatabase(ctx, "customer_db", "", "")
+		return s.resolveDatabase(testContext(), "customer_db", "", "")
 	}
-	const keptOut = "in a project this workspace or this connection leaves out"
+	for _, tc := range []struct {
+		cause           auth.MCPProjectLimitCause
+		keptOut         string
+		admin, connects bool
+	}{
+		{auth.MCPProjectsLimitedByWorkspace, "in a project this workspace keeps out of MCP", true, false},
+		{auth.MCPProjectsLimitedByGrant, "in a project this connection was not approved for", false, true},
+		{auth.MCPProjectsLimitedByEither, "in a project this workspace or this connection leaves out", true, true},
+	} {
+		t.Run(tc.keptOut, func(t *testing.T) {
+			_, err := resolve(tc.cause)
+			var te *toolError
+			require.ErrorAs(t, err, &te)
+			require.Contains(t, te.Message, tc.keptOut)
+			require.Equal(t, tc.connects, strings.Contains(te.Suggestion, "connect again"), te.Suggestion)
+			require.Equal(t, tc.admin, strings.Contains(te.Suggestion, auth.MCPCeilingLocation), te.Suggestion)
 
-	_, err := resolve()
-	var te *toolError
-	require.ErrorAs(t, err, &te)
-	require.Contains(t, te.Message, keptOut)
-	require.Contains(t, te.Suggestion, "connect again")
-	require.Contains(t, te.Suggestion, auth.MCPCeilingLocation)
-
-	resolved, err := resolve(makeDatabase(staging, "instances/staging", "projects/billing", "POSTGRES", "ds-1"))
-	require.NoError(t, err)
-	text := formatAmbiguousResult("customer_db", resolved).Content[0].(*mcp.TextContent).Text
-	require.Contains(t, text, keptOut)
-	require.Contains(t, text, "connect again")
+			resolved, err := resolve(tc.cause, makeDatabase(staging, "instances/staging", "projects/billing", "POSTGRES", "ds-1"))
+			require.NoError(t, err)
+			text := formatAmbiguousResult("customer_db", resolved).Content[0].(*mcp.TextContent).Text
+			require.Contains(t, text, tc.keptOut)
+			require.Equal(t, tc.connects, strings.Contains(text, "connect again"), text)
+		})
+	}
 }
 
 func TestResolve_NamedProjectIsListedDirectly(t *testing.T) {

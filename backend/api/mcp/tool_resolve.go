@@ -113,10 +113,6 @@ func formatProjectName(project string) string {
 // The databases of projects kept out of MCP come too, marked excluded, so that
 // a name one of them matches is not settled on another database.
 func (s *Server) listDatabases(ctx context.Context, filter, project string) ([]databaseEntry, error) {
-	excludedBy := auth.MCPProjectsLimitedByWorkspace
-	if delegated, _ := getDelegatedIdentity(ctx); delegated.Projects != nil {
-		excludedBy = auth.MCPProjectsLimitedByEither
-	}
 	var databases []databaseEntry
 	path, required := "/bytebase.v1.DatabaseService/SearchDatabases", "bb.databases.get"
 	body := map[string]any{
@@ -143,7 +139,7 @@ func (s *Server) listDatabases(ctx context.Context, filter, project string) ([]d
 		}
 		databases = append(databases, listResp.Databases...)
 		for _, name := range hiddenNames(resp) {
-			databases = append(databases, databaseEntry{Name: name, excluded: true, excludedBy: excludedBy})
+			databases = append(databases, databaseEntry{Name: name, excluded: true, excludedBy: hiddenBy(resp)})
 		}
 
 		if listResp.NextPageToken == "" {

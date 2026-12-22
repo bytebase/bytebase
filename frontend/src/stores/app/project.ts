@@ -310,7 +310,8 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
     fetchProjectList: async (params) => {
       const filter = getListProjectFilter(params.filter ?? {});
       const showDeleted = params.filter?.state !== State.ACTIVE;
-      const canList = hasWorkspacePermissionV2("bb.projects.list");
+      const canList =
+        !params.mcpOnly && hasWorkspacePermissionV2("bb.projects.list");
       let pageToken = params.pageToken;
       const pageSize = Math.min(
         params.pageSize && params.pageSize > 0 ? params.pageSize : 10,
@@ -330,7 +331,6 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
           filter,
           orderBy: params.orderBy,
           showDeleted,
-          mcpOnly: params.mcpOnly,
         };
         const response = canList
           ? await projectServiceClientConnect.listProjects(
@@ -344,7 +344,10 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
               }
             )
           : await projectServiceClientConnect.searchProjects(
-              createProto(SearchProjectsRequestSchema, request),
+              createProto(SearchProjectsRequestSchema, {
+                ...request,
+                mcpOnly: params.mcpOnly,
+              }),
               {
                 signal: params.signal,
                 contextValues: createContextValues().set(

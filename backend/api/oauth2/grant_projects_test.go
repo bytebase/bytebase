@@ -43,6 +43,7 @@ func TestParseGrantProjects(t *testing.T) {
 		{name: "an ID with no prefix", posted: []string{"a"}, wantErr: "invalid project"},
 		{name: "an empty value", posted: []string{""}, wantErr: "invalid project"},
 		{name: "a resource inside a project", posted: []string{"projects/a/issues/1"}, wantErr: "invalid project"},
+		{name: "the wildcard for every project", posted: []string{"projects/-"}, wantErr: "invalid project"},
 		{name: "an ID over the length limit", posted: []string{"projects/" + strings.Repeat("a", maxGrantProjectIDLength+1)}, wantErr: "invalid project"},
 		{name: "too many", posted: names(maxGrantProjects + 1), wantErr: "at most 50 projects"},
 	} {
@@ -72,7 +73,7 @@ func TestGrantStoredAndReadBack(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, string(want), string(stored), "no list and an empty list stay apart")
 		require.Equal(t, testResource, grantFromStore(config).resource)
-		// Every release refuses a grant whose own resource field is empty.
+		// Releases since 3.22.1 refuse a grant whose own resource field is empty.
 		require.Equal(t, projects != nil, config.GetResource() == "", "a release that cannot read the projects must refuse the grant")
 	}
 }
@@ -94,11 +95,11 @@ func TestPickedProjectsStayOnTheConnection(t *testing.T) {
 	session, err := auth.GenerateAccessToken(f.user.Email, f.workspaceID, f.svc.secret, time.Hour)
 	require.NoError(t, err)
 	sum := sha256.Sum256([]byte(verifier))
-	consent := func(projects ...string) string {
+	consent := func(scope string, projects ...string) string {
 		form := url.Values{
 			"client_id": {f.clientID}, "redirect_uri": {f.redirectURI}, "state": {"s"}, "action": {"allow"},
 			"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
-			"scope": {auth.MCPScopeReadWrite}, "project": projects,
+			"scope": {scope}, "project": projects,
 		}
 		req := httptest.NewRequest(http.MethodPost, "/api/oauth2/authorize", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -121,22 +122,25 @@ func TestPickedProjectsStayOnTheConnection(t *testing.T) {
 		return resp, auth.GrantProjectsFromClaims(claims)
 	}
 
+	const limitedScope = auth.MCPScopeReadWrite + " " + projectLimitScope
 	for _, tt := range []struct {
 		name   string
+		scope  string
 		posted []string
 		want   []string
 	}{
-		{name: "every project"},
-		{name: "some projects", posted: []string{"projects/b", "projects/a"}, want: []string{"a", "b"}},
+		{name: "every project", scope: auth.MCPScopeReadWrite},
+		{name: "some projects", scope: limitedScope, posted: []string{"projects/b", "projects/a"}, want: []string{"a", "b"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			match := codePattern.FindStringSubmatch(consent(tt.posted...))
+			match := codePattern.FindStringSubmatch(consent(tt.scope, tt.posted...))
 			require.Len(t, match, 2)
 			resp, got := token(url.Values{
 				"grant_type": {"authorization_code"}, "code": {match[1]}, "redirect_uri": {f.redirectURI}, "code_verifier": {verifier},
 				"resource": {testResource},
 			})
 			require.Equal(t, tt.want, got)
+			require.Equal(t, auth.MCPScopeReadWrite, resp.Scope)
 			for range 2 {
 				resp, got = token(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {resp.RefreshToken}, "resource": {testResource}})
 				require.Equal(t, tt.want, got)
@@ -144,9 +148,19 @@ func TestPickedProjectsStayOnTheConnection(t *testing.T) {
 		})
 	}
 
-	refused := consent("projects/a", "not-a-project")
-	require.Contains(t, refused, "error=invalid_request")
-	require.NotRegexp(t, codePattern, refused)
+	for _, refused := range []string{
+		consent(limitedScope, "projects/a", "not-a-project"),
+		consent(limitedScope),
+		consent(auth.MCPScopeReadWrite, "projects/a"),
+	} {
+		require.Contains(t, refused, "error=invalid_request")
+		require.NotRegexp(t, codePattern, refused)
+	}
+
+	// Releases since 3.22.1 check the posted scope with this function alone, and
+	// it is also what checks a scope a client asks for.
+	_, err = canonicalizeScope(limitedScope)
+	require.ErrorContains(t, err, "unknown scope")
 }
 
 func mustAudience(t *testing.T, claims jwt.MapClaims) jwt.ClaimStrings {

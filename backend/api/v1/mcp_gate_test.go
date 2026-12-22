@@ -2008,9 +2008,6 @@ var mcpDenialRequestsUnderReview = map[string]mcpDenialRequestReview{
 	v1connect.SavedQueryServiceUpdateSavedQueryStarProcedure: {
 		[]string{"starred"}, "recorded: a star flag",
 	},
-	v1connect.ProjectServiceListProjectsProcedure: {
-		[]string{"mcp_only"}, "recorded: a listing flag",
-	},
 	v1connect.ProjectServiceSearchProjectsProcedure: {
 		[]string{"mcp_only"}, "recorded: a listing flag",
 	},

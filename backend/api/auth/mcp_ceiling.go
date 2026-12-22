@@ -79,6 +79,10 @@ const MCPProjectLimitNoteHeader = "X-Bytebase-Mcp-Project-Limit-Note"
 // it to decide; it never goes to the agent.
 const MCPHiddenNameHeader = "X-Bytebase-Mcp-Hidden-Name"
 
+// MCPHiddenCauseHeader comes with MCPHiddenNameHeader and holds the
+// MCPProjectLimitCause, as a number.
+const MCPHiddenCauseHeader = "X-Bytebase-Mcp-Hidden-Cause"
+
 // Refusal is what a door tells the caller it is refusing: what is wrong with
 // this workspace's ceiling, and what an admin does about it. Empty for
 // MCPCeilingServes, which refuses nothing.

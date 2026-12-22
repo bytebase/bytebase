@@ -1,20 +1,14 @@
-import * as stylex from "@stylexjs/stylex";
-import { Loader2 } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
+import { X } from "lucide-react";
+import { useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { SearchInput } from "@/components/ui/search-input";
 import {
-  menuRowStateClassName,
-  menuRowStyle,
-} from "@/components/ui/styles.stylex";
+  MCPProjectPagesStatus,
+  MCPProjectPicker,
+  useMCPProjectPages,
+} from "@/components/mcp/MCPProjectPicker";
+import { IconButton } from "@/components/ui/icon-button";
 import { Switch } from "@/components/ui/switch";
-import { usePaginatedSelect } from "@/hooks/usePaginatedSelect";
 import { cn } from "@/lib/utils";
-import { useAppStore } from "@/stores/app";
-import { State } from "@/types/proto-es/v1/common_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { extractProjectResourceName } from "@/utils";
 import { MCPConsentFold } from "./MCPConsentCard";
@@ -36,7 +30,6 @@ export const MCP_CONSENT_PROJECTS_VALUE_ID = "oauth2-consent-projects";
 
 // The authorization endpoint refuses more (maxGrantProjects).
 const MAX_PICKED = 50;
-const PAGE_SIZE = 50;
 
 interface Props {
   readonly value: ConsentProjects;
@@ -67,188 +60,134 @@ export function MCPConsentProjects({ value, onChange }: Props) {
         </span>
       }
     >
-      <ProjectPicker value={value} onChange={onChange} />
+      <ProjectChoice value={value} onChange={onChange} />
     </MCPConsentFold>
   );
 }
 
-function ProjectPicker({ value, onChange }: Props) {
+function ProjectChoice({ value, onChange }: Props) {
   const { t } = useTranslation();
   const helpId = useId();
   const { all, picked } = value;
-  const [query, setQuery] = useState("");
-  // The query the list shown answers, or undefined before the first answer.
-  const [answered, setAnswered] = useState<string>();
-  const [failed, setFailed] = useState(false);
-
-  const fetchPage = useCallback(
-    async (search: string, pageToken: string, signal: AbortSignal) => {
-      setFailed(false);
-      try {
-        const result = await useAppStore.getState().fetchProjectList({
-          signal,
-          filter: { query: search, state: State.ACTIVE },
-          pageSize: PAGE_SIZE,
-          pageToken,
-          mcpOnly: true,
-        });
-        if (!signal.aborted) setAnswered(search);
-        return { items: result.projects, nextPageToken: result.nextPageToken };
-      } catch (error) {
-        if (!signal.aborted) setFailed(true);
-        throw error;
-      }
-    },
-    []
-  );
-  const { items, search, hasMore, loadingMore, loadMore } = usePaginatedSelect({
-    fetchPage,
-  });
-
-  useEffect(() => {
-    void search(query);
-  }, [query, search]);
-
-  const full = picked.length >= MAX_PICKED;
-  const isPicked = (project: Project) =>
-    picked.some(({ name }) => name === project.name);
-  const toggle = (project: Project) =>
-    onChange({
-      all,
-      picked: isPicked(project)
-        ? picked.filter(({ name }) => name !== project.name)
-        : [...picked, project],
-    });
-
-  const empty = answered !== undefined && items.length === 0 && !failed;
-  const rowStyle = stylex.props(menuRowStyle("sm"));
+  const names = picked.map(({ name }) => name);
+  const remove = (removed: string) =>
+    onChange({ all, picked: picked.filter(({ name }) => name !== removed) });
 
   return (
     <div className="flex flex-col gap-y-3">
-      <div className="flex flex-col gap-y-1">
-        <label className="flex w-fit items-center gap-x-3">
-          <span className="text-sm text-main">
-            {t("oauth2.consent.mcp.projects.switch")}
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col gap-y-1">
+          <label className="flex w-fit items-center gap-x-3">
+            <span className="text-sm text-main">
+              {t("oauth2.consent.mcp.projects.switch")}
+            </span>
+            <Switch
+              checked={all}
+              aria-label={t("oauth2.consent.mcp.projects.switch")}
+              aria-describedby={helpId}
+              onCheckedChange={(checked) => onChange({ all: checked, picked })}
+            />
+          </label>
+          <span id={helpId} className="text-xs text-control-light">
+            {all
+              ? t("oauth2.consent.mcp.projects.switch-on")
+              : t("oauth2.consent.mcp.projects.switch-off")}
           </span>
-          <Switch
-            checked={all}
-            aria-label={t("oauth2.consent.mcp.projects.switch")}
-            aria-describedby={helpId}
-            onCheckedChange={(checked) => {
-              // The search box shows only while picking.
-              setQuery("");
-              onChange({ all: checked, picked });
-            }}
+        </div>
+        {!all && (
+          <MCPProjectPicker
+            available
+            max={MAX_PICKED}
+            selected={names}
+            onToggle={(project) =>
+              names.includes(project.name)
+                ? remove(project.name)
+                : onChange({ all, picked: [...picked, project] })
+            }
           />
-        </label>
-        <span id={helpId} className="text-xs text-control-light">
-          {all
-            ? t("oauth2.consent.mcp.projects.switch-on")
-            : t("oauth2.consent.mcp.projects.switch-off")}
-        </span>
+        )}
       </div>
-
-      {!all && !(empty && answered === "") && (
-        <SearchInput
-          value={query}
-          placeholder={t("settings.mcp.policy.projects.search")}
-          aria-label={t("settings.mcp.policy.projects.search")}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      )}
-
-      {items.length > 0 &&
-        (all ? (
-          <ul
-            role="list"
-            aria-label={t("common.projects")}
-            className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-main"
-          >
-            {items.map((project) => (
-              <li key={project.name} className="min-w-0 wrap-anywhere">
-                {project.title}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div
-            role="group"
-            aria-label={t("common.projects")}
-            // On a phone the body is shorter than this, and scrolls by itself.
-            className="sm:max-h-60 sm:overflow-y-auto"
-          >
-            {items.map((project) => {
-              const checked = isPicked(project);
-              return (
-                <label
-                  key={project.name}
-                  className={cn(rowStyle.className, menuRowStateClassName)}
-                  style={rowStyle.style}
-                >
-                  <Checkbox
-                    size="sm"
-                    checked={checked}
-                    disabled={full && !checked}
-                    onCheckedChange={() => toggle(project)}
-                  />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate">{project.title}</span>
-                    <span className="text-xs text-control-light wrap-anywhere">
-                      {extractProjectResourceName(project.name)}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        ))}
-
-      {!all && full && (
-        <p className="text-xs text-control">
-          {t("oauth2.consent.mcp.projects.limit", { max: MAX_PICKED })}
-        </p>
-      )}
-      {answered === undefined && !failed && (
-        <Loader2
-          role="status"
-          aria-label={t("common.loading")}
-          className="size-4 animate-spin text-control-light"
-        />
-      )}
-      {empty && (
-        <p className="text-sm text-control">
-          {answered === ""
-            ? t("oauth2.consent.mcp.projects.none-available")
-            : t("common.no-data")}
-        </p>
-      )}
-      {failed && (
-        <Alert
-          variant="error"
-          description={t("oauth2.consent.mcp.projects.load-failed")}
-          actions={
-            <AlertActions>
-              <AlertRetryButton
-                onClick={() => void (hasMore ? loadMore() : search(query))}
-              >
-                {t("common.retry")}
-              </AlertRetryButton>
-            </AlertActions>
-          }
-        />
-      )}
-      {hasMore && !failed && (
-        <Button
-          type="button"
-          appearance="secondary"
-          size="sm"
-          className="self-start"
-          disabled={loadingMore}
-          onClick={() => void loadMore()}
-        >
-          {loadingMore ? t("common.loading") : t("common.load-more")}
-        </Button>
+      {all && <AvailableProjects />}
+      {!all && picked.length > 0 && (
+        <PickedProjects picked={picked} onRemove={remove} />
       )}
     </div>
+  );
+}
+
+/** A label for each pick, with a button that removes it. */
+function PickedProjects({
+  picked,
+  onRemove,
+}: {
+  readonly picked: readonly Project[];
+  readonly onRemove: (name: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ul
+      role="list"
+      aria-label={t("common.projects")}
+      className="flex flex-wrap gap-1.5"
+    >
+      {picked.map(({ name, title }) => {
+        const shared = picked.some(
+          (other) => other.name !== name && other.title === title
+        );
+        const text = shared
+          ? `${title} (${extractProjectResourceName(name)})`
+          : title;
+        return (
+          <li
+            key={name}
+            className="flex max-w-full items-center rounded-xs bg-control-bg pl-2 text-sm text-main"
+          >
+            <span className="min-w-0 py-1 wrap-anywhere">{text}</span>
+            <IconButton
+              type="button"
+              icon={X}
+              aria-label={t("settings.mcp.policy.projects.remove", {
+                project: text,
+              })}
+              onClick={() => onRemove(name)}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function AvailableProjects() {
+  const { t } = useTranslation();
+  const pages = useMCPProjectPages(true);
+  const { items, answered, failed, search } = pages;
+
+  useEffect(() => {
+    void search("");
+  }, [search]);
+
+  return (
+    <>
+      {items.length > 0 && (
+        <ul
+          role="list"
+          aria-label={t("common.projects")}
+          className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-main"
+        >
+          {items.map((project) => (
+            <li key={project.name} className="min-w-0 wrap-anywhere">
+              {project.title}
+            </li>
+          ))}
+        </ul>
+      )}
+      {answered !== undefined && !failed && items.length === 0 && (
+        <p className="text-sm text-control">
+          {t("settings.mcp.policy.projects.none-available")}
+        </p>
+      )}
+      <MCPProjectPagesStatus pages={pages} query="" />
+    </>
   );
 }

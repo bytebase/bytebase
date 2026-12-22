@@ -165,11 +165,18 @@ test.describe("The permission picked is the permission the connection gets (X4)"
 // D18 to D21: the connection reaches the projects picked, whatever else the
 // person can open.
 test.describe("The projects picked are the projects the connection reaches (X5)", () => {
+  const created: string[] = [];
+  test.afterAll(async () => {
+    for (const name of created) await env.api.deleteProject(name);
+  });
+
   test("one picked project answers and another is refused, also after a refresh", async ({ page }) => {
     await setCapability("READ_WRITE");
     const stamp = Date.now();
     const picked = await env.api.createProject(`mcp-picked-${stamp}`, `MCP picked ${stamp}`);
+    created.push(picked.name);
     const other = await env.api.createProject(`mcp-other-${stamp}`, `MCP other ${stamp}`);
+    created.push(other.name);
     const { verifier, challenge } = pkce();
     await page.goto(authorizeUrl(`projects-${stamp}`, challenge));
 
@@ -179,8 +186,10 @@ test.describe("The projects picked are the projects the connection reaches (X5)"
     await page.getByRole("switch", { name: CONSENT.mcp.projects.switch }).click();
     const allow = page.getByRole("button", { name: CONSENT["allow-access"], exact: true });
     await expect(allow).toBeDisabled();
+    await page.getByRole("button", { name: enUS.settings.mcp.policy.projects.add }).click();
     await page.getByRole("textbox", { name: enUS.settings.mcp.policy.projects.search }).fill(`mcp-picked-${stamp}`);
     await page.getByRole("checkbox", { name: new RegExp(`MCP picked ${stamp}`) }).click();
+    await page.keyboard.press("Escape");
     await expect(toggle).toContainText(`MCP picked ${stamp}`);
 
     const callback = waitForCallback(page);

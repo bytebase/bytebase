@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -188,6 +189,83 @@ func TestMCPGrantProjectsReachEveryCheck(t *testing.T) {
 	stamped, ok := mcpSettingsFromContext(ctx)
 	require.True(t, ok)
 	require.Equal(t, storepb.MCPSetting_READ_WRITE, stamped.GetCapability(), "the workspace's setting is left as stored")
+}
+
+// TestMCPGrantProjectsMeetTheWorkspaceList sends a request for a project of
+// each kind when both the workspace and the grant hold a list.
+func TestMCPGrantProjectsMeetTheWorkspaceList(t *testing.T) {
+	t.Parallel()
+	in := newMCPProjectLimitFixture(context.Background(), t)
+	call := func(workspace, grant []string, project string) error {
+		ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+		ctx = context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: grant}})
+		ctx = withMCPSettings(ctx, store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, workspace, true))
+		_, err := in.WrapUnary(func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
+			return connect.NewResponse(&v1pb.Project{}), nil
+		})(ctx, &specRequest{AnyRequest: connect.NewRequest(&v1pb.GetProjectRequest{Name: "projects/" + project}), procedure: v1connect.ProjectServiceGetProjectProcedure})
+		return err
+	}
+	for _, tc := range []struct {
+		name             string
+		workspace, grant []string
+		reached          bool
+	}{
+		{"on both lists", []string{"allowed", "default-default"}, []string{"allowed"}, true},
+		{"on the workspace's only", []string{"allowed", "default-default"}, []string{"default-default"}, false},
+		{"on the grant's only", []string{"default-default"}, []string{"allowed", "default-default"}, false},
+		{"on neither", []string{"default-default"}, []string{"default-default"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := call(tc.workspace, tc.grant, "allowed")
+			if tc.reached {
+				require.NoError(t, err)
+				return
+			}
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+			require.ErrorContains(t, err, "this workspace or this connection leaves out")
+		})
+	}
+}
+
+// TestMCPProjectLimitNamesItsCause checks what an agent is told by each cause
+// when a list leaves a project out, and when no choice of projects would help.
+func TestMCPProjectLimitNamesItsCause(t *testing.T) {
+	t.Parallel()
+	in := newMCPProjectLimitFixture(context.Background(), t)
+	const pickProjects, leaveAllOn = "choose them on the consent page", "leave all available projects on"
+	for _, tc := range []struct {
+		name             string
+		workspace, grant []string
+		cause            auth.MCPProjectLimitCause
+	}{
+		{"the workspace", []string{"allowed"}, nil, auth.MCPProjectsLimitedByWorkspace},
+		{"the grant", nil, []string{"allowed"}, auth.MCPProjectsLimitedByGrant},
+		{"both", []string{"allowed"}, []string{"allowed"}, auth.MCPProjectsLimitedByEither},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+			ctx = context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: tc.grant}})
+			ctx = withMCPSettings(ctx, store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, tc.workspace, tc.workspace != nil))
+			resp, err := in.WrapUnary(func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
+				return connect.NewResponse(&v1pb.SearchProjectsResponse{Projects: []*v1pb.Project{{Name: "projects/allowed"}, {Name: "projects/excluded"}}}), nil
+			})(ctx, &specRequest{AnyRequest: connect.NewRequest(&v1pb.SearchProjectsRequest{}), procedure: v1connect.ProjectServiceSearchProjectsProcedure})
+			require.NoError(t, err)
+			require.Equal(t, []string{"projects%2Fexcluded"}, resp.Header().Values(auth.MCPHiddenNameHeader))
+			require.Equal(t, strconv.Itoa(int(tc.cause)), resp.Header().Get(auth.MCPHiddenCauseHeader))
+			note := resp.Header().Get(auth.MCPProjectLimitNoteHeader)
+			require.Equal(t, tc.grant != nil, strings.Contains(note, pickProjects), note)
+
+			limit, err := mcpProjectLimitFromContext(ctx)
+			require.NoError(t, err)
+			_, err = in.check(ctx, limit, v1connect.InstanceServiceCreateInstanceProcedure, &v1pb.CreateInstanceRequest{InstanceId: "new"})
+			require.Error(t, err)
+			require.Equal(t, tc.grant != nil, strings.Contains(err.Error(), leaveAllOn), err.Error())
+			require.NotContains(t, err.Error(), pickProjects)
+			require.Equal(t, tc.workspace != nil, strings.Contains(err.Error(), auth.MCPCeilingLocation), err.Error())
+		})
+	}
 }
 
 func TestMCPProjectLimitCheck(t *testing.T) {
@@ -506,13 +584,23 @@ func TestMCPProjectLimitListNote(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			note := (&mcpProjectLimit{}).listNote(mcpProjectLimitTable[tc.procedure], tc.msg)
-			if !tc.noted {
-				require.Empty(t, note)
-				return
+			for _, by := range []struct {
+				cause           auth.MCPProjectLimitCause
+				admin, connects bool
+			}{
+				{auth.MCPProjectsLimitedByWorkspace, true, false},
+				{auth.MCPProjectsLimitedByGrant, false, true},
+				{auth.MCPProjectsLimitedByEither, true, true},
+			} {
+				note := (&mcpProjectLimit{cause: by.cause}).listNote(mcpProjectLimitTable[tc.procedure], tc.msg)
+				if !tc.noted {
+					require.Empty(t, note)
+					continue
+				}
+				require.Contains(t, note, "may be incomplete")
+				require.Equal(t, by.admin, strings.Contains(note, auth.MCPCeilingLocation), note)
+				require.Equal(t, by.connects, strings.Contains(note, "connect again"), note)
 			}
-			require.Contains(t, note, "may be incomplete")
-			require.Contains(t, note, auth.MCPCeilingLocation)
 		})
 	}
 }
@@ -746,6 +834,15 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		})
 	}
+
+	t.Run("a linked server for a connection held to some projects", func(t *testing.T) {
+		t.Parallel()
+		held := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: []string{"allowed"}}})
+		held = withMCPSettings(held, store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, nil, false))
+		err := service.refuseStatementOutsideMCPProjects(held, instance("solo"), nil,
+			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Server: "remote", Database: "orders", Table: "t"}: true}}})
+		require.ErrorContains(t, err, "this connection is limited to selected projects. To allow it, connect again and leave all available projects on")
+	})
 
 	t.Run("a missing or outdated synced schema on a shared instance", func(t *testing.T) {
 		t.Parallel()

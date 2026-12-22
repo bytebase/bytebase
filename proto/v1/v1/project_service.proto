@@ -265,10 +265,6 @@ message ListProjectsRequest {
   // - order_by = "title desc"
   // - order_by = "title asc"
   string order_by = 5;
-
-  // Return only projects the workspace allows MCP to reach. The MCP mode does
-  // not change the result.
-  bool mcp_only = 6;
 }
 
 message ListProjectsResponse {

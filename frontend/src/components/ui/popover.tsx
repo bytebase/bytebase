@@ -17,6 +17,7 @@ function PopoverContent({
   align = "end",
   sideOffset = 4,
   anchor,
+  positionMethod,
   layer = "overlay",
   ref,
   ...props
@@ -25,6 +26,9 @@ function PopoverContent({
   align?: ComponentProps<typeof BasePopover.Positioner>["align"];
   sideOffset?: ComponentProps<typeof BasePopover.Positioner>["sideOffset"];
   anchor?: ComponentProps<typeof BasePopover.Positioner>["anchor"];
+  positionMethod?: ComponentProps<
+    typeof BasePopover.Positioner
+  >["positionMethod"];
   layer?: "overlay" | "agent";
 }) {
   return (
@@ -34,6 +38,7 @@ function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         anchor={anchor}
+        positionMethod={positionMethod}
         className={LAYER_SURFACE_CLASS}
       >
         <BasePopover.Popup

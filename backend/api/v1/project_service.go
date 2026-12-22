@@ -114,11 +114,6 @@ func (s *ProjectService) ListProjects(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	if req.Msg.McpOnly {
-		if filterQ, err = s.mcpProjectsOnly(ctx, filterQ); err != nil {
-			return nil, err
-		}
-	}
 	find.FilterQ = filterQ
 
 	orderByKeys, err := store.GetProjectOrders(req.Msg.OrderBy)
@@ -151,8 +146,9 @@ func (s *ProjectService) ListProjects(ctx context.Context, req *connect.Request[
 }
 
 // mcpProjectsOnly narrows filterQ to the projects the workspace allows MCP to
-// reach.
-func (s *ProjectService) mcpProjectsOnly(ctx context.Context, filterQ *qb.Query) (*qb.Query, error) {
+// reach. Under a list, it also leaves out the ones the user cannot get, so that
+// the page token does not tell them a project they cannot see is on it.
+func (s *ProjectService) mcpProjectsOnly(ctx context.Context, user *store.UserMessage, filterQ *qb.Query) (*qb.Query, error) {
 	settings, err := s.store.GetMCPSettings(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to read the MCP setting"))
@@ -161,7 +157,17 @@ func (s *ProjectService) mcpProjectsOnly(ctx context.Context, filterQ *qb.Query)
 	if !limited {
 		return filterQ, nil
 	}
-	q := qb.Q().Space("project.resource_id = ANY(?)", append([]string{}, projects...))
+	granted, err := s.iamManager.GetProjectsWithPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx), projects)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission"))
+	}
+	visible := []string{}
+	for _, project := range projects {
+		if granted[project] {
+			visible = append(visible, project)
+		}
+	}
+	q := qb.Q().Space("project.resource_id = ANY(?)", visible)
 	if filterQ != nil {
 		q.And("?", filterQ)
 	}
@@ -196,7 +202,7 @@ func (s *ProjectService) SearchProjects(ctx context.Context, req *connect.Reques
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	if req.Msg.McpOnly {
-		if filterQ, err = s.mcpProjectsOnly(ctx, filterQ); err != nil {
+		if filterQ, err = s.mcpProjectsOnly(ctx, user, filterQ); err != nil {
 			return nil, err
 		}
 	}

@@ -449,8 +449,10 @@ catalog read's rows, which needs a rewrite per engine.
   which R5 already refuses. Reporting a view's system objects on SQL Server and Oracle, and a
   materialized view's tables on Oracle, would let views be placed there instead of refused.
 - **The Terraform provider and the docs.**
-- **Connection choices** (a user's own project list) and **Customized** mode, which extend the same
-  setting and gate later. Both keep the mode inside the stored limit.
+- **A user's own project list** is on the connection's grant, not in this setting; see D18 to D21 of
+  [mcp-consent-layout.md](mcp-consent-layout.md).
+- **Customized** mode, which extends the same setting and gate later, and keeps the mode inside the stored
+  limit.
 
 ## Scope
 

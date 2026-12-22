@@ -20,7 +20,6 @@ import esES from "../../../src/locales/es-ES.json";
 import { ActuatorInfoSchema } from "../../../src/types/proto-es/v1/actuator_service_pb";
 import { State } from "../../../src/types/proto-es/v1/common_pb";
 import {
-  ListProjectsResponseSchema,
   ProjectSchema,
   SearchProjectsResponseSchema,
 } from "../../../src/types/proto-es/v1/project_service_pb";
@@ -693,15 +692,15 @@ const PROJECTS = Array.from({ length: 60 }, (_, i) =>
 );
 
 async function answerWithProjects(page: Page) {
-  for (const [method, schema] of [
-    ["ListProjects", ListProjectsResponseSchema],
-    ["SearchProjects", SearchProjectsResponseSchema],
-  ] as const) {
-    await changeAnswer(page, `ProjectService/${method}`, schema, (list) => {
+  await changeAnswer(
+    page,
+    "ProjectService/SearchProjects",
+    SearchProjectsResponseSchema,
+    (list) => {
       list.projects = PROJECTS;
       list.nextPageToken = "";
-    });
-  }
+    }
+  );
 }
 
 test.describe("OAuth2 consent, projects open", () => {
@@ -740,17 +739,56 @@ test.describe("OAuth2 consent, projects open", () => {
         await expect(allow).toBeDisabled();
         await fits();
 
-        await card.getByRole("checkbox", { name: /^W+/ }).click();
-        await expect(toggle).toContainText("WWWW");
-        await expect(allow).toBeEnabled();
+        // I6, with the keyboard alone from the row's toggle to a second pick.
+        const { projects } = messages.settings.mcp.policy;
+        const add = card.getByRole("button", { name: projects.add });
+        await toggle.focus();
+        await page.keyboard.press("Tab");
+        await expect(card.getByRole("switch")).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(add).toBeFocused();
+        await page.keyboard.press("Enter");
+        const panel = page.getByRole("dialog", { name: projects.add });
+        await expect(
+          panel.getByRole("textbox", { name: projects.search })
+        ).toBeFocused();
+        await expect(panel.getByRole("checkbox").first()).toBeVisible();
+        for (const title of [/^Example project 0/, /^W+/]) {
+          await page.keyboard.press("Tab");
+          const box = panel.getByRole("checkbox", { name: title });
+          await expect(box).toBeFocused();
+          await page.keyboard.press("Space");
+          await expect(box).toBeChecked();
+        }
+        const { x, y, right, bottom } = await panel.evaluate((el) =>
+          el.getBoundingClientRect().toJSON()
+        );
+        expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
+        expect(right).toBeLessThanOrEqual(window.width);
+        expect(bottom).toBeLessThanOrEqual(window.height);
         await fits();
 
-        // The keyboard reaches a project past the end of the list's window.
-        const last = card.getByRole("checkbox", { name: /^Example project 59/ });
-        await last.focus();
-        await page.keyboard.press("Space");
-        await expect(last).toBeChecked();
-        await expect(last).toBeInViewport();
+        await page.keyboard.press("Escape");
+        await expect(panel).toBeHidden();
+        await expect(add).toBeFocused();
+        await expect(allow).toBeEnabled();
+        await fits();
+        const removes = card
+          .getByRole("list", { name: messages.common.projects })
+          .getByRole("button");
+        await expect(removes).toHaveCount(2);
+        for (const remove of [removes.first(), removes.last()]) {
+          await page.keyboard.press("Tab");
+          await expect(remove).toBeFocused();
+          await expect(remove).toBeInViewport({ ratio: 1 });
+        }
+        await page.keyboard.press("Tab");
+        await expect(
+          card.getByRole("button", { expanded: false }).last()
+        ).toBeFocused();
+
+        await removes.first().click();
+        await expect(toggle).toContainText("WWWW");
         await fits();
       });
     }

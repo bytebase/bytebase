@@ -11443,7 +11443,6 @@ When paginating, all other parameters provided to `ListProjects` must match the 
 | show_deleted | [bool](#bool) |  | Show deleted projects if specified. |
 | filter | [string](#string) |  | Filter the project. Check filter for SearchProjectsRequest for details. Supports filtering by name, resource_id, state, and labels (e.g., labels.environment == &#34;production&#34;). |
 | order_by | [string](#string) |  | The order by of projects. Support title. The default sorting order is ascending. For example: - order_by = &#34;title&#34; - order_by = &#34;title desc&#34; - order_by = &#34;title asc&#34; |
-| mcp_only | [bool](#bool) |  | Return only projects the workspace allows MCP to reach. The MCP mode does not change the result. |
 
 
 

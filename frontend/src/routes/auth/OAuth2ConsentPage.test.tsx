@@ -77,6 +77,7 @@ vi.mock("@/stores/app", () => ({
 
 vi.mock("@/stores", () => ({
   useAuthStore: mocks.useAuthStore,
+  getCurrentUserV1: mocks.useCurrentUser,
 }));
 
 // Test-only Select stub: Base UI's Select renders its popup through a portal,
@@ -775,21 +776,27 @@ describe("OAuth2ConsentPage", () => {
 
   describe("projects (D18)", () => {
     const P = "oauth2.consent.mcp.projects";
+    const S = "settings.mcp.policy.projects";
     const project = (id: string, title = id.toUpperCase()) => ({ name: `projects/${id}`, title });
     const listOf = (...projects: { name: string; title: string }[]) =>
       mocks.fetchProjectList.mockResolvedValue({ projects, nextPageToken: "" });
     const toggleOf = (container: HTMLElement) =>
       within(container).getByRole("button", { name: /^common\.projects/ });
-    const open = async (container: HTMLElement) => {
-      act(() => toggleOf(container).click());
+    const click = async (element: HTMLElement) => {
+      act(() => element.click());
       await flushPromises();
     };
-    const click = (element: HTMLElement) => act(() => element.click());
+    const open = (container: HTMLElement) => click(toggleOf(container));
     const allSwitch = (container: HTMLElement) => within(container).getByRole("switch");
-    const box = (container: HTMLElement, title: string) =>
-      within(container).getByRole("checkbox", { name: new RegExp(`^${title}`) });
+    const openPanel = (container: HTMLElement) => click(within(container).getByRole("button", { name: `${S}.add` }));
+    // The panel is mounted outside the page.
+    const box = (title: string) => within(document.body).getByRole("checkbox", { name: new RegExp(`^${title}`) });
+    const removeOf = (container: HTMLElement, title: string) =>
+      within(container).getByRole("button", { name: `${S}.remove:${JSON.stringify({ project: title })}` });
     const posted = (container: HTMLElement) =>
       [...container.querySelectorAll<HTMLInputElement>('form input[name="project"]')].map((input) => input.value);
+    const postedScope = (container: HTMLElement) =>
+      container.querySelector<HTMLInputElement>('form input[name="scope"]')?.value;
     const allowOf = (container: HTMLElement) =>
       within(container).getByRole("button", { name: "oauth2.consent.allow-access" });
 
@@ -798,6 +805,7 @@ describe("OAuth2ConsentPage", () => {
       expect(toggleOf(container)).toHaveAttribute("aria-expanded", "false");
       expect(toggleOf(container)).toHaveTextContent(`${P}.all`);
       expect(posted(container)).toEqual([]);
+      expect(postedScope(container)).toBe("mcp:read-write");
       expect(allowOf(container)).toBeEnabled();
       expect(mocks.fetchProjectList).not.toHaveBeenCalled();
       unmount();
@@ -807,13 +815,16 @@ describe("OAuth2ConsentPage", () => {
       listOf(project("a"), project("b"));
       const { container, unmount } = await renderConsent(3);
       await open(container);
-      expect(mocks.fetchProjectList.mock.calls[0][0]).toMatchObject({ mcpOnly: true, filter: { state: 1 } });
+      expect(mocks.fetchProjectList.mock.calls[0][0]).toMatchObject({
+        mcpOnly: true,
+        filter: { state: 1, excludeDefault: false },
+      });
       expect(allSwitch(container)).toHaveAttribute("aria-checked", "true");
       expect(allSwitch(container)).toHaveAccessibleName(`${P}.switch`);
       expect(allSwitch(container)).toHaveAccessibleDescription(`${P}.switch-on`);
       expect(within(container).getByText("A")).toBeInTheDocument();
       expect(within(container).getByText("B")).toBeInTheDocument();
-      expect(within(container).queryByRole("checkbox")).toBeNull();
+      expect(within(container).queryByRole("button", { name: `${S}.add` })).toBeNull();
       unmount();
     });
 
@@ -821,26 +832,30 @@ describe("OAuth2ConsentPage", () => {
       listOf(project("a"), project("b"));
       const { container, unmount } = await renderConsent(4);
       await open(container);
-      click(allSwitch(container));
+      await click(allSwitch(container));
+      expect(allSwitch(container)).toHaveAccessibleDescription(`${P}.switch-off`);
       expect(toggleOf(container)).toHaveTextContent(`${P}.none-picked`);
       expect(allowOf(container)).toBeDisabled();
       expect(allowOf(container)).toHaveAccessibleDescription(new RegExp(`${P}\\.none-picked`));
 
-      click(box(container, "B"));
+      await openPanel(container);
+      await click(box("B"));
       expect(toggleOf(container)).toHaveTextContent(/^common\.projectsB$/);
       expect(posted(container)).toEqual(["projects/b"]);
+      expect(postedScope(container)).toBe("mcp:read-write mcp:selected-projects");
       expect(allowOf(container)).toBeEnabled();
 
-      click(box(container, "A"));
+      await click(box("A"));
       expect(toggleOf(container)).toHaveTextContent('settings.mcp.policy.projects.some:{"count":2}');
       expect(posted(container)).toEqual(["projects/b", "projects/a"]);
 
-      click(box(container, "B"));
+      await click(box("B"));
       expect(posted(container)).toEqual(["projects/a"]);
 
-      click(allSwitch(container));
+      await click(allSwitch(container));
       expect(toggleOf(container)).toHaveTextContent(`${P}.all`);
       expect(posted(container)).toEqual([]);
+      expect(postedScope(container)).toBe("mcp:read-write");
       unmount();
     });
 
@@ -848,27 +863,74 @@ describe("OAuth2ConsentPage", () => {
       listOf(project("a"));
       const { container, unmount } = await renderConsent(4);
       await open(container);
-      click(allSwitch(container));
-      click(box(container, "A"));
-      click(toggleOf(container));
+      await click(allSwitch(container));
+      await openPanel(container);
+      await click(box("A"));
+      await click(toggleOf(container));
       expect(posted(container)).toEqual(["projects/a"]);
       await open(container);
-      expect(box(container, "A")).toHaveAttribute("aria-checked", "true");
+      expect(removeOf(container, "A")).toBeInTheDocument();
       unmount();
     });
 
-    test("stops at 50 and says why", async () => {
+    test("shows every project it posts, whatever the panel lists, and each can be removed", async () => {
+      listOf(project("a"), project("b"));
+      const { container, unmount } = await renderConsent(4);
+      await open(container);
+      await click(allSwitch(container));
+      await openPanel(container);
+      await click(box("A"));
+      await click(box("B"));
+      // The panel now lists neither, as after a search for something else.
+      await openPanel(container);
+      listOf(project("c"));
+      await openPanel(container);
+      expect(within(document.body).queryByRole("checkbox", { name: /^A/ })).toBeNull();
+      expect(posted(container)).toEqual(["projects/a", "projects/b"]);
+      expect(removeOf(container, "B")).toBeInTheDocument();
+      await click(removeOf(container, "A"));
+      expect(posted(container)).toEqual(["projects/b"]);
+      await click(removeOf(container, "B"));
+      expect(posted(container)).toEqual([]);
+      expect(allowOf(container)).toBeDisabled();
+      unmount();
+    });
+
+    test("tells apart two picks with the same title", async () => {
+      listOf(project("a", "Billing"), project("b", "Billing"), project("c"));
+      const { container, unmount } = await renderConsent(4);
+      await open(container);
+      await click(allSwitch(container));
+      await openPanel(container);
+      const boxes = within(document.body).getAllByRole("checkbox");
+      for (const checkbox of boxes) await click(checkbox);
+      const labels = within(container).getByRole("list", {
+        name: "common.projects",
+      });
+      expect(
+        within(labels)
+          .getAllByRole("listitem")
+          .map((label) => label.textContent)
+      ).toEqual(["Billing (a)", "Billing (b)", "C"]);
+      await click(removeOf(container, "Billing (b)"));
+      expect(posted(container)).toEqual(["projects/a", "projects/c"]);
+      expect(removeOf(container, "Billing")).toBeInTheDocument();
+      unmount();
+    });
+
+    test("stops at 50, the most the server takes", async () => {
       listOf(...Array.from({ length: 51 }, (_, i) => project(`p${i}`, `Project ${i}.`)));
       const { container, unmount } = await renderConsent(4);
       await open(container);
-      click(allSwitch(container));
-      for (let i = 0; i < 49; i++) click(box(container, `Project ${i}\\.`));
-      expect(container.textContent).not.toContain(`${P}.limit`);
-      expect(box(container, "Project 50\\.")).not.toHaveAttribute("aria-disabled", "true");
-      click(box(container, "Project 49\\."));
-      expect(container.textContent).toContain(`${P}.limit:{"max":50}`);
-      expect(box(container, "Project 50\\.")).toHaveAttribute("aria-disabled", "true");
-      expect(box(container, "Project 0\\.")).not.toHaveAttribute("aria-disabled", "true");
+      await click(allSwitch(container));
+      await openPanel(container);
+      for (let i = 0; i < 49; i++) await click(box(`Project ${i}\\.`));
+      expect(document.body.textContent).not.toContain(`${S}.limit`);
+      expect(box("Project 50\\.")).not.toHaveAttribute("aria-disabled", "true");
+      await click(box("Project 49\\."));
+      expect(document.body.textContent).toContain(`${S}.limit:{"max":50}`);
+      expect(box("Project 50\\.")).toHaveAttribute("aria-disabled", "true");
+      expect(box("Project 0\\.")).not.toHaveAttribute("aria-disabled", "true");
       expect(posted(container)).toHaveLength(50);
       unmount();
     });
@@ -876,7 +938,7 @@ describe("OAuth2ConsentPage", () => {
     test("says so when no project is available, and can still connect", async () => {
       const { container, unmount } = await renderConsent(4);
       await open(container);
-      expect(container.textContent).toContain(`${P}.none-available`);
+      expect(container.textContent).toContain(`${S}.none-available`);
       expect(allowOf(container)).toBeEnabled();
       unmount();
     });
@@ -885,16 +947,17 @@ describe("OAuth2ConsentPage", () => {
       mocks.fetchProjectList.mockRejectedValueOnce(new Error("unavailable"));
       const { container, unmount } = await renderConsent(4);
       await open(container);
-      expect(container.textContent).toContain(`${P}.load-failed`);
-      expect(container.textContent).not.toContain(`${P}.none-available`);
-      click(allSwitch(container));
+      expect(container.textContent).toContain(`${S}.load-failed`);
+      expect(container.textContent).not.toContain(`${S}.none-available`);
+      await click(allSwitch(container));
       expect(allSwitch(container)).toHaveAttribute("aria-checked", "false");
+      mocks.fetchProjectList.mockRejectedValueOnce(new Error("unavailable"));
+      await click(allSwitch(container));
 
       listOf(project("a"));
-      click(within(container).getByRole("button", { name: "common.retry" }));
-      await flushPromises();
-      expect(container.textContent).not.toContain(`${P}.load-failed`);
-      expect(box(container, "A")).toBeInTheDocument();
+      await click(within(container).getByRole("button", { name: "common.retry" }));
+      expect(container.textContent).not.toContain(`${S}.load-failed`);
+      expect(within(container).getByText("A")).toBeInTheDocument();
       unmount();
     });
 
@@ -904,8 +967,7 @@ describe("OAuth2ConsentPage", () => {
         .mockResolvedValueOnce({ projects: [project("b")], nextPageToken: "" });
       const { container, unmount } = await renderConsent(4);
       await open(container);
-      click(within(container).getByRole("button", { name: "common.load-more" }));
-      await flushPromises();
+      await click(within(container).getByRole("button", { name: "common.load-more" }));
       expect(mocks.fetchProjectList.mock.calls[1][0]).toMatchObject({ mcpOnly: true, pageToken: "next" });
       expect(within(container).getByText("B")).toBeInTheDocument();
       expect(within(container).queryByRole("button", { name: "common.load-more" })).toBeNull();

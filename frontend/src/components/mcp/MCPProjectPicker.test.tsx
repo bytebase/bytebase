@@ -1,0 +1,148 @@
+import { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Project } from "@/types/proto-es/v1/project_service_pb";
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const mocks = vi.hoisted(() => ({ fetchProjectList: vi.fn() }));
+
+const project = (id: string) => ({ name: `projects/${id}`, title: id });
+
+vi.mock("@/stores/app", () => {
+  const state = {
+    fetchProjectList: mocks.fetchProjectList,
+    getProjectByName: () => ({ name: "projects/default", title: "Default" }),
+    serverInfo: { defaultProject: "projects/default" },
+  };
+  return {
+    useAppStore: Object.assign(
+      (selector: (s: unknown) => unknown) => selector(state),
+      { getState: () => state }
+    ),
+  };
+});
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+  initReactI18next: { type: "3rdParty", init: () => {} },
+}));
+
+const P = "settings.mcp.policy.projects";
+let MCPProjectPicker: typeof import("./MCPProjectPicker").MCPProjectPicker;
+let root: ReturnType<typeof createRoot>;
+
+const flush = () =>
+  act(async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
+const button = (text: string) =>
+  [...document.body.querySelectorAll<HTMLElement>("button")].find((n) =>
+    n.textContent?.includes(text)
+  );
+const click = async (text: string) => {
+  await act(async () => button(text)?.click());
+  await flush();
+};
+const searchFor = async (text: string) => {
+  const input = document.body.querySelector<HTMLInputElement>("input");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, text);
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+};
+const rows = () =>
+  [...document.body.querySelectorAll('[role="checkbox"]')].map(
+    (box) => box.closest("label")?.querySelector(".truncate")?.textContent
+  );
+
+function Harness({ available }: { available: boolean }) {
+  const [selected, setSelected] = useState<string[]>([]);
+  return (
+    <MCPProjectPicker
+      available={available}
+      selected={selected}
+      onToggle={({ name }: Project) => setSelected([...selected, name])}
+    />
+  );
+}
+
+const openPanel = async (available: boolean) => {
+  await act(async () => root.render(<Harness available={available} />));
+  await click(`${P}.add`);
+};
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  mocks.fetchProjectList.mockResolvedValue({ projects: [project("a")] });
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  ({ MCPProjectPicker } = await import("./MCPProjectPicker"));
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = "";
+});
+
+describe("MCPProjectPicker", () => {
+  test("offers every project, the default one last, or only the available ones", async () => {
+    await openPanel(false);
+    expect(mocks.fetchProjectList.mock.lastCall?.[0]).toMatchObject({
+      mcpOnly: false,
+      filter: { excludeDefault: true },
+    });
+    expect(rows()).toEqual(["a", "Default"]);
+
+    await act(async () => root.render(null));
+    await openPanel(true);
+    expect(mocks.fetchProjectList.mock.lastCall?.[0]).toMatchObject({
+      mcpOnly: true,
+      filter: { excludeDefault: false },
+    });
+    // The server did not list the default project, so it is not available.
+    expect(rows()).toEqual(["a"]);
+  });
+
+  test("a search with no match can be cleared", async () => {
+    await openPanel(true);
+    mocks.fetchProjectList.mockResolvedValue({ projects: [] });
+    await searchFor("zzz");
+    expect(document.body.textContent).toContain("common.no-data");
+    expect(document.body.textContent).not.toContain(`${P}.none-available`);
+
+    mocks.fetchProjectList.mockResolvedValue({ projects: [project("a")] });
+    await click(`${P}.clear-search`);
+    expect(document.body.querySelector("input")?.value).toBe("");
+    expect(rows()).toEqual(["a"]);
+  });
+
+  test("says when no project is available, with no search to clear", async () => {
+    mocks.fetchProjectList.mockResolvedValue({ projects: [] });
+    await openPanel(true);
+    expect(document.body.textContent).toContain(`${P}.none-available`);
+    expect(button(`${P}.clear-search`)).toBeUndefined();
+  });
+
+  test("a failed load says so and is retried with the same search", async () => {
+    await openPanel(true);
+    mocks.fetchProjectList.mockRejectedValueOnce(new Error("unavailable"));
+    await searchFor("b");
+    expect(document.body.textContent).toContain(`${P}.load-failed`);
+
+    mocks.fetchProjectList.mockResolvedValue({ projects: [project("b")] });
+    await click("common.retry");
+    expect(mocks.fetchProjectList.mock.lastCall?.[0].filter.query).toBe("b");
+    expect(document.body.textContent).not.toContain(`${P}.load-failed`);
+    expect(rows()).toEqual(["b"]);
+  });
+});

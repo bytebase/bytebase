@@ -168,17 +168,19 @@ describe("fetchProjectList", () => {
   });
 
   test.each([true, false])(
-    "asks for only the projects MCP may reach, when listing is %s",
+    "searches for the projects MCP may reach, when listing is %s",
     async (canList) => {
       mocks.hasWorkspacePermissionV2.mockReturnValue(canList);
-      const method = canList ? mocks.listProjects : mocks.searchProjects;
-      method.mockResolvedValue({ projects: [], nextPageToken: "" });
-      await createStore().fetchProjectList({ mcpOnly: true });
-      await createStore().fetchProjectList({});
-      expect(method.mock.calls.map(([request]) => request.mcpOnly)).toEqual([
-        true,
-        false,
-      ]);
+      mocks.searchProjects.mockResolvedValue({
+        projects: [project("a")],
+        nextPageToken: "",
+      });
+      expect(await createStore().fetchProjectList({ mcpOnly: true })).toEqual({
+        projects: [project("a")],
+        nextPageToken: "",
+      });
+      expect(mocks.searchProjects.mock.calls[0][0].mcpOnly).toBe(true);
+      expect(mocks.listProjects).not.toHaveBeenCalled();
     }
   );
 

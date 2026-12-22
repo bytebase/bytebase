@@ -282,24 +282,39 @@ decide by.
 | The choice | The toggle shows | Opened |
 |---|---|---|
 | All, as on load | "All available" | The switch on, then the names of the available projects |
-| Some, one picked | The project's title | The switch off, then the same projects as checkboxes, with a search box |
+| Some, one picked | The project's title | The switch off, "Add projects" beside it, then a label for each pick |
 | Some, several picked | "N projects" | Same |
-| Some, none picked | "Pick at least one", as an error | Same; Allow access is disabled and refers to this line |
+| Some, none picked | "Pick at least one", as an error | The switch off and "Add projects"; Allow access is disabled and refers to this line |
 
+- **Picking works as on the admin's MCP page** (Peter Zhu, 2026-12-22), with the same component. "Add
+  projects" opens a panel with a search box and a checkbox for each available project. The panel stays at
+  its button and inside the window while the picks make the page taller.
+- **Each pick is a small label with a button that removes it** (Peter Zhu, 2026-12-22), under the switch
+  and wrapping like the names shown while it is on. The admin page keeps its table. In a 375px window three
+  picks took 265px as a table and take about 114px as labels, and the body has about 170px there. Considered
+  and not taken: a two-row box that scrolls, which hides most picks, and one line of names, which cuts them
+  off and needs the panel to remove one. A long name wraps, and picks that share a title also show their ID.
+- **Every project the form posts is on the page,** whatever the search holds and however many pages are
+  loaded: the list of picks comes from the picks, never from the search.
+- **The names under the switch are never a search's result,** since only the panel searches.
 - **"Available" means projects the workspace allows MCP to reach and this person can open.** The page
   lists only those, so it shows the result and not the policy: it does not say that a project was left
   out, nor name one. A person with none available sees that said, and can still connect.
 - **The switch reads "All available projects", with "Includes projects you can access later."** Off, the
-  line reads "Only the projects you pick." It is on by default: that is what a connection gets today, and most people have no reason to narrow it.
+  line reads "Only the projects you pick." It is on by default: that is what a connection gets today,
+  and most people have no reason to narrow it.
 - **At most 50 can be picked.** The access token carries the list on every request, and proxies commonly
   refuse a header line over 8 KB; 50 IDs of the longest kind stay under it. At 50 the other checkboxes
-  are disabled and a line says why.
-- **A list that fails to load** says so with a retry, and leaves the switch usable.
+  are disabled and a line in the panel says why.
+- **A list that fails to load** says so with a retry, in the panel too, and leaves the switch usable. A
+  search with no match offers to clear it.
 
-**D19 · The page reads the available projects with `ListProjects` or `SearchProjects`,** as every
-project selector does, with a new request field `mcp_only`: only projects the workspace allows MCP to
-reach. `SearchProjects` returns only projects the caller may open, so a member still cannot learn the
-name of an allowed project they cannot see. That is why actuator info leaves the list out.
+**D19 · The page reads the available projects with `SearchProjects`,** with a new request field
+`mcp_only`: only projects the workspace allows MCP to reach. `SearchProjects` returns only projects the
+caller may open. `ListProjects` does not serve this: it needs only `bb.projects.list`, which a custom role
+can hold without `bb.projects.get`. Under a workspace list, the caller's permission is checked on that list
+before paging, so neither the rows nor the page token tell a member that a project they cannot see is
+allowed. That is why actuator info leaves the list out.
 
 **D20 · The form posts one `project` field for each picked project, and none for all.** The grant
 stores IDs. The authorization endpoint refuses a malformed name and more than 50, and drops
@@ -319,8 +334,22 @@ message OAuth2ProjectLimit {
 ```
 
 Every release since 3.22.1 refuses a grant with no resource, before consuming it, and asks the client
-to sign in again (`legacyGrantFailure`). An access token already issued is still served without the
-limit by an old replica until the upgrade ends, as for the mode.
+to sign in again (`legacyGrantFailure`).
+
+The approval itself can reach such a server too, while an upgrade runs both releases: it would ignore
+`project` and store a grant with no limit, for good. So a form that posts projects also posts the scope
+`mcp:selected-projects` beside the mode. An old server refuses a scope it does not know, and the client
+gets an error instead of a wider connection. The authorization endpoint takes the two only together, and
+the marker is never stored, advertised, or accepted from a client.
+
+| The approval reaches | The code or refresh token reaches | Result |
+|---|---|---|
+| The new release | The new release | Held to the picks |
+| The new release | An old one | Refused; the person connects again |
+| An old one | Neither: no code is issued | Refused; the person connects again |
+
+An access token already issued is still served without the limit by an old replica until the upgrade
+ends, as for the mode.
 
 **D21 · Every MCP call is held to the projects both the workspace and the grant allow.** The grant's
 list goes through the limit of [mcp-allowed-projects.md](mcp-allowed-projects.md), with the same rules:
@@ -332,7 +361,7 @@ list goes through the limit of [mcp-allowed-projects.md](mcp-allowed-projects.md
 | Selected projects | None stored | The workspace's, and follows it |
 | Selected projects | Some | Those in both. None in both reaches none, never all |
 
-- **One place decides:** `mcpProjectLimitFromContext` in `backend/api/v1/mcp_project_limit.go`, which the
+- **One place decides:** `newMCPProjectLimit` in `backend/api/v1/mcp_project_limit.go`, which the
   interceptor, the statement check, the change check and the check before a confirmation all use. The
   workspace's setting is stamped unchanged, as for the mode (D15).
 - **The rules bring their refusals.** On an instance shared with a project outside the limit, a
@@ -340,7 +369,9 @@ list goes through the limit of [mcp-allowed-projects.md](mcp-allowed-projects.md
   syncs, and statements whose databases cannot be placed.
 - **A refusal names its cause,** as in D16. Held by the workspace alone, it reads as today. Held by the
   grant alone, it says the connection was not approved for the project and that connecting again lets
-  the person choose it. Held by both, it says both. The note on a filtered list follows the same rule.
+  the person choose it. Held by both, it says both. The note on a filtered list, and a database name
+  that matches only what was left out, follow the same rule. What is refused under any limit, such as
+  adding an instance, says to leave all available projects on, since no pick would allow it.
 - **Server info tells an MCP caller `SELECTED_PROJECTS`** when either limits it, and still no list.
 - **The list is part of the session's identity** (`sessionFingerprint`), so a grant approved anew with
   other projects cannot continue a session opened under the old one.
@@ -352,7 +383,7 @@ list goes through the limit of [mcp-allowed-projects.md](mcp-allowed-projects.md
 | Read-write workspace, Read and write selected (as opened) | Title, workspace, account | Permission choice, summary all "Read and write", "All 13" | Caption, caution, name line (D10), Cancel, Allow access |
 | Read-write workspace, Read only selected | Same | Permission choice, summary all "Read only", "N of 13" | Caption, name line (D10), Cancel, Allow access |
 | Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", summary, "N of 13" | Caption, name line (D10), Cancel, Allow access |
-| Projects opened, any of the above | Same | The switch, then the available projects (D18) | Same; Allow access disabled while none is picked |
+| Projects opened, any of the above | Same | The switch, then the available projects or the picks (D18) | Same; Allow access disabled while none is picked |
 | MCP disabled | Title, description, workspace, account | Its two lines | Close, ask-an-admin line |
 | Policy unreadable | Title, description, workspace, account | The error line, with Check again inside it where there is one, then its one line | Close |
 | Loading, error | Today's card | | |
@@ -384,7 +415,8 @@ One PR: this doc first, then the code.
     list; the access token, the delegated credential and `DelegatedGrant` carry it; `mcp_project_limit*.go`
     apply it. Tests: each row of D21's table as a pure-function test, and through the interceptor with a
     project of each kind; the refusal's three wordings; a config with a list read by the old release's
-    rule; the list surviving a refresh; `mcp_only` leaving out a project the caller cannot open.
+    rule; the list surviving a refresh; the form's scope refused by the old release's rule, and projects and marker
+    refused apart; `mcp_only` leaving out a project the caller cannot open, from the page token too.
   - `backend/tests`: each test mints the grant for the layer it tests. `mintMCPOAuthToken` consents
     to `mcp:read-write`, so a write succeeds or is refused later (ACL, masking, the workspace). The
     grant's own refusal is tested at the gate, clamp and confirm layers above and in the browser.

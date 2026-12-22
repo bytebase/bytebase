@@ -40,7 +40,7 @@ const (
 	MCPProjectsLimitedByWorkspace MCPProjectLimitCause = iota
 	// MCPProjectsLimitedByGrant is the projects picked on the consent page.
 	MCPProjectsLimitedByGrant
-	// MCPProjectsLimitedByEither is both, or not known which.
+	// MCPProjectsLimitedByEither is both, so either may keep a project out.
 	MCPProjectsLimitedByEither
 )
 
@@ -70,10 +70,17 @@ func (c MCPProjectLimitCause) Limits() string {
 
 // WayOut is a sentence, without its period, that says who can change the limit.
 func (c MCPProjectLimitCause) WayOut() string {
-	const (
-		admin  = "A workspace admin chooses the projects MCP may reach under " + MCPCeilingLocation
-		person = "To reach it, connect again and choose the project on the consent page"
-	)
+	return c.wayOutWith("To reach other projects, connect again and choose them on the consent page")
+}
+
+// WayOutOfAnyLimit is WayOut for what is refused under any limit, whichever
+// projects it holds.
+func (c MCPProjectLimitCause) WayOutOfAnyLimit() string {
+	return c.wayOutWith("To allow it, connect again and leave all available projects on")
+}
+
+func (c MCPProjectLimitCause) wayOutWith(person string) string {
+	const admin = "A workspace admin chooses the projects MCP may reach under " + MCPCeilingLocation
 	switch c {
 	case MCPProjectsLimitedByGrant:
 		return person

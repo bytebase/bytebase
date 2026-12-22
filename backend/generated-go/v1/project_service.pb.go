@@ -257,10 +257,7 @@ type ListProjectsRequest struct {
 	// - order_by = "title"
 	// - order_by = "title desc"
 	// - order_by = "title asc"
-	OrderBy string `protobuf:"bytes,5,opt,name=order_by,json=orderBy,proto3" json:"order_by,omitempty"`
-	// Return only projects the workspace allows MCP to reach. The MCP mode does
-	// not change the result.
-	McpOnly       bool `protobuf:"varint,6,opt,name=mcp_only,json=mcpOnly,proto3" json:"mcp_only,omitempty"`
+	OrderBy       string `protobuf:"bytes,5,opt,name=order_by,json=orderBy,proto3" json:"order_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -328,13 +325,6 @@ func (x *ListProjectsRequest) GetOrderBy() string {
 		return x.OrderBy
 	}
 	return ""
-}
-
-func (x *ListProjectsRequest) GetMcpOnly() bool {
-	if x != nil {
-		return x.McpOnly
-	}
-	return false
 }
 
 type ListProjectsResponse struct {
@@ -1742,15 +1732,14 @@ const file_v1_project_service_proto_rawDesc = "" +
 	"\x05names\x18\x01 \x03(\tB\x1d\xe2A\x01\x02\xfaA\x16\n" +
 	"\x14bytebase.com/ProjectR\x05names\"L\n" +
 	"\x18BatchGetProjectsResponse\x120\n" +
-	"\bprojects\x18\x01 \x03(\v2\x14.bytebase.v1.ProjectR\bprojects\"\xc2\x01\n" +
+	"\bprojects\x18\x01 \x03(\v2\x14.bytebase.v1.ProjectR\bprojects\"\xa7\x01\n" +
 	"\x13ListProjectsRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\x12!\n" +
 	"\fshow_deleted\x18\x03 \x01(\bR\vshowDeleted\x12\x16\n" +
 	"\x06filter\x18\x04 \x01(\tR\x06filter\x12\x19\n" +
-	"\border_by\x18\x05 \x01(\tR\aorderBy\x12\x19\n" +
-	"\bmcp_only\x18\x06 \x01(\bR\amcpOnly\"p\n" +
+	"\border_by\x18\x05 \x01(\tR\aorderBy\"p\n" +
 	"\x14ListProjectsResponse\x120\n" +
 	"\bprojects\x18\x01 \x03(\v2\x14.bytebase.v1.ProjectR\bprojects\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xc4\x01\n" +

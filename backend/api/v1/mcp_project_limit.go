@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -233,6 +234,7 @@ func (in *mcpProjectLimitInterceptor) WrapUnary(next connect.UnaryFunc) connect.
 		}
 		for _, name := range entry.filter(resp.Any(), limit.allows) {
 			resp.Header().Add(auth.MCPHiddenNameHeader, url.PathEscape(name))
+			resp.Header().Set(auth.MCPHiddenCauseHeader, strconv.Itoa(int(limit.cause)))
 		}
 		if note := limit.listNote(entry, req.Any()); note != "" {
 			resp.Header().Set(auth.MCPProjectLimitNoteHeader, note)
@@ -286,7 +288,7 @@ func (l *mcpProjectLimit) allows(projectID string) bool {
 }
 
 // mcpProjectLimitFromContext returns the limit the MCP gate admitted this
-// request under, or nil under all projects.
+// request under, or nil when neither the workspace nor the grant sets one.
 func mcpProjectLimitFromContext(ctx context.Context) (*mcpProjectLimit, error) {
 	settings, ok := mcpSettingsFromContext(ctx)
 	if !ok {
@@ -323,15 +325,15 @@ func NewMCPProjectLimitCheck(stores *store.Store) func(ctx context.Context, work
 }
 
 func (l *mcpProjectLimit) refusal(procedure string) error {
-	return l.refusalBecause(procedure, "it reaches a project")
+	return l.refusalBecause(procedure, "it reaches a project", l.cause.WayOut())
 }
 
 // refusalBecause takes a reason that ends in a project, which the limit's cause
 // completes.
-func (l *mcpProjectLimit) refusalBecause(procedure, reason string) error {
+func (l *mcpProjectLimit) refusalBecause(procedure, reason, wayOut string) error {
 	return connect.NewError(connect.CodePermissionDenied, errors.Errorf(
 		"%s is not available to this MCP session because %s %s. %s",
-		procedure, reason, l.cause.KeptOut(), l.cause.WayOut()))
+		procedure, reason, l.cause.KeptOut(), wayOut))
 }
 
 func (in *mcpProjectLimitInterceptor) check(ctx context.Context, limit *mcpProjectLimit, procedure string, msg any) (mcpProjectLimitEntry, error) {
@@ -340,7 +342,7 @@ func (in *mcpProjectLimitInterceptor) check(ctx context.Context, limit *mcpProje
 		return entry, limit.refusal(procedure)
 	}
 	if entry.refused != "" {
-		return entry, limit.refusalBecause(procedure, entry.refused)
+		return entry, limit.refusalBecause(procedure, entry.refused, limit.cause.WayOutOfAnyLimit())
 	}
 	resources, err := populateRawResources(ctx, in.store, msg, procedure)
 	if err != nil {

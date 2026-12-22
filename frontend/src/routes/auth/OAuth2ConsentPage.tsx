@@ -51,6 +51,10 @@ import { MCPConsentUndisclosed } from "./MCPConsentUndisclosed";
 const AUTHORIZE_URL = "/api/oauth2/authorize";
 const CAUTION_ID = "oauth2-consent-caution";
 
+// Beside the project fields, so that a server too old to read them refuses the
+// approval instead of storing one that reaches every project (D20).
+const PROJECT_LIMIT_SCOPE = "mcp:selected-projects";
+
 export function OAuth2ConsentPage() {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(true);
@@ -408,7 +412,15 @@ export function OAuth2ConsentPage() {
             value={codeChallengeMethod}
           />
           <Input type="hidden" name="resource" value={resource} />
-          <Input type="hidden" name="scope" value={postedScope} />
+          <Input
+            type="hidden"
+            name="scope"
+            value={
+              projects.all
+                ? postedScope
+                : `${postedScope} ${PROJECT_LIMIT_SCOPE}`
+            }
+          />
           {!projects.all &&
             projects.picked.map(({ name }) => (
               <Input key={name} type="hidden" name="project" value={name} />
