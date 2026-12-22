@@ -88,8 +88,10 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **Re-checking an issue's approval is served.**
 - **Each newly served action joins one of the four capability categories.**
 - **A risky action, such as deleting a project, asks the user to confirm first.**
-- **Customized mode comes after the rest of P0 and P1.** It is important and less urgent. Setup for
-  each AI tool and connection choices come after Customized.
+- **Customized mode is P0 and follows wider Read-write, which it depends on.** Once Read-write serves
+  more, an admin needs a way to allow only part of it. Setup for each AI tool and connection choices
+  come after Customized.
+- **Skipping confirmations depends on wider Read-write,** which adds to the actions that ask.
 - **Priority follows the user journey.** What blocks the journey, or blocks MCP use from growing, is P0.
   What hurts the experience badly, or may come to block, is P1.
 - **Priority belongs to each enhancement,** not to a group of them.
@@ -117,13 +119,13 @@ one of its sub-issues.
 | Allowed projects ([BYT-10805](https://linear.app/bytebase/issue/BYT-10805)) | Admin allows it | P0 | A customer cannot roll MCP out without it |
 | Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Change and approve | P0 | A customer's unattended agents stop at every approval |
 | Wider Read-write | Change and approve | P0 | MCP refuses 103 of the 223 API methods in every mode. A customer's agent could not classify columns across many tables, and no setting allows it |
+| Customized mode ([BYT-10829](https://linear.app/bytebase/issue/BYT-10829)) | Admin allows it | P0 | Wider Read-write adds many actions to every workspace on Read-write, and an admin cannot allow only some of them. Agents also cannot propose changes unless the admin allows direct writes |
 | Antigravity plugin and server list ([BYT-10828](https://linear.app/bytebase/issue/BYT-10828)) | Set up | P1 | Setup is a hand-edited config file, while other database tools install from Antigravity's Marketplace |
 | Short consent page ([BYT-10827](https://linear.app/bytebase/issue/BYT-10827)) | Sign in | P1 | The page is long, the buttons can be off screen, the AI tool's name is easy to miss, and the user cannot ask for less than the workspace allows |
 | Confirming in Claude Desktop ([BYT-10624](https://linear.app/bytebase/issue/BYT-10624)) | Change and approve | P1 | The user has to leave for the console |
 | Picker and form display ([BYT-10573](https://linear.app/bytebase/issue/BYT-10573)) | Read data | P1 | A folded picker looks as if it has no options |
 | Serve protocol 2026-07-28 ([BYT-10734](https://linear.app/bytebase/issue/BYT-10734)) | Keep using it | P1 | A client that stops falling back would lose access |
 | Registry listing ([BYT-10055](https://linear.app/bytebase/issue/BYT-10055)) | Set up | P1 | People looking for a database MCP server do not find Bytebase |
-| Customized mode ([BYT-10829](https://linear.app/bytebase/issue/BYT-10829)) | Admin allows it | P1 | Agents cannot propose changes unless the admin also allows direct writes |
 | Setup for each AI tool ([BYT-10593](https://linear.app/bytebase/issue/BYT-10593)) | Set up | P2 | Tools people use are missing from the page |
 | Connection choices ([BYT-10830](https://linear.app/bytebase/issue/BYT-10830)) | Sign in | P2 | Every connection reaches all the projects the admin allows, and nothing can be chosen before sign-in |
 | Require a read-only data source ([BYT-10622](https://linear.app/bytebase/issue/BYT-10622)) | Admin allows it | P2 | There is a workaround |
@@ -296,7 +298,9 @@ gains a check that the grant was approved, for every caller.
 - **Updates that replace a whole value.** `UpdateDatabaseCatalog` erases whatever the request leaves
   out, so an agent that sends part of a catalog removes the semantic types that masking uses.
 
-### Customized mode (P1)
+### Customized mode (P0)
+
+Customized depends on wider Read-write, whose rows it switches, and follows it at once.
 
 The capability rows in [mcp-capability-ladder.md](mcp-capability-ladder.md) become checkboxes, and
 the server gets a table from each row to its methods, which the gate reads. Today that table exists
@@ -713,12 +717,12 @@ Each enhancement is one pull request: its design doc, backend and pages.
 | 1 | Antigravity: add its tab | P0 | Now |
 | 2 | Allowed projects: design doc, setting, enforcement and settings page | P0 | This plan is approved |
 | 6 | Short consent page: design doc, title, summary, folded full list, and the permission choice with its enforcement | P1 | Any time, before 4 |
-| 4 | Skipping confirmations: design doc, address options in sign-in, setting, enforcement, settings page, Connect option and consent page | P0 | Design doc: now. Build: 2 and 6 |
 | 17 | Wider Read-write: design doc with a row and a confirmation rule for every newly served method, then the method classes, confirmations, project-limit rules and page rows | P0 | Design doc: now |
+| 4 | Skipping confirmations: design doc, address options in sign-in, setting, enforcement, settings page, Connect option and consent page | P0 | Design doc: now. Build: 2, 6 and 17 |
+| 9 | Customized: design doc, row table, enforcement, settings page and consent page | P0 | 2, 6 and 17 |
 | 7 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 4 |
 | 13 | Tool labels for registries | P1 | Any time |
 | 14 | Antigravity plugin: design doc, plugin, and the Remote Agents callback once tested | P1 | 1 |
-| 9 | Customized: design doc, row table, enforcement, settings page and consent page | P1 | 2 and 6 |
 | 8 | Setup: tool tests, connector and failed sign-in log | P2 | 1 |
 | 15 | The "via MCP" label: design doc, stored origin and pages | P2 | Any time |
 | 16 | Access change note: design doc, what a session last saw, and the note on every tool | P2 | 2 |
@@ -727,10 +731,11 @@ Each enhancement is one pull request: its design doc, backend and pages.
 The rows are in the order the work starts, and a number is a name that stays when the order changes.
 There is no 3, 5, 10 or 12: each was the pages of the pull request before it, and is now part of it.
 The short consent page (6) comes before skipping confirmations (4), which adds a row to it.
-Customized (9) follows the other P0 and P1 pull requests. Setup (8) and connection choices (11) follow
-Customized. The "via MCP" label (15) needs none of the others. The access change note (16) follows
-allowed projects (2). Wider Read-write (17) adds to the actions that ask, which skipping confirmations
-(4) lists, and to the rows that Customized (9) switches.
+Wider Read-write (17) comes before skipping confirmations (4) and Customized (9), which both depend on
+it: it adds to the actions that ask, which 4 lists, and to the rows that 9 switches. The list in 4 is
+final once the design doc of 17 is. Customized follows wider Read-write at once, so that an admin can
+allow only part of what it adds. Setup (8) and connection choices (11) follow Customized. The "via MCP"
+label (15) needs none of the others. The access change note (16) follows allowed projects (2).
 
 The picker's display has an owner and its own issue. Confirming in Claude Desktop is counted after its
 trial. The Antigravity Marketplace listing is a submission to Google, not a pull request.
