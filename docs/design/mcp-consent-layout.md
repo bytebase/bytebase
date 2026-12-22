@@ -309,8 +309,8 @@ decide by.
   refuse a header line over 8 KB; 50 IDs of the longest kind stay under it. At 50 the other checkboxes
   are disabled and a line in the panel says why.
 - **A list that fails to load** says so with a retry, in the panel too, and leaves the switch usable. A
-  search with no match offers to clear it. A new search drops the previous one's rows at once, so nothing
-  can be checked that does not match it.
+  search with no match offers to clear it. The previous rows go when a new search
+  starts, not when it is answered.
 
 **D19 · The page reads the available projects with `SearchProjects`,** with a new request field
 `mcp_only`: only projects the workspace allows MCP to reach. `SearchProjects` returns only projects the
