@@ -101,7 +101,6 @@ These meet a rule or come close to one, and do not ask:
 |---|---|
 | Change who their own saved query is shared with | The user shares SQL they wrote; it opens no data |
 | Create a project with a title and labels | It has no databases yet; moving one in asks. The user becomes its owner, as in the console. Each other setting it carries asks as changing it would |
-| Test a webhook at its stored address | The address was confirmed, or set in the console, and over MCP the message names the webhook by its ID. A title could carry data out, and changing one does not ask |
 | List Neon branches | The user's own Neon key goes to Neon, and nothing is stored |
 | Export the audit log | It returns the same entries as searching it |
 | File an access or role request that waits for an approver | Nothing is granted until a person approves |
@@ -197,7 +196,7 @@ request alone, by these parts of it:
 | A setting's name | Which row, by the settings table below. For the workspace profile, the update mask too |
 | An issue's type | Filing a role request, or another issue |
 | Policy type | Which policy row. `CreatePolicy` carries the type in its body; `UpdatePolicy` and `DeletePolicy` in the policy's name. An `UpdatePolicy` whose body names another type is refused, because one that creates the policy follows the body |
-| An inline value or a typed address | A stored connection or webhook, or one from the request |
+| An inline value | A stored connection, or one from the request |
 | A batch's items | Each item's kinds, together |
 
 These methods carry too little to settle a kind. For them the table returns the possible kinds, the
@@ -336,7 +335,7 @@ policies for data access", the row that holds that switch today.
 | `ProjectService/UndeleteProject` | `manage_projects`: task runs that were waiting when the project was archived start again | Project, and the targets of those task runs, as for running a task (R7) |
 | `ProjectService/AddWebhook`, `RemoveWebhook` | `manage_projects` | Project |
 | `ProjectService/UpdateWebhook` | – for only the title · otherwise `manage_projects` | Project |
-| `ProjectService/TestWebhook` | – for the stored address · `manage_projects` for one in the request | Project |
+| `ProjectService/TestWebhook` | `manage_projects`, for a stored address too: the message carries titles that an agent can change without asking | Project |
 
 ### Accounts, people and sign-in (WRITE)
 
@@ -379,13 +378,13 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 | Workspace administration | `manage_databases` | Manage databases and database groups | A database's project, environment or labels; database groups |
 | Workspace administration | `manage_projects` | Manage projects | A project's rules, such as self-approval and required checks, its export destination and webhooks; archiving, restoring or deleting it |
 | Workspace administration | `manage_service_accounts` | Manage service accounts and workload identities | Creating, changing, re-keying, deleting or restoring one, and the project role a new CI identity is created with |
-| Workspace administration | `manage_workspace_settings` | Manage workspace settings | The workspace profile, except its sign-in and query fields |
+| Workspace administration | `manage_workspace_settings` | Manage workspace settings | The workspace profile, except what the settings table puts under sign-in or data access |
 | Workspace administration | `manage_connected_services` | Manage connected services | The AI, chat app, mail and export settings, and testing mail |
 | Workspace administration | `manage_members` | Manage users, members and groups | Which roles a user, group or account holds, in the workspace or a project, except the role a new CI identity is created with; groups; a role request that is granted at once; deleting or restoring a user |
 | Workspace administration | `manage_roles` | Manage custom roles | What a custom role allows. Giving a role to someone is the line above |
 | Workspace administration | `manage_sign_in` | Manage sign-in | Sign-in providers and testing one, sign-in rules, the directory sync token |
 | Workspace administration | `manage_change_policies` | Manage policies for database changes | Approval rules for database changes, SQL review, rollout policies and environments |
-| Workspace administration | `manage_data_policies` | Manage policies for data access | Approval rules for access and role requests; masking rules, semantic types and data classification; a column's classification; query limits; a project's "Allow access grants" |
+| Workspace administration | `manage_data_policies` | Manage policies for data access | Approval rules for access and role requests; masking rules, semantic types and data classification; a column's classification; query limits; the longest access request and role grant; a project's "Allow access grants" |
 
 **One row has two.** "Approve or reject issues" keeps the two names skipping confirmations gives it.
 An admin who lets an agent approve database changes unattended would otherwise also let it approve
