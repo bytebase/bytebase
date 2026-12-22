@@ -4672,6 +4672,54 @@ describe("AgentInput", () => {
       }
     });
 
+    test("sends a follow-up to an answer from another page after waiting", async () => {
+      enableAsynchronousRunRecovery();
+      const { store, chat } = await seed("error");
+      const answer = store.addMessage({ chatId: chat.id, role: "assistant", content: "The original page", metadata: { route: "/original" } })!;
+      store.setDraft(chat.id, { text: "My next question", followUpSourceId: answer.id });
+      publishSqlEditor({ version: 1, project: "projects/orders" });
+      const release = await holdLease(chat.id);
+      const view = renderIntoContainer(<AgentInput />);
+      view.render();
+      try {
+        await press(view.container, "Enter");
+        await act(release);
+        await waitForLeaseRelease(chat.id);
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+        expect(sent(chat.id)).toEqual(["My next question"]);
+      } finally {
+        view.unmount();
+      }
+    });
+
+    test("keeps a run that another tab paused before this tab heard of it", async () => {
+      enableAsynchronousRunRecovery();
+      const { store, chat } = await seed("error");
+      await store.flushRunPersistence();
+      const key = getAgentStateKey(store.workspaceName!, store.userEmail!)!;
+      const other = createAgentStore().getState();
+      other.setWorkspaceName(store.workspaceName!, store.userEmail!);
+      const root = other.getMessages(chat.id).findLast(({ role }) => role === "user")!;
+      await withAgentRunLease(key, chat.id, async () => {
+        await other.beginChatRun(chat.id, root.id, { page: { path: "/demo", title: "Demo" }, references: [], runMode: "default" });
+        await other.pauseChatRun(chat.id, { ...other.getChat(chat.id)!.runCheckpoint!, startupComplete: true, suspension: "token-limit" });
+      });
+      const { runId } = other.getChat(chat.id)!;
+      expect(runId).toBeTruthy();
+      expect(store.getChat(chat.id)?.runId).not.toBe(runId);
+      const view = renderIntoContainer(<AgentInput />);
+      view.render();
+      try {
+        await press(view.container, "Enter");
+        await waitForLeaseRelease(chat.id);
+        expect(sent(chat.id)).toEqual([]);
+        expect(store.getChat(chat.id)).toMatchObject({ runId, runCheckpoint: { suspension: "token-limit" } });
+        expect(store.getDraft(chat.id).text).toBe("My next question");
+      } finally {
+        view.unmount();
+      }
+    });
+
     test("keeps the message when the lease is not free within a second", async () => {
       enableAsynchronousRunRecovery();
       const { store, chat } = await seed("interruption");

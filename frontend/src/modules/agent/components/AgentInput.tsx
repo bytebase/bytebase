@@ -3795,6 +3795,8 @@ export function AgentInput({
     const draft = chat ? store.getDraft(chat.id) : store.landingDraft;
     if (!hasAsk && draft.queuedSqlPage === null) return;
     const sourceId = draft.followUpSourceId;
+    // The submitted page can be the one a restored or follow-up draft came from.
+    const livePath = getCurrentPageSnapshot().path;
     const currentPage = hasAsk
       ? (getCurrentPageSnapshot() as AgentChatSnapshot)
       : chat && sourceId !== undefined
@@ -4065,11 +4067,13 @@ export function AgentInput({
         !isCurrentChatScope(store, chatId) ||
         lastUserMessageId() !== previousMessageId ||
         !isEqual(currentDraft, submittedDraft) ||
-        getCurrentPageSnapshot().path !== currentPage.path
+        getCurrentPageSnapshot().path !== livePath
       )
         return;
     }
     return withChatRunSegment(chatId, async (lease) => {
+      // Another tab may have paused the chat before letting go of the lease.
+      store.syncState();
       const owned = useAgentStore.getState().getChat(chatId);
       if (
         !owned ||
