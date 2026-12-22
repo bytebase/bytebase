@@ -349,7 +349,7 @@ func TestMCPAuthMiddlewareAudienceMatrix(t *testing.T) {
 
 	mintResourceToken := func(t *testing.T, resource string) string {
 		t.Helper()
-		token, err := auth.GenerateOAuth2AccessToken("test@example.com", "client-A", "ws-test", resource, "", secret, time.Hour)
+		token, err := auth.GenerateOAuth2AccessToken("test@example.com", "client-A", "ws-test", resource, "", nil, secret, time.Hour)
 		require.NoError(t, err)
 		return token
 	}

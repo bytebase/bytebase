@@ -101,7 +101,9 @@ type OAuth2RefreshTokenConfig struct {
 	Resource string `protobuf:"bytes,1,opt,name=resource,proto3" json:"resource,omitempty"`
 	// The single mode consented to, normalized from the client's requested scope
 	// set to its maximum. Empty means no scope was requested.
-	Scope         string `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`
+	Scope string `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`
+	// Present when the grant is held to some projects.
+	ProjectLimit  *OAuth2ProjectLimit `protobuf:"bytes,3,opt,name=project_limit,json=projectLimit,proto3" json:"project_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -150,6 +152,70 @@ func (x *OAuth2RefreshTokenConfig) GetScope() string {
 	return ""
 }
 
+func (x *OAuth2RefreshTokenConfig) GetProjectLimit() *OAuth2ProjectLimit {
+	if x != nil {
+		return x.ProjectLimit
+	}
+	return nil
+}
+
+// OAuth2ProjectLimit holds a grant to the projects picked at consent. The
+// grant's resource moves in here and the config's own is left empty: a release
+// that does not know this message refuses a grant with no resource, where it
+// would otherwise drop the projects and issue an unlimited one.
+type OAuth2ProjectLimit struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Resource string                 `protobuf:"bytes,1,opt,name=resource,proto3" json:"resource,omitempty"`
+	// Project resource IDs. None reaches no project, never all of them.
+	Projects      []string `protobuf:"bytes,2,rep,name=projects,proto3" json:"projects,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OAuth2ProjectLimit) Reset() {
+	*x = OAuth2ProjectLimit{}
+	mi := &file_store_oauth2_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OAuth2ProjectLimit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OAuth2ProjectLimit) ProtoMessage() {}
+
+func (x *OAuth2ProjectLimit) ProtoReflect() protoreflect.Message {
+	mi := &file_store_oauth2_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OAuth2ProjectLimit.ProtoReflect.Descriptor instead.
+func (*OAuth2ProjectLimit) Descriptor() ([]byte, []int) {
+	return file_store_oauth2_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *OAuth2ProjectLimit) GetResource() string {
+	if x != nil {
+		return x.Resource
+	}
+	return ""
+}
+
+func (x *OAuth2ProjectLimit) GetProjects() []string {
+	if x != nil {
+		return x.Projects
+	}
+	return nil
+}
+
 type OAuth2AuthorizationCodeConfig struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	RedirectUri         string                 `protobuf:"bytes,1,opt,name=redirect_uri,json=redirectUri,proto3" json:"redirect_uri,omitempty"`
@@ -161,14 +227,16 @@ type OAuth2AuthorizationCodeConfig struct {
 	Resource string `protobuf:"bytes,4,opt,name=resource,proto3" json:"resource,omitempty"`
 	// The single mode consented to, normalized from the client's requested scope
 	// set to its maximum. Empty means no scope was requested.
-	Scope         string `protobuf:"bytes,5,opt,name=scope,proto3" json:"scope,omitempty"`
+	Scope string `protobuf:"bytes,5,opt,name=scope,proto3" json:"scope,omitempty"`
+	// Present when the grant is held to some projects.
+	ProjectLimit  *OAuth2ProjectLimit `protobuf:"bytes,6,opt,name=project_limit,json=projectLimit,proto3" json:"project_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OAuth2AuthorizationCodeConfig) Reset() {
 	*x = OAuth2AuthorizationCodeConfig{}
-	mi := &file_store_oauth2_proto_msgTypes[2]
+	mi := &file_store_oauth2_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -180,7 +248,7 @@ func (x *OAuth2AuthorizationCodeConfig) String() string {
 func (*OAuth2AuthorizationCodeConfig) ProtoMessage() {}
 
 func (x *OAuth2AuthorizationCodeConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_oauth2_proto_msgTypes[2]
+	mi := &file_store_oauth2_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -193,7 +261,7 @@ func (x *OAuth2AuthorizationCodeConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OAuth2AuthorizationCodeConfig.ProtoReflect.Descriptor instead.
 func (*OAuth2AuthorizationCodeConfig) Descriptor() ([]byte, []int) {
-	return file_store_oauth2_proto_rawDescGZIP(), []int{2}
+	return file_store_oauth2_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *OAuth2AuthorizationCodeConfig) GetRedirectUri() string {
@@ -231,6 +299,13 @@ func (x *OAuth2AuthorizationCodeConfig) GetScope() string {
 	return ""
 }
 
+func (x *OAuth2AuthorizationCodeConfig) GetProjectLimit() *OAuth2ProjectLimit {
+	if x != nil {
+		return x.ProjectLimit
+	}
+	return nil
+}
+
 var File_store_oauth2_proto protoreflect.FileDescriptor
 
 const file_store_oauth2_proto_rawDesc = "" +
@@ -242,16 +317,21 @@ const file_store_oauth2_proto_rawDesc = "" +
 	"\rredirect_uris\x18\x02 \x03(\tR\fredirectUris\x12\x1f\n" +
 	"\vgrant_types\x18\x03 \x03(\tR\n" +
 	"grantTypes\x12;\n" +
-	"\x1atoken_endpoint_auth_method\x18\x04 \x01(\tR\x17tokenEndpointAuthMethod\"L\n" +
+	"\x1atoken_endpoint_auth_method\x18\x04 \x01(\tR\x17tokenEndpointAuthMethod\"\x95\x01\n" +
 	"\x18OAuth2RefreshTokenConfig\x12\x1a\n" +
 	"\bresource\x18\x01 \x01(\tR\bresource\x12\x14\n" +
-	"\x05scope\x18\x02 \x01(\tR\x05scope\"\xcf\x01\n" +
+	"\x05scope\x18\x02 \x01(\tR\x05scope\x12G\n" +
+	"\rproject_limit\x18\x03 \x01(\v2\".bytebase.store.OAuth2ProjectLimitR\fprojectLimit\"L\n" +
+	"\x12OAuth2ProjectLimit\x12\x1a\n" +
+	"\bresource\x18\x01 \x01(\tR\bresource\x12\x1a\n" +
+	"\bprojects\x18\x02 \x03(\tR\bprojects\"\x98\x02\n" +
 	"\x1dOAuth2AuthorizationCodeConfig\x12!\n" +
 	"\fredirect_uri\x18\x01 \x01(\tR\vredirectUri\x12%\n" +
 	"\x0ecode_challenge\x18\x02 \x01(\tR\rcodeChallenge\x122\n" +
 	"\x15code_challenge_method\x18\x03 \x01(\tR\x13codeChallengeMethod\x12\x1a\n" +
 	"\bresource\x18\x04 \x01(\tR\bresource\x12\x14\n" +
-	"\x05scope\x18\x05 \x01(\tR\x05scopeB\x8e\x01\n" +
+	"\x05scope\x18\x05 \x01(\tR\x05scope\x12G\n" +
+	"\rproject_limit\x18\x06 \x01(\v2\".bytebase.store.OAuth2ProjectLimitR\fprojectLimitB\x8e\x01\n" +
 	"\x12com.bytebase.storeB\vOauth2ProtoP\x01Z\x12generated-go/store\xa2\x02\x03BSX\xaa\x02\x0eBytebase.Store\xca\x02\x0eBytebase\\Store\xe2\x02\x1aBytebase\\Store\\GPBMetadata\xea\x02\x0fBytebase::Storeb\x06proto3"
 
 var (
@@ -266,18 +346,21 @@ func file_store_oauth2_proto_rawDescGZIP() []byte {
 	return file_store_oauth2_proto_rawDescData
 }
 
-var file_store_oauth2_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_store_oauth2_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_store_oauth2_proto_goTypes = []any{
 	(*OAuth2ClientConfig)(nil),            // 0: bytebase.store.OAuth2ClientConfig
 	(*OAuth2RefreshTokenConfig)(nil),      // 1: bytebase.store.OAuth2RefreshTokenConfig
-	(*OAuth2AuthorizationCodeConfig)(nil), // 2: bytebase.store.OAuth2AuthorizationCodeConfig
+	(*OAuth2ProjectLimit)(nil),            // 2: bytebase.store.OAuth2ProjectLimit
+	(*OAuth2AuthorizationCodeConfig)(nil), // 3: bytebase.store.OAuth2AuthorizationCodeConfig
 }
 var file_store_oauth2_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	2, // 0: bytebase.store.OAuth2RefreshTokenConfig.project_limit:type_name -> bytebase.store.OAuth2ProjectLimit
+	2, // 1: bytebase.store.OAuth2AuthorizationCodeConfig.project_limit:type_name -> bytebase.store.OAuth2ProjectLimit
+	2, // [2:2] is the sub-list for method output_type
+	2, // [2:2] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_store_oauth2_proto_init() }
@@ -291,7 +374,7 @@ func file_store_oauth2_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_oauth2_proto_rawDesc), len(file_store_oauth2_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -11,7 +11,9 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
+	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
@@ -31,12 +33,75 @@ const mcpResourcePath = "/mcp"
 // it (auth.RefuseMCPMethodByCeiling).
 var scopeLadder = []string{auth.MCPScopeReadOnly, auth.MCPScopeReadWrite}
 
-// grantParams is the validated resource/scope pair consented for one grant.
+// maxGrantProjects bounds the projects one grant can be held to. The access
+// token carries them in a header on every request, and proxies commonly refuse a
+// header line over 8 KB. The consent page stops at the same number.
+const maxGrantProjects = 50
+
+// maxGrantProjectIDLength is above the 63 characters a new project's ID can
+// have, since an older project's may not follow today's rule.
+const maxGrantProjectIDLength = 100
+
+// grantParams is what one grant was consented for.
 type grantParams struct {
 	// resource is canonical or empty.
 	resource string
 	// scope is the single mode the requested scope set resolved to, or empty.
 	scope string
+	// projects are the IDs of the projects picked, or nil when the person did
+	// not limit the connection.
+	projects []string
+}
+
+// storedGrant is the grant half of an authorization code's or a refresh token's
+// stored config.
+type storedGrant interface {
+	GetResource() string
+	GetScope() string
+	GetProjectLimit() *storepb.OAuth2ProjectLimit
+}
+
+func grantFromStore(config storedGrant) grantParams {
+	grant := grantParams{resource: config.GetResource(), scope: config.GetScope()}
+	if limit := config.GetProjectLimit(); limit != nil {
+		grant.resource = limit.GetResource()
+		// Not nil even when empty: a limit with no project reaches none.
+		grant.projects = append([]string{}, limit.GetProjects()...)
+	}
+	return grant
+}
+
+// stored returns the resource and project limit to store. The resource is in
+// only one of them; storepb.OAuth2ProjectLimit says why.
+func (g grantParams) stored() (string, *storepb.OAuth2ProjectLimit) {
+	if g.projects == nil {
+		return g.resource, nil
+	}
+	return "", &storepb.OAuth2ProjectLimit{Resource: g.resource, Projects: g.projects}
+}
+
+// parseGrantProjects reads the consent form's project fields, one name each, or
+// nil when there is none. Whether a project is available is not checked: a grant
+// only narrows, so one the workspace or the person's roles refuse stays refused.
+func parseGrantProjects(values url.Values) ([]string, error) {
+	names := values["project"]
+	if len(names) == 0 {
+		return nil, nil
+	}
+	projects := make([]string, 0, len(names))
+	for _, name := range names {
+		project, err := common.GetProjectID(name)
+		if err != nil || len(project) > maxGrantProjectIDLength {
+			return nil, errors.Errorf("invalid project %q", name)
+		}
+		projects = append(projects, project)
+	}
+	slices.Sort(projects)
+	projects = slices.Compact(projects)
+	if len(projects) > maxGrantProjects {
+		return nil, errors.Errorf("a connection can be limited to at most %d projects, got %d", maxGrantProjects, len(projects))
+	}
+	return projects, nil
 }
 
 // oauth2Failure carries an RFC 6749 error code plus a description so a helper
@@ -52,9 +117,9 @@ type oauth2Failure struct {
 }
 
 // parseGrantParams extracts and validates the `resource` (RFC 8707) and `scope`
-// (RFC 6749) parameters of an authorization request. Both parameters are
-// optional, and a value that is present is validated strictly; multiple
-// occurrences of either are rejected.
+// (RFC 6749) parameters of an authorization request, and the projects the
+// consent page posts. All are optional, and a value that is present is validated
+// strictly; multiple occurrences of resource or scope are rejected.
 //
 // The resulting grant is always resource-bound (P1a PR 3): the stored resource
 // becomes the access token's audience, so a client that omits `resource`
@@ -76,6 +141,11 @@ func (s *Service) parseGrantParams(ctx context.Context, values url.Values, works
 		return grantParams{}, &oauth2Failure{code: "invalid_scope", description: err.Error()}
 	}
 
+	projects, err := parseGrantProjects(values)
+	if err != nil {
+		return grantParams{}, &oauth2Failure{code: "invalid_request", description: err.Error()}
+	}
+
 	// Every consent needs the trusted external URL now that every grant is
 	// bound. GetEffectiveExternalURL reports "not configured" as an error, never
 	// as an empty string. Fail closed with the actionable setup error, never
@@ -88,13 +158,13 @@ func (s *Service) parseGrantParams(ctx context.Context, values url.Values, works
 	}
 
 	if resource == "" {
-		return grantParams{resource: externalURL + mcpResourcePath, scope: scope}, nil
+		return grantParams{resource: externalURL + mcpResourcePath, scope: scope, projects: projects}, nil
 	}
 	canonical, err := validateResource(resource, externalURL)
 	if err != nil {
 		return grantParams{}, &oauth2Failure{code: "invalid_target", description: err.Error()}
 	}
-	return grantParams{resource: canonical, scope: scope}, nil
+	return grantParams{resource: canonical, scope: scope, projects: projects}, nil
 }
 
 // checkConsentedResource verifies a token request's `resource` against the value

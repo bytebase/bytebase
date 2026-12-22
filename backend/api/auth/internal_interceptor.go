@@ -85,6 +85,7 @@ func authenticateDelegated(header http.Header, procedure, secret string) (*Deleg
 	authContext.DelegatedGrant = &common.DelegatedGrant{
 		Scope:         cred.Scope,
 		Resource:      cred.Resource,
+		Projects:      cred.Projects,
 		ClientID:      cred.ClientID,
 		CorrelationID: cred.CorrelationID,
 	}

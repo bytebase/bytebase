@@ -141,6 +141,7 @@
 - [store/oauth2.proto](#store_oauth2-proto)
     - [OAuth2AuthorizationCodeConfig](#bytebase-store-OAuth2AuthorizationCodeConfig)
     - [OAuth2ClientConfig](#bytebase-store-OAuth2ClientConfig)
+    - [OAuth2ProjectLimit](#bytebase-store-OAuth2ProjectLimit)
     - [OAuth2RefreshTokenConfig](#bytebase-store-OAuth2RefreshTokenConfig)
   
 - [store/plan_check_run.proto](#store_plan_check_run-proto)
@@ -2374,6 +2375,7 @@ result with no thread state never does.
 | code_challenge_method | [string](#string) |  |  |
 | resource | [string](#string) |  | The canonical resource URI (RFC 8707) this grant is bound to, validated at consent time against the configured external URL. Empty for clients that omit the resource parameter. |
 | scope | [string](#string) |  | The single mode consented to, normalized from the client&#39;s requested scope set to its maximum. Empty means no scope was requested. |
+| project_limit | [OAuth2ProjectLimit](#bytebase-store-OAuth2ProjectLimit) |  | Present when the grant is held to some projects. |
 
 
 
@@ -2398,6 +2400,25 @@ result with no thread state never does.
 
 
 
+<a name="bytebase-store-OAuth2ProjectLimit"></a>
+
+### OAuth2ProjectLimit
+OAuth2ProjectLimit holds a grant to the projects picked at consent. The
+grant&#39;s resource moves in here and the config&#39;s own is left empty: a release
+that does not know this message refuses a grant with no resource, where it
+would otherwise drop the projects and issue an unlimited one.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| resource | [string](#string) |  |  |
+| projects | [string](#string) | repeated | Project resource IDs. None reaches no project, never all of them. |
+
+
+
+
+
+
 <a name="bytebase-store-OAuth2RefreshTokenConfig"></a>
 
 ### OAuth2RefreshTokenConfig
@@ -2411,6 +2432,7 @@ grant can gain fields without a schema migration.
 | ----- | ---- | ----- | ----------- |
 | resource | [string](#string) |  | The canonical resource URI (RFC 8707) this grant is bound to, validated at consent time against the configured external URL. Empty for clients that omit the resource parameter. |
 | scope | [string](#string) |  | The single mode consented to, normalized from the client&#39;s requested scope set to its maximum. Empty means no scope was requested. |
+| project_limit | [OAuth2ProjectLimit](#bytebase-store-OAuth2ProjectLimit) |  | Present when the grant is held to some projects. |
 
 
 

@@ -35,7 +35,7 @@ func callInternalUnary(t *testing.T, authHeader string) (nextCalled bool, err er
 func TestInternalInterceptorRejectsPublicTokens(t *testing.T) {
 	webToken, err := GenerateAccessToken("demo@example.com", "ws-test", testSecret, time.Hour)
 	require.NoError(t, err)
-	mcpToken, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "mcp:read-only", testSecret, time.Hour)
+	mcpToken, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "mcp:read-only", nil, testSecret, time.Hour)
 	require.NoError(t, err)
 
 	for name, header := range map[string]string{

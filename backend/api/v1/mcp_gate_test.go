@@ -2008,6 +2008,12 @@ var mcpDenialRequestsUnderReview = map[string]mcpDenialRequestReview{
 	v1connect.SavedQueryServiceUpdateSavedQueryStarProcedure: {
 		[]string{"starred"}, "recorded: a star flag",
 	},
+	v1connect.ProjectServiceListProjectsProcedure: {
+		[]string{"mcp_only"}, "recorded: a listing flag",
+	},
+	v1connect.ProjectServiceSearchProjectsProcedure: {
+		[]string{"mcp_only"}, "recorded: a listing flag",
+	},
 	v1connect.SubscriptionServiceVerifyCheckoutSessionProcedure: {
 		[]string{"session_id"},
 		"session_id is annotated SENSITIVE: it is the handle inside the Stripe Checkout URL, and the response that mints it is redacted the same way",

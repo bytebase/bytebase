@@ -100,6 +100,96 @@ func newMCPProjectLimitFixture(ctx context.Context, t *testing.T) *mcpProjectLim
 	return &mcpProjectLimitInterceptor{store: stores}
 }
 
+func TestNewMCPProjectLimit(t *testing.T) {
+	t.Parallel()
+	const byWorkspace, byGrant = "this workspace keeps out of MCP", "this connection was not approved for"
+	for _, tc := range []struct {
+		name string
+		// workspace is nil under all projects, grant when the person picked none.
+		workspace, grant []string
+		// want is nil where nothing is limited.
+		want   []string
+		reason string
+	}{
+		{name: "neither"},
+		{name: "the workspace", workspace: []string{"a", "b"}, want: []string{"a", "b"}, reason: byWorkspace},
+		{name: "the workspace, with no project left", workspace: []string{}, want: []string{}, reason: byWorkspace},
+		{name: "the grant", grant: []string{"a"}, want: []string{"a"}, reason: byGrant},
+		{name: "the grant, with none", grant: []string{}, want: []string{}, reason: byGrant},
+		{name: "both", workspace: []string{"a", "b"}, grant: []string{"b", "c"}, want: []string{"b"}, reason: "this workspace or this connection leaves out"},
+		{name: "both, with none in common", workspace: []string{"a"}, grant: []string{"b"}, want: []string{}, reason: "this workspace or this connection leaves out"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			limit := newMCPProjectLimit("default", store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, tc.workspace, tc.workspace != nil), tc.grant)
+			if tc.want == nil {
+				require.Nil(t, limit)
+				return
+			}
+			require.NotNil(t, limit)
+			require.Equal(t, tc.want, limit.projects)
+			require.False(t, limit.allows("unknown"))
+			err := limit.refusal("Method")
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+			require.ErrorContains(t, err, "it reaches a project "+tc.reason)
+			if tc.workspace != nil {
+				require.ErrorContains(t, err, auth.MCPCeilingLocation)
+			} else {
+				require.NotContains(t, err.Error(), "admin", "an admin cannot widen a connection")
+			}
+			if tc.grant != nil {
+				require.ErrorContains(t, err, "connect again")
+			} else {
+				require.NotContains(t, err.Error(), "connect again")
+			}
+		})
+	}
+}
+
+// TestMCPGrantProjectsReachEveryCheck holds a connection approved for one
+// project to it in a workspace that allows every project, at each place that
+// applies the limit.
+func TestMCPGrantProjectsReachEveryCheck(t *testing.T) {
+	t.Parallel()
+	in := newMCPProjectLimitFixture(context.Background(), t)
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	ctx = context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: []string{"allowed"}}})
+	everyProject := &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}
+	ctx = withMCPSettings(ctx, everyProject)
+	const reason = "this connection was not approved for"
+
+	call := func(request *connect.Request[v1pb.GetDatabaseRequest]) error {
+		_, err := in.WrapUnary(func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
+			return connect.NewResponse(&v1pb.Database{}), nil
+		})(ctx, &specRequest{AnyRequest: request, procedure: v1connect.DatabaseServiceGetDatabaseProcedure})
+		return err
+	}
+	require.NoError(t, call(connect.NewRequest(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/orders"})))
+	err := call(connect.NewRequest(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"}))
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	require.ErrorContains(t, err, reason)
+
+	statement := (&SQLService{store: in.store}).refuseStatementOutsideMCPProjects(ctx,
+		&store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL}}, nil,
+		[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "payroll", Table: "t"}: true}}})
+	require.ErrorContains(t, statement, reason)
+
+	instance, database := "shared", "payroll"
+	require.ErrorContains(t, refuseRolloutTasksOutsideMCPProjects(ctx, in.store, []*store.TaskMessage{{InstanceID: instance, DatabaseName: &database}}), reason)
+
+	check := NewMCPProjectLimitCheck(in.store)
+	update := &v1pb.UpdateProjectRequest{Project: &v1pb.Project{Name: "projects/excluded"}}
+	require.NoError(t, check(context.Background(), "default", everyProject, nil, v1connect.ProjectServiceUpdateProjectProcedure, update))
+	require.ErrorContains(t, check(context.Background(), "default", everyProject, []string{"allowed"}, v1connect.ProjectServiceUpdateProjectProcedure, update), reason)
+
+	told := actuatorMCPSetting(ctx, nil, "default")
+	require.Equal(t, v1pb.MCPSetting_SELECTED_PROJECTS, told.GetProjectScope())
+	require.Empty(t, told.GetAllowedProjects())
+	stamped, ok := mcpSettingsFromContext(ctx)
+	require.True(t, ok)
+	require.Equal(t, storepb.MCPSetting_READ_WRITE, stamped.GetCapability(), "the workspace's setting is left as stored")
+}
+
 func TestMCPProjectLimitCheck(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
@@ -326,8 +416,8 @@ func TestMCPProjectLimitCheckForTools(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			require.NoError(t, check(ctx, "default", &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}, tc.procedure, tc.request), "all projects")
-			err := check(ctx, "default", limited, tc.procedure, tc.request)
+			require.NoError(t, check(ctx, "default", &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}, nil, tc.procedure, tc.request), "all projects")
+			err := check(ctx, "default", limited, nil, tc.procedure, tc.request)
 			if tc.want == "" {
 				require.NoError(t, err)
 				return
@@ -416,7 +506,7 @@ func TestMCPProjectLimitListNote(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			note := mcpProjectLimitTable[tc.procedure].listNote(tc.msg)
+			note := (&mcpProjectLimit{}).listNote(mcpProjectLimitTable[tc.procedure], tc.msg)
 			if !tc.noted {
 				require.Empty(t, note)
 				return

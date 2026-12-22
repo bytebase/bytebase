@@ -34,7 +34,8 @@ type mcpProjectLimitEntry struct {
 	// sharedInstance refuses a request on an instance that holds a database
 	// of a project not allowed (R4).
 	sharedInstance bool
-	// refused, when set, is why the method is refused under selected projects.
+	// refused, when set, is why the method is refused under selected projects,
+	// up to the project the limit's cause completes.
 	refused string
 	// filter removes items of projects not allowed from the response (R2) and
 	// returns their names.
@@ -91,7 +92,7 @@ var mcpProjectLimitTable = map[string]mcpProjectLimitEntry{
 
 	v1connect.InstanceServiceGetInstanceProcedure:        mcpLimitWorkspace,
 	v1connect.InstanceServiceListInstancesProcedure:      mcpLimitWorkspace,
-	v1connect.InstanceServiceCreateInstanceProcedure:     {refused: "a new instance can hold databases of a project this workspace keeps out of MCP"},
+	v1connect.InstanceServiceCreateInstanceProcedure:     {refused: "a new instance can hold databases of a project"},
 	v1connect.InstanceServiceSyncInstanceProcedure:       {workspace: true, sharedInstance: true},
 	v1connect.InstanceServiceBatchSyncInstancesProcedure: {workspace: true, sharedInstance: true},
 
@@ -233,7 +234,7 @@ func (in *mcpProjectLimitInterceptor) WrapUnary(next connect.UnaryFunc) connect.
 		for _, name := range entry.filter(resp.Any(), limit.allows) {
 			resp.Header().Add(auth.MCPHiddenNameHeader, url.PathEscape(name))
 		}
-		if note := entry.listNote(req.Any()); note != "" {
+		if note := limit.listNote(entry, req.Any()); note != "" {
 			resp.Header().Set(auth.MCPProjectLimitNoteHeader, note)
 		}
 		return resp, nil
@@ -249,10 +250,35 @@ func (*mcpProjectLimitInterceptor) WrapStreamingHandler(next connect.StreamingHa
 	return next
 }
 
-// mcpProjectLimit is the set of projects a request may reach.
+// mcpProjectLimit is the set of projects a request may reach: the ones both the
+// workspace's setting and the connection's grant allow.
 type mcpProjectLimit struct {
 	workspace string
 	projects  []string
+	cause     auth.MCPProjectLimitCause
+}
+
+// newMCPProjectLimit returns the limit settings and a grant's projects make
+// together, or nil when neither limits. grantProjects is nil for a grant that
+// follows the workspace.
+func newMCPProjectLimit(workspace string, settings *storepb.MCPSetting, grantProjects []string) *mcpProjectLimit {
+	allowed, limited := store.MCPAllowedProjects(settings)
+	switch {
+	case !limited && grantProjects == nil:
+		return nil
+	case !limited:
+		return &mcpProjectLimit{workspace: workspace, projects: grantProjects, cause: auth.MCPProjectsLimitedByGrant}
+	case grantProjects == nil:
+		return &mcpProjectLimit{workspace: workspace, projects: allowed, cause: auth.MCPProjectsLimitedByWorkspace}
+	default:
+		both := []string{}
+		for _, project := range allowed {
+			if slices.Contains(grantProjects, project) {
+				both = append(both, project)
+			}
+		}
+		return &mcpProjectLimit{workspace: workspace, projects: both, cause: auth.MCPProjectsLimitedByEither}
+	}
 }
 
 func (l *mcpProjectLimit) allows(projectID string) bool {
@@ -267,56 +293,54 @@ func mcpProjectLimitFromContext(ctx context.Context) (*mcpProjectLimit, error) {
 		return nil, connect.NewError(connect.CodeInternal, errors.New(
 			"this MCP request cannot be checked against the projects MCP may reach, so it fails closed"))
 	}
-	projects, limited := store.MCPAllowedProjects(settings)
-	if !limited {
-		return nil, nil
-	}
-	return &mcpProjectLimit{workspace: common.GetWorkspaceIDFromContext(ctx), projects: projects}, nil
+	return newMCPProjectLimit(common.GetWorkspaceIDFromContext(ctx), settings, mcpGrantProjects(ctx)), nil
 }
 
 // listNote tells the agent that the list it asked for leaves out projects, or
 // is empty for a list held to one project, which is complete, and for any
 // other method.
-func (e mcpProjectLimitEntry) listNote(msg any) string {
+func (l *mcpProjectLimit) listNote(e mcpProjectLimitEntry, msg any) string {
 	if e.filter == nil || len(parentProject(msg)) > 0 {
 		return ""
 	}
-	return "This workspace limits MCP to selected projects, so this list may be incomplete. Tell the user. " +
-		"A workspace admin can change the projects under " + auth.MCPCeilingLocation + "."
+	limits := l.cause.Limits()
+	return strings.ToUpper(limits[:1]) + limits[1:] + ", so this list may be incomplete. Tell the user. " + l.cause.WayOut() + "."
 }
 
 // NewMCPProjectLimitCheck returns the interceptor's check, for an MCP tool that
 // refuses a write before it asks the user to confirm it.
-func NewMCPProjectLimitCheck(stores *store.Store) func(ctx context.Context, workspace string, settings *storepb.MCPSetting, procedure string, request proto.Message) error {
+func NewMCPProjectLimitCheck(stores *store.Store) func(ctx context.Context, workspace string, settings *storepb.MCPSetting, grantProjects []string, procedure string, request proto.Message) error {
 	in := &mcpProjectLimitInterceptor{store: stores}
-	return func(ctx context.Context, workspace string, settings *storepb.MCPSetting, procedure string, request proto.Message) error {
+	return func(ctx context.Context, workspace string, settings *storepb.MCPSetting, grantProjects []string, procedure string, request proto.Message) error {
 		ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, workspace)
-		limit, err := mcpProjectLimitFromContext(withMCPSettings(ctx, settings))
-		if err != nil || limit == nil {
-			return err
+		limit := newMCPProjectLimit(workspace, settings, grantProjects)
+		if limit == nil {
+			return nil
 		}
-		_, err = in.check(ctx, limit, procedure, request)
+		_, err := in.check(ctx, limit, procedure, request)
 		return err
 	}
 }
 
-func mcpProjectLimitRefusal(procedure string) error {
-	return mcpProjectLimitRefusalBecause(procedure, "it reaches a project this workspace keeps out of MCP")
+func (l *mcpProjectLimit) refusal(procedure string) error {
+	return l.refusalBecause(procedure, "it reaches a project")
 }
 
-func mcpProjectLimitRefusalBecause(procedure, reason string) error {
+// refusalBecause takes a reason that ends in a project, which the limit's cause
+// completes.
+func (l *mcpProjectLimit) refusalBecause(procedure, reason string) error {
 	return connect.NewError(connect.CodePermissionDenied, errors.Errorf(
-		"%s is not available to this MCP session because %s. A workspace admin chooses the projects MCP may reach under %s",
-		procedure, reason, auth.MCPCeilingLocation))
+		"%s is not available to this MCP session because %s %s. %s",
+		procedure, reason, l.cause.KeptOut(), l.cause.WayOut()))
 }
 
 func (in *mcpProjectLimitInterceptor) check(ctx context.Context, limit *mcpProjectLimit, procedure string, msg any) (mcpProjectLimitEntry, error) {
 	entry, ok := mcpProjectLimitTable[procedure]
 	if !ok {
-		return entry, mcpProjectLimitRefusal(procedure)
+		return entry, limit.refusal(procedure)
 	}
 	if entry.refused != "" {
-		return entry, mcpProjectLimitRefusalBecause(procedure, entry.refused)
+		return entry, limit.refusalBecause(procedure, entry.refused)
 	}
 	resources, err := populateRawResources(ctx, in.store, msg, procedure)
 	if err != nil {
@@ -326,11 +350,11 @@ func (in *mcpProjectLimitInterceptor) check(ctx context.Context, limit *mcpProje
 		switch resource.Type {
 		case common.ResourceTypeProject:
 			if !limit.allows(resource.ID) {
-				return entry, mcpProjectLimitRefusal(procedure)
+				return entry, limit.refusal(procedure)
 			}
 		default:
 			if !entry.workspace {
-				return entry, mcpProjectLimitRefusal(procedure)
+				return entry, limit.refusal(procedure)
 			}
 		}
 	}
@@ -340,7 +364,7 @@ func (in *mcpProjectLimitInterceptor) check(ctx context.Context, limit *mcpProje
 	}
 	for _, name := range names {
 		if !limit.allows(name) {
-			return entry, mcpProjectLimitRefusal(procedure)
+			return entry, limit.refusal(procedure)
 		}
 	}
 	if entry.sharedInstance {
@@ -373,7 +397,7 @@ func (in *mcpProjectLimitInterceptor) checkSyncedInstances(ctx context.Context, 
 			names = append(names, request.GetName())
 		}
 	default:
-		return mcpProjectLimitRefusal(procedure)
+		return limit.refusal(procedure)
 	}
 	var instances []string
 	for _, name := range names {
@@ -387,7 +411,7 @@ func (in *mcpProjectLimitInterceptor) checkSyncedInstances(ctx context.Context, 
 				return connect.NewError(connect.CodeInternal, err)
 			}
 			if !limit.allows(defaultProjectID) {
-				return mcpProjectLimitRefusal(procedure)
+				return limit.refusal(procedure)
 			}
 		} else {
 			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid instance name %q", name))

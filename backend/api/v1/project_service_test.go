@@ -811,6 +811,37 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 		require.Equal(t, tc.want, search(tc.email, tc.filter), "%s %s", tc.email, tc.filter)
 	}
 
+	mcpOnly := func(email, filter string) []string {
+		var searched, listed []string
+		found, err := service.SearchProjects(callerContext(email), connect.NewRequest(&v1pb.SearchProjectsRequest{Filter: filter, PageSize: 10, McpOnly: true}))
+		require.NoError(t, err)
+		for _, project := range found.Msg.Projects {
+			searched = append(searched, project.Name)
+		}
+		if email == "admin@example.com" {
+			all, err := service.ListProjects(callerContext(email), connect.NewRequest(&v1pb.ListProjectsRequest{Filter: filter, PageSize: 10, McpOnly: true}))
+			require.NoError(t, err)
+			for _, project := range all.Msg.Projects {
+				listed = append(listed, project.Name)
+			}
+			require.Equal(t, searched, listed)
+		}
+		return searched
+	}
+	require.Equal(t, []string{"projects/project-all-users", "projects/project-b", "projects/project-d"}, mcpOnly("dev@example.com", ""), "with no list, every active project the caller can open")
+	saveMCP := func(projects ...string) {
+		_, err := stores.SaveMCPSetting(ctx, "default", nil, func(*storepb.MCPSetting, bool, map[string]bool) (*storepb.MCPSetting, error) {
+			return store.NewMCPSetting(storepb.MCPSetting_READ_ONLY, projects, true), nil
+		})
+		require.NoError(t, err)
+	}
+	saveMCP("project-a", "project-b", "project-foreign")
+	require.Equal(t, []string{"projects/project-a", "projects/project-b"}, mcpOnly("admin@example.com", ""))
+	require.Equal(t, []string{"projects/project-b"}, mcpOnly("dev@example.com", ""), "an allowed project the caller cannot open is not named")
+	require.Equal(t, []string{"projects/project-b"}, mcpOnly("admin@example.com", `name.contains("project b") || resource_id.contains("project-d")`), "the filter narrows, whatever it holds")
+	saveMCP()
+	require.Empty(t, mcpOnly("admin@example.com", ""), "a list left empty is no project, never all")
+
 	// BatchGetProjects authorizes each name with CheckPermission; search must return the same projects.
 	for _, email := range []string{"admin@example.com", "dev@example.com", "member@example.com", "nobody@example.com"} {
 		var want []string

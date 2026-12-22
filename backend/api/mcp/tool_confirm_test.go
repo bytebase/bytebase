@@ -761,7 +761,7 @@ func TestConfirmedToolsCheckTheProjectLimitBeforeAsking(t *testing.T) {
 		t.Run(tool.name, func(t *testing.T) {
 			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 			s, gated, session := connectToGatedServer(t, tool.api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user)
-			s.checkProjectLimit = func(_ context.Context, workspace string, settings *storepb.MCPSetting, procedure string, request proto.Message) error {
+			s.checkProjectLimit = func(_ context.Context, workspace string, settings *storepb.MCPSetting, _ []string, procedure string, request proto.Message) error {
 				require.Equal(t, "ws-test", workspace)
 				require.Equal(t, storepb.MCPSetting_READ_WRITE, settings.GetCapability())
 				require.Equal(t, tool.procedure, procedure)

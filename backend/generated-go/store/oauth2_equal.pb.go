@@ -48,6 +48,30 @@ func (x *OAuth2RefreshTokenConfig) Equal(y *OAuth2RefreshTokenConfig) bool {
 	if x.Scope != y.Scope {
 		return false
 	}
+	if !x.ProjectLimit.Equal(y.ProjectLimit) {
+		return false
+	}
+	return true
+}
+
+func (x *OAuth2ProjectLimit) Equal(y *OAuth2ProjectLimit) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Resource != y.Resource {
+		return false
+	}
+	if len(x.Projects) != len(y.Projects) {
+		return false
+	}
+	for i := 0; i < len(x.Projects); i++ {
+		if x.Projects[i] != y.Projects[i] {
+			return false
+		}
+	}
 	return true
 }
 
@@ -71,6 +95,9 @@ func (x *OAuth2AuthorizationCodeConfig) Equal(y *OAuth2AuthorizationCodeConfig) 
 		return false
 	}
 	if x.Scope != y.Scope {
+		return false
+	}
+	if !x.ProjectLimit.Equal(y.ProjectLimit) {
 		return false
 	}
 	return true

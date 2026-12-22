@@ -10519,6 +10519,14 @@ paths:
           schema:
             type: string
             title: order_by
+        - name: mcpOnly
+          in: query
+          description: |-
+            Return only projects the workspace allows MCP to reach. The MCP mode does
+             not change the result.
+          schema:
+            type: boolean
+            title: mcp_only
       responses:
         "200":
           description: Success
@@ -34974,6 +34982,12 @@ components:
              - order_by = "title"
              - order_by = "title desc"
              - order_by = "title asc"
+        mcpOnly:
+          type: boolean
+          title: mcp_only
+          description: |-
+            Return only projects the workspace allows MCP to reach. The MCP mode does
+             not change the result.
       title: ListProjectsRequest
       additionalProperties: false
     bytebase.v1.ListProjectsResponse:
@@ -40468,6 +40482,12 @@ components:
              - order_by = "title"
              - order_by = "title desc"
              - order_by = "title asc"
+        mcpOnly:
+          type: boolean
+          title: mcp_only
+          description: |-
+            Return only projects the workspace allows MCP to reach. The MCP mode does
+             not change the result.
       title: SearchProjectsRequest
       additionalProperties: false
     bytebase.v1.SearchProjectsResponse:

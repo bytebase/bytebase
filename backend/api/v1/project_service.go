@@ -34,6 +34,7 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/sharepoint"
 	webhookplugin "github.com/bytebase/bytebase/backend/plugin/webhook"
 	"github.com/bytebase/bytebase/backend/store"
+	"github.com/bytebase/bytebase/backend/store/qb"
 )
 
 // ProjectService implements the project service.
@@ -113,6 +114,11 @@ func (s *ProjectService) ListProjects(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	if req.Msg.McpOnly {
+		if filterQ, err = s.mcpProjectsOnly(ctx, filterQ); err != nil {
+			return nil, err
+		}
+	}
 	find.FilterQ = filterQ
 
 	orderByKeys, err := store.GetProjectOrders(req.Msg.OrderBy)
@@ -144,6 +150,24 @@ func (s *ProjectService) ListProjects(ctx context.Context, req *connect.Request[
 	}), nil
 }
 
+// mcpProjectsOnly narrows filterQ to the projects the workspace allows MCP to
+// reach.
+func (s *ProjectService) mcpProjectsOnly(ctx context.Context, filterQ *qb.Query) (*qb.Query, error) {
+	settings, err := s.store.GetMCPSettings(ctx, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to read the MCP setting"))
+	}
+	projects, limited := store.MCPAllowedProjects(settings)
+	if !limited {
+		return filterQ, nil
+	}
+	q := qb.Q().Space("project.resource_id = ANY(?)", append([]string{}, projects...))
+	if filterQ != nil {
+		q.And("?", filterQ)
+	}
+	return q, nil
+}
+
 // SearchProjects searches all projects on which the user has bb.projects.get permission.
 func (s *ProjectService) SearchProjects(ctx context.Context, req *connect.Request[v1pb.SearchProjectsRequest]) (*connect.Response[v1pb.SearchProjectsResponse], error) {
 	user, ok := GetUserFromContext(ctx)
@@ -170,6 +194,11 @@ func (s *ProjectService) SearchProjects(ctx context.Context, req *connect.Reques
 	filterQ, err := store.GetListProjectFilter(common.GetWorkspaceIDFromContext(ctx), req.Msg.Filter)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	if req.Msg.McpOnly {
+		if filterQ, err = s.mcpProjectsOnly(ctx, filterQ); err != nil {
+			return nil, err
+		}
 	}
 	find.FilterQ = filterQ
 

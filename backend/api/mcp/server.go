@@ -93,8 +93,9 @@ type serverStore interface {
 }
 
 // ProjectLimitCheck refuses, with PermissionDenied, a request to procedure that
-// reaches past the projects settings allow MCP.
-type ProjectLimitCheck func(ctx context.Context, workspace string, settings *storepb.MCPSetting, procedure string, request proto.Message) error
+// reaches past the projects settings allow MCP, or past grantProjects when it is
+// not nil.
+type ProjectLimitCheck func(ctx context.Context, workspace string, settings *storepb.MCPSetting, grantProjects []string, procedure string, request proto.Message) error
 
 // NewServer creates a new MCP server. internalAPI is the internal API handler
 // chain tool calls dispatch to in memory; it is never bound to a listener.
@@ -172,7 +173,7 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 		maskingSkipsUnactivated: func(context.Context, string) bool { return true },
 		// Until then the handlers alone check the license.
 		checkFeature: func(context.Context, string, v1pb.PlanFeature) error { return nil },
-		checkProjectLimit: func(context.Context, string, *storepb.MCPSetting, string, proto.Message) error {
+		checkProjectLimit: func(context.Context, string, *storepb.MCPSetting, []string, string, proto.Message) error {
 			return nil
 		},
 		timeouts: timeouts,
@@ -635,6 +636,7 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 			CorrelationID: uuid.NewString(),
 			Scope:         grantScope(claims),
 			Resource:      grantResource(claims, aud),
+			Projects:      auth.GrantProjectsFromClaims(claims),
 		}
 
 		// Enforce the workspace MCP capability ceiling before dispatching to any
@@ -766,8 +768,8 @@ func (s *Server) expectedMCPAudience(ctx context.Context, workspaceID string) (s
 
 // sessionFingerprint is the identity a /mcp session is pinned to for its whole
 // life. Two bearers may drive the same session only if they agree on every
-// field: principal, workspace, OAuth client, and the grant's stored resource
-// and scope.
+// field: principal, workspace, OAuth client, and the grant's stored resource,
+// scope and projects.
 //
 // Substituting any of them is a different session: another user's token would
 // otherwise execute as the session's principal, a token for another workspace
@@ -778,13 +780,18 @@ func (s *Server) expectedMCPAudience(ctx context.Context, workspaceID string) (s
 // The separator cannot appear in any component, so distinct identities cannot
 // collide by concatenation.
 func sessionFingerprint(identity auth.DelegatedMCPCredential) string {
-	return strings.Join([]string{
+	parts := []string{
 		identity.Principal,
 		identity.WorkspaceID,
 		identity.ClientID,
 		identity.Resource,
 		identity.Scope,
-	}, "\x00")
+	}
+	if identity.Projects != nil {
+		parts = append(parts, "projects")
+		parts = append(parts, identity.Projects...)
+	}
+	return strings.Join(parts, "\x00")
 }
 
 // liveRequestMetadata overlays the current request's caller IP and bearer onto

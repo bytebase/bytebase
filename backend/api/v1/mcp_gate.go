@@ -43,6 +43,16 @@ func mcpGrantIsReadOnly(ctx context.Context) bool {
 	return ok && authCtx.DelegatedGrant != nil && auth.MCPGrantIsReadOnly(authCtx.DelegatedGrant.Scope)
 }
 
+// mcpGrantProjects returns the projects this request's MCP connection was
+// approved for, or nil for one that follows the workspace.
+func mcpGrantProjects(ctx context.Context) []string {
+	authCtx, ok := common.GetAuthContextFromContext(ctx)
+	if !ok || authCtx.DelegatedGrant == nil {
+		return nil
+	}
+	return authCtx.DelegatedGrant.Projects
+}
+
 func mcpSettingsFromContext(ctx context.Context) (*storepb.MCPSetting, bool) {
 	settings, ok := ctx.Value(mcpSettingsContextKey{}).(*storepb.MCPSetting)
 	return settings, ok && settings != nil

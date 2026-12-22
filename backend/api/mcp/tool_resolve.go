@@ -35,7 +35,9 @@ type resolvedDatabase struct {
 	// excludedMatch reports that a database of a project kept out of MCP
 	// matched as well as the candidates did.
 	excludedMatch bool
-	candidates    []Candidate
+	// excludedBy is what keeps that project out.
+	excludedBy auth.MCPProjectLimitCause
+	candidates []Candidate
 	// Per-candidate lookups, filled for every match count. A unique match keeps
 	// them so an elicited answer can be reconciled against what matches now.
 	dataSourceIDs map[string]string // resourceName -> dataSourceID
@@ -57,6 +59,8 @@ type databaseEntry struct {
 	// excluded marks a database of a project kept out of MCP. Only its name is
 	// known.
 	excluded bool
+	// excludedBy is what keeps its project out.
+	excludedBy auth.MCPProjectLimitCause
 }
 
 // instanceResource holds instance details including data sources.
@@ -109,6 +113,10 @@ func formatProjectName(project string) string {
 // The databases of projects kept out of MCP come too, marked excluded, so that
 // a name one of them matches is not settled on another database.
 func (s *Server) listDatabases(ctx context.Context, filter, project string) ([]databaseEntry, error) {
+	excludedBy := auth.MCPProjectsLimitedByWorkspace
+	if delegated, _ := getDelegatedIdentity(ctx); delegated.Projects != nil {
+		excludedBy = auth.MCPProjectsLimitedByEither
+	}
 	var databases []databaseEntry
 	path, required := "/bytebase.v1.DatabaseService/SearchDatabases", "bb.databases.get"
 	body := map[string]any{
@@ -135,7 +143,7 @@ func (s *Server) listDatabases(ctx context.Context, filter, project string) ([]d
 		}
 		databases = append(databases, listResp.Databases...)
 		for _, name := range hiddenNames(resp) {
-			databases = append(databases, databaseEntry{Name: name, excluded: true})
+			databases = append(databases, databaseEntry{Name: name, excluded: true, excludedBy: excludedBy})
 		}
 
 		if listResp.NextPageToken == "" {
@@ -173,18 +181,22 @@ func matchDatabases(databases []databaseEntry, database, instance, project strin
 		}
 	}
 
+	var excludedBy auth.MCPProjectLimitCause
+	if i := slices.IndexFunc(matches, func(db databaseEntry) bool { return db.excluded }); i >= 0 {
+		excludedBy = matches[i].excludedBy
+	}
 	reachable := slices.DeleteFunc(slices.Clone(matches), func(db databaseEntry) bool { return db.excluded })
 	if len(reachable) == 0 {
 		return nil, &toolError{
-			Code:    "PERMISSION_DENIED",
-			Message: fmt.Sprintf("the database matching %q is in a project this workspace keeps out of MCP", database),
-			Suggestion: "tell the user, and do not use another database in its place. " +
-				"A workspace admin chooses the projects MCP may reach under " + auth.MCPCeilingLocation,
+			Code:       "PERMISSION_DENIED",
+			Message:    fmt.Sprintf("the database matching %q is in a project %s", database, excludedBy.KeptOut()),
+			Suggestion: "tell the user, and do not use another database in its place. " + excludedBy.WayOut(),
 		}
 	}
 
 	resolved := candidateView(reachable)
 	resolved.excludedMatch = len(reachable) < len(matches)
+	resolved.excludedBy = excludedBy
 	if len(matches) > 1 {
 		resolved.ambiguous = true
 		return resolved, nil
@@ -315,7 +327,7 @@ func (*Server) elicitDatabaseChoice(req *mcp.CallToolRequest, resolved *resolved
 
 	message := "Multiple databases match. Which one do you want to query?"
 	if resolved.excludedMatch {
-		message = "Another match is in a project this workspace keeps out of MCP. Use one of these instead?"
+		message = fmt.Sprintf("Another match is in a project %s. Use one of these instead?", resolved.excludedBy.KeptOut())
 	}
 	return nil, &mcp.CallToolResult{
 		InputRequests: mcp.InputRequestMap{
@@ -484,9 +496,9 @@ func selectDataSource(dataSources []dataSource) string {
 func formatAmbiguousResult(database string, resolved *resolvedDatabase) *mcp.CallToolResult {
 	message := fmt.Sprintf("Multiple databases match %q. Specify instance or project to narrow.", database)
 	if resolved.excludedMatch {
-		message = fmt.Sprintf("%q also matches a database in a project this workspace keeps out of MCP. "+
+		message = fmt.Sprintf("%q also matches a database in a project %s. "+
 			"Ask the user which one they mean. For one listed here, specify its full name and instance. "+
-			"For the other, a workspace admin chooses the projects MCP may reach under %s.", database, auth.MCPCeilingLocation)
+			"For the other: %s.", database, resolved.excludedBy.KeptOut(), resolved.excludedBy.WayOut())
 	}
 	result := struct {
 		Code       string      `json:"code"`

@@ -98,6 +98,10 @@ type DelegatedGrant struct {
 	Scope string
 	// Resource is the grant's stored MCP resource URI.
 	Resource string
+	// Projects are the IDs of the projects picked at consent. Nil when the person
+	// did not limit the connection, which then follows the workspace; empty
+	// reaches no project.
+	Projects []string
 	// ClientID is the OAuth2 client the grant was consented to.
 	ClientID string
 	// CorrelationID identifies the delegation this request rode in on. It is

@@ -98,6 +98,9 @@ func actuatorMCPSetting(ctx context.Context, reader mcpSettingsReader, workspace
 	if setting.GetCapability() == v1pb.MCPSetting_READ_WRITE && mcpGrantIsReadOnly(ctx) {
 		setting.Capability = v1pb.MCPSetting_READ_ONLY
 	}
+	if mcpGrantProjects(ctx) != nil {
+		setting.ProjectScope = v1pb.MCPSetting_SELECTED_PROJECTS
+	}
 	return setting
 }
 
