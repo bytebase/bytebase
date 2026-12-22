@@ -4214,6 +4214,12 @@
           "editor-theme-tip": "Syntax highlighting palette for the code editor.",
           "self": "SQL Editor theme"
         },
+        "task-run-log": {
+          "keep-forever": "Keep forever",
+          "retention": "Statement retention",
+          "retention-description": "Executed statements in the logs of successful task runs are permanently deleted after this period, including in existing logs. The rest of each log, and the logs of failed and canceled task runs, are kept.",
+          "self": "Task run log"
+        },
         "title": "Workspace title",
         "watermark": {
           "description": "Display watermarks on pages, including username, ID and email.",
@@ -5510,6 +5516,7 @@
       "attempt-n": "Attempt {{n}}",
       "attempt-reason": "failed: {{reason}}",
       "collapse-all": "Collapse all",
+      "commands-purged-notice": "Statement details were deleted under the log retention policy.",
       "expand-all": "Expand all",
       "multiple-replicas-notice": "Server restart detected during execution. Logs are grouped by replica.",
       "previous-attempts": "Previous attempts",

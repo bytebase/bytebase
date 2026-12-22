@@ -52,6 +52,8 @@ export interface UseTaskRunLogDataResult {
   // The task's release, when the task is release-based.
   release?: Release;
   entries: TaskRunLogEntry[];
+  // Log retention deleted the executed statements from the log.
+  commandsPurged: boolean;
   // Identity and status of the observation that produced these log entries.
   logSnapshot?: { taskRunName: string; status?: TaskRun_Status };
   sheet: Sheet | undefined;
@@ -76,6 +78,7 @@ const TASK_RESOLUTION_ERROR = "Task cannot be resolved from rollout metadata";
 
 type LogCacheEntry = {
   entries: TaskRunLogEntry[];
+  commandsPurged: boolean;
   // The run's status when the entries were fetched. Once a run is terminal
   // its log is immutable, so a matching cached copy needs no revalidation.
   status?: TaskRun_Status;
@@ -115,23 +118,25 @@ const LIVE_LOG_POLL_INTERVAL_MS = 5000;
 
 type LogSlice = {
   entries: TaskRunLogEntry[];
+  commandsPurged: boolean;
   state: FetchState;
   logSnapshot?: UseTaskRunLogDataResult["logSnapshot"];
 };
 
 const seedLogSlice = (taskRunName?: string): LogSlice => {
   if (!taskRunName) {
-    return { entries: [], state: { status: "idle" } };
+    return { entries: [], commandsPurged: false, state: { status: "idle" } };
   }
   const cached = taskRunLogEntriesCache.get(taskRunName);
   if (cached) {
     return {
       entries: cached.entries,
+      commandsPurged: cached.commandsPurged,
       state: { status: "success" },
       logSnapshot: { taskRunName, status: cached.status },
     };
   }
-  return { entries: [], state: { status: "loading" } };
+  return { entries: [], commandsPurged: false, state: { status: "loading" } };
 };
 
 // A cached sheet satisfies a raw consumer only when it holds the full content;
@@ -434,6 +439,7 @@ export const useTaskRunLogData = (
         }
         cacheLogEntries(requestedTaskRunName, {
           entries: response.entries,
+          commandsPurged: response.commandsPurged,
           status: taskRunStatus,
         });
         setLogSlice((prev) => {
@@ -444,6 +450,7 @@ export const useTaskRunLogData = (
           );
           if (
             sameEntries &&
+            prev.commandsPurged === response.commandsPurged &&
             prev.state.status === "success" &&
             prev.logSnapshot?.taskRunName === requestedTaskRunName &&
             prev.logSnapshot.status === taskRunStatus
@@ -452,6 +459,7 @@ export const useTaskRunLogData = (
           }
           return {
             entries: sameEntries ? prev.entries : response.entries,
+            commandsPurged: response.commandsPurged,
             state: { status: "success" },
             logSnapshot: {
               taskRunName: requestedTaskRunName,
@@ -669,6 +677,7 @@ export const useTaskRunLogData = (
     taskRun: fetchedRun?.name === taskRunName ? fetchedRun : undefined,
     release: sheetSlice.release,
     entries: logSlice.entries,
+    commandsPurged: logSlice.commandsPurged,
     logSnapshot: logSlice.logSnapshot,
     sheet: sheetSlice.sheet,
     sheetsMap: sheetSlice.sheetsMap,

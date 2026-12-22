@@ -535,6 +535,9 @@ func (x *TaskRunLog) Equal(y *TaskRunLog) bool {
 			return false
 		}
 	}
+	if x.CommandsPurged != y.CommandsPurged {
+		return false
+	}
 	return true
 }
 

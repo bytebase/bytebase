@@ -4214,6 +4214,12 @@
           "editor-theme-tip": "代码编辑器的语法高亮配色。",
           "self": "SQL 编辑器主题"
         },
+        "task-run-log": {
+          "keep-forever": "永久保留",
+          "retention": "语句保留时长",
+          "retention-description": "超过该时长后，成功的任务运行日志中的已执行语句将被永久删除，现有日志同样适用。日志的其余内容，以及失败和已取消的任务运行日志会保留。",
+          "self": "任务运行日志"
+        },
         "title": "工作空间名称",
         "watermark": {
           "description": "在页面上显示水印，包含用户名、ID 和 Email。",
@@ -5510,6 +5516,7 @@
       "attempt-n": "第 {{n}} 次尝试",
       "attempt-reason": "失败：{{reason}}",
       "collapse-all": "全部收起",
+      "commands-purged-notice": "语句详情已根据日志保留策略删除。",
       "expand-all": "全部展开",
       "multiple-replicas-notice": "检测到执行期间服务重启，日志按副本分组显示。",
       "previous-attempts": "之前的尝试",

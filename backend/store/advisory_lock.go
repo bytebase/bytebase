@@ -35,6 +35,9 @@ const (
 	AdvisoryLockKeyInstanceQuota AdvisoryLockKey = 1009
 	// A seat edit and a membership change must observe the same paid capacity.
 	AdvisoryLockKeySeatQuota AdvisoryLockKey = 1010
+	// AdvisoryLockKeyTaskRunLogRetention lets one replica at a time delete
+	// expired task run log entries.
+	AdvisoryLockKeyTaskRunLogRetention AdvisoryLockKey = 1011
 )
 
 // AcquirePlanIssueRolloutAdvisoryLock serializes coordinated Plan, linked Issue,

@@ -98,6 +98,9 @@ vi.mock("./ProductImprovementSection", async () => ({
 vi.mock("./AuditLogSection", async () => ({
   AuditLogSection: await section("log"),
 }));
+vi.mock("./TaskRunLogSection", async () => ({
+  TaskRunLogSection: await section("task-run-log"),
+}));
 vi.mock("./DangerZoneSection", () => ({
   DangerZoneSection: () => null,
 }));
@@ -152,6 +155,16 @@ describe("GeneralPage", () => {
       description: undefined,
       manualHide: false,
     });
+  });
+
+  test("saves the task run log settings without the restart note", async () => {
+    mocks.ha = true;
+    mocks.dirty.add("task-run-log");
+    expect(await save()).toMatchObject({
+      style: "SUCCESS",
+      description: undefined,
+    });
+    expect(mocks.dirty.size).toBe(0);
   });
 
   test("omits the restart note when the license has no HA", async () => {

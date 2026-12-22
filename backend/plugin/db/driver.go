@@ -119,10 +119,14 @@ type ExecuteOptions struct {
 }
 
 func (o *ExecuteOptions) log(action string, entry *storepb.TaskRunLog) {
+	o.logAt(time.Now(), action, entry)
+}
+
+func (o *ExecuteOptions) logAt(t time.Time, action string, entry *storepb.TaskRunLog) {
 	if o == nil || o.CreateTaskRunLog == nil {
 		return
 	}
-	if err := o.CreateTaskRunLog(time.Now(), entry); err != nil {
+	if err := o.CreateTaskRunLog(t, entry); err != nil {
 		slog.Warn("failed to log "+action, log.BBError(err))
 	}
 }
@@ -155,22 +159,23 @@ func (o *ExecuteOptions) LogDatabaseSyncEnd(e string) {
 	})
 }
 
-// LogCommandExecute logs the execution of a command.
-func (o *ExecuteOptions) LogCommandExecute(commandRange *storepb.Range, commandText string) {
+// LogCommandExecute logs the execution of a command that started at t.
+func (o *ExecuteOptions) LogCommandExecute(t time.Time, commandRange *storepb.Range, commandText string) {
 	ce := &storepb.TaskRunLog_CommandExecute{}
 	if o != nil && o.LogCommandStatement {
 		ce.Statement = commandText
 	} else {
 		ce.Range = commandRange
 	}
-	o.log("command execute", &storepb.TaskRunLog{
+	o.logAt(t, "command execute", &storepb.TaskRunLog{
 		Type:           storepb.TaskRunLog_COMMAND_EXECUTE,
 		CommandExecute: ce,
 	})
 }
 
-func (o *ExecuteOptions) LogCommandResponse(affectedRows int64, allAffectedRows []int64, rerr string) {
-	o.log("command response", &storepb.TaskRunLog{
+// LogCommandResponse logs the response to a command that ended at t.
+func (o *ExecuteOptions) LogCommandResponse(t time.Time, affectedRows int64, allAffectedRows []int64, rerr string) {
+	o.logAt(t, "command response", &storepb.TaskRunLog{
 		Type: storepb.TaskRunLog_COMMAND_RESPONSE,
 		CommandResponse: &storepb.TaskRunLog_CommandResponse{
 			AffectedRows:    affectedRows,
@@ -194,11 +199,11 @@ func (o *ExecuteOptions) LogGhostMigrationEnd(rerr string) {
 	})
 }
 
-func (o *ExecuteOptions) LogRetryInfo(err error, retryCount int) {
+func (o *ExecuteOptions) LogRetryInfo(t time.Time, err error, retryCount int) {
 	if o == nil || o.CreateTaskRunLog == nil {
 		return
 	}
-	o.log("retry info", &storepb.TaskRunLog{
+	o.logAt(t, "retry info", &storepb.TaskRunLog{
 		Type: storepb.TaskRunLog_RETRY_INFO,
 		RetryInfo: &storepb.TaskRunLog_RetryInfo{
 			Error:          err.Error(),
@@ -208,11 +213,11 @@ func (o *ExecuteOptions) LogRetryInfo(err error, retryCount int) {
 	})
 }
 
-func (o *ExecuteOptions) LogTransactionControl(t storepb.TaskRunLog_TransactionControl_Type, rerr string) {
-	o.log("command transaction control", &storepb.TaskRunLog{
+func (o *ExecuteOptions) LogTransactionControl(t time.Time, control storepb.TaskRunLog_TransactionControl_Type, rerr string) {
+	o.logAt(t, "command transaction control", &storepb.TaskRunLog{
 		Type: storepb.TaskRunLog_TRANSACTION_CONTROL,
 		TransactionControl: &storepb.TaskRunLog_TransactionControl{
-			Type:  t,
+			Type:  control,
 			Error: rerr,
 		},
 	})

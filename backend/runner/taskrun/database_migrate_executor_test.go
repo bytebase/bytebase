@@ -3,11 +3,13 @@ package taskrun
 import (
 	"context"
 	"testing"
+	"time"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/component/config"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
@@ -92,4 +94,28 @@ func TestBackupPosition(t *testing.T) {
 	// The start column is 0-based to match the restore convention.
 	require.Equal(t, &storepb.Position{Line: 1, Column: 0}, backupPosition(omnianalysis.Position{Line: 1}))
 	require.Nil(t, backupPosition(omnianalysis.Position{}))
+}
+
+func TestTaskRunLogIsWrittenDuringShutdown(t *testing.T) {
+	s := setupRolloutCreatorStore(t.Context(), t)
+	_, err := s.GetDB().ExecContext(t.Context(), `
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default');
+		INSERT INTO plan (id, creator, project, name, description)
+			VALUES (101, 'creator@example.com', 'project-a', 'Plan A', '');
+		INSERT INTO task (id, project, plan_id, instance, environment, type)
+			VALUES (101, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_MIGRATE');
+		INSERT INTO task_run (id, project, task_id, attempt, status)
+			VALUES (101, 'project-a', 101, 0, 'RUNNING');
+	`)
+	require.NoError(t, err)
+	exec := &DatabaseMigrateExecutor{store: s, profile: &config.Profile{ReplicaID: "replica-a"}}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	opts := exec.executeOptions(ctx, &store.DatabaseMessage{ProjectID: "project-a"}, &store.ProjectMessage{Setting: &storepb.Project{}}, 101)
+	cancel()
+	require.NoError(t, opts.CreateTaskRunLog(time.Now(), &storepb.TaskRunLog{Type: storepb.TaskRunLog_COMMAND_EXECUTE}))
+
+	logs, err := s.ListTaskRunLogs(t.Context(), "project-a", 101)
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
 }

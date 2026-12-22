@@ -182,6 +182,10 @@ message WorkspaceProfileSetting {
   // once at rotation and never stored. SHA-256 rather than a slow KDF because the
   // token is 122 bits of crypto/rand, not a human-chosen secret.
   string directory_sync_token_hash = 27;
+
+  // The number of days to keep the COMMAND_EXECUTE and COMMAND_RESPONSE entries
+  // in the logs of DONE task runs. 0 keeps them forever.
+  int32 task_run_log_retention_days = 28;
 }
 
 // MCPSetting is what an MCP (Model Context Protocol) session may do in this

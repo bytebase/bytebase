@@ -1112,6 +1112,30 @@ describe("TaskRunLogViewer release spine", () => {
     }
   );
 
+  test.each(["spine", "plain", "empty"] as const)(
+    "says that statements were deleted in the %s layout",
+    (layout) => {
+      const render = (commandsPurged: boolean) => {
+        const entries = layout === "empty" ? [] : [marker(1, "008")];
+        useRelease(entries);
+        const data = mocks.useTaskRunLogData();
+        mocks.useTaskRunLogData.mockReturnValue({
+          ...data,
+          release: layout === "spine" ? data.release : undefined,
+          commandsPurged,
+        });
+        const view = renderViewer({ taskRunStatus: TaskRun_Status.DONE });
+        const text = view.container.textContent;
+        view.unmount();
+        return text;
+      };
+      const notice =
+        "Statement details were deleted under the log retention policy.";
+      expect(render(true)).toContain(notice);
+      expect(render(false)).not.toContain(notice);
+    }
+  );
+
   test("the failed section opens on its failed row; collapsed, its header carries the error's first line", () => {
     failedRun();
     const view = renderViewer({ taskRunStatus: TaskRun_Status.FAILED, runError: failedError });

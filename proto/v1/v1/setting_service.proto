@@ -340,6 +340,11 @@ message WorkspaceProfileSetting {
   // The token itself is never returned; this only lets the UI decide between
   // offering "generate" and "regenerate".
   bool directory_sync_token_configured = 27 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The number of days to keep the executed statements in the logs of
+  // successful task runs. Older ones are deleted permanently, including those
+  // logged before this was set. 0 keeps them forever.
+  int32 task_run_log_retention_days = 28;
 }
 
 // MCPSetting is what an MCP (Model Context Protocol) session may do in this

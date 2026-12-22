@@ -309,12 +309,13 @@ func convertWorkspaceProfileSetting(v1Setting *v1pb.WorkspaceProfileSetting) *st
 		// by WorkspaceService.RotateDirectorySyncToken. Callers of UpdateSetting
 		// must not be able to choose it, so nothing is carried over here — the
 		// update path preserves the stored hash instead.
-		PasswordRestriction:  convertToStorePasswordRestriction(v1Setting.PasswordRestriction),
-		EnableDebug:          v1Setting.EnableDebug,
-		SqlResultSize:        v1Setting.SqlResultSize,
-		QueryTimeout:         v1Setting.QueryTimeout,
-		SqlEditorThemeId:     v1Setting.SqlEditorThemeId,
-		SqlEditorCustomTheme: convertToStoreSQLEditorThemeSetting(v1Setting.SqlEditorCustomTheme),
+		PasswordRestriction:     convertToStorePasswordRestriction(v1Setting.PasswordRestriction),
+		EnableDebug:             v1Setting.EnableDebug,
+		SqlResultSize:           v1Setting.SqlResultSize,
+		QueryTimeout:            v1Setting.QueryTimeout,
+		SqlEditorThemeId:        v1Setting.SqlEditorThemeId,
+		SqlEditorCustomTheme:    convertToStoreSQLEditorThemeSetting(v1Setting.SqlEditorCustomTheme),
+		TaskRunLogRetentionDays: v1Setting.TaskRunLogRetentionDays,
 	}
 
 	// Convert announcement if present. The store only holds the theme colors.
@@ -393,6 +394,7 @@ func convertToWorkspaceProfileSetting(storeSetting *storepb.WorkspaceProfileSett
 		QueryTimeout:                 storeSetting.QueryTimeout,
 		SqlEditorThemeId:             storeSetting.SqlEditorThemeId,
 		SqlEditorCustomTheme:         convertToV1SQLEditorThemeSetting(storeSetting.SqlEditorCustomTheme),
+		TaskRunLogRetentionDays:      storeSetting.TaskRunLogRetentionDays,
 	}
 }
 

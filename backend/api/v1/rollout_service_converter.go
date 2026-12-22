@@ -350,10 +350,11 @@ func convertToTaskType(task *store.TaskMessage) v1pb.Task_Type {
 	}
 }
 
-func convertToTaskRunLog(parent string, logs []*store.TaskRunLog) *v1pb.TaskRunLog {
+func convertToTaskRunLog(parent string, taskRun *store.TaskRunMessage, logs []*store.TaskRunLog) *v1pb.TaskRunLog {
 	return &v1pb.TaskRunLog{
-		Name:    fmt.Sprintf("%s/log", parent),
-		Entries: convertToTaskRunLogEntries(logs),
+		Name:           fmt.Sprintf("%s/log", parent),
+		Entries:        convertToTaskRunLogEntries(logs),
+		CommandsPurged: taskRun.PayloadProto.GetCommandLogPurged(),
 	}
 }
 

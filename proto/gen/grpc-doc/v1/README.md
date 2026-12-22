@@ -1991,6 +1991,7 @@ Information about why a task run is waiting.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | Format: projects/{project}/plans/{plan}/rollout/stages/{stage}/tasks/{task}/taskRuns/{taskRun}/log |
 | entries | [TaskRunLogEntry](#bytebase-v1-TaskRunLogEntry) | repeated | The log entries for this task run. |
+| commands_purged | [bool](#bool) |  | Whether the executed statements were deleted from this log under the workspace&#39;s log retention policy. The entries left do not tell what ran. |
 
 
 
@@ -5078,6 +5079,7 @@ For examples: resource.environment_id == &#34;prod&#34; &amp;&amp; statement.aff
 | sql_editor_custom_theme | [SQLEditorThemeSetting](#bytebase-v1-SQLEditorThemeSetting) |  | The enforced CUSTOM theme&#39;s full definition — present ONLY when sql_editor_theme_id is a custom uuid. tokens is always complete. |
 | maximum_role_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for request role. Deprecated: use just-in-time access request flows instead. |
 | directory_sync_token_configured | [bool](#bool) |  | Whether a directory sync token has been generated for this workspace. The token itself is never returned; this only lets the UI decide between offering &#34;generate&#34; and &#34;regenerate&#34;. |
+| task_run_log_retention_days | [int32](#int32) |  | The number of days to keep the executed statements in the logs of successful task runs. Older ones are deleted permanently, including those logged before this was set. 0 keeps them forever. |
 
 
 

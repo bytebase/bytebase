@@ -1,6 +1,6 @@
 # Task run log: bounded size and retention
 
-Status: proposal · 2026-12-21
+Status: implemented · 2026-12-22
 
 A migration writes two `task_run_log` rows per SQL statement, with no limit, and keeps them until
 the project or instance is deleted. One script of a million short statements leaves about 500 MB of
@@ -60,7 +60,7 @@ Rollback and the changelog page use the log as data, so old logs cannot be delet
 - **G2** A failed, slow or hung statement is identified as precisely as it is today. That is the
   exact statement where the driver logs each one, and the whole script or `GO` batch where it logs
   that as one command.
-- **G3** A file of up to 200 statements is logged as it is today.
+- **G3** A file of up to 200 statements is logged as it is today, unless a retry takes it past 200.
 - **G4** An administrator can have old statement entries deleted, without breaking rollback or the
   changelog page. Nothing is deleted unless they ask for it.
 - **G5** Execution does not change, and a logging failure still never fails a migration.
@@ -153,7 +153,8 @@ into groups, and a hung statement takes longer to appear.
   before `Execute` returns.
 - **Final write.** `Driver.Execute` writes the pending group in a `defer`. Auto-commit mode has no
   closing event that would do it. The log uses the task's context, not the driver context that a
-  user's cancel ends, so a canceled run keeps its last group.
+  user's cancel ends, so a canceled run keeps its last group. A server shutdown ends the task's
+  context too, so log writes do not follow its cancellation and have a 5 s timeout instead.
 - **Ranges** are positions in the original sheet, after `directiveShift`. `GO <count>` repeats one
   range, so a group's range may not grow. PostgreSQL runs statements such as
   `CREATE INDEX CONCURRENTLY` after the transaction, so a group's range can cover one that has not
@@ -167,8 +168,9 @@ into groups, and a hung statement takes longer to appear.
   are already committed, so someone resuming the script by hand must check the database for where it
   stopped, not only the log.
 - `bytebase-action` and the log viewer count a group as one command, as they already do for large
-  MySQL scripts. `bytebase-action` lists the first 100 commands of each file, so those are still
-  single statements.
+  MySQL scripts. `bytebase-action` lists the first 100 commands of each file. Those are still single
+  statements, unless the run was retried: it lists only the last attempt, whose statements may
+  already be past the 200.
 
 ## Part 2: Optional retention
 
@@ -202,13 +204,15 @@ deletion is permanent and also applies to existing logs.
 
 ### Deletion
 
-`DataCleaner` gets one more step in its hourly cleanup. For each workspace that has set a period, it
-lists `DONE` task runs whose `updated_at` is older than the period and that are not marked
-`commandLogChecked`, joined to `project` for the workspace. For each run it repeats one transaction:
+`DataCleaner` gets one more hourly cleanup, in its own goroutine so that a long one does not hold up
+stale run detection. It lists `DONE` task runs that are older than their workspace's period, by
+`updated_at`, and not marked `commandLogChecked`. For each run it repeats one transaction:
 
 1. Try a new advisory lock with `TryAdvisoryXactLock`. If another replica holds it, stop until the
    next hourly cleanup.
-2. Delete up to 10,000 statement rows:
+2. Check again that the run is past its workspace's period. If an administrator extended the period
+   or chose to keep logs forever, leave the run as it is and move to the next one.
+3. Delete up to 10,000 statement rows:
 
    ```sql
    DELETE FROM task_run_log
@@ -221,8 +225,8 @@ lists `DONE` task runs whose `updated_at` is older than the period and that are 
      ));
    ```
 
-3. If any rows were deleted, set `commandLogPurged` in the run's `payload`.
-4. If fewer than 10,000 were deleted, none are left. Set `commandLogChecked` and move to the next
+4. If any rows were deleted, set `commandLogPurged` in the run's `payload`.
+5. If fewer than 10,000 were deleted, none are left. Set `commandLogChecked` and move to the next
    run.
 
 **Why the lock.** Without it, a second replica's delete skips the rows the first is still deleting.
@@ -301,11 +305,12 @@ timeout retry and a multi-file release.
 - While one cleanup's batch is uncommitted, a second one deletes nothing and marks nothing.
 - A run without statement rows is marked as checked but not as purged.
 - Two projects with the same task run ID: cleaning one leaves the other unchanged.
-- With no period set, nothing is deleted.
+- With no period set, nothing is deleted. The same holds when it is removed after a cleanup started.
 - A period set in one workspace does not affect another.
 
-**API**, in `backend/api/v1`: `PreviewTaskRunRollback` still works on a cleaned run, and
-`commands_purged` is set only when entries were deleted.
+**API**: in `backend/api/v1`, `commands_purged` is set only when entries were deleted. In
+`backend/tests`, `PreviewTaskRunRollback` returns the same statement before and after a real run is
+cleaned.
 
 **`bytebase-action`**, in `action/result` and `action/command`: a cleaned run is reported by status
 only, not as unchanged or as having run no commands.

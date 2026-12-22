@@ -70,4 +70,11 @@ message TaskRunPayload {
 
   // If true, prior backup is skipped for this task run.
   bool skip_prior_backup = 2;
+
+  // Whether log retention has finished with this task run, so the cleaner does
+  // not look at it again.
+  bool command_log_checked = 3;
+
+  // Whether log retention deleted statement entries from this task run's log.
+  bool command_log_purged = 4;
 }

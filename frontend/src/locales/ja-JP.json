@@ -4214,6 +4214,12 @@
           "editor-theme-tip": "コードエディターの構文ハイライト配色。",
           "self": "SQL エディターのテーマ"
         },
+        "task-run-log": {
+          "keep-forever": "無期限に保持",
+          "retention": "ステートメントの保持期間",
+          "retention-description": "この期間を過ぎると、成功したタスク実行のログから実行済みステートメントが完全に削除されます。既存のログも対象です。ログのその他の内容と、失敗またはキャンセルされたタスク実行のログは保持されます。",
+          "self": "タスク実行ログ"
+        },
         "title": "ワークスペース名",
         "watermark": {
           "description": "ユーザー名、ID、メールアドレスを含むページにウォーターマークを表示します。",
@@ -5510,6 +5516,7 @@
       "attempt-n": "試行 {{n}}",
       "attempt-reason": "失敗: {{reason}}",
       "collapse-all": "すべて折りたたむ",
+      "commands-purged-notice": "ステートメントの詳細は、ログ保持ポリシーに従って削除されました。",
       "expand-all": "すべて展開",
       "multiple-replicas-notice": "実行中にサーバーの再起動が検出されました。ログはレプリカごとにグループ化されています。",
       "previous-attempts": "以前の試行",

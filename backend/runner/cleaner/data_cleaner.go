@@ -43,6 +43,12 @@ func NewDataCleaner(store *store.Store, licenseService *enterprise.LicenseServic
 func (c *DataCleaner) Run(ctx context.Context, wg *sync.WaitGroup) {
 	defer wg.Done()
 
+	// The first cleanup of a long history can take minutes, which must not hold
+	// up stale run detection.
+	var taskRunLogWG sync.WaitGroup
+	defer taskRunLogWG.Wait()
+	taskRunLogWG.Go(func() { c.runTaskRunLogCleanup(ctx) })
+
 	cleanupTicker := time.NewTicker(cleanupInterval)
 	defer cleanupTicker.Stop()
 
@@ -190,5 +196,48 @@ func (c *DataCleaner) cleanupEmailVerificationCodes(ctx context.Context) {
 		slog.Error("Failed to clean up expired email verification codes", log.BBError(err))
 	} else if rowsAffected > 0 {
 		slog.Info("Cleaned up expired email verification codes", slog.Int64("count", rowsAffected))
+	}
+}
+
+func (c *DataCleaner) runTaskRunLogCleanup(ctx context.Context) {
+	ticker := time.NewTicker(cleanupInterval)
+	defer ticker.Stop()
+	c.cleanupTaskRunLogs(ctx)
+	for {
+		select {
+		case <-ticker.C:
+			if err := c.licenseService.CheckReplicaLimit(ctx); err != nil {
+				slog.Warn("Task run log cleanup skipped due to HA license restriction", log.BBError(err))
+				continue
+			}
+			c.cleanupTaskRunLogs(ctx)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (c *DataCleaner) cleanupTaskRunLogs(ctx context.Context) {
+	taskRuns, err := c.store.ListTaskRunsWithExpiredCommandLog(ctx)
+	if err != nil {
+		slog.Error("Failed to list task runs with expired logs", log.BBError(err))
+		return
+	}
+	var count int
+	for _, taskRun := range taskRuns {
+		acquired, err := c.store.PurgeTaskRunCommandLog(ctx, taskRun.ProjectID, taskRun.UID)
+		if err != nil {
+			slog.Error("Failed to clean up task run log",
+				slog.String("project", taskRun.ProjectID), slog.Int64("taskRun", taskRun.UID), log.BBError(err))
+			break
+		}
+		if !acquired {
+			// Another replica is cleaning up the same list.
+			break
+		}
+		count++
+	}
+	if count > 0 {
+		slog.Info("Cleaned up expired task run logs", slog.Int("count", count))
 	}
 }

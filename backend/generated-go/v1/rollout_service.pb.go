@@ -1596,9 +1596,12 @@ type TaskRunLog struct {
 	// Format: projects/{project}/plans/{plan}/rollout/stages/{stage}/tasks/{task}/taskRuns/{taskRun}/log
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The log entries for this task run.
-	Entries       []*TaskRunLogEntry `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Entries []*TaskRunLogEntry `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
+	// Whether the executed statements were deleted from this log under the
+	// workspace's log retention policy. The entries left do not tell what ran.
+	CommandsPurged bool `protobuf:"varint,3,opt,name=commands_purged,json=commandsPurged,proto3" json:"commands_purged,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *TaskRunLog) Reset() {
@@ -1643,6 +1646,13 @@ func (x *TaskRunLog) GetEntries() []*TaskRunLogEntry {
 		return x.Entries
 	}
 	return nil
+}
+
+func (x *TaskRunLog) GetCommandsPurged() bool {
+	if x != nil {
+		return x.CommandsPurged
+	}
+	return false
 }
 
 type TaskRunLogEntry struct {
@@ -3693,11 +3703,12 @@ const file_v1_rollout_service_proto_rawDesc = "" +
 	"\tAVAILABLE\x10\x06:q\xeaAn\n" +
 	"\x14bytebase.com/TaskRun\x12Vprojects/{project}/plans/{plan}/rollout/stages/{stage}/tasks/{task}/taskRuns/{taskRun}B\v\n" +
 	"\t_run_timeJ\x04\b\a\x10\tJ\x04\b\n" +
-	"\x10\vJ\x04\b\r\x10\x0e\"\xd2\x01\n" +
+	"\x10\vJ\x04\b\r\x10\x0e\"\x81\x02\n" +
 	"\n" +
 	"TaskRunLog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x126\n" +
-	"\aentries\x18\x02 \x03(\v2\x1c.bytebase.v1.TaskRunLogEntryR\aentries:x\xeaAu\n" +
+	"\aentries\x18\x02 \x03(\v2\x1c.bytebase.v1.TaskRunLogEntryR\aentries\x12-\n" +
+	"\x0fcommands_purged\x18\x03 \x01(\bB\x04\xe2A\x01\x03R\x0ecommandsPurged:x\xeaAu\n" +
 	"\x17bytebase.com/TaskRunLog\x12Zprojects/{project}/plans/{plan}/rollout/stages/{stage}/tasks/{task}/taskRuns/{taskRun}/log\"\xf7\x19\n" +
 	"\x0fTaskRunLogEntry\x125\n" +
 	"\x04type\x18\x01 \x01(\x0e2!.bytebase.v1.TaskRunLogEntry.TypeR\x04type\x125\n" +

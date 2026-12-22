@@ -1056,6 +1056,14 @@ export declare type TaskRunLog = Message<"bytebase.v1.TaskRunLog"> & {
    * @generated from field: repeated bytebase.v1.TaskRunLogEntry entries = 2;
    */
   entries: TaskRunLogEntry[];
+
+  /**
+   * Whether the executed statements were deleted from this log under the
+   * workspace's log retention policy. The entries left do not tell what ran.
+   *
+   * @generated from field: bool commands_purged = 3;
+   */
+  commandsPurged: boolean;
 };
 
 /**

@@ -208,6 +208,9 @@ func (x *WorkspaceProfileSetting) Equal(y *WorkspaceProfileSetting) bool {
 	if x.DirectorySyncTokenHash != y.DirectorySyncTokenHash {
 		return false
 	}
+	if x.TaskRunLogRetentionDays != y.TaskRunLogRetentionDays {
+		return false
+	}
 	return true
 }
 

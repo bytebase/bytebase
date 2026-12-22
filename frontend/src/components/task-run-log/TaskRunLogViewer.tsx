@@ -90,6 +90,7 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
   const narrow = useMediaQuery("(max-width: 639px)");
   const {
     entries,
+    commandsPurged,
     logFetch,
     logSnapshot,
     sheet,
@@ -264,11 +265,17 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
   const footerHelp = alertOwnsHelp ? null : help;
   const showRevisions =
     revisionsLink !== undefined && taskRunStatus === TaskRun_Status.DONE;
+  const purgedNotice = commandsPurged ? (
+    <p className="text-sm text-control-light">
+      {t("task-run.log-viewer.commands-purged-notice")}
+    </p>
+  ) : null;
   const withAlert = (node: ReactNode) =>
-    errorAlert || showRevisions || footerHelp ? (
+    errorAlert || showRevisions || footerHelp || purgedNotice ? (
       <div className="flex flex-col gap-2">
         {errorAlert}
         {node}
+        {purgedNotice}
         {footerHelp && <div className="flex justify-end">{footerHelp}</div>}
         {showRevisions && revisionsLink ? (
           <RevisionsLink target={revisionsLink} />
@@ -288,7 +295,7 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
     !hasMultipleReplicas &&
     (logFetch.status === "success" || entries.length > 0)
   ) {
-    return (
+    const spine = (
       <ReleaseSpineView
         key={datasetKey}
         files={spineFiles}
@@ -303,6 +310,14 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
         revisionsLink={revisionsLink}
         diagnosticHelp={renderHelp(narrow)}
       />
+    );
+    return purgedNotice ? (
+      <div className="flex flex-col gap-2">
+        {spine}
+        {purgedNotice}
+      </div>
+    ) : (
+      spine
     );
   }
 

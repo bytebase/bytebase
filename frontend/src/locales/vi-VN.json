@@ -4214,6 +4214,12 @@
           "editor-theme-tip": "Bảng màu tô sáng cú pháp của trình soạn thảo mã.",
           "self": "Giao diện SQL Editor"
         },
+        "task-run-log": {
+          "keep-forever": "Lưu giữ vĩnh viễn",
+          "retention": "Thời gian lưu giữ câu lệnh",
+          "retention-description": "Các câu lệnh đã thực thi trong nhật ký của những lần chạy tác vụ thành công sẽ bị xóa vĩnh viễn sau khoảng thời gian này, kể cả trong nhật ký hiện có. Phần còn lại của mỗi nhật ký, cùng nhật ký của những lần chạy thất bại và đã hủy, được giữ lại.",
+          "self": "Nhật ký chạy tác vụ"
+        },
         "title": "Tên không gian làm việc",
         "watermark": {
           "description": "Hiển thị hình mờ trên các trang, bao gồm tên người dùng, ID và email.",
@@ -5510,6 +5516,7 @@
       "attempt-n": "Lần thử {{n}}",
       "attempt-reason": "thất bại: {{reason}}",
       "collapse-all": "Thu gọn tất cả",
+      "commands-purged-notice": "Chi tiết câu lệnh đã bị xóa theo chính sách lưu giữ nhật ký.",
       "expand-all": "Mở rộng tất cả",
       "multiple-replicas-notice": "Phát hiện khởi động lại máy chủ trong quá trình thực thi. Nhật ký được nhóm theo bản sao.",
       "previous-attempts": "Các lần thử trước",

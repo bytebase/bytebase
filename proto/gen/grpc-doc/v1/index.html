@@ -6464,6 +6464,14 @@ This can only be set when creating the task run calling BatchRunTasks. </p></td>
                   <td><p>The log entries for this task run. </p></td>
                 </tr>
               
+                <tr>
+                  <td>commands_purged</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the executed statements were deleted from this log under the
+workspace&#39;s log retention policy. The entries left do not tell what ran. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -14903,6 +14911,15 @@ Deprecated: use just-in-time access request flows instead. </p></td>
                   <td><p>Whether a directory sync token has been generated for this workspace.
 The token itself is never returned; this only lets the UI decide between
 offering &#34;generate&#34; and &#34;regenerate&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>task_run_log_retention_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The number of days to keep the executed statements in the logs of
+successful task runs. Older ones are deleted permanently, including those
+logged before this was set. 0 keeps them forever. </p></td>
                 </tr>
               
             </tbody>

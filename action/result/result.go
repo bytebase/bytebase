@@ -78,8 +78,8 @@ type Task struct {
 	// does, and CommandCount how many of them ran. See File.
 	Commands     []*Command `json:"commands,omitempty"`
 	CommandCount int        `json:"commandCount,omitempty"`
-	// LogUnavailable means the run's log could not be read, so the fields
-	// above carry no execution detail.
+	// LogUnavailable means the run's log could not be read, or log retention
+	// deleted its statements, so the fields above carry no execution detail.
 	LogUnavailable bool `json:"logUnavailable,omitempty"`
 
 	// sheet names a sheet task's sheet, which identifies what it ran.

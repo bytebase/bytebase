@@ -3250,6 +3250,7 @@ SharePoint.
 | sql_editor_custom_theme | [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting) |  | The enforced CUSTOM theme&#39;s full definition — present ONLY when sql_editor_theme_id is a custom uuid. tokens is always complete. |
 | maximum_role_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for request role. Deprecated: use just-in-time access request flows instead. |
 | directory_sync_token_hash | [string](#string) |  | Hex-encoded SHA-256 of the SCIM directory sync token. The plaintext is shown once at rotation and never stored. SHA-256 rather than a slow KDF because the token is 122 bits of crypto/rand, not a human-chosen secret. |
+| task_run_log_retention_days | [int32](#int32) |  | The number of days to keep the COMMAND_EXECUTE and COMMAND_RESPONSE entries in the logs of DONE task runs. 0 keeps them forever. |
 
 
 
@@ -4915,6 +4916,8 @@ without database schema changes.
 | ----- | ---- | ----- | ----------- |
 | scheduler_info | [SchedulerInfo](#bytebase-store-SchedulerInfo) |  | Scheduler information about why a task is waiting. |
 | skip_prior_backup | [bool](#bool) |  | If true, prior backup is skipped for this task run. |
+| command_log_checked | [bool](#bool) |  | Whether log retention has finished with this task run, so the cleaner does not look at it again. |
+| command_log_purged | [bool](#bool) |  | Whether log retention deleted statement entries from this task run&#39;s log. |
 
 
 

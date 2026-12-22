@@ -1314,8 +1314,12 @@ type WorkspaceProfileSetting struct {
 	// The token itself is never returned; this only lets the UI decide between
 	// offering "generate" and "regenerate".
 	DirectorySyncTokenConfigured bool `protobuf:"varint,27,opt,name=directory_sync_token_configured,json=directorySyncTokenConfigured,proto3" json:"directory_sync_token_configured,omitempty"`
-	unknownFields                protoimpl.UnknownFields
-	sizeCache                    protoimpl.SizeCache
+	// The number of days to keep the executed statements in the logs of
+	// successful task runs. Older ones are deleted permanently, including those
+	// logged before this was set. 0 keeps them forever.
+	TaskRunLogRetentionDays int32 `protobuf:"varint,28,opt,name=task_run_log_retention_days,json=taskRunLogRetentionDays,proto3" json:"task_run_log_retention_days,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *WorkspaceProfileSetting) Reset() {
@@ -1514,6 +1518,13 @@ func (x *WorkspaceProfileSetting) GetDirectorySyncTokenConfigured() bool {
 		return x.DirectorySyncTokenConfigured
 	}
 	return false
+}
+
+func (x *WorkspaceProfileSetting) GetTaskRunLogRetentionDays() int32 {
+	if x != nil {
+		return x.TaskRunLogRetentionDays
+	}
+	return 0
 }
 
 // MCPSetting is what an MCP (Model Context Protocol) session may do in this
@@ -3891,7 +3902,7 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x04lark\x18\x05 \x01(\v2\x1e.bytebase.v1.AppIMSetting.LarkH\x00R\x04lark\x12@\n" +
 	"\bdingtalk\x18\x06 \x01(\v2\".bytebase.v1.AppIMSetting.DingTalkH\x00R\bdingtalk\x127\n" +
 	"\x05teams\x18\a \x01(\v2\x1f.bytebase.v1.AppIMSetting.TeamsH\x00R\x05teamsB\t\n" +
-	"\apayload\"\x92\x0f\n" +
+	"\apayload\"\xd0\x0f\n" +
 	"\x17WorkspaceProfileSetting\x12!\n" +
 	"\fexternal_url\x18\x01 \x01(\tR\vexternalUrl\x12'\n" +
 	"\x0fdisallow_signup\x18\x02 \x01(\bR\x0edisallowSignup\x12\x1f\n" +
@@ -3918,7 +3929,8 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x13sql_editor_theme_id\x18\x17 \x01(\tR\x10sqlEditorThemeId\x12Y\n" +
 	"\x17sql_editor_custom_theme\x18\x18 \x01(\v2\".bytebase.v1.SQLEditorThemeSettingR\x14sqlEditorCustomTheme\x12Q\n" +
 	"\x17maximum_role_expiration\x18\x19 \x01(\v2\x19.google.protobuf.DurationR\x15maximumRoleExpiration\x12K\n" +
-	"\x1fdirectory_sync_token_configured\x18\x1b \x01(\bB\x04\xe2A\x01\x03R\x1cdirectorySyncTokenConfigured\x1a\x93\x03\n" +
+	"\x1fdirectory_sync_token_configured\x18\x1b \x01(\bB\x04\xe2A\x01\x03R\x1cdirectorySyncTokenConfigured\x12<\n" +
+	"\x1btask_run_log_retention_days\x18\x1c \x01(\x05R\x17taskRunLogRetentionDays\x1a\x93\x03\n" +
 	"\x13PasswordRestriction\x12\x1d\n" +
 	"\n" +
 	"min_length\x18\x01 \x01(\x05R\tminLength\x12%\n" +
