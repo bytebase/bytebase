@@ -335,6 +335,9 @@ export function SubscriptionPage({
         subscription?.entitlements &&
         workspaceResourceName && (
           <CloudPlanCard
+            licenseExpiry={getTimeForPbTimestampProtoEs(
+              subscription.expiresTime
+            )}
             key={workspaceResourceName}
             allowManage={allowManage}
             instanceLimit={formatLimit(instanceCountLimit)}
@@ -676,6 +679,7 @@ const cloudHighlights = [
 ];
 
 function CloudPlanCard({
+  licenseExpiry,
   allowManage,
   instanceLimit,
   userLimit,
@@ -683,6 +687,7 @@ function CloudPlanCard({
   auditDays,
   features,
 }: {
+  licenseExpiry?: number;
   allowManage: boolean;
   instanceLimit: string;
   userLimit: number;
@@ -701,7 +706,7 @@ function CloudPlanCard({
   );
 
   useEffect(() => {
-    if (offer !== "loading") return;
+    if (licenseExpiry !== undefined || offer !== "loading") return;
     const controller = new AbortController();
     const { signal } = controller;
     subscriptionServiceClientConnect
@@ -727,9 +732,12 @@ function CloudPlanCard({
         if (!signal.aborted) setOffer("failed");
       });
     return () => controller.abort();
-  }, [offer]);
+  }, [offer, licenseExpiry]);
 
-  const plan = typeof offer === "object" ? offer : undefined;
+  const plan =
+    licenseExpiry === undefined && typeof offer === "object"
+      ? offer
+      : undefined;
   const rate = plan?.additionals.find(
     (item) =>
       item.type === PurchasePlanAdditional_Type.USER &&
@@ -776,27 +784,40 @@ function CloudPlanCard({
         )}
       </div>
       <div className="flex min-w-0 flex-col gap-4 border-t border-block-border bg-control-bg/30 p-4 @2xl:border-t-0 @2xl:border-l @3xl:p-6">
-        {offer === "loading" && (
+        {licenseExpiry !== undefined ? (
+          <>
+            <h3 className="font-semibold">
+              {t("subscription.plan.cloud.included-seats", {
+                seats: userLimit,
+              })}
+            </h3>
+            <p className="text-sm text-control-light">
+              {t("subscription.expires-at")}:{" "}
+              <HumanizeTs mode="operational" tsMs={licenseExpiry} />
+            </p>
+          </>
+        ) : offer === "loading" ? (
           <p role="status" className="text-sm text-control-light">
             {t("common.loading")}
           </p>
-        )}
-        {offer !== "loading" && !rate && (
-          <Alert
-            variant="error"
-            title={t("subscription.plan.cloud.price-unavailable")}
-            actions={
-              <AlertActions>
-                <Button
-                  size="sm"
-                  appearance="outline"
-                  onClick={() => setOffer("loading")}
-                >
-                  {t("common.retry")}
-                </Button>
-              </AlertActions>
-            }
-          />
+        ) : (
+          !rate && (
+            <Alert
+              variant="error"
+              title={t("subscription.plan.cloud.price-unavailable")}
+              actions={
+                <AlertActions>
+                  <Button
+                    size="sm"
+                    appearance="outline"
+                    onClick={() => setOffer("loading")}
+                  >
+                    {t("common.retry")}
+                  </Button>
+                </AlertActions>
+              }
+            />
+          )
         )}
         {rate &&
           (allowManage && canPurchase ? (

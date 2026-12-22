@@ -24984,9 +24984,8 @@ paths:
         - SubscriptionService
       summary: GetSubscription
       description: |-
-        Returns the workspace policy. License-based workspaces fall back to FREE
-         for missing or expired licenses and retain the original expiration time.
-         CLOUD does not require a license or a billing record.
+        Returns the workspace policy. Without an active license, self-hosted
+         workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
       operationId: SubscriptionService_GetSubscription
       responses:
         "200":
@@ -41457,7 +41456,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PlanType'
           title: plan
-          description: Effective plan after license validation. An expired license resolves to FREE.
+          description: Effective plan after license validation and deployment-specific fallback.
           readOnly: true
         seats:
           type: integer
@@ -41487,7 +41486,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: expires_time
-          description: License expiration, retained even when the workspace falls back to FREE.
+          description: |-
+            License expiration, retained on fallback to FREE. For Stripe-managed
+             subscriptions, use GetPaymentInfo for the billing period instead.
           readOnly: true
         trialing:
           type: boolean
