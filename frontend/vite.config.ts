@@ -118,7 +118,7 @@ export default defineConfig({
   },
   server: {
     port: SERVER_PORT,
-    host: "0.0.0.0",
+    host: "localhost",
     proxy: {
       "/v1:adminExecute": {
         target: `ws://${extractHostPort(LOCAL_ENDPOINT)}/`,
