@@ -404,9 +404,10 @@ func convertToTaskRunLogEntries(logs []*store.TaskRunLog) []*v1pb.TaskRunLogEntr
 				LogTime:   timestamppb.New(l.T),
 				ReplicaId: l.Payload.ReplicaId,
 				CommandExecute: &v1pb.TaskRunLogEntry_CommandExecute{
-					LogTime:   timestamppb.New(l.T),
-					Range:     convertToRange(l.Payload.CommandExecute.Range),
-					Statement: l.Payload.CommandExecute.Statement,
+					LogTime:           timestamppb.New(l.T),
+					Range:             convertToRange(l.Payload.CommandExecute.Range),
+					Statement:         l.Payload.CommandExecute.Statement,
+					GroupedStatements: l.Payload.CommandExecute.GroupedStatements,
 				},
 			})
 			push(v1pb.TaskRunLogEntry_COMMAND_EXECUTE)

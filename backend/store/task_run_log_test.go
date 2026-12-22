@@ -55,133 +55,94 @@ func (f *storePostgresFixture) taskRun(t *testing.T, projectID string) *store.Ta
 	return taskRuns[0]
 }
 
-func TestListTaskRunsWithExpiredCommandLog(t *testing.T) {
-	t.Parallel()
-	f := newTaskRunLogFixture(t)
-
-	expired := func() []string {
-		keys, err := f.store.ListTaskRunsWithExpiredCommandLog(f.ctx)
-		require.NoError(t, err)
-		projects := []string{}
-		for _, key := range keys {
-			require.Equal(t, int64(101), key.UID)
-			projects = append(projects, key.ProjectID)
-		}
-		return projects
-	}
-	exec := func(query string) {
-		_, err := f.db.ExecContext(f.ctx, query)
-		require.NoError(t, err)
-	}
-
-	require.Equal(t, []string{"a", "b"}, expired(), "c is in a workspace without a period")
-
-	_, err := f.store.PurgeTaskRunCommandLog(f.ctx, "a", 101)
+func (f *storePostgresFixture) purge(t *testing.T) int64 {
+	t.Helper()
+	count, err := f.store.PurgeExpiredCommandLogs(f.ctx)
 	require.NoError(t, err)
-	require.Equal(t, []string{"b"}, expired(), "a is checked")
-
-	for _, status := range []string{"FAILED", "CANCELED", "RUNNING"} {
-		exec("UPDATE task_run SET status = '" + status + "' WHERE project = 'b' AND id = 101")
-		require.Empty(t, expired(), status)
-	}
-	exec("UPDATE task_run SET status = 'DONE', updated_at = now() - INTERVAL '29 days' WHERE project = 'b' AND id = 101")
-	require.Empty(t, expired(), "younger than the period")
-
-	exec("UPDATE setting SET value = '{\"taskRunLogRetentionDays\": 28}' WHERE workspace = 'default'")
-	require.Equal(t, []string{"b"}, expired())
-
-	exec("UPDATE setting SET value = '{\"taskRunLogRetentionDays\": 2147483647}' WHERE workspace = 'default'")
-	require.Empty(t, expired(), "the longest period is not an error")
+	return count
 }
 
-func TestPurgeTaskRunCommandLog(t *testing.T) {
+func (f *storePostgresFixture) exec(t *testing.T, query string) {
+	t.Helper()
+	_, err := f.db.ExecContext(f.ctx, query)
+	require.NoError(t, err)
+}
+
+func TestPurgeExpiredCommandLogs(t *testing.T) {
 	t.Parallel()
 	all := []string{"PRIOR_BACKUP_END", "COMMAND_EXECUTE", "COMMAND_RESPONSE", "DATABASE_SYNC_START"}
 	kept := []string{"PRIOR_BACKUP_END", "DATABASE_SYNC_START"}
 
-	t.Run("deletes only the statements of the given task run", func(t *testing.T) {
+	t.Run("deletes only the statements of expired logs", func(t *testing.T) {
 		t.Parallel()
 		f := newTaskRunLogFixture(t)
+		// Project b has a task run with the same ID, inside the period.
+		f.exec(t, "UPDATE task_run SET updated_at = now() - INTERVAL '29 days' WHERE project = 'b' AND id = 101")
 		before := f.taskRun(t, "a")
 
-		acquired, err := f.store.PurgeTaskRunCommandLog(f.ctx, "a", 101)
-		require.NoError(t, err)
-		require.True(t, acquired)
-
+		require.Equal(t, int64(1), f.purge(t))
 		require.Equal(t, kept, f.logTypes(t, "a"))
 		after := f.taskRun(t, "a")
-		require.True(t, after.PayloadProto.CommandLogChecked)
-		require.True(t, after.PayloadProto.CommandLogPurged)
+		require.True(t, after.PayloadProto.GetCommandLogPurged())
 		require.True(t, after.PayloadProto.SkipPriorBackup)
 		require.Equal(t, before.UpdatedAt, after.UpdatedAt)
+		for _, project := range []string{"b", "c"} {
+			require.Equal(t, all, f.logTypes(t, project))
+			require.Nil(t, f.taskRun(t, project).PayloadProto.CommandLogPurged)
+		}
 
-		// Project b has a task run with the same ID.
-		require.Equal(t, all, f.logTypes(t, "b"))
-		require.False(t, f.taskRun(t, "b").PayloadProto.CommandLogChecked)
+		require.Zero(t, f.purge(t), "a is not processed again")
+
+		f.exec(t, `UPDATE setting SET value = '{"taskRunLogRetentionDays": 28}' WHERE workspace = 'default'`)
+		require.Equal(t, int64(1), f.purge(t))
+		require.Equal(t, kept, f.logTypes(t, "b"))
 	})
 
-	t.Run("deletes more than one batch", func(t *testing.T) {
+	t.Run("a log without statements is marked as not purged", func(t *testing.T) {
 		t.Parallel()
 		f := newTaskRunLogFixture(t)
-		_, err := f.db.ExecContext(f.ctx, `
-			INSERT INTO task_run_log (project, task_run_id, payload)
-			SELECT 'a', 101, '{"type": "COMMAND_EXECUTE"}' FROM generate_series(1, 19998)
-		`)
-		require.NoError(t, err)
+		f.exec(t, "DELETE FROM task_run_log WHERE project = 'a' AND task_run_id = 101 AND payload->>'type' LIKE 'COMMAND%'")
 
-		_, err = f.store.PurgeTaskRunCommandLog(f.ctx, "a", 101)
-		require.NoError(t, err)
-		require.Equal(t, kept, f.logTypes(t, "a"))
-		// The last of the three batches found nothing to delete.
-		require.True(t, f.taskRun(t, "a").PayloadProto.CommandLogChecked)
-		require.True(t, f.taskRun(t, "a").PayloadProto.CommandLogPurged)
+		require.Equal(t, int64(2), f.purge(t))
+		purged := f.taskRun(t, "a").PayloadProto.CommandLogPurged
+		require.NotNil(t, purged)
+		require.False(t, *purged)
+		require.True(t, f.taskRun(t, "b").PayloadProto.GetCommandLogPurged())
+		require.Zero(t, f.purge(t))
 	})
 
-	t.Run("a log without statements is checked but not purged", func(t *testing.T) {
+	t.Run("keeps the logs of runs that are not done", func(t *testing.T) {
 		t.Parallel()
 		f := newTaskRunLogFixture(t)
-		_, err := f.db.ExecContext(f.ctx, "DELETE FROM task_run_log WHERE project = 'a' AND task_run_id = 101 AND payload->>'type' LIKE 'COMMAND%'")
-		require.NoError(t, err)
-
-		_, err = f.store.PurgeTaskRunCommandLog(f.ctx, "a", 101)
-		require.NoError(t, err)
-		require.True(t, f.taskRun(t, "a").PayloadProto.CommandLogChecked)
-		require.False(t, f.taskRun(t, "a").PayloadProto.CommandLogPurged)
-	})
-
-	t.Run("deletes nothing once the log is not expired", func(t *testing.T) {
-		t.Parallel()
-		f := newTaskRunLogFixture(t)
-		_, err := f.db.ExecContext(f.ctx, `UPDATE setting SET value = '{}' WHERE workspace = 'default' AND name = 'WORKSPACE_PROFILE'`)
-		require.NoError(t, err)
-
-		acquired, err := f.store.PurgeTaskRunCommandLog(f.ctx, "a", 101)
-		require.NoError(t, err)
-		require.True(t, acquired)
+		for _, status := range []string{"FAILED", "CANCELED", "RUNNING"} {
+			f.exec(t, "UPDATE task_run SET status = '"+status+"'")
+			require.Zero(t, f.purge(t), status)
+		}
 		require.Equal(t, all, f.logTypes(t, "a"))
-		require.False(t, f.taskRun(t, "a").PayloadProto.CommandLogChecked)
 	})
 
-	t.Run("does nothing while another replica purges", func(t *testing.T) {
+	t.Run("the longest period is not an error", func(t *testing.T) {
+		t.Parallel()
+		f := newTaskRunLogFixture(t)
+		f.exec(t, `UPDATE setting SET value = '{"taskRunLogRetentionDays": 2147483647}' WHERE workspace = 'default'`)
+		require.Zero(t, f.purge(t))
+	})
+
+	t.Run("skips a task run that another replica is cleaning", func(t *testing.T) {
 		t.Parallel()
 		f := newTaskRunLogFixture(t)
 		tx, err := f.db.BeginTx(f.ctx, nil)
 		require.NoError(t, err)
 		defer tx.Rollback()
-		locked, err := store.TryAdvisoryXactLock(f.ctx, tx, store.AdvisoryLockKeyTaskRunLogRetention)
+		_, err = tx.ExecContext(f.ctx, "SELECT 1 FROM task_run WHERE project = 'a' AND id = 101 FOR UPDATE")
 		require.NoError(t, err)
-		require.True(t, locked)
 
-		acquired, err := f.store.PurgeTaskRunCommandLog(f.ctx, "a", 101)
-		require.NoError(t, err)
-		require.False(t, acquired)
+		require.Equal(t, int64(1), f.purge(t))
 		require.Equal(t, all, f.logTypes(t, "a"))
-		require.False(t, f.taskRun(t, "a").PayloadProto.CommandLogChecked)
+		require.Equal(t, kept, f.logTypes(t, "b"))
 
 		require.NoError(t, tx.Rollback())
-		acquired, err = f.store.PurgeTaskRunCommandLog(f.ctx, "a", 101)
-		require.NoError(t, err)
-		require.True(t, acquired)
+		require.Equal(t, int64(1), f.purge(t))
 		require.Equal(t, kept, f.logTypes(t, "a"))
 	})
 }

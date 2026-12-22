@@ -43,14 +43,9 @@ func NewDataCleaner(store *store.Store, licenseService *enterprise.LicenseServic
 func (c *DataCleaner) Run(ctx context.Context, wg *sync.WaitGroup) {
 	defer wg.Done()
 
-	// The first cleanup of a long history can take minutes, which must not hold
-	// up stale run detection.
-	var taskRunLogWG sync.WaitGroup
-	defer taskRunLogWG.Wait()
-	taskRunLogWG.Go(func() { c.runTaskRunLogCleanup(ctx) })
-
-	cleanupTicker := time.NewTicker(cleanupInterval)
-	defer cleanupTicker.Stop()
+	// The first cleanup of a long task run log history can take minutes, which
+	// must not hold up stale run detection.
+	wg.Go(func() { c.runCleanup(ctx) })
 
 	staleTicker := time.NewTicker(staleDetectionInterval)
 	defer staleTicker.Stop()
@@ -59,20 +54,13 @@ func (c *DataCleaner) Run(ctx context.Context, wg *sync.WaitGroup) {
 		slog.Duration("cleanupInterval", cleanupInterval),
 		slog.Duration("staleDetectionInterval", staleDetectionInterval))
 
-	// Run cleanup immediately on startup
-	c.cleanup(ctx)
+	// Run detection immediately on startup
 	c.detectStaleTaskRuns(ctx)
 	c.detectStalePlanCheckRuns(ctx)
 	c.detectStaleReviewRuns(ctx)
 
 	for {
 		select {
-		case <-cleanupTicker.C:
-			if err := c.licenseService.CheckReplicaLimit(ctx); err != nil {
-				slog.Warn("Data cleaner skipped due to HA license restriction", log.BBError(err))
-				continue
-			}
-			c.cleanup(ctx)
 		case <-staleTicker.C:
 			if err := c.licenseService.CheckReplicaLimit(ctx); err != nil {
 				slog.Warn("Stale detection skipped due to HA license restriction", log.BBError(err))
@@ -87,6 +75,27 @@ func (c *DataCleaner) Run(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
+func (c *DataCleaner) runCleanup(ctx context.Context) {
+	ticker := time.NewTicker(cleanupInterval)
+	defer ticker.Stop()
+
+	// Run cleanup immediately on startup
+	c.cleanup(ctx)
+
+	for {
+		select {
+		case <-ticker.C:
+			if err := c.licenseService.CheckReplicaLimit(ctx); err != nil {
+				slog.Warn("Data cleaner skipped due to HA license restriction", log.BBError(err))
+				continue
+			}
+			c.cleanup(ctx)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 func (c *DataCleaner) cleanup(ctx context.Context) {
 	c.cleanupOAuth2Data(ctx)
 	c.cleanupWebRefreshTokens(ctx)
@@ -94,6 +103,7 @@ func (c *DataCleaner) cleanup(ctx context.Context) {
 	c.cleanupLoginAttempts(ctx)
 	c.cleanupStaleHeartbeats(ctx)
 	c.cleanupExpiredVCSProviderUsers(ctx)
+	c.cleanupTaskRunLogs(ctx)
 }
 
 func (c *DataCleaner) detectStaleTaskRuns(ctx context.Context) {
@@ -199,45 +209,20 @@ func (c *DataCleaner) cleanupEmailVerificationCodes(ctx context.Context) {
 	}
 }
 
-func (c *DataCleaner) runTaskRunLogCleanup(ctx context.Context) {
-	ticker := time.NewTicker(cleanupInterval)
-	defer ticker.Stop()
-	c.cleanupTaskRunLogs(ctx)
+func (c *DataCleaner) cleanupTaskRunLogs(ctx context.Context) {
+	var total int64
 	for {
-		select {
-		case <-ticker.C:
-			if err := c.licenseService.CheckReplicaLimit(ctx); err != nil {
-				slog.Warn("Task run log cleanup skipped due to HA license restriction", log.BBError(err))
-				continue
-			}
-			c.cleanupTaskRunLogs(ctx)
-		case <-ctx.Done():
+		count, err := c.store.PurgeExpiredCommandLogs(ctx)
+		if err != nil {
+			slog.Error("Failed to clean up expired task run logs", log.BBError(err))
 			return
 		}
-	}
-}
-
-func (c *DataCleaner) cleanupTaskRunLogs(ctx context.Context) {
-	taskRuns, err := c.store.ListTaskRunsWithExpiredCommandLog(ctx)
-	if err != nil {
-		slog.Error("Failed to list task runs with expired logs", log.BBError(err))
-		return
-	}
-	var count int
-	for _, taskRun := range taskRuns {
-		acquired, err := c.store.PurgeTaskRunCommandLog(ctx, taskRun.ProjectID, taskRun.UID)
-		if err != nil {
-			slog.Error("Failed to clean up task run log",
-				slog.String("project", taskRun.ProjectID), slog.Int64("taskRun", taskRun.UID), log.BBError(err))
+		if count == 0 {
 			break
 		}
-		if !acquired {
-			// Another replica is cleaning up the same list.
-			break
-		}
-		count++
+		total += count
 	}
-	if count > 0 {
-		slog.Info("Cleaned up expired task run logs", slog.Int("count", count))
+	if total > 0 {
+		slog.Info("Cleaned up expired task run logs", slog.Int64("count", total))
 	}
 }

@@ -77,7 +77,8 @@ Here a file is one sheet, or one file of a release. Each has its own `executeLog
 1. **The first 200 statements of a file** are logged as today. Retries continue the same count.
 2. **Later fast statements are grouped.** A group is one `COMMAND_EXECUTE` and `COMMAND_RESPONSE`
    pair. Its range runs from the first statement's start to the last one's end, its times do the
-   same, and `affectedRows` is the sum. `allAffectedRows` is empty.
+   same, and `affectedRows` is the sum. `allAffectedRows` is empty, and `groupedStatements` says how
+   many statements the group holds.
 3. **A statement that takes 1 s or longer gets its own pair.** A one-second ticker notices it while
    it is still running, writes the pending group, then writes the statement's `COMMAND_EXECUTE`. A
    hung statement therefore shows in the live log within about 2 s.
@@ -154,7 +155,7 @@ into groups, and a hung statement takes longer to appear.
 - **Final write.** `Driver.Execute` writes the pending group in a `defer`. Auto-commit mode has no
   closing event that would do it. The log uses the task's context, not the driver context that a
   user's cancel ends, so a canceled run keeps its last group. A server shutdown ends the task's
-  context too, so log writes do not follow its cancellation and have a 5 s timeout instead.
+  context too, so log writes do not follow its cancellation. The server waits at most 10 s for them.
 - **Ranges** are positions in the original sheet, after `directiveShift`. `GO <count>` repeats one
   range, so a group's range may not grow. PostgreSQL runs statements such as
   `CREATE INDEX CONCURRENTLY` after the transaction, so a group's range can cover one that has not
@@ -167,10 +168,10 @@ into groups, and a hung statement takes longer to appear.
 - A server crash loses the pending group, so about 10 s of log. In auto-commit mode those statements
   are already committed, so someone resuming the script by hand must check the database for where it
   stopped, not only the log.
-- `bytebase-action` and the log viewer count a group as one command, as they already do for large
-  MySQL scripts. `bytebase-action` lists the first 100 commands of each file. Those are still single
-  statements, unless the run was retried: it lists only the last attempt, whose statements may
-  already be past the 200.
+- The log viewer shows a group as one row. `bytebase-action` counts the statements in it, so its
+  counts and positions stay those of the script. It lists the first 100 commands of each file. Those
+  are still single statements, unless the run was retried: the last attempt's statements may already
+  be past the 200.
 
 ## Part 2: Optional retention
 
@@ -204,46 +205,33 @@ deletion is permanent and also applies to existing logs.
 
 ### Deletion
 
-`DataCleaner` gets one more hourly cleanup, in its own goroutine so that a long one does not hold up
-stale run detection. It lists `DONE` task runs that are older than their workspace's period, by
-`updated_at`, and not marked `commandLogChecked`. For each run it repeats one transaction:
+`DataCleaner` gets one more hourly cleanup. The hourly cleanups move to their own goroutine, so that a
+long one does not hold up stale run detection. The new one repeats a single SQL statement until it
+finds nothing:
 
-1. Try a new advisory lock with `TryAdvisoryXactLock`. If another replica holds it, stop until the
-   next hourly cleanup.
-2. Check again that the run is past its workspace's period. If an administrator extended the period
-   or chose to keep logs forever, leave the run as it is and move to the next one.
-3. Delete up to 10,000 statement rows:
+1. Pick up to 20 `DONE` task runs that are older than their workspace's period, by `updated_at`, and
+   have no `commandLogPurged` mark. Lock them with `FOR UPDATE SKIP LOCKED`.
+2. Delete their `COMMAND_EXECUTE` and `COMMAND_RESPONSE` rows.
+3. Set `commandLogPurged` in each run's `payload`: true when rows were deleted, false when there were
+   none, as for a gh-ost run.
 
-   ```sql
-   DELETE FROM task_run_log
-   WHERE project = $1 AND task_run_id = $2
-     AND ctid = ANY (ARRAY(
-       SELECT ctid FROM task_run_log
-       WHERE project = $1 AND task_run_id = $2
-         AND payload->>'type' IN ('COMMAND_EXECUTE', 'COMMAND_RESPONSE')
-       LIMIT 10000
-     ));
-   ```
+**One statement is one transaction**, so a run's rows and its mark always change together. An
+interrupted cleanup loses at most the current 20 runs and starts them again later.
 
-4. If any rows were deleted, set `commandLogPurged` in the run's `payload`.
-5. If fewer than 10,000 were deleted, none are left. Set `commandLogChecked` and move to the next
-   run.
+**Several replicas** can clean at the same time, because each skips the runs another has locked.
 
-**Why the lock.** Without it, a second replica's delete skips the rows the first is still deleting.
-In a test it returned 0 rows while 40,000 remained. It would mark the run as checked, and if the
-first replica then stopped, those rows would stay forever. Holding the lock only for one batch
-avoids a long transaction, and an interrupted cleanup resumes an hour later.
+**Every repetition reads the setting again**, so extending the period or choosing to keep logs
+forever stops a cleanup in progress.
 
-**Why two marks.** `commandLogChecked` keeps later cleanups from checking the same runs again.
-`commandLogPurged` tells readers that entries are missing. A gh-ost run has no statement rows, so it
-gets only the first.
+**Why 20 runs.** One run can have millions of rows, so a larger number could hold a transaction open
+for minutes. In a test, one run of 2 million rows took 6 to 8 s, and
+100,000 small runs took about a minute.
 
-Setting a mark must not change `updated_at`, which the API returns as the run's update time. No
-schema migration is needed, because both marks are new fields in `TaskRunPayload`.
+Setting the mark must not change `updated_at`, which the API returns as the run's update time. No
+schema migration is needed, because the mark is a new field in `TaskRunPayload`.
 
-In a test, deleting 2 million rows this way, without the lock and marks, took 5.6 s. PostgreSQL
-reuses the freed space but does not return it to the disk. An operator who needs the disk back runs
-`VACUUM FULL task_run_log` in a maintenance window, because it locks the table.
+PostgreSQL reuses the freed space but does not return it to the disk. An operator who needs the disk
+back runs `VACUUM FULL task_run_log` in a maintenance window, because it locks the table.
 
 ### Reading a cleaned log
 
@@ -302,10 +290,10 @@ timeout retry and a multi-file release.
 **Cleanup**, in `backend/store`:
 
 - Only statement rows of old `DONE` runs are deleted. `updated_at` does not change.
-- While one cleanup's batch is uncommitted, a second one deletes nothing and marks nothing.
-- A run without statement rows is marked as checked but not as purged.
+- A run that another cleanup has locked is skipped, and cleaned later.
+- A run without statement rows is marked, but not as purged.
 - Two projects with the same task run ID: cleaning one leaves the other unchanged.
-- With no period set, nothing is deleted. The same holds when it is removed after a cleanup started.
+- With no period set, nothing is deleted.
 - A period set in one workspace does not affect another.
 
 **API**: in `backend/api/v1`, `commands_purged` is set only when entries were deleted. In
@@ -313,7 +301,8 @@ timeout retry and a multi-file release.
 cleaned.
 
 **`bytebase-action`**, in `action/result` and `action/command`: a cleaned run is reported by status
-only, not as unchanged or as having run no commands.
+only, not as unchanged or as having run no commands. Counts and positions include every statement of
+a group.
 
 ## Open question
 
@@ -325,11 +314,11 @@ people go back to, and Part 1 keeps new ones small.
 - `backend/plugin/db/drivers/execute.go`, `backend/plugin/db/drivers/driver.go`,
   `backend/plugin/db/driver.go`
 - `backend/runner/cleaner/data_cleaner.go`
-- `backend/store/task_run_log.go`, `backend/store/task_run.go`,
-  `backend/store/advisory_lock.go`
+- `backend/store/task_run_log.go`
 - `backend/api/v1/rollout_service.go`, `backend/api/v1/rollout_service_converter.go`,
   `backend/api/v1/setting_service.go`, `backend/api/v1/setting_service_converter.go`
 - `proto/store/store/setting.proto`, `proto/store/store/task_run.proto`,
+  `proto/store/store/task_run_log.proto`,
   `proto/v1/v1/setting_service.proto`, `proto/v1/v1/rollout_service.proto`
 - `action/command/rollout_result.go`, `action/result/result.go`
 - `frontend/src/components/task-run-log/`, `frontend/src/routes/workspace/general/`

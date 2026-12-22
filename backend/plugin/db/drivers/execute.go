@@ -68,6 +68,7 @@ type statement struct {
 type statementGroup struct {
 	commandRange *storepb.Range
 	start, end   time.Time
+	statements   int32
 	affectedRows int64
 }
 
@@ -177,7 +178,7 @@ func (l *executeLogger) Retry(err error, attempt, _ int) {
 func (l *executeLogger) logRunning() {
 	l.writeGroup()
 	l.running.logged = true
-	l.opts.LogCommandExecute(l.entryTime(l.running.start), l.running.commandRange, l.running.text)
+	l.opts.LogCommandExecute(l.entryTime(l.running.start), l.running.commandRange, l.running.text, 0)
 }
 
 func (l *executeLogger) addToGroup(s *statement, end time.Time, affectedRows int64) {
@@ -186,6 +187,7 @@ func (l *executeLogger) addToGroup(s *statement, end time.Time, affectedRows int
 	}
 	l.group.commandRange.End = s.commandRange.End
 	l.group.end = end
+	l.group.statements++
 	l.group.affectedRows += affectedRows
 }
 
@@ -201,7 +203,7 @@ func (l *executeLogger) writeGroup() {
 	}
 	group := l.group
 	l.group = nil
-	l.opts.LogCommandExecute(l.entryTime(group.start), group.commandRange, "")
+	l.opts.LogCommandExecute(l.entryTime(group.start), group.commandRange, "", group.statements)
 	l.opts.LogCommandResponse(l.entryTime(group.end), group.affectedRows, nil, "")
 }
 

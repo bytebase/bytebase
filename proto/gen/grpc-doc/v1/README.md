@@ -2035,6 +2035,7 @@ Command execution details.
 | log_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the command was logged. |
 | range | [Range](#bytebase-v1-Range) |  | The byte offset range of the executed command in the sheet. Uses byte offsets (not character indices) for efficient slicing of sheet content bytes. Example: For &#34;SELECT 你好;&#34; in a UTF-8 sheet, range [0, 13) represents all 13 bytes. |
 | statement | [string](#string) |  | The executed statement. |
+| grouped_statements | [int32](#int32) |  | The number of statements in the range, when several fast ones were logged as one group. Unset otherwise. |
 | response | [TaskRunLogEntry.CommandExecute.CommandResponse](#bytebase-v1-TaskRunLogEntry-CommandExecute-CommandResponse) |  | The response from executing the command. |
 
 

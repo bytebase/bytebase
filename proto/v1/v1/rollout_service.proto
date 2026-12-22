@@ -678,6 +678,10 @@ message TaskRunLogEntry {
     // The executed statement.
     string statement = 4;
 
+    // The number of statements in the range, when several fast ones were logged
+    // as one group. Unset otherwise.
+    int32 grouped_statements = 5;
+
     // The response from executing the command.
     CommandResponse response = 3;
 

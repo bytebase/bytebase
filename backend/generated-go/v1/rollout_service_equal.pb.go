@@ -603,6 +603,9 @@ func (x *TaskRunLogEntry_CommandExecute) Equal(y *TaskRunLogEntry_CommandExecute
 	if x.Statement != y.Statement {
 		return false
 	}
+	if x.GroupedStatements != y.GroupedStatements {
+		return false
+	}
 	if !x.Response.Equal(y.Response) {
 		return false
 	}

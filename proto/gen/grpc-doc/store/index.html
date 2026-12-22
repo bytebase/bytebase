@@ -12765,18 +12765,11 @@ or sheet content for non-release tasks.</p></td>
                 </tr>
               
                 <tr>
-                  <td>command_log_checked</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether log retention has finished with this task run, so the cleaner does
-not look at it again. </p></td>
-                </tr>
-              
-                <tr>
                   <td>command_log_purged</td>
                   <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether log retention deleted statement entries from this task run&#39;s log. </p></td>
+                  <td>optional</td>
+                  <td><p>Whether log retention deleted statement entries from this task run&#39;s log.
+Unset until retention has processed the task run, false when the log had none. </p></td>
                 </tr>
               
             </tbody>
@@ -13166,6 +13159,14 @@ Example: For &#34;SELECT 你好;&#34; in a UTF-8 sheet, range [0, 13) represents
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The statement to be executed. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>grouped_statements</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The number of statements in the range, when several were logged as one
+group. Unset otherwise. </p></td>
                 </tr>
               
             </tbody>

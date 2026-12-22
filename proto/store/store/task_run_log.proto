@@ -57,6 +57,10 @@ message TaskRunLog {
 
     // The statement to be executed.
     string statement = 2;
+
+    // The number of statements in the range, when several were logged as one
+    // group. Unset otherwise.
+    int32 grouped_statements = 3;
   }
   message CommandResponse {
     reserved 1;

@@ -25216,6 +25216,13 @@ components:
           type: string
           title: statement
           description: The executed statement.
+        groupedStatements:
+          type: integer
+          title: grouped_statements
+          format: int32
+          description: |-
+            The number of statements in the range, when several fast ones were logged
+             as one group. Unset otherwise.
         response:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.TaskRunLogEntry.CommandExecute.CommandResponse'

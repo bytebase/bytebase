@@ -256,11 +256,9 @@ type TaskRunPayload struct {
 	SchedulerInfo *SchedulerInfo `protobuf:"bytes,1,opt,name=scheduler_info,json=schedulerInfo,proto3" json:"scheduler_info,omitempty"`
 	// If true, prior backup is skipped for this task run.
 	SkipPriorBackup bool `protobuf:"varint,2,opt,name=skip_prior_backup,json=skipPriorBackup,proto3" json:"skip_prior_backup,omitempty"`
-	// Whether log retention has finished with this task run, so the cleaner does
-	// not look at it again.
-	CommandLogChecked bool `protobuf:"varint,3,opt,name=command_log_checked,json=commandLogChecked,proto3" json:"command_log_checked,omitempty"`
 	// Whether log retention deleted statement entries from this task run's log.
-	CommandLogPurged bool `protobuf:"varint,4,opt,name=command_log_purged,json=commandLogPurged,proto3" json:"command_log_purged,omitempty"`
+	// Unset until retention has processed the task run, false when the log had none.
+	CommandLogPurged *bool `protobuf:"varint,3,opt,name=command_log_purged,json=commandLogPurged,proto3,oneof" json:"command_log_purged,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -309,16 +307,9 @@ func (x *TaskRunPayload) GetSkipPriorBackup() bool {
 	return false
 }
 
-func (x *TaskRunPayload) GetCommandLogChecked() bool {
-	if x != nil {
-		return x.CommandLogChecked
-	}
-	return false
-}
-
 func (x *TaskRunPayload) GetCommandLogPurged() bool {
-	if x != nil {
-		return x.CommandLogPurged
+	if x != nil && x.CommandLogPurged != nil {
+		return *x.CommandLogPurged
 	}
 	return false
 }
@@ -417,12 +408,12 @@ const file_store_task_run_proto_rawDesc = "" +
 	"\rwaiting_cause\x18\x02 \x01(\v2*.bytebase.store.SchedulerInfo.WaitingCauseR\fwaitingCause\x1aQ\n" +
 	"\fWaitingCause\x122\n" +
 	"\x14parallel_tasks_limit\x18\x03 \x01(\bH\x00R\x12parallelTasksLimitB\a\n" +
-	"\x05causeJ\x04\b\x01\x10\x03\"\xe0\x01\n" +
+	"\x05causeJ\x04\b\x01\x10\x03\"\xcc\x01\n" +
 	"\x0eTaskRunPayload\x12D\n" +
 	"\x0escheduler_info\x18\x01 \x01(\v2\x1d.bytebase.store.SchedulerInfoR\rschedulerInfo\x12*\n" +
-	"\x11skip_prior_backup\x18\x02 \x01(\bR\x0fskipPriorBackup\x12.\n" +
-	"\x13command_log_checked\x18\x03 \x01(\bR\x11commandLogChecked\x12,\n" +
-	"\x12command_log_purged\x18\x04 \x01(\bR\x10commandLogPurgedB\x8f\x01\n" +
+	"\x11skip_prior_backup\x18\x02 \x01(\bR\x0fskipPriorBackup\x121\n" +
+	"\x12command_log_purged\x18\x03 \x01(\bH\x00R\x10commandLogPurged\x88\x01\x01B\x15\n" +
+	"\x13_command_log_purgedB\x8f\x01\n" +
 	"\x12com.bytebase.storeB\fTaskRunProtoP\x01Z\x12generated-go/store\xa2\x02\x03BSX\xaa\x02\x0eBytebase.Store\xca\x02\x0eBytebase\\Store\xe2\x02\x1aBytebase\\Store\\GPBMetadata\xea\x02\x0fBytebase::Storeb\x06proto3"
 
 var (
@@ -464,6 +455,7 @@ func file_store_task_run_proto_init() {
 	if File_store_task_run_proto != nil {
 		return
 	}
+	file_store_task_run_proto_msgTypes[3].OneofWrappers = []any{}
 	file_store_task_run_proto_msgTypes[4].OneofWrappers = []any{
 		(*SchedulerInfo_WaitingCause_ParallelTasksLimit)(nil),
 	}

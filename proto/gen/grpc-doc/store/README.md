@@ -4915,8 +4915,7 @@ without database schema changes.
 | ----- | ---- | ----- | ----------- |
 | scheduler_info | [SchedulerInfo](#bytebase-store-SchedulerInfo) |  | Scheduler information about why a task is waiting. |
 | skip_prior_backup | [bool](#bool) |  | If true, prior backup is skipped for this task run. |
-| command_log_checked | [bool](#bool) |  | Whether log retention has finished with this task run, so the cleaner does not look at it again. |
-| command_log_purged | [bool](#bool) |  | Whether log retention deleted statement entries from this task run&#39;s log. |
+| command_log_purged | [bool](#bool) | optional | Whether log retention deleted statement entries from this task run&#39;s log. Unset until retention has processed the task run, false when the log had none. |
 
 
 
@@ -5065,6 +5064,7 @@ Table identifies a database table.
 | ----- | ---- | ----- | ----------- |
 | range | [Range](#bytebase-store-Range) |  | The byte offset range of the executed command in the sheet. Uses byte offsets (not character indices) for efficient slicing of sheet content bytes. Example: For &#34;SELECT 你好;&#34; in a UTF-8 sheet, range [0, 13) represents all 13 bytes. |
 | statement | [string](#string) |  | The statement to be executed. |
+| grouped_statements | [int32](#int32) |  | The number of statements in the range, when several were logged as one group. Unset otherwise. |
 
 
 

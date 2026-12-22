@@ -30,9 +30,6 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-// taskRunLogWriteTimeout is shorter than the server's graceful shutdown period.
-const taskRunLogWriteTimeout = 5 * time.Second
-
 // NewDatabaseMigrateExecutor creates a database migration task executor.
 func NewDatabaseMigrateExecutor(store *store.Store, dbFactory *dbfactory.DBFactory, bus *bus.Bus, schemaSyncer *schemasync.Syncer, profile *config.Profile) Executor {
 	return &DatabaseMigrateExecutor{
@@ -197,9 +194,7 @@ func (exec *DatabaseMigrateExecutor) executeOptions(ctx context.Context, databas
 		MaximumRetries: int(project.Setting.GetExecutionRetryPolicy().GetMaximumRetries()),
 		CreateTaskRunLog: func(t time.Time, e *storepb.TaskRunLog) error {
 			// A server shutdown cancels ctx, but what already ran must still be logged.
-			logCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), taskRunLogWriteTimeout)
-			defer cancel()
-			return exec.store.CreateTaskRunLog(logCtx, database.ProjectID, taskRunUID, t.UTC(), exec.profile.ReplicaID, e)
+			return exec.store.CreateTaskRunLog(context.WithoutCancel(ctx), database.ProjectID, taskRunUID, t.UTC(), exec.profile.ReplicaID, e)
 		},
 	}
 }

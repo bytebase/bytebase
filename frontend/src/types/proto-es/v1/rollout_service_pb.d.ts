@@ -1231,6 +1231,14 @@ export declare type TaskRunLogEntry_CommandExecute = Message<"bytebase.v1.TaskRu
   statement: string;
 
   /**
+   * The number of statements in the range, when several fast ones were logged
+   * as one group. Unset otherwise.
+   *
+   * @generated from field: int32 grouped_statements = 5;
+   */
+  groupedStatements: number;
+
+  /**
    * The response from executing the command.
    *
    * @generated from field: bytebase.v1.TaskRunLogEntry.CommandExecute.CommandResponse response = 3;

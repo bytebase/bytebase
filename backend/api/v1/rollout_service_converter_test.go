@@ -147,12 +147,12 @@ func TestConvertToTaskRunLogEntries_TieOrderPairing(t *testing.T) {
 }
 
 func TestConvertToTaskRunLogReportsPurgedCommands(t *testing.T) {
-	purged := &store.TaskRunMessage{PayloadProto: &storepb.TaskRunPayload{CommandLogChecked: true, CommandLogPurged: true}}
+	purged := &store.TaskRunMessage{PayloadProto: &storepb.TaskRunPayload{CommandLogPurged: new(true)}}
 	require.True(t, convertToTaskRunLog("parent", purged, nil).CommandsPurged)
 
 	// Such as a gh-ost run, which never had statement entries to delete.
-	checked := &store.TaskRunMessage{PayloadProto: &storepb.TaskRunPayload{CommandLogChecked: true}}
-	require.False(t, convertToTaskRunLog("parent", checked, nil).CommandsPurged)
+	unpurged := &store.TaskRunMessage{PayloadProto: &storepb.TaskRunPayload{CommandLogPurged: new(false)}}
+	require.False(t, convertToTaskRunLog("parent", unpurged, nil).CommandsPurged)
 }
 
 func TestConvertToTaskRunSession(t *testing.T) {

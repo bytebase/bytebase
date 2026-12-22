@@ -160,8 +160,9 @@ func (o *ExecuteOptions) LogDatabaseSyncEnd(e string) {
 }
 
 // LogCommandExecute logs the execution of a command that started at t.
-func (o *ExecuteOptions) LogCommandExecute(t time.Time, commandRange *storepb.Range, commandText string) {
-	ce := &storepb.TaskRunLog_CommandExecute{}
+// groupedStatements is how many statements it stands for, or 0 when it is not a group.
+func (o *ExecuteOptions) LogCommandExecute(t time.Time, commandRange *storepb.Range, commandText string, groupedStatements int32) {
+	ce := &storepb.TaskRunLog_CommandExecute{GroupedStatements: groupedStatements}
 	if o != nil && o.LogCommandStatement {
 		ce.Statement = commandText
 	} else {

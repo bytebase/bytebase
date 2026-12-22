@@ -124,6 +124,8 @@ func TestExecuteLoggerGroupsFastStatements(t *testing.T) {
 		require.InDelta(t, 200*time.Millisecond, groups[0].at, float64(time.Microsecond))
 		require.InDelta(t, 10_200*time.Millisecond, groups[1].at, float64(time.Microsecond))
 		require.Empty(t, groups[1].entry.GetCommandResponse().GetAllAffectedRows())
+		require.Equal(t, int32(10_000), groups[0].entry.GetCommandExecute().GetGroupedStatements())
+		require.Zero(t, logs[0].entry.GetCommandExecute().GetGroupedStatements())
 	})
 
 	t.Run("a failed statement keeps its own entry", func(t *testing.T) {
