@@ -36,13 +36,13 @@ const (
 //
 // SubscriptionService manages enterprise subscriptions and licensing.
 type SubscriptionServiceClient interface {
-	// Returns the workspace policy. License-based workspaces fall back to FREE
-	// for missing or expired licenses and retain the original expiration time.
-	// CLOUD does not require a license or a billing record.
+	// Returns the workspace policy. Without an active license, self-hosted
+	// workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
 	GetSubscription(ctx context.Context, in *GetSubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// Exports active VCS users as CSV.
 	ExportVCSProviderUsers(ctx context.Context, in *ExportVCSProviderUsersRequest, opts ...grpc.CallOption) (*ExportVCSProviderUsersResponse, error)
-	// Uploads an enterprise license (self-hosted only).
+	// Installs a signed license. Cloud accepts only workspace-bound manual CLOUD
+	// licenses without an outstanding checkout or subscription.
 	UploadLicense(ctx context.Context, in *UploadLicenseRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.
@@ -164,13 +164,13 @@ func (c *subscriptionServiceClient) ListPurchasePlans(ctx context.Context, in *L
 //
 // SubscriptionService manages enterprise subscriptions and licensing.
 type SubscriptionServiceServer interface {
-	// Returns the workspace policy. License-based workspaces fall back to FREE
-	// for missing or expired licenses and retain the original expiration time.
-	// CLOUD does not require a license or a billing record.
+	// Returns the workspace policy. Without an active license, self-hosted
+	// workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
 	GetSubscription(context.Context, *GetSubscriptionRequest) (*Subscription, error)
 	// Exports active VCS users as CSV.
 	ExportVCSProviderUsers(context.Context, *ExportVCSProviderUsersRequest) (*ExportVCSProviderUsersResponse, error)
-	// Uploads an enterprise license (self-hosted only).
+	// Installs a signed license. Cloud accepts only workspace-bound manual CLOUD
+	// licenses without an outstanding checkout or subscription.
 	UploadLicense(context.Context, *UploadLicenseRequest) (*Subscription, error)
 	// CreatePurchase creates a new subscription purchase (SaaS only).
 	// Returns a Stripe Checkout URL for the user to complete payment.

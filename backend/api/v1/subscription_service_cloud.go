@@ -108,6 +108,30 @@ func expirePendingCloudCheckout(ctx context.Context, stores *store.Store, curren
 	if err := stripeplugin.CloseUnpaidCloudCheckout(current.Workspace, current.Payload); err != nil {
 		return cloudBillingError(err)
 	}
+	return settleCloudCheckout(ctx, stores, current)
+}
+
+// A manual upload may settle an expired reservation but never close a live checkout.
+// UpdateCloudLicense rechecks billing under lock after this provider lookup.
+func (s *SubscriptionService) settleExpiredCheckout(ctx context.Context) error {
+	row, err := s.store.GetSubscriptionByWorkspace(ctx, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return cloudBillingError(err)
+	}
+	if row == nil || row.Payload.Plan != storepb.SubscriptionPayload_CLOUD || row.Payload.Status != storepb.SubscriptionPayload_STATUS_UNSPECIFIED {
+		return nil
+	}
+	if row.Payload.StripeCheckoutSessionId == "" && !row.Payload.ExpiresAt.IsValid() {
+		return nil
+	}
+	expired, err := cloudCheckoutExpired(row.Workspace, row.Payload, time.Now())
+	if err != nil || !expired {
+		return err
+	}
+	return settleCloudCheckout(ctx, s.store, row)
+}
+
+func settleCloudCheckout(ctx context.Context, stores *store.Store, current *store.SubscriptionMessage) error {
 	next := proto.CloneOf(current.Payload)
 	next.Status = storepb.SubscriptionPayload_CANCELED
 	next.StripeCheckoutSessionId = ""
@@ -368,21 +392,32 @@ func (s *SubscriptionService) cancelCloudPurchase(ctx context.Context, existing 
 	return connect.NewResponse(&v1pb.PurchaseResponse{}), nil
 }
 
+// Once Stripe has a session, the local reservation deadline is no longer
+// authoritative. A completed session may still be awaiting confirmation.
+func cloudCheckoutExpired(workspace string, p *storepb.SubscriptionPayload, now time.Time) (bool, error) {
+	session, err := stripeplugin.GetCloudCheckout(workspace, p)
+	if err != nil {
+		return false, cloudBillingError(err)
+	}
+	if session == nil {
+		return !now.Before(p.ExpiresAt.AsTime()), nil
+	}
+	return session.Status == "expired", nil
+}
+
 func cloudPaymentInfo(row *store.SubscriptionMessage, now time.Time) (*v1pb.PaymentInfo, error) {
 	p := row.Payload
 	info := &v1pb.PaymentInfo{
-		Etag: row.Etag, Seats: enterprise.CloudSubscriptionFromBilling(row, now).Seats,
+		Etag: row.Etag, Seats: enterprise.CloudBillingSeats(row.Payload, now),
 		PendingSeats: p.PendingSeat, Currency: string(stripego.CurrencyUSD),
 	}
 	switch p.Status {
 	case storepb.SubscriptionPayload_STATUS_UNSPECIFIED:
-		session, err := stripeplugin.GetCloudCheckout(row.Workspace, p)
+		expired, err := cloudCheckoutExpired(row.Workspace, p, now)
 		if err != nil {
-			return nil, cloudBillingError(err)
+			return nil, err
 		}
-		// Only use the reservation deadline until there is a Stripe session.
-		// A completed session may still be awaiting payment confirmation.
-		if (session == nil && !now.Before(p.ExpiresAt.AsTime())) || (session != nil && session.Status == "expired") {
+		if expired {
 			info.Status = v1pb.PaymentInfo_CANCELED
 			return info, nil
 		}

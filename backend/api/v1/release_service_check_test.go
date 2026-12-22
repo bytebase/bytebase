@@ -17,7 +17,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
-	"github.com/bytebase/bytebase/backend/enterprise"
+	"github.com/bytebase/bytebase/backend/enterprise/licensetest"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
@@ -34,8 +34,7 @@ func TestCloudVCSProviderUserLimit(t *testing.T) {
 		Payload:    &storepb.WorkspacePayload{PricingVersion: storepb.WorkspacePayload_CLOUD},
 	}, "admin@example.com")
 	require.NoError(t, err)
-	_, err = enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
-	require.NoError(t, err)
+	licensetest.NewCloudService(t, stores)
 	service := NewReleaseService(stores, nil)
 	touch := func(id int) error {
 		return service.touchVCSProviderUser(ctx, workspace, &v1pb.VCSUser{VcsType: v1pb.VCSType_GITHUB, UserId: strconv.Itoa(id)})
@@ -76,7 +75,7 @@ func TestCloudVCSProviderUserLimit(t *testing.T) {
 	_, err = db.ExecContext(ctx, `UPDATE subscription SET payload = '{"plan":"CLOUD","seat":"invalid"}' WHERE workspace = $1`, workspace)
 	require.NoError(t, err)
 	require.NoError(t, touch(1), "active authors do not need a billing read")
-	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(touch(11)))
+	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(touch(11)))
 }
 
 // A target that names another project is malformed. Anything else that is not the

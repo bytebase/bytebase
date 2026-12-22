@@ -12,6 +12,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/enterprise"
+	"github.com/bytebase/bytebase/backend/enterprise/licensetest"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -34,8 +35,7 @@ func TestBillingSettlement(t *testing.T) {
 
 func TestCloudCapacityAfterConcurrentCancellation(t *testing.T) {
 	f := newStorePostgresFixture(t, `INSERT INTO workspace(resource_id, payload) VALUES ('cloud', '{"pricingVersion":"CLOUD"}')`)
-	_, err := enterprise.NewLicenseService(common.ReleaseModeDev, f.store, true, "")
-	require.NoError(t, err)
+	licensetest.NewCloudService(t, f.store)
 	paid := &storepb.SubscriptionPayload{
 		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE,
 		Seat: 12, StripeSubscriptionId: "sub_test", ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)),
@@ -189,4 +189,33 @@ func TestCloudSubscriptionCompareAndSwap(t *testing.T) {
 	ok, err = stores.CompareAndSwapCloudSubscription(ctx, "cloud", after, pending)
 	require.NoError(t, err)
 	require.False(t, ok)
+}
+
+func TestCloudLicenseReconciliationRechecksAfterWaiting(t *testing.T) {
+	ctx := t.Context()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	licenses := licensetest.NewCloudService(t, stores)
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: "ws"}, "admin@example.com")
+	require.NoError(t, err)
+	p := &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE,
+		Seat: 12, StripeSubscriptionId: "sub_example", ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)),
+	}
+	_, err = stores.UpsertSubscription(ctx, "ws", p)
+	require.NoError(t, err)
+	blocker, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer blocker.Rollback()
+	require.NoError(t, store.AcquireAdvisoryXactLockWithStringKey(ctx, blocker, store.AdvisoryLockKeySeatQuota, "ws"))
+	done := make(chan error, 1)
+	go func() { done <- stores.BackfillCloudLicenses(ctx) }()
+	waitForSeatWriters(t, db, 1)
+	p.Seat = 18
+	_, err = stores.UpsertSubscription(ctx, "ws", p)
+	require.NoError(t, err)
+	require.NoError(t, blocker.Commit())
+	require.NoError(t, <-done)
+	sub, err := licenses.LoadEffectiveSubscription(ctx, "ws")
+	require.NoError(t, err)
+	require.EqualValues(t, 18, sub.Seats)
 }

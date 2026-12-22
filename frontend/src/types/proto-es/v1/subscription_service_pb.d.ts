@@ -573,7 +573,7 @@ export declare const ListPurchasePlansResponseSchema: GenMessage<ListPurchasePla
  */
 export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
   /**
-   * Effective plan after license validation. An expired license resolves to FREE.
+   * Effective plan after license validation and deployment-specific fallback.
    *
    * @generated from field: bytebase.v1.PlanType plan = 1;
    */
@@ -604,7 +604,8 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
   activeInstances: number;
 
   /**
-   * License expiration, retained even when the workspace falls back to FREE.
+   * License expiration, retained on fallback to FREE. For Stripe-managed
+   * subscriptions, use GetPaymentInfo for the billing period instead.
    *
    * @generated from field: google.protobuf.Timestamp expires_time = 5;
    */
@@ -1397,9 +1398,8 @@ export declare const PlanFeatureSchema: GenEnum<PlanFeature>;
  */
 export declare const SubscriptionService: GenService<{
   /**
-   * Returns the workspace policy. License-based workspaces fall back to FREE
-   * for missing or expired licenses and retain the original expiration time.
-   * CLOUD does not require a license or a billing record.
+   * Returns the workspace policy. Without an active license, self-hosted
+   * workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
    *
    * @generated from rpc bytebase.v1.SubscriptionService.GetSubscription
    */
@@ -1419,7 +1419,8 @@ export declare const SubscriptionService: GenService<{
     output: typeof ExportVCSProviderUsersResponseSchema;
   },
   /**
-   * Uploads an enterprise license (self-hosted only).
+   * Installs a signed license. Cloud accepts only workspace-bound manual CLOUD
+   * licenses without an outstanding checkout or subscription.
    *
    * @generated from rpc bytebase.v1.SubscriptionService.UploadLicense
    */

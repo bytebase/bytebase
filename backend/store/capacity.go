@@ -7,25 +7,29 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
+// StripeGrant records the signed quantities before any time-based reductions.
+type StripeGrant struct {
+	Seats      int
+	GraceSeats int32
+	PeriodEnd  int64
+	ExpiresAt  int64
+}
+
 type CapacityTerms struct {
-	Cloud   bool
-	Billing *SubscriptionMessage
-	License string
+	Stripe       *StripeGrant
+	Cloud        bool
+	Manual       bool
+	Subscription *v1pb.Subscription
+	License      string
 }
 
 // ReadCapacityTerms bypasses replica caches and stays on the writer's connection.
-func (s *Store) ReadCapacityTerms(ctx context.Context, tx *sql.Tx, workspace string, resource CapacityResource) (*CapacityTerms, error) {
+func (s *Store) ReadCapacityTerms(ctx context.Context, tx *sql.Tx, workspace string) (*CapacityTerms, error) {
 	if s.capacitySaaS {
-		terms, err := s.readSaaSTerms(ctx, tx, workspace)
-		if err != nil {
-			return nil, err
-		}
-		if terms.Cloud && resource == CapacitySeats {
-			terms.Billing, err = getSubscriptionByWorkspace(ctx, tx, workspace)
-		}
-		return terms, err
+		return s.readSaaSTerms(ctx, tx, workspace)
 	}
 	var raw []byte
 	err := tx.QueryRowContext(ctx, `SELECT value FROM setting WHERE workspace = $1 AND name = $2`, workspace, storepb.SettingName_SYSTEM.String()).Scan(&raw)

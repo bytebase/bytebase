@@ -22,9 +22,10 @@ import (
 type Store struct {
 	dbConnManager *DBConnectionManager
 
-	capacityResolver CapacityResolver
-	capacitySaaS     bool
-	isFreeLicense    func(workspace, license string) bool
+	capacityResolver  CapacityResolver
+	capacitySaaS      bool
+	cloudLicenses     CloudLicenseProvider
+	reconciledBilling atomic.Pointer[map[string]time.Time]
 
 	authSecret atomic.Pointer[string]
 

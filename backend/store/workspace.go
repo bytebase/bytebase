@@ -96,18 +96,19 @@ func decodePricingVersion(data []byte) (storepb.WorkspacePayload_PricingVersion,
 	}
 }
 
-// SetLicenseVerifier lets billing and capacity writes check a signed license
-// on the same transaction as the workspace and subscription.
-func (s *Store) SetLicenseVerifier(isFreeLicense func(workspace, license string) bool) {
-	s.isFreeLicense = isFreeLicense
+type CloudLicenseProvider interface {
+	ResolveSaaSLicense(workspace, license string, explicitCloud bool) *CapacityTerms
+	SignCloudSubscription(workspace string, payload *storepb.SubscriptionPayload, previous *CapacityTerms) (string, error)
+}
+
+func (s *Store) SetCloudLicenseProvider(provider CloudLicenseProvider) {
+	s.cloudLicenses = provider
 }
 
 func (s *Store) GetSaaSTerms(ctx context.Context, workspace string) (*CapacityTerms, error) {
 	return s.readSaaSTerms(ctx, s.GetDB(), workspace)
 }
 
-// A signed license can override the Cloud profile until it expires. Billing
-// records determine paid seat capacity, never feature access.
 func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace string) (*CapacityTerms, error) {
 	var marker []byte
 	var license sql.NullString
@@ -122,14 +123,11 @@ func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace stri
 	if err != nil {
 		return nil, err
 	}
-	if version == storepb.WorkspacePayload_CLOUD {
-		return &CapacityTerms{Cloud: true}, nil
+	explicitCloud := version == storepb.WorkspacePayload_CLOUD
+	if s.cloudLicenses != nil {
+		return s.cloudLicenses.ResolveSaaSLicense(workspace, license.String, explicitCloud), nil
 	}
-
-	if license.String != "" && (s.isFreeLicense == nil || !s.isFreeLicense(workspace, license.String)) {
-		return &CapacityTerms{License: license.String}, nil
-	}
-	return &CapacityTerms{Cloud: true}, nil
+	return &CapacityTerms{Cloud: explicitCloud || license.String == "", License: license.String}, nil
 }
 
 // GetWorkspaceID returns the workspace resource ID.
@@ -299,6 +297,9 @@ func (s *Store) UpdateWorkspace(ctx context.Context, patch *UpdateWorkspaceMessa
 // Checkout and deletion serialize on the workspace even before a subscription
 // row exists. Recheck eligibility after waiting for any concurrent changes.
 func (s *Store) lockBillingWorkspace(ctx context.Context, tx *sql.Tx, workspace string) (*CapacityTerms, error) {
+	if err := lockSeatQuota(ctx, tx, workspace); err != nil {
+		return nil, err
+	}
 	var id string
 	if err := tx.QueryRowContext(ctx, `SELECT resource_id FROM workspace WHERE resource_id = $1 AND NOT deleted FOR UPDATE`, workspace).Scan(&id); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -319,9 +320,6 @@ func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) err
 		return err
 	}
 	defer tx.Rollback()
-	if err := lockSeatQuota(ctx, tx, resourceID); err != nil {
-		return err
-	}
 	terms, err := s.lockBillingWorkspace(ctx, tx, resourceID)
 	if err != nil {
 		return errors.Wrap(err, "failed to lock workspace for deletion")

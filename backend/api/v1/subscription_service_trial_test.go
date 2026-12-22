@@ -7,10 +7,8 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
-	"reflect"
 	"testing"
 	"time"
-	"unsafe"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
@@ -20,6 +18,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/enterprise"
+	"github.com/bytebase/bytebase/backend/enterprise/licensetest"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -384,10 +383,10 @@ func TestCloudBillingUnavailable(t *testing.T) {
 	require.NoError(t, err)
 	patch.Roles = []string{common.FormatRole(store.WorkspaceMemberRole)}
 	_, err = s.store.PatchWorkspaceIamPolicy(ctx, patch)
-	require.ErrorIs(t, err, enterprise.ErrPolicyUnavailable)
+	require.NoError(t, err)
 	count, err := s.store.CountSeatOccupyingUsers(ctx, workspace)
 	require.NoError(t, err)
-	require.Zero(t, count)
+	require.EqualValues(t, 1, count)
 }
 
 func TestCloudIsNotASelfHostedLicense(t *testing.T) {
@@ -395,7 +394,7 @@ func TestCloudIsNotASelfHostedLicense(t *testing.T) {
 	ctx := createWorkspace(t, "self-hosted")
 	_, err := s.store.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = '{"pricingVersion":"CLOUD"}' WHERE resource_id = 'self-hosted'`)
 	require.NoError(t, err)
-	license, err := s.licenseService.CreateLicense(&enterprise.LicenseParams{Plan: "CLOUD", WorkspaceID: "self-hosted"})
+	license, err := s.licenseService.CreateLicense(&enterprise.LicenseParams{Plan: "CLOUD", WorkspaceID: "self-hosted", Seats: 20, ExpiresAt: time.Now().Add(time.Hour)})
 	require.NoError(t, err)
 	_, err = s.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{License: license}))
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
@@ -497,7 +496,64 @@ func TestSelfHostedTrialExpiry(t *testing.T) {
 	}
 }
 
-func TestCloudRejectsLicenseUpload(t *testing.T) {
+func TestManualCloudLicense(t *testing.T) {
+	s, create := newTestSubscriptionService(t, true)
+	s.profile.StripeAPISecret = "test"
+	s.profile.StripeWebhookSecret = "test"
+	ctx := create(t, "manual")
+	other := create(t, "other")
+	_, err := s.store.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = '{"pricingVersion":"CLOUD"}' WHERE resource_id = 'manual'`)
+	require.NoError(t, err)
+	params := enterprise.LicenseParams{Plan: "CLOUD", WorkspaceID: "manual", Seats: 20, Instances: 99, ExpiresAt: time.Now().Add(time.Hour)}
+	upload := func(ctx context.Context, p enterprise.LicenseParams) (*connect.Response[v1pb.Subscription], error) {
+		t.Helper()
+		token, err := s.licenseService.CreateLicense(&p)
+		require.NoError(t, err)
+		return s.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{License: token}))
+	}
+	_, err = upload(other, params)
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	for _, change := range []func(*enterprise.LicenseParams){
+		func(p *enterprise.LicenseParams) { p.Plan = "ENTERPRISE" },
+		func(p *enterprise.LicenseParams) { p.WorkspaceID = "" },
+		func(p *enterprise.LicenseParams) { p.ExpiresAt = time.Time{} },
+		func(p *enterprise.LicenseParams) { p.ExpiresAt = time.Now().Add(-time.Minute) },
+		func(p *enterprise.LicenseParams) { p.Trialing = true },
+		func(p *enterprise.LicenseParams) { p.Seats = -1 },
+	} {
+		p := params
+		change(&p)
+		_, err = upload(ctx, p)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	}
+	resp, err := upload(ctx, params)
+	require.NoError(t, err)
+	require.Equal(t, v1pb.PlanType_CLOUD, resp.Msg.Plan)
+	require.Equal(t, int32(20), resp.Msg.Entitlements.MaximumSeatCount)
+	require.Equal(t, int32(10), resp.Msg.Entitlements.MaximumInstanceCount)
+	require.Equal(t, params.ExpiresAt.Unix(), resp.Msg.ExpiresTime.Seconds)
+	requireSeatGuardLimit(ctx, t, s, 20)
+	requireSeatGuardLimit(other, t, s, 10)
+	offers, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
+	require.NoError(t, err)
+	require.Len(t, offers.Msg.Plans, 1)
+	require.False(t, offers.Msg.Plans[0].SelfServicePurchase)
+	_, err = s.loadCloudBilling(ctx)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	checkout := &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_CLOUD, CloudCheckoutId: "checkout"}
+	ok, err := s.store.CompareAndSwapCloudSubscription(ctx, "manual", nil, checkout)
+	require.NoError(t, err)
+	require.False(t, ok)
+
+	ok, err = s.store.CompareAndSwapCloudSubscription(other, "other", nil, checkout)
+	require.NoError(t, err)
+	require.True(t, ok)
+	params.WorkspaceID = "other"
+	_, err = upload(other, params)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+}
+
+func TestCloudRejectsEmptyLicenseUpload(t *testing.T) {
 	cloud, createCloud := newTestSubscriptionService(t, true)
 	ctx := createCloud(t, "cloud")
 	_, err := cloud.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{}))
@@ -509,8 +565,5 @@ func TestCloudRejectsLicenseUpload(t *testing.T) {
 
 func setLicenseServicePublicKey(t *testing.T, service *enterprise.LicenseService, publicKey *rsa.PublicKey) {
 	t.Helper()
-	field := reflect.ValueOf(service).Elem().FieldByName("config")
-	licenseConfig, ok := reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Interface().(*enterprise.Config)
-	require.True(t, ok)
-	licenseConfig.PublicKey = publicKey
+	licensetest.SetPublicKey(t, service, publicKey)
 }

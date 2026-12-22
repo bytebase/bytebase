@@ -18,9 +18,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
-	"github.com/bytebase/bytebase/backend/enterprise"
+	"github.com/bytebase/bytebase/backend/enterprise/licensetest"
 	"github.com/bytebase/bytebase/backend/enterprise/pricing"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	stripeplugin "github.com/bytebase/bytebase/backend/plugin/stripe"
@@ -77,8 +76,13 @@ func TestCloudBillingLifecycle(t *testing.T) {
 		ResourceID: "cloud", Payload: &storepb.WorkspacePayload{PricingVersion: storepb.WorkspacePayload_CLOUD},
 	}, "admin@example.com")
 	require.NoError(t, err)
-	license, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
-	require.NoError(t, err)
+	license := licensetest.NewCloudService(t, stores)
+	checkSeats := func(want int32) {
+		t.Helper()
+		sub, err := license.LoadEffectiveSubscription(ctx, "cloud")
+		require.NoError(t, err)
+		require.Equal(t, want, sub.Seats)
+	}
 	const secret = "test-webhook-secret"
 	callback := echo.New()
 	NewWebhookHandler(stores, license, secret).RegisterRoutes(callback.Group("/stripe"))
@@ -181,7 +185,9 @@ func TestCloudBillingLifecycle(t *testing.T) {
 	require.Equal(t, active.UpdatedAt, deliver(first, "customer.subscription.created", first).UpdatedAt)
 	system, err := stores.GetSystemSetting(ctx, "cloud")
 	require.NoError(t, err)
-	require.Empty(t, system.GetLicense())
+	require.NotEmpty(t, system.GetLicense())
+	originalToken := system.License
+	checkSeats(12)
 
 	edit := paidSubscription(t, 14, startSec, endSec, stripego.InvoiceBillingReasonSubscriptionUpdate)
 	require.Equal(t, active.UpdatedAt, deliver(edit, "invoice.paid", edit.LatestInvoice).UpdatedAt, "an unrequested edit cannot grant seats")
@@ -195,6 +201,7 @@ func TestCloudBillingLifecycle(t *testing.T) {
 	edit.Status, edit.LatestInvoice.Status = stripego.SubscriptionStatusActive, stripego.InvoiceStatusPaid
 	require.Equal(t, active.UpdatedAt, deliver(edit, "invoice.paid", first.LatestInvoice).UpdatedAt)
 	updated := deliver(edit, "invoice.paid", edit.LatestInvoice)
+	checkSeats(14)
 	require.Equal(t, int32(14), updated.Payload.Seat)
 	require.Empty(t, updated.Payload.PendingSeat)
 	require.Empty(t, updated.Payload.GetPreviousCloudOrder().GetId())
@@ -209,11 +216,13 @@ func TestCloudBillingLifecycle(t *testing.T) {
 	require.Equal(t, updated.UpdatedAt, deliver(edit, "customer.subscription.deleted", old).UpdatedAt)
 	edit.Status = stripego.SubscriptionStatusPaused
 	paused := deliver(edit, "customer.subscription.paused", edit)
+	checkSeats(10)
 	require.Equal(t, storepb.SubscriptionPayload_PAUSED, paused.Payload.Status)
 	require.Equal(t, "sub_test", paused.Payload.StripeSubscriptionId)
 	require.Equal(t, paused.UpdatedAt, deliver(edit, "invoice.paid", edit.LatestInvoice).UpdatedAt)
 	edit.Status = stripego.SubscriptionStatusActive
 	resumed := deliver(edit, "customer.subscription.resumed", edit)
+	checkSeats(14)
 	require.Equal(t, storepb.SubscriptionPayload_ACTIVE, resumed.Payload.Status)
 
 	resumed.Payload.CloudCancelPending = true
@@ -234,6 +243,11 @@ func TestCloudBillingLifecycle(t *testing.T) {
 	require.Equal(t, startSec+60, reversed.Payload.CloudOrder.EffectiveTime.GetSeconds())
 	edit.Status = stripego.SubscriptionStatusCanceled
 	canceled := deliver(edit, "customer.subscription.deleted", edit)
+	checkSeats(10)
+	system, err = stores.GetSystemSetting(ctx, "cloud")
+	require.NoError(t, err)
+	require.Empty(t, system.License)
+	require.Error(t, license.ValidateManualCloudLicense("cloud", originalToken))
 	require.Empty(t, canceled.Payload.PendingSeat)
 	require.Equal(t, storepb.SubscriptionPayload_CANCELED, canceled.Payload.Status)
 	edit.Status = stripego.SubscriptionStatusActive

@@ -170,6 +170,18 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to create license service")
 	}
+	if profile.StripeEnabled() {
+		if err := s.licenseService.CheckCloudSigner(); err != nil {
+			stores.Close()
+			return nil, err
+		}
+	}
+	if profile.SaaS {
+		if err := stores.BackfillCloudLicenses(ctx); err != nil {
+			stores.Close()
+			return nil, errors.Wrap(err, "failed to initialize Cloud licenses")
+		}
+	}
 
 	logSetup := &storepb.WorkspaceProfileSetting{
 		EnableAuditLogStdout:   false,
@@ -326,6 +338,24 @@ func configureSampleManager(
 func (s *Server) Run(ctx context.Context, port int) error {
 	ctx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
+	if s.profile.SaaS {
+		// A rolling upgrade can leave older billing writers active after startup.
+		s.runnerWG.Go(func() {
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := s.store.BackfillCloudLicenses(ctx); err != nil && ctx.Err() == nil {
+						slog.ErrorContext(ctx, "Failed to reconcile Cloud licenses", log.BBError(err))
+					}
+				}
+			}
+		})
+	}
+
 	// runnerWG waits for all goroutines to complete.
 	s.runnerWG.Add(1)
 	go s.taskScheduler.Run(ctx, &s.runnerWG)

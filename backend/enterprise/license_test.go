@@ -520,6 +520,10 @@ func TestCloudSeatLifecycleAcrossReplicas(t *testing.T) {
 	require.NoError(t, err)
 	reader, err := NewLicenseService(common.ReleaseModeDev, stores, true, "")
 	require.NoError(t, err)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	reader.config.PublicKey = &key.PublicKey
+	reader.config.PrivateKey = key
 
 	check := func(want int32) {
 		t.Helper()
@@ -551,8 +555,11 @@ func TestCloudSeatLifecycleAcrossReplicas(t *testing.T) {
 	}
 	update := func(want int32) {
 		t.Helper()
-		_, err := stores.UpsertSubscription(ctx, workspace, payload)
+		current, err := stores.GetSubscriptionByWorkspace(ctx, workspace)
 		require.NoError(t, err)
+		ok, err := stores.CompareAndSwapCloudSubscription(ctx, workspace, current, payload)
+		require.NoError(t, err)
+		require.True(t, ok)
 		check(want)
 	}
 	update(10)
@@ -587,7 +594,9 @@ func TestCloudSeatLifecycleAcrossReplicas(t *testing.T) {
 	update(10)
 	payload.Status = storepb.SubscriptionPayload_ACTIVE
 	payload.Plan = storepb.SubscriptionPayload_TEAM
-	update(10)
+	_, err = stores.UpsertSubscription(ctx, workspace, payload)
+	require.NoError(t, err)
+	check(10)
 }
 
 func TestCloudFeatureChecksDoNotReadBilling(t *testing.T) {
@@ -600,8 +609,9 @@ func TestCloudFeatureChecksDoNotReadBilling(t *testing.T) {
 	require.NoError(t, err)
 	_, err = stores.GetDB().ExecContext(ctx, `INSERT INTO subscription(workspace,payload) VALUES ('cloud','{"seat":"malformed"}')`)
 	require.NoError(t, err)
-	_, err = s.Entitlements(ctx, workspace)
-	require.ErrorIs(t, err, ErrPolicyUnavailable)
+	policy, err := s.Entitlements(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, 10, policy.UserLimit)
 	require.NoError(t, s.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_CUSTOM_ROLES))
 	require.NoError(t, s.IsFeatureEnabledForInstance(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING, &store.InstanceMessage{}))
 	require.True(t, s.IsUnifiedInstanceLicense(ctx, workspace))
