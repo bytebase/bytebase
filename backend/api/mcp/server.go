@@ -597,6 +597,11 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 			return s.unauthorized(c, slog.LevelWarn, tokenIdentityRejectReason(errMsg), errMsg, verifiedAuthIdentity(claims))
 		}
 		sub, clientID, workspaceID, aud := identity.sub, identity.clientID, identity.workspaceID, identity.aud
+		if audienceMatches(aud, auth.AccessTokenAudience) {
+			if _, err := auth.AccessTokenExpiry(claims); err != nil {
+				return s.unauthorized(c, slog.LevelInfo, "token_expired", "token expired", verifiedAuthIdentity(claims))
+			}
+		}
 		allowed, err := s.audienceAllowed(c.Request().Context(), aud, workspaceID)
 		if err != nil {
 			// Infra failure reading the trusted config, not a verdict on the

@@ -3984,12 +3984,6 @@
         "delete-title": "删除 {{name}} 集成？"
       },
       "workspace": {
-        "access-token-duration": {
-          "description": "访问令牌在需要刷新前保持有效的时间。较短的有效期可提高安全性。",
-          "hours": "小时",
-          "minutes": "分钟",
-          "self": "访问令牌有效期"
-        },
         "account": "帐户",
         "ai-assistant": {
           "api-key": {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
@@ -67,6 +68,49 @@ func TestStreamRefusesMessagesAfterDeactivation(t *testing.T) {
 	require.True(t, served)
 	require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 	require.ErrorContains(t, err, "deactivated")
+}
+
+// Tokens issued before the lifetime was fixed can carry an expiry days away.
+func TestLongLivedAccessToken(t *testing.T) {
+	const (
+		secret      = "test-secret"
+		workspaceID = "default"
+	)
+	ctx := t.Context()
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	user, err := stores.CreateUser(ctx, &store.UserMessage{
+		Name: "Member", Email: "member@example.com", PasswordHash: "unused", Profile: &storepb.UserProfile{},
+	})
+	require.NoError(t, err)
+	_, err = stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: workspaceID, Payload: &storepb.WorkspacePayload{},
+	}, user.Email)
+	require.NoError(t, err)
+	issued := func(age time.Duration) string {
+		issuedAt := time.Now().Add(-age)
+		token := jwt.NewWithClaims(jwt.SigningMethodHS256, &claimsMessage{
+			RegisteredClaims: jwt.RegisteredClaims{
+				Audience:  jwt.ClaimStrings{AccessTokenAudience},
+				IssuedAt:  jwt.NewNumericDate(issuedAt),
+				ExpiresAt: jwt.NewNumericDate(issuedAt.Add(7 * 24 * time.Hour)),
+				Subject:   user.Email,
+			},
+			WorkspaceID: workspaceID,
+		})
+		token.Header["kid"] = keyID
+		signed, err := token.SignedString([]byte(secret))
+		require.NoError(t, err)
+		return signed
+	}
+	in := New(stores, secret, nil, nil, &config.Profile{})
+
+	_, _, _, err = in.AuthenticateToken(ctx, issued(2*time.Hour))
+	require.ErrorContains(t, err, "expired")
+
+	// Connections opened with it close at the returned expiry.
+	_, _, expiry, err := in.AuthenticateToken(ctx, issued(30*time.Minute))
+	require.NoError(t, err)
+	require.WithinDuration(t, time.Now().Add(30*time.Minute), expiry, 5*time.Second)
 }
 
 func TestStreamReceiveChecks(t *testing.T) {
