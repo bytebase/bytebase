@@ -1,15 +1,16 @@
-# MCP consent page: short, with a permission choice
+# MCP consent page: short, with a permission and a projects choice
 
-Status: proposed · 2026-12-20 (layout accepted 2026-11-30, title 2026-12-18, short page and permission
-choice 2026-12-20)
+Status: proposed · 2026-12-21 (layout accepted 2026-11-30, title 2026-12-18, short page and permission
+choice 2026-12-20, projects 2026-12-21)
 
 The OAuth consent page for MCP sessions (`/oauth2/consent`) is the page a person sees when an AI tool
 asks to connect to Bytebase. **It becomes a short page: the title names the AI tool, the person picks
-Read only or Read and write, a summary says what that allows, and the full capability list folds.
-The caution and the buttons stay on screen. The choice is stored with the connection and enforced on
-every MCP call.**
+Read only or Read and write and which projects, a summary says what that allows, and the full
+capability list folds. The caution and the buttons stay on screen. The choices are stored with the
+connection and enforced on every MCP call.**
 
-This is plan PR 6 of the MCP enhancement plan ([#22430](https://github.com/bytebase/bytebase/pull/22430)).
+This is plan PR 6 of the MCP enhancement plan ([#22430](https://github.com/bytebase/bytebase/pull/22430)),
+with the projects choice of plan PR 11.
 It changes D10 of [mcp-capability-ladder.md](mcp-capability-ladder.md), which shows every capability
 row on this page. Mock-ups and the prototype are kept outside the repo.
 
@@ -41,8 +42,8 @@ bottom of Allow access is under the window's bottom edge on load.
 
 ## Principle
 
-> The page asks one question, which permission to give this AI tool, and shows its answer and its risk
-> beside the buttons. Detail is one click away, never in the way of the decision.
+> The page asks what this AI tool may do, and where, and shows the risk beside the buttons. Both
+> questions open answered, and detail is one click away, never in the way of the decision.
 
 ## Model
 
@@ -51,7 +52,7 @@ The card has three parts, in this order in the DOM, by keyboard and on screen.
 | Part | Holds |
 |---|---|
 | Header | Logo, the title naming the AI tool, the workspace, the signed-in account |
-| Body | Permission, "What this allows", the full list folded |
+| Body | Permission, "What this allows", then two folds: projects, and the full list |
 | Footer | The bound caption, under Read and write the caution, the name line where Bytebase cannot confirm the tool (D10), then Cancel and Allow access |
 
 "Window" is the visible area, without a phone browser's toolbars. Invariants, in every supported
@@ -66,13 +67,17 @@ locale and for windows at least 320px wide:
 - **I5** The card is min(672px, window width - 32px) wide and centered, as before.
 - **I6** The body is a tab stop with a name only while it scrolls on its own. The keyboard order is
   the workspace switcher where there is one, the body while it is a tab stop, the permission choice
-  where there is one, the full list's toggle, Cancel, Allow access.
+  where there is one, the projects toggle and, while it is open, its controls, the full list's toggle,
+  Cancel, Allow access.
 - **I7** On the card with a grant to offer, the title is "Connect <AI tool> to Bytebase", where
   <AI tool> is the name of D7, and only the title and the name line (D10) name the tool. The name is plain
   text: no icon, mark or wording says Bytebase checked it, whether or not the name line shows.
 - **I8** The mode the page shows as chosen when Allow access is pressed is the mode stored on the
   grant, and, once every replica runs this release, no MCP call on that grant does more than the
   narrower of that mode and the workspace's.
+- **I9** The projects the page shows as chosen when Allow access is pressed are the projects stored on
+  the grant, and, once every replica runs this release, no MCP call on that grant reaches a project
+  outside them, or outside the ones the workspace allows.
 
 ## Decisions
 
@@ -268,6 +273,78 @@ whose scope resolves to the stored mode or a wider one gets the stored mode, ech
 the consent page. A grant with no stored mode takes any request and answers with no scope, as today,
 and follows the workspace (D15).
 
+### The projects choice
+
+**D18 · The person can hold the connection to some projects** (Peter Zhu, 2026-12-21). "Projects" is
+a fold above the full list, closed on load. Its toggle shows the choice, so the closed row is enough to
+decide by.
+
+| The choice | The toggle shows | Opened |
+|---|---|---|
+| All, as on load | "All available" | The switch on, then the names of the available projects |
+| Some, one picked | The project's title | The switch off, then the same projects as checkboxes, with a search box |
+| Some, several picked | "N projects" | Same |
+| Some, none picked | "Pick at least one", as an error | Same; Allow access is disabled and refers to this line |
+
+- **"Available" means projects the workspace allows MCP to reach and this person can open.** The page
+  lists only those, so it shows the result and not the policy: it does not say that a project was left
+  out, nor name one. A person with none available sees that said, and can still connect.
+- **The switch reads "All available projects", with "Includes projects you can access later."** It is
+  on by default: that is what a connection gets today, and most people have no reason to narrow it.
+- **At most 50 can be picked.** The access token carries the list on every request, and proxies commonly
+  refuse a header line over 8 KB; 50 IDs of the longest kind stay under it. At 50 the other checkboxes
+  are disabled and a line says why.
+- **A list that fails to load** says so with a retry, and leaves the switch usable.
+
+**D19 · The page reads the available projects with `ListProjects` or `SearchProjects`,** as every
+project selector does, with a new request field `mcp_only`: only projects the workspace allows MCP to
+reach. `SearchProjects` returns only projects the caller may open, so a member still cannot learn the
+name of an allowed project they cannot see. That is why actuator info leaves the list out.
+
+**D20 · The form posts one `project` field for each picked project, and none for all.** The grant
+stores IDs. The authorization endpoint refuses a malformed name and more than 50, and drops
+duplicates. It does not check that each is available: a grant only narrows, so a project the workspace
+or the person's roles do not allow stays out of reach whatever the grant says.
+
+A server that predates this field would drop it while exchanging or refreshing, and the connection
+would reach every project from then on. So a grant held to projects stores its resource inside the new
+message and leaves the old field empty:
+
+```proto
+// On OAuth2AuthorizationCodeConfig and OAuth2RefreshTokenConfig.
+message OAuth2ProjectLimit {
+  string resource = 1;           // what the config's own resource holds otherwise
+  repeated string projects = 2;  // project resource IDs
+}
+```
+
+Every release since 3.22.1 refuses a grant with no resource, before consuming it, and asks the client
+to sign in again (`legacyGrantFailure`). An access token already issued is still served without the
+limit by an old replica until the upgrade ends, as for the mode.
+
+**D21 · Every MCP call is held to the projects both the workspace and the grant allow.** The grant's
+list goes through the limit of [mcp-allowed-projects.md](mcp-allowed-projects.md), with the same rules:
+
+| The workspace | The grant | MCP reaches |
+|---|---|---|
+| All projects | None stored | Every project, as today |
+| All projects | Some | The grant's |
+| Selected projects | None stored | The workspace's, and follows it |
+| Selected projects | Some | Those in both. None in both reaches none, never all |
+
+- **One place decides:** `mcpProjectLimitFromContext` in `backend/api/v1/mcp_project_limit.go`, which the
+  interceptor, the statement check, the change check and the check before a confirmation all use. The
+  workspace's setting is stamped unchanged, as for the mode (D15).
+- **The rules bring their refusals.** On an instance shared with a project outside the limit, a
+  connection held to some projects is refused what a limited workspace is refused: writes, changes,
+  syncs, and statements whose databases cannot be placed.
+- **A refusal names its cause,** as in D16. Held by the workspace alone, it reads as today. Held by the
+  grant alone, it says the connection was not approved for the project and that connecting again lets
+  the person choose it. Held by both, it says both. The note on a filtered list follows the same rule.
+- **Server info tells an MCP caller `SELECTED_PROJECTS`** when either limits it, and still no list.
+- **The list is part of the session's identity** (`sessionFingerprint`), so a grant approved anew with
+  other projects cannot continue a session opened under the old one.
+
 ## States
 
 | State | Header | Body | Footer |
@@ -275,6 +352,7 @@ and follows the workspace (D15).
 | Read-write workspace, Read and write selected (as opened) | Title, workspace, account | Permission choice, summary all "Read and write", "All 13" | Caption, caution, name line (D10), Cancel, Allow access |
 | Read-write workspace, Read only selected | Same | Permission choice, summary all "Read only", "N of 13" | Caption, name line (D10), Cancel, Allow access |
 | Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", summary, "N of 13" | Caption, name line (D10), Cancel, Allow access |
+| Projects opened, any of the above | Same | The switch, then the available projects (D18) | Same; Allow access disabled while none is picked |
 | MCP disabled | Title, description, workspace, account | Its two lines | Close, ask-an-admin line |
 | Policy unreadable | Title, description, workspace, account | The error line, with Check again inside it where there is one, then its one line | Close |
 | Loading, error | Today's card | | |
@@ -301,6 +379,12 @@ One PR: this doc first, then the code.
     D16's wording for both causes; the confirm check refusing before it asks; server info returning
     the effective mode to an MCP caller; the token endpoint taking an equal, a wider and a narrower
     scope (D17); the authorization endpoint storing the posted mode.
+  - Projects (D19 to D21): `mcp_only` in `proto/v1/v1/project_service.proto` and `project_service.go`;
+    `proto/store/store/oauth2.proto`, `authorize.go`, `resource.go` and `token.go` store and re-issue the
+    list; the access token, the delegated credential and `DelegatedGrant` carry it; `mcp_project_limit*.go`
+    apply it. Tests: each row of D21's table as a pure-function test, and through the interceptor with a
+    project of each kind; the refusal's three wordings; a config with a list read by the old release's
+    rule; the list surviving a refresh; `mcp_only` leaving out a project the caller cannot open.
   - `backend/tests`: each test mints the grant for the layer it tests. `mintMCPOAuthToken` consents
     to `mcp:read-write`, so a write succeeds or is refused later (ACL, masking, the workspace). The
     grant's own refusal is tested at the gate, clamp and confirm layers above and in the browser.
@@ -309,20 +393,22 @@ One PR: this doc first, then the code.
   `frontend/src/components/mcp/MCPCapabilityList.tsx` and the rows' categories in
   `mcpCapabilityRows.ts`. Strings in every locale file: the title, Cancel, the name line, the
   account row, the permission options, the summary's category names and values, the fold's count, the
-  caption. The settings page's "applies to every session's next request" (`settings.mcp.policy.saved`,
+  caption, the projects fold. The settings page's "applies to every session's next request" (`settings.mcp.policy.saved`,
   `settings.mcp.policy.tightening` and `settings.mcp.policy.tightening-change`) is no longer true of
   Read only connections after a raise, and all three say so. The ladder doc's consent and footer
   entries (D2, D4, D10, Copy, States) follow D12 and D15.
   - Component tests in `OAuth2ConsentPage.test.tsx`: each row of D13, the posted scope for each choice
     (D14), the summary and count following the choice, the title and name line naming the tool, and
     each row of D10,
-    (I7) under D4's bound, the header naming the account.
+    (I7) under D4's bound, the header naming the account; each row of D18's table, and the posted
+    `project` fields for each (D20).
   - Browser tests in `frontend/tests/e2e/oauth2-consent/oauth2-consent.spec.ts`: I1 to I6 at the heights
     of D1 in both choices, in English and in Spanish, the longest locale, with the full list closed and
     open; a hostile client name held to D4 in the title and the name line at 320px wide and 30rem high;
     the two cards of D8 at 568px high. `workspace-mcp-consent.spec.ts` finds Cancel and the
     permission instead of Deny and the mode title, keeps its callback and token checks, and connects
-    as Read only in a Read-write workspace and has a write refused (D15).
+    as Read only in a Read-write workspace and has a write refused (D15), and connects with one
+    project picked and has another refused (D21).
 - **Release note.** Three things change for existing and new connections:
   - A connection whose AI tool or sign-in link asked for `mcp:read-only` was given the workspace's mode
     until now; from this release it is held to Read only. AI tools send no scope unless set up to, so
@@ -334,8 +420,11 @@ One PR: this doc first, then the code.
 
 ## Not in this PR
 
-- **Projects at consent, and the Connect section's address options.** They come with connection choices
-  (plan PR 11), which adds a projects row to this body.
+- **Choices set in the connection's address, from the Connect section.** They come with plan PR 11.
+- **The picked projects in the audit log.** Rows keep the connection's client, scope and resource. A
+  refusal says what refused it.
+- **A project ID used again after a purge.** A connection held to the old project reaches the new one if
+  the workspace and the person's roles allow it. The workspace's own list is pruned on purge.
 - **Skipped confirmations.** Plan PR 4 adds its row to this body.
 - **Customized mode.** Plan PR 9 changes what the summary's rows say.
 - **Where the sign-in returns.** D10 tells the person to cancel what they didn't start; showing the

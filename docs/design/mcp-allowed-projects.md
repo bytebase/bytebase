@@ -333,7 +333,8 @@ instance, between the MCP call and that rollout is not judged.
 
 1. Under all projects the interceptor and the statement check do nothing, and read nothing.
 2. A refusal does not name the project. It says the request reaches a project this workspace keeps
-   out of MCP, and where an admin changes that.
+   out of MCP, and where an admin changes that. A connection can be held to fewer projects at sign-in,
+   by the same rules and with its own wording ([mcp-consent-layout.md](mcp-consent-layout.md), D21).
 3. The answer for an excluded project does not depend on the caller's roles: the limit runs before
    ACL's permission check.
 4. One read of the setting per request; the interceptor and the statement check use it.
