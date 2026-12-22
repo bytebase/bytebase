@@ -24,7 +24,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/stripe"
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/enterprise"
 	"github.com/bytebase/bytebase/backend/enterprise/pricing"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -315,7 +314,6 @@ func checkCloudSeatPurchase(t *testing.T, canceledTeam bool) {
 	})
 	_, err = s.store.UpsertSubscription(ctx, workspace, payload)
 	require.NoError(t, err)
-	require.NoError(t, s.store.BackfillCloudLicenses(ctx))
 	confirmed := checkSeats(13, 0)
 	require.Equal(t, v1pb.PaymentInfo_ACTIVE, confirmed.Status)
 	require.False(t, confirmed.RenewalPending)
@@ -465,7 +463,6 @@ func TestCloudSeatIncreaseRetry(t *testing.T) {
 		CloudOrder: &storepb.SubscriptionPayload_CloudOrder{Id: "edit"}, PreviousCloudOrder: &storepb.SubscriptionPayload_CloudOrder{Id: "checkout"},
 	})
 	require.NoError(t, err)
-	require.NoError(t, s.store.BackfillCloudLicenses(ctx))
 	row, err := s.store.GetSubscriptionByWorkspace(ctx, workspace)
 	require.NoError(t, err)
 	model, err := pricing.NewPriceModel(row.Payload.Plan, row.Payload.Interval, row.Payload.PendingSeat)
@@ -605,9 +602,6 @@ func TestRetiredBillingEventsCannotIssueLicenses(t *testing.T) {
 				_, err := s.store.UpsertSubscription(ctx, tc.name, tc.billing)
 				require.NoError(t, err)
 			}
-			require.NoError(t, s.store.BackfillCloudLicenses(ctx))
-			original, err := s.store.GetSystemSetting(ctx, tc.name)
-			require.NoError(t, err)
 			before, err := s.store.GetSubscriptionByWorkspace(ctx, tc.name)
 			require.NoError(t, err)
 			deliver := legacyTeamWebhook(ctx, t, s)
@@ -627,7 +621,7 @@ func TestRetiredBillingEventsCannotIssueLicenses(t *testing.T) {
 				require.Equal(t, v1pb.PlanType_CLOUD, sub.Plan)
 				setting, err := s.store.GetSystemSetting(ctx, tc.name)
 				require.NoError(t, err)
-				require.Equal(t, original.License, setting.License)
+				require.Empty(t, setting.License)
 			}
 		})
 	}
@@ -682,50 +676,5 @@ func legacyTeamWebhook(ctx context.Context, t *testing.T, s *SubscriptionService
 		rec := httptest.NewRecorder()
 		server.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusOK, rec.Code, "%s", rec.Body.String())
-	}
-}
-
-func TestCloudManualUploadCheckoutSettlement(t *testing.T) {
-	s, create := newTestSubscriptionService(t, true)
-	for _, tc := range []struct {
-		name, status string
-		allow        bool
-	}{
-		{"expired-reservation", "", true},
-		{"expired-session", "expired", true},
-		{"open-session", "open", false},
-		{"awaiting-payment", "complete", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := create(t, tc.name)
-			p := &storepb.SubscriptionPayload{Plan: storepb.SubscriptionPayload_CLOUD, CloudCheckoutId: "reservation", ExpiresAt: timestamppb.New(time.Now().Add(-time.Hour))}
-			if tc.status != "" {
-				p.StripeCheckoutSessionId = "cs_test"
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					assert.Equal(t, http.MethodGet, r.Method)
-					assert.Equal(t, "/v1/checkout/sessions/cs_test", r.URL.Path)
-					_ = json.NewEncoder(w).Encode(map[string]any{"id": "cs_test", "status": tc.status, "metadata": map[string]string{"workspace": tc.name, stripeplugin.CloudCheckoutKey: "reservation"}})
-				}))
-				t.Cleanup(server.Close)
-				old := stripego.GetBackend(stripego.APIBackend)
-				t.Cleanup(func() { stripego.SetBackend(stripego.APIBackend, old) })
-				stripego.SetBackend(stripego.APIBackend, stripego.GetBackendWithConfig(stripego.APIBackend, &stripego.BackendConfig{URL: &server.URL}))
-			}
-			before, err := s.store.UpsertSubscription(ctx, tc.name, p)
-			require.NoError(t, err)
-			token, err := s.licenseService.CreateLicense(&enterprise.LicenseParams{WorkspaceID: tc.name, Plan: "CLOUD", Seats: 20, ExpiresAt: time.Now().Add(time.Hour)})
-			require.NoError(t, err)
-			resp, uploadErr := s.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{License: token}))
-			after, err := s.store.GetSubscriptionByWorkspace(ctx, tc.name)
-			require.NoError(t, err)
-			if tc.allow {
-				require.NoError(t, uploadErr)
-				require.True(t, after.IsSettled())
-				require.EqualValues(t, 20, resp.Msg.Seats)
-			} else {
-				require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(uploadErr))
-				require.Equal(t, before.Etag, after.Etag)
-			}
-		})
 	}
 }

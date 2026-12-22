@@ -110,29 +110,13 @@ func escapeCSVFormula(value string) string {
 	}
 }
 
-// UploadLicense installs a signed license for this workspace.
+// UploadLicense uploads an enterprise license (self-hosted only).
 func (s *SubscriptionService) UploadLicense(ctx context.Context, req *connect.Request[v1pb.UploadLicenseRequest]) (*connect.Response[v1pb.Subscription], error) {
-	if s.profile.SaaS && req.Msg.License == "" {
+	if s.profile.SaaS {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("use purchase APIs in SaaS mode"))
 	}
 
-	workspace := common.GetWorkspaceIDFromContext(ctx)
-	var err error
-	if s.profile.SaaS {
-		if err := s.licenseService.ValidateManualCloudLicense(workspace, req.Msg.License); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
-		}
-		if err := s.settleExpiredCheckout(ctx); err != nil {
-			return nil, err
-		}
-		err = s.store.UpdateCloudLicense(ctx, workspace, req.Msg.License)
-	} else {
-		err = s.licenseService.StoreLicense(ctx, workspace, req.Msg.License)
-	}
-	if err != nil {
-		if errors.Is(err, store.ErrCloudBillingUnresolved) {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
-		}
+	if err := s.licenseService.StoreLicense(ctx, common.GetWorkspaceIDFromContext(ctx), req.Msg.License); err != nil {
 		if common.ErrorCode(err) == common.Invalid {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		}
@@ -353,7 +337,7 @@ func (s *SubscriptionService) ListPurchasePlans(ctx context.Context, _ *connect.
 		return connect.NewResponse(&v1pb.ListPurchasePlansResponse{}), nil
 	}
 	limit := pricing.GetPlanLimit(storepb.SubscriptionPayload_CLOUD)
-	canPurchase := !terms.Manual && limit.SelfServicePurchase && s.profile.StripeEnabled()
+	canPurchase := !terms.Manual && limit.SelfServicePurchase && s.cloudCheckoutEnabled()
 	if canPurchase {
 		existing, err := s.store.GetSubscriptionByWorkspace(ctx, common.GetWorkspaceIDFromContext(ctx))
 		if err != nil {

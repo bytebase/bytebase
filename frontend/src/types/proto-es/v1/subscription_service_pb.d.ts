@@ -1419,8 +1419,7 @@ export declare const SubscriptionService: GenService<{
     output: typeof ExportVCSProviderUsersResponseSchema;
   },
   /**
-   * Installs a signed license. Cloud accepts only workspace-bound manual CLOUD
-   * licenses without an outstanding checkout or subscription.
+   * Uploads an enterprise license (self-hosted only).
    *
    * @generated from rpc bytebase.v1.SubscriptionService.UploadLicense
    */

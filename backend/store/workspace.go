@@ -110,13 +110,14 @@ func (s *Store) GetSaaSTerms(ctx context.Context, workspace string) (*CapacityTe
 }
 
 func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace string) (*CapacityTerms, error) {
-	var marker []byte
+	var marker, billing []byte
 	var license sql.NullString
 	if err := db.QueryRowContext(ctx, `
-		SELECT jsonb_build_object('pricingVersion', w.payload->'pricingVersion'), s.value->>'license'
+		SELECT jsonb_build_object('pricingVersion', w.payload->'pricingVersion'), s.value->>'license', b.payload
 		FROM workspace w
 		LEFT JOIN setting s ON s.workspace = w.resource_id AND s.name = $2
-		WHERE w.resource_id = $1 AND NOT w.deleted`, workspace, storepb.SettingName_SYSTEM.String()).Scan(&marker, &license); err != nil {
+		LEFT JOIN subscription b ON b.workspace = w.resource_id
+		WHERE w.resource_id = $1 AND NOT w.deleted`, workspace, storepb.SettingName_SYSTEM.String()).Scan(&marker, &license, &billing); err != nil {
 		return nil, err
 	}
 	version, err := decodePricingVersion(marker)
@@ -124,10 +125,18 @@ func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace stri
 		return nil, err
 	}
 	explicitCloud := version == storepb.WorkspacePayload_CLOUD
-	if s.cloudLicenses != nil {
-		return s.cloudLicenses.ResolveSaaSLicense(workspace, license.String, explicitCloud), nil
+	if s.cloudLicenses == nil {
+		return &CapacityTerms{Cloud: explicitCloud || license.String == "", License: license.String}, nil
 	}
-	return &CapacityTerms{Cloud: explicitCloud || license.String == "", License: license.String}, nil
+	terms := s.cloudLicenses.ResolveSaaSLicense(workspace, license.String, explicitCloud)
+	// Older subscriptions have only a billing record until the next Stripe update.
+	if terms.Cloud && !terms.Manual && terms.Stripe == nil && len(billing) > 0 {
+		var payload storepb.SubscriptionPayload
+		if err := common.ProtojsonUnmarshaler.Unmarshal(billing, &payload); err == nil {
+			terms.Billing = &payload
+		}
+	}
+	return terms, nil
 }
 
 // GetWorkspaceID returns the workspace resource ID.

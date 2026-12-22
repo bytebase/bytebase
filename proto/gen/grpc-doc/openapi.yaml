@@ -25026,9 +25026,7 @@ paths:
       tags:
         - SubscriptionService
       summary: UploadLicense
-      description: |-
-        Installs a signed license. Cloud accepts only workspace-bound manual CLOUD
-         licenses without an outstanding checkout or subscription.
+      description: Uploads an enterprise license (self-hosted only).
       operationId: SubscriptionService_UploadLicense
       requestBody:
         content:

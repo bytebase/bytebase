@@ -13,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -496,7 +497,7 @@ func TestSelfHostedTrialExpiry(t *testing.T) {
 	}
 }
 
-func TestManualCloudLicense(t *testing.T) {
+func TestInternallyIssuedCloudLicense(t *testing.T) {
 	s, create := newTestSubscriptionService(t, true)
 	s.profile.StripeAPISecret = "test"
 	s.profile.StripeWebhookSecret = "test"
@@ -505,16 +506,10 @@ func TestManualCloudLicense(t *testing.T) {
 	_, err := s.store.GetDB().ExecContext(ctx, `UPDATE workspace SET payload = '{"pricingVersion":"CLOUD"}' WHERE resource_id = 'manual'`)
 	require.NoError(t, err)
 	params := enterprise.LicenseParams{Plan: "CLOUD", WorkspaceID: "manual", Seats: 20, Instances: 99, ExpiresAt: time.Now().Add(time.Hour)}
-	upload := func(ctx context.Context, p enterprise.LicenseParams) (*connect.Response[v1pb.Subscription], error) {
-		t.Helper()
-		token, err := s.licenseService.CreateLicense(&p)
-		require.NoError(t, err)
-		return s.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{License: token}))
-	}
-	_, err = upload(other, params)
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	token, err := s.licenseService.CreateLicense(&params)
+	require.NoError(t, err)
+	require.Error(t, s.licenseService.StoreLicense(other, "other", token))
 	for _, change := range []func(*enterprise.LicenseParams){
-		func(p *enterprise.LicenseParams) { p.Plan = "ENTERPRISE" },
 		func(p *enterprise.LicenseParams) { p.WorkspaceID = "" },
 		func(p *enterprise.LicenseParams) { p.ExpiresAt = time.Time{} },
 		func(p *enterprise.LicenseParams) { p.ExpiresAt = time.Now().Add(-time.Minute) },
@@ -523,10 +518,12 @@ func TestManualCloudLicense(t *testing.T) {
 	} {
 		p := params
 		change(&p)
-		_, err = upload(ctx, p)
-		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		invalid, err := s.licenseService.CreateLicense(&p)
+		require.NoError(t, err)
+		require.Error(t, s.licenseService.StoreLicense(ctx, "manual", invalid))
 	}
-	resp, err := upload(ctx, params)
+	require.NoError(t, s.store.UpdateLicense(ctx, "manual", token))
+	resp, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
 	require.NoError(t, err)
 	require.Equal(t, v1pb.PlanType_CLOUD, resp.Msg.Plan)
 	require.Equal(t, int32(20), resp.Msg.Entitlements.MaximumSeatCount)
@@ -548,19 +545,67 @@ func TestManualCloudLicense(t *testing.T) {
 	ok, err = s.store.CompareAndSwapCloudSubscription(other, "other", nil, checkout)
 	require.NoError(t, err)
 	require.True(t, ok)
-	params.WorkspaceID = "other"
-	_, err = upload(other, params)
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 }
 
-func TestCloudRejectsEmptyLicenseUpload(t *testing.T) {
-	cloud, createCloud := newTestSubscriptionService(t, true)
-	ctx := createCloud(t, "cloud")
-	_, err := cloud.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{}))
-	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
-	system, err := cloud.store.GetSystemSetting(ctx, "cloud")
+func TestCloudRejectsLicenseUpload(t *testing.T) {
+	forbidStripeRequests(t)
+	s, create := newTestSubscriptionService(t, true)
+	ctx := create(t, "cloud")
+	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
+	tokens := []string{"", "invalid"}
+	for _, plan := range []string{"CLOUD", "TEAM", "ENTERPRISE"} {
+		token, err := s.licenseService.CreateLicense(&enterprise.LicenseParams{
+			Plan: plan, WorkspaceID: "cloud", Seats: 20, ExpiresAt: time.Now().Add(time.Hour),
+		})
+		require.NoError(t, err)
+		tokens = append(tokens, token)
+	}
+	check := func() {
+		t.Helper()
+		before, err := s.store.GetSystemSetting(ctx, "cloud")
+		require.NoError(t, err)
+		billing, err := s.store.GetSubscriptionByWorkspace(ctx, "cloud")
+		require.NoError(t, err)
+		for _, token := range tokens {
+			_, err := s.UploadLicense(ctx, connect.NewRequest(&v1pb.UploadLicenseRequest{License: token}))
+			require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
+		}
+		after, err := s.store.GetSystemSetting(ctx, "cloud")
+		require.NoError(t, err)
+		require.Equal(t, before.License, after.License)
+		current, err := s.store.GetSubscriptionByWorkspace(ctx, "cloud")
+		require.NoError(t, err)
+		require.Equal(t, billing, current)
+	}
+	check()
+	ok, err := s.store.CompareAndSwapCloudSubscription(ctx, "cloud", nil, &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE, StripeSubscriptionId: "sub_test",
+		Seat: 15, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)),
+	})
 	require.NoError(t, err)
-	require.Empty(t, system.License)
+	require.True(t, ok)
+	check()
+}
+
+func TestCloudCheckoutRequiresSigner(t *testing.T) {
+	forbidStripeRequests(t)
+	s, create := newTestSubscriptionService(t, true)
+	ctx := create(t, "cloud")
+	s.profile.StripeAPISecret, s.profile.StripeWebhookSecret = "api", "webhook"
+	var err error
+	s.licenseService, err = enterprise.NewLicenseService(common.ReleaseModeProd, s.store, true, "")
+	require.NoError(t, err)
+	offers, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
+	require.NoError(t, err)
+	require.Len(t, offers.Msg.Plans, 1)
+	require.False(t, offers.Msg.Plans[0].SelfServicePurchase)
+	_, err = s.CreatePurchase(ctx, connect.NewRequest(&v1pb.CreatePurchaseRequest{
+		Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 15,
+	}))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	row, err := s.store.GetSubscriptionByWorkspace(ctx, "cloud")
+	require.NoError(t, err)
+	require.Nil(t, row)
 }
 
 func setLicenseServicePublicKey(t *testing.T, service *enterprise.LicenseService, publicKey *rsa.PublicKey) {

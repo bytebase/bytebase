@@ -19,6 +19,7 @@ type StripeGrant struct {
 }
 
 type CapacityTerms struct {
+	Billing      *storepb.SubscriptionPayload
 	Stripe       *StripeGrant
 	Cloud        bool
 	Manual       bool

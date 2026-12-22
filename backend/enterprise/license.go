@@ -491,19 +491,6 @@ func effectivelyActivated(instance *store.InstanceMessage, unified func() bool) 
 	return instance != nil && (instance.Metadata.GetActivation() || unified())
 }
 
-// ValidateManualCloudLicense excludes Stripe tokens, which must not be
-// replayed after cancellation or a seat reduction.
-func (s *LicenseService) ValidateManualCloudLicense(workspace, token string) error {
-	claim, err := s.parseClaims(token, workspace)
-	if err != nil {
-		return err
-	}
-	if claim.Plan != v1pb.PlanType_CLOUD.String() || claim.Stripe != nil || !time.Now().Before(claim.ExpiresAt.Time) {
-		return common.Errorf(common.Invalid, "expected an active manual Cloud license")
-	}
-	return nil
-}
-
 // StoreLicense validates and updates the workspace license.
 func (s *LicenseService) StoreLicense(ctx context.Context, workspaceID string, license string) error {
 	if license != "" {

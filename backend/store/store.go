@@ -22,10 +22,9 @@ import (
 type Store struct {
 	dbConnManager *DBConnectionManager
 
-	capacityResolver  CapacityResolver
-	capacitySaaS      bool
-	cloudLicenses     CloudLicenseProvider
-	reconciledBilling atomic.Pointer[map[string]time.Time]
+	capacityResolver CapacityResolver
+	capacitySaaS     bool
+	cloudLicenses    CloudLicenseProvider
 
 	authSecret atomic.Pointer[string]
 

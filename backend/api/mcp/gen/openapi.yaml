@@ -7878,9 +7878,7 @@ paths:
       tags:
         - bytebase.v1.SubscriptionService
       summary: UploadLicense
-      description: |-
-        Installs a signed license. Cloud accepts only workspace-bound manual CLOUD
-         licenses without an outstanding checkout or subscription.
+      description: Uploads an enterprise license (self-hosted only).
       operationId: bytebase.v1.SubscriptionService.UploadLicense
       parameters:
         - name: Connect-Protocol-Version

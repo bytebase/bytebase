@@ -20,7 +20,6 @@ import (
 	apiv1 "github.com/bytebase/bytebase/backend/api/v1"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/enterprise"
-	"github.com/bytebase/bytebase/backend/enterprise/licensetest"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -105,7 +104,8 @@ func TestCloudAuditVisibilityAcrossSeatChanges(t *testing.T) {
 		Payload:    &storepb.WorkspacePayload{PricingVersion: storepb.WorkspacePayload_CLOUD},
 	}, "admin@example.com")
 	require.NoError(t, err)
-	licenses := licensetest.NewCloudService(t, stores)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
+	require.NoError(t, err)
 	service := apiv1.NewAuditLogService(stores, licenses)
 	now := time.Now().UTC().Truncate(time.Second)
 	old, recent := now.AddDate(0, 0, -8), now.AddDate(0, 0, -6)
@@ -128,14 +128,12 @@ func TestCloudAuditVisibilityAcrossSeatChanges(t *testing.T) {
 		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE,
 		StripeSubscriptionId: "sub_test", Seat: 12, ExpiresAt: timestamppb.New(now.AddDate(0, 1, 0)),
 	}
-	current, err := stores.UpsertSubscription(ctx, testAuditLogWorkspace, order)
+	_, err = stores.UpsertSubscription(ctx, testAuditLogWorkspace, order)
 	require.NoError(t, err)
-	require.NoError(t, stores.BackfillCloudLicenses(ctx))
 	check(12)
 	order.Status = storepb.SubscriptionPayload_CANCELED
-	ok, err := stores.CompareAndSwapCloudSubscription(ctx, testAuditLogWorkspace, current, order)
+	_, err = stores.UpsertSubscription(ctx, testAuditLogWorkspace, order)
 	require.NoError(t, err)
-	require.True(t, ok)
 	check(10)
 }
 

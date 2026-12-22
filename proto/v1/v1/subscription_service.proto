@@ -31,8 +31,7 @@ service SubscriptionService {
     option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
   }
 
-  // Installs a signed license. Cloud accepts only workspace-bound manual CLOUD
-  // licenses without an outstanding checkout or subscription.
+  // Uploads an enterprise license (self-hosted only).
   rpc UploadLicense(UploadLicenseRequest) returns (Subscription) {
     option (google.api.http) = {
       patch: "/v1/subscription/license"

@@ -28,6 +28,9 @@ func cloudSubscription(seats int32) *v1pb.Subscription {
 }
 
 func (s *LicenseService) subscriptionFromTerms(terms *store.CapacityTerms, workspace string, uncached bool) (*v1pb.Subscription, error) {
+	if terms.Billing != nil {
+		return cloudSubscription(CloudBillingSeats(terms.Billing, time.Now())), nil
+	}
 	if terms.Subscription != nil {
 		return terms.Subscription, nil
 	}
@@ -106,11 +109,8 @@ func CloudBillingSeats(p *storepb.SubscriptionPayload, now time.Time) int32 {
 	return c.subscription(now).Seats
 }
 
-func (s *LicenseService) CheckCloudSigner() error {
-	if s.config.PrivateKey == nil || !s.config.PrivateKey.PublicKey.Equal(s.config.PublicKey) {
-		return errors.New("configure LICENSE_PRIVATE_KEY matching the license public key for Cloud billing")
-	}
-	return nil
+func (s *LicenseService) CanSignCloudLicense() bool {
+	return s.config.PrivateKey != nil && s.config.PrivateKey.PublicKey.Equal(s.config.PublicKey)
 }
 
 func (claim *Claims) stripeGrant() *store.StripeGrant {
@@ -132,8 +132,8 @@ func (s *LicenseService) SignCloudSubscription(workspace string, p *storepb.Subs
 	if previous.Stripe != nil && *previous.Stripe == *next.stripeGrant() {
 		return previous.License, nil
 	}
-	if err := s.CheckCloudSigner(); err != nil {
-		return "", err
+	if !s.CanSignCloudLicense() {
+		return "", errors.New("configure LICENSE_PRIVATE_KEY matching the license public key for Cloud billing")
 	}
 	return s.signLicense(next)
 }

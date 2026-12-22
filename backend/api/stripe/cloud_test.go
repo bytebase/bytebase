@@ -186,7 +186,6 @@ func TestCloudBillingLifecycle(t *testing.T) {
 	system, err := stores.GetSystemSetting(ctx, "cloud")
 	require.NoError(t, err)
 	require.NotEmpty(t, system.GetLicense())
-	originalToken := system.License
 	checkSeats(12)
 
 	edit := paidSubscription(t, 14, startSec, endSec, stripego.InvoiceBillingReasonSubscriptionUpdate)
@@ -247,7 +246,6 @@ func TestCloudBillingLifecycle(t *testing.T) {
 	system, err = stores.GetSystemSetting(ctx, "cloud")
 	require.NoError(t, err)
 	require.Empty(t, system.License)
-	require.Error(t, license.ValidateManualCloudLicense("cloud", originalToken))
 	require.Empty(t, canceled.Payload.PendingSeat)
 	require.Equal(t, storepb.SubscriptionPayload_CANCELED, canceled.Payload.Status)
 	edit.Status = stripego.SubscriptionStatusActive
