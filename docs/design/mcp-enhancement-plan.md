@@ -79,8 +79,9 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **Telling an open session that its access changed is P2.** It follows allowed projects.
 - **Read-write serving more of the API is P0.** MCP refuses many actions that a user may take in the
   console.
-- **Read-write refuses only five groups:** user credentials, ending the user's session, membership or
-  workspace, an admin connection to a database, sending data to the AI service, and billing.
+- **Read-write refuses only six groups:** user credentials, ending the user's session, membership or
+  workspace, an admin connection to a database, sending data to the AI service, billing, and other
+  people's SQL. MCP reads the user's own query history and the saved queries they may read.
   Credentials that are not a user's, such as a service account's or a data source's, are served.
 - **Activating an access grant is served,** and the API itself activates only a grant that was
   approved.
@@ -210,8 +211,8 @@ Its design doc settles:
 
 ### Wider Read-write (P0)
 
-Read-write serves every API method the user's own roles allow, except five groups. Of the 103 methods
-refused today, 33 stay refused and 69 are served. One more is proposed to stay refused: the mail test.
+Read-write serves every API method the user's own roles allow, except six groups. Of the 103 methods
+refused today, 36 stay refused and 66 are served. One more is proposed to stay refused: the mail test.
 
 **What stays refused.**
 
@@ -222,6 +223,10 @@ refused today, 33 stay refused and 69 are served. One more is proposed to stay r
 | An admin connection to a database | 2 | `AdminExecute`, `GetTaskRunSession` |
 | Sending data to the AI service | 1 | `AIService/Chat` |
 | Billing and subscription | 9 | `SubscriptionService` |
+| Other people's SQL | 3 | `ListQueryHistories`, `ListSavedQueries` |
+
+MCP already serves the user's own query history (`SearchQueryHistories`, `GetQueryHistory`) and the
+saved queries they created or that are shared with them (`SearchSavedQueries`, `GetSavedQuery`).
 
 `SettingService/TestEmailSetting` sends a test mail with a mail setting the caller supplies. MCP
 cannot save the mail setting, so the test has no use there. Proposed: it stays refused.
@@ -233,7 +238,6 @@ one fits. The rows and what asks first are proposed.
 | Category | Row | Methods added | Asks first |
 |---|---|---|---|
 | Databases | Manage saved queries (exists) | 2: read and change who a saved query is shared with | – |
-| Databases | Read other people's query history and saved queries | 3 | – |
 | Changes and access | Propose and roll out database changes (exists) | 1: re-check who must approve an issue | – |
 | Changes and access | Manage data access (exists) | 1: activate an approved access grant | – |
 | Workspace | Manage instances and databases (exists as "Add and sync") | 13: instances, data sources, and a database's project, environment and labels | Delete, import, a host or a password, and a database's project or environment |
@@ -244,10 +248,14 @@ one fits. The rows and what asks first are proposed.
 | Workspace | Read and export the audit log | 2 | Export |
 | Policies | Read members, roles and policies (exists) | 1: list the settings it already reads one by one | – |
 | Policies | Manage groups, roles and workspace members | 7 | All |
-| Policies | Change policies (exists) | 6: the other policy types, SQL review configs, and each column's semantic type and classification | All |
+| Policies | Change the rules for database changes (splits "Change policies") | 3, and the policy methods: SQL review configs and where each applies, the SQL review rules switched on, the AI review policy, and the rollout policy | All |
+| Policies | Change the rules for data access (splits "Change policies") | 1, and the policy methods: each column's semantic type and classification, and the query data policy | All |
 
-The policy types are masking rules and masking exemptions, which MCP changes today, and the rollout
-policy, the data query policy, tags, and which SQL review config and AI review apply.
+Today's "Change policies" row splits by what a rule governs. Approval rules move to the first row,
+and masking rules and the access-grant setting to the second. `OrgPolicyService/CreatePolicy` and
+`DeletePolicy` serve both rows, by policy type. The rollout policy sets whether an environment's
+tasks start on their own and who may run them. The query data policy sets the row limit, copying,
+downloading, and whether a query may use the admin data source.
 `SettingService/ListSettings` returns all ten workspace settings, among them the AI provider, chat app
 and mail settings, which hold secrets. MCP reads four today: approval rules, environments,
 semantic types and data classification. Proposed: the list returns the same four.
@@ -273,9 +281,6 @@ gains a check that the grant was approved, for every caller.
 - **Credentials that outlive MCP's limits.** A new service account's key works on the API directly,
   where the mode, the project list and confirmations do not apply. A sign-in provider decides who can
   sign in as whom. A data source's host receives its stored password.
-- **Other people's SQL.** The API already returns a project's whole query history to
-  a user with `bb.queryHistories.list`, and every saved query to one with `bb.savedQueries.list`.
-  Serving them gives the same users the same reads through an agent.
 - **Instructions hidden in data.** An agent reads query results and issue text that other people
   wrote. The more it may do, the more such text can cause.
 - **Reads that return stored secrets.** Each newly served read needs a check of its response. The last
