@@ -399,9 +399,7 @@ test("Stop and Retry retain run identity without presenting an ordinary token pa
   await expect(
     budget.window.getByRole("button", { name: "Retry", exact: true })
   ).toBeVisible();
-  await expect(budget.region).not.toContainText(
-    "Run paused at its token limit."
-  );
+  await expect(budget.region).toBeHidden();
   release();
   provider.respond(answer(100, "Retried deterministic response."));
   await budget.input.fill("Budget QA draft after Stop");
@@ -436,7 +434,7 @@ test("shared tabs contend for one increase-and-resume and reloading a held call 
     budget.testInfo
   );
   await second.open();
-  await second.window.getByRole("button", { name: /^Budget QA TB-28/ }).click();
+  await second.chat("TB-28").click();
   await second.paused();
   for (const tab of [budget, second]) {
     await tab.region
@@ -446,22 +444,23 @@ test("shared tabs contend for one increase-and-resume and reloading a held call 
       .getByRole("spinbutton", { name: "This run's token limit", exact: true })
       .fill("2");
   }
-  await Promise.all([
-    budget.page
-      .getByRole("button", { name: "Increase and resume", exact: true })
-      .click(),
-    second.page
-      .getByRole("button", { name: "Increase and resume", exact: true })
-      .click(),
-  ]);
+  // The tab that resumes first removes the button from the other tab, whose
+  // click may then have nothing to land on.
+  const clicks = await Promise.allSettled(
+    [budget, second].map((tab) =>
+      tab.page
+        .getByRole("button", { name: "Increase and resume", exact: true })
+        .click({ timeout: 3_000 })
+    )
+  );
+  expect(clicks.map(({ status }) => status)).toContain("fulfilled");
   await expect.poll(() => provider.calls).toBe(2);
+  for (const tab of [budget, second]) await expect(tab.region).toBeHidden();
   const running = provider.ownerPage === budget.page ? budget : second;
   provider.phase = "owner-reload";
   await running.page.reload();
   await running.reopen();
-  await running.window
-    .getByRole("button", { name: /^Budget QA TB-28/ })
-    .click();
+  await running.chat("TB-28").click();
   await expect(
     running.window.getByRole("button", { name: "Retry", exact: true })
   ).toBeVisible();
@@ -568,7 +567,7 @@ test("Chinese mobile budget labels, invalid editor and usage remain reachable af
   await budget.window
     .getByRole("button", { name: zhCN.agent["chat-list-label"], exact: true })
     .click();
-  await budget.window.getByRole("button", { name: /^Budget QA TB-35/ }).click();
+  await budget.chat("TB-35").click();
   const region = page.getByRole("region", {
     name: zhCN.agent["token-budget"].title,
     exact: true,
@@ -627,21 +626,18 @@ test("stored v3 run becomes read-only when Web Locks are unavailable", async ({
   );
   await page.reload();
   await budget.reopen();
-  await budget.window.getByRole("button", { name: /^Budget QA TB-32/ }).click();
+  await budget.chat("TB-32").click();
   await expect(
     budget.window.getByText(
       "This browser can't safely continue stored Agent runs. Use a supported, up-to-date browser.",
       { exact: true }
     )
   ).toBeVisible();
-  for (const name of ["Increase limit", "End run"]) {
+  for (const name of ["Increase limit", "End run", "Resume", "Retry"]) {
     await expect(
-      budget.region.getByRole("button", { name, exact: true })
-    ).toBeDisabled();
+      budget.window.getByRole("button", { name, exact: true })
+    ).toHaveCount(0);
   }
-  await expect(
-    budget.region.getByRole("button", { name: "Resume", exact: true })
-  ).toBeHidden();
   await budget.screenshot("32-unsupported-v3-desktop-en-light");
   expect(provider.calls).toBe(1);
 });
