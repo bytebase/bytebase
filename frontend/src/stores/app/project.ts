@@ -241,9 +241,7 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       const validNames = [...new Set(names)].filter(
         (name) => isValidProjectName(name) && name !== defaultProjectName(get)
       );
-      const pending = validNames.filter(
-        (name) => !isValidProjectName(get().getProjectByName(name).name)
-      );
+      const pending = validNames.filter((name) => !get().projectsByName[name]);
       await get().batchFetchProjects(pending);
       return validNames.map((name) => get().getProjectByName(name));
     },

@@ -401,6 +401,9 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	// After the data source checks, so a request they refuse is refused before
 	// the user is asked.
 	if mcpWrite && !mcpWriteConfirmed(ctx, request) {
+		if err := s.refuseScriptOutsideMCPProjects(ctx, instance, database, statement, request.GetSchema()); err != nil {
+			return nil, err
+		}
 		return nil, mcpConfirmationRequired(database, request.GetSchema())
 	}
 	driver, err := s.dbFactory.GetDataSourceDriver(ctx, instance, dataSource, db.ConnectionContext{
@@ -443,24 +446,18 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 
 	if queryErr != nil {
 		if len(results) == 0 {
-			if _, ok := queryErr.(*connect.Error); ok {
-				return nil, queryErr
-			}
-			return nil, connect.NewError(connect.CodeInternal, errors.New(queryErr.Error()))
+			return nil, queryConnectError(queryErr)
 		}
 		// populate the detailed_error field of the last query result
 		var qe *queryError
 		var pe *omnianalysis.SyntaxError
 		if errors.As(queryErr, &qe) {
-			if len(qe.resources) > 0 {
-				results[len(results)-1].DetailedError = &v1pb.QueryResult_PermissionDenied{
-					PermissionDenied: &v1pb.PermissionDeniedDetail{
-						Resources: qe.resources,
-						RequiredPermissions: []string{
-							qe.permission,
-						},
-					},
+			if len(qe.resources) > 0 || qe.mcpRefused {
+				detail := &v1pb.PermissionDeniedDetail{Resources: qe.resources}
+				if qe.permission != "" {
+					detail.RequiredPermissions = []string{qe.permission}
 				}
+				results[len(results)-1].DetailedError = &v1pb.QueryResult_PermissionDenied{PermissionDenied: detail}
 			} else if qe.commandType != v1pb.QueryResult_CommandError_TYPE_UNSPECIFIED {
 				results[len(results)-1].DetailedError = &v1pb.QueryResult_CommandError_{
 					CommandError: &v1pb.QueryResult_CommandError{
@@ -680,16 +677,37 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 	return connect.NewResponse(exportResponse), nil
 }
 
-// exportConnectError returns the connect error Export answers with. A refusal
-// from the read-only or access check arrives as a queryError, which errors.As
-// cannot see through, so its own connect error (such as PERMISSION_DENIED) is
-// returned.
-func exportConnectError(err error) *connect.Error {
+// queryConnectError returns the connect error Query answers with when a run
+// fails with no result to carry the error. A refusal arrives as a queryError
+// and answers with its own code, so a caller can tell that nothing ran.
+func queryConnectError(err error) error {
+	if refusal := refusalConnectError(err); refusal != nil {
+		return refusal
+	}
+	if _, ok := err.(*connect.Error); ok {
+		return err
+	}
+	return connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+}
+
+// refusalConnectError returns the connect error (such as PERMISSION_DENIED) of
+// a refusal by the read-only or access check, or nil for any other error. The
+// refusal arrives as a queryError, which errors.As cannot see through.
+func refusalConnectError(err error) *connect.Error {
 	var connectErr *connect.Error
 	var qe *queryError
 	if errors.As(err, &qe) && errors.As(qe.err, &connectErr) {
 		return connectErr
 	}
+	return nil
+}
+
+// exportConnectError returns the connect error Export answers with.
+func exportConnectError(err error) *connect.Error {
+	if refusal := refusalConnectError(err); refusal != nil {
+		return refusal
+	}
+	var connectErr *connect.Error
 	if errors.As(err, &connectErr) {
 		return connectErr
 	}
@@ -882,6 +900,12 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 	var bindings []queryBinding
 	resolved := false
 	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
+		if err := s.refuseStatementOutsideMCPProjects(ctx, instance, database, spans); err != nil {
+			if connect.CodeOf(err) == connect.CodePermissionDenied {
+				return &queryError{err: err, mcpRefused: true}
+			}
+			return err
+		}
 		if !resolved {
 			var err error
 			if bindings, err = s.getQueryBindings(ctx, user, database.ProjectID); err != nil {

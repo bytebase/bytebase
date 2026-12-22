@@ -902,6 +902,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.store.MCPSetting.ProjectLimit"><span class="badge">M</span>MCPSetting.ProjectLimit</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.store.SQLEditorThemeSetting"><span class="badge">M</span>SQLEditorThemeSetting</a>
                 </li>
               
@@ -1358,7 +1362,7 @@
                 <li>
                   <a href="#bytebase.store.SubscriptionPayload.CloudOrder"><span class="badge">M</span>SubscriptionPayload.CloudOrder</a>
                 </li>
-
+              
               
                 <li>
                   <a href="#bytebase.store.SubscriptionPayload.BillingInterval"><span class="badge">E</span>SubscriptionPayload.BillingInterval</a>
@@ -1597,7 +1601,7 @@
                 <li>
                   <a href="#bytebase.store.WorkspacePayload.PricingVersion"><span class="badge">E</span>WorkspacePayload.PricingVersion</a>
                 </li>
-
+              
               
               
             </ul>
@@ -8282,7 +8286,46 @@ as an admin-set ceiling. Enforced server-side at three points: the /mcp
 endpoint decides whether a connection is admitted at all, the ceiling gate
 on the internal MCP chain decides, per request, which method classes are
 served, and under READ_ONLY the SQL clamp decides, per statement, whether
-it only reads. </p></td>
+it only reads. Read the mode through store.MCPMode, never directly. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>project_limit</td>
+                  <td><a href="#bytebase.store.MCPSetting.ProjectLimit">MCPSetting.ProjectLimit</a></td>
+                  <td></td>
+                  <td><p>Present exactly when capability is PROJECT_LIMITED: MCP may reach only
+the listed projects. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.store.MCPSetting.ProjectLimit">MCPSetting.ProjectLimit</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>capability</td>
+                  <td><a href="#bytebase.store.MCPSetting.Capability">MCPSetting.Capability</a></td>
+                  <td></td>
+                  <td><p>The mode: DISABLED, READ_ONLY or READ_WRITE. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>projects</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>Project resource IDs. </p></td>
                 </tr>
               
             </tbody>
@@ -9100,6 +9143,14 @@ frontend-only concept that seeds these colors; the store only holds them. </p></
                 <td>READ_WRITE</td>
                 <td>4</td>
                 <td><p>MCP may perform mutations, still bounded by the user&#39;s RBAC.</p></td>
+              </tr>
+            
+              <tr>
+                <td>PROJECT_LIMITED</td>
+                <td>5</td>
+                <td><p>Stored in place of the mode when project_limit is set, which then holds
+the mode. Releases before the limit do not know this value and refuse
+MCP instead of serving every project. Never a mode the API accepts.</p></td>
               </tr>
             
           </tbody>
@@ -12165,7 +12216,7 @@ is deleted or transferred, degrading to &#34;no database&#34; in the UI. </p></t
                   <td><p>A Cloud checkout reserves the row before contacting Stripe. Its ID binds
 retries and payment events to a single checkout, even across replicas. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>stripe_checkout_session_id</td>
                   <td><a href="#string">string</a></td>
@@ -12173,7 +12224,7 @@ retries and payment events to a single checkout, even across replicas. </p></td>
                   <td><p>Only present during checkout. While pending, status is unspecified,
 seat is the requested total and expires_at is the session deadline. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>pending_seat</td>
                   <td><a href="#int32">int32</a></td>
@@ -12181,87 +12232,87 @@ seat is the requested total and expires_at is the session deadline. </p></td>
                   <td><p>Requested total for an edit, including the allowance. The confirmed seat
 count stays in seat until payment, or the end of the paid term for a reduction. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>cloud_order</td>
                   <td><a href="#bytebase.store.SubscriptionPayload.CloudOrder">SubscriptionPayload.CloudOrder</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>previous_cloud_order</td>
                   <td><a href="#bytebase.store.SubscriptionPayload.CloudOrder">SubscriptionPayload.CloudOrder</a></td>
                   <td></td>
                   <td><p>Keep the confirmed order intact until the provider settles a seat edit. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>cloud_seat_price</td>
                   <td><a href="#int64">int64</a></td>
                   <td></td>
                   <td><p>Price per additional seat in USD cents per month at the time of purchase. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>cloud_cancel_pending</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Blocks competing edits while cancellation is awaiting a provider response. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>cloud_cancel_at_period_end</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Scheduling cancellation must not erase a seat change if cancellation is reversed. </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
+          
 
-
-
-
+        
+      
         <h3 id="bytebase.store.SubscriptionPayload.CloudOrder">SubscriptionPayload.CloudOrder</h3>
         <p></p>
 
-
+        
           <table class="field-table">
             <thead>
               <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
             </thead>
             <tbody>
-
+              
                 <tr>
                   <td>id</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>Retry key linking an invoice to the checkout or a particular seat edit. </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>buyer</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>create_time</td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>effective_time</td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
                   <td><p>A pending reduction has no effective time until Stripe accepts the change. </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
@@ -12331,7 +12382,7 @@ count stays in seat until payment, or the end of the paid term for a reduction. 
                 <td>3</td>
                 <td><p>Paid seat capacity, not a license or a change of feature tier.</p></td>
               </tr>
-
+            
           </tbody>
         </table>
       
@@ -13874,7 +13925,7 @@ Used to auto-select workspace on next login instead of requiring a workspace pic
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-
+              
             </tbody>
           </table>
 
@@ -13891,22 +13942,22 @@ Used to auto-select workspace on next login instead of requiring a workspace pic
             <tr><td>Name</td><td>Number</td><td>Description</td></tr>
           </thead>
           <tbody>
-
+            
               <tr>
                 <td>PRICING_VERSION_UNSPECIFIED</td>
                 <td>0</td>
                 <td><p></p></td>
               </tr>
-
+            
               <tr>
                 <td>CLOUD</td>
                 <td>1</td>
                 <td><p></p></td>
               </tr>
-
+            
           </tbody>
         </table>
-
+      
 
       
 

@@ -534,6 +534,9 @@ func (s *Store) DeleteProjects(ctx context.Context, workspace string, resourceID
 			return errors.Errorf("project %s not found or not marked as deleted", resourceID)
 		}
 	}
+	if err := pruneMCPAllowedProjectsTx(ctx, tx, workspace, purged); err != nil {
+		return err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return errors.Wrap(err, "failed to commit transaction")

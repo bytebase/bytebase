@@ -4364,6 +4364,27 @@
             "title": "读写"
           }
         },
+        "projects": {
+          "add": "添加项目",
+          "all": "所有项目",
+          "allow-all": "允许所有项目",
+          "allow-all-off": "仅限下方的项目。新项目在你添加之前不可访问。",
+          "allow-all-on": "包括之后创建的项目。",
+          "archived": "已归档",
+          "default-description": "未分配到任何项目的数据库，包括新发现的数据库。",
+          "description": "AI 工具可以访问哪些项目。",
+          "empty": "至少添加一个项目才能保存。如需阻止所有项目，请选择“禁用”。",
+          "none-left": "列表中的项目均已删除，AI 工具无法访问任何项目。",
+          "remove": "移除 {{project}}",
+          "remove-column": "移除",
+          "search": "搜索项目",
+          "some_one": "{{count}} 个项目",
+          "some_other": "{{count}} 个项目",
+          "title": "项目",
+          "view-all": "AI 工具可以访问所有项目。",
+          "view-selected": "AI 工具只能访问这些项目：{{projects}}。",
+          "view-selected-unlisted": "AI 工具只能访问工作空间管理员列出的项目。"
+        },
         "read-failed": {
           "description": "请重新加载重试。如果持续失败，说明已存储的策略是 Bytebase 无法解析的，需要运维人员直接修复该行。在无法读取期间，所有 MCP 连接都会被拒绝。",
           "title": "无法读取访问策略"

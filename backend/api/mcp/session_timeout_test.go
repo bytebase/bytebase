@@ -14,9 +14,11 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -216,6 +218,9 @@ type formTestWrite struct{}
 
 func (formTestWrite) confirmedProcedure() string { return v1connect.IssueServiceApproveIssueProcedure }
 func (formTestWrite) confirmedResource() string  { return "test" }
+func (formTestWrite) confirmedRequest() proto.Message {
+	return &v1pb.ApproveIssueRequest{}
+}
 
 // addFormTool adds a tool that asks to confirm a write the way the write tools
 // do. The tests never answer it.

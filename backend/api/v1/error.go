@@ -10,6 +10,9 @@ type queryError struct {
 	resources   []string
 	permission  permission.Permission
 	commandType v1pb.QueryResult_CommandError_Type
+	// mcpRefused marks a statement the MCP project limit refused before it
+	// ran, which names no resource a role request could grant.
+	mcpRefused bool
 }
 
 func (qe *queryError) Error() string {

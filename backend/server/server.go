@@ -20,6 +20,7 @@ import (
 	"github.com/bytebase/bytebase/backend/api/mcp"
 	"github.com/bytebase/bytebase/backend/api/oauth2"
 	stripeapi "github.com/bytebase/bytebase/backend/api/stripe"
+	apiv1 "github.com/bytebase/bytebase/backend/api/v1"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/bus"
@@ -285,7 +286,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to configure gRPC routers")
 	}
-	mcpServer, err := mcp.NewServer(stores, profile, secret, internalMCPHandler, s.licenseService)
+	mcpServer, err := mcp.NewServer(stores, profile, secret, internalMCPHandler, s.licenseService, apiv1.NewMCPProjectLimitCheck(stores))
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create MCP server")
 	}

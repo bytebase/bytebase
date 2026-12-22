@@ -35902,6 +35902,23 @@ components:
              on the internal MCP chain decides, per request, which method classes are
              served, and under READ_ONLY the SQL clamp decides, per statement, whether
              it only reads.
+        projectScope:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.MCPSetting.ProjectScope'
+          title: project_scope
+          description: |-
+            Read as ALL_PROJECTS or SELECTED_PROJECTS, never PROJECT_SCOPE_UNSPECIFIED.
+             Writing PROJECT_SCOPE_UNSPECIFIED is rejected.
+        allowedProjects:
+          type: array
+          items:
+            type: string
+          title: allowed_projects
+          description: |-
+            The projects MCP may reach under SELECTED_PROJECTS.
+             Format: projects/{project}
+             Saving SELECTED_PROJECTS needs at least one, and every project added must
+             be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out.
       title: MCPSetting
       additionalProperties: false
       description: |-
@@ -35919,6 +35936,14 @@ components:
         Capability is the ceiling: a session runs at this level or lower.
          Writing CAPABILITY_UNSPECIFIED, explicitly or by leaving
          value.mcp.capability out of the update mask, is rejected.
+    bytebase.v1.MCPSetting.ProjectScope:
+      type: string
+      title: ProjectScope
+      enum:
+        - PROJECT_SCOPE_UNSPECIFIED
+        - ALL_PROJECTS
+        - SELECTED_PROJECTS
+      description: Which projects MCP may reach.
     bytebase.v1.MaskingExemptionPolicy:
       type: object
       properties:

@@ -460,6 +460,17 @@ func (x *MCPSetting) Equal(y *MCPSetting) bool {
 	if x.Capability != y.Capability {
 		return false
 	}
+	if x.ProjectScope != y.ProjectScope {
+		return false
+	}
+	if len(x.AllowedProjects) != len(y.AllowedProjects) {
+		return false
+	}
+	for i := 0; i < len(x.AllowedProjects); i++ {
+		if x.AllowedProjects[i] != y.AllowedProjects[i] {
+			return false
+		}
+	}
 	return true
 }
 

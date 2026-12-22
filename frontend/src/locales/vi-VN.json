@@ -4364,6 +4364,27 @@
             "title": "Đọc và ghi"
           }
         },
+        "projects": {
+          "add": "Thêm dự án",
+          "all": "Tất cả dự án",
+          "allow-all": "Cho phép tất cả dự án",
+          "allow-all-off": "Chỉ các dự án bên dưới. Dự án mới bị loại trừ cho đến khi bạn thêm vào.",
+          "allow-all-on": "Bao gồm cả các dự án được tạo sau này.",
+          "archived": "Đã lưu trữ",
+          "default-description": "Các cơ sở dữ liệu chưa được gán cho dự án nào, kể cả cơ sở dữ liệu mới phát hiện.",
+          "description": "Những dự án mà công cụ AI có thể truy cập.",
+          "empty": "Thêm ít nhất một dự án để lưu. Để chặn mọi dự án, hãy chọn Tắt.",
+          "none-left": "Công cụ AI không thể truy cập dự án nào, vì mọi dự án trong danh sách đã bị xóa.",
+          "remove": "Xóa {{project}}",
+          "remove-column": "Xóa",
+          "search": "Tìm dự án",
+          "some_one": "{{count}} dự án",
+          "some_other": "{{count}} dự án",
+          "title": "Dự án",
+          "view-all": "Công cụ AI có thể truy cập mọi dự án.",
+          "view-selected": "Công cụ AI chỉ có thể truy cập các dự án sau: {{projects}}.",
+          "view-selected-unlisted": "Công cụ AI chỉ có thể truy cập các dự án mà quản trị viên không gian làm việc đã liệt kê."
+        },
         "read-failed": {
           "description": "Hãy tải lại để thử lần nữa. Nếu vẫn lỗi, chính sách đã lưu là loại Bytebase không phân tích được và cần người vận hành sửa trực tiếp bản ghi. Trong lúc chưa đọc được, mọi kết nối MCP đều bị từ chối.",
           "title": "Không đọc được chính sách truy cập"

@@ -4364,6 +4364,27 @@
             "title": "Read-write"
           }
         },
+        "projects": {
+          "add": "Add projects",
+          "all": "All projects",
+          "allow-all": "Allow all projects",
+          "allow-all-off": "Only the projects below. New projects stay out until you add them.",
+          "allow-all-on": "Includes projects created later.",
+          "archived": "Archived",
+          "default-description": "Databases not assigned to a project, including newly discovered ones.",
+          "description": "Which projects AI tools can reach.",
+          "empty": "Add at least one project to save. To block every project, choose Disabled.",
+          "none-left": "AI tools can reach no project, because every project on the list was deleted.",
+          "remove": "Remove {{project}}",
+          "remove-column": "Remove",
+          "search": "Search projects",
+          "some_one": "{{count}} project",
+          "some_other": "{{count}} projects",
+          "title": "Projects",
+          "view-all": "AI tools can reach every project.",
+          "view-selected": "AI tools can reach only these projects: {{projects}}.",
+          "view-selected-unlisted": "AI tools can reach only the projects a workspace admin listed."
+        },
         "read-failed": {
           "description": "Reload to try again. If it keeps failing, Bytebase cannot parse the stored policy and an operator must repair the row directly. Until then, every MCP connection is refused.",
           "title": "The access policy could not be read"

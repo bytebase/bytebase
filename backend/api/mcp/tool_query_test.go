@@ -368,7 +368,7 @@ func TestQueryDatabase_FormatAmbiguousResult(t *testing.T) {
 		{Database: "instances/staging/databases/employee_db", Instance: "staging", Project: "hr-system", Engine: "POSTGRES"},
 	}
 
-	result := formatAmbiguousResult("employee_db", candidates)
+	result := formatAmbiguousResult("employee_db", &resolvedDatabase{candidates: candidates})
 	require.True(t, result.IsError)
 	require.Len(t, result.Content, 1)
 

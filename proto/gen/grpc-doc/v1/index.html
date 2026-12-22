@@ -1247,6 +1247,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.MCPSetting.ProjectScope"><span class="badge">E</span>MCPSetting.ProjectScope</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.Setting.SettingName"><span class="badge">E</span>Setting.SettingName</a>
                 </li>
               
@@ -14168,6 +14172,24 @@ served, and under READ_ONLY the SQL clamp decides, per statement, whether
 it only reads. </p></td>
                 </tr>
               
+                <tr>
+                  <td>project_scope</td>
+                  <td><a href="#bytebase.v1.MCPSetting.ProjectScope">MCPSetting.ProjectScope</a></td>
+                  <td></td>
+                  <td><p>Read as ALL_PROJECTS or SELECTED_PROJECTS, never PROJECT_SCOPE_UNSPECIFIED.
+Writing PROJECT_SCOPE_UNSPECIFIED is rejected. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>allowed_projects</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The projects MCP may reach under SELECTED_PROJECTS.
+Format: projects/{project}
+Saving SELECTED_PROJECTS needs at least one, and every project added must
+be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -15191,6 +15213,36 @@ database session is opened read-only as well.</p></td>
                 <td>READ_WRITE</td>
                 <td>4</td>
                 <td><p>MCP may perform mutations, still bounded by the user&#39;s RBAC.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="bytebase.v1.MCPSetting.ProjectScope">MCPSetting.ProjectScope</h3>
+        <p>Which projects MCP may reach.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>PROJECT_SCOPE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>ALL_PROJECTS</td>
+                <td>1</td>
+                <td><p>Every project, including projects created later.</p></td>
+              </tr>
+            
+              <tr>
+                <td>SELECTED_PROJECTS</td>
+                <td>2</td>
+                <td><p>Only the projects in allowed_projects. A project created later is
+excluded until an admin adds it.</p></td>
               </tr>
             
           </tbody>
