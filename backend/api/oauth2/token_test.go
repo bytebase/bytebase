@@ -92,7 +92,7 @@ func TestWorkspaceResolutionErrorForUnboundGrant(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c := e.NewContext(httptest.NewRequest(http.MethodPost, "/api/oauth2/token", nil), rec)
 
-	require.NoError(t, workspaceResolutionError(c, errWorkspaceNotBound))
+	require.NoError(t, workspaceResolutionError(c, tokenLogContext{}, errWorkspaceNotBound))
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	var body map[string]string
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
