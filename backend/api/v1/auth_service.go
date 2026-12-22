@@ -607,10 +607,6 @@ func (s *AuthService) Refresh(ctx context.Context, req *connect.Request[v1pb.Ref
 		return nil, reject(errors.Errorf("user %q is no longer a member of workspace %q", user.Email, workspaceID))
 	}
 
-	accessTokenDuration, err := auth.GetAccessTokenDuration(ctx, s.store, s.licenseService, workspaceID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
-	}
 	// Only one concurrent refresh can consume this session.
 	stored, err = s.store.GetAndDeleteWebRefreshToken(ctx, tokenHash)
 	if err != nil {
@@ -619,7 +615,7 @@ func (s *AuthService) Refresh(ctx context.Context, req *connect.Request[v1pb.Ref
 	if stored == nil || stored.UserEmail != user.Email || !stored.ExpiresAt.After(time.Now()) {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid or expired refresh token"))
 	}
-	accessToken, err := auth.GenerateAccessToken(user.Email, workspaceID, s.secret, accessTokenDuration)
+	accessToken, err := auth.GenerateAccessToken(user.Email, workspaceID, s.secret, auth.AccessTokenDuration)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to generate access token"))
 	}
@@ -827,11 +823,13 @@ func (s *AuthService) generateLoginToken(ctx context.Context, user *store.UserMe
 	var err error
 	switch user.Type {
 	case storepb.PrincipalType_END_USER:
-		tokenDuration, durationErr := auth.GetAccessTokenDuration(ctx, s.store, s.licenseService, workspaceID)
-		if durationErr != nil {
+		// The plan decides how long the new session lasts. GetRefreshTokenDuration
+		// falls back to the default when it cannot read the plan, which could
+		// outlast the configured length, so refuse the login instead.
+		if _, policyErr := s.licenseService.FeaturePolicy(ctx, workspaceID); policyErr != nil {
 			return "", connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 		}
-		token, err = auth.GenerateAccessToken(user.Email, workspaceID, s.secret, tokenDuration)
+		token, err = auth.GenerateAccessToken(user.Email, workspaceID, s.secret, auth.AccessTokenDuration)
 	case storepb.PrincipalType_SERVICE_ACCOUNT:
 		token, err = auth.GenerateAPIToken(user.Email, workspaceID, s.secret)
 	default:

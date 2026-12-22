@@ -290,13 +290,10 @@ const expandDatabase = async (container: HTMLElement) => {
 };
 
 const waitForText = async (container: HTMLElement, text: string) => {
-  for (let i = 0; i < 10; i++) {
-    if (container.textContent?.includes(text)) {
-      return;
-    }
+  await vi.waitFor(async () => {
     await flushPromises();
-  }
-  throw new Error(`text not found: ${text}`);
+    expect(container.textContent).toContain(text);
+  });
 };
 
 beforeEach(async () => {

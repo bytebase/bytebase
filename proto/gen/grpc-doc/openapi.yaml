@@ -44641,7 +44641,8 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Duration'
           title: access_token_duration
-          description: The duration for access token. Default is 1 hour.
+          description: 'Deprecated: access tokens always last 1 hour, and the server ignores this field.'
+          deprecated: true
         enableDebug:
           type: boolean
           title: enable_debug
