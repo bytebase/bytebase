@@ -122,6 +122,7 @@ import type {
   AgentResponseAction,
   ToolCall,
 } from "../logic/types";
+import { useAgentRunLeasePending } from "../logic/useAgentRunLeasePending";
 import {
   selectCurrentChat,
   selectCurrentChatRequiresAIConfiguration,
@@ -1101,6 +1102,7 @@ export function AgentChat({
   );
   const workspaceName = useAgentStore((state) => state.workspaceName);
   const loading = useAgentStore((s) => !passive && selectLoading(s));
+  const runLeasePending = useAgentRunLeasePending(currentChat?.id);
   const error = useAgentStore((s) => (passive ? null : selectError(s)));
   const storagePressure = useAgentStore((state) => state.storagePressure);
   const storageStatusKey = useAgentStore((state) =>
@@ -1317,6 +1319,7 @@ export function AgentChat({
   );
   const isResendBlocked =
     loading ||
+    runLeasePending ||
     hasActiveController ||
     currentChat?.status === "awaiting_user" ||
     Boolean(pendingAsk) ||
@@ -2101,7 +2104,11 @@ export function AgentChat({
                 actions={
                   canRetry ? (
                     <AlertActions data-agent-interruption-actions>
-                      <AgentPrimaryAction actionKind="retry" onClick={onRetry}>
+                      <AgentPrimaryAction
+                        actionKind="retry"
+                        disabled={runLeasePending}
+                        onClick={onRetry}
+                      >
                         {t("agent.retry-last-chat-turn")}
                       </AgentPrimaryAction>
                     </AlertActions>
@@ -2158,6 +2165,7 @@ export function AgentChat({
                   <AgentPrimaryAction
                     actionKind="retry"
                     data-agent-retry
+                    disabled={runLeasePending}
                     onClick={onRetry}
                   >
                     {t("agent.retry-last-chat-turn")}

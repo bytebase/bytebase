@@ -6476,7 +6476,10 @@ describe("AgentWindow", () => {
         "[data-agent-compact-drawer]"
       ) as HTMLElement;
       expect(listButton.isConnected).toBe(true);
-      expect(drawer).toContainElement(document.activeElement as HTMLElement);
+      // The drawer takes focus on a later animation frame.
+      await waitFor(() =>
+        expect(drawer).toContainElement(document.activeElement as HTMLElement)
+      );
 
       await act(async () => {
         document.dispatchEvent(

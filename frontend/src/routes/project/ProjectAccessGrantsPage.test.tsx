@@ -101,7 +101,7 @@ describe("ProjectAccessGrantsPage refresh", () => {
       });
       render(<ProjectAccessGrantsPage projectId="p1" />);
       expect(
-        await screen.findByText(label, {}, { timeout: 5000 })
+        await screen.findByText(label)
       ).toBeVisible();
       expect(fetchIssueByName).toHaveBeenCalledExactlyOnceWith(
         grant.issue,

@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getLayerRoot } from "@/components/ui/layer";
-import { DEBOUNCE_SEARCH_DELAY } from "@/types/common";
 import { State } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
@@ -1562,9 +1561,7 @@ describe("AgentResourcePicker", () => {
     fireEvent.change(search, { target: { value: "pay" } });
     fireEvent.change(search, { target: { value: "" } });
     expect(screen.getByRole("status")).toHaveTextContent("Loading");
-    await waitFor(() => expect(mocks.searchAgentProjects).toHaveBeenCalledTimes(2), {
-      timeout: DEBOUNCE_SEARCH_DELAY + 1000,
-    });
+    await waitFor(() => expect(mocks.searchAgentProjects).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("button", {
       name: "Orders projects/orders",
     })).toBeInTheDocument();
@@ -1616,8 +1613,7 @@ describe("AgentResourcePicker", () => {
     await waitFor(() =>
       expect(mocks.searchAgentProjects).toHaveBeenCalledWith(
         "pay", "", expect.any(AbortSignal)
-      ),
-      { timeout: DEBOUNCE_SEARCH_DELAY + 1000 }
+      )
     );
 
     await act(async () => {

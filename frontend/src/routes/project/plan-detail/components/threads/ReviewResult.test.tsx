@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DatabaseGroupView } from "@/types/proto-es/v1/database_group_service_pb";
@@ -535,19 +535,20 @@ describe("ReviewTargets", () => {
     withDatabases(Object.fromEntries(targets.map((name) => [name, "test"])));
     render(<ReviewTargets spec={undefined} targets={targets} />);
     await open();
-    const focused = document.activeElement as HTMLElement;
-    if (target === "the search box") {
-      expect(focused).toBe(searchBox());
-    } else {
-      expect(focused.getAttribute("role")).toBe("dialog");
-    }
-
-    await act(async () => {
-      fireEvent.keyDown(focused, { key: "Escape" });
-      await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => {
+      const focused = document.activeElement as HTMLElement;
+      if (target === "the search box") {
+        expect(focused).toBe(searchBox());
+      } else {
+        expect(focused.getAttribute("role")).toBe("dialog");
+      }
     });
-    expect(summaryButton().getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(summaryButton());
+
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
+    await waitFor(() => {
+      expect(summaryButton().getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(summaryButton());
+    });
   });
 
   test("mounts only the rows in view, sized for the whole list", async () => {

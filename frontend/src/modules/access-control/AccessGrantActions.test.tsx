@@ -133,8 +133,7 @@ describe("AccessGrantActions", () => {
       expect(popup).toBeVisible();
       nowMs = deadlineMs;
       await waitFor(
-        () => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-        { timeout: 3_000 }
+        () => expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       );
       expect(
         screen.queryByRole("button", { name: "common.more" })

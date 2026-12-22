@@ -104,8 +104,8 @@ import {
   type AgentRunLease,
   hasAgentRunLease,
   isAgentRunLeasePending,
-  subscribeAgentRunLeases,
   supportsAgentRunRecovery,
+  waitForAgentRunLeaseRelease,
   withAgentRunLease,
 } from "../logic/runOwnership";
 import { isAgentSendShortcut } from "../logic/sendShortcut";
@@ -159,6 +159,7 @@ import type {
   Message,
   ToolExecutionResult,
 } from "../logic/types";
+import { useAgentRunLeasePending } from "../logic/useAgentRunLeasePending";
 import {
   type AgentState,
   getAgentStateKey,
@@ -204,6 +205,10 @@ const setPendingProviderAttempt = (
   else pendingProviderAttempts.delete(controller);
   for (const listener of pendingAttemptListeners) listener();
 };
+
+// Finishing or recovering a run holds the lease for milliseconds after the chat
+// stops showing as running. Past this limit the message stays in the composer.
+const SEND_LEASE_WAIT_MS = 1_000;
 
 const withChatRunSegment = async (
   chatId: string,
@@ -727,19 +732,7 @@ export function AgentInput({
   const sqlHost = useAgentStore((s) => s.sqlEditorHost);
   const workspaceName = useAgentStore((s) => s.workspaceName);
   const userEmail = useAgentStore((s) => s.userEmail);
-  const localLeasePending = useSyncExternalStore(
-    subscribeAgentRunLeases,
-    () => {
-      const key =
-        workspaceName && userEmail
-          ? getAgentStateKey(workspaceName, userEmail)
-          : null;
-      return Boolean(
-        key && currentChatId && isAgentRunLeasePending(key, currentChatId)
-      );
-    },
-    () => false
-  );
+  const localLeasePending = useAgentRunLeasePending(currentChatId);
   const storagePressure = useAgentStore((s) => s.storagePressure);
   const sendWithEnter = useAgentStore((s) => s.preferences.sendWithEnter);
   const currentDraft = useAgentStore((s) =>
@@ -3802,6 +3795,8 @@ export function AgentInput({
     const draft = chat ? store.getDraft(chat.id) : store.landingDraft;
     if (!hasAsk && draft.queuedSqlPage === null) return;
     const sourceId = draft.followUpSourceId;
+    // The submitted page can be the one a restored or follow-up draft came from.
+    const livePath = getCurrentPageSnapshot().path;
     const currentPage = hasAsk
       ? (getCurrentPageSnapshot() as AgentChatSnapshot)
       : chat && sourceId !== undefined
@@ -4019,9 +4014,6 @@ export function AgentInput({
       });
     }
 
-    currentStore.clearError(sourceChatId);
-    setContinuationFailure(null);
-
     const text = submittedDraft.text.trim();
     if (!text) return;
     const mentions = getDraftResourceMentions(submittedDraft);
@@ -4046,16 +4038,54 @@ export function AgentInput({
         : sourceThread;
     if (!thread) return;
     const chatId = thread.id;
-    return withChatRunSegment(chatId, async (lease) => {
-      const latest = useAgentStore.getState().getChat(chatId);
+    const scopeKey =
+      store.workspaceName &&
+      store.userEmail &&
+      getAgentStateKey(store.workspaceName, store.userEmail);
+    if (scopeKey && isAgentRunLeasePending(scopeKey, chatId)) {
+      const lastUserMessageId = () =>
+        useAgentStore
+          .getState()
+          .getMessages(chatId)
+          .findLast((message) => message.role === "user")?.id;
+      const previousMessageId = lastUserMessageId();
       if (
-        !latest ||
-        latest.archived ||
-        latest.status === "paused" ||
-        latest.runCheckpoint?.suspension === "token-limit" ||
-        useAgentStore.getState().isChatRunning(chatId)
+        !(await waitForAgentRunLeaseRelease(
+          scopeKey,
+          chatId,
+          SEND_LEASE_WAIT_MS
+        ))
       )
         return;
+      // The wait may outlive what was submitted: an earlier press can have sent
+      // it, or the user can have edited the draft or left the page.
+      const current = useAgentStore.getState();
+      const currentDraft = preserveDraft
+        ? current.landingDraft
+        : current.getDraft(chat?.id ?? sourceChatId);
+      if (
+        !isCurrentChatScope(store, chatId) ||
+        lastUserMessageId() !== previousMessageId ||
+        !isEqual(currentDraft, submittedDraft) ||
+        getCurrentPageSnapshot().path !== livePath
+      )
+        return;
+    }
+    return withChatRunSegment(chatId, async (lease) => {
+      // Another tab may have paused the chat before letting go of the lease.
+      store.syncState();
+      const owned = useAgentStore.getState().getChat(chatId);
+      if (
+        !owned ||
+        owned.archived ||
+        owned.status === "paused" ||
+        owned.runCheckpoint?.suspension === "token-limit" ||
+        useAgentStore.getState().isChatRunning(chatId) ||
+        useAgentStore.getState().getPendingAsk(chatId)
+      )
+        return;
+      currentStore.clearError(sourceChatId);
+      setContinuationFailure(null);
       const resolvedReferences = await resolveInputReferences(
         chatId,
         text,
@@ -4068,7 +4098,8 @@ export function AgentInput({
       const resolvedReference = resolvedReferences[0];
       if (
         supportsAgentRunRecovery() &&
-        latest.runId &&
+        // Clearing the error can detach the previous run.
+        useAgentStore.getState().getChat(chatId)?.runId &&
         !(await store.endPausedRun(chatId))
       )
         return;
@@ -4095,12 +4126,12 @@ export function AgentInput({
       if (!submittedMessage) return;
       if (
         preserveDraft &&
-        useAgentStore.getState().landingDraft === landingDraft
+        isEqual(useAgentStore.getState().landingDraft, landingDraft)
       ) {
         store.clearLandingDraft();
       } else {
         const draftOwnerId = chat?.id ?? sourceChatId;
-        if (store.getDraft(draftOwnerId) === submittedDraft)
+        if (isEqual(store.getDraft(draftOwnerId), submittedDraft))
           store.clearDraft(draftOwnerId);
       }
       setResourcePickerOpen(false);

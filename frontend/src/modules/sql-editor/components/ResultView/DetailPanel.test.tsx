@@ -206,21 +206,11 @@ const flushAsyncRender = async () => {
   });
 };
 
-const waitForAssertion = async (assertion: () => void) => {
-  let lastError: unknown;
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline) {
+const waitForAssertion = (assertion: () => void) =>
+  vi.waitFor(async () => {
     await flushAsyncRender();
-    try {
-      assertion();
-      return;
-    } catch (err) {
-      lastError = err;
-      await new Promise((resolve) => window.setTimeout(resolve, 10));
-    }
-  }
-  throw lastError;
-};
+    assertion();
+  });
 
 const getDetailSearchControl = (input: HTMLInputElement) => {
   const searchControl = input.parentElement;

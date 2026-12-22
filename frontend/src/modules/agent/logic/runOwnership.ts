@@ -31,6 +31,28 @@ export const subscribeAgentRunLeases = (listener: () => void): (() => void) => {
   };
 };
 
+// Resolves to whether this tab let go of the chat's run lease in time.
+export const waitForAgentRunLeaseRelease = (
+  scopeKey: string,
+  chatId: string,
+  timeoutMs: number
+): Promise<boolean> =>
+  new Promise((resolve) => {
+    if (!isAgentRunLeasePending(scopeKey, chatId)) {
+      resolve(true);
+      return;
+    }
+    const finish = (released: boolean) => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve(released);
+    };
+    const unsubscribe = subscribeAgentRunLeases(() => {
+      if (!isAgentRunLeasePending(scopeKey, chatId)) finish(true);
+    });
+    const timer = setTimeout(() => finish(false), timeoutMs);
+  });
+
 const notifyLeaseListeners = () => {
   for (const listener of leaseListeners) listener();
 };
