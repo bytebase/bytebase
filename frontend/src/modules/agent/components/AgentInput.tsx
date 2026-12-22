@@ -4041,6 +4041,12 @@ export function AgentInput({
       store.userEmail &&
       getAgentStateKey(store.workspaceName, store.userEmail);
     if (scopeKey && isAgentRunLeasePending(scopeKey, chatId)) {
+      const lastUserMessageId = () =>
+        useAgentStore
+          .getState()
+          .getMessages(chatId)
+          .findLast((message) => message.role === "user")?.id;
+      const previousMessageId = lastUserMessageId();
       if (
         !(await waitForAgentRunLeaseRelease(
           scopeKey,
@@ -4049,26 +4055,33 @@ export function AgentInput({
         ))
       )
         return;
-      // An earlier press may have sent this message while this one waited.
-      const { landingDraft: currentLandingDraft, getDraft } =
-        useAgentStore.getState();
+      // The wait may outlive what was submitted: an earlier press can have sent
+      // it, or the user can have edited the draft or left the page.
+      const current = useAgentStore.getState();
       const currentDraft = preserveDraft
-        ? currentLandingDraft
-        : getDraft(chat?.id ?? sourceChatId);
-      if (!isEqual(currentDraft, submittedDraft)) return;
-    }
-    return withChatRunSegment(chatId, async (lease) => {
-      currentStore.clearError(sourceChatId);
-      setContinuationFailure(null);
-      const latest = useAgentStore.getState().getChat(chatId);
+        ? current.landingDraft
+        : current.getDraft(chat?.id ?? sourceChatId);
       if (
-        !latest ||
-        latest.archived ||
-        latest.status === "paused" ||
-        latest.runCheckpoint?.suspension === "token-limit" ||
-        useAgentStore.getState().isChatRunning(chatId)
+        !isCurrentChatScope(store, chatId) ||
+        lastUserMessageId() !== previousMessageId ||
+        !isEqual(currentDraft, submittedDraft) ||
+        getCurrentPageSnapshot().path !== currentPage.path
       )
         return;
+    }
+    return withChatRunSegment(chatId, async (lease) => {
+      const owned = useAgentStore.getState().getChat(chatId);
+      if (
+        !owned ||
+        owned.archived ||
+        owned.status === "paused" ||
+        owned.runCheckpoint?.suspension === "token-limit" ||
+        useAgentStore.getState().isChatRunning(chatId) ||
+        useAgentStore.getState().getPendingAsk(chatId)
+      )
+        return;
+      currentStore.clearError(sourceChatId);
+      setContinuationFailure(null);
       const resolvedReferences = await resolveInputReferences(
         chatId,
         text,
@@ -4081,7 +4094,8 @@ export function AgentInput({
       const resolvedReference = resolvedReferences[0];
       if (
         supportsAgentRunRecovery() &&
-        latest.runId &&
+        // Clearing the error can detach the previous run.
+        useAgentStore.getState().getChat(chatId)?.runId &&
         !(await store.endPausedRun(chatId))
       )
         return;
@@ -4108,12 +4122,12 @@ export function AgentInput({
       if (!submittedMessage) return;
       if (
         preserveDraft &&
-        useAgentStore.getState().landingDraft === landingDraft
+        isEqual(useAgentStore.getState().landingDraft, landingDraft)
       ) {
         store.clearLandingDraft();
       } else {
         const draftOwnerId = chat?.id ?? sourceChatId;
-        if (store.getDraft(draftOwnerId) === submittedDraft)
+        if (isEqual(store.getDraft(draftOwnerId), submittedDraft))
           store.clearDraft(draftOwnerId);
       }
       setResourcePickerOpen(false);

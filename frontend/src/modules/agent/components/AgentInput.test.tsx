@@ -123,6 +123,7 @@ const mocks = vi.hoisted(() => ({
   aiEnabled: undefined as boolean | undefined,
   currentContext: "projects/orders" as string | undefined,
   currentPath: "/demo",
+  leaseWaitMs: undefined as number | undefined,
   currentPageResource: undefined as AgentMaskingPageResource | undefined,
   databasesByName: {} as AppStoreState["databasesByName"],
   databaseRequests: {} as AppStoreState["databaseRequests"],
@@ -278,6 +279,15 @@ vi.mock("@/hooks/useAppState", () => ({
 vi.mock("../dom", () => ({
   lazyExtractDomRefSuggestions: mocks.lazyExtractDomRefSuggestions,
 }));
+
+vi.mock("../logic/runOwnership", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../logic/runOwnership")>();
+  return {
+    ...original,
+    waitForAgentRunLeaseRelease: (scopeKey: string, chatId: string, timeoutMs: number) =>
+      original.waitForAgentRunLeaseRelease(scopeKey, chatId, mocks.leaseWaitMs ?? timeoutMs),
+  };
+});
 
 vi.mock("../logic/agentLoop", () => ({
   runAgentLoop: mocks.runAgentLoop,
@@ -549,6 +559,7 @@ beforeEach(async () => {
   mocks.workspace = { name: "workspaces/demo", title: "Demo workspace" };
   mocks.currentContext = "projects/orders";
   mocks.currentPath = "/demo";
+  mocks.leaseWaitMs = undefined;
   mocks.currentPageResource = undefined;
   mocks.aiEnabled = undefined;
   mocks.databasesByName = {};
@@ -4487,6 +4498,8 @@ describe("AgentInput", () => {
 
   describe("sending while this tab still holds the chat's run lease", () => {
     const seed = async (kind: "error" | "interruption") => {
+      // Only the one-second case may run into the limit on a slow runner.
+      mocks.leaseWaitMs = 60_000;
       const store = useAgentStore.getState();
       const page = { path: "/projects/orders", title: "Orders" };
       const chat = store.createChat({ context: "projects/orders", page });
@@ -4581,9 +4594,88 @@ describe("AgentInput", () => {
       }
     });
 
+    test("clears the draft after sending it when an edit was undone while it waited", async () => {
+      enableAsynchronousRunRecovery();
+      const { store, chat } = await seed("interruption");
+      const release = await holdLease(chat.id);
+      const view = renderIntoContainer(<AgentInput />);
+      view.render();
+      try {
+        await press(view.container, "Enter");
+        act(() => store.setDraft(chat.id, { text: "My next question!" }));
+        act(() => store.setDraft(chat.id, { text: "My next question" }));
+        await act(async () => {
+          await release();
+          await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalled());
+        });
+        await waitForLeaseRelease(chat.id);
+        expect(sent(chat.id)).toEqual(["My next question"]);
+        expect(store.getDraft(chat.id).text).toBe("");
+      } finally {
+        view.unmount();
+      }
+    });
+
+    test("does not send the same text typed again while a second press waits", async () => {
+      enableAsynchronousRunRecovery();
+      const { store, chat } = await seed("error");
+      let finishRun!: () => void;
+      mocks.runAgentLoop.mockImplementation(() => new Promise((resolve) => {
+        finishRun = () => resolve({ kind: "completed", success: true, totalTokensUsed: 0 });
+      }));
+      const view = renderIntoContainer(<AgentInput />);
+      view.render();
+      try {
+        const textarea = view.container.querySelector("textarea")!;
+        await act(async () => {
+          for (let i = 0; i < 2; i++)
+            textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+          await vi.waitFor(() => expect(finishRun).toBeDefined());
+        });
+        act(() => store.setDraft(chat.id, { text: "My next question" }));
+        await act(async () => { finishRun(); });
+        await waitForLeaseRelease(chat.id);
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+        expect(sent(chat.id)).toEqual(["My next question"]);
+        expect(mocks.runAgentLoop).toHaveBeenCalledOnce();
+        expect(store.getDraft(chat.id).text).toBe("My next question");
+      } finally {
+        view.unmount();
+      }
+    });
+
+    test.each(["a question is asked", "the page changes", "the draft is edited"] as const)("keeps the message when %s while it waits", async (change) => {
+      enableAsynchronousRunRecovery();
+      const { store, chat } = await seed("interruption");
+      const ask: AgentPendingAsk = { kind: "input", toolCallId: "clarify", prompt: "Which project?" };
+      const before = feedback(chat.id);
+      const release = await holdLease(chat.id);
+      const view = renderIntoContainer(<AgentInput />);
+      view.render();
+      try {
+        await press(view.container, "Enter");
+        act(() => {
+          if (change === "a question is asked") store.awaitUser(chat.id, ask);
+          else if (change === "the page changes") mocks.currentPath = "/projects/billing";
+          else store.setDraft(chat.id, { text: "My next question, edited" });
+        });
+        await act(release);
+        await waitForLeaseRelease(chat.id);
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+        expect(sent(chat.id)).toEqual([]);
+        expect(mocks.runAgentLoop).not.toHaveBeenCalled();
+        expect(store.getDraft(chat.id).text).toBe(change === "the draft is edited" ? "My next question, edited" : "My next question");
+        if (change === "a question is asked") expect(store.getPendingAsk(chat.id)).toEqual(ask);
+        else expect(feedback(chat.id)).toEqual(before);
+      } finally {
+        view.unmount();
+      }
+    });
+
     test("keeps the message when the lease is not free within a second", async () => {
       enableAsynchronousRunRecovery();
       const { store, chat } = await seed("interruption");
+      mocks.leaseWaitMs = undefined;
       const before = feedback(chat.id);
       const release = await holdLease(chat.id);
       const view = renderIntoContainer(<AgentInput />);
@@ -4611,7 +4703,7 @@ describe("AgentInput", () => {
       try {
         checkLease.mockClear();
         await press(view.container, "Enter");
-        expect(checkLease).toHaveBeenCalled();
+        await act(async () => { await vi.waitFor(() => expect(checkLease).toHaveBeenCalled()); });
         expect(sent(chat.id)).toEqual([]);
         expect(feedback(chat.id)).toEqual(before);
         expect(store.getDraft(chat.id).text).toBe("My next question");

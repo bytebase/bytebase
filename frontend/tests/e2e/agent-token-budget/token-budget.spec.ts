@@ -444,14 +444,14 @@ test("shared tabs contend for one increase-and-resume and reloading a held call 
       .getByRole("spinbutton", { name: "This run's token limit", exact: true })
       .fill("2");
   }
+  const resumes = [budget, second].map((tab) =>
+    tab.page.getByRole("button", { name: "Increase and resume", exact: true })
+  );
+  for (const resume of resumes) await expect(resume).toBeEnabled();
   // The tab that resumes first removes the button from the other tab, whose
   // click may then have nothing to land on.
   const clicks = await Promise.allSettled(
-    [budget, second].map((tab) =>
-      tab.page
-        .getByRole("button", { name: "Increase and resume", exact: true })
-        .click({ timeout: 3_000 })
-    )
+    resumes.map((resume) => resume.click({ timeout: 3_000 }))
   );
   expect(clicks.map(({ status }) => status)).toContain("fulfilled");
   await expect.poll(() => provider.calls).toBe(2);
