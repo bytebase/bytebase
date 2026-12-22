@@ -279,6 +279,7 @@
     - [EmailSetting.SMTPConfig.Encryption](#bytebase-v1-EmailSetting-SMTPConfig-Encryption)
     - [EmailSetting.Type](#bytebase-v1-EmailSetting-Type)
     - [MCPSetting.Capability](#bytebase-v1-MCPSetting-Capability)
+    - [MCPSetting.ProjectScope](#bytebase-v1-MCPSetting-ProjectScope)
     - [Setting.SettingName](#bytebase-v1-Setting-SettingName)
     - [WorkspaceApprovalSetting.Rule.Source](#bytebase-v1-WorkspaceApprovalSetting-Rule-Source)
   
@@ -4818,6 +4819,8 @@ workspace.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | capability | [MCPSetting.Capability](#bytebase-v1-MCPSetting-Capability) |  | The maximum capability available to MCP sessions in this workspace, acting as an admin-set ceiling. Enforced server-side at three points: the /mcp endpoint decides whether a connection is admitted at all, the ceiling gate on the internal MCP chain decides, per request, which method classes are served, and under READ_ONLY the SQL clamp decides, per statement, whether it only reads. |
+| project_scope | [MCPSetting.ProjectScope](#bytebase-v1-MCPSetting-ProjectScope) |  | Read as ALL_PROJECTS or SELECTED_PROJECTS, never PROJECT_SCOPE_UNSPECIFIED. Writing PROJECT_SCOPE_UNSPECIFIED is rejected. |
+| allowed_projects | [string](#string) | repeated | The projects MCP may reach under SELECTED_PROJECTS. Format: projects/{project} Saving SELECTED_PROJECTS needs at least one, and every project added must be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out. |
 
 
 
@@ -5199,6 +5202,19 @@ value.mcp.capability out of the update mask, is rejected.
 | DISABLED | 1 | MCP connections are rejected. |
 | READ_ONLY | 3 | MCP may inspect metadata and run read-only queries. A session opens, and what it may do is decided per method by the capability gate and per statement by the SQL clamp: a request holding a statement that is not a read is refused whole, and where the engine&#39;s driver has one the database session is opened read-only as well. |
 | READ_WRITE | 4 | MCP may perform mutations, still bounded by the user&#39;s RBAC. |
+
+
+
+<a name="bytebase-v1-MCPSetting-ProjectScope"></a>
+
+### MCPSetting.ProjectScope
+Which projects MCP may reach.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| PROJECT_SCOPE_UNSPECIFIED | 0 |  |
+| ALL_PROJECTS | 1 | Every project, including projects created later. |
+| SELECTED_PROJECTS | 2 | Only the projects in allowed_projects. A project created later is excluded until an admin adds it. |
 
 
 

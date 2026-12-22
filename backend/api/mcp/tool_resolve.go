@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 )
 
@@ -30,7 +32,10 @@ type resolvedDatabase struct {
 	engine       string
 	project      string // "projects/{id}" from databaseEntry.Project
 	ambiguous    bool
-	candidates   []Candidate
+	// excludedMatch reports that a database of a project kept out of MCP
+	// matched as well as the candidates did.
+	excludedMatch bool
+	candidates    []Candidate
 	// Per-candidate lookups, filled for every match count. A unique match keeps
 	// them so an elicited answer can be reconciled against what matches now.
 	dataSourceIDs map[string]string // resourceName -> dataSourceID
@@ -49,6 +54,9 @@ type databaseEntry struct {
 	Name             string           `json:"name"`
 	Project          string           `json:"project"`
 	InstanceResource instanceResource `json:"instanceResource"`
+	// excluded marks a database of a project kept out of MCP. Only its name is
+	// known.
+	excluded bool
 }
 
 // instanceResource holds instance details including data sources.
@@ -97,7 +105,11 @@ func formatProjectName(project string) string {
 // It never lists under the workspace parent: that needs bb.databases.list at
 // the workspace, which project roles lack, and with stdout audit logging on,
 // each refusal there would stream a permission denial on every resolve.
+//
+// The databases of projects kept out of MCP come too, marked excluded, so that
+// a name one of them matches is not settled on another database.
 func (s *Server) listDatabases(ctx context.Context, filter, project string) ([]databaseEntry, error) {
+	var databases []databaseEntry
 	path, required := "/bytebase.v1.DatabaseService/SearchDatabases", "bb.databases.get"
 	body := map[string]any{
 		"filter":   filter,
@@ -108,7 +120,6 @@ func (s *Server) listDatabases(ctx context.Context, filter, project string) ([]d
 		body["parent"] = formatProjectName(project)
 	}
 
-	var databases []databaseEntry
 	for {
 		resp, err := s.apiRequest(ctx, path, body)
 		if err != nil {
@@ -123,6 +134,9 @@ func (s *Server) listDatabases(ctx context.Context, filter, project string) ([]d
 			return nil, errors.Wrap(err, "failed to parse database list")
 		}
 		databases = append(databases, listResp.Databases...)
+		for _, name := range hiddenNames(resp) {
+			databases = append(databases, databaseEntry{Name: name, excluded: true})
+		}
 
 		if listResp.NextPageToken == "" {
 			break
@@ -159,13 +173,24 @@ func matchDatabases(databases []databaseEntry, database, instance, project strin
 		}
 	}
 
-	resolved := candidateView(matches)
+	reachable := slices.DeleteFunc(slices.Clone(matches), func(db databaseEntry) bool { return db.excluded })
+	if len(reachable) == 0 {
+		return nil, &toolError{
+			Code:    "PERMISSION_DENIED",
+			Message: fmt.Sprintf("the database matching %q is in a project this workspace keeps out of MCP", database),
+			Suggestion: "tell the user, and do not use another database in its place. " +
+				"A workspace admin chooses the projects MCP may reach under " + auth.MCPCeilingLocation,
+		}
+	}
+
+	resolved := candidateView(reachable)
+	resolved.excludedMatch = len(reachable) < len(matches)
 	if len(matches) > 1 {
 		resolved.ambiguous = true
 		return resolved, nil
 	}
 
-	db := matches[0]
+	db := reachable[0]
 	resolved.resourceName = db.Name
 	resolved.dataSourceID = selectDataSource(db.InstanceResource.DataSources)
 	resolved.engine = db.InstanceResource.Engine
@@ -249,7 +274,7 @@ const (
 // 2026-07-28 protocol answers the input request itself; for an older one the
 // SDK's middleware answers it by eliciting and re-invoking this handler.
 func (*Server) elicitDatabaseChoice(req *mcp.CallToolRequest, resolved *resolvedDatabase, database string) (*resolvedDatabase, *mcp.CallToolResult) {
-	fallback := formatAmbiguousResult(database, resolved.candidates)
+	fallback := formatAmbiguousResult(database, resolved)
 	if req == nil || req.Session == nil {
 		return nil, fallback
 	}
@@ -288,11 +313,15 @@ func (*Server) elicitDatabaseChoice(req *mcp.CallToolRequest, resolved *resolved
 		return nil, fallback
 	}
 
+	message := "Multiple databases match. Which one do you want to query?"
+	if resolved.excludedMatch {
+		message = "Another match is in a project this workspace keeps out of MCP. Use one of these instead?"
+	}
 	return nil, &mcp.CallToolResult{
 		InputRequests: mcp.InputRequestMap{
 			databaseChoiceRequestID: &mcp.ElicitParams{
 				Mode:    "form",
-				Message: "Multiple databases match. Which one do you want to query?",
+				Message: message,
 				RequestedSchema: map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -452,15 +481,21 @@ func selectDataSource(dataSources []dataSource) string {
 }
 
 // formatAmbiguousResult returns an MCP result for ambiguous database matches.
-func formatAmbiguousResult(database string, candidates []Candidate) *mcp.CallToolResult {
+func formatAmbiguousResult(database string, resolved *resolvedDatabase) *mcp.CallToolResult {
+	message := fmt.Sprintf("Multiple databases match %q. Specify instance or project to narrow.", database)
+	if resolved.excludedMatch {
+		message = fmt.Sprintf("%q also matches a database in a project this workspace keeps out of MCP. "+
+			"Ask the user which one they mean. For one listed here, specify its full name and instance. "+
+			"For the other, a workspace admin chooses the projects MCP may reach under %s.", database, auth.MCPCeilingLocation)
+	}
 	result := struct {
 		Code       string      `json:"code"`
 		Message    string      `json:"message"`
 		Candidates []Candidate `json:"candidates"`
 	}{
 		Code:       "AMBIGUOUS_TARGET",
-		Message:    fmt.Sprintf("Multiple databases match %q. Specify instance or project to narrow.", database),
-		Candidates: candidates,
+		Message:    message,
+		Candidates: resolved.candidates,
 	}
 
 	jsonBytes, _ := json.MarshalIndent(result, "", "  ")

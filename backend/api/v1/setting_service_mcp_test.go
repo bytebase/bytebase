@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -252,4 +254,98 @@ func TestSemanticTypesSettingV0BackwardCompatibility(t *testing.T) {
 		err := updateSemanticTypes(callerCtx, service, invalid...)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	}
+}
+
+func TestUpdateMCPSettingAuditsTheLockedRow(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	service, stores := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	var audited []*anypb.Any
+	callerCtx := withSetServiceData(settingCallerContext("admin@example.com", false), func(a *anypb.Any) { audited = append(audited, a) })
+	save := func(capability v1pb.MCPSetting_Capability) {
+		t.Helper()
+		_, err := service.UpdateSetting(callerCtx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+			AllowMissing: true,
+			Setting: &v1pb.Setting{
+				Name:  common.SettingNamePrefix + v1pb.Setting_MCP.String(),
+				Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{Capability: capability}}},
+			},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.capability"}},
+		}))
+		require.NoError(t, err)
+	}
+
+	save(v1pb.MCPSetting_DISABLED)
+	require.Empty(t, audited, "a save that creates the row has no before-image")
+	_, err := stores.GetSetting(ctx, "default", storepb.SettingName_MCP)
+	require.NoError(t, err)
+	// Another save lands after UpdateSetting's first read and before the lock.
+	_, err = stores.GetDB().ExecContext(ctx, `UPDATE setting SET value = '{"capability":"READ_ONLY"}' WHERE workspace = 'default' AND name = 'MCP'`)
+	require.NoError(t, err)
+
+	save(v1pb.MCPSetting_READ_WRITE)
+	require.NotEmpty(t, audited)
+	before := &v1pb.Setting{}
+	require.NoError(t, audited[len(audited)-1].UnmarshalTo(before))
+	require.Equal(t, v1pb.MCPSetting_READ_ONLY, before.GetValue().GetMcp().GetCapability(), "the before-image is the row the save locked")
+}
+
+func TestUpdateMCPSettingProjectScope(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	service, stores := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	_, err := stores.GetDB().ExecContext(ctx, `
+		INSERT INTO project (resource_id, workspace, name) VALUES ('alpha', 'default', 'Alpha'), ('beta', 'default', 'Beta');`)
+	require.NoError(t, err)
+	callerCtx := settingCallerContext("admin@example.com", false)
+	save := func(setting *v1pb.MCPSetting, paths ...string) (*v1pb.MCPSetting, error) {
+		resp, err := service.UpdateSetting(callerCtx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+			AllowMissing: true,
+			Setting: &v1pb.Setting{
+				Name:  common.SettingNamePrefix + v1pb.Setting_MCP.String(),
+				Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: setting}},
+			},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: paths},
+		}))
+		if err != nil {
+			return nil, err
+		}
+		return resp.Msg.GetValue().GetMcp(), nil
+	}
+
+	_, err = save(&v1pb.MCPSetting{})
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	row, err := stores.GetSetting(ctx, "default", storepb.SettingName_MCP)
+	require.NoError(t, err)
+	require.Nil(t, row, "a save that names no field must not create a row")
+
+	got, err := save(&v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_SELECTED_PROJECTS, AllowedProjects: []string{"projects/alpha"}},
+		"value.mcp.project_scope", "value.mcp.allowed_projects")
+	require.NoError(t, err)
+	require.Equal(t, v1pb.MCPSetting_READ_WRITE, got.Capability, "no stored row starts from Read-write")
+	require.Equal(t, v1pb.MCPSetting_SELECTED_PROJECTS, got.ProjectScope)
+	require.Equal(t, []string{"projects/alpha"}, got.AllowedProjects)
+
+	stored, err := stores.GetMCPSettings(ctx, "default")
+	require.NoError(t, err)
+	require.Equal(t, storepb.MCPSetting_PROJECT_LIMITED, stored.Capability, "releases that do not know the limit refuse MCP")
+
+	got, err = save(&v1pb.MCPSetting{Capability: v1pb.MCPSetting_READ_ONLY}, "value.mcp.capability")
+	require.NoError(t, err)
+	require.Equal(t, v1pb.MCPSetting_READ_ONLY, got.Capability)
+	require.Equal(t, []string{"projects/alpha"}, got.AllowedProjects, "a mode-only save keeps the list")
+
+	info := actuatorMCPSetting(ctx, stores, "default")
+	require.Equal(t, v1pb.MCPSetting_READ_ONLY, info.Capability)
+	require.Equal(t, v1pb.MCPSetting_SELECTED_PROJECTS, info.ProjectScope)
+	require.Empty(t, info.AllowedProjects, "every member reads actuator info")
+
+	_, err = save(&v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_SELECTED_PROJECTS, AllowedProjects: []string{"projects/missing"}},
+		"value.mcp.project_scope", "value.mcp.allowed_projects")
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	got, err = save(&v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_ALL_PROJECTS}, "value.mcp.project_scope")
+	require.NoError(t, err)
+	require.Equal(t, v1pb.MCPSetting_ALL_PROJECTS, got.ProjectScope)
+	require.Empty(t, got.AllowedProjects)
 }

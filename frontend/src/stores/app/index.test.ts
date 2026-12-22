@@ -2253,6 +2253,22 @@ describe("useAppStore", () => {
     expect(store.getState().projectsByName[projectA.name]).toBe(projectA);
   });
 
+  test("batchGetOrFetchProjects fetches only the names not cached", async () => {
+    mocks.searchProjects.mockResolvedValue({ projects: [projectB] });
+    const store = createAppStore();
+    store.setState({ projectsByName: { [projectA.name]: projectA } });
+
+    const projects = await store
+      .getState()
+      .batchGetOrFetchProjects([projectA.name, projectB.name]);
+
+    expect(projects).toEqual([projectA, projectB]);
+    expect(mocks.searchProjects).toHaveBeenCalledTimes(1);
+    expect(mocks.searchProjects.mock.calls[0]?.[0]?.filter).toBe(
+      'resource_id in ["b"]'
+    );
+  });
+
   test("keeps default project only when searchProjects opts in", async () => {
     const defaultProject = createProto(ProjectSchema, {
       name: "projects/default",

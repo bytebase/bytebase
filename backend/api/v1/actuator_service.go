@@ -90,7 +90,11 @@ func actuatorMCPSetting(ctx context.Context, reader mcpSettingsReader, workspace
 		slog.Error("failed to read the MCP setting", slog.String("workspace", workspaceID), log.BBError(err))
 		return nil
 	}
-	return convertToMCPSetting(mcpSetting)
+	setting := convertToMCPSetting(mcpSetting)
+	// Every signed-in member reads actuator info; the list names projects
+	// they may not see.
+	setting.AllowedProjects = nil
+	return setting
 }
 
 func actuatorAIEnabled(setting *storepb.AISetting, err error) bool {

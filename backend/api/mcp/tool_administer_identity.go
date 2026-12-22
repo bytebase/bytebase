@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -74,6 +75,8 @@ func (*identityCreation) confirmedProcedure() string {
 func (c *identityCreation) confirmedResource() string {
 	return common.FormatWorkloadIdentityEmail(c.email)
 }
+
+func (c *identityCreation) confirmedRequest() proto.Message { return c.request }
 
 // auditedResource is the create's parent, as the audit interceptor names it.
 func (c *identityCreation) auditedResource() string { return common.FormatProject(c.projectID) }

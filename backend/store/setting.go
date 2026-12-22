@@ -351,7 +351,7 @@ func (s *Store) ListSettings(ctx context.Context, find *FindSettingMessage) ([]*
 // caller that sets one field on current and returns it (RotateDirectorySyncToken)
 // would erase everything else the row held.
 func (s *Store) UpdateSettingAtomic(ctx context.Context, workspace string, name storepb.SettingName, apply func(current proto.Message) (proto.Message, error), postCommit func(current *SettingMessage)) (*SettingMessage, error) {
-	return s.writeSettingAtomic(ctx, workspace, name, false, func(current proto.Message, _ bool) (proto.Message, error) {
+	return s.writeSettingAtomic(ctx, workspace, name, false, func(_ *sql.Tx, current proto.Message, _ bool) (proto.Message, error) {
 		return apply(current)
 	}, postCommit)
 }
@@ -362,13 +362,16 @@ func (s *Store) UpdateSettingAtomic(ctx context.Context, workspace string, name 
 // false only when this call inserted the row; a caller that raced the insert
 // waits for it to commit and gets the committed row with existed true.
 func (s *Store) UpsertSettingAtomic(ctx context.Context, workspace string, name storepb.SettingName, apply func(current proto.Message, existed bool) (proto.Message, error), postCommit func(current *SettingMessage)) (*SettingMessage, error) {
-	return s.writeSettingAtomic(ctx, workspace, name, true, apply, postCommit)
+	return s.writeSettingAtomic(ctx, workspace, name, true, func(_ *sql.Tx, current proto.Message, existed bool) (proto.Message, error) {
+		return apply(current, existed)
+	}, postCommit)
 }
 
 // writeSettingAtomic locks the row, asks apply for the value to store, and
 // writes it in the same transaction. With insertMissing, a missing row is
-// inserted first.
-func (s *Store) writeSettingAtomic(ctx context.Context, workspace string, name storepb.SettingName, insertMissing bool, apply func(current proto.Message, existed bool) (proto.Message, error), postCommit func(current *SettingMessage)) (*SettingMessage, error) {
+// inserted first. apply may read through tx, which holds the row lock and the
+// pooled connection; it must not open a second connection.
+func (s *Store) writeSettingAtomic(ctx context.Context, workspace string, name storepb.SettingName, insertMissing bool, apply func(tx *sql.Tx, current proto.Message, existed bool) (proto.Message, error), postCommit func(current *SettingMessage)) (*SettingMessage, error) {
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to begin transaction")
@@ -417,7 +420,7 @@ func (s *Store) writeSettingAtomic(ctx context.Context, workspace string, name s
 	if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(valueString), current); err != nil {
 		return nil, errors.Wrapf(err, "failed to unmarshal setting %s", name)
 	}
-	value, err := apply(current, existed)
+	value, err := apply(tx, current, existed)
 	if err != nil {
 		return nil, err
 	}

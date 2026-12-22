@@ -16,6 +16,7 @@ import (
 	"github.com/google/cel-go/parser"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -92,6 +93,9 @@ func (*exemptionWrite) confirmedProcedure() string {
 	return v1connect.OrgPolicyServiceUpdatePolicyProcedure
 }
 func (w *exemptionWrite) confirmedResource() string { return w.policy }
+func (w *exemptionWrite) confirmedRequest() proto.Message {
+	return &v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Name: w.policy}}
+}
 func (*exemptionWrite) requiredFeature() v1pb.PlanFeature {
 	return v1pb.PlanFeature_FEATURE_DATA_MASKING
 }

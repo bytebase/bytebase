@@ -317,6 +317,10 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *connect.Request
 		}
 	}
 
+	if err := refuseRolloutTasksOutsideMCPProjects(ctx, s.store, tasks); err != nil {
+		return nil, err
+	}
+
 	attachReleaseStates(ctx, s.store, s.store, tasks)
 
 	if err := CreateRolloutAndPendingTasks(ctx, s.store, user.Email, plan, issue, project, tasks); err != nil {

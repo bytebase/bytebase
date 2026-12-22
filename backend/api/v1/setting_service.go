@@ -209,30 +209,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 
 	switch storeSettingName {
 	case storepb.SettingName_MCP:
-		if request.Msg.UpdateMask == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
-		}
-		payload := request.Msg.Setting.Value.GetMcp()
-		if payload == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("mcp setting is required"))
-		}
-
-		// Built from the request alone because capability is the only field. A
-		// second field needs a merge onto the stored row, or saving one erases
-		// the other.
-		mcpSetting := &storepb.MCPSetting{}
-		for _, path := range request.Msg.UpdateMask.Paths {
-			switch path {
-			case "value.mcp.capability":
-				mcpSetting.Capability = convertToStoreMCPCapability(payload.Capability)
-			default:
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %q", path))
-			}
-		}
-		if err := validateMCPCapability(mcpSetting.GetCapability()); err != nil {
-			return nil, err
-		}
-		storeSettingValue = mcpSetting
+		return s.updateMCPSetting(ctx, request, workspaceID)
 	case storepb.SettingName_WORKSPACE_PROFILE:
 		return s.updateWorkspaceProfileSetting(ctx, request, workspaceID)
 	case storepb.SettingName_WORKSPACE_APPROVAL:
@@ -1444,17 +1421,6 @@ func validateAnnouncementTheme(t *storepb.WorkspaceProfileSetting_Announcement_A
 	}
 	if !isOpaqueColor(t.Text) {
 		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("announcement theme text invalid"))
-	}
-	return nil
-}
-
-// validateMCPCapability rejects UNSPECIFIED and unknown enum numbers.
-func validateMCPCapability(capability storepb.MCPSetting_Capability) error {
-	if capability == storepb.MCPSetting_CAPABILITY_UNSPECIFIED {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("capability must be specified"))
-	}
-	if _, ok := storepb.MCPSetting_Capability_name[int32(capability)]; !ok {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unknown capability value %d", capability))
 	}
 	return nil
 }

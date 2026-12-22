@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/pkg/errors"
@@ -101,6 +102,18 @@ func (s *Server) apiRequest(ctx context.Context, path string, body any) (*apiRes
 		Body:    json.RawMessage(respBody),
 		Headers: resp.Header,
 	}, nil
+}
+
+// hiddenNames returns the resource names a list left out because their projects
+// are kept out of MCP. Decide by them; never show them to the agent.
+func hiddenNames(resp *apiResponse) []string {
+	var names []string
+	for _, escaped := range resp.Headers.Values(auth.MCPHiddenNameHeader) {
+		if name, err := url.PathUnescape(escaped); err == nil {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // internalAPITimeout bounds one internal API call, matching the 30s

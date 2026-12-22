@@ -201,9 +201,10 @@ func configureGrpcRouters(
 	// chain: the credential carries identity + grant state, while authorization
 	// is re-resolved live per request.
 	//
-	// The order is the public chain's plus the MCP ceiling gate, which sits
-	// inside audit, so its refusals are streamed like ACL's, and outside ACL,
-	// because the ceiling refuses whatever the caller's RBAC would have allowed.
+	// The order is the public chain's plus the MCP ceiling gate and the project
+	// limit, which sit inside audit, so their refusals are streamed like ACL's,
+	// and outside ACL, because they refuse whatever the caller's RBAC would have
+	// allowed. The limit reads the setting the gate stamps.
 	internalHandlerOpts := connect.WithHandlerOptions(
 		connect.WithRecover(onPanic),
 		connect.WithInterceptors(
@@ -211,6 +212,7 @@ func configureGrpcRouters(
 			auth.NewInternalMCPAuthInterceptor(stores, secret, profile),
 			apiv1.NewAuditInterceptor(stores, secret, profile),
 			apiv1.NewInternalMCPGateInterceptor(stores),
+			apiv1.NewMCPProjectLimitInterceptor(stores),
 			apiv1.NewACLInterceptor(stores, secret, iamManager, profile),
 		),
 	)
