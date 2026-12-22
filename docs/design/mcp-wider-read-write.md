@@ -201,7 +201,8 @@ request alone, by these parts of it:
 | A batch's items | Each item's kinds, together |
 
 These methods carry too little to settle a kind. For them the table returns the possible kinds, the
-confirmed decision names one, and the handler checks it against what is stored:
+confirmed decision names each one the form covered, and the handler checks that they match what is
+stored:
 
 - `ApproveIssue`, `RejectIssue` and `RetryIssueApproval` name an issue, and its type decides the
   action.
@@ -332,7 +333,7 @@ policies for data access", the row that holds that switch today.
 |---|---|---|
 | `ProjectService/CreateProject` | – with only a title and labels · otherwise as `UpdateProject` asks for each setting: `manage_projects`, or `manage_data_policies` for access grants | Workspace. The new project is not on the list, so MCP cannot open it until an admin adds it. A field that creating a project does not save, such as issue labels or the export destination, is refused and left to `UpdateProject` |
 | `ProjectService/DeleteProject`, `BatchDeleteProjects` | `manage_projects` | Project |
-| `ProjectService/UndeleteProject` | `manage_projects`: task runs that were waiting when the project was archived start again | Project |
+| `ProjectService/UndeleteProject` | `manage_projects`: task runs that were waiting when the project was archived start again | Project, and the targets of those task runs, as for running a task (R7) |
 | `ProjectService/AddWebhook`, `RemoveWebhook` | `manage_projects` | Project |
 | `ProjectService/UpdateWebhook` | – for only the title · otherwise `manage_projects` | Project |
 | `ProjectService/TestWebhook` | – for the stored address · `manage_projects` for one in the request | Project |
@@ -437,9 +438,9 @@ The generic path:
 4. **Make** the write with a confirmed decision. The gate compares the decision with the request. A
    new key or token comes back once, in the tool's result, since no later read returns it.
 
-`MCPConfirmedDecision` in `backend/api/auth/mcp_confirmation.go` gains the action's name and the
-request's digest, which the gate checks for these actions. It names one resource today, and a batch
-has several.
+`MCPConfirmedDecision` in `backend/api/auth/mcp_confirmation.go` gains the request's digest and the
+name of every action the form covered, since one request can need two. The gate and the handler
+check them all. It names one resource today, and a batch has several.
 
 For a replacement, the handler compares the value under the write's lock with the one the user saw,
 as the approval rules do today (`MCPValueDigest`). The digest is of the value as the API returns it,
@@ -472,7 +473,9 @@ request does not show:
 - **Semantic types.** MCP reads them without their masking salt, so a write that sends them back
   would erase it. Over MCP, a salt sent empty keeps the stored one.
 
-The other settings change only the fields in the mask. What happens to a stored secret differs:
+The other settings change only the fields in the mask. One field of the workspace profile reaches
+further: every MCP connection is tied to the external URL, so changing it disconnects them all, this
+one included, and the form says so. What happens to a stored secret differs:
 
 - **Mail and export** keep the stored secret when the request leaves it empty.
 - **AI** keeps the key unless the mask names it.
@@ -571,9 +574,10 @@ The query history lists every user's statements in a project. No console page sh
 permission `bb.queryHistories.list` alone decides who reads it. By default a workspace admin has it
 for every project, and a project owner for their own.
 
-`ListSavedQueries` is served with it. `SearchSavedQueries` already returns every saved query of a
-project, private ones included, to a user who may read them all, so refusing the list would protect
-nothing.
+`ListSavedQueries` is served with it. It returns full statements, private ones included, under its
+own permission, `bb.savedQueries.list`. By default its holders can already read all of them through
+`SearchSavedQueries`. A custom role with only that permission, such as an auditor's, gains this read
+over MCP.
 
 ### Reading a task run's session
 
@@ -581,8 +585,8 @@ nothing.
 finds the session by the run's number alone (`TaskRunApplicationName` in
 `backend/plugin/db/driver.go`). Runs of two projects can share a number. So today a request can
 return another project's session on the same server. Decision 3 serves the task's own session, so
-the handler checks that the run belongs to the task, and the session's name gains the project, for
-every caller.
+the handler checks that the run belongs to the task, and the session's name tells projects apart
+within the 63 bytes PostgreSQL keeps, for every caller.
 
 ### Reads that could return a secret
 
@@ -726,8 +730,9 @@ methods.
   and, with a confirmation, on the approval rules, which changes nothing; a policy whose name and
   type disagree; creating a policy that exists; the role for CI granted to an identity that already
   existed, which is a member change; an environment removed; every setting read with no secret in
-  it; the query history listed by a project owner, in their project and in another; approval rules
-  changed for one source, for the fallback, and by a removal, each needing its rows; the audit log,
-  the same over both.
+  it; the query history listed by a project owner, in their project and in another; saved queries
+  listed by a role that may only list them; a fallback rule confirmed under one name only, which is
+  refused; approval rules changed for one source, for the fallback, and by a removal, each needing
+  its rows; the audit log, the same over both.
 - **By hand**, in one client with forms and one without: classify columns across tables, delete a
   project, rotate a service account key.
