@@ -320,9 +320,11 @@ before paging, so neither the rows nor the page token tell a member that a proje
 allowed. That is why actuator info leaves the list out.
 
 **D20 · The form posts one `project` field for each picked project, and none for all.** The grant
-stores IDs. The authorization endpoint refuses a malformed name and more than 50, and drops
-duplicates. It does not check that each is available: a grant only narrows, so a project the workspace
-or the person's roles do not allow stays out of reach whatever the grant says.
+stores IDs. The authorization endpoint answers `invalid_request` to more than 50 and to a malformed
+name: one that is not `projects/{id}`, the wildcard `projects/-`, or an ID that is over 100 bytes, is not
+UTF-8 or holds a control character. It drops duplicates. It does not check that each is available: a
+grant only narrows, so a project the workspace or the person's roles do not allow stays out of reach
+whatever the grant says.
 
 A server that predates this field would drop it while exchanging or refreshing, and the connection
 would reach every project from then on. So a grant held to projects stores its resource inside the new

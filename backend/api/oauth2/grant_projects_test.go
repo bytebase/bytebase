@@ -44,6 +44,9 @@ func TestParseGrantProjects(t *testing.T) {
 		{name: "an empty value", posted: []string{""}, wantErr: "invalid project"},
 		{name: "a resource inside a project", posted: []string{"projects/a/issues/1"}, wantErr: "invalid project"},
 		{name: "the wildcard for every project", posted: []string{"projects/-"}, wantErr: "invalid project"},
+		{name: "an ID with a zero byte", posted: []string{"projects/a\x00b"}, wantErr: "invalid project"},
+		{name: "an ID with a line break", posted: []string{"projects/a\nb"}, wantErr: "invalid project"},
+		{name: "an ID that is not UTF-8", posted: []string{"projects/a\xff"}, wantErr: "invalid project"},
 		{name: "an ID over the length limit", posted: []string{"projects/" + strings.Repeat("a", maxGrantProjectIDLength+1)}, wantErr: "invalid project"},
 		{name: "too many", posted: names(maxGrantProjects + 1), wantErr: "at most 50 projects"},
 	} {
@@ -150,6 +153,7 @@ func TestPickedProjectsStayOnTheConnection(t *testing.T) {
 
 	for _, refused := range []string{
 		consent(limitedScope, "projects/a", "not-a-project"),
+		consent(limitedScope, "projects/a\x00b"),
 		consent(limitedScope),
 		consent(auth.MCPScopeReadWrite, "projects/a"),
 	} {

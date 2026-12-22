@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pkg/errors"
 
@@ -97,7 +99,8 @@ func parseGrantProjects(values url.Values) ([]string, error) {
 	projects := make([]string, 0, len(names))
 	for _, name := range names {
 		project, err := common.GetProjectID(name)
-		if err != nil || project == "-" || len(project) > maxGrantProjectIDLength {
+		if err != nil || project == "-" || len(project) > maxGrantProjectIDLength ||
+			!utf8.ValidString(project) || strings.ContainsFunc(project, unicode.IsControl) {
 			return nil, errors.Errorf("invalid project %q", name)
 		}
 		projects = append(projects, project)
