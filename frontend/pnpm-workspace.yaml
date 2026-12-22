@@ -3,7 +3,7 @@ peerDependencyRules:
     typescript: '6'
 
 catalog:
-  dompurify: 3.4.17
+  dompurify: 3.5.1
 
 overrides:
   # `@codingame/monaco-vscode-api` pins an exact dompurify version that lags
@@ -12,6 +12,9 @@ overrides:
   # transitive copy to the catalog version, which the direct dependency also
   # references, so the two can't drift apart again.
   dompurify: 'catalog:'
+  # `@tailwindcss/typography` pins exactly 6.0.10, which is vulnerable
+  # (GHSA-rj75-hqrm-r3gf, fixed in 6.1.5). Drop this once it relaxes the pin.
+  '@tailwindcss/typography>postcss-selector-parser': ^6.1.5
 
 allowBuilds:
   # code-inspector-plugin v2 adds an optional "terminal mode" backed by the
