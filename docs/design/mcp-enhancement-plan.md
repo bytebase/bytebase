@@ -79,6 +79,12 @@ A confirmation is not a limit. It checks that a person meant an action, and it n
 - **Telling an open session that its access changed is P2.** It follows allowed projects.
 - **Read-write serving more of the API is P0.** MCP refuses many actions that a user may take in the
   console.
+- **Read-write refuses only five groups:** user credentials, ending the user's session, membership or
+  workspace, an admin connection to a database, sending data to the AI service, and billing.
+  Credentials that are not a user's, such as a service account's or a data source's, are served.
+- **Reactivating a revoked access grant is served.**
+- **Each newly served action joins one of the four capability categories.**
+- **A risky action, such as deleting a project, asks the user to confirm first.**
 - **Customized mode comes after the rest of P0 and P1.** It is important and less urgent. Setup for
   each AI tool and connection choices come after Customized.
 - **Priority follows the user journey.** What blocks the journey, or blocks MCP use from growing, is P0.
@@ -202,62 +208,74 @@ Its design doc settles:
 
 ### Wider Read-write (P0)
 
-Read-write serves every API method the user's own roles allow, except a short list that stays refused.
-Its design doc sorts each of the 103 refused methods into one of three groups: served like any other
-write, served after the user confirms, or still refused.
+Read-write serves every API method the user's own roles allow, except five groups. Of the 103 methods
+refused today, 33 stay refused and 69 are served. One is open: `RetryIssueApproval`.
 
-**Proposed: what stays refused.** About 42 methods.
+**What stays refused.**
 
 | Group | Methods | Examples |
 |---|---|---|
-| User credentials and accounts | 27 | Signing in, passwords and two-step verification, creating a user or a service account, a data source's password |
+| User credentials | 18 | Signing in, passwords and two-step verification, creating a user, changing a user's email |
 | Ending the user's session, membership or workspace | 3 | `Logout`, `LeaveWorkspace`, `DeleteWorkspace` |
 | An admin connection to a database | 2 | `AdminExecute`, `GetTaskRunSession` |
 | Sending data to the AI service | 1 | `AIService/Chat` |
 | Billing and subscription | 9 | `SubscriptionService` |
 
-**What that opens.** About 61 methods.
+**What is served, by category.** The categories and their two placing questions are D16 in
+[mcp-capability-ladder.md](mcp-capability-ladder.md). The rows are proposed.
 
-| Group | Methods |
-|---|---|
-| Instances, data sources and their databases | 10 |
-| Projects and their webhooks | 8 |
-| Users, groups, roles and service accounts, apart from their credentials | 15 |
-| Policies, SQL review configs, workspace settings and workspace IAM policy | 10 |
-| Moving a database between projects and environments, and database groups | 5 |
-| Identity providers and workload identities: reading, deleting and restoring | 5 |
-| Audit logs, query history and other users' saved queries | 5 |
-| Re-checking an issue's approval and activating an access grant | 2 |
-| A database's catalog | 1 |
+| Category | Row | Methods | Asks first |
+|---|---|---|---|
+| Databases | Read other people's query history and saved queries | 3 | – |
+| Changes and access | Reactivate a revoked access grant | 1 | – |
+| Workspace | Read users, service accounts and sign-in providers | 7 | – |
+| Workspace | Read and export the audit log | 2 | Export |
+| Workspace | Manage instances and their data sources | 11 | Delete, import, and any change to a host or a password |
+| Workspace | Manage projects and their webhooks | 8 | Delete, and a webhook's address |
+| Workspace | Move databases and manage database groups | 5 | All |
+| Workspace | Manage users, service accounts and sign-in providers | 14 | All but restoring |
+| Workspace | Change the workspace profile and test the mail setting | 2 | The mail test |
+| Policies | Read workspace settings and the saved-query policy | 2 | – |
+| Policies | Manage groups, roles and workspace members | 7 | All |
+| Policies | Manage policies and SQL review rules | 6 | All |
+| Policies | Classify a database's columns | 1 | Yes |
 
-**Open questions.** Each is a risk of the proposal, for the design doc to settle.
+**Which actions ask first.** An action asks the user to confirm when it does one of four things.
+Every other action runs like any other write.
 
-- **Approval.** Re-checking an issue's approval and activating an access grant can each let a request
-  pass with no approver deciding it. Serving them ends the rule that no approval is decided over MCP
-  without a confirmation.
-- **Rules that govern the agent's own work.** A database's project and environment decide which
-  approval, SQL review and masking rules apply to it. Roles, policies and the workspace IAM policy
-  decide what the user may do. An agent that can change them chooses the checks on its own changes.
-  Approval and masking rules already change only after the user confirms.
-- **Changes that cannot be undone, or that lock people out.** Purging a project, deleting an instance,
-  removing an admin's role, deleting an identity provider.
+1. It deletes something, or cannot be undone.
+2. It changes who may do what, or which rules apply: a role, a member, a policy, a database's project
+   or environment.
+3. It creates or changes a credential, or where one is sent.
+4. It sends data outside Bytebase.
+
+Each confirmed action joins the list an admin may let agents skip, and is refused in a client that
+cannot show the form.
+
+**Open questions.**
+
+- **`RetryIssueApproval`.** It works out again who must approve an issue whose first attempt failed,
+  and only the issue's creator can call it. If no rule matches on the retry, the issue counts as
+  approved with no approver: a grant starts, or a rollout is created. MCP refuses a new access request
+  that would need no approver, and a served retry would need the same check.
+- **A pending access grant.** `ActivateAccessGrant` sets a grant active whatever its state, so it also
+  starts one that is still waiting for approval. The console offers it only for a revoked grant.
+  Proposed: MCP serves it for a revoked grant only.
+- **Credentials that outlive MCP's limits.** A new service account's key works on the API directly,
+  where the mode, the project list and confirmations do not apply. A sign-in provider decides who can
+  sign in as whom. A data source's host receives its stored password.
 - **Instructions hidden in data.** An agent reads query results and issue text that other people
   wrote. The more it may do, the more such text can cause.
-- **Which writes ask the user first.** A confirmed action needs a form that shows what changes. Each
-  one joins the list an admin may let agents skip. A client that cannot show a form is refused a
-  confirmed action today.
-- **Data that leaves, or that belongs to someone else.** A webhook sends events to an address the
-  caller names. Audit logs and query history hold SQL that other people ran.
 - **Reads that return stored secrets.** Each newly served read needs a check of its response. The last
   check found three.
-- **Credentials by another route.** Adding a data source and updating or importing instances carry
-  hosts and passwords. `UpdateDataSource` is refused for that reason.
-- **The project limit.** Under selected projects, a served method with no rule is refused. Each opened
+- **Whether a plain read also joins Read-only.** Reading users and service accounts is a READ in
+  every other sense.
+- **The project limit.** Under selected projects, a served method with no rule is refused. Each served
   method needs one, and moving a database between projects changes what the limit covers.
-- **Workspaces already on Read-write.** They gain every opened action on upgrade without choosing it.
+- **Workspaces already on Read-write.** They gain every served action on upgrade without choosing it.
   Until Customized, Read-only is the only way to refuse.
-- **What the pages say.** Each opened method changes a row on the MCP settings page, the consent page
-  and the docs. The in-console agent runs every READ method without asking.
+- **What the pages say.** Each row changes the MCP settings page, the consent page and the docs. The
+  in-console agent runs every READ method without asking.
 - **Updates that replace a whole value.** `UpdateDatabaseCatalog` erases whatever the request leaves
   out, so an agent that sends part of a catalog removes the classifications that masking uses.
 
@@ -679,7 +697,7 @@ Each enhancement is one pull request: its design doc, backend and pages.
 | 2 | Allowed projects: design doc, setting, enforcement and settings page | P0 | This plan is approved |
 | 6 | Short consent page: design doc, title, summary, folded full list, and the permission choice with its enforcement | P1 | Any time, before 4 |
 | 4 | Skipping confirmations: design doc, address options in sign-in, setting, enforcement, settings page, Connect option and consent page | P0 | Design doc: now. Build: 2 and 6 |
-| 17 | Wider Read-write: design doc that sorts every refused method, then the method classes, confirmations, project-limit rules and page rows | P0 | Design doc: now |
+| 17 | Wider Read-write: design doc with a row and a confirmation rule for every newly served method, then the method classes, confirmations, project-limit rules and page rows | P0 | Design doc: now |
 | 7 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 4 |
 | 13 | Tool labels for registries | P1 | Any time |
 | 14 | Antigravity plugin: design doc, plugin, and the Remote Agents callback once tested | P1 | 1 |
