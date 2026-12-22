@@ -123,7 +123,7 @@
     "typescript": "7.0.2",
     "typescript-6": "npm:typescript@6.0.3",
     "unified": "^11.0.5",
-    "vite": "8.3.5",
+    "vite": "8.3.7",
     "vite-bundle-visualizer": "^1.2.1",
     "vitest": "5.0.5",
     "vscode-oniguruma": "^2.0.1",
