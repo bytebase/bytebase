@@ -129,12 +129,8 @@ func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace stri
 		return &CapacityTerms{Cloud: explicitCloud || license.String == "", License: license.String}, nil
 	}
 	terms := s.cloudLicenses.ResolveSaaSLicense(workspace, license.String, explicitCloud)
-	// Older subscriptions have only a billing record until the next Stripe update.
-	if terms.Cloud && !terms.Manual && terms.Stripe == nil && len(billing) > 0 {
-		var payload storepb.SubscriptionPayload
-		if err := common.ProtojsonUnmarshaler.Unmarshal(billing, &payload); err == nil {
-			terms.Billing = &payload
-		}
+	if terms.Cloud && !terms.Manual {
+		terms.billing = billing
 	}
 	return terms, nil
 }

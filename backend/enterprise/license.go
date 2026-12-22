@@ -183,12 +183,12 @@ func (s *LicenseService) IsCloudWorkspace(ctx context.Context, workspaceID strin
 	return terms.Cloud, nil
 }
 
-func (s *LicenseService) resolveCapacity(ctx context.Context, tx *sql.Tx, workspace string, _ store.CapacityResource) (store.CapacityLimits, error) {
+func (s *LicenseService) resolveCapacity(ctx context.Context, tx *sql.Tx, workspace string, resource store.CapacityResource) (store.CapacityLimits, error) {
 	terms, err := s.store.ReadCapacityTerms(ctx, tx, workspace)
 	if err != nil {
 		return store.CapacityLimits{}, stderrors.Join(ErrPolicyUnavailable, err)
 	}
-	sub, err := s.subscriptionFromTerms(terms, workspace, true)
+	sub, err := s.subscriptionFromTerms(terms, workspace, subscriptionRead{uncached: true, profileOnly: resource != store.CapacitySeats})
 	if err != nil && !errors.Is(err, errInvalidLicense) {
 		return store.CapacityLimits{}, stderrors.Join(ErrPolicyUnavailable, err)
 	}
@@ -201,10 +201,14 @@ func (s *LicenseService) resolveCapacity(ctx context.Context, tx *sql.Tx, worksp
 }
 
 func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspaceID string) (*v1pb.Subscription, error) {
+	return s.resolveSubscription(ctx, workspaceID, subscriptionRead{})
+}
+
+func (s *LicenseService) resolveSubscription(ctx context.Context, workspaceID string, opts subscriptionRead) (*v1pb.Subscription, error) {
 	if workspaceID == "" {
 		return nil, ErrPolicyUnavailable
 	}
-	subscription, err := s.LoadSubscriptionFromDB(ctx, workspaceID)
+	subscription, err := s.readSubscription(ctx, workspaceID, opts)
 	if err != nil && !errors.Is(err, errInvalidLicense) {
 		slog.DebugContext(ctx, "failed to load subscription policy", slog.String("workspace", workspaceID), log.BBError(err))
 		return nil, stderrors.Join(ErrPolicyUnavailable, err)
@@ -226,7 +230,7 @@ func (s *LicenseService) LoadEffectiveSubscription(ctx context.Context, workspac
 
 // LoadSubscriptionFromDB reads the signed subscription or the Cloud allowance.
 func (s *LicenseService) LoadSubscriptionFromDB(ctx context.Context, workspaceID string) (*v1pb.Subscription, error) {
-	return s.readSubscription(ctx, workspaceID, false)
+	return s.readSubscription(ctx, workspaceID, subscriptionRead{})
 }
 
 type cloudTermsReads struct {
@@ -262,11 +266,16 @@ func (r *cloudTermsReads) get(ctx context.Context, workspace string, read func(c
 	}
 }
 
-func (s *LicenseService) readSubscription(ctx context.Context, workspaceID string, uncached bool) (*v1pb.Subscription, error) {
+type subscriptionRead struct {
+	uncached    bool
+	profileOnly bool
+}
+
+func (s *LicenseService) readSubscription(ctx context.Context, workspaceID string, opts subscriptionRead) (*v1pb.Subscription, error) {
 	if s.saas {
 		var terms *store.CapacityTerms
 		var err error
-		if uncached {
+		if opts.uncached {
 			terms, err = s.store.GetSaaSTerms(ctx, workspaceID)
 		} else {
 			terms, err = s.cloudReads.get(ctx, workspaceID, s.store.GetSaaSTerms)
@@ -274,7 +283,7 @@ func (s *LicenseService) readSubscription(ctx context.Context, workspaceID strin
 		if err != nil {
 			return nil, err
 		}
-		return s.subscriptionFromTerms(terms, workspaceID, uncached)
+		return s.subscriptionFromTerms(terms, workspaceID, opts)
 	}
 	setting, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_SYSTEM)
 	if err != nil {
@@ -287,7 +296,7 @@ func (s *LicenseService) readSubscription(ctx context.Context, workspaceID strin
 	if !ok || system == nil {
 		return nil, errors.New("invalid system setting")
 	}
-	return s.parseStoredLicense(system.License, workspaceID, uncached)
+	return s.parseStoredLicense(system.License, workspaceID, opts.uncached)
 }
 
 // Read the setting before joining a flight. A late verification of an older license
@@ -356,9 +365,13 @@ func (s *LicenseService) Entitlements(ctx context.Context, workspaceID string) (
 	return pricing.Resolve(sub), nil
 }
 
-// FeaturePolicy uses the same signed limits as capacity enforcement.
+// Feature and instance checks do not depend on paid seat counts.
 func (s *LicenseService) FeaturePolicy(ctx context.Context, workspaceID string) (pricing.Entitlements, error) {
-	return s.Entitlements(ctx, workspaceID)
+	sub, err := s.resolveSubscription(ctx, workspaceID, subscriptionRead{profileOnly: true})
+	if err != nil {
+		return pricing.Entitlements{}, ErrPolicyUnavailable
+	}
+	return pricing.Resolve(sub), nil
 }
 
 // IsFeatureEnabled returns whether a feature is enabled.
@@ -430,7 +443,7 @@ func (s *LicenseService) GetVerifiedStateUncached(ctx context.Context, workspace
 	if workspaceID == "" {
 		return verifiedState(defaultFreeSubscription), nil
 	}
-	subscription, err := s.readSubscription(ctx, workspaceID, true)
+	subscription, err := s.readSubscription(ctx, workspaceID, subscriptionRead{uncached: true})
 	if err != nil {
 		return nil, err
 	}

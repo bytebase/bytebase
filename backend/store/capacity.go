@@ -19,12 +19,24 @@ type StripeGrant struct {
 }
 
 type CapacityTerms struct {
-	Billing      *storepb.SubscriptionPayload
+	billing      []byte
 	Stripe       *StripeGrant
 	Cloud        bool
 	Manual       bool
 	Subscription *v1pb.Subscription
 	License      string
+}
+
+// CloudBilling decodes the same snapshot as the license, only for seat reads.
+func (t *CapacityTerms) CloudBilling() (*storepb.SubscriptionPayload, error) {
+	if len(t.billing) == 0 {
+		return nil, nil
+	}
+	var payload storepb.SubscriptionPayload
+	if err := common.ProtojsonUnmarshaler.Unmarshal(t.billing, &payload); err != nil {
+		return nil, err
+	}
+	return &payload, nil
 }
 
 // ReadCapacityTerms bypasses replica caches and stays on the writer's connection.

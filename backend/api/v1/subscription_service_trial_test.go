@@ -358,6 +358,51 @@ func TestWorkspacePricingVersion(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestCloudSeatsAfterBillingOnlyWrite(t *testing.T) {
+	s, createWorkspace := newTestSubscriptionService(t, true)
+	const workspace = "mixed"
+	ctx := createWorkspace(t, workspace)
+	payload := &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE,
+		StripeSubscriptionId: "sub_test", Seat: 20, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)),
+	}
+	ok, err := s.store.CompareAndSwapCloudSubscription(ctx, workspace, nil, payload)
+	require.NoError(t, err)
+	require.True(t, ok)
+	original, err := s.store.GetSystemSetting(ctx, workspace)
+	require.NoError(t, err)
+	require.NotEmpty(t, original.License)
+
+	check := func(want int) {
+		t.Helper()
+		sub, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+		require.NoError(t, err)
+		require.EqualValues(t, want, sub.Msg.Entitlements.MaximumSeatCount)
+		limit, err := s.licenseService.GetUserLimitUncached(ctx, workspace)
+		require.NoError(t, err)
+		require.Equal(t, want, limit)
+		requireSeatGuardLimit(ctx, t, s, want)
+	}
+	check(20)
+	// Older replicas update the billing row but not the signed license.
+	for _, tc := range []struct {
+		status storepb.SubscriptionPayload_Status
+		want   int
+	}{
+		{storepb.SubscriptionPayload_ACTIVE, 25},
+		{storepb.SubscriptionPayload_PAUSED, 10},
+		{storepb.SubscriptionPayload_CANCELED, 10},
+	} {
+		payload.Status, payload.Seat = tc.status, 25
+		_, err := s.store.UpsertSubscription(ctx, workspace, payload)
+		require.NoError(t, err)
+		check(tc.want)
+	}
+	after, err := s.store.GetSystemSetting(ctx, workspace)
+	require.NoError(t, err)
+	require.Equal(t, original.License, after.License)
+}
+
 func TestCloudBillingUnavailable(t *testing.T) {
 	s, createWorkspace := newTestSubscriptionService(t, true)
 	const workspace = "cloud"
@@ -384,10 +429,10 @@ func TestCloudBillingUnavailable(t *testing.T) {
 	require.NoError(t, err)
 	patch.Roles = []string{common.FormatRole(store.WorkspaceMemberRole)}
 	_, err = s.store.PatchWorkspaceIamPolicy(ctx, patch)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, enterprise.ErrPolicyUnavailable)
 	count, err := s.store.CountSeatOccupyingUsers(ctx, workspace)
 	require.NoError(t, err)
-	require.EqualValues(t, 1, count)
+	require.Zero(t, count)
 }
 
 func TestCloudIsNotASelfHostedLicense(t *testing.T) {

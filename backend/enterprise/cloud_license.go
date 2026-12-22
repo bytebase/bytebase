@@ -27,14 +27,26 @@ func cloudSubscription(seats int32) *v1pb.Subscription {
 	}
 }
 
-func (s *LicenseService) subscriptionFromTerms(terms *store.CapacityTerms, workspace string, uncached bool) (*v1pb.Subscription, error) {
-	if terms.Billing != nil {
-		return cloudSubscription(CloudBillingSeats(terms.Billing, time.Now())), nil
+func (s *LicenseService) subscriptionFromTerms(terms *store.CapacityTerms, workspace string, opts subscriptionRead) (*v1pb.Subscription, error) {
+	if terms.Cloud && !opts.profileOnly {
+		billing, err := terms.CloudBilling()
+		now := time.Now()
+		// A valid signed grant can still serve seats if the billing row is unreadable.
+		if err != nil && (terms.Stripe == nil || now.Unix() >= terms.Stripe.ExpiresAt) {
+			return nil, ErrPolicyUnavailable
+		}
+		// A billing-only writer can change or cancel a subscription without
+		// replacing the signed grant. The committed billing row wins on mismatch.
+		if billing != nil {
+			if seats := CloudBillingSeats(billing, now); seats != terms.Subscription.GetSeats() {
+				return cloudSubscription(seats), nil
+			}
+		}
 	}
 	if terms.Subscription != nil {
 		return terms.Subscription, nil
 	}
-	return s.parseStoredLicense(terms.License, workspace, uncached)
+	return s.parseStoredLicense(terms.License, workspace, opts.uncached)
 }
 
 // ResolveSaaSLicense evaluates each snapshot at read time, including the

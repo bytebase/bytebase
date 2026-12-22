@@ -179,6 +179,32 @@ func TestCloudBillingWithoutStoredLicense(t *testing.T) {
 	require.EqualValues(t, 20, sub.Seats)
 }
 
+func TestBillingOnlyRenewalAfterStripeLicenseExpiry(t *testing.T) {
+	ctx := t.Context()
+	_, st, _ := testcontainer.NewMetadataDB(t)
+	s, err := NewLicenseService(common.ReleaseModeDev, st, true, "")
+	require.NoError(t, err)
+	s.config.PrivateKey, err = rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	s.config.PublicKey = &s.config.PrivateKey.PublicKey
+	_, err = st.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: "renewed"}, "admin@example.com")
+	require.NoError(t, err)
+	p := &storepb.SubscriptionPayload{
+		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE,
+		StripeSubscriptionId: "sub_test", Seat: 20, ExpiresAt: timestamppb.New(time.Now().Add(-25 * time.Hour)),
+	}
+	token, err := s.signLicense(stripeLicense("renewed", p))
+	require.NoError(t, err)
+	require.NoError(t, st.UpdateLicense(ctx, "renewed", token))
+	p.ExpiresAt = timestamppb.New(time.Now().Add(time.Hour))
+	_, err = st.UpsertSubscription(ctx, "renewed", p)
+	require.NoError(t, err)
+	sub, err := s.LoadEffectiveSubscription(ctx, "renewed")
+	require.NoError(t, err)
+	require.EqualValues(t, 20, sub.Seats)
+	require.Nil(t, sub.ExpiresTime)
+}
+
 func TestLegacyLicenseClaims(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
