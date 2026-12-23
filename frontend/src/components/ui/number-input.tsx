@@ -15,9 +15,9 @@ const numberInputClasses = cva(
   cn(
     "flex w-full rounded-xs border border-control-border bg-transparent text-main transition-colors",
     "placeholder:text-control-placeholder",
-    "focus:outline-hidden",
+    "field-focus",
     "disabled:cursor-not-allowed disabled:bg-control-bg disabled:opacity-50",
-    "read-only:cursor-default read-only:bg-control-bg read-only:focus:ring-0 read-only:focus:border-control-border"
+    "read-only:cursor-default read-only:bg-control-bg"
   )
 );
 

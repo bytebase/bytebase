@@ -269,7 +269,7 @@ describe("AdvancedSearch", () => {
     expect(projectTag?.className).toContain("h-6");
     expect(engineTag?.className).toContain("h-6");
     const input = screen.getByRole("textbox");
-    expect(input.parentElement?.className).toContain("focus-within:ring-2");
+    expect(input.parentElement?.className).toContain("field-group");
     for (const token of stylex.props(controlSizeStyle("md")).className!.split(" ")) {
       expect(input.classList.contains(token)).toBe(true);
     }

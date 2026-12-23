@@ -27,6 +27,59 @@
 */
 @config "../../../tailwind.config.js";
 
+@layer utilities {
+  /* Only the visible field owns the halo. Nested actions keep their own focus. */
+  .field-focus,
+  .field-group {
+    --field-ink: var(--color-accent);
+
+    &:hover:where(
+        :not(
+          :disabled,
+          [aria-disabled="true"],
+          [readonly],
+          [data-disabled],
+          :has(input:disabled, textarea:disabled)
+        )
+      ) {
+      border-color: color-mix(
+        in srgb,
+        rgb(var(--color-control-border)),
+        rgb(var(--color-control)) 25%
+      );
+    }
+
+    &:is([aria-expanded="true"], [data-popup-open], [aria-pressed="true"]) {
+      border-color: rgb(var(--field-ink));
+    }
+
+    &:is([aria-invalid="true"], .border-error, [data-invalid]),
+    &.field-group:has([aria-invalid="true"]) {
+      --field-ink: var(--color-error);
+      border-color: rgb(var(--field-ink));
+    }
+  }
+
+  .field-focus:focus,
+  .field-group:has(:is(input, textarea):focus) {
+    border-color: rgb(var(--field-ink));
+    box-shadow: 0 0 0 2px rgb(var(--field-ink) / 15%);
+    outline: 1px solid transparent;
+    outline-offset: 2px;
+  }
+
+  [data-keyboard-navigation] .field-focus:focus-visible,
+  [data-keyboard-navigation]
+    .field-group:has(:is(input, textarea):focus-visible) {
+    outline-color: rgb(var(--field-ink));
+  }
+
+  .field-group :is(input, textarea):focus {
+    box-shadow: none;
+    outline: none;
+  }
+}
+
 /*
   The default border color has changed to `currentcolor` in Tailwind CSS v4,
   so we've added these compatibility styles to make sure everything still

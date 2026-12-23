@@ -157,7 +157,7 @@ export function DateTimePicker({
         disabled={disabled}
         className={cn(
           "inline-flex h-8 w-64 max-w-full items-center justify-between gap-1.5 rounded-xs border border-control-border bg-background px-3 text-compact text-control",
-          "cursor-pointer hover:bg-control-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
+          "cursor-pointer hover:bg-control-bg field-focus",
           "disabled:cursor-not-allowed disabled:opacity-50",
           className
         )}

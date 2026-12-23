@@ -660,9 +660,9 @@ function ChangelogSelector({
         disabled={disabled}
         className={cn(
           "w-full flex items-center justify-between gap-2 border border-control-border rounded-xs text-sm bg-background text-left transition-colors",
-          "hover:border-control-border",
+          "field-focus",
           "disabled:opacity-50 disabled:pointer-events-none",
-          open && "border-accent ring-1 ring-accent"
+          open && "border-accent"
         )}
       >
         <span

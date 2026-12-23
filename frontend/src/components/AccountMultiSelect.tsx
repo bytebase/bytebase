@@ -544,7 +544,7 @@ export function AccountMultiSelect({
           render={
             <div
               className={cn(
-                "flex min-h-8 w-full flex-wrap items-center gap-1.5 rounded-xs border border-control-border bg-transparent px-3 py-1 text-compact cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
+                "flex min-h-8 w-full flex-wrap items-center gap-1.5 rounded-xs border border-control-border bg-transparent px-3 py-1 text-compact cursor-pointer field-focus",
                 disabled && "opacity-50 cursor-not-allowed",
                 open && "border-accent"
               )}

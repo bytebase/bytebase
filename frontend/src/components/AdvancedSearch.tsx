@@ -690,7 +690,7 @@ export function AdvancedSearch({
     >
       {/* Input container */}
       <div
-        className="flex min-w-0 items-center h-8 overflow-hidden border border-control-border rounded-xs bg-background transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent"
+        className="flex min-w-0 items-center h-8 overflow-hidden border border-control-border rounded-xs bg-background transition-colors field-group"
         onClick={() => inputRef.current?.focus()}
       >
         {/*
@@ -786,7 +786,7 @@ export function AdvancedSearch({
           size="md"
           ref={inputRef}
           className={cn(
-            "h-full! flex-1 border-none px-2! focus:outline-none focus:ring-0 focus:shadow-none",
+            "h-full! flex-1 border-none px-2!",
             visibleTags.length > 0 ? "min-w-[40px]" : "min-w-[120px]"
           )}
           autoComplete="off"

@@ -43,7 +43,7 @@ export function ColorSwatchInput({
       id={id}
       type="color"
       className={cn(
-        "size-8 shrink-0 appearance-none rounded-xs border border-control-border bg-transparent p-0",
+        "field-focus size-8 shrink-0 appearance-none rounded-xs border border-control-border bg-transparent p-0",
         "[&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-xs [&::-webkit-color-swatch]:border-0 [&::-moz-color-swatch]:rounded-xs [&::-moz-color-swatch]:border-0",
         disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
         className
@@ -98,7 +98,7 @@ export function ColorInput({
           // Strip the native swatch chrome (`appearance-none` + `p-0` + the
           // ::*-color-swatch pseudo-elements) so only our single outer border
           // shows — the browser otherwise draws its own inner swatch border.
-          "size-8 shrink-0 appearance-none rounded-xs border border-control-border bg-transparent p-0",
+          "field-focus size-8 shrink-0 appearance-none rounded-xs border border-control-border bg-transparent p-0",
           "[&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-xs [&::-webkit-color-swatch]:border-0 [&::-moz-color-swatch]:rounded-xs [&::-moz-color-swatch]:border-0",
           disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
         )}

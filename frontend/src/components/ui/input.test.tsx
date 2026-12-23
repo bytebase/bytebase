@@ -22,7 +22,7 @@ describe("Input", () => {
     container.remove();
   });
 
-  test("uses an inset error focus ring when invalid", () => {
+  test("exposes invalid state to the shared field focus style", () => {
     act(() => {
       root.render(<Input aria-invalid="true" />);
     });
@@ -30,9 +30,7 @@ describe("Input", () => {
     const input = container.querySelector("input");
     expect(input).not.toBeNull();
     expect(input?.className).toContain("aria-invalid:border-error");
-    expect(input?.className).toContain("aria-invalid:focus:border-error");
-    expect(input?.className).toContain("aria-invalid:focus:ring-1");
-    expect(input?.className).toContain("aria-invalid:focus:ring-error/30");
-    expect(input?.className).toContain("aria-invalid:focus:ring-inset");
+    expect(input?.getAttribute("aria-invalid")).toBe("true");
+    expect(input?.classList.contains("field-focus")).toBe(true);
   });
 });

@@ -183,6 +183,14 @@ Use semantic utilities backed by CSS custom properties:
   `border-block-border`.
 - Interactive elements MUST have a visible keyboard focus state. Prefer the
   focus behavior owned by the shared primitive.
+- Use `field-focus` for input-like controls and picker triggers. Keep the
+  1px neutral border, darken it on hover, and use the accent border with a
+  2px halo at 15% opacity on focus. Keyboard navigation adds a separate
+  1px outline with a 2px offset. Invalid fields use the error color instead.
+- For composite inputs, apply `field-group` to the visible frame. Show one
+  indicator when editing, not a second ring inside it. Give embedded actions
+  their own keyboard indicator. Don't apply the field recipe to action
+  buttons, checkboxes, radio buttons, or selection highlights.
 - Use the `overlay`, `agent`, and `critical` semantic layer families described
   in `frontend/AGENTS.md`. Feature code MUST NOT establish global stacking with
   raw z-index values or portal directly to `document.body`.

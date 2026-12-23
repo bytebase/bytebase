@@ -61,8 +61,8 @@ export function IssueLabelSelect({
         <PopoverTrigger
           className={cn(
             "w-full flex items-center justify-between gap-1.5 border border-control-border rounded-xs h-8 px-3 text-compact bg-background text-left transition-colors",
-            "hover:border-control-border",
-            open && "border-accent ring-1 ring-accent"
+            "field-focus",
+            open && "border-accent"
           )}
         >
           {selected.length > 0 ? (

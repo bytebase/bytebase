@@ -407,7 +407,7 @@ export function Combobox(props: ComboboxProps) {
             // wrap below a too-narrow label on a narrow container, which
             // looks broken. Keep the trigger on a single line in that case
             // and let the label truncate inside `renderTrigger`.
-            "flex items-center w-full rounded-xs border border-control-border bg-background cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
+            "flex items-center w-full rounded-xs border border-control-border bg-background cursor-pointer field-focus",
             triggerStylexProps.className,
             multiple && "flex-wrap gap-y-1 py-1",
             disabled && "opacity-50 cursor-not-allowed",

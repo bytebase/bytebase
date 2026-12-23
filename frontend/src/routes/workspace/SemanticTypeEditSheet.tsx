@@ -358,7 +358,7 @@ function SemanticTypeEditForm({
             <div className="flex flex-wrap items-center gap-3">
               <label
                 htmlFor={iconInputId}
-                className="flex size-12 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-sm border border-dashed border-control-border bg-control-bg focus-within:ring-2 focus-within:ring-accent"
+                className="flex size-12 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-sm border border-dashed border-control-border bg-control-bg field-group"
               >
                 {icon ? (
                   <img src={icon} alt="" className="size-8 object-contain" />

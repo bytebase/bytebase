@@ -119,7 +119,7 @@ const selectTriggerVariants = cva(
   cn(
     "inline-flex items-center justify-between rounded-xs border border-control-border bg-background text-control whitespace-nowrap",
     "cursor-pointer",
-    "hover:bg-control-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
+    "hover:bg-control-bg field-focus",
     "disabled:pointer-events-none disabled:opacity-50"
   )
 );
