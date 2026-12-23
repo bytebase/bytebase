@@ -370,9 +370,9 @@ func TestValidateEnvironmentsColor(t *testing.T) {
 }
 
 // TestPreflightWorkspaceProfileSaaSRestrictedPaths pins that the update-mask
-// paths controlling process-global runtime behavior (debug/pprof, audit-log
-// stdout) are rejected in SaaS mode: on a shared replica they would let one
-// workspace admin change process-wide behavior affecting other workspaces.
+// paths the operator controls are rejected in SaaS mode: process-global runtime
+// behavior (debug/pprof, audit-log stdout), which would affect other workspaces
+// on a shared replica, and the task run log retention.
 func TestPreflightWorkspaceProfileSaaSRestrictedPaths(t *testing.T) {
 	t.Parallel()
 	newRequest := func(path string) *connect.Request[v1pb.UpdateSettingRequest] {
@@ -386,6 +386,7 @@ func TestPreflightWorkspaceProfileSaaSRestrictedPaths(t *testing.T) {
 	for _, path := range []string{
 		"value.workspace_profile.enable_debug",
 		"value.workspace_profile.enable_audit_log_stdout",
+		"value.workspace_profile.task_run_log_retention_days",
 	} {
 		err := saas.preflightWorkspaceProfilePaths(context.Background(), "ws", newRequest(path), &storepb.WorkspaceProfileSetting{})
 		require.Error(t, err, path)
@@ -402,7 +403,7 @@ func TestTaskRunLogRetentionDays(t *testing.T) {
 	request := connect.NewRequest(&v1pb.UpdateSettingRequest{
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.task_run_log_retention_days"}},
 	})
-	service := &SettingService{profile: &config.Profile{SaaS: true}}
+	service := &SettingService{profile: &config.Profile{}}
 
 	err := service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, &storepb.WorkspaceProfileSetting{TaskRunLogRetentionDays: -1})
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))

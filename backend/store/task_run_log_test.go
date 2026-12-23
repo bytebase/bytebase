@@ -57,7 +57,7 @@ func (f *storePostgresFixture) taskRun(t *testing.T, projectID string) *store.Ta
 
 func (f *storePostgresFixture) purge(t *testing.T) int64 {
 	t.Helper()
-	count, err := f.store.PurgeExpiredCommandLogs(f.ctx)
+	count, err := f.store.PurgeExpiredCommandLogs(f.ctx, 0)
 	require.NoError(t, err)
 	return count
 }
@@ -96,6 +96,24 @@ func TestPurgeExpiredCommandLogs(t *testing.T) {
 		f.exec(t, `UPDATE setting SET value = '{"taskRunLogRetentionDays": 28}' WHERE workspace = 'default'`)
 		require.Equal(t, int64(1), f.purge(t))
 		require.Equal(t, kept, f.logTypes(t, "b"))
+	})
+
+	t.Run("a system period replaces the setting of every workspace", func(t *testing.T) {
+		t.Parallel()
+		f := newTaskRunLogFixture(t)
+		// Workspace of a and b: 30 days. Workspace of c: forever.
+		f.exec(t, "UPDATE task_run SET updated_at = now() - INTERVAL '89 days' WHERE project = 'b' AND id = 101")
+		f.exec(t, "UPDATE task_run SET updated_at = now() - INTERVAL '91 days' WHERE project = 'c' AND id = 101")
+
+		count, err := f.store.PurgeExpiredCommandLogs(f.ctx, 90)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), count)
+		require.Equal(t, kept, f.logTypes(t, "c"))
+		require.True(t, f.taskRun(t, "c").PayloadProto.GetCommandLogPurged())
+		for _, project := range []string{"a", "b"} {
+			require.Equal(t, all, f.logTypes(t, project))
+			require.Nil(t, f.taskRun(t, project).PayloadProto.CommandLogPurged)
+		}
 	})
 
 	t.Run("a log without statements is marked as not purged", func(t *testing.T) {

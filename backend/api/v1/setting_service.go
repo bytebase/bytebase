@@ -1152,6 +1152,10 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid password minimum length: must be at least 8"))
 			}
 		case "value.workspace_profile.task_run_log_retention_days":
+			// Bytebase Cloud uses one period for every workspace.
+			if s.profile.SaaS {
+				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("the task_run_log_retention_days cannot be changed in SaaS mode"))
+			}
 			if payload.TaskRunLogRetentionDays < 0 {
 				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("task run log retention days cannot be negative"))
 			}
