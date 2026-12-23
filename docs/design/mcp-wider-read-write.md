@@ -342,7 +342,7 @@ Some of these answers are not obvious:
 - **Activation asks.** Masking skips an instance that is not activated, unless the license covers
   every instance.
 - **Restoring an instance asks.** Archiving a workspace instance turns its activation off, and a
-  restore does not turn it on, so its data can come back unmasked. 
+  restore does not turn it on, so its data can come back unmasked.
 - **A new environment reaches more databases than the request names.** A database with no
   environment of its own takes its instance's, and with it that environment's approval and rollout
   rules. So the form for an instance's environment says how many databases move with it, and the
@@ -362,7 +362,7 @@ policies for data access", the row that holds that switch today.
 
 | Method | Asks | Selected projects |
 |---|---|---|
-| `ProjectService/CreateProject` | – with only a title and labels · otherwise as `UpdateProject` asks for each setting: `manage_projects`, or `manage_data_policies` for access grants | Workspace. The console turns on five settings that the API leaves off: issue titles, SQL review, issue approval, passing plan checks and role requests. So `call_api` fills in each one the request leaves out, from the JSON as sent, where a field left out and one sent as false differ. The new project is not on the list, so MCP cannot open it until an admin adds it. A field that creating a project does not save, such as issue labels or the export destination, is refused and left to `UpdateProject` |
+| `ProjectService/CreateProject` | – with a title, labels and the console's five settings on · otherwise as `UpdateProject` asks for each setting: `manage_projects`, or `manage_data_policies` for access grants | Workspace. The console turns on five settings that the API leaves off: issue titles, SQL review, issue approval, passing plan checks and role requests. So `call_api` and `administer_workspace` first turn on each one the request leaves out, working from the JSON as sent, where a field left out and one sent as false differ. The gate then sees the values: with one of the five off, it asks. The new project is not on the list, so MCP cannot open it until an admin adds it. A field that creating a project does not save, such as issue labels or the export destination, is refused and left to `UpdateProject` |
 | `ProjectService/DeleteProject`, `BatchDeleteProjects` | `manage_projects` | Project |
 | `ProjectService/UndeleteProject` | `manage_projects`: task runs that were waiting when the project was archived start again | Project, and the targets of those task runs, as for running a task (R7) |
 | `ProjectService/AddWebhook`, `RemoveWebhook` | `manage_projects` | Project |
@@ -423,10 +423,11 @@ skipping confirmations gives it. An admin who lets an agent approve database cha
 would otherwise also let it approve access to data and roles.
 
 **One confirmation cannot be skipped.** `manage_data_policies` always asks, for now. One skip would
-cover its whole row, so an admin who lets an agent classify columns would also let it change masking
+cover all of it, so an admin who lets an agent classify columns would also let it change masking
 rules. The settings page does not offer it, and an address that names it skips nothing. A change to
 the fallback approval rules needs both policy names, so it always asks too. This is an exception to
-the plan, where no action is fixed as always asking. A skip of any other name covers its whole row.
+the plan, where no action is fixed as always asking. A skip of any
+other name covers every request that asks under that name.
 
 **Skipping confirmations takes this list.** It defines nine names today. `run_dml_ddl`,
 `decide_changes` and `decide_access_requests` stay. The other six become the rows they are in. That
@@ -554,8 +555,9 @@ API callers see no change:
 
 ### What the forms warn about
 
-By W9, these forms say more than their fields do. This covers the forms of the generic path; the
-forms MCP already has keep their own text. "When" is part of the test: the sentence appears only if
+By W9, these forms say more than their fields do. This covers the forms of the generic path. The
+forms MCP already has keep their own text, except that `set_just_in_time_access` also says when
+requests are granted at once. "When" is part of the test: the sentence appears only if
 it is true of the request. A count stands for a list that may be long.
 
 The test decides, not this list. An effect found while building that passes the test gets a
@@ -578,7 +580,7 @@ sentence and a row here.
 | Restoring a user, a service account or a workload identity | The roles and masking exemptions it gets back. For a service account, that its old key works again | Always for the key; it holds one |
 | A new service account key or directory sync token | That it works on the API directly, outside MCP's limits. For the token, that it can create users and change their emails | Always |
 | A workload identity for GitHub | That whoever takes over the owner's name can sign in, as today's form says | It lacks the owner's ID |
-| A new sign-in provider, or a new address, domain or email field for one | That whoever runs that address can sign in as any member, admins included | Always |
+| A new sign-in provider, or a new address, domain or email field for one | That whoever runs that address can sign in as any member without two-factor sign-in, admins included | Always |
 | A new address for a stored secret, or a test that sends one | That the stored secret goes to that host | The request does not replace that secret, whatever others it replaces |
 | **Loses something for good** | | |
 | Deleting an instance or a project | That it is permanent, and how many other projects lose history, tasks or saved queries with it | `purge`; another project loses some |
@@ -588,8 +590,8 @@ sentence and a row here.
 | Changing a chat app's credentials | Which ones are removed | The request leaves one out |
 | **Breaks something in use** | | |
 | Replacing a service account's key or the directory sync token | That the old one stops working at once | Always |
-| Changing or clearing the external URL | How many MCP connections it ends, and how many sign-in providers stop working: for a new address, the OAuth and OIDC ones until they accept it; with none, all of them, and webhooks too | There is one |
-| Turning an instance's activation off | That queries through its read-only data source fail, and that connections stop using the secret manager | It has one |
+| Changing or clearing the external URL | How many MCP connections it ends. For a new address, how many OAuth and OIDC providers must accept it before people can sign in through them. For none, that every provider and webhook stops working | There is one |
+| Turning an instance's activation off | That queries through its read-only data source fail, and that connections stop using the secret manager | It has one, and the license covers instances one by one |
 | Removing the SharePoint application | How many projects can no longer export to SharePoint | One exports there |
 | Taking a basic permission from a custom role | That someone with only this role can no longer open the console | Someone holds it |
 | Turning off "Allow access grants" | How many active grants stop working | There is one |
