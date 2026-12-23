@@ -254,7 +254,7 @@ export function SQLReviewDetailPage({
         <div className="flex flex-col gap-y-2 items-start md:items-center gap-x-2 justify-center md:flex-row">
           {editingTitle ? (
             <Input
-              className="flex-1 text-xl font-bold"
+              className="flex-1 text-2xl! font-semibold"
               defaultValue={reviewPolicy.name}
               autoFocus
               onBlur={(e) => changeName(e.target.value)}
@@ -265,7 +265,8 @@ export function SQLReviewDetailPage({
             />
           ) : (
             <h1
-              className="flex-1 text-xl font-bold truncate cursor-text px-0.5"
+              className="flex-1 text-2xl font-semibold truncate cursor-text px-0.5"
+              title={reviewPolicy.name}
               onClick={() => {
                 if (hasUpdatePermission) {
                   setEditingTitle(true);

@@ -1,5 +1,6 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import type { ComponentProps } from "react";
+import { typography } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import {
   getLayerRoot,
@@ -75,7 +76,7 @@ function DialogTitle({
   return (
     <BaseDialog.Title
       ref={ref}
-      className={cn("text-lg font-semibold", className)}
+      className={cn(typography.overlayTitle, className)}
       {...props}
     />
   );

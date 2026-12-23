@@ -91,7 +91,7 @@ export function IssueDetailTitleInput() {
       <Input
         size="lg"
         className={[
-          "h-10 w-full bg-transparent text-xl! font-bold text-main transition-colors outline-hidden",
+          "h-10 w-full bg-transparent text-2xl! font-semibold text-main transition-colors outline-hidden",
           "placeholder:text-control-placeholder",
           "caret-main",
           isReadOnly ? "cursor-default" : "cursor-text",
@@ -116,6 +116,7 @@ export function IssueDetailTitleInput() {
         }}
         required
         readOnly={isReadOnly}
+        title={title}
         value={title}
       />
       {isUpdating && (

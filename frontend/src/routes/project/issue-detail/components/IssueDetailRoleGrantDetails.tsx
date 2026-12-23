@@ -96,13 +96,15 @@ export function IssueDetailRoleGrantDetails() {
 
   return (
     <div className="flex flex-col gap-y-4">
-      <h3 className="text-base font-medium">{t("issue.role-grant.details")}</h3>
+      <h3 className="text-base font-semibold">
+        {t("issue.role-grant.details")}
+      </h3>
 
       <div className="flex flex-col gap-y-4 rounded-sm border p-4">
         {requestRoleName && (
           <div className="flex flex-col gap-y-2">
             <span className="text-sm text-control-light">{t("role.self")}</span>
-            <div className="text-base">
+            <div className="text-sm">
               {displayRoleTitleFromList(requestRoleName, roleList)}
             </div>
             <RoleDescription role={requestRoleName} roleList={roleList} />
@@ -161,7 +163,7 @@ export function IssueDetailRoleGrantDetails() {
             </span>
             <div>
               {condition.databaseResources.length === 0 ? (
-                <span className="text-base">
+                <span className="text-sm">
                   {t("issue.role-grant.all-databases")}
                 </span>
               ) : (
@@ -188,7 +190,7 @@ export function IssueDetailRoleGrantDetails() {
           <span className="text-sm text-control-light">
             {t("issue.role-grant.expired-at")}
           </span>
-          <div className="text-base">
+          <div className="text-sm">
             {condition?.expiredTime ? (
               <HumanizeTs
                 mode="operational"

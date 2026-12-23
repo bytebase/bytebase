@@ -292,7 +292,7 @@ export function HistoryPane() {
             <div className="w-full flex items-center justify-between px-2 py-1.5 bg-accent/20">
               <div className="flex items-center gap-x-1.5 text-accent">
                 <Link2 className="size-3.5" />
-                <span className="text-xs font-semibold uppercase tracking-wide">
+                <span className="text-xs font-medium uppercase">
                   {t("sql-editor.opened-from-link")}
                 </span>
               </div>
@@ -313,7 +313,7 @@ export function HistoryPane() {
 
         {showLinkedHistory && recentHistories.length > 0 && (
           <div className="w-full flex items-center px-2 py-1.5 bg-control-bg">
-            <span className="text-xs font-semibold uppercase tracking-wide text-control-placeholder">
+            <span className="text-xs font-medium uppercase text-control-placeholder">
               {t("sql-editor.recent")}
             </span>
           </div>

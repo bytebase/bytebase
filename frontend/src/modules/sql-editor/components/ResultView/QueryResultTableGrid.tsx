@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { typography } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import type { ResultTableColumn, ResultTableRow } from "./types";
 import { useTableResize } from "./useTableResize";
@@ -149,8 +150,9 @@ export const QueryResultTableGrid = forwardRef<
           onResizeStart={(event) => tableResize.onResizeStart(0, event)}
         >
           <div
+            ref={tableResize.indexRef}
             className={cn(
-              "textinfolabel pr-1 opacity-0",
+              "textinfolabel tabular-nums pr-1 opacity-0",
               indexHeaderClassName ?? "pl-1"
             )}
           >
@@ -171,17 +173,23 @@ export const QueryResultTableGrid = forwardRef<
                 : undefined
             }
             className={cn(
-              "px-3 py-1.5 min-w-8 text-left text-xs font-medium text-control-light tracking-wider",
+              "px-3 py-1.5 min-w-8 text-left text-control-light",
+              typography.groupLabel,
               headerClassName?.(columnIndex)
             )}
           >
-            <div className="flex items-center min-w-0 gap-x-1">
+            <div
+              ref={columnIndex === 0 ? tableResize.headerRef : undefined}
+              className="flex items-center min-w-0 gap-x-1"
+            >
               {renderHeader(column, columnIndex)}
             </div>
           </HeaderCell>
         ))}
       </div>
       <div
+        ref={tableResize.cellRef}
+        className={typography.resultValue}
         role="rowgroup"
         style={{
           height: `${virtualizer.getTotalSize()}px`,
@@ -216,7 +224,7 @@ export const QueryResultTableGrid = forwardRef<
             >
               <div
                 className={cn(
-                  "relative flex items-center shrink-0 text-sm text-control leading-5 whitespace-nowrap break-all border-block-border border-r border-b group-even:bg-control-bg/40",
+                  "relative flex items-center shrink-0 font-sans tabular-nums text-sm text-control leading-5 whitespace-nowrap break-all border-block-border border-r border-b group-even:bg-control-bg/40",
                   rowIndexClassName?.(rowIndex)
                 )}
                 data-col-index={0}
@@ -232,7 +240,7 @@ export const QueryResultTableGrid = forwardRef<
                 <div
                   key={`${rowIndex}-${columnIndex + 1}`}
                   className={cn(
-                    "relative shrink-0 text-compact text-control whitespace-nowrap break-all border-block-border border-b group-even:bg-control-bg/40",
+                    "relative shrink-0 text-control whitespace-nowrap break-all border-block-border border-b group-even:bg-control-bg/40",
                     columnIndex < columns.length - 1 && "border-r",
                     cellClassName?.(rowIndex, columnIndex)
                   )}

@@ -174,7 +174,7 @@ describe("ProjectSidebar", () => {
         "text-main",
         "text-sm",
         "leading-5",
-        "font-medium",
+        item?.getAttribute("aria-current") === "page" ? "font-medium" : "font-normal",
         "hover:bg-link-hover",
       ]) {
         expect(item?.classList.contains(className), `${label}: ${className}`).toBe(true);
@@ -187,7 +187,8 @@ describe("ProjectSidebar", () => {
     unmount();
   });
 
-  test("keeps child navigation labels regular and secondary", () => {
+  test("emphasizes only the current child without changing its secondary color", () => {
+    mocks.currentRoute.name = "workspace.project.plan";
     const { container, render, unmount } = renderIntoContainer(
       <ProjectSidebar />
     );
@@ -197,12 +198,11 @@ describe("ProjectSidebar", () => {
       (link) => !["Home", "Issues", "Settings"].includes(link.textContent!.trim())
     );
     expect(childLinks.length).toBeGreaterThan(0);
+    expect(container.querySelector('a[aria-current="page"]')).toHaveClass("font-medium");
     for (const link of childLinks) {
-      for (const className of ["text-control", "font-normal"]) {
-        expect(link.classList.contains(className), link.textContent).toBe(true);
-      }
+      expect(link).toHaveClass("text-control", link.getAttribute("aria-current") === "page" ? "font-medium" : "font-normal");
       expect(link.classList.contains("text-inherit")).toBe(false);
-      expect(link.classList.contains("font-medium")).toBe(false);
+      expect(link.title).toBe(link.textContent);
     }
 
     unmount();

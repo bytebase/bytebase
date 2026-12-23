@@ -3029,7 +3029,7 @@ export function AgentWindow() {
                     />
                   </AgentTooltip>
                 )}
-              <h2 className="truncate text-sm font-medium">
+              <h2 className="truncate text-sm font-semibold">
                 {!preferencesOpen && isMobileWindow && mobileScreen === "chats"
                   ? t("agent.chat-list-label")
                   : !preferencesOpen &&
@@ -3293,7 +3293,7 @@ export function AgentWindow() {
                           <div className="border-b border-block-border px-3 py-3">
                             <div className="flex items-center justify-between gap-x-2">
                               <div className="flex min-w-0 items-center gap-x-1">
-                                <h2 className="truncate text-xs font-semibold uppercase text-control-light">
+                                <h2 className="truncate text-xs font-medium uppercase text-control-light">
                                   {showArchivedOnly
                                     ? t("agent.archived-only-chats")
                                     : t("agent.chat-list-label")}

@@ -3,6 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { typography } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import {
   getLayerRoot,
@@ -210,7 +211,7 @@ function SheetTitle({
   return (
     <BaseDialog.Title
       ref={ref}
-      className={cn("text-lg font-semibold text-control", className)}
+      className={cn(typography.overlayTitle, "text-control", className)}
       {...props}
     />
   );

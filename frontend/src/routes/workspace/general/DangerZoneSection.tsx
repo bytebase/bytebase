@@ -112,7 +112,7 @@ export function DangerZoneSection() {
   return (
     <div className="py-6 lg:flex">
       <div className="text-left lg:w-1/4">
-        <h1 className="text-2xl font-bold">{t("common.danger-zone")}</h1>
+        <h1 className="text-2xl font-semibold">{t("common.danger-zone")}</h1>
       </div>
       <div className="flex-1 mt-4 lg:px-4 lg:mt-0">
         <div className="border border-error-alpha bg-error-alpha rounded-sm divide-y divide-error-alpha">

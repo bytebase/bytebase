@@ -49,7 +49,7 @@ export function ReleaseInfoCard({
   return (
     <div className={cn("flex flex-col gap-y-2", className)}>
       <div className="flex items-center justify-between gap-x-2">
-        <div className="flex items-center gap-x-1 text-base font-medium">
+        <div className="flex items-center gap-x-1 text-sm font-medium">
           <Package className="h-4 w-4" />
           <span className={cn(isDeleted && "text-control-light line-through")}>
             {releaseTitle}

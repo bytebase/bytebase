@@ -515,7 +515,7 @@ export function RulesSection({
         <div
           ref={sourceLabelRef}
           tabIndex={-1}
-          className="text-base font-medium"
+          className="text-base font-semibold"
         >
           {approvalSourceText(source)}
         </div>

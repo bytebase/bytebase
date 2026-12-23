@@ -72,7 +72,7 @@ function getItemClass(item: SidebarItem, currentRouteName: string): string[] {
     item.name === currentRouteName ||
     currentRouteName.startsWith(`${item.name}.`);
   if (isActive) {
-    return ["router-link-active", "bg-link-hover"];
+    return ["router-link-active", "bg-link-hover", "font-medium"];
   }
   return [];
 }
@@ -286,7 +286,7 @@ const parentRouteClass = buttonVariants({
   appearance: "secondary",
   size: "lg",
   className:
-    "group w-full shrink-0 justify-start text-left text-main hover:bg-link-hover",
+    "group w-full shrink-0 justify-start text-left font-normal text-main hover:bg-link-hover",
 });
 const childRouteClass =
   "group flex w-full items-center pl-11 pr-4 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap font-normal text-control";
@@ -388,9 +388,10 @@ export function DashboardSidebar() {
                   name: child.name,
                 }}
                 className={cn(childRouteClass, "no-underline", classes)}
+                title={child.title}
                 aria-current={classes.length > 0 ? "page" : undefined}
               >
-                {child.title}
+                <span className="truncate">{child.title}</span>
               </RouterLink>
             );
           }
@@ -398,10 +399,11 @@ export function DashboardSidebar() {
             return (
               <div
                 key={`${parentIndex}-${j}`}
-                className={`${childRouteClass} cursor-pointer ${classes.join(" ")}`}
+                className={cn(childRouteClass, "cursor-pointer", classes)}
+                title={child.title}
                 onClick={() => onGroupClick(child, `${parentIndex}-${j}`)}
               >
-                {child.title}
+                <span className="truncate">{child.title}</span>
               </div>
             );
           }
@@ -433,6 +435,7 @@ export function DashboardSidebar() {
             name: item.name,
           }}
           className={cn(parentRouteClass, "no-underline", classes)}
+          title={item.title}
           aria-current={classes.length > 0 ? "page" : undefined}
         >
           {Icon && (
@@ -441,7 +444,7 @@ export function DashboardSidebar() {
               aria-hidden="true"
             />
           )}
-          {item.title}
+          <span className="truncate">{item.title}</span>
         </RouterLink>
       );
     }

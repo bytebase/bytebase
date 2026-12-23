@@ -1768,7 +1768,7 @@ function TargetDatabasesSelectPanel({
           ) : (
             <>
               <Table>
-                <thead>
+                <thead className="text-xs">
                   <tr className="border-b">
                     <th className="py-2 px-2 w-8 text-left">
                       <Checkbox

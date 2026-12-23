@@ -81,7 +81,7 @@ export function PlanCheckSection({
   renderTarget,
   renderResultAction,
   includeRunFailure = false,
-  headingClassName = "textlabel uppercase",
+  headingClassName = "text-xs font-medium text-control uppercase",
 }: PlanCheckSectionProps) {
   const { t } = useTranslation();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -94,7 +94,7 @@ export function PlanCheckSection({
 
   return (
     <div className="flex flex-col gap-y-1">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className={headingClassName}>{title ?? t("plan.checks.self")}</h3>
         {canRun && (
           <Button
@@ -345,7 +345,7 @@ export function PlanCheckResultsDrawer({
           ) : filteredResultGroups.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-control-light">
               <CheckCircle className="mb-4 h-12 w-12 opacity-50" />
-              <div className="text-lg">
+              <div className="text-base font-semibold">
                 {selectedStatus !== undefined
                   ? t("plan.checks.no-results-match-filters")
                   : t("plan.checks.no-check-results")}

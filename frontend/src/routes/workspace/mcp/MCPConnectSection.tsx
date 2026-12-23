@@ -188,7 +188,7 @@ export function MCPConnectSection() {
   return (
     <div className="flex flex-col gap-y-3">
       <div className="flex items-center justify-between gap-x-2">
-        <h3 className="text-base font-medium">
+        <h3 className="text-lg font-semibold">
           {t("settings.mcp.connect.title")}
         </h3>
         <GuideLink href={MCP_SETUP_GUIDE_URL}>

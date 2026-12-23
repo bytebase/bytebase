@@ -1,6 +1,12 @@
 @import "tailwindcss";
+@import "@fontsource-variable/zalando-sans";
+@import "@fontsource-variable/roboto-mono";
 
 @theme {
+  --font-sans: "Zalando Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono:
+    "Roboto Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-lg: 8px;
@@ -352,11 +358,11 @@
   }
 
   .outline-title {
-    @apply text-main w-full items-center text-xs leading-5 font-semibold focus:outline-hidden select-none tracking-wider;
+    @apply text-main w-full items-center text-xs font-medium focus:outline-hidden select-none;
   }
 
   .outline-title.toplevel {
-    @apply text-control-light text-sm font-normal tracking-tight;
+    @apply text-control-light text-sm font-normal;
   }
 
   .outline-title.collapsible {

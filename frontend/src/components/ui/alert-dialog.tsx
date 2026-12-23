@@ -1,5 +1,6 @@
 import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
 import type { ComponentProps } from "react";
+import { typography } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import {
   getLayerRoot,
@@ -68,7 +69,7 @@ function AlertDialogTitle({
   return (
     <BaseAlertDialog.Title
       ref={ref}
-      className={cn("text-lg font-semibold", className)}
+      className={cn(typography.overlayTitle, className)}
       {...props}
     />
   );

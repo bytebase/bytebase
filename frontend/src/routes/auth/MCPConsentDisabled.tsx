@@ -34,7 +34,7 @@ export function MCPConsentDisabled({
   return (
     <div className="flex flex-col gap-6">
       <div className="text-center text-balance flex flex-col gap-2">
-        <h1 className="text-xl font-semibold text-main">
+        <h1 className="text-2xl font-semibold text-main">
           {t("oauth2.consent.mcp.disabled.title")}
         </h1>
         <p className="text-control">

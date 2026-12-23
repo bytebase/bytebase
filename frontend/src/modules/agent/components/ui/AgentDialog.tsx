@@ -5,6 +5,7 @@ import {
   LAYER_BACKDROP_CLASS,
   LAYER_SURFACE_CLASS,
 } from "@/components/ui/layer";
+import { typography } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 
 export const AgentDialog = BaseDialog.Root;
@@ -63,7 +64,7 @@ export function AgentDialogTitle({
   return (
     <BaseDialog.Title
       ref={ref}
-      className={cn("text-lg font-semibold", className)}
+      className={cn(typography.overlayTitle, className)}
       {...props}
     />
   );

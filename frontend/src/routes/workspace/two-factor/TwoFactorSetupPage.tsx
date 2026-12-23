@@ -351,7 +351,7 @@ export function TwoFactorSetupPage({ cancelAction }: TwoFactorSetupPageProps) {
                   time: timeRemaining,
                 })}
           </Alert>
-          <p className="text-2xl">
+          <p className="text-lg font-semibold">
             {t("two-factor.setup-steps.setup-auth-app.scan-qr-code.self")}
           </p>
           <p>

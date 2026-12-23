@@ -1,5 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 
+export const typography = {
+  overlayTitle: "text-lg font-semibold",
+  groupLabel: "text-xs font-medium",
+  resultValue: "font-mono text-compact font-normal",
+} as const;
+
 export const tableStyles = stylex.create({
   cellContent: {
     minHeight: 24,
@@ -12,8 +18,8 @@ export const controlSize = {
     minHeight: 24,
     paddingInline: 6,
     paddingBlock: 4,
-    fontSize: 12,
-    lineHeight: "16px",
+    fontSize: "var(--text-xs)",
+    lineHeight: "var(--text-xs--line-height)",
     gap: 6,
     iconSize: 14,
   },
@@ -22,8 +28,8 @@ export const controlSize = {
     minHeight: 28,
     paddingInline: 8,
     paddingBlock: 6,
-    fontSize: 12,
-    lineHeight: "16px",
+    fontSize: "var(--text-xs)",
+    lineHeight: "var(--text-xs--line-height)",
     gap: 6,
     iconSize: 16,
   },
@@ -32,8 +38,8 @@ export const controlSize = {
     minHeight: 32,
     paddingInline: 12,
     paddingBlock: 6,
-    fontSize: 13,
-    lineHeight: "20px",
+    fontSize: "var(--text-compact)",
+    lineHeight: "var(--text-compact--line-height)",
     gap: 6,
     iconSize: 16,
   },
@@ -42,8 +48,8 @@ export const controlSize = {
     minHeight: 40,
     paddingInline: 16,
     paddingBlock: 8,
-    fontSize: 14,
-    lineHeight: "20px",
+    fontSize: "var(--text-sm)",
+    lineHeight: "var(--text-sm--line-height)",
     gap: 8,
     iconSize: 20,
   },
@@ -304,28 +310,28 @@ const formStyles = stylex.create({
   },
   fieldTitle: {
     color: "rgb(var(--color-main))",
-    fontSize: 16,
-    fontWeight: 600,
-    lineHeight: "24px",
+    fontSize: "var(--text-base)",
+    fontWeight: "var(--font-weight-semibold)",
+    lineHeight: "var(--text-base--line-height)",
   },
   fieldDescription: {
     color: "rgb(var(--color-control-placeholder))",
-    fontSize: 14,
-    lineHeight: "20px",
+    fontSize: "var(--text-sm)",
+    lineHeight: "var(--text-sm--line-height)",
   },
   label: {
     alignItems: "center",
     color: "rgb(var(--color-control))",
     columnGap: 4,
     display: "inline-flex",
-    fontSize: 14,
-    fontWeight: 500,
-    lineHeight: "20px",
+    fontSize: "var(--text-sm)",
+    fontWeight: "var(--font-weight-medium)",
+    lineHeight: "var(--text-sm--line-height)",
   },
   error: {
     color: "rgb(var(--color-error))",
-    fontSize: 12,
-    lineHeight: "16px",
+    fontSize: "var(--text-xs)",
+    lineHeight: "var(--text-xs--line-height)",
   },
   section: {
     paddingBlock: 24,
@@ -367,14 +373,14 @@ const formStyles = stylex.create({
   },
   sectionTitle: {
     color: "rgb(var(--color-main))",
-    fontSize: 24,
-    fontWeight: 700,
-    lineHeight: "32px",
+    fontSize: "var(--text-2xl)",
+    fontWeight: "var(--font-weight-semibold)",
+    lineHeight: "var(--text-2xl--line-height)",
   },
   sectionDescription: {
     color: "rgb(var(--color-control-light))",
-    fontSize: 14,
-    lineHeight: "20px",
+    fontSize: "var(--text-sm)",
+    lineHeight: "var(--text-sm--line-height)",
   },
   singleColumnSection: {
     display: "flex",
@@ -502,6 +508,7 @@ const stickyActionFooterStyles = stylex.create({
   content: {
     alignItems: "center",
     display: "flex",
+    flexWrap: "wrap",
     justifyContent: "space-between",
   },
   side: {
@@ -510,6 +517,7 @@ const stickyActionFooterStyles = stylex.create({
   },
   right: {
     columnGap: 8,
+    marginInlineStart: "auto",
   },
 });
 
@@ -552,7 +560,7 @@ const rowBaseStyles = stylex.create({
     color: "rgb(var(--color-control))",
     cursor: "pointer",
     display: "flex",
-    lineHeight: "20px",
+    lineHeight: "var(--text-sm--line-height)",
     minWidth: 0,
     position: "relative",
     textAlign: "start",
@@ -604,14 +612,14 @@ export const listRowStateClassName = [
 const rowSizeStyles = stylex.create({
   sm: {
     columnGap: 8,
-    fontSize: 14,
+    fontSize: "var(--text-sm)",
     minHeight: 32,
     paddingBlock: 6,
     paddingInline: 8,
   },
   md: {
     columnGap: 8,
-    fontSize: 14,
+    fontSize: "var(--text-sm)",
     minHeight: 36,
     paddingBlock: 8,
     paddingInline: 12,
@@ -646,12 +654,6 @@ const denseFormStyles = stylex.create({
     width: "100%",
   },
   content: { minWidth: 0 },
-  title: {
-    color: "rgb(var(--color-main))",
-    fontSize: 16,
-    lineHeight: "24px",
-    fontWeight: 600,
-  },
 });
 export function denseFormSectionStyle() {
   return denseFormStyles.section;
@@ -666,5 +668,5 @@ export function denseFormContentStyle() {
   return denseFormStyles.content;
 }
 export function denseFormTitleStyle() {
-  return denseFormStyles.title;
+  return formStyles.fieldTitle;
 }

@@ -2,6 +2,29 @@ import { describe, expect, test } from "vitest";
 import { scanCssSource, scanSource } from "./check-ui-guideline.mjs";
 
 describe("check-ui-guideline", () => {
+  test.each([
+    ["text-xl!", "no-off-scale-type"],
+    ["text-3xl/9", "no-off-scale-type"],
+    ["tracking-tighter", "no-negative-tracking"],
+    ["hover:tracking-[-0.01em]", "no-negative-tracking"],
+    ["2xl:text-base", "no-viewport-type"],
+    ["md:text-sm!", "no-viewport-type"],
+  ])("rejects typography outside the hierarchy: %s", (token, rule) => {
+    const path = "src/Title.tsx";
+    expect(scanSource(`<h2 className="${token}" />`, path)).toEqual([
+      { path, rule, token, count: 1 },
+    ]);
+  });
+
+  test("allows role sizes, coarse pointer fields, and responsive layout", () => {
+    expect(
+      scanSource(
+        `<div className="text-2xl! font-semibold md:text-left"><Field className="text-sm pointer-coarse:text-base" /></div>`,
+        "src/Title.tsx"
+      )
+    ).toEqual([]);
+  });
+
   test.each(["Alert", "ProjectPageInfo", "WorkspacePageInfo", "NeonWarning"])(
     "rejects %s action rows outside the actions prop",
     (tag) => {

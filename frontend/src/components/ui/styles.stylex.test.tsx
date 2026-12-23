@@ -79,13 +79,15 @@ describe("StyleX common UI style contracts", () => {
   });
 
   test.each([
-    ["xs", 24, 6, 4, 12, "16px", 14, 6],
-    ["sm", 28, 8, 6, 12, "16px", 16, 6],
-    ["md", 32, 12, 6, 13, "20px", 16, 6],
-    ["lg", 40, 16, 8, 14, "20px", 20, 8],
-  ] as const)("keeps the %s control measurements together", (size, height, paddingInline, paddingBlock, fontSize, lineHeight, iconSize, gap) => {
+    ["xs", 24, 6, 4, "xs", 14, 6],
+    ["sm", 28, 8, 6, "xs", 16, 6],
+    ["md", 32, 12, 6, "compact", 16, 6],
+    ["lg", 40, 16, 8, "sm", 20, 8],
+  ] as const)("keeps the %s control measurements together", (size, height, paddingInline, paddingBlock, text, iconSize, gap) => {
     expect(controlSize[size]).toEqual({
-      height, minHeight: height, paddingInline, paddingBlock, fontSize, lineHeight, iconSize, gap,
+      height, minHeight: height, paddingInline, paddingBlock, iconSize, gap,
+      fontSize: `var(--text-${text})`,
+      lineHeight: `var(--text-${text}--line-height)`,
     });
   });
 

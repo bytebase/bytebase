@@ -69,9 +69,7 @@ export function SelectionCopyTooltips() {
                 {isMac ? (
                   <span className="text-base leading-none">⌘</span>
                 ) : (
-                  <span className="tracking-tighter text-xs leading-none">
-                    Ctrl
-                  </span>
+                  <span className="text-xs leading-none">Ctrl</span>
                 )}
                 C
               </Button>

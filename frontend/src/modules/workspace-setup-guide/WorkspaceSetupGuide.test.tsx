@@ -470,7 +470,7 @@ describe("WorkspaceSetupGuide", () => {
     expect(screen.getByTestId("product-model-sheet")).toBeVisible();
   });
 
-  test("uses medium density below the 2xl breakpoint", () => {
+  test("changes spacing but keeps step typography at the 2xl breakpoint", () => {
     render(<WorkspaceSetupGuide />);
 
     const title = screen.getByText("workspace-setup-guide.getting-started");
@@ -484,7 +484,8 @@ describe("WorkspaceSetupGuide", () => {
       "2xl:px-3",
       "2xl:py-2"
     );
-    expect(firstStep).toHaveClass("text-sm", "2xl:text-base");
+    expect(firstStep).toHaveClass("text-sm", "font-medium");
+    expect(firstStep).not.toHaveClass("2xl:text-base");
   });
 
   test("uses the compact step navigator only when the step list overflows", async () => {
@@ -549,11 +550,9 @@ describe("WorkspaceSetupGuide", () => {
       "data-size",
       "sm"
     );
-    expect(screen.getByTestId("active-action")).toHaveClass(
-      "2xl:h-8",
-      "2xl:px-3",
-      "2xl:text-compact"
-    );
+    const action = screen.getByTestId("active-action");
+    expect(action).toHaveClass("2xl:h-8", "2xl:px-3");
+    expect(action).not.toHaveClass("2xl:text-sm", "2xl:text-compact");
 
     const viewport = screen.getByTestId("guide-step-viewport");
     const measurement = screen.getByTestId("guide-step-measurement");

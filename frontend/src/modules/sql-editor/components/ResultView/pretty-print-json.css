@@ -30,7 +30,7 @@ ol.json-lines > li {
   padding: 0px;
 }
 ol.json-lines > li::marker {
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-weight: normal;
 }
 .json-key,

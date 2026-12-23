@@ -292,6 +292,9 @@ describe("RuleTable", () => {
     expect(operationsCell?.className).toContain("align-top");
     expect(operationsCell?.className).toContain("pt-4");
 
+    const category = container.querySelector("h2");
+    expect(category?.textContent).toBe("All");
+    expect(category?.classList.contains("text-lg")).toBe(true);
     const title = container.querySelector(
       'tbody tr[data-sql-review-rule-view="desktop"] td:nth-child(2) span'
     );

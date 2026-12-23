@@ -745,7 +745,7 @@ export function NeonImportForm({
       <h1
         data-step-heading
         tabIndex={-1}
-        className="text-lg font-semibold leading-7 text-balance text-main focus:outline-hidden"
+        className="text-lg font-semibold text-balance text-main focus:outline-hidden"
       >
         {title}
       </h1>

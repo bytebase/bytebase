@@ -346,7 +346,7 @@ export function Combobox(props: ComboboxProps) {
                     {group.label && (
                       <div
                         role="presentation"
-                        className="px-3 py-1.5 text-xs font-medium text-control-light uppercase tracking-wide bg-control-bg"
+                        className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg"
                       >
                         {group.label}
                       </div>

@@ -457,7 +457,9 @@ function SeatForm({
                 <span className="font-semibold">
                   {t("subscription.plan.cloud.monthly")}
                 </span>
-                <span className="text-2xl font-bold">{monthlyTotal}</span>
+                <span className="text-2xl font-semibold tabular-nums">
+                  {monthlyTotal}
+                </span>
               </div>
             </div>
           )}

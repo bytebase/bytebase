@@ -70,7 +70,7 @@ export function InfoPanel({
           onTransitionEnd={handleTransitionEnd}
         >
           <SheetHeader className="px-4 py-3">
-            <SheetTitle className="truncate text-sm">{title}</SheetTitle>
+            <SheetTitle className="truncate">{title}</SheetTitle>
           </SheetHeader>
           <SheetBody className="px-4 py-4">{children}</SheetBody>
         </SheetContent>

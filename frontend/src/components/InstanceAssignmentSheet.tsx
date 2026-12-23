@@ -236,9 +236,9 @@ export function InstanceAssignmentSheet({
               </span>
               <LearnMoreLink href="https://docs.bytebase.com/administration/license?source=console" />
             </div>
-            <div className="mt-1 flex items-center gap-x-2 text-4xl">
+            <div className="mt-1 flex items-center gap-x-2 text-2xl font-semibold tabular-nums">
               <span>{activatedInstanceCount}</span>
-              <span className="text-xl text-control-light">/</span>
+              <span className="text-control-light">/</span>
               <span>{totalLicenseCount}</span>
             </div>
           </div>
@@ -249,7 +249,7 @@ export function InstanceAssignmentSheet({
 
           <div className="overflow-x-auto rounded-sm border border-control-border">
             <Table className="min-w-[36rem]">
-              <thead>
+              <thead className="text-xs">
                 <tr className="border-b border-control-border bg-control-bg text-left">
                   {canManageSubscription && <th className="w-12 px-4 py-2" />}
                   <th className="px-4 py-2 font-medium">{t("common.name")}</th>

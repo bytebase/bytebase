@@ -665,7 +665,9 @@ describe("ToolCallCard", () => {
     const grid = container.querySelector("[data-query-result-table-grid]");
     expect(grid).not.toBeNull();
     expect(grid?.querySelectorAll('[role="columnheader"]')).toHaveLength(3);
-    expect(grid?.querySelector('[data-col-index="1"]')).toHaveClass("text-compact");
+    const values = grid?.querySelector('[role="rowgroup"]');
+    expect(values).toHaveClass("font-mono", "text-compact");
+    expect(values?.querySelector('[data-col-index="1"]')).not.toHaveClass("text-sm");
     expect(grid?.textContent).toContain("Ada");
     expect(grid?.textContent).toContain("Grace");
     expect(container.querySelector("pre")).toBeNull();
