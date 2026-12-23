@@ -877,10 +877,8 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
           const panel = toggle && toggle.nextElementSibling;
           const box = panel ? panel.getBoundingClientRect() : undefined;
           const bottom = Math.min(footer.getBoundingClientRect().top, innerHeight);
-          // Not a loading spinner, which never ends.
-          const running = card
-            .getAnimations({ subtree: true })
-            .filter((move) => move.effect!.getTiming().iterations !== Infinity);
+          // A loading spinner counts too: what it waits for will move the card.
+          const running = card.getAnimations({ subtree: true });
           const nodeOf = (move: Animation) =>
             (move.effect as KeyframeEffect).target as HTMLElement;
           const moving = running
@@ -897,7 +895,8 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
               card:
                 Math.min(card.getBoundingClientRect().bottom, innerHeight) -
                 Math.max(card.getBoundingClientRect().top, 0),
-            row: el.getBoundingClientRect().top,
+            // The label, whose text can wrap and move the control inside it.
+            row: (el.closest("label") ?? el).getBoundingClientRect().top,
             moves: moving.length,
             // How much of a moving box its content leaves empty.
             empty: Math.max(
@@ -962,10 +961,26 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
   const size = moveOf((frame) => frame.size);
   return {
     ...size,
-    ms: size.heights.at(-1)?.[0] ?? 0,
+    // The longest move, without the time spent waiting for an answer.
+    ms: size.heights.reduce(
+      ({ from, last, longest }, [at]) => {
+        const start = at - last > 100 ? at : from;
+        return { from: start, last: at, longest: Math.max(longest, at - start) };
+      },
+      { from: 0, last: 0, longest: 0 }
+    ).longest,
     card: moveOf((frame) => frame.card),
     slide: moveOf((frame) => frame.row),
     row: Math.max(...frames.map(({ row }) => Math.abs(row - frames[0].row))),
+    // How much further the row went down in a frame than the fold shrank.
+    slip: Math.max(
+      ...frames
+        .slice(1)
+        .map(
+          ({ row, size }, i) =>
+            row - frames[i].row - Math.max(0, frames[i].size - size)
+        )
+    ),
     moves: Math.max(...frames.map(({ moves }) => moves)),
     empty: Math.max(...frames.map(({ empty }) => empty)),
     fades: [...new Set(frames.flatMap(({ fades }) => fades))],
@@ -1080,14 +1095,85 @@ test.describe("OAuth2 consent, motion", () => {
         scrollTo(0, 0);
         el.scrollIntoView({ block: "start" });
       });
-      const { slide } = await framesOf(page, target, projects);
-      const seen = JSON.stringify(slide);
+      const { slide, slip } = await framesOf(page, target, projects);
+      const seen = JSON.stringify({ slide, slip });
       // What is left is shorter than the offset, so the switch has to go down.
       expect(slide.change, seen).toBeGreaterThan(8);
       expect(slide.back, seen).toBeGreaterThanOrEqual(-1);
       expect(slide.pace, seen).toBeLessThan(0.022);
+      expect(slip, seen).toBeLessThanOrEqual(1);
     });
   }
+
+  test("D22: names that arrive as the picks close up do not cut the move short", async ({
+    page,
+  }) => {
+    let projectsNow = PROJECTS;
+    let names = Promise.resolve();
+    await changeAnswer(
+      page,
+      "ProjectService/SearchProjects",
+      SearchProjectsResponseSchema,
+      (list) => {
+        if (list.projects.some(({ name }) => name.startsWith(DEFAULT_PROJECT)))
+          return;
+        list.projects = projectsNow;
+        list.nextPageToken = "";
+      }
+    );
+    await page.route(/ProjectService\/SearchProjects/, async (route) => {
+      await names;
+      await route.fallback();
+    });
+    await openConsent(page, {
+      width: 1280,
+      height: 800,
+      reducedMotion: "no-preference",
+    });
+    const projects = projectsToggle(page, enUS);
+    await framesOf(page, projects, projects);
+    const target = cardOf(page).getByRole("switch");
+    await target.click();
+    const { add } = enUS.settings.mcp.policy.projects;
+    await page.getByRole("button", { name: add, exact: true }).click();
+    const panel = page.getByRole("dialog", { name: add });
+    await expect(panel.getByRole("checkbox").first()).toBeVisible();
+    await panel.evaluate((el) => {
+      for (const box of el.querySelectorAll<HTMLElement>('[role="checkbox"]'))
+        box.click();
+    });
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await target.evaluate((el) => el.scrollIntoView({ block: "start" }));
+
+    // The names come while the picks are held halfway.
+    projectsNow = PROJECTS.slice(0, 5);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    names = promise;
+    await page.exposeFunction("sendNames", () => resolve());
+    await target.evaluate((el) =>
+      el.addEventListener("click", () => {
+        const hold = () => {
+          const move = el
+            .closest('[data-testid="oauth2-consent-card"]')!
+            .getAnimations({ subtree: true })
+            .find(({ id }) => id === "mcp-consent-move");
+          if (!move || Number(move.currentTime) < 40) {
+            requestAnimationFrame(hold);
+            return;
+          }
+          move.pause();
+          (window as unknown as { sendNames: () => void }).sendNames();
+        };
+        requestAnimationFrame(hold);
+      })
+    );
+    const move = await framesOf(page, target, projects);
+    const seen = JSON.stringify(move);
+    expect(move.change, seen).toBeGreaterThan(8);
+    // The page may run out of offset as the picks close up, but not before.
+    expect(move.slip, seen).toBeLessThanOrEqual(1);
+  });
 
   test("D22: a scrollbar that comes or goes does not cut a move short", async ({
     playwright,
@@ -1117,7 +1203,17 @@ test.describe("OAuth2 consent, motion", () => {
         const width = () => bodyOf(page).evaluate((el) => el.clientWidth);
         const projects = projectsToggle(page, enUS);
         const wide = await width();
-        await framesOf(page, projects, projects);
+        await projects.click();
+        // Open, with only the spinner still turning.
+        await expect
+          .poll(() =>
+            cardOf(page).evaluate((el) =>
+              el
+                .getAnimations({ subtree: true })
+                .map((move) => move.effect!.getTiming().iterations)
+            )
+          )
+          .toEqual([Infinity]);
         expect(await width()).toBe(wide);
         const heading = cardOf(page).getByRole("heading", { level: 1 });
         await heading.evaluate((el) =>
@@ -1203,6 +1299,10 @@ test.describe("OAuth2 consent, motion", () => {
       expect(moves).toEqual(
         reducedMotion === "reduce" ? [] : ["opacity 150ms", "scale 150ms"]
       );
+      // An answer still under way would fail the next test.
+      await expect(
+        page.getByRole("dialog").getByRole("checkbox").first()
+      ).toBeVisible();
     });
   }
 

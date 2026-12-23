@@ -59,18 +59,23 @@ function moveTogether() {
   const seen = changes.map((change) => {
     const { top, height } = change.panel.getBoundingClientRect();
     const room = Math.max(0, change.edge() - top);
-    return { ...change, from: Math.min(height, room), clipped: height > room };
+    const from = Math.min(height, room);
+    return { ...change, painted: height, from, clipped: height > room };
   });
   changes = [];
-  for (const { moveRef } of seen) moveRef.current?.cancel();
+  for (const { panel, painted, moveRef } of seen) {
+    // Until now a move that was under way kept it at this height.
+    panel.style.height = `${painted}px`;
+    moveRef.current?.cancel();
+  }
 
   // No one sees the end of these move.
   const unseen = seen.filter((it) => it.clipped && it.height > it.from);
   for (const { panel } of unseen) panel.style.height = "";
 
   const moving = seen.filter((it) => !unseen.includes(it));
-  // What shrinks keeps its old height here: laid out shorter for a moment, the
-  // page would lose its scroll offset.
+  // What shrinks keeps its painted height here: laid out shorter for a moment,
+  // the page would lose its scroll offset.
   const growing = moving.filter((it) => it.height > it.from);
   for (const { panel, height } of growing) panel.style.height = `${height}px`;
   const moves = moving.map((it) => {

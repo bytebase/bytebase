@@ -217,6 +217,29 @@ describe("MCPConsentPanel", () => {
     expect([...panels].map(({ style }) => style.height)).toEqual(["", ""]);
   });
 
+  test("keeps the height it has got to when it shrinks again during a move", async () => {
+    size.height = 400;
+    await show(true);
+    const panel = container.querySelector<HTMLElement>(".transition-opacity")!;
+    const cancelled: string[] = [];
+    Object.assign(HTMLElement.prototype, {
+      animate: ({ height }: { height: string[] }) => {
+        moves.push(height);
+        return { cancel: () => cancelled.push(panel.style.height) };
+      },
+    });
+    await resizeTo({ height: 60 });
+    midMove = 300;
+    await resizeTo({ height: 200 });
+    // Without the move, only its style keeps it from being laid out shorter.
+    expect(cancelled).toEqual(["300px"]);
+    expect(moves).toEqual([
+      ["400px", "60px"],
+      ["300px", "200px"],
+    ]);
+    expect(panel.style.height).toBe("");
+  });
+
   test("does not move an end that is past the window before and after", async () => {
     size.height = window.innerHeight + 500;
     await show(true);
