@@ -125,7 +125,7 @@ These requests to served methods are refused too, the first three by W7:
 | `SavedQueryService/SetSavedQueryPolicy` on a query someone else created, which a custom role can allow | Other people's SQL |
 | Reading or changing the MCP access policy through `SettingService`: the mode, the allowed projects and the confirmations people may skip | Not a group. Decision 18. MCP cannot read it today either |
 | A rollout of a release's plan that has no issue, in a project that requires approval | Not a group. MCP refuses it today, and still does |
-| `allow_missing` on any method that takes it, with three exceptions: the first masking rules; every save by the two masking exemption tools, which always send it; and `UpdateSetting`, which has no create method and whose form shows the whole value | Not a group. It turns an update into a create that sets fields outside the mask. The create method does the same, and its form shows them all |
+| `allow_missing` on any method that takes it, with four exceptions: `UpdatePlan`, `UpdateIssue` and `UpdateIssueComment`, as today, though an access or role request still cannot be filed that way; the first masking rules; every save by the two masking exemption tools, which always send it; and `UpdateSetting`, which has no create method and whose form shows the whole value | Not a group. It turns an update into a create that sets fields outside the mask. The create method does the same, and its form shows them all. Creating a plan, an issue for a database change or a comment never asks, so there it hides nothing |
 | `UpdateInstance` or `BatchUpdateInstances` with data sources | Not a group. It replaces the whole list and erases each password the request leaves out. `AddDataSource`, `UpdateDataSource` and `RemoveDataSource` change one at a time |
 
 What depends on stored data, such as a last binding or a query's creator, is
@@ -313,7 +313,7 @@ groups".
 | `DatabaseService/UpdateDatabase`, `BatchUpdateDatabases` | `manage_databases`, for the project, the environment and labels | Project |
 | `DatabaseGroupService/CreateDatabaseGroup`, `UpdateDatabaseGroup`, `DeleteDatabaseGroup` | `manage_databases` | Project |
 
-Four of these answers are not obvious:
+Some of these answers are not obvious:
 
 - **Labels on a database ask.** A database group can select by label (`databaseGroupCELAttributes`
   in `backend/common/cel.go`), so a label can add a database to a change. Labels on an instance do
@@ -322,6 +322,15 @@ Four of these answers are not obvious:
   every instance.
 - **Restoring an instance asks.** Archiving a workspace instance turns its activation off, and a
   restore does not turn it on, so its data can come back unmasked. The form says so.
+- **A new environment reaches more databases than the request names.** A database with no
+  environment of its own takes its instance's, and with it that environment's approval and rollout
+  rules. So the form for an instance's environment says how many databases move with it, and the
+  form that changes or clears a database's own shows the environment it ends up in.
+- **A connection is tested before it is saved.** `UpdateDataSource` saves a wrong password without
+  an error, and the next query fails. So once the user confirms a new instance, a new data source or
+  a change to one, the tool sends the request with `validate_only` first, and saves nothing if it
+  cannot connect, as for a new instance today. An import already tests each instance. The console
+  can still save a connection that fails, after a warning.
 - **A new connection is refused under selected projects.** It can point at a server that holds a
   left out project's data. `CreateInstance` is refused for the same reason today.
 
@@ -678,8 +687,9 @@ One pull request, by the plan's rule. It changes:
 - **Project limit.** An entry per method in `backend/api/v1/mcp_project_limit.go`. A served method
   with none is refused. The shared-instance check reads only sync requests today, and learns to find
   the instance in the new ones.
-- **Tools.** The generic path in `administer_workspace`, its catalog merge, and shorter
-  descriptions. What an agent needs to know about one operation moves to the notes in `search_api`.
+- **Tools.** The generic path in `administer_workspace`, its connection test, its catalog merge, and
+  shorter descriptions. What an agent needs to know about one operation moves to the notes in
+  `search_api`.
 - **Handlers.** `ActivateAccessGrant`'s check; `GetTaskRunSession`'s; the stored-value check for
   each replacement above; the environment check under selected projects; the masking salts, on reads
   and writes; `mcpReadableSettings` grows to every setting but the MCP access policy;
@@ -719,7 +729,8 @@ methods.
   words to 48 characters. A stored secret never appears in a form, a result or an audit entry; a new
   key or token appears in its own result and nowhere else. A replacement on the generic path names
   what it removes, in the message and not only in the list under the choice. A client without forms
-  is refused with the console's link, except for a direct statement.
+  is refused with the console's link, except for a direct statement. An instance's new environment
+  counts the databases that have none of their own, and clearing a database's names its instance's.
 - **Selected projects.** Each entry, with a request for an allowed project, one left out, and one
   that spans both. Removing an environment that a left out project's database is in. Every people,
   role and sign-in change, served.
@@ -735,12 +746,14 @@ methods.
   without; a role request whose title misstates the grant; `validate_only` on a removed environment
   and, with a confirmation, on the approval rules, which changes nothing; a policy whose name and
   type disagree; creating a policy that exists; the role for CI granted to an identity that already
-  existed, which is a member change; an environment removed; every setting read with no secret in
-  it; the query history listed by a project owner, in their project and in another; saved queries
-  listed by a role that may only list them; a fallback rule confirmed under one name only, which is
-  refused; a webhook test that fails, with no address in its audit entry; a project's first review
-  rule policy, without `SYNTAX`, whose form says that every rule goes off; approval rules changed
-  for one source, for the fallback, and by a removal, each needing its rows; the audit log, the same
-  over both.
+  existed, which is a member change; an environment removed; a data source added or changed with a
+  wrong password, which saves nothing; `allow_missing` on a missing plan, issue and comment, served
+  without asking, and on an issue that is an access or role request, refused; every setting read
+  with no secret in it; the query history listed by a project owner, in their project and in
+  another; saved queries listed by a role that may only list them; a fallback rule confirmed under
+  one name only, which is refused; a webhook test that fails, with no address in its audit entry; a
+  project's first review rule policy, without `SYNTAX`, whose form says that every rule goes off;
+  approval rules changed for one source, for the fallback, and by a removal, each needing its rows;
+  the audit log, the same over both.
 - **By hand**, in one client with forms and one without: classify columns across tables, delete a
   project, rotate a service account key.
