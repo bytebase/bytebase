@@ -167,14 +167,15 @@ func configureGrpcRouters(
 
 	// The first-listed interceptor is outermost. Audit wraps ACL, so a call ACL
 	// refuses is still streamed to the stdout audit log. Auth stays outside
-	// audit: it populates the identity and workspace every row needs. ACL stays
-	// last on both chains, because its admission is what the audit interceptor
-	// reads as the call reaching its handler.
+	// audit: it populates the identity and workspace every row needs. Validation
+	// stays inside audit, so the row of a refused call keeps a request that is
+	// also invalid. ACL stays last on both chains, because its admission is what
+	// the audit interceptor reads as the call reaching its handler.
 	connectServer := connect.NewServer(
 		apiv1.ErrorInterceptor,
-		validateInterceptor,
 		auth.New(stores, secret, licenseService, bus, profile).Intercept,
 		apiv1.NewAuditInterceptor(stores, secret, profile).Intercept,
+		validateInterceptor,
 		apiv1.NewACLInterceptor(stores, secret, iamManager, profile).Intercept,
 	)
 	registerServices(connectServer)
@@ -193,9 +194,9 @@ func configureGrpcRouters(
 	// allowed. The limit reads the setting the gate stamps.
 	internalMCPServer := connect.NewServer(
 		apiv1.ErrorInterceptor,
-		validateInterceptor,
 		auth.NewInternalMCPAuthInterceptor(stores, secret, profile).Intercept,
 		apiv1.NewAuditInterceptor(stores, secret, profile).Intercept,
+		validateInterceptor,
 		apiv1.NewInternalMCPGateInterceptor(stores),
 		apiv1.NewMCPProjectLimitInterceptor(stores),
 		apiv1.NewACLInterceptor(stores, secret, iamManager, profile).Intercept,
@@ -333,8 +334,9 @@ func configureGrpcRouters(
 
 	// Register Connect RPC handlers
 	connectMux := http.NewServeMux()
+	connecthttp.Mount(connectMux, connectServer, unlimitedRead)
+	connecthttp.Mount(connectMux, reflectionServer)
 	for _, server := range []*connect.Server{connectServer, reflectionServer} {
-		connecthttp.Mount(connectMux, server, unlimitedRead)
 		for _, service := range serviceNames(server) {
 			e.Any("/"+service+"/*", echo.WrapHandler(connectMux))
 		}

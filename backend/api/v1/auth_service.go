@@ -219,7 +219,7 @@ func convertToLoginIdentityProvider(identityProvider *store.IdentityProviderMess
 
 // Login is the auth login method including SSO.
 func (s *AuthService) Login(ctx context.Context, req *v1pb.LoginRequest) (*v1pb.LoginResponse, error) {
-	info, _ := connect.CallInfoForServerContext(ctx)
+	info := serverCallInfo(ctx)
 	request := req
 	mfaSecondLogin := request.GetMfaTempToken() != ""
 	// Resolve the audit workspace before authentication so failures for unknown
@@ -337,7 +337,7 @@ func (s *AuthService) needResetPassword(ctx context.Context, user *store.UserMes
 // - If the user's email was pre-invited to a workspace, joins that workspace.
 // - Otherwise, creates a new workspace with the user as admin.
 func (s *AuthService) Signup(ctx context.Context, req *v1pb.SignupRequest) (*v1pb.LoginResponse, error) {
-	info, _ := connect.CallInfoForServerContext(ctx)
+	info := serverCallInfo(ctx)
 	request := req
 	email := common.NormalizeEmail(request.Email)
 	if email == "" {
@@ -526,7 +526,7 @@ func (s *AuthService) createSignupWorkspace(ctx context.Context, email, title st
 
 // Logout is the auth logout method.
 func (s *AuthService) Logout(ctx context.Context, _ *v1pb.LogoutRequest) (*emptypb.Empty, error) {
-	info, _ := connect.CallInfoForServerContext(ctx)
+	info := serverCallInfo(ctx)
 	resp := &emptypb.Empty{}
 	s.clearSessionAndSetCookies(ctx, info, common.GetWorkspaceIDFromContext(ctx))
 	return resp, nil
@@ -547,7 +547,7 @@ func (s *AuthService) clearSessionAndSetCookies(ctx context.Context, info *conne
 
 // Refresh exchanges a refresh token for new access and refresh tokens.
 func (s *AuthService) Refresh(ctx context.Context, _ *v1pb.RefreshRequest) (*v1pb.RefreshResponse, error) {
-	info, _ := connect.CallInfoForServerContext(ctx)
+	info := serverCallInfo(ctx)
 	refreshToken := auth.GetRefreshTokenFromCookie(info.RequestHeader())
 	if refreshToken == "" {
 		return nil, connect.NewError(connect.CodeUnauthenticated, "refresh token not found")
@@ -920,7 +920,7 @@ func (s *AuthService) resolveWorkspaceForLogin(ctx context.Context, user *store.
 
 // SwitchWorkspace switches the current user's active workspace and issues new tokens.
 func (s *AuthService) SwitchWorkspace(ctx context.Context, req *v1pb.SwitchWorkspaceRequest) (*v1pb.LoginResponse, error) {
-	info, _ := connect.CallInfoForServerContext(ctx)
+	info := serverCallInfo(ctx)
 	request := req
 	if request.Workspace == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "workspace is required")

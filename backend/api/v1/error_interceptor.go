@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"os"
 
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
@@ -15,7 +16,7 @@ import (
 // ErrorInterceptor decides what a failed call sends to its caller, and turns a
 // panic into a failed call. It must be the outermost interceptor.
 //
-// Connect sends the response headers a handler set even when the call fails, so
+// Connect sends the response headers and trailers a handler set even when the call fails, so
 // they are dropped here: a sign-in that fails after setting its session cookies
 // must not deliver them.
 func ErrorInterceptor(next connect.ServerFunc) connect.ServerFunc {
@@ -35,13 +36,14 @@ func ErrorInterceptor(next connect.ServerFunc) connect.ServerFunc {
 				return
 			}
 			if info, ok := connect.CallInfoForServerContext(ctx); ok {
-				header := info.ResponseHeader()
-				for key := range header.All() {
-					header.Delete(key)
+				for _, header := range []*connect.Header{info.ResponseHeader(), info.ResponseTrailer()} {
+					for key := range header.All() {
+						header.Delete(key)
+					}
 				}
 				var failure *connectionFailure
 				if errors.As(err, &failure) {
-					header.Set(connectionCategoryHeader, failure.category)
+					info.ResponseHeader().Set(connectionCategoryHeader, failure.category)
 				}
 			}
 			err = withWireMessage(err)
@@ -54,14 +56,14 @@ func ErrorInterceptor(next connect.ServerFunc) connect.ServerFunc {
 // sends no message for it otherwise.
 func withWireMessage(err error) error {
 	var connectErr *connect.Error
-	if errors.As(err, &connectErr) {
+	if errors.As(err, &connectErr) && connectErr != nil {
 		return err
 	}
 	code := connect.CodeUnknown
 	switch {
 	case errors.Is(err, context.Canceled):
 		code = connect.CodeCanceled
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded):
 		code = connect.CodeDeadlineExceeded
 	default:
 	}
@@ -71,9 +73,16 @@ func withWireMessage(err error) error {
 // currentProcedure returns the procedure of the call being served, or "" when
 // ctx carries none.
 func currentProcedure(ctx context.Context) string {
+	return serverCallInfo(ctx).Spec.Procedure
+}
+
+// serverCallInfo returns the metadata of the call being served. It is empty,
+// never nil, when ctx did not come through [connect.Server]: the header methods
+// of a nil CallInfo return pointers that panic when read.
+func serverCallInfo(ctx context.Context) *connect.CallInfo {
 	info, ok := connect.CallInfoForServerContext(ctx)
 	if !ok {
-		return ""
+		return &connect.CallInfo{}
 	}
-	return info.Spec.Procedure
+	return info
 }

@@ -738,6 +738,10 @@ func TestMCPResetFlowRefusalsAreStreamed(t *testing.T) {
 			"email":     "demo@example.com",
 			"workspace": workspaceName,
 		}),
+		"ChangePassword": callAPIOnSession(ctx, t, session, "UserService/ChangePassword", map[string]any{
+			"name":        "users/demo@example.com",
+			"newPassword": strings.Repeat("a", 73), // over the field's limit
+		}),
 	}
 	for name, out := range probes {
 		a.Equal(http.StatusForbidden, out.Status, "%s must be refused", name)
@@ -749,6 +753,7 @@ func TestMCPResetFlowRefusalsAreStreamed(t *testing.T) {
 		"/bytebase.v1.AuthService/RequestPasswordReset",
 		"/bytebase.v1.AuthService/ResetPassword",
 		"/bytebase.v1.AuthService/SendEmailLoginCode",
+		"/bytebase.v1.UserService/ChangePassword",
 	} {
 		a.Empty(mcpAuditRows(ctx, t, ctl, workspaceName, method), "the refused %s is never stored", method)
 		var matched []map[string]any
@@ -762,6 +767,7 @@ func TestMCPResetFlowRefusalsAreStreamed(t *testing.T) {
 			"the line is filed under the workspace the MCP credential was bound to, not one the caller named")
 		a.Equal(v1pb.AuditLog_WARNING.String(), matched[0]["severity"])
 		a.InDelta(float64(connect.CodePermissionDenied), matched[0]["status_code"], 0)
+		a.Contains(matched[0]["request"], "demo@example.com", "the line of %s holds the request, valid or not", method)
 	}
 }
 

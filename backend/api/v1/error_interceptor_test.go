@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"connectrpc.com/connect/v2"
@@ -23,6 +24,7 @@ type loginFunc struct {
 func (s loginFunc) Login(ctx context.Context, _ *v1pb.LoginRequest) (*v1pb.LoginResponse, error) {
 	info, _ := connect.CallInfoForServerContext(ctx)
 	info.ResponseHeader().Add("Set-Cookie", "session=secret")
+	info.ResponseTrailer().Add("Trailing", "set")
 	if err := s.login(); err != nil {
 		return nil, err
 	}
@@ -57,6 +59,18 @@ func TestErrorInterceptor(t *testing.T) {
 			wantMessage: "read user: context deadline exceeded",
 		},
 		{
+			name:        "an expired network deadline",
+			login:       func() error { return errors.Wrap(os.ErrDeadlineExceeded, "dial") },
+			wantCode:    connect.CodeDeadlineExceeded,
+			wantMessage: "dial: i/o timeout",
+		},
+		{
+			name:        "a nil Connect error",
+			login:       func() error { return (*connect.Error)(nil) },
+			wantCode:    connect.CodeUnknown,
+			wantMessage: "unknown",
+		},
+		{
 			name:        "a panic hides its value",
 			login:       func() error { panic("internal detail") },
 			wantCode:    connect.CodeInternal,
@@ -81,6 +95,7 @@ func TestErrorInterceptor(t *testing.T) {
 			require.Equal(t, tc.wantMessage, connectErr.Message())
 			require.Equal(t, tc.wantCategory, info.ResponseHeader().Get(connectionCategoryHeader))
 			require.Empty(t, info.ResponseHeader().Values("Set-Cookie"), "a failed sign-in must not deliver a session")
+			require.Empty(t, info.ResponseTrailer().Values("Trailing"))
 		})
 	}
 
@@ -89,6 +104,7 @@ func TestErrorInterceptor(t *testing.T) {
 		info, err := callLogin(t, func() error { return nil })
 		require.NoError(t, err)
 		require.Equal(t, []string{"session=secret"}, info.ResponseHeader().Values("Set-Cookie"))
+		require.Equal(t, []string{"set"}, info.ResponseTrailer().Values("Trailing"))
 	})
 }
 

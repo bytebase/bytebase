@@ -276,7 +276,7 @@ func (s *WorkspaceService) GetIamPolicy(ctx context.Context, _ *v1pb.GetIamPolic
 
 // DeleteWorkspace soft-deletes a SaaS workspace and switches to the next available one.
 func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *v1pb.DeleteWorkspaceRequest) (*v1pb.LoginResponse, error) {
-	info, _ := connect.CallInfoForServerContext(ctx)
+	info := serverCallInfo(ctx)
 	if err := s.authService.rejectMCPOriginatedTokenMint(ctx, info.RequestHeader(), "delete workspaces"); err != nil {
 		return nil, err
 	}
@@ -380,7 +380,7 @@ func (s *WorkspaceService) closeCloudBilling(ctx context.Context, user *store.Us
 // LeaveWorkspace removes the calling user from a workspace's IAM bindings,
 // then switches to the next available workspace.
 func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, req *v1pb.LeaveWorkspaceRequest) (*v1pb.LoginResponse, error) {
-	info, _ := connect.CallInfoForServerContext(ctx)
+	info := serverCallInfo(ctx)
 	if err := s.authService.rejectMCPOriginatedTokenMint(ctx, info.RequestHeader(), "leave workspaces"); err != nil {
 		return nil, err
 	}
