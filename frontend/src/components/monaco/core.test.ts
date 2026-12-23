@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => {
       create: vi.fn(() => editor),
       createDiffEditor: vi.fn(() => diffEditor),
       addKeybindingRule: vi.fn(),
+      remeasureFonts: vi.fn(),
     },
   };
   return {
@@ -89,6 +90,48 @@ vi.mock("@/utils", () => ({
 describe("monaco core", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  test("opens both editors before the mono font loads and refreshes cached metrics on swap", async () => {
+    vi.resetModules();
+    const core = await import("./core");
+    const family = '"Test Mono", monospace';
+    const root = document.documentElement;
+    root.style.setProperty("--font-mono", family);
+    const fonts = Object.getOwnPropertyDescriptor(document, "fonts");
+    const pending = Promise.withResolvers<FontFace[]>();
+    const load = vi.fn(() => pending.promise);
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { load },
+    });
+    try {
+      const container = document.createElement("div");
+      await core.createMonacoEditor({ container });
+      await core.createMonacoDiffEditor({ container });
+      const options = expect.objectContaining({
+        fontFamily: family,
+        fontSize: 14,
+        lineHeight: 24,
+      });
+      expect(mocks.monaco.editor.create).toHaveBeenCalledWith(
+        container,
+        options
+      );
+      expect(mocks.monaco.editor.createDiffEditor).toHaveBeenCalledWith(
+        container,
+        options
+      );
+      expect(load).toHaveBeenCalledWith(`14px ${family}`);
+      expect(mocks.monaco.editor.remeasureFonts).not.toHaveBeenCalled();
+      pending.resolve([]);
+      await pending.promise;
+      expect(mocks.monaco.editor.remeasureFonts).toHaveBeenCalledOnce();
+    } finally {
+      root.style.removeProperty("--font-mono");
+      if (fonts) Object.defineProperty(document, "fonts", fonts);
+      else Reflect.deleteProperty(document, "fonts");
+    }
   });
 
   test("disables native EditContext for standalone editors", async () => {

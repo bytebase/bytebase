@@ -121,7 +121,7 @@ export function TemplateSelector({
                   onClick={() => onSelectTemplate(template)}
                 >
                   <div className="flex w-full min-w-0 flex-col gap-y-2 text-left">
-                    <span className="break-words text-base font-medium">
+                    <span className="break-words text-sm font-medium">
                       {template.review?.name}
                     </span>
                     <div className="flex flex-wrap gap-2">
@@ -163,7 +163,7 @@ export function TemplateSelector({
               onClick={() => onSelectTemplate(template)}
             >
               <div className="flex w-full min-w-0 flex-col gap-y-2 text-left">
-                <span className="break-words text-base font-medium">
+                <span className="break-words text-sm font-medium">
                   {t(`sql-review.template.${template.id.split(".").join("-")}`)}
                 </span>
                 <p className="break-words text-sm text-control-light">

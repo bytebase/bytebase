@@ -325,7 +325,7 @@ export function OAuth2ConsentPage() {
     return (
       <div className="flex flex-col gap-6">
         <div className="text-center text-balance">
-          <h1 className="text-xl font-semibold text-main mb-2">
+          <h1 className="text-2xl font-semibold text-main mb-2">
             {t("oauth2.consent.title")}
           </h1>
           <p className="text-control">

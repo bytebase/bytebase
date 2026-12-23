@@ -1544,7 +1544,7 @@ export function AgentChat({
               {contextLabel ?? emptyChatContext ?? t("agent.context-workspace")}
             </span>
           </div>
-          <h2 className="mt-3 text-xl font-semibold text-main">
+          <h2 className="mt-3 text-base font-semibold text-main">
             {emptyChatScope === "project"
               ? t("agent.empty-chat.project-heading")
               : t("agent.empty-chat.workspace-heading")}
@@ -1835,7 +1835,7 @@ export function AgentChat({
                               </Table>
                             ),
                             th: ({ children }) => (
-                              <th className="border border-control-border px-2 py-1">
+                              <th className="border border-control-border px-2 py-1 text-xs font-medium">
                                 {children}
                               </th>
                             ),

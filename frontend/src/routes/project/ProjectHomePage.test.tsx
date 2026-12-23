@@ -279,8 +279,12 @@ describe("ProjectHomePage", () => {
   test("places active work and databases before optional project setup", async () => {
     render(<ProjectHomePage projectId="orders" />);
     const setup = await screen.findByRole("region", { name: "project.home.next-step" });
+    const project = screen.getByRole("heading", { level: 1, name: "Order service" });
+    expect(project.classList.contains("text-2xl")).toBe(true);
     for (const name of ["project.home.active-issues", "project.home.databases"]) {
       const work = screen.getByRole("region", { name });
+      const section = within(work).getByRole("heading", { level: 2, name });
+      expect(section.classList.contains("text-base")).toBe(true);
       expect(work.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     expect(within(setup).queryByRole("link", { name: "project.home.query-database" })).toBeNull();

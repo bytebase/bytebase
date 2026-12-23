@@ -64,7 +64,7 @@ export function SetupScreenFrame({
     >
       <StepIndicator steps={steps} currentKey={screen} fitOneRow />
       <div className="flex flex-col gap-y-1">
-        <h1 className="text-xl font-semibold text-main">{title}</h1>
+        <h1 className="text-2xl font-semibold text-main">{title}</h1>
         {description && (
           <p className="text-sm text-control-light">{description}</p>
         )}

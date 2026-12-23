@@ -226,7 +226,7 @@ export function RuleFilter({
                 }
                 onCheckedChange={(checked) => onToggleSelectAll?.(checked)}
               />
-              <span className="text-xl text-main font-medium">
+              <span className="text-sm font-medium text-main">
                 {t("sql-review.select-all")}
               </span>
             </div>
@@ -300,9 +300,9 @@ export function RuleTable({
       {ruleList.map((category) => (
         <div key={category.value}>
           <div className="flex my-3 items-center">
-            <span className="text-xl text-main font-semibold">
+            <h2 className="text-lg font-semibold text-main">
               {category.label}
-            </span>
+            </h2>
             <span className="text-control-light text-md ml-1">
               ({category.ruleList.length})
             </span>
@@ -588,7 +588,7 @@ const MobileRuleTableRow = memo(function MobileRuleTableRow({
     >
       <div data-testid="mobile-rule-title-row" className="min-w-0 pr-20">
         <div className="min-w-0 flex-1">
-          <span className="break-words">
+          <span className="break-words text-base font-semibold">
             {loc.title}
             <a
               href={`https://docs.bytebase.com/sql-review/review-rules#${rule.type}`}

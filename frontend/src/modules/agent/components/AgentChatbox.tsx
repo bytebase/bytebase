@@ -141,6 +141,11 @@ export function AgentChatbox({
   }, [value, autoResize]);
 
   useEffect(() => {
+    document.fonts?.addEventListener("loadingdone", autoResize);
+    return () => document.fonts?.removeEventListener("loadingdone", autoResize);
+  }, [autoResize]);
+
+  useEffect(() => {
     const composer =
       containerRef?.current ??
       textareaRef.current?.closest<HTMLElement>("[data-agent-composer]");

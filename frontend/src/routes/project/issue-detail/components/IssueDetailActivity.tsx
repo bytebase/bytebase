@@ -7,7 +7,7 @@ export function IssueDetailActivity() {
 
   return (
     <div className="flex flex-col gap-y-4">
-      <h3 className="text-base font-medium">{t("common.activity")}</h3>
+      <h3 className="text-base font-semibold">{t("common.activity")}</h3>
       <IssueDetailCommentList />
     </div>
   );

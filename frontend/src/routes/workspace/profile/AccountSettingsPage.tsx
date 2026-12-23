@@ -276,13 +276,13 @@ export function AccountSettingsPage() {
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-y-8">
         <div className="flex items-center gap-x-4">
           <div
-            className="flex size-11 shrink-0 items-center justify-center rounded-full text-base font-bold text-accent-text"
+            className="flex size-11 shrink-0 items-center justify-center rounded-full text-base font-semibold text-accent-text"
             style={{ backgroundColor: getAvatarColor(user.email) }}
           >
             {getInitials(title || user.email)}
           </div>
           <div className="flex min-w-0 flex-col gap-y-1">
-            <h1 className="text-xl font-medium text-main">
+            <h1 className="text-2xl font-semibold text-main">
               {t("settings.account.self")}
             </h1>
             <p className="text-sm text-control-light">
@@ -348,7 +348,7 @@ export function AccountSettingsPage() {
             question, so they share a group rather than getting a heading each. */}
         {isEndUser && (
           <div className="flex flex-col gap-y-3">
-            <h2 className="text-sm font-medium text-main">
+            <h2 className="text-base font-semibold text-main">
               {t("settings.account.security")}
             </h2>
             <SettingsCard>

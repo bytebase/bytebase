@@ -377,7 +377,14 @@ func (c *versionedFileChecker) check(ctx context.Context, file *v1pb.Release_Fil
 		})
 	}
 
-	if _, ok := parser.Capability[v1review.Reviewer](engine); ok {
+	if !plancheck.SQLReviewed(engine) {
+		notReviewed := plancheck.NotReviewedResult(engine)
+		result.Advices = append(result.Advices, &v1pb.Advice{
+			Status: v1pb.Advice_SUCCESS,
+			Code:   notReviewed.Code,
+			Title:  notReviewed.Title,
+		})
+	} else {
 		advices, err := parser.SQLReviewCheck(ctx, statement, c.reviewRules, c.reviewContext)
 		if err != nil {
 			return errors.Wrap(err, "failed to check SQL review")

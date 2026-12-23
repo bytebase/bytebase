@@ -179,7 +179,16 @@ const pushSpecDetailRoute = (
 type DraftCheckResultState = {
   results: CheckReleaseResponse_CheckResult[];
   content: Uint8Array | undefined;
+  targets: string;
 };
+
+// Draft check results describe the targets they were checked against.
+const specTargetSignature = (spec: Plan_Spec | undefined) =>
+  JSON.stringify(
+    spec?.config.case === "changeDatabaseConfig"
+      ? spec.config.value.targets
+      : []
+  );
 
 export function PlanDetailChangesBranch({
   selectedSpecId,
@@ -499,6 +508,7 @@ export function PlanDetailChangesBranch({
   ]);
 
   const selectedSpecIdForDraftChecks = selectedSpec?.id;
+  const selectedSpecTargets = specTargetSignature(selectedSpec);
   const draftCheckPageKey = page.pageKey;
   const handleDraftCheckResultsChange = useCallback(
     (
@@ -511,11 +521,14 @@ export function PlanDetailChangesBranch({
       )
         return;
       setDraftCheckResultsBySpecId((prev) => {
-        const nextState = results ? { results, content } : undefined;
+        const nextState = results
+          ? { results, content, targets: selectedSpecTargets }
+          : undefined;
         const previousState = prev[selectedSpecIdForDraftChecks];
         if (
           previousState?.content === nextState?.content &&
-          previousState?.results === nextState?.results
+          previousState?.results === nextState?.results &&
+          previousState?.targets === nextState?.targets
         ) {
           return prev;
         }
@@ -525,7 +538,7 @@ export function PlanDetailChangesBranch({
         };
       });
     },
-    [draftCheckPageKey, selectedSpecIdForDraftChecks]
+    [draftCheckPageKey, selectedSpecIdForDraftChecks, selectedSpecTargets]
   );
   const handleStatementPersisted = useCallback((specId: string) => {
     setStatementVersionBySpecId((prev) => ({
@@ -552,10 +565,11 @@ export function PlanDetailChangesBranch({
   // one of them actually changes (an edit), not on every render.
   const draftCheckResults = useMemo(
     () =>
-      isSameStatementContent(draftCheckState?.content, draftContent)
-        ? draftCheckState?.results
+      draftCheckState?.targets === selectedSpecTargets &&
+      isSameStatementContent(draftCheckState.content, draftContent)
+        ? draftCheckState.results
         : undefined,
-    [draftCheckState, draftContent]
+    [draftCheckState, draftContent, selectedSpecTargets]
   );
   const draftCheckRuns = useMemo(
     () => transformReleaseCheckResultsToPlanCheckRuns(draftCheckResults ?? []),
@@ -931,6 +945,10 @@ function OptionsSection({
         : [selectedRole, ...instanceRoles];
     return roles.map((role) => ({ label: role, value: role }));
   }, [instanceRoles, selectedRole]);
+  const roleLabel = selectedRole || t("instance.select-database-user");
+  const isolationLabel = selectedIsolation
+    ? isolationLevelLabels[selectedIsolation]
+    : t("plan.select-isolation-level");
   const oversizeTooltip = isSheetOversize
     ? t("issue.options-disabled-due-to-oversize")
     : undefined;
@@ -1106,16 +1124,18 @@ function OptionsSection({
 
   return (
     <div className="flex flex-col gap-y-2">
-      <h3 className="textlabel uppercase">{t("plan.options.self")}</h3>
+      <h3 className="text-xs font-medium text-control uppercase">
+        {t("plan.options.self")}
+      </h3>
       {shouldShow ? (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showInstanceRole && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("common.role.self")}
             </span>
             <Tooltip
@@ -1123,7 +1143,7 @@ function OptionsSection({
                 (!allowChange ? t("common.read-only") : oversizeTooltip) ?? ""
               }
             >
-              <div>
+              <div className="min-w-0 max-w-full">
                 <Select
                   disabled={!allowChange || isSheetOversize}
                   onValueChange={(value) => {
@@ -1138,12 +1158,12 @@ function OptionsSection({
                   }}
                   value={selectedRole || EMPTY_SELECT_VALUE}
                 >
-                  <SelectTrigger className="w-44" size="sm">
-                    <SelectValue>
-                      {instanceRoleOptions.find(
-                        (option) => option.value === selectedRole
-                      )?.label || t("instance.select-database-user")}
-                    </SelectValue>
+                  <SelectTrigger
+                    className="w-44 max-w-full"
+                    size="sm"
+                    title={roleLabel}
+                  >
+                    <SelectValue className="truncate">{roleLabel}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={EMPTY_SELECT_VALUE}>
@@ -1161,11 +1181,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showTransactionMode && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("issue.transaction-mode.label")}
             </span>
             <Tooltip content={oversizeTooltip}>
@@ -1188,11 +1208,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showIsolationLevel && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("plan.isolation-level.self")}
             </span>
             <Tooltip
@@ -1200,7 +1220,7 @@ function OptionsSection({
                 (!allowChange ? t("common.read-only") : oversizeTooltip) ?? ""
               }
             >
-              <div>
+              <div className="min-w-0 max-w-full">
                 <Select
                   disabled={!allowChange || isSheetOversize}
                   onValueChange={(value) => {
@@ -1215,11 +1235,13 @@ function OptionsSection({
                   }}
                   value={selectedIsolation || EMPTY_SELECT_VALUE}
                 >
-                  <SelectTrigger className="w-44" size="sm">
-                    <SelectValue>
-                      {selectedIsolation
-                        ? isolationLevelLabels[selectedIsolation]
-                        : t("plan.select-isolation-level")}
+                  <SelectTrigger
+                    className="w-44 max-w-full"
+                    size="sm"
+                    title={isolationLabel}
+                  >
+                    <SelectValue className="truncate">
+                      {isolationLabel}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -1238,11 +1260,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showPreBackup && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("task.prior-backup")}
             </span>
             <Tooltip content={preBackupTooltip ?? ""}>
@@ -1263,11 +1285,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showGhost && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("task.online-migration.self")}
             </span>
             <Tooltip content={ghostTooltip ?? ""}>

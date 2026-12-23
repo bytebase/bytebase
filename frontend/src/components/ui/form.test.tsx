@@ -211,6 +211,10 @@ describe("Form section layouts", () => {
     expect(title?.getAttribute("role")).toBe("heading");
     expect(title?.getAttribute("aria-level")).toBe("2");
     expect(title?.textContent).toBe("General");
+    expect(title?.className).toContain(
+      stylex.props(formSectionTitleStyle()).className ?? ""
+    );
+    expect(title?.className).not.toBe(fieldTitle?.className);
     expect(content?.textContent).toBe(
       "Default landing pageChoose the first screen after signing in."
     );

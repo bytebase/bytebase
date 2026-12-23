@@ -603,7 +603,7 @@ function WorkspaceSetupWizard() {
       </SplashPanel>
       {elsewhere && !finishing ? (
         <div className="mx-auto flex w-full max-w-lg flex-col items-start gap-y-4">
-          <h1 className="text-xl font-semibold text-main">
+          <h1 className="text-2xl font-semibold text-main">
             {elsewhere === "ended"
               ? t("workspace-setup.elsewhere.ended")
               : t("workspace-setup.elsewhere.saved")}

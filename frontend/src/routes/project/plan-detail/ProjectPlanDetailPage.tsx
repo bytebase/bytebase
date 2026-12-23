@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useOnKeyChange } from "@/hooks/useOnKeyChange";
+import { getPlanCheckDisplayWithFallback } from "@/lib/plan/check";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { ApprovalStatus, IssueStatus } from "@/types/proto-es/v1/common_pb";
@@ -523,6 +524,10 @@ function PlanPhaseRail({
         onToggle={() => page.togglePhase("changes")}
         summary={buildChangesSummary(page.plan, t, {
           includeChecks: !reviewState,
+          checks: getPlanCheckDisplayWithFallback(
+            page.planCheckRuns,
+            page.plan.planCheckRunStatusCount
+          ),
           stageTitle,
         })}
       >
@@ -669,7 +674,7 @@ function PhaseSection({
       <div className="min-w-0 flex-1 pb-6">
         {status === "future" ? (
           <div className="py-0.5">
-            <span className="textlabel uppercase text-control-light">
+            <span className="text-xs font-medium uppercase text-control-light">
               {label}
             </span>
             {future ?? (
@@ -680,7 +685,9 @@ function PhaseSection({
           <div className="flex flex-col">
             {expanded ? (
               <div className="flex items-center gap-2 py-0.5">
-                <span className="textlabel uppercase text-main">{label}</span>
+                <span className="text-xs font-medium uppercase text-main">
+                  {label}
+                </span>
                 {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
                 <div className="flex-1" />
                 <span
@@ -693,7 +700,9 @@ function PhaseSection({
             ) : (
               <div className="cursor-pointer py-0.5" onClick={onToggle}>
                 <div className="flex items-center gap-2">
-                  <span className="textlabel uppercase">{label}</span>
+                  <span className="text-xs font-medium text-control uppercase">
+                    {label}
+                  </span>
                   {badge && (
                     <Badge variant={badge.variant}>{badge.label}</Badge>
                   )}

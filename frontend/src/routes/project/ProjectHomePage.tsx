@@ -638,7 +638,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
     return (
       <ProjectPageLayout>
         <header className="min-w-0">
-          <h1 className="max-w-full break-words text-2xl font-bold text-main">
+          <h1 className="max-w-full break-words text-2xl font-semibold text-main">
             {project.title}
           </h1>
           <p className="mt-1 break-all text-sm text-control-light">
@@ -656,7 +656,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
     <ProjectPageLayout>
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-4">
         <div className="min-w-0 flex-1 basis-full lg:basis-0">
-          <h1 className="max-w-full break-words text-2xl font-bold text-main">
+          <h1 className="max-w-full break-words text-2xl font-semibold text-main">
             {project.title}
           </h1>
           <p className="mt-1 break-all text-sm text-control-light">

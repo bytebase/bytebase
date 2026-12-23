@@ -624,7 +624,7 @@ export function AccountMultiSelect({
             {/* Users */}
             {visibleUsers.length > 0 && (
               <div>
-                <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase tracking-wide bg-control-bg border-b">
+                <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg border-b">
                   {t("common.users")}
                 </div>
                 {visibleUsers.map((user) => {
@@ -681,7 +681,7 @@ export function AccountMultiSelect({
             {/* Groups */}
             {visibleGroups.length > 0 && (
               <div>
-                <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase tracking-wide bg-control-bg border-b">
+                <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg border-b">
                   {t("common.groups")}
                 </div>
                 {visibleGroups.map((group) => {
@@ -739,7 +739,7 @@ export function AccountMultiSelect({
             {(visibleSpecialAccountMatch?.type ===
               AccountType.SERVICE_ACCOUNT ||
               visibleServiceAccounts.length > 0) && (
-              <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase tracking-wide bg-control-bg border-b">
+              <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg border-b">
                 {t("settings.members.service-accounts")}
               </div>
             )}
@@ -768,7 +768,7 @@ export function AccountMultiSelect({
             {(visibleSpecialAccountMatch?.type ===
               AccountType.WORKLOAD_IDENTITY ||
               visibleWorkloadIdentities.length > 0) && (
-              <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase tracking-wide bg-control-bg border-b">
+              <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg border-b">
                 {t("settings.members.workload-identities")}
               </div>
             )}

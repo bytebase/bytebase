@@ -25,9 +25,13 @@ const LISTED_DATABASES = 3;
 // under the SQL it describes. It stays neutral: a problem shows only as a
 // small icon and a colored word, and its reason lives in Details.
 export function AffectedRowsStrip({
+  draft = false,
   onGoToLine,
   summary,
 }: {
+  // The estimate comes from draft check results, which the draft checks' own
+  // Run reruns, not from the plan check run.
+  draft?: boolean;
   onGoToLine?: (line: number) => void;
   summary: AffectedRowsSummary;
 }) {
@@ -127,6 +131,7 @@ export function AffectedRowsStrip({
   // error or an oversized sheet needs a change to the SQL.
   const showRerun =
     allowRunChecks &&
+    !draft &&
     !page.isCreating &&
     targets.some((target) => target.status === "incomplete");
 

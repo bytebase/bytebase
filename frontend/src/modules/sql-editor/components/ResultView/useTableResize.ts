@@ -1,5 +1,5 @@
 import { sum } from "lodash-es";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResultTableColumn, ResultTableRow } from "./types";
 
 export interface TableResizeOptions {
@@ -21,8 +21,6 @@ interface DragState {
   startWidth: number;
 }
 
-const HEADER_FONT = "12px ui-sans-serif, system-ui, sans-serif";
-const CELL_FONT = "14px ui-monospace, monospace";
 // Reserved width inside the header for everything other than the title:
 // px-3 padding (24, both sides) + gap-x-1 (4) + sort icon size-3.5 (14) +
 // gap-x-1 (4) + binary-format button size-5 (20) + a few px breathing
@@ -32,13 +30,15 @@ const CELL_FONT = "14px ui-monospace, monospace";
 const HEADER_EXTRA = 72;
 const CELL_PADDING = 16; // px-2 cell padding × 2
 
-let measureCanvas: HTMLCanvasElement | null = null;
-const measureTextWidth = (text: string, font: string): number => {
-  if (!measureCanvas) measureCanvas = document.createElement("canvas");
-  const ctx = measureCanvas.getContext("2d");
-  if (!ctx) return 0;
-  ctx.font = font;
-  return ctx.measureText(text).width;
+const textMeasurer = (element: HTMLElement | null) => {
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (ctx && element) {
+    const style = getComputedStyle(element);
+    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    ctx.letterSpacing =
+      style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
+  }
+  return (text: string) => Math.ceil(ctx?.measureText(text).width ?? 0);
 };
 
 /**
@@ -53,22 +53,27 @@ export function useTableResize({
   maxWidth,
   getRowCellContent,
 }: TableResizeOptions) {
+  const indexRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const cellRef = useRef<HTMLDivElement>(null);
+  const manualWidths = useRef(new Map<number, number>());
   const computeInitialWidths = useCallback((): number[] => {
+    const measureIndex = textMeasurer(indexRef.current);
+    const measureHeader = textMeasurer(headerRef.current);
+    const measureCell = textMeasurer(cellRef.current);
     // Index column: enough to fit the largest row number.
-    const indexWidth =
-      Math.ceil(measureTextWidth(String(rows.length || 1), CELL_FONT)) + 32; // padding + select strip
+    const indexWidth = measureIndex(String(rows.length || 1)) + 32;
 
     // Data columns: max(header text, sample content rows) clamped to [min, max].
     const dataWidths = columns.map((col, idx) => {
       const headerText = String(col.name ?? "");
-      const headerWidth =
-        Math.ceil(measureTextWidth(headerText, HEADER_FONT)) + HEADER_EXTRA;
+      const headerWidth = measureHeader(headerText) + HEADER_EXTRA;
 
       let bestSample = 0;
       const sample = getRowCellContent(idx);
       if (sample !== undefined && sample.length > 0) {
-        bestSample =
-          Math.ceil(measureTextWidth(sample, CELL_FONT)) + CELL_PADDING;
+        const divider = idx < columns.length - 1 ? 1 : 0;
+        bestSample = measureCell(sample) + CELL_PADDING + divider;
       }
       const candidate = Math.max(headerWidth, bestSample);
       if (columns.length === 1) {
@@ -87,23 +92,38 @@ export function useTableResize({
     getRowCellContent,
   ]);
 
-  const [widths, setWidths] = useState<number[]>(() => computeInitialWidths());
+  const [widths, setWidths] = useState<number[]>([]);
   const dragRef = useRef<DragState | null>(null);
 
   const reset = useCallback(() => {
+    manualWidths.current.clear();
     setWidths(computeInitialWidths());
   }, [computeInitialWidths]);
 
-  // Recompute when columns change identity OR window/container width changes.
-  // We deliberately key on columns.length+col ids rather than deep-comparing
-  // the columns.
+  // Agent previews use positional IDs, and SQL column names can contain commas.
   const columnsKey = useMemo(
-    () => `${columns.length}:${columns.map((c) => c.id).join(",")}`,
+    () =>
+      JSON.stringify(
+        columns.map(({ id, name, columnType }) => [id, name, columnType])
+      ),
     [columns]
   );
-  useEffect(() => {
-    setWidths(computeInitialWidths());
-  }, [columnsKey, computeInitialWidths]);
+  useLayoutEffect(() => {
+    manualWidths.current.clear();
+  }, [columnsKey]);
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      setWidths(
+        computeInitialWidths().map(
+          (width, index) => manualWidths.current.get(index) ?? width
+        )
+      );
+    };
+    measure();
+    document.fonts?.addEventListener("loadingdone", measure);
+    return () => document.fonts?.removeEventListener("loadingdone", measure);
+  }, [computeInitialWidths]);
 
   const onResizeStart = useCallback(
     (colIndex: number, e: React.PointerEvent) => {
@@ -122,6 +142,7 @@ export function useTableResize({
         if (!drag) return;
         const offset = ev.clientX - drag.startX;
         const next = Math.max(minWidth, drag.startWidth + offset);
+        manualWidths.current.set(drag.colIndex, next);
         setWidths((prev) => {
           const out = [...prev];
           out[drag.colIndex] = next;
@@ -161,6 +182,9 @@ export function useTableResize({
   );
 
   return {
+    indexRef,
+    headerRef,
+    cellRef,
     widths,
     totalWidth,
     effectiveWidth,

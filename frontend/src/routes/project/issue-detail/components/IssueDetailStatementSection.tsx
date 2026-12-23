@@ -413,7 +413,7 @@ export function IssueDetailStatementSection({
       <div className="flex items-center justify-between">
         <div
           className={cn(
-            "flex items-center gap-x-1 text-base font-medium",
+            "flex items-center gap-x-1 text-base font-semibold",
             isEmpty && "text-error"
           )}
         >

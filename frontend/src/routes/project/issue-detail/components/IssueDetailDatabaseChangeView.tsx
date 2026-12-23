@@ -345,7 +345,7 @@ function IssueDetailDatabaseChangeOptions({
 
   return (
     <div className={cn("flex flex-col gap-1", !shouldShow && "hidden")}>
-      <span className="text-base">{t("plan.options.self")}</span>
+      <span className="text-base font-semibold">{t("plan.options.self")}</span>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:gap-x-6">
         <div
           className={cn(
@@ -611,7 +611,7 @@ function IssueDetailDatabaseChangeTargets({
       <div className="flex flex-col gap-y-1">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1">
-            <span className="textlabel uppercase">
+            <span className="text-xs font-medium text-control uppercase">
               {t("plan.targets.title")}
             </span>
             {targets.length > 1 && (

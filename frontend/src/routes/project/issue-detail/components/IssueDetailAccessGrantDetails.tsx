@@ -83,7 +83,7 @@ export function IssueDetailAccessGrantDetails() {
 
   return (
     <div className="flex flex-col gap-y-4">
-      <h3 className="text-base font-medium">
+      <h3 className="text-base font-semibold">
         {t("issue.access-grant.details")}
       </h3>
 
@@ -161,7 +161,7 @@ export function IssueDetailAccessGrantDetails() {
             <span className="text-sm text-control-light">
               {t("common.expiration")}
             </span>
-            <div className="text-base">
+            <div className="text-sm">
               {expirationInfo.type === "never" ? (
                 t("project.members.never-expires")
               ) : expirationInfo.type === "duration" ? (

@@ -289,7 +289,7 @@ export function ProjectGitOpsPage({ projectId }: { projectId: string }) {
           </RouterLink>
 
           <div className="flex flex-col gap-y-1">
-            <h1 className="text-lg font-semibold text-main">
+            <h1 className="text-2xl font-semibold text-main">
               {t("gitops.setup.title")}
             </h1>
             <p className="text-sm text-pretty text-control-light">

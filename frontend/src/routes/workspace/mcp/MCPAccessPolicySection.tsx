@@ -477,7 +477,7 @@ export function MCPAccessPolicySection() {
   return (
     <div className="flex flex-col gap-y-3">
       <div className="flex flex-col gap-y-1">
-        <h3 className="text-base font-medium">
+        <h3 className="text-lg font-semibold">
           {t("settings.mcp.policy.title")}
         </h3>
         <p className="textinfolabel">

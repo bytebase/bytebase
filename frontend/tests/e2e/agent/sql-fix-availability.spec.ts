@@ -159,7 +159,7 @@ for (const width of [390, 1440]) {
       await checks.getByRole("button", { name: "Close", exact: true }).click();
       await expect(checks).toBeHidden();
       await planPage.expandSection("Changes");
-      await changes.getByRole("button", { name: "Checks", exact: true }).click();
+      await changes.getByTestId("plan-check-row").getByRole("button").first().click();
       await expect(checks).toBeVisible();
       await reopenMinimizedAgent(page);
 

@@ -20,7 +20,7 @@ vi.mock("@/components/plan-check/PlanCheckSection", () => ({
 }));
 
 vi.mock("@/lib/plan/check", () => ({
-  getPlanCheckSummaryWithFallback: () => ({ total: 1 }),
+  getPlanCheckDisplayWithFallback: () => ({ state: "done", p0: 1, p1: 0, findings: [], clean: [], notReviewed: [] }),
 }));
 
 vi.mock("../hooks/usePlanCheckActions", () => ({

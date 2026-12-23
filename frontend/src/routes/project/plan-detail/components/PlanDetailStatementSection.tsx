@@ -43,7 +43,10 @@ import {
   type AgentPlanDraftEventDetail,
   appendAgentPlanDraftSQL,
 } from "@/lib/plan/agentDraftHandoff";
-import { expandSpecTargets } from "@/lib/plan/check";
+import {
+  expandSpecTargets,
+  transformReleaseCheckResultsToPlanCheckRuns,
+} from "@/lib/plan/check";
 import { cn } from "@/lib/utils";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import { openAgentWithPrompt } from "@/modules/agent/logic/instanceConnectionHelp";
@@ -83,7 +86,6 @@ import {
 } from "@/utils/v1/sheet";
 import { useRegisterPlanSqlFixEditor } from "../hooks/usePlanSqlFixTarget";
 import { usePlanStatementDomOwner } from "../hooks/usePlanStatementDomOwner";
-import { useChecksInReview } from "../hooks/useSqlReviewV2";
 import { usePlanDetailStore } from "../shared/stores/usePlanDetailStore";
 import { usePlanDetailContext } from "../shell/PlanDetailContext";
 import { affectedRowsSummary } from "../utils/affectedRows";
@@ -265,13 +267,6 @@ export function PlanDetailStatementSection({
   const markers = useMemo(
     () => getSQLAdviceMarkers(planCheckRuns),
     [planCheckRuns]
-  );
-  // Where the checks are reviewers the statement report is not one; its
-  // estimate sits under the SQL it describes.
-  const checksInReview = useChecksInReview();
-  const affectedRows = useMemo(
-    () => (checksInReview ? affectedRowsSummary(planCheckRuns) : undefined),
-    [checksInReview, planCheckRuns]
   );
 
   useEffect(() => {
@@ -551,6 +546,7 @@ export function PlanDetailStatementSection({
     isSameStatementContent(inlineChecks.content, inlineContent)
       ? inlineChecks
       : undefined;
+  const inlineCheckResults = currentInlineChecks?.results;
 
   const updateLocalStatement = useCallback(
     (nextStatement: string) => {
@@ -662,6 +658,21 @@ export function PlanDetailStatementSection({
   // An active edit session (not whole-plan creation) shows Save/Cancel.
   const isInlineEditing =
     isEditing && (!page.isCreating || Boolean(draftOrigin.current));
+  // The estimate sits under the SQL it describes: the saved SQL's from the
+  // plan check run (or, before creation, the draft run the caller passes),
+  // unsaved SQL's from the unsaved SQL checks of the content on screen.
+  const estimatesUnsavedSql = isInlineEditing && !page.isCreating;
+  const affectedRows = useMemo(
+    () =>
+      estimatesUnsavedSql
+        ? affectedRowsSummary(
+            transformReleaseCheckResultsToPlanCheckRuns(
+              inlineCheckResults ?? []
+            )
+          )
+        : affectedRowsSummary(planCheckRuns),
+    [estimatesUnsavedSql, inlineCheckResults, planCheckRuns]
+  );
   // Hide Upload/Schema editor only when editing an already-persisted statement;
   // a new pending-draft spec still needs them to author its first statement.
   const isEditingExistingStatement = isInlineEditing && !isPendingDraft;
@@ -912,8 +923,12 @@ export function PlanDetailStatementSection({
   const threadsEnabled = Boolean(
     issue && !page.isCreating && !isPendingDraft && sheetSha256
   );
+  // After creation, an edit hides the run's estimate, which describes the
+  // saved SQL; the unsaved SQL checks' estimate takes its place.
   const showsAffectedRows =
-    Boolean(affectedRows) && !nativeEditing && Boolean(statement.trim());
+    Boolean(affectedRows) &&
+    (estimatesUnsavedSql || page.isCreating || !nativeEditing) &&
+    Boolean(displayedStatement.trim());
 
   if (isValidReleaseName(releaseName) && !localMode) {
     return (
@@ -1110,6 +1125,7 @@ export function PlanDetailStatementSection({
                       )
                   : undefined
               }
+              draft={estimatesUnsavedSql || page.isCreating}
               summary={affectedRows}
             />
           )}

@@ -165,7 +165,7 @@ function SettingsForm({
         <div className="flex items-center">
           <div className="flex-1">
             <div className="flex items-center">
-              <p className="flex text-lg font-medium leading-7 text-main">
+              <p className="flex text-base font-semibold text-main">
                 {t("database.labels")}
               </p>
             </div>

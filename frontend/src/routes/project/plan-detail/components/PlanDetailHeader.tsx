@@ -646,8 +646,9 @@ export function PlanDetailHeader() {
             size="md"
             ref={titleInputRef}
             data-plan-title-input={page.plan.name}
+            title={title}
             className={cn(
-              "h-9 min-w-0 flex-1 bg-transparent text-xl! font-bold text-main outline-hidden",
+              "h-9 min-w-0 flex-1 bg-transparent text-2xl! font-semibold text-main outline-hidden",
               editingTitle
                 ? "border border-control-border px-3"
                 : "border border-transparent px-0",

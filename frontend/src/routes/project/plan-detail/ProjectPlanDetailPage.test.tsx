@@ -152,6 +152,7 @@ vi.mock("./components/PlanDetailDeployWaiting", () => ({
   PlanDetailDeployWaiting: () => <div data-testid="deploy-waiting" />,
 }));
 
+import { emptyFindings } from "./utils/planGates";
 import { ProjectPlanDetailPage } from "./ProjectPlanDetailPage";
 
 let container: HTMLDivElement;
@@ -706,6 +707,41 @@ describe("ProjectPlanDetailPage", () => {
     expect(container.textContent).not.toContain("plan.phase.review-description");
     expect(container.querySelector("[data-testid='deploy-waiting']")).not.toBeNull();
     expect(container.querySelector("[data-testid='phase-attention']")).not.toBeNull();
+  });
+
+  it.each([
+    ["a rule-based P1 alone", "policy", { open: 1, p0: 0, p1: 1 }, false, false],
+    ["a rule-based P0", "policy", { open: 1, p0: 1, p1: 0 }, true, true],
+    ["an AI review P1", "review", { open: 1, p0: 0, p1: 1 }, true, true],
+  ] as const)("under SQL Review V2 the Review dot marks %s only when it holds the rollout", async (_, reviewer, counts, holdsRollout, dot) => {
+    const page = buildPage();
+    page.isCreating = false;
+    page.planId = "1";
+    page.plan.name = "projects/foo/plans/1";
+    page.plan.issue = "projects/foo/issues/1";
+    page.issue = {
+      name: "projects/foo/issues/1",
+      draft: false,
+      status: IssueStatus.OPEN,
+    } as PlanDetailPageState["issue"];
+    mocks.usePlanDetailPage.mockReturnValue(page);
+    mocks.reviewState = {
+      rows: [
+        { reviewer: "review", conclusion: "passed", findings: emptyFindings(), holdsRollout: false },
+        { reviewer, conclusion: "open", findings: { ...emptyFindings(), ...counts }, holdsRollout },
+      ].slice(reviewer === "review" ? 1 : 0),
+      gates: [],
+      openDiscussions: 0,
+    };
+
+    await act(async () => {
+      root.render(
+        <ProjectPlanDetailPage planId="1" projectId="foo" specId="spec-1" />
+      );
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector("[data-testid='phase-attention']") !== null).toBe(dot);
   });
 
   it("under SQL Review V2 a canceled issue's Deploy waits on nothing", async () => {

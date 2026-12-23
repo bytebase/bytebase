@@ -94,7 +94,7 @@ describe("useAIReviewBesideV1", () => {
     const { result } = renderHook(() => useAIReviewBesideV1());
     expect(result.current?.rows).toMatchObject([
       { reviewer: "review", conclusion: "passed" },
-      { reviewer: "policy", conclusion: "open", warnings: 1 },
+      { reviewer: "policy", conclusion: "open", findings: { p0: 1, p1: 1 } },
     ]);
   });
 

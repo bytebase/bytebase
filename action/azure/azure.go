@@ -32,7 +32,7 @@ func LoggingReleaseChecks(resp *v1pb.CheckReleaseResponse) {
 				case v1pb.Advice_ERROR:
 					hasError = true
 				default:
-					// Handle other advice statuses (SUCCESS, UNSPECIFIED) - no action needed
+					continue
 				}
 
 				position := fmt.Sprintf("line %d", common.ConvertLineToActionLine(int(advice.GetStartPosition().GetLine())))

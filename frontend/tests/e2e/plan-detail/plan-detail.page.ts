@@ -284,7 +284,6 @@ export class PlanDetailPage {
     return this.page
       .locator(`#plan-phase-${sectionName.toLowerCase()}`)
       .getByText(sectionName, { exact: true })
-      .first()
       .locator("..")
       .getByText(/Hide details|Show details/)
       .first();
@@ -327,11 +326,10 @@ export class PlanDetailPage {
       .first();
   }
 
-  // The plan-wide "Checks" summary button in the CHANGES section. Shows
-  // P0 (error), P1 (warning) and Success entries, each rendered only when its
-  // count > 0, and opens the results drawer on click. Distinct from "Run checks".
+  // The plan-wide Checks row in the CHANGES section: P0 and P1 counts, each a
+  // button that opens the results drawer, or one line when there are none.
   checksSummary(): Locator {
-    return this.page.getByRole("button", { name: "Checks", exact: true });
+    return this.page.getByTestId("plan-check-row");
   }
 
   // A thread card by its root comment text, in either surface. Scope with
