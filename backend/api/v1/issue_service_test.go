@@ -123,9 +123,9 @@ func TestCreateRoleRequestChecksRole(t *testing.T) {
 		{"missing-role", ctx, "roles/noSuchRole", "roles/noSuchRole"},
 		{"custom-role-of-another-workspace", ctx, "roles/otherCustom", "roles/otherCustom"},
 		{"role-id-without-prefix", ctx, "projectDeveloper", "roles/{role}"},
-		{"workspace-admin", ctx, "roles/workspaceAdmin", "workspace role"},
-		{"workspace-dba", ctx, "roles/workspaceDBA", "workspace role"},
-		{"workspace-member", ctx, "roles/workspaceMember", "workspace role"},
+		{"workspace-admin", ctx, "roles/workspaceAdmin", `"roles/workspaceAdmin" is a workspace role and cannot be requested in a project`},
+		{"workspace-dba", ctx, "roles/workspaceDBA", `"roles/workspaceDBA" is a workspace role and cannot be requested in a project`},
+		{"workspace-member", ctx, "roles/workspaceMember", `"roles/workspaceMember" is a workspace role and cannot be requested in a project`},
 	} {
 		t.Run(tc.projectID, func(t *testing.T) {
 			t.Parallel()
