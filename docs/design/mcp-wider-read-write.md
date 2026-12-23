@@ -51,7 +51,8 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
 17. Rotating the directory sync token is served, and the form warns what its holder can do.
 18. MCP changes every setting except the MCP access policy, and tests the mail setting. Only the
     console changes that policy, so an agent cannot loosen its own limits.
-19. Filing, deciding and retrying a role request are served.
+19. Filing, deciding and retrying a role request are served. Decision 39 leaves filing and retrying
+    out of this pull request.
 20. One row manages projects, with archiving and deleting. One manages instances, with deleting.
 21. Service accounts and workload identities share a row.
 22. Users, members and groups share a row. Custom roles are another, and sign-in another.
@@ -85,6 +86,8 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
     on what asks first decide whether it asks.
 38. Running a rollout always asks, also when a person approved the change. Some changes cannot be
     undone, and a prior backup does not cover every case or engine.
+39. Filing or retrying a role request is left out of this pull request, and MCP keeps refusing it.
+    It waits for BYT-10777 and BYT-10841. Approving or rejecting one is served.
 
 ## Rules
 
@@ -134,7 +137,7 @@ These meet a rule or come close to one, and do not ask:
 | Create a project with a title and labels | It has no databases yet; moving one in asks. The user becomes its owner, as in the console. A setting the request leaves out takes the value the console gives a new project, and one that it sends asks as changing it would |
 | List Neon branches | The user's own Neon key goes to Neon, and nothing is stored |
 | Export the audit log | It returns the same entries as searching it |
-| File an access or role request that waits for an approver | Nothing is granted until a person approves |
+| File an access request that waits for an approver | Nothing is granted until a person approves |
 
 ## What stays refused
 
@@ -153,6 +156,7 @@ These requests to served methods are refused too, the second by W7:
 | `UserService/DeleteUser` on the user themselves | Not a group. The console does not offer it, so W8 |
 | `IdentityProviderService/TestIdentityProvider` with a user's sign-in: an LDAP user name and password, or an OAuth or OIDC code. Only an LDAP connection can be tested without one | User credentials |
 | Reading or changing the MCP access policy through `SettingService`: the mode, the allowed projects and the confirmations people may skip | Not a group. Decision 18. MCP cannot read it today either |
+| `CreateIssue` for a role request, `UpdateIssue` that would create one, and `RetryIssueApproval` on one | Not a group. Decision 39, until BYT-10777 and BYT-10841 are fixed |
 | `UpdateInstance` or `BatchUpdateInstances` with data sources, on an instance that exists | Not a group. It replaces the whole list and erases each password the request leaves out. `AddDataSource`, `UpdateDataSource` and `RemoveDataSource` change one at a time |
 
 What depends on stored data, such as whether an instance exists, is refused in the handler for an
@@ -229,7 +233,7 @@ request alone, by these parts of it:
 | `validate_only` | Judged as the real request, since validating an instance or a data source connects with its credential |
 | `purge`, `force` | A delete asks either way. The form says when it is permanent, and when databases move to the default project |
 | A setting's name | Which row, by the settings table below. For the workspace profile, the update mask too |
-| An issue's type | Filing a role request, or another issue |
+| An issue's type | A role request, which is refused, or another issue |
 | Policy type | Which policy row. `CreatePolicy` carries the type in its body; `UpdatePolicy` and `DeletePolicy` in the policy's name. An `UpdatePolicy` whose body names another type is refused, because one that creates the policy follows the body |
 | An inline value | A stored connection, or one from the request |
 | `allow_missing` | The update, or the create it becomes when nothing is stored under that name |
@@ -252,8 +256,8 @@ stored:
 - `CreateRollout` names a plan. The plan, its environments and its project decide whether it asks
   ([Rolling out a change](#rolling-out-a-change)).
 - `SQLService/Query` checks its own confirmation, as today.
-- `CreateAccessGrant`, a role request in `CreateIssue`, and `RetryIssueApproval` on either ask only
-  when they would grant at once ([Access and role requests](#access-and-role-requests)).
+- `CreateAccessGrant`, and `RetryIssueApproval` on an access request, ask only when they would grant
+  at once ([Access and role requests](#access-and-role-requests)).
 
 **Policy types.** `CreatePolicy`, `UpdatePolicy` and `DeletePolicy` are served for every type, and
 every one asks. Today `CreatePolicy` replaces a policy that already exists. Over MCP that is refused
@@ -297,7 +301,7 @@ field the request sends, those outside the mask too, because the create saves th
 | Update with `allow_missing`, target missing | Asks |
 |---|---|
 | `UpdatePlan`, `UpdateIssueComment` | – as today |
-| `UpdateIssue` | – for a database change, as today. A role request follows [Access and role requests](#access-and-role-requests). An access request is refused, as in `CreateIssue`: `CreateAccessGrant` files it |
+| `UpdateIssue` | – for a database change, as today. A role request is refused, by decision 39. An access request is refused, as in `CreateIssue`: `CreateAccessGrant` files it |
 | `UpdateProject` | As `CreateProject`: – with a title, labels and the console's five settings on, otherwise by setting. A setting left out is turned on in the same way |
 | `UpdateWebhook` | `manage_projects`, also when only the title is in the mask |
 | `UpdateInstance`, `BatchUpdateInstances`, `UpdateDataSource` | `manage_instances`. The connection is tested first |
@@ -356,7 +360,7 @@ still refused, since the request names that project.
 | Method | Row | Asks | Selected projects |
 |---|---|---|---|
 | `SavedQueryService/SetSavedQueryPolicy` | Manage saved queries | – | Project |
-| `IssueService/RetryIssueApproval` | Propose and roll out database changes · Manage data access for an access request · Manage users, groups and role assignments for a role request | – · for a request it would grant at once, `manage_data_access` or `manage_users` | Project, and the projects its change touches |
+| `IssueService/RetryIssueApproval` | Propose and roll out database changes · Manage data access for an access request. A role request is refused, by decision 39 | – · `manage_data_access` for an access request it would grant at once | Project, and the projects its change touches |
 | `AccessGrantService/ActivateAccessGrant` | Manage data access | `manage_data_access` | Project |
 
 ### Instances, databases and groups (WRITE)
@@ -457,7 +461,7 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 | Workspace administration | `manage_service_accounts` | Manage service accounts and workload identities | Creating, changing, re-keying, deleting or restoring one, and the project role a new CI identity is created with |
 | Workspace administration | `manage_workspace_settings` | Manage workspace settings | The workspace profile, except what the settings table puts under sign-in or data access |
 | Workspace administration | `manage_connected_services` | Manage connected services | The AI, chat app, mail and export settings, and testing mail |
-| Workspace administration | `manage_users` | Manage users, groups and role assignments | Which roles a user, group or account holds, in the workspace or a project, except the role a new CI identity is created with; groups; a role request that is granted at once; deleting or restoring a user |
+| Workspace administration | `manage_users` | Manage users, groups and role assignments | Which roles a user, group or account holds, in the workspace or a project, except the role a new CI identity is created with; groups; deleting or restoring a user |
 | Workspace administration | `manage_custom_roles` | Create, edit and delete custom roles | What a custom role allows. Giving a role to someone is the line above |
 | Workspace administration | `manage_sign_in` | Manage sign-in | Sign-in providers and testing one, sign-in rules, the directory sync token |
 | Workspace administration | `manage_change_policies` | Manage policies for database changes | Approval rules for database changes, SQL review, rollout policies and environments |
@@ -617,7 +621,7 @@ sentence and a row here.
 | Change | What the form says | When |
 |---|---|---|
 | **Opens access** | | |
-| Giving or requesting a role that can run DDL or DML in SQL Editor | In which environments it can, without approval. With no environment condition that is every one its other conditions leave, while the console adds a condition that allows none unless the admin picks some | The role can |
+| Giving a role, or approving a request for one, that can run DDL or DML in SQL Editor | In which environments it can, without approval. With no environment condition that is every one its other conditions leave, while the console adds a condition that allows none unless the admin picks some | The role can |
 | Rolling out a change | That nobody approved it, and whether the project requires approval | No person did |
 | An approval rule | That what it matches needs no approval, or that what no rule matches needs none | A rule names no approver, or a removal leaves no rule to match |
 | Turning on "Allow access grants" or "Allow role requests" | That a request is granted at once | No rule covers those requests, or the rule names no approver |
@@ -730,13 +734,14 @@ run again. When finding an approver fails, the product does not fall back to "ap
 
 For a database change the server already retries on its own, so MCP gains speed there and no new
 outcome. An access request's check is finished when the request is created, so a retry does nothing.
-A role request can, and so can an access request that a version before 3.24 left unfinished. Those
-follow the next section.
+An access request that a version before 3.24 left unfinished can still be granted by one. That
+follows the next section.
 
 ### Access and role requests
 
-An access request opens data for a time. A role request gives a role in a project. Filing either, or
-retrying its check, follows one rule:
+An access request opens data for a time. A role request gives a role in a project. Filing an access
+request, or retrying its check, follows one rule, and a role request will follow it too (decision
+26):
 
 | What the approval rules say | Result |
 |---|---|
@@ -746,8 +751,8 @@ retrying its check, follows one rule:
 The handler evaluates the rules before it saves anything, and saves the answer with the request, as
 `CreateAccessGrant` does today. Without a confirmation it refuses a request it would grant at once,
 and a tool then asks: `request_access_grant` for the requests it can make, and
-`administer_workspace` for the rest, such as an access request for several databases, a role
-request, or a retry of either. This replaces today's refusal (`refuseUnattendedMCPAccessGrant` in
+`administer_workspace` for the rest, such as an access request for several databases, or a retry.
+This replaces today's refusal (`refuseUnattendedMCPAccessGrant` in
 `backend/api/v1/access_grant_service.go`).
 
 Approving or rejecting a role request asks, as an access request does. Every one of these forms
@@ -759,9 +764,10 @@ choice, as in `query_database`. The end shown is the one that is enforced. The i
 the requester wrote.
 
 Filing a role request has handler checks to gain first, for every caller, tracked in BYT-10777 and
-BYT-10841. MCP serves it once both are fixed. Neither fix may hold back a request that no rule
-covers, by decision 26. `refuseGrantIssueCreation` in `backend/api/v1/mcp_gate.go`, the same refusal
-in the issue handler and the one in the `decide_issue` tool then go away.
+BYT-10841. By decision 39 it stays refused until both are fixed, and so does retrying one. Neither
+fix may hold back a request that no rule covers, by decision 26. `refuseGrantIssueCreation` in
+`backend/api/v1/mcp_gate.go` and the same refusal in the issue handler stay until then. The refusal
+in the `decide_issue` tool goes away now, since deciding on a role request is served.
 
 ### The audit log and query history
 
@@ -813,7 +819,7 @@ Each newly served read was checked against its handler.
 ## Methods served in part today
 
 Some served methods are refused for most requests. Decisions 11, 18, 19 and 36 serve the rest, in
-this pull request too.
+this pull request too, except filing a role request (decision 39).
 
 | Method | Served today | Would add | Row and action |
 |---|---|---|---|
@@ -822,7 +828,6 @@ this pull request too.
 | `InstanceService/CreateInstance` | PostgreSQL with a password, in a project | Every engine, sign-in type and parent | Manage instances · `manage_instances` |
 | `WorkloadIdentityService/CreateWorkloadIdentity` | GitHub and GitLab, one repository | Every provider and pattern | Manage service accounts and workload identities · `manage_service_accounts` |
 | `SettingService/UpdateSetting` | The approval rules for database changes | The rest of the approval rules, and every other setting but the MCP access policy | By setting, above |
-| `IssueService/CreateIssue` | Database changes | Filing a role request | Manage users, groups and role assignments · `manage_users` when it is granted at once |
 | `RolloutService/CreateRollout`, `BatchRunTasks` | Plans with an issue, and projects that do not require approval | A release's plan with no issue, in a project that requires approval | Propose and roll out database changes · `roll_out_changes` |
 | `AccessGrantService/CreateAccessGrant` | A request that waits for an approver | A request that needs no approval | Manage data access · `manage_data_access` when it is granted at once |
 | `IssueService/ApproveIssue`, `RejectIssue` | Database changes and access requests | Role requests | Approve or reject issues · `decide_access_requests` |
@@ -890,7 +895,7 @@ One pull request, by the plan's rule. It changes:
   stored-value check for each replacement above; the environment check under selected projects; the
   masking salts, on reads and writes; `mcpReadableSettings` grows to every setting but the MCP
   access policy; `validate_only` on environments and approval rules, which saves nothing; the
-  approval rules evaluated before an access or role request is saved or retried; a confirmation on
+  approval rules evaluated before an access request is saved or retried; a confirmation on
   running a rollout, also in place of the refusal in `rejectMCPOriginatedIssuelessRollout`; the
   create's checks on an update with `allow_missing`; a policy's type matching its name;
   `CreatePolicy` over MCP on a policy that exists.
@@ -913,8 +918,8 @@ One pull request, by the plan's rule. It changes:
   its "Keeping the rows true" steps, which now start from the request-kind table. The docs site's
   table follows.
 
-Not in scope: the switches of Customized mode, skipping a confirmation, and tools for single
-methods.
+Not in scope: the switches of Customized mode, skipping a confirmation, tools for single methods,
+and filing or retrying a role request.
 
 ## Test plan
 
@@ -944,9 +949,10 @@ methods.
   it; a catalog request that keeps other columns, a column's semantic type when only its
   classification is sent, and the other properties of an object schema; a change between the form
   and the write; semantic types written back without their salt; the MCP access policy refused, read
-  or written, with a confirmation too; an access request and a role request under a rule that names
-  an approver, one whose approver's role nobody holds, one that names none, and no rule, filed and
-  retried, with a confirmation and without; a role request whose title misstates the grant;
+  or written, with a confirmation too; an access request under a rule that names an approver,
+  one whose approver's role nobody holds, one that names none, and no rule, filed and retried, with
+  a confirmation and without; a role request filed or retried, refused with a confirmation too; one
+  approved whose title misstates the grant;
   `validate_only` on a removed environment and, with a confirmation, on the approval rules, which
   changes nothing; a policy whose name and type disagree; creating a policy that exists; the role
   for CI granted to an identity that already existed, which is a change of role assignments; an
