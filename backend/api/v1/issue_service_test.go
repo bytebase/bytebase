@@ -105,76 +105,58 @@ func TestCreateRoleRequestChecksRole(t *testing.T) {
 		_, err := stores.UpsertSetting(ctx, setting)
 		require.NoError(t, err)
 	}
-
-	projectID := "project-a"
-	membersByRole := func(t *testing.T) map[string][]string {
-		t.Helper()
-		policy, err := stores.GetProjectIamPolicy(ctx, "default", projectID)
-		require.NoError(t, err)
-		members := map[string][]string{}
-		for _, binding := range policy.Policy.GetBindings() {
-			members[binding.Role] = append(members[binding.Role], binding.Members...)
-		}
-		return members
-	}
-	projectIssues := func(t *testing.T) []*store.IssueMessage {
-		t.Helper()
-		issues, err := stores.ListIssues(ctx, &store.FindIssueMessage{Workspace: "default", ProjectIDs: []string{projectID}})
-		require.NoError(t, err)
-		return issues
-	}
-	fileRequest := func(ctx context.Context, role, user string) (*connect.Response[v1pb.Issue], error) {
-		return service.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-			Parent: common.FormatProject(projectID),
-			Issue: &v1pb.Issue{
-				Title:     "request a role",
-				Type:      v1pb.Issue_ROLE_GRANT,
-				RoleGrant: &v1pb.RoleGrant{Role: role, User: user},
-			},
-		}))
-	}
-
-	for _, tc := range []struct {
-		name string
-		role string
-		want string
-	}{
-		{"missing role", "roles/noSuchRole", "roles/noSuchRole"},
-		{"workspace admin", "roles/workspaceAdmin", "workspace role"},
-		{"workspace DBA", "roles/workspaceDBA", "workspace role"},
-		{"workspace member", "roles/workspaceMember", "workspace role"},
-		{"role ID without the prefix", "projectDeveloper", "roles/{role}"},
-		{"custom role of another workspace", "roles/otherCustom", "roles/otherCustom"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			members, issues := membersByRole(t), projectIssues(t)
-			_, err := fileRequest(ctx, tc.role, "users/creator@example.com")
-			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "%v", err)
-			require.ErrorContains(t, err, tc.want)
-			require.Len(t, projectIssues(t), len(issues))
-			require.Equal(t, members, membersByRole(t))
-		})
-	}
-
 	serviceAccount := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{
 		Email: "bot@service.bytebase.com",
 		Name:  "bot",
 		Type:  storepb.PrincipalType_SERVICE_ACCOUNT,
 	})
+
 	for _, tc := range []struct {
-		name string
-		ctx  context.Context
-		role string
+		projectID string
+		ctx       context.Context
+		role      string
+		wantErr   string
 	}{
-		{"project role", ctx, "roles/projectDeveloper"},
-		{"custom role", ctx, "roles/teamCustom"},
-		{"service account requests for a user", serviceAccount, "roles/projectViewer"},
+		{"project-role", ctx, "roles/projectDeveloper", ""},
+		{"custom-role", ctx, "roles/teamCustom", ""},
+		{"service-account-for-a-user", serviceAccount, "roles/projectViewer", ""},
+		{"missing-role", ctx, "roles/noSuchRole", "roles/noSuchRole"},
+		{"custom-role-of-another-workspace", ctx, "roles/otherCustom", "roles/otherCustom"},
+		{"role-id-without-prefix", ctx, "projectDeveloper", "roles/{role}"},
+		{"workspace-admin", ctx, "roles/workspaceAdmin", "workspace role"},
+		{"workspace-dba", ctx, "roles/workspaceDBA", "workspace role"},
+		{"workspace-member", ctx, "roles/workspaceMember", "workspace role"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Empty(t, membersByRole(t)[tc.role])
-			_, err := fileRequest(tc.ctx, tc.role, "users/creator@example.com")
+		t.Run(tc.projectID, func(t *testing.T) {
+			t.Parallel()
+			_, err := stores.GetDB().ExecContext(ctx, "INSERT INTO project (resource_id, workspace, name) VALUES ($1, 'default', $1)", tc.projectID)
 			require.NoError(t, err)
-			require.Equal(t, []string{"users/creator@example.com"}, membersByRole(t)[tc.role])
+
+			_, err = service.CreateIssue(tc.ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+				Parent: common.FormatProject(tc.projectID),
+				Issue: &v1pb.Issue{
+					Title:     "request a role",
+					Type:      v1pb.Issue_ROLE_GRANT,
+					RoleGrant: &v1pb.RoleGrant{Role: tc.role, User: "users/creator@example.com"},
+				},
+			}))
+
+			policy, policyErr := stores.GetProjectIamPolicy(ctx, "default", tc.projectID)
+			require.NoError(t, policyErr)
+			bindings := policy.Policy.GetBindings()
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				require.Len(t, bindings, 1)
+				require.Equal(t, tc.role, bindings[0].Role)
+				require.Equal(t, []string{"users/creator@example.com"}, bindings[0].Members)
+				return
+			}
+			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "%v", err)
+			require.ErrorContains(t, err, tc.wantErr)
+			require.Empty(t, bindings)
+			issues, err := stores.ListIssues(ctx, &store.FindIssueMessage{Workspace: "default", ProjectIDs: []string{tc.projectID}})
+			require.NoError(t, err)
+			require.Empty(t, issues)
 		})
 	}
 }
