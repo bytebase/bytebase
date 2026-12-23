@@ -83,6 +83,102 @@ func TestBuildIssueMessageRejectsBeforeAnyLookup(t *testing.T) {
 	}
 }
 
+// TestCreateRoleRequestChecksRole files each role request without a matching
+// approval rule, so an accepted one adds the member at once and a refused one
+// that slipped through would show in the project's policy.
+func TestCreateRoleRequestChecksRole(t *testing.T) {
+	t.Parallel()
+	ctx := issueServiceTestContext()
+	stores := setupIssueServiceTestStore(ctx, t)
+	service := newIssueServiceForTest(t, stores)
+	service.licenseService = newEnterpriseLicenseService(ctx, t, stores)
+	_, err := stores.GetDB().ExecContext(ctx, "INSERT INTO workspace (resource_id) VALUES ('other')")
+	require.NoError(t, err)
+	for workspace, roleID := range map[string]string{"default": "teamCustom", "other": "otherCustom"} {
+		_, err := stores.CreateRole(ctx, &store.RoleMessage{Workspace: workspace, ResourceID: roleID, Name: roleID})
+		require.NoError(t, err)
+	}
+	for _, setting := range []*store.SettingMessage{
+		{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "default", Value: &storepb.WorkspaceProfileSetting{}},
+		{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: &storepb.WorkspaceApprovalSetting{}},
+	} {
+		_, err := stores.UpsertSetting(ctx, setting)
+		require.NoError(t, err)
+	}
+
+	projectID := "project-a"
+	membersByRole := func(t *testing.T) map[string][]string {
+		t.Helper()
+		policy, err := stores.GetProjectIamPolicy(ctx, "default", projectID)
+		require.NoError(t, err)
+		members := map[string][]string{}
+		for _, binding := range policy.Policy.GetBindings() {
+			members[binding.Role] = append(members[binding.Role], binding.Members...)
+		}
+		return members
+	}
+	projectIssues := func(t *testing.T) []*store.IssueMessage {
+		t.Helper()
+		issues, err := stores.ListIssues(ctx, &store.FindIssueMessage{Workspace: "default", ProjectIDs: []string{projectID}})
+		require.NoError(t, err)
+		return issues
+	}
+	fileRequest := func(ctx context.Context, role, user string) (*connect.Response[v1pb.Issue], error) {
+		return service.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+			Parent: common.FormatProject(projectID),
+			Issue: &v1pb.Issue{
+				Title:     "request a role",
+				Type:      v1pb.Issue_ROLE_GRANT,
+				RoleGrant: &v1pb.RoleGrant{Role: role, User: user},
+			},
+		}))
+	}
+
+	for _, tc := range []struct {
+		name string
+		role string
+		want string
+	}{
+		{"missing role", "roles/noSuchRole", "roles/noSuchRole"},
+		{"workspace admin", "roles/workspaceAdmin", "workspace role"},
+		{"workspace DBA", "roles/workspaceDBA", "workspace role"},
+		{"workspace member", "roles/workspaceMember", "workspace role"},
+		{"role ID without the prefix", "projectDeveloper", "roles/{role}"},
+		{"custom role of another workspace", "roles/otherCustom", "roles/otherCustom"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			members, issues := membersByRole(t), projectIssues(t)
+			_, err := fileRequest(ctx, tc.role, "users/creator@example.com")
+			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "%v", err)
+			require.ErrorContains(t, err, tc.want)
+			require.Len(t, projectIssues(t), len(issues))
+			require.Equal(t, members, membersByRole(t))
+		})
+	}
+
+	serviceAccount := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{
+		Email: "bot@service.bytebase.com",
+		Name:  "bot",
+		Type:  storepb.PrincipalType_SERVICE_ACCOUNT,
+	})
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		role string
+	}{
+		{"project role", ctx, "roles/projectDeveloper"},
+		{"custom role", ctx, "roles/teamCustom"},
+		{"service account requests for a user", serviceAccount, "roles/projectViewer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Empty(t, membersByRole(t)[tc.role])
+			_, err := fileRequest(tc.ctx, tc.role, "users/creator@example.com")
+			require.NoError(t, err)
+			require.Equal(t, []string{"users/creator@example.com"}, membersByRole(t)[tc.role])
+		})
+	}
+}
+
 // TestLinkedIssueForCreate pins what creating an issue means when its plan
 // already has one. Idempotent draft creation and the draft-versus-rollout
 // ordering are pinned against the database in backend/store
