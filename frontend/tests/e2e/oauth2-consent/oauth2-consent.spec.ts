@@ -877,7 +877,10 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
           const panel = toggle && toggle.nextElementSibling;
           const box = panel ? panel.getBoundingClientRect() : undefined;
           const bottom = Math.min(footer.getBoundingClientRect().top, innerHeight);
-          const running = card.getAnimations({ subtree: true });
+          // Not a loading spinner, which never ends.
+          const running = card
+            .getAnimations({ subtree: true })
+            .filter((move) => move.effect!.getTiming().iterations !== Infinity);
           const nodeOf = (move: Animation) =>
             (move.effect as KeyframeEffect).target as HTMLElement;
           const moving = running
@@ -961,6 +964,7 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
     ...size,
     ms: size.heights.at(-1)?.[0] ?? 0,
     card: moveOf((frame) => frame.card),
+    slide: moveOf((frame) => frame.row),
     row: Math.max(...frames.map(({ row }) => Math.abs(row - frames[0].row))),
     moves: Math.max(...frames.map(({ moves }) => moves)),
     empty: Math.max(...frames.map(({ empty }) => empty)),
@@ -1058,6 +1062,31 @@ test.describe("OAuth2 consent, motion", () => {
         }
       });
     }
+  }
+
+  for (const [scroller, window] of [
+    ["the body", { width: 1280, height: 800 }],
+    ["the page", { width: 320, height: 600 }],
+  ] as const) {
+    test(`D22: a list that shrinks takes the offset of ${scroller} along`, async ({
+      page,
+    }) => {
+      await answerWithProjects(page);
+      await openConsent(page, { ...window, reducedMotion: "no-preference" });
+      const projects = projectsToggle(page, enUS);
+      await framesOf(page, projects, projects);
+      const target = cardOf(page).getByRole("switch");
+      await target.evaluate((el) => {
+        scrollTo(0, 0);
+        el.scrollIntoView({ block: "start" });
+      });
+      const { slide } = await framesOf(page, target, projects);
+      const seen = JSON.stringify(slide);
+      // What is left is shorter than the offset, so the switch has to go down.
+      expect(slide.change, seen).toBeGreaterThan(8);
+      expect(slide.back, seen).toBeGreaterThanOrEqual(-1);
+      expect(slide.pace, seen).toBeLessThan(0.022);
+    });
   }
 
   test("D22: a scrollbar that comes or goes does not cut a move short", async ({

@@ -3,6 +3,7 @@ import {
   type ReactNode,
   type RefObject,
   useContext,
+  useInsertionEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -36,14 +37,18 @@ interface Change {
 
 let changes: Change[] = [];
 
+const isWaiting = (panel: HTMLElement) =>
+  changes.some((change) => change.panel === panel);
+
+// Zero where the person asked for less motion.
+const eases = (panel: HTMLElement) =>
+  Number.parseFloat(getComputedStyle(panel).transitionDuration) > 0;
+
 /** Waits for the rest of what the click changed, but not for a frame. */
 function moveWithOthers(change: Change, painted: number) {
   if (changes.length === 0) queueMicrotask(moveTogether);
-  const others = changes.filter(({ panel }) => panel !== change.panel);
-  if (others.length === changes.length) {
-    change.panel.style.height = `${painted}px`;
-  }
-  changes = [...others, change];
+  if (!isWaiting(change.panel)) change.panel.style.height = `${painted}px`;
+  changes = [...changes.filter(({ panel }) => panel !== change.panel), change];
 }
 
 /**
@@ -120,15 +125,17 @@ export function MCPConsentPanel({
     }
     const height = open ? content.offsetHeight : 0;
     lastRef.current = height;
-    if (last === undefined || last === height) return;
+    if (last === undefined || last === height) {
+      if (!isWaiting(panel)) panel.style.height = "";
+      return;
+    }
 
     // A panel inside that moves is followed, or this one would trail behind it.
     const follows = content
       .getAnimations?.({ subtree: true })
       .some(({ id, playState }) => id === MOVE_ID && playState === "running");
-    // Zero where the person asked for less motion.
-    const moves = Number.parseFloat(getComputedStyle(panel).transitionDuration);
-    if (windowResized || follows || !moves) {
+    if (windowResized || follows || !eases(panel)) {
+      panel.style.height = "";
       moveRef.current?.cancel();
       return;
     }
@@ -140,6 +147,17 @@ export function MCPConsentPanel({
     moveWithOthers({ panel, height, edge, moveRef, closing: !open }, last);
   };
   const updateRef = useRef(update);
+
+  // Holds the height it was painted with, before the layout effects of this and
+  // every other panel measure: laid out shorter even once, the page would lose
+  // its scroll offset.
+  useInsertionEffect(() => {
+    const panel = panelRef.current;
+    const last = lastRef.current;
+    if (panel && last !== undefined && !isWaiting(panel) && eases(panel)) {
+      panel.style.height = `${last}px`;
+    }
+  });
 
   // After every render, before the browser lays out what it changed.
   useLayoutEffect(() => {

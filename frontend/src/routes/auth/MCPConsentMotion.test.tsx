@@ -186,6 +186,37 @@ describe("MCPConsentPanel", () => {
     expect(durations).toEqual([190, 190]);
   });
 
+  test("holds all that one click changes before it measures any of it", async () => {
+    const both = (words: string) =>
+      render(
+        <>
+          <MCPConsentReveal shown>{words} list</MCPConsentReveal>
+          <MCPConsentReveal shown>{words} caution</MCPConsentReveal>
+        </>
+      );
+    await both("long");
+    const held: string[][] = [];
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+      () => {
+        held.push(
+          [...container.querySelectorAll<HTMLElement>(".transition-opacity")].map(
+            (panel) => panel.style.height
+          )
+        );
+        return 40;
+      }
+    );
+    await both("short");
+    expect(held[0]).toEqual(["100px", "100px"]);
+    expect(moves).toEqual([
+      ["100px", "40px"],
+      ["100px", "40px"],
+    ]);
+    await both("short");
+    const panels = container.querySelectorAll<HTMLElement>(".transition-opacity");
+    expect([...panels].map(({ style }) => style.height)).toEqual(["", ""]);
+  });
+
   test("does not move an end that is past the window before and after", async () => {
     size.height = window.innerHeight + 500;
     await show(true);
