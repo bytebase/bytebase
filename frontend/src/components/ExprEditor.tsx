@@ -101,7 +101,7 @@ function getDefaultValue(
 }
 
 const VALUE_MULTI_FIELD_CLASS =
-  "field-focus min-h-8 px-3 py-1 text-compact leading-5 rounded-xs border border-control-border bg-background";
+  "field-focus min-h-8 px-3 py-1 text-compact leading-5 rounded-xs border border-control-outline bg-background";
 const VALUE_TAG_CLASS =
   "inline-flex min-w-0 max-w-full items-center gap-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs";
 
@@ -399,7 +399,7 @@ function SearchableSelect({
         type="button"
         appearance="outline"
         size="md"
-        className="field-focus w-full justify-start bg-background text-left text-control"
+        className="field-focus border-control-outline w-full justify-start bg-background text-left text-control"
         aria-expanded={open}
         disabled={disabled}
         onClick={handleOpen}
@@ -1343,7 +1343,7 @@ function RawStringEditor({
     <div className="flex w-full min-w-0 items-start gap-x-1">
       <Textarea
         size="xs"
-        className="min-w-0 flex-1 min-h-16 max-h-24 px-2 py-1 text-sm rounded-xs border border-control-border bg-background resize-y disabled:opacity-50"
+        className="min-w-0 flex-1 min-h-16 max-h-24 px-2 py-1 text-sm rounded-xs bg-background resize-y disabled:opacity-50"
         placeholder="Enter raw CEL expression"
         value={expr.content}
         disabled={readonly}

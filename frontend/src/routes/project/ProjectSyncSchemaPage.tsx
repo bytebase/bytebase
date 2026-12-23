@@ -659,10 +659,10 @@ function ChangelogSelector({
         render={<Button appearance="secondary" size="md" type="button" />}
         disabled={disabled}
         className={cn(
-          "w-full flex items-center justify-between gap-2 border border-control-border rounded-xs text-sm bg-background text-left transition-colors",
+          "w-full flex items-center justify-between gap-2 border border-control-outline rounded-xs text-sm bg-background text-left transition-colors",
           "field-focus",
           "disabled:opacity-50 disabled:pointer-events-none",
-          open && "border-accent"
+          open && "border-indicator"
         )}
       >
         <span

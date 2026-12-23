@@ -690,7 +690,7 @@ export function AdvancedSearch({
     >
       {/* Input container */}
       <div
-        className="flex min-w-0 items-center h-8 overflow-hidden border border-control-border rounded-xs bg-background transition-colors field-group"
+        className="flex min-w-0 items-center h-8 overflow-hidden border border-control-outline rounded-xs bg-background transition-colors field-group"
         onClick={() => inputRef.current?.focus()}
       >
         {/*

@@ -269,7 +269,7 @@ describe("AdvancedSearch", () => {
     expect(projectTag?.className).toContain("h-6");
     expect(engineTag?.className).toContain("h-6");
     const input = screen.getByRole("textbox");
-    expect(input.parentElement?.className).toContain("field-group");
+    expect(input.parentElement).toHaveClass("field-group", "border-control-outline");
     for (const token of stylex.props(controlSizeStyle("md")).className!.split(" ")) {
       expect(input.classList.contains(token)).toBe(true);
     }

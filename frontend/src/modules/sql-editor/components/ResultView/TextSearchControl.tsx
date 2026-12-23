@@ -53,7 +53,7 @@ export function TextSearchControl({
     <div
       className={cn(
         "h-8 min-w-0 flex-1 flex items-center overflow-hidden rounded-xs",
-        "field-group border border-control-border bg-transparent text-main transition-colors",
+        "field-group border border-control-outline bg-transparent text-main transition-colors",
         className
       )}
     >

@@ -141,9 +141,9 @@ export function IssueDetailLabels() {
           nativeButton={false}
           render={<div />}
           className={cn(
-            "flex min-h-8 w-full items-center justify-between gap-1.5 rounded-xs border border-control-border bg-background px-3 py-1 text-left text-compact transition-colors field-focus",
+            "flex min-h-8 w-full items-center justify-between gap-1.5 rounded-xs border border-control-outline bg-background px-3 py-1 text-left text-compact transition-colors field-focus",
             allowChange && !isUpdating && "cursor-pointer hover:bg-control-bg",
-            open && "border-accent",
+            open && "border-indicator",
             (!allowChange || isUpdating) && "cursor-not-allowed opacity-60"
           )}
           disabled={!allowChange || isUpdating}

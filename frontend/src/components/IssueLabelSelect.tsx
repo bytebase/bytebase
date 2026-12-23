@@ -60,9 +60,9 @@ export function IssueLabelSelect({
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           className={cn(
-            "w-full flex items-center justify-between gap-1.5 border border-control-border rounded-xs h-8 px-3 text-compact bg-background text-left transition-colors",
+            "w-full flex items-center justify-between gap-1.5 border border-control-outline rounded-xs h-8 px-3 text-compact bg-background text-left transition-colors",
             "field-focus",
-            open && "border-accent"
+            open && "border-indicator"
           )}
         >
           {selected.length > 0 ? (

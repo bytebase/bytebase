@@ -15,7 +15,7 @@ export function AgentComposer({
 }: AgentComposerProps) {
   return (
     <div
-      className="@container/agent-composer min-w-0 rounded-sm border border-control-border bg-background field-group"
+      className="@container/agent-composer min-w-0 rounded-sm border border-control-outline bg-background field-group"
       data-agent-composer
     >
       {header ? <div className="px-3 pt-2">{header}</div> : null}

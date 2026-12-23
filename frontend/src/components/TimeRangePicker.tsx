@@ -194,10 +194,10 @@ export function TimeRangePicker({
         aria-pressed={draft.activeEnd === end}
         onClick={() => setDraft((d) => ({ ...d, activeEnd: end }))}
         className={cn(
-          "field-focus min-w-0 flex-1 justify-start font-normal tabular-nums",
+          "field-focus border-control-outline min-w-0 flex-1 justify-start font-normal tabular-nums",
           !compact && "px-2",
           day ? "text-main" : "text-control-placeholder",
-          draft.activeEnd === end && "border-accent",
+          draft.activeEnd === end && "border-indicator",
           compact && TAP_AREA
         )}
       >
@@ -263,7 +263,7 @@ export function TimeRangePicker({
       >
         <PopoverTrigger
           className={cn(
-            "inline-flex min-h-8 min-w-0 cursor-pointer flex-wrap items-center gap-x-1.5 rounded-xs border border-control-border bg-background px-3 py-1 text-compact text-control",
+            "inline-flex min-h-8 min-w-0 cursor-pointer flex-wrap items-center gap-x-1.5 rounded-xs border border-control-outline bg-background px-3 py-1 text-compact text-control",
             "hover:bg-control-bg field-focus",
             applied && "rounded-r-none",
             compact && TAP_AREA

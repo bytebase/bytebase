@@ -8,6 +8,7 @@ describe("check-ui-guideline", () => {
     ["tracking-tighter", "no-negative-tracking"],
     ["hover:tracking-[-0.01em]", "no-negative-tracking"],
     ["2xl:text-base", "no-viewport-type"],
+    ["2xl:text-compact", "no-viewport-type"],
     ["md:text-sm!", "no-viewport-type"],
   ])("rejects typography outside the hierarchy: %s", (token, rule) => {
     const path = "src/Title.tsx";
@@ -43,6 +44,14 @@ describe("check-ui-guideline", () => {
       ]);
     }
   );
+
+  test.each(["field-focus", "field-group"])("keeps decorative borders off %s", (field) => {
+    const path = "src/Filters.tsx";
+    expect(scanSource(`<div className="${field} border border-control-border" />`, path)).toEqual([
+      { path, rule: "no-decorative-field-border", token: "border-control-border", count: 1 },
+    ]);
+    expect(scanSource(`<div className="${field} border border-control-outline"><div className="border-control-border" /></div>`, path)).toEqual([]);
+  });
 
   test.each([
     ['<Alert appearance="caption" actions={<Retry />} />', "no-caption-alert-actions"],

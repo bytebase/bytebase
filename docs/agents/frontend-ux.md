@@ -221,10 +221,9 @@ Use semantic utilities backed by CSS custom properties:
   `border-block-border`.
 - Interactive elements MUST have a visible keyboard focus state. Prefer the
   focus behavior owned by the shared primitive.
-- Use `field-focus` for input-like controls and picker triggers. Keep the
-  1px neutral border and strengthen it on hover. Use the theme's control
-  outline and indicator when provided, falling back to the control border
-  and accent. Focus adds a 2px halo at 15% opacity. Keyboard navigation
+- Use `field-focus` for input-like controls and picker triggers. Strengthen
+  the 1px `control-outline` border on hover. Focus uses the theme's
+  `indicator` for the border and a 2px halo at 15% opacity. Keyboard navigation
   adds a separate 1px outline with a 2px offset. Invalid fields use the
   error color instead.
 - For composite inputs, apply `field-group` to the visible frame. Show one

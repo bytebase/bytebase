@@ -192,7 +192,7 @@ const rulesForToken = (token) => {
     }
     if (
       /(?:^|:)(?:sm|md|lg|xl|2xl):/.test(token) &&
-      /^text-(?:xs|sm|base|lg|2xl)(?:\/.*)?$/.test(utility)
+      /^text-(?:xs|compact|sm|base|lg|2xl)(?:\/.*)?$/.test(utility)
     ) {
       rules.push("no-viewport-type");
     }
@@ -464,7 +464,14 @@ export function scanSource(source, path) {
   const mustBeFlat = flatPrimitive.test(path) &&
     (isSharedPrimitive(path) || path.startsWith("src/modules/agent/components/ui/"));
   const scanTokenValue = (value) => {
-    for (const token of classTokens(value)) {
+    const tokens = classTokens(value);
+    if (
+      tokens.includes("border-control-border") &&
+      (tokens.includes("field-focus") || tokens.includes("field-group"))
+    ) {
+      addViolation(counts, path, "no-decorative-field-border", "border-control-border");
+    }
+    for (const token of tokens) {
       if (mustBeFlat && /^shadow(?:-(?:2?xs|sm|md|lg|2?xl|\[.+\]))?$/.test(tailwindUtility(token))) {
         addViolation(counts, path, "no-control-shadow", token);
       }

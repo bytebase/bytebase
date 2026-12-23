@@ -106,7 +106,7 @@ export function SharePopoverBody({ savedQuery }: Props) {
       {/* Link input + copy button — single bordered container with rounded
           inner corners. The field owns input focus; the Copy button retains
           its own inset indicator. */}
-      <div className="field-group flex items-center h-8 rounded-xs border border-control-border overflow-hidden">
+      <div className="field-group flex items-center h-8 rounded-xs border border-control-outline overflow-hidden">
         {/* Link icon prefix (gray addon) */}
         <div className="flex items-center justify-center h-full px-2 bg-control-bg text-control-light border-r border-control-border">
           <Link2 className="size-4" />
