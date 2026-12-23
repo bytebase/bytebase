@@ -241,6 +241,54 @@ Use semantic utilities backed by CSS custom properties:
   in `frontend/AGENTS.md`. Feature code MUST NOT establish global stacking with
   raw z-index values or portal directly to `document.body`.
 
+## Buttons And Icon Buttons
+
+Choose emphasis independently of size. Use the existing
+[`Button`](../../frontend/src/components/ui/button.tsx) appearances, not
+custom colors. Give a group at most one primary command. A row of utilities
+may have none.
+
+| Appearance | Use |
+| --- | --- |
+| `solid` | The main action in a group, such as Update or Run. |
+| `outline` | A supporting command that needs a visible boundary, such as Add label beside a field. |
+| `secondary` | A quiet companion such as Cancel or a repeated row utility. |
+| `ghost` | A borderless action on an existing surface, such as contextual help. It has the same emphasis as `secondary`. |
+| `soft`, `soft-accent` | A persistent tint for a contextual action. Reserve the accent treatment for emphasis within that context, such as an Agent suggestion. |
+| `selected` | A persistent choice, not an invitation to act. Expose the state, for example with `aria-pressed` on a toggle button. |
+| `link` | An inline command in prose. Use an actual link for navigation. |
+
+- **Intent:** Use `variant="destructive"` independently of appearance.
+  Name the operation in the final confirmation. Keep reversible removal
+  of an unsaved draft row neutral. Follow
+  [Dialogs And Destructive Actions](#dialogs-and-destructive-actions).
+- **Labels:** Keep a visible verb for primary, consequential or ambiguous
+  commands. For a familiar action in a compact group, use
+  [`IconButton`](../../frontend/src/components/ui/icon-button.tsx) rather
+  than placing a lone icon inside a padded `Button`. Supply a localized
+  `aria-label` and a matching tooltip available on hover and keyboard focus.
+  Include the target for repeated actions. A tooltip alone is not a name.
+- **Sizing:** Use the shared [control sizes](#controls). Match the field's
+  size for a suffix and use the same square targets for peer row tools.
+  When space is tight, wrap between commands or move supporting actions
+  into overflow. Do not shrink targets or hide essential labels.
+- **Split commands:** Use a split only when the main command works without
+  opening the menu. Give each half its own accessible name, focus indicator
+  and enabled state. The trigger opens options without invoking the command
+  or submitting the surrounding form.
+  Escape closes the popup and returns focus to the trigger. Match heights,
+  round only the outside corners and keep a visible divider. Neither focus
+  ring may be clipped. Wrap the pair as a unit.
+- **Pending:** Prevent duplicate activation, including keyboard submission.
+  Distinguish progress from unavailability with a progress label or spinner
+  and an accessible status. Reserve space for the longer localized state
+  so other targets do not move. Disable conflicting actions, not unrelated
+  tools. Preserve input on failure and restore available actions.
+
+Keep the specific [Copy](#copy-controls), [Agent](#agent-controls) and
+[alert](#alerts-and-recovery-messages) patterns. See the
+[button mockups](../design/product-ui-redesign.md#button-and-iconbutton).
+
 ## SQL Editor Entry
 
 - Project Home's Query database command MUST create and select a fresh,
