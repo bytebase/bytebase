@@ -112,7 +112,7 @@ function useBodyFits(
   footerRef: RefObject<HTMLDivElement | null>
 ) {
   const [fits, setFits] = useState(true);
-  const offsetRef = useRef(0);
+  const leftRef = useRef<{ offset: number; inView?: Element }>({ offset: 0 });
 
   useLayoutEffect(() => {
     const page = pageRef.current;
@@ -120,7 +120,17 @@ function useBodyFits(
     const footer = footerRef.current;
     if (!framed || !page || !header || !footer) return;
     const check = () => {
-      offsetRef.current = window.scrollY + (bodyRef.current?.scrollTop ?? 0);
+      const body = bodyRef.current;
+      const focused = document.activeElement;
+      // The whole option, not only its radio.
+      const control = focused?.closest("label") ?? focused;
+      leftRef.current = {
+        offset: window.scrollY + (body?.scrollTop ?? 0),
+        inView:
+          control && body?.contains(control) && isInView(control, body, footer)
+            ? control
+            : undefined,
+      };
       const style = getComputedStyle(page);
       const rem = Number.parseFloat(
         getComputedStyle(document.documentElement).fontSize
@@ -155,18 +165,22 @@ function useBodyFits(
     if (fitted.current === fits) return;
     fitted.current = fits;
     if (fits) {
-      bodyRef.current?.scrollTo(0, offsetRef.current);
+      bodyRef.current?.scrollTo(0, leftRef.current.offset);
     } else {
-      window.scrollTo(0, offsetRef.current);
+      window.scrollTo(0, leftRef.current.offset);
     }
     // The header covers more once it stays on screen.
-    const picked = document.activeElement;
-    if (picked && bodyRef.current?.contains(picked)) {
-      picked.scrollIntoView?.({ block: "nearest" });
-    }
+    leftRef.current.inView?.scrollIntoView?.({ block: "nearest" });
   }, [fits, bodyRef]);
 
   return fits;
+}
+
+function isInView(control: Element, body: Element, footer: Element) {
+  const { top, bottom } = control.getBoundingClientRect();
+  // Zero where the page scrolls and the top of the body has left the window.
+  const start = Math.max(0, body.getBoundingClientRect().top);
+  return bottom > start && top < footer.getBoundingClientRect().top;
 }
 
 function CardBody({
@@ -236,7 +250,7 @@ export const MCP_CONSENT_FACT_CLASS = "sm:gap-6";
 export const MCP_CONSENT_FACT_COLUMN_CLASS = "sm:w-58 sm:shrink-0";
 const FACT_CLASS = MCP_CONSENT_FACT_CLASS;
 const FACT_LABEL_CLASS = cn(
-  "text-sm text-control-light",
+  "text-sm font-medium text-control-light",
   MCP_CONSENT_FACT_COLUMN_CLASS
 );
 

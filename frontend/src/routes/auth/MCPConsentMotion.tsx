@@ -26,6 +26,70 @@ export function moveDuration(from: number, to: number) {
   return Math.round(to < from ? duration * 0.75 : duration);
 }
 
+interface Change {
+  readonly panel: HTMLElement;
+  readonly height: number;
+  readonly edge: () => number;
+  readonly moveRef: RefObject<Animation | undefined>;
+  readonly closing: boolean;
+}
+
+let changes: Change[] = [];
+
+/** Waits for the rest of what the click changed, but not for a frame. */
+function moveWithOthers(change: Change, painted: number) {
+  if (changes.length === 0) queueMicrotask(moveTogether);
+  const others = changes.filter(({ panel }) => panel !== change.panel);
+  if (others.length === changes.length) {
+    change.panel.style.height = `${painted}px`;
+  }
+  changes = [...others, change];
+}
+
+/**
+ * Moves the panels that one click changed. Until here each holds its last height,
+ * so that they are all measured on the page as it was painted.
+ */
+function moveTogether() {
+  const seen = changes.map((change) => {
+    const { top, height } = change.panel.getBoundingClientRect();
+    const room = Math.max(0, change.edge() - top);
+    return { ...change, from: Math.min(height, room), clipped: height > room };
+  });
+  changes = [];
+  for (const { moveRef } of seen) moveRef.current?.cancel();
+
+  // No one sees the end of these move.
+  const unseen = seen.filter((it) => it.clipped && it.height > it.from);
+  for (const { panel } of unseen) panel.style.height = "";
+
+  const moving = seen.filter((it) => !unseen.includes(it));
+  // What shrinks keeps its old height here: laid out shorter for a moment, the
+  // page would lose its scroll offset.
+  const growing = moving.filter((it) => it.height > it.from);
+  for (const { panel, height } of growing) panel.style.height = `${height}px`;
+  const moves = moving.map((it) => {
+    const room = Math.max(0, it.edge() - it.panel.getBoundingClientRect().top);
+    return { ...it, to: Math.min(it.height, room) };
+  });
+  const duration = Math.max(
+    ...moves.map(({ from, to }) => moveDuration(from, to))
+  );
+  for (const { panel, from, to, closing, moveRef } of moves) {
+    panel.style.height = "";
+    moveRef.current = panel.animate(
+      { height: [`${from}px`, `${to}px`], overflowY: ["clip", "clip"] },
+      {
+        id: MOVE_ID,
+        duration,
+        easing: "ease",
+        // Closed until the Collapsible takes the panel away.
+        fill: closing ? "forwards" : "none",
+      }
+    );
+  }
+}
+
 /**
  * The panel of a Collapsible. Its height eases as it opens, as it closes, and as
  * its content changes, over the part of it that is on screen
@@ -43,7 +107,7 @@ export function MCPConsentPanel({
   const panelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const moveRef = useRef<Animation>(undefined);
-  // The height and width as last painted, once at rest.
+  // The height and width it has, or is moving to.
   const lastRef = useRef<{ height: number; width?: number }>(undefined);
 
   const update = () => {
@@ -54,28 +118,11 @@ export function MCPConsentPanel({
       lastRef.current = { height: 0 };
       return;
     }
-    const visible = () => {
-      const { top, height } = panel.getBoundingClientRect();
-      const edge = Math.min(
-        window.innerHeight,
-        edgeRef?.current?.getBoundingClientRect().top ?? Infinity
-      );
-      return Math.max(0, Math.min(height, edge - top));
-    };
-
-    // Measured with the old height in place: laid out shorter for a moment, the
-    // page would lose its scroll offset.
-    if (last) {
-      panel.style.height = `${last.height}px`;
-    }
     const height = open ? content.offsetHeight : 0;
     const width = open ? content.offsetWidth : undefined;
-    const from = visible();
-    panel.style.height = "";
     lastRef.current = { height, width };
     if (!last || last.height === height) return;
 
-    moveRef.current?.cancel();
     const rewrapped =
       last.width !== undefined && width !== undefined && last.width !== width;
     // A panel inside that moves is followed, or this one would trail behind it.
@@ -84,23 +131,18 @@ export function MCPConsentPanel({
       .some(({ id, playState }) => id === MOVE_ID && playState === "running");
     // Zero where the person asked for less motion.
     const moves = Number.parseFloat(getComputedStyle(panel).transitionDuration);
-    if (rewrapped || follows || !moves) return;
-
-    let to = height;
-    if (height > from) {
-      panel.style.height = `${height}px`;
-      to = visible();
-      panel.style.height = "";
+    if (rewrapped || follows || !moves) {
+      moveRef.current?.cancel();
+      return;
     }
-    moveRef.current = panel.animate(
-      { height: [`${from}px`, `${to}px`], overflowY: ["clip", "clip"] },
-      {
-        id: MOVE_ID,
-        duration: moveDuration(from, to),
-        easing: "ease",
-        // Closed until the Collapsible takes the panel away.
-        fill: open ? "none" : "forwards",
-      }
+    const edge = () =>
+      Math.min(
+        window.innerHeight,
+        edgeRef?.current?.getBoundingClientRect().top ?? Infinity
+      );
+    moveWithOthers(
+      { panel, height, edge, moveRef, closing: !open },
+      last.height
     );
   };
   const updateRef = useRef(update);
@@ -123,10 +165,12 @@ export function MCPConsentPanel({
   return (
     <CollapsiblePanel
       ref={panelRef}
+      inert={!open}
       // The Collapsible keeps a closing panel only if it has a transition, and
       // then until its animations end. Not a transition of height, which would
-      // start as the height is measured.
-      className="transition-opacity duration-200 motion-reduce:duration-0"
+      // start as the height is measured. Relative, or the sr-only labels inside
+      // would keep the page as long as it was until the move ends.
+      className="relative transition-opacity duration-200 motion-reduce:duration-0"
     >
       <div ref={contentRef}>{children}</div>
     </CollapsiblePanel>

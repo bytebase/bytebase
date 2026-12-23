@@ -9,7 +9,9 @@ import { MCPConsentReveal, MCPConsentWords, moveDuration } from "./MCPConsentMot
 
 let container: HTMLElement;
 let root: ReturnType<typeof createRoot>;
-const render = (element: ReactElement) => act(() => root.render(element));
+// Async, since what one click changes moves once all of it has rendered.
+const render = (element: ReactElement) =>
+  act(async () => root.render(element));
 
 beforeEach(() => {
   container = document.createElement("div");
@@ -23,28 +25,28 @@ afterEach(() => {
 });
 
 describe("MCPConsentWords", () => {
-  test("fades in new words, and the first ones only once they come back", () => {
+  test("fades in new words, and the first ones only once they come back", async () => {
     const fades = () =>
       container.querySelector("span")?.className.includes("starting:opacity-0");
-    render(<MCPConsentWords>Read only</MCPConsentWords>);
+    await render(<MCPConsentWords>Read only</MCPConsentWords>);
     expect(fades()).toBe(false);
-    render(<MCPConsentWords>Read and write</MCPConsentWords>);
+    await render(<MCPConsentWords>Read and write</MCPConsentWords>);
     expect(container.textContent).toBe("Read and write");
     expect(fades()).toBe(true);
-    render(<MCPConsentWords>Read only</MCPConsentWords>);
+    await render(<MCPConsentWords>Read only</MCPConsentWords>);
     expect(fades()).toBe(true);
   });
 });
 
 describe("MCPConsentReveal", () => {
-  test("without motion, comes and goes at once and leaves nothing behind", () => {
+  test("without motion, comes and goes at once and leaves nothing behind", async () => {
     const show = (shown: boolean) =>
       render(<MCPConsentReveal shown={shown}>caution</MCPConsentReveal>);
-    show(false);
+    await show(false);
     expect(container.textContent).toBe("");
-    show(true);
+    await show(true);
     expect(container.textContent).toBe("caution");
-    show(false);
+    await show(false);
     expect(container.textContent).toBe("");
   });
 });
@@ -63,6 +65,7 @@ describe("moveDuration", () => {
 describe("MCPConsentPanel", () => {
   const size = { height: 100, width: 300 };
   const moves: string[][] = [];
+  const durations: number[] = [];
   let resized = () => {};
   let inside: Partial<Animation>[] = [];
   let midMove: number | undefined;
@@ -70,12 +73,13 @@ describe("MCPConsentPanel", () => {
     render(<MCPConsentReveal shown={shown}>caution</MCPConsentReveal>);
   const resizeTo = (next: Partial<typeof size>) => {
     Object.assign(size, next);
-    resized();
+    return act(async () => resized());
   };
 
   beforeEach(() => {
     Object.assign(size, { height: 100, width: 300 });
     moves.length = 0;
+    durations.length = 0;
     inside = [];
     midMove = undefined;
     vi.stubGlobal(
@@ -109,8 +113,12 @@ describe("MCPConsentPanel", () => {
     });
     Object.assign(proto, {
       getAnimations: () => inside,
-      animate: ({ height }: { height: string[] }) => {
+      animate: (
+        { height }: { height: string[] },
+        { duration }: { duration: number }
+      ) => {
         moves.push(height);
+        durations.push(duration);
         return { playState: "running", cancel: () => {} };
       },
     });
@@ -123,41 +131,75 @@ describe("MCPConsentPanel", () => {
     Reflect.deleteProperty(HTMLElement.prototype, "animate");
   });
 
-  test("does not move on load", () => {
-    show(true);
+  test("does not move on load", async () => {
+    await show(true);
     expect(moves).toEqual([]);
   });
 
-  test("a second click starts from where the move is", () => {
-    show(false);
-    show(true);
+  test("a second click starts from where the move is", async () => {
+    await show(false);
+    await show(true);
     midMove = 40;
-    show(false);
+    await show(false);
     expect(moves).toEqual([
       ["0px", "100px"],
       ["40px", "0px"],
     ]);
   });
 
-  test("moves only over the part that is on screen", () => {
+  test("moves only over the part that is on screen", async () => {
     size.height = window.innerHeight + 500;
-    show(false);
-    show(true);
+    await show(false);
+    await show(true);
     expect(moves).toEqual([["0px", `${window.innerHeight}px`]]);
   });
 
-  test("moves when its content changes, but not when the window rewraps it", () => {
-    show(true);
-    resizeTo({ height: 200, width: 200 });
+  test("moves when its content changes, but not when the window rewraps it", async () => {
+    await show(true);
+    await resizeTo({ height: 200, width: 200 });
     expect(moves).toEqual([]);
-    resizeTo({ height: 220 });
+    await resizeTo({ height: 220 });
     expect(moves).toEqual([["200px", "220px"]]);
   });
 
-  test("follows a panel that moves inside it", () => {
-    show(true);
+  test("moves all that one click changes for the same time", async () => {
+    const showBoth = (list: boolean) =>
+      render(
+        <>
+          <MCPConsentReveal shown={list}>list</MCPConsentReveal>
+          <MCPConsentReveal shown={!list}>caution</MCPConsentReveal>
+        </>
+      );
+    await showBoth(true);
+    await showBoth(false);
+    expect(moves).toEqual([
+      ["100px", "0px"],
+      ["0px", "100px"],
+    ]);
+    expect(durations).toEqual([190, 190]);
+  });
+
+  test("does not move an end that is past the window before and after", async () => {
+    size.height = window.innerHeight + 500;
+    await show(true);
+    await resizeTo({ height: window.innerHeight + 100 });
+    expect(moves).toEqual([]);
+  });
+
+  test("puts what is closing out of reach at once", async () => {
+    Object.assign(HTMLElement.prototype, {
+      getAnimations: () => [{ finished: new Promise(() => {}) }],
+    });
+    await show(true);
+    await show(false);
+    const panel = container.querySelector("[inert]");
+    expect(panel?.textContent).toBe("caution");
+  });
+
+  test("follows a panel that moves inside it", async () => {
+    await show(true);
     inside = [{ id: "mcp-consent-move", playState: "running" }];
-    resizeTo({ height: 200 });
+    await resizeTo({ height: 200 });
     expect(moves).toEqual([]);
   });
 });

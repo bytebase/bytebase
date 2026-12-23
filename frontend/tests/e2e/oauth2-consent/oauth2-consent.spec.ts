@@ -860,166 +860,326 @@ test.describe("OAuth2 consent with nothing to grant", () => {
   }
 });
 
-// D22: what each painted frame of a click's move shows, in the fold or the footer.
+// D22: the painted frames of a click's move, until nothing on the card has
+// moved for a while. `size` is the visible part of the fold, or the footer.
 async function framesOf(page: Page, target: Locator, fold?: Locator) {
   const toggle = await fold?.elementHandle();
-  await target.evaluate((el, toggle) => {
-    const card = document.querySelector('[data-testid="oauth2-consent-card"]')!;
-    const body = document.querySelector('[data-testid="oauth2-consent-body"]')!;
-    const footer = card.querySelector("form")!;
-    const frames: Frame[] = [];
-    Object.assign(globalThis, { frames });
-    const read = () => {
-      const panel = toggle && toggle.nextElementSibling;
-      const box = panel ? panel.getBoundingClientRect() : undefined;
-      const bottom = Math.min(footer.getBoundingClientRect().top, innerHeight);
-      const moving = card
-        .getAnimations({ subtree: true })
-        .map((move) => (move.effect as KeyframeEffect).target as HTMLElement)
-        .filter((moved) => moved.firstElementChild?.tagName === "DIV");
-      frames.push({
-        at: performance.now(),
-        size: !toggle
-          ? footer.getBoundingClientRect().height
-          : box
-            ? Math.max(0, Math.min(box.bottom, bottom) - Math.max(box.top, body.getBoundingClientRect().top))
-            : 0,
-        // How much of a moving box its content leaves empty.
-        empty: Math.max(
-          0,
-          ...moving.map(
-            (moved) =>
-              moved.offsetHeight -
-              (moved.firstElementChild as HTMLElement).offsetHeight
-          )
-        ),
-      });
+  const frames = await target.evaluate(
+    (el, toggle) =>
+      new Promise<Frame[]>((resolve) => {
+        const card = document.querySelector('[data-testid="oauth2-consent-card"]')!;
+        const body = document.querySelector('[data-testid="oauth2-consent-body"]')!;
+        const footer = card.querySelector("form")!;
+        const frames: Frame[] = [];
+        const start = performance.now();
+        let changedAt = start;
+        const read = () => {
+          const panel = toggle && toggle.nextElementSibling;
+          const box = panel ? panel.getBoundingClientRect() : undefined;
+          const bottom = Math.min(footer.getBoundingClientRect().top, innerHeight);
+          const running = card.getAnimations({ subtree: true });
+          const nodeOf = (move: Animation) =>
+            (move.effect as KeyframeEffect).target as HTMLElement;
+          const moving = running
+            .filter(({ id }) => id === "mcp-consent-move")
+            .map(nodeOf);
+          const frame = {
+            at: performance.now() - start,
+            size: !toggle
+              ? footer.getBoundingClientRect().height
+              : box
+                ? Math.max(0, Math.min(box.bottom, bottom) - Math.max(box.top, body.getBoundingClientRect().top))
+                : 0,
+            // The part in the window: an opening list ends at the window's edge.
+              card:
+                Math.min(card.getBoundingClientRect().bottom, innerHeight) -
+                Math.max(card.getBoundingClientRect().top, 0),
+            row: el.getBoundingClientRect().top,
+            moves: moving.length,
+            // How much of a moving box its content leaves empty.
+            empty: Math.max(
+              0,
+              ...moving.map(
+                (moved) =>
+                  moved.offsetHeight -
+                  (moved.firstElementChild as HTMLElement).offsetHeight
+              )
+            ),
+            fades: running
+              .filter(
+                (fade) =>
+                  (fade as CSSTransition).transitionProperty === "opacity" &&
+                  fade.effect!.getTiming().duration === 150
+              )
+              .map((fade) => nodeOf(fade).innerText),
+          };
+          const last = frames.at(-1);
+          if (running.length || last?.size !== frame.size || last.card !== frame.card) {
+            changedAt = performance.now();
+          }
+          frames.push(frame);
+        };
+        // Read in a task after the frame, so each is one that was painted.
+        const sample = () =>
+          requestAnimationFrame(() =>
+            setTimeout(() => {
+              read();
+              const now = performance.now();
+              if (now - changedAt > 200 || now - start > 3000) resolve(frames);
+              else sample();
+            })
+          );
+        read();
+        (el as HTMLElement).focus({ preventScroll: true });
+        (el as HTMLElement).click();
+        sample();
+      }),
+    toggle
+  );
+  const moveOf = (of: (frame: Frame) => number) => {
+    const [from, to] = [of(frames[0]), of(frames.at(-1)!)];
+    const steps = frames
+      .slice(1)
+      .map((frame, i) => (of(frame) - of(frames[i])) * Math.sign(to - from || 1));
+    return {
+      change: Math.abs(to - from),
+      back: Math.min(...steps),
+      heights: frames
+        .filter((frame, i) => i > 0 && Math.abs(of(frame) - of(frames[i - 1])) > 0.5)
+        .map((frame) => [frame.at, of(frame)].map(Math.round)),
+      // The largest share of the move done per millisecond.
+      pace: Math.max(
+        ...steps.map(
+          (step, i) =>
+            step / Math.abs(to - from) / Math.max(frames[i + 1].at - frames[i].at, 16)
+        )
+      ),
     };
-    const start = performance.now();
-    // Read in a task after the frame, so each is one that was painted.
-    const sample = () =>
-      requestAnimationFrame(() =>
-        setTimeout(() => {
-          read();
-          if (performance.now() - start < 800) sample();
-        })
-      );
-    read();
-    (el as HTMLElement).focus({ preventScroll: true });
-    (el as HTMLElement).click();
-    sample();
-  }, toggle);
-  await page.waitForTimeout(900);
-  const frames = await page.evaluate(
-    () => (globalThis as unknown as { frames: Frame[] }).frames
-  );
-  const [from, to] = [frames[0].size, frames.at(-1)!.size];
-  const change = Math.abs(to - from);
-  const steps = frames.slice(1).map(({ at, size }, i) => ({
-    ms: Math.max(at - frames[i].at, 16),
-    share: ((size - frames[i].size) * Math.sign(to - from)) / change,
-  }));
-  const moved = frames.filter(
-    ({ size }, i) => i > 0 && Math.abs(size - frames[i - 1].size) > 0.5
-  );
+  };
+  const size = moveOf((frame) => frame.size);
   return {
-    change,
+    ...size,
+    ms: size.heights.at(-1)?.[0] ?? 0,
+    card: moveOf((frame) => frame.card),
+    row: Math.max(...frames.map(({ row }) => Math.abs(row - frames[0].row))),
+    moves: Math.max(...frames.map(({ moves }) => moves)),
     empty: Math.max(...frames.map(({ empty }) => empty)),
-    // The largest share of the move done per millisecond.
-    pace: Math.max(...steps.map(({ ms, share }) => share / ms)),
-    back: Math.min(...steps.map(({ share }) => share * change)),
-    ms: moved.length ? moved.at(-1)!.at - frames[0].at : 0,
-    sizes: moved.map(({ at, size }) => [at - frames[0].at, size].map(Math.round)),
+    fades: [...new Set(frames.flatMap(({ fades }) => fades))],
   };
 }
 interface Frame {
   at: number;
   size: number;
+  card: number;
+  row: number;
+  moves: number;
   empty: number;
+  fades: string[];
 }
 
 test.describe("OAuth2 consent, motion", () => {
   test.beforeAll(() => setMode("READ_WRITE"));
 
   for (const window of [
-    { width: 1280, height: 2400 },
-    { width: 922, height: 1149 },
-    { width: 1280, height: 800 },
-    { width: 375, height: 667 },
-    { width: 320, height: 600 },
+    { width: 1280, height: 2400, messages: enUS, locale: "en-US" },
+    // A capability takes a second line as its Read and write badge appears.
+    { width: 922, height: 1149, messages: esES, locale: "es-ES" },
+    { width: 1280, height: 800, messages: enUS, locale: "en-US" },
+    { width: 375, height: 667, messages: enUS, locale: "en-US" },
+    { width: 320, height: 600, messages: enUS, locale: "en-US" },
   ]) {
     for (const reducedMotion of ["no-preference", "reduce"] as const) {
-      test(`D22: what each click changes at ${window.width}x${window.height}, motion ${reducedMotion}`, async ({
+      const { width, height, locale, messages } = window;
+      test(`D22: what each click changes at ${width}x${height}, ${locale}, motion ${reducedMotion}`, async ({
         page,
       }) => {
         await answerWithProjects(page);
-        await openConsent(page, { ...window, reducedMotion });
+        await openConsent(page, { width, height, locale, reducedMotion });
         const card = cardOf(page);
         const folds = card.locator("button[aria-expanded]:not([aria-haspopup])");
-        const targets: [string, Locator, Locator?][] = [
-          ["Read only", card.getByRole("radio", { name: /^Read only/ })],
-          ["Read and write", card.getByRole("radio", { name: /^Read and write/ })],
-        ];
+        const [readOnly, readWrite] = ["Read only", "Read and write"].map(
+          (name, i) => [name, card.getByRole("radio").nth(i)] as [string, Locator]
+        );
+        const targets: [string, Locator, Locator?][] = [readOnly, readWrite];
         // Every fold on the page, so a new row is covered as it is added.
         for (let i = 0; i < (await folds.count()); i++) {
           const name = await folds.nth(i).innerText();
           targets.push([`${name}, once`, folds.nth(i), folds.nth(i)]);
           targets.push([`${name}, again`, folds.nth(i), folds.nth(i)]);
         }
-        const projects = projectsToggle(page, enUS);
+        const projects = projectsToggle(page, messages);
+        const list = fullListToggle(page, messages);
         targets.push(
+          ["Full list, open", list, list],
+          ["Read only, full list open", readOnly[1]],
+          ["Read and write, full list open", readWrite[1]],
           ["Projects, open", projects, projects],
           ["Projects, switch off", card.getByRole("switch"), projects]
         );
-        expect(targets.length).toBeGreaterThanOrEqual(8);
         for (const [name, target, fold] of targets) {
           // At the top of what scrolls, so that a short window has room for it.
           await target.evaluate((el) => {
             scrollTo(0, 0);
             el.scrollIntoView({ block: "start" });
           });
-          const { change, empty, pace, back, ms, sizes } = await framesOf(page, target, fold);
-          expect.soft(change, name).toBeGreaterThan(8);
-          const seen = `${name}: ${JSON.stringify({ change, empty, pace, back, ms, sizes })}`;
+          const move = await framesOf(page, target, fold);
+          const seen = `${name}: ${JSON.stringify(move)}`;
+          expect.soft(move.change, seen).toBeGreaterThan(8);
           // What a pick or the switch removes is gone before its space closes.
           if (fold !== undefined && fold === target) {
-            expect.soft(empty, seen).toBeLessThanOrEqual(1);
+            expect.soft(move.empty, seen).toBeLessThanOrEqual(1);
           }
           await expect.soft(target, seen).toBeInViewport({ ratio: 0.9 });
-          expect.soft(back, seen).toBeGreaterThanOrEqual(-1);
+          // Two sections that move with one click never work against each other.
+          expect.soft(move.back, seen).toBeGreaterThanOrEqual(-1);
+          expect.soft(move.card.back, seen).toBeGreaterThanOrEqual(-1);
+          if (name.endsWith("open") && fold && move.card.change <= 1) {
+            expect.soft(move.row, seen).toBeLessThanOrEqual(1);
+          }
           if (reducedMotion === "reduce") {
-            // The names of the projects arrive after their row has opened.
-            if (!name.startsWith("Projects")) {
-              expect.soft(pace, seen).toBeGreaterThan(0.05);
-            }
+            expect.soft([move.moves, move.fades], seen).toEqual([0, []]);
           } else {
-            expect.soft(pace, seen).toBeLessThan(0.022);
-            expect.soft(ms, seen).toBeGreaterThan(80);
-            expect.soft(ms, seen).toBeLessThan(500);
+            expect.soft(move.pace, seen).toBeLessThan(0.022);
+            expect.soft(move.ms, seen).toBeGreaterThan(80);
+            expect.soft(move.ms, seen).toBeLessThan(500);
+            // The words that follow the choice, as they now read.
+            const words = {
+              radio: [card.locator("dd").last(), list.locator("span").nth(1)],
+              switch: [
+                projects.locator("span").nth(1),
+                card.getByRole("switch").locator("xpath=../following-sibling::span"),
+              ],
+              button: [],
+            }[(await target.getAttribute("role")) ?? "button"]!;
+            for (const word of words) {
+              expect.soft(move.fades, seen).toContain(await word.innerText());
+            }
           }
         }
       });
     }
   }
 
-  test("D22: a choice stays under the finger where it changes what scrolls (D1)", async ({
+  test("I6: Tab right after a fold closes goes to the next row", async ({
     page,
   }) => {
     await openConsent(page, {
-      width: 320,
-      height: 640,
-      url: await registerConsent("W".repeat(60)),
+      width: 1280,
+      height: 800,
+      reducedMotion: "no-preference",
     });
-    const scrolls = () =>
+    const projects = projectsToggle(page, enUS);
+    await projects.click();
+    await expect(cardOf(page).getByRole("switch")).toBeVisible();
+    await projects.evaluate((el) => (el as HTMLElement).focus());
+    // Held mid-move, so that the test does not race it.
+    await projects.evaluate((el) => {
+      (el as HTMLElement).click();
+      return new Promise<void>((resolve) =>
+        requestAnimationFrame(() => {
+          for (const move of el.nextElementSibling!.getAnimations()) move.pause();
+          resolve();
+        })
+      );
+    });
+    await expect(cardOf(page).getByRole("switch", { includeHidden: true })).toHaveCount(1);
+    await page.keyboard.press("Tab");
+    await expect(fullListToggle(page, enUS)).toBeFocused();
+  });
+
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`D22: the panel grows from its button, motion ${reducedMotion}`, async ({
+      page,
+    }) => {
+      await answerWithProjects(page);
+      await openConsent(page, { width: 1280, height: 800, reducedMotion });
+      await projectsToggle(page, enUS).click();
+      await cardOf(page).getByRole("switch").click();
+      const add = page.getByRole("button", {
+        name: enUS.settings.mcp.policy.projects.add,
+        exact: true,
+      });
+      const moves = await add.evaluate(async (el) => {
+        (el as HTMLElement).click();
+        const seen = new Set<string>();
+        for (let i = 0; i < 6; i++) {
+          await new Promise(requestAnimationFrame);
+          for (const move of document
+            .querySelector('[role="dialog"]')
+            ?.getAnimations() ?? []) {
+            seen.add(
+              `${(move as CSSTransition).transitionProperty} ${move.effect!.getTiming().duration}ms`
+            );
+          }
+        }
+        return [...seen].sort();
+      });
+      expect(moves).toEqual(
+        reducedMotion === "reduce" ? [] : ["opacity 150ms", "scale 150ms"]
+      );
+    });
+  }
+
+  test.describe("where a choice changes what scrolls (D1)", () => {
+    const scrolls = (page: Page) =>
       bodyOf(page).evaluate((el) => getComputedStyle(el).overflowY);
-    expect(await scrolls()).toBe("visible");
-    const readOnly = cardOf(page).getByRole("radio", { name: /^Read only/ });
-    // Between the header and the footer, or the click scrolls the page itself.
-    await page.evaluate(() => scrollTo(0, 52));
-    const top = async () => (await readOnly.boundingBox())!.y;
-    const before = await top();
-    await readOnly.click();
-    await expect.poll(scrolls).toBe("auto");
-    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+    const topOf = async (locator: Locator) => (await locator.boundingBox())!.y;
+    const options = (page: Page) =>
+      cardOf(page).getByRole("radiogroup").locator("label");
+
+    test.beforeEach(async ({ page }) => {
+      await openConsent(page, {
+        width: 320,
+        height: 640,
+        url: await registerConsent("W".repeat(60)),
+      });
+      expect(await scrolls(page)).toBe("visible");
+    });
+
+    test("D22: the option stays under the finger, both ways", async ({ page }) => {
+      const [readOnly, readWrite] = [options(page).nth(0), options(page).nth(1)];
+      await page.evaluate(() => scrollTo(0, 40));
+      let before = await topOf(readOnly);
+      // At its top, or the click scrolls the page to get it clear of the footer.
+      const position = { x: 40, y: 8 };
+      await readOnly.click({ position });
+      await expect.poll(() => scrolls(page)).toBe("auto");
+      expect(Math.abs((await topOf(readOnly)) - before)).toBeLessThanOrEqual(1);
+
+      before = await topOf(readWrite);
+      await readWrite.click({ position });
+      await expect.poll(() => scrolls(page)).toBe("visible");
+      expect(Math.abs((await topOf(readWrite)) - before)).toBeLessThanOrEqual(1);
+    });
+
+    test("D22: an option the header would cover moves to just below it", async ({
+      page,
+    }) => {
+      const readOnly = options(page).nth(0);
+      await page.evaluate(() => scrollTo(0, 300));
+      await readOnly.click();
+      await expect.poll(() => scrolls(page)).toBe("auto");
+      const top = await topOf(readOnly);
+      const body = await topOf(bodyOf(page));
+      expect(Math.abs(top - body)).toBeLessThanOrEqual(1);
+    });
+
+    test("D22: a resize does not scroll back to what was picked", async ({
+      page,
+    }) => {
+      const readWrite = options(page).nth(1);
+      await page.setViewportSize({ width: 320, height: 900 });
+      await expect.poll(() => scrolls(page)).toBe("auto");
+      await readWrite.click();
+      await fullListToggle(page, enUS).evaluate((el) => (el as HTMLElement).click());
+      await bodyOf(page).evaluate((el) => el.scrollTo(0, 900));
+      await expect(readWrite).not.toBeInViewport();
+      await page.setViewportSize({ width: 320, height: 660 });
+      await expect.poll(() => scrolls(page)).toBe("visible");
+      await expect(readWrite).not.toBeInViewport();
+      await page.setViewportSize({ width: 320, height: 900 });
+      await expect.poll(() => scrolls(page)).toBe("auto");
+      await expect(readWrite).not.toBeInViewport();
+    });
   });
 });

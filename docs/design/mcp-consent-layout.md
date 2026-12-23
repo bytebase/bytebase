@@ -410,12 +410,17 @@ centered, so a height that changes in one frame moves the whole card in that fra
   way out.
 - **A fold that opens or closes is always full:** it shows its content cut at its edge, never an empty
   band.
-- **One move at a time.** What holds a fold follows the fold's move, and does not start one of its own.
+- **One click is one move.** All the sections a click changes are measured together, before any of them
+  moves, and move for the same time, so the card never shrinks and grows back. A section that reaches
+  past the footer before and after changes without a move, since no one can see its end. What holds a fold
+  follows the fold's move, and does not start one of its own.
 - **What scrolls can change with the choice** (D1), as the caution strip comes or goes on a small phone.
   The new scroller takes over the old one's offset, so the option a person picked stays where it was,
-  or just below the header where that would cover it.
-- **The row a person clicked stays put** while what it opened grows below it, however late the names
-  arrive.
+  or just below the header where that would cover it. What a person has scrolled away stays away.
+- **The row a person clicked stays put** once the card fills the window, while what it opened grows below
+  it, however late the names arrive. A smaller card is centered and grows both ways, so there the row
+  glides up with it.
+- **What is closing is out of reach** of the keyboard and of screen readers from the click on.
 - **A shorter page keeps its scroll offset** until the move uses it up, so the switch stays under the
   finger too.
 - Nothing moves on load, on a window resize, or for a person who asked their system for less motion.
