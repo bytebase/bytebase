@@ -63,6 +63,10 @@ Peter Zhu decided these on 2026-12-22. Everything else here is proposed.
     of decision 1.
 26. An access request and a role request follow one rule. One that needs an approver waits, even
     when nobody holds the approver's role. One that needs no approval goes through.
+27. For now, "Manage policies for data access" always asks. An admin cannot let people skip it.
+28. A title is easy to understand without thinking. "Members" does not say that the row assigns
+    roles, so its title does.
+29. The skipping confirmations document takes the new names after this design is built and merged.
 
 ## Rules
 
@@ -143,7 +147,7 @@ serves several rows is counted once.
 | Changes and access | read | Read plans, rollouts, issues and access grants | 26 | 1 |
 | Workspace | read | Read projects, instances and databases | 19 | 0 |
 | Workspace | read | **Read the audit log and other users' queries** | 0 | 5 |
-| Policies | read | **Read members, accounts, roles, policies and settings** (was "Read members, roles and policies") | 16 | 8 |
+| Policies | read | **Read users, accounts, roles, policies and settings** (was "Read members, roles and policies") | 16 | 8 |
 | Databases | write | Run DML and DDL statements | – | – |
 | Databases | write | Export query results | 1 | 0 |
 | Databases | write | Manage saved queries | 5 | 1 |
@@ -156,11 +160,11 @@ serves several rows is counted once.
 | Workspace | write | **Manage service accounts and workload identities** (was "Create workload identities for GitOps") | 2 | 7 |
 | Workspace | write | **Manage workspace settings** | 0 | 1 |
 | Workspace | write | **Manage connected services: AI, chat apps, mail and export** | 0 | 1 |
-| Policies | write | **Manage users, members and groups** | 0 | 6 |
-| Policies | write | **Manage custom roles** | 0 | 3 |
+| Policies | write | **Manage users, groups and role assignments** | 0 | 6 |
+| Policies | write | **Create, edit and delete custom roles** | 0 | 3 |
 | Policies | write | **Manage sign-in: providers, rules and directory sync** | 0 | 5 |
-| Policies | write | **Manage policies for database changes** (from "Change policies") | 1 | 3 |
-| Policies | write | **Manage policies for data access** (from "Change policies") | 1 | 1 |
+| Policies | write | **Manage policies for database changes: approval rules, SQL review, rollout and environments** (from "Change policies") | 1 | 3 |
+| Policies | write | **Manage policies for data access: masking, query limits, and approval rules for access and role requests** (from "Change policies") | 1 | 1 |
 | – | write | `OrgPolicyService` `UpdatePolicy`; `CreatePolicy` and `DeletePolicy` added | 1 | 2 |
 
 Bold marks a new or renamed row. The categories are D16's in
@@ -170,6 +174,9 @@ access; Changes and approvals; and Workspace administration, which holds Workspa
 **Joining a row or adding one.** A new action joins a row when an admin who allows the row would
 allow the action too. It gets a row of its own when it gives access, handles credentials, or changes
 a limit, so that Customized can switch it alone.
+
+**Titles.** A title says what the row lets someone do, in words an admin knows. Where those words
+leave a doubt about what is inside, the title lists it after a colon, as the policy rows do.
 
 **Tier.** A method that only reads is READ, so Read-only serves it. `ListInstanceDatabase` and
 `DiscoverNeonBranches` are WRITE all the same: they connect to a server or a service, some with a
@@ -208,7 +215,7 @@ stored:
 - `ProjectService/SetIamPolicy` carries a whole policy. It is the grant for a new CI identity only
   when the tool makes it right after creating that identity, and the change from the stored policy
   adds nothing else. That grant is part of creating the identity, under `manage_service_accounts`.
-  Any other is a member change.
+  Any other is a change of role assignments.
 - `UpdateSetting` for the approval rules carries the whole list. The rules it adds, changes, moves
   or removes decide the rows, by the settings table below.
 - `SQLService/Query` checks its own confirmation, as today.
@@ -279,7 +286,7 @@ still refused, since the request names that project.
 |---|---|---|---|
 | `SavedQueryService/GetSavedQueryPolicy` | Read database schemas and data | – | Project |
 | `RolloutService/GetTaskRunSession` | Read plans, rollouts, issues and access grants | – | Project and Instance: activity is read for the whole server |
-| `UserService/GetUser`, `BatchGetUsers`, `ListUsers` | Read members, accounts, roles, policies and settings | – | Workspace |
+| `UserService/GetUser`, `BatchGetUsers`, `ListUsers` | Read users, accounts, roles, policies and settings | – | Workspace |
 | `ServiceAccountService/GetServiceAccount`, `ListServiceAccounts` | Same | – | Project, for a project's account; otherwise Workspace |
 | `IdentityProviderService/GetIdentityProvider`, `ListIdentityProviders` | Same | – | Workspace |
 | `SettingService/ListSettings` | Same | – | Workspace |
@@ -291,7 +298,7 @@ still refused, since the request names that project.
 | Method | Row | Asks | Selected projects |
 |---|---|---|---|
 | `SavedQueryService/SetSavedQueryPolicy` | Manage saved queries | – | Project |
-| `IssueService/RetryIssueApproval` | Propose and roll out database changes · Manage data access for an access request · Manage users, members and groups for a role request | – · for a request it would grant at once, `manage_data_access` or `manage_members` | Project, and the projects its change touches |
+| `IssueService/RetryIssueApproval` | Propose and roll out database changes · Manage data access for an access request · Manage users, groups and role assignments for a role request | – · for a request it would grant at once, `manage_data_access` or `manage_users` | Project, and the projects its change touches |
 | `AccessGrantService/ActivateAccessGrant` | Manage data access | `manage_data_access` | Project |
 
 ### Instances, databases and groups (WRITE)
@@ -354,10 +361,10 @@ policies for data access", the row that holds that switch today.
 |---|---|---|---|
 | `ServiceAccountService/CreateServiceAccount`, `UpdateServiceAccount`, `DeleteServiceAccount`, `UndeleteServiceAccount` | Manage service accounts and workload identities | – for an update of only the title · otherwise `manage_service_accounts` | Project, for a project's account; otherwise Workspace |
 | `WorkloadIdentityService/UpdateWorkloadIdentity`, `DeleteWorkloadIdentity`, `UndeleteWorkloadIdentity` | Same | – for an update of only the title · otherwise `manage_service_accounts` | Project, for a project's identity; otherwise Workspace |
-| `UserService/DeleteUser`, `UndeleteUser` | Manage users, members and groups | `manage_members` | Workspace |
-| `GroupService/CreateGroup`, `UpdateGroup`, `DeleteGroup` | Same | `manage_members` | Workspace |
-| `WorkspaceService/SetIamPolicy` | Same | `manage_members` | Workspace |
-| `RoleService/CreateRole`, `UpdateRole`, `DeleteRole` | Manage custom roles | `manage_roles` | Workspace |
+| `UserService/DeleteUser`, `UndeleteUser` | Manage users, groups and role assignments | `manage_users` | Workspace |
+| `GroupService/CreateGroup`, `UpdateGroup`, `DeleteGroup` | Same | `manage_users` | Workspace |
+| `WorkspaceService/SetIamPolicy` | Same | `manage_users` | Workspace |
+| `RoleService/CreateRole`, `UpdateRole`, `DeleteRole` | Create, edit and delete custom roles | `manage_custom_roles` | Workspace |
 | `IdentityProviderService/CreateIdentityProvider`, `UpdateIdentityProvider`, `DeleteIdentityProvider`, `TestIdentityProvider` | Manage sign-in | `manage_sign_in` | Workspace |
 | `WorkspaceService/RotateDirectorySyncToken` | Same | `manage_sign_in` | Workspace |
 
@@ -383,7 +390,7 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 |---|---|---|---|
 | Database access | `run_dml_ddl` | Run DML and DDL statements | A statement that may write |
 | Changes and approvals | `decide_changes` | Approve or reject database changes | Approving or rejecting a database change |
-| Changes and approvals | `decide_access_requests` | Approve or reject access requests | Approving or rejecting an access request or a role request |
+| Changes and approvals | `decide_access_requests` | Approve or reject access and role requests | Approving or rejecting an access request or a role request |
 | Changes and approvals | `manage_data_access` | Manage data access | Granting or revoking a masking exemption; reactivating an access grant; an access request that is granted at once |
 | Workspace administration | `manage_instances` | Manage instances | Adding or importing one; its connections, credentials, environment, activation and synced databases; archiving, restoring or deleting it; connecting to a server named in the request |
 | Workspace administration | `manage_databases` | Manage databases and database groups | A database's project, environment or labels; database groups |
@@ -391,8 +398,8 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 | Workspace administration | `manage_service_accounts` | Manage service accounts and workload identities | Creating, changing, re-keying, deleting or restoring one, and the project role a new CI identity is created with |
 | Workspace administration | `manage_workspace_settings` | Manage workspace settings | The workspace profile, except what the settings table puts under sign-in or data access |
 | Workspace administration | `manage_connected_services` | Manage connected services | The AI, chat app, mail and export settings, and testing mail |
-| Workspace administration | `manage_members` | Manage users, members and groups | Which roles a user, group or account holds, in the workspace or a project, except the role a new CI identity is created with; groups; a role request that is granted at once; deleting or restoring a user |
-| Workspace administration | `manage_roles` | Manage custom roles | What a custom role allows. Giving a role to someone is the line above |
+| Workspace administration | `manage_users` | Manage users, groups and role assignments | Which roles a user, group or account holds, in the workspace or a project, except the role a new CI identity is created with; groups; a role request that is granted at once; deleting or restoring a user |
+| Workspace administration | `manage_custom_roles` | Create, edit and delete custom roles | What a custom role allows. Giving a role to someone is the line above |
 | Workspace administration | `manage_sign_in` | Manage sign-in | Sign-in providers and testing one, sign-in rules, the directory sync token |
 | Workspace administration | `manage_change_policies` | Manage policies for database changes | Approval rules for database changes, SQL review, rollout policies and environments |
 | Workspace administration | `manage_data_policies` | Manage policies for data access | Approval rules for access and role requests; masking rules, semantic types and data classification; a column's classification; query limits; the longest access request and role grant; a project's "Allow access grants" |
@@ -401,13 +408,16 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 An admin who lets an agent approve database changes unattended would otherwise also let it approve
 access to data and roles.
 
-**A skip covers its whole row.** An admin who lets an agent classify columns without asking also
-lets it change masking rules without asking.
+**One confirmation cannot be skipped.** `manage_data_policies` always asks, for now. One skip would
+cover its whole row, so an admin who lets an agent classify columns would also let it change masking
+rules. The settings page does not offer it, and an address that names it skips nothing. A change to
+the fallback approval rules needs both policy names, so it always asks too. This is an exception to
+the plan, where no action is fixed as always asking. A skip of any other name covers its whole row.
 
 **Skipping confirmations takes this list.** It defines nine names today. `run_dml_ddl`,
-`decide_changes` and `decide_access_requests` stay. The other six become the rows they are in, and
-that document changes to match before either is built. Names are part of the API and never change
-once released.
+`decide_changes` and `decide_access_requests` stay. The other six become the rows they are in. That
+document changes to match once this one is built and merged, and before skipping is built. Names are
+part of the API and never change once released.
 
 A label is at most 48 characters, where Claude Code cuts an option.
 
@@ -441,9 +451,9 @@ The generic path:
    the user is not asked about a change that one of these refuses.
 2. **Show** the action, the resources, and every field the request changes. For an update that is
    every path in the mask, with a value turned off or cleared shown as such. A secret shows as
-   "set", never its value. Where the request replaces a stored value, the form shows what is added,
-   removed and changed. A change too long for the form is refused, and the agent is told to split
-   it.
+   "set", never its value. A webhook address is one, so the form shows only its host. Where the
+   request replaces a stored value, the form shows what is added, removed and changed. A change too
+   long for the form is refused, and the agent is told to split it.
 3. **Bind** the answer to the request and, for a replacement, to the stored value the form showed.
 4. **Make** the write with a confirmed decision. The gate compares the decision with the request. A
    new key or token comes back once, in the tool's result, since no later read returns it.
@@ -625,11 +635,11 @@ pull request too.
 | Method | Served today | Would add | Row and action |
 |---|---|---|---|
 | `ProjectService/UpdateProject` | The "Allow access grants" switch | Every other field. The switch stays in "Manage policies for data access". The title, labels, issue labels, retry policy and parallel tasks do not ask; the rest do, such as self-approval, required checks, how many databases a check samples, and the export destination | Manage projects · `manage_projects` |
-| `ProjectService/SetIamPolicy` | The role grant for a new CI identity | Any change to a project's members | Manage users, members and groups · `manage_members` |
+| `ProjectService/SetIamPolicy` | The role grant for a new CI identity | Any change to a project's members | Manage users, groups and role assignments · `manage_users` |
 | `InstanceService/CreateInstance` | PostgreSQL with a password, in a project | Every engine, sign-in type and parent | Manage instances · `manage_instances` |
 | `WorkloadIdentityService/CreateWorkloadIdentity` | GitHub and GitLab, one repository | Every provider and pattern | Manage service accounts and workload identities · `manage_service_accounts` |
 | `SettingService/UpdateSetting` | The approval rules for database changes | The rest of the approval rules, and every other setting but the MCP access policy | By setting, above |
-| `IssueService/CreateIssue` | Database changes | Filing a role request | Manage users, members and groups · `manage_members` when it is granted at once |
+| `IssueService/CreateIssue` | Database changes | Filing a role request | Manage users, groups and role assignments · `manage_users` when it is granted at once |
 | `AccessGrantService/CreateAccessGrant` | A request that waits for an approver | A request that needs no approval | Manage data access · `manage_data_access` when it is granted at once |
 | `IssueService/ApproveIssue`, `RejectIssue` | Database changes and access requests | Role requests | Approve or reject issues · `decide_access_requests` |
 
@@ -746,14 +756,14 @@ methods.
   without; a role request whose title misstates the grant; `validate_only` on a removed environment
   and, with a confirmation, on the approval rules, which changes nothing; a policy whose name and
   type disagree; creating a policy that exists; the role for CI granted to an identity that already
-  existed, which is a member change; an environment removed; a data source added or changed with a
-  wrong password, which saves nothing; `allow_missing` on a missing plan, issue and comment, served
-  without asking, and on an issue that is an access or role request, refused; every setting read
-  with no secret in it; the query history listed by a project owner, in their project and in
-  another; saved queries listed by a role that may only list them; a fallback rule confirmed under
-  one name only, which is refused; a webhook test that fails, with no address in its audit entry; a
-  project's first review rule policy, without `SYNTAX`, whose form says that every rule goes off;
-  approval rules changed for one source, for the fallback, and by a removal, each needing its rows;
-  the audit log, the same over both.
+  existed, which is a change of role assignments; an environment removed; a data source added or
+  changed with a wrong password, which saves nothing; `allow_missing` on a missing plan, issue and
+  comment, served without asking, and on an issue that is an access or role request, refused; every
+  setting read with no secret in it; the query history listed by a project owner, in their project
+  and in another; saved queries listed by a role that may only list them; a fallback rule confirmed
+  under one name only, which is refused; a webhook test that fails, with no address in its audit
+  entry; a project's first review rule policy, without `SYNTAX`, whose form says that every rule
+  goes off; approval rules changed for one source, for the fallback, and by a removal, each needing
+  its rows; the audit log, the same over both.
 - **By hand**, in one client with forms and one without: classify columns across tables, delete a
   project, rotate a service account key.
