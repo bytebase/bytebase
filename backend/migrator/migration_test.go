@@ -429,3 +429,67 @@ func runMigration3_25_0SQL(ctx context.Context, db *sql.DB) error {
 	}
 	return tx.Commit()
 }
+
+func TestMigration3_27_2_RestoreEntraGroupIDs(t *testing.T) {
+	ctx := context.Background()
+	_, db := testcontainer.NewPgDatabase(t)
+	exec := func(statement string) {
+		t.Helper()
+		_, err := db.ExecContext(ctx, statement)
+		require.NoError(t, err)
+	}
+	migrate := func(path string) {
+		t.Helper()
+		statement, err := migrator.MigrationFS.ReadFile(path)
+		require.NoError(t, err)
+		exec(string(statement))
+	}
+
+	// 3.12 kept the external ID of a synced group in email.
+	exec(`
+		CREATE TABLE user_group (
+			email TEXT PRIMARY KEY,
+			name TEXT NOT NULL
+		);
+		INSERT INTO user_group (email, name) VALUES
+			('00000000-0000-4000-8000-000000000001', 'synced'),
+			('00000000-0000-4000-8000-000000000002', 'synced before 3.13'),
+			('dev@example.com', 'has an email');
+	`)
+	migrate("migration/3.13/0001##add_group_id_column.sql")
+	exec(`
+		ALTER TABLE user_group ADD COLUMN workspace TEXT NOT NULL DEFAULT 'ws';
+		INSERT INTO user_group (id, email, name) VALUES
+			('00000000-0000-4000-8000-000000000002', NULL, 'synced again since'),
+			('00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000003', 'repaired by hand'),
+			('00000000-0000-4000-8000-000000000004', 'engineering', 'email without an at sign'),
+			('legacy@example.com', NULL, 'ID is an email'),
+			('00000000-0000-4000-8000-000000000005', 'legacy@example.com', 'has that email now');
+	`)
+	var devID string
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM user_group WHERE email = 'dev@example.com'`).Scan(&devID))
+
+	migrate("migration/3.27/0002##restore_entra_group_ids.sql")
+
+	type group struct{ id, email string }
+	got := make(map[string]group)
+	rows, err := db.QueryContext(ctx, `SELECT name, id, COALESCE(email, 'NULL') FROM user_group`)
+	require.NoError(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var g group
+		require.NoError(t, rows.Scan(&name, &g.id, &g.email))
+		got[name] = g
+	}
+	require.NoError(t, rows.Err())
+	require.Equal(t, map[string]group{
+		"synced":                   {"00000000-0000-4000-8000-000000000001", "NULL"},
+		"synced again since":       {"00000000-0000-4000-8000-000000000002", "NULL"},
+		"repaired by hand":         {"00000000-0000-4000-8000-000000000003", "NULL"},
+		"has an email":             {devID, "dev@example.com"},
+		"email without an at sign": {"00000000-0000-4000-8000-000000000004", "engineering"},
+		"ID is an email":           {"legacy@example.com", "NULL"},
+		"has that email now":       {"00000000-0000-4000-8000-000000000005", "legacy@example.com"},
+	}, got)
+}
