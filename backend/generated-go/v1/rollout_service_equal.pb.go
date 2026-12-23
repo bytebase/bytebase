@@ -535,6 +535,9 @@ func (x *TaskRunLog) Equal(y *TaskRunLog) bool {
 			return false
 		}
 	}
+	if x.CommandsPurged != y.CommandsPurged {
+		return false
+	}
 	return true
 }
 
@@ -598,6 +601,9 @@ func (x *TaskRunLogEntry_CommandExecute) Equal(y *TaskRunLogEntry_CommandExecute
 		return false
 	}
 	if x.Statement != y.Statement {
+		return false
+	}
+	if x.GroupedStatements != y.GroupedStatements {
 		return false
 	}
 	if !x.Response.Equal(y.Response) {

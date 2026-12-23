@@ -397,6 +397,26 @@ func TestPreflightWorkspaceProfileSaaSRestrictedPaths(t *testing.T) {
 	}
 }
 
+func TestTaskRunLogRetentionDays(t *testing.T) {
+	t.Parallel()
+	request := &v1pb.UpdateSettingRequest{
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.task_run_log_retention_days"}},
+	}
+	service := &SettingService{profile: &config.Profile{SaaS: true}}
+
+	err := service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, &storepb.WorkspaceProfileSetting{TaskRunLogRetentionDays: -1})
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	stored := &storepb.WorkspaceProfileSetting{EnableDebug: true}
+	for _, days := range []int32{90, 0} {
+		payload := convertWorkspaceProfileSetting(&v1pb.WorkspaceProfileSetting{TaskRunLogRetentionDays: days})
+		require.NoError(t, service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, payload))
+		require.NoError(t, mergeWorkspaceProfilePaths(request, payload, stored))
+		require.Equal(t, days, convertToWorkspaceProfileSetting(stored).TaskRunLogRetentionDays)
+		require.True(t, stored.EnableDebug)
+	}
+}
+
 // TestMergeAppIMSetting covers the second T15 site: saving one provider used to
 // assign the request wholesale over the stored setting, erasing every provider
 // it left out.

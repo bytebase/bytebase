@@ -4208,6 +4208,12 @@
           "editor-theme-tip": "代码编辑器的语法高亮配色。",
           "self": "SQL 编辑器主题"
         },
+        "task-run-log": {
+          "keep-forever": "永久保留",
+          "retention": "语句保留时长",
+          "retention-description": "超过该时长后，已结束的任务运行（包括失败和已取消的）日志中的已执行语句将被永久删除，现有日志同样适用。每次运行的状态、错误信息和其他日志条目会保留。",
+          "self": "任务运行日志"
+        },
         "title": "工作空间名称",
         "watermark": {
           "description": "在页面上显示水印，包含用户名、ID 和 Email。",
@@ -5485,6 +5491,7 @@
       "dumping": "导出中...",
       "hide-full-statement": "隐藏完整语句",
       "show-full-statement": "显示完整语句",
+      "statement-cut": "仅显示开头部分。点击复制可获取完整 SQL。",
       "syncing": "同步中..."
     },
     "log-type": {
@@ -5504,10 +5511,16 @@
       "attempt-reason": "失败：{{reason}}",
       "collapse-all": "全部收起",
       "expand-all": "全部展开",
+      "expired": {
+        "description": "已执行的语句已在工作区的日志保留时长到期后被永久删除。",
+        "title": "此日志已过期"
+      },
       "multiple-replicas-notice": "检测到执行期间服务重启，日志按副本分组显示。",
       "previous-attempts": "之前的尝试",
       "replica-n": "副本 #{{n}}",
       "retrying": "重试中",
+      "statement-count_one": "{{count}} 条语句",
+      "statement-count_other": "{{count}} 条语句",
       "summary": "{{sections}} 个分组 · {{entries}} 条记录"
     },
     "no-blocking-sessions": "无阻塞会话",

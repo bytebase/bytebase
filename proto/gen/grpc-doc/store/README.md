@@ -3249,6 +3249,7 @@ SharePoint.
 | sql_editor_custom_theme | [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting) |  | The enforced CUSTOM theme&#39;s full definition — present ONLY when sql_editor_theme_id is a custom uuid. tokens is always complete. |
 | maximum_role_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for request role. Deprecated: use just-in-time access request flows instead. |
 | directory_sync_token_hash | [string](#string) |  | Hex-encoded SHA-256 of the SCIM directory sync token. The plaintext is shown once at rotation and never stored. SHA-256 rather than a slow KDF because the token is 122 bits of crypto/rand, not a human-chosen secret. |
+| task_run_log_retention_days | [int32](#int32) |  | The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and TRANSACTION_CONTROL entries in the logs of DONE, FAILED and CANCELED task runs. 0 keeps them forever. |
 
 
 
@@ -4914,6 +4915,7 @@ without database schema changes.
 | ----- | ---- | ----- | ----------- |
 | scheduler_info | [SchedulerInfo](#bytebase-store-SchedulerInfo) |  | Scheduler information about why a task is waiting. |
 | skip_prior_backup | [bool](#bool) |  | If true, prior backup is skipped for this task run. |
+| command_log_purged | [bool](#bool) | optional | Whether log retention deleted statement entries from this task run&#39;s log. Unset until retention has processed the task run, false when the log had none. |
 
 
 
@@ -5061,7 +5063,8 @@ Table identifies a database table.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | range | [Range](#bytebase-store-Range) |  | The byte offset range of the executed command in the sheet. Uses byte offsets (not character indices) for efficient slicing of sheet content bytes. Example: For &#34;SELECT 你好;&#34; in a UTF-8 sheet, range [0, 13) represents all 13 bytes. |
-| statement | [string](#string) |  | The statement to be executed. |
+| statement | [string](#string) |  | The full text of the executed statement, with no length limit. Set instead of `range` when Bytebase generated the SQL, as for a declarative release, because no sheet contains it. Empty otherwise. |
+| grouped_statements | [int32](#int32) |  | The number of statements in the range, when several were logged as one group. Unset otherwise. |
 
 
 

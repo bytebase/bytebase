@@ -25124,6 +25124,13 @@ components:
             $ref: '#/components/schemas/bytebase.v1.TaskRunLogEntry'
           title: entries
           description: The log entries for this task run.
+        commandsPurged:
+          type: boolean
+          title: commands_purged
+          description: |-
+            Whether the executed statements were deleted from this log under the
+             workspace's log retention policy. The entries left do not tell what ran.
+          readOnly: true
       title: TaskRunLog
       additionalProperties: false
     bytebase.v1.TaskRunLogEntry:
@@ -25209,7 +25216,17 @@ components:
         statement:
           type: string
           title: statement
-          description: The executed statement.
+          description: |-
+            The full text of the executed statement, with no length limit. Set instead
+             of `range` when Bytebase generated the SQL, as for a declarative release,
+             because no sheet contains it. Empty otherwise.
+        groupedStatements:
+          type: integer
+          title: grouped_statements
+          format: int32
+          description: |-
+            The number of statements in the range, when several fast ones were logged
+             as one group. Unset otherwise.
         response:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.TaskRunLogEntry.CommandExecute.CommandResponse'
@@ -27168,6 +27185,14 @@ components:
              The token itself is never returned; this only lets the UI decide between
              offering "generate" and "regenerate".
           readOnly: true
+        taskRunLogRetentionDays:
+          type: integer
+          title: task_run_log_retention_days
+          format: int32
+          description: |-
+            The number of days to keep the executed statements in the logs of
+             finished task runs. Older ones are deleted permanently, including those
+             logged before this was set. 0 keeps them forever.
       title: WorkspaceProfileSetting
       additionalProperties: false
     bytebase.v1.WorkspaceProfileSetting.PasswordRestriction:

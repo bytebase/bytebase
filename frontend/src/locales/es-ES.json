@@ -4208,6 +4208,12 @@
           "editor-theme-tip": "Paleta de resaltado de sintaxis del editor de código.",
           "self": "Tema del Editor SQL"
         },
+        "task-run-log": {
+          "keep-forever": "Conservar para siempre",
+          "retention": "Retención de sentencias",
+          "retention-description": "Las sentencias ejecutadas en los registros de las ejecuciones de tareas finalizadas, incluidas las fallidas y canceladas, se eliminan de forma permanente tras este período. Esto también se aplica a los registros existentes. Se conservan el estado, el mensaje de error y las demás entradas del registro de cada ejecución.",
+          "self": "Registro de ejecución de tareas"
+        },
         "title": "Nombre del espacio de trabajo",
         "watermark": {
           "description": "Mostrar marcas de agua en las páginas, incluyendo el nombre de usuario, el ID y el correo electrónico.",
@@ -5485,6 +5491,7 @@
       "dumping": "dumping...",
       "hide-full-statement": "Ocultar la declaración completa",
       "show-full-statement": "Mostrar la declaración completa",
+      "statement-cut": "Solo se muestra el principio. Copia para obtener el SQL completo.",
       "syncing": "sincronizando..."
     },
     "log-type": {
@@ -5504,10 +5511,16 @@
       "attempt-reason": "falló: {{reason}}",
       "collapse-all": "Contraer todo",
       "expand-all": "Expandir todo",
+      "expired": {
+        "description": "Las sentencias ejecutadas se eliminaron de forma permanente al finalizar el período de retención de registros del espacio de trabajo.",
+        "title": "Este registro ha caducado"
+      },
       "multiple-replicas-notice": "Se detectó un reinicio del servidor durante la ejecución. Los registros están agrupados por réplica.",
       "previous-attempts": "Intentos anteriores",
       "replica-n": "Réplica #{{n}}",
       "retrying": "reintentando",
+      "statement-count_one": "{{count}} sentencia",
+      "statement-count_other": "{{count}} sentencias",
       "summary": "{{sections}} secciones · {{entries}} entradas"
     },
     "no-blocking-sessions": "Sin sesiones bloqueantes",

@@ -19,6 +19,7 @@ import { GeneralSection } from "./GeneralSection";
 import { ProductImprovementSection } from "./ProductImprovementSection";
 import { SecuritySection } from "./SecuritySection";
 import { SQLEditorSection } from "./SQLEditorSection";
+import { TaskRunLogSection } from "./TaskRunLogSection";
 import type { SectionHandle } from "./useSettingSection";
 
 interface SavedSection {
@@ -43,6 +44,7 @@ export function GeneralPage() {
   const announcementRef = useRef<SectionHandle>(null);
   const productImprovementRef = useRef<SectionHandle>(null);
   const auditLogRef = useRef<SectionHandle>(null);
+  const taskRunLogRef = useRef<SectionHandle>(null);
 
   // Dirty state: sections call onDirtyChange to trigger a re-render,
   // which re-evaluates isDirty from all refs.
@@ -57,6 +59,7 @@ export function GeneralPage() {
     sqlEditorRef,
     aiRef,
     announcementRef,
+    taskRunLogRef,
     productImprovementRef,
     auditLogRef,
   ];
@@ -95,6 +98,12 @@ export function GeneralPage() {
         handle: announcementRef.current!,
       },
     ];
+    if (taskRunLogRef.current) {
+      sections.push({
+        name: t("settings.general.workspace.task-run-log.self"),
+        handle: taskRunLogRef.current,
+      });
+    }
     if (productImprovementRef.current) {
       sections.push({
         name: t("settings.general.workspace.product-improvement.self"),
@@ -197,6 +206,16 @@ export function GeneralPage() {
         title={t("settings.general.workspace.announcement.self")}
         onDirtyChange={onDirtyChange}
       />
+      <PermissionGuard
+        permissions={["bb.settings.setWorkspaceProfile"]}
+        display="block"
+      >
+        <TaskRunLogSection
+          ref={taskRunLogRef}
+          allowEdit={canEditProfile}
+          onDirtyChange={onDirtyChange}
+        />
+      </PermissionGuard>
       {!isSaaSMode && (
         <PermissionGuard
           permissions={["bb.settings.setWorkspaceProfile"]}

@@ -315,14 +315,10 @@ test.describe("Failed task's log keeps the statement that failed (BYT-10168)", (
     expect(await boxY()).toBe(boxYBefore);
     expect(Math.abs((await lineY()) - parkedY)).toBeLessThanOrEqual(1);
 
-    // A successful statement that fits its line has no fold control, and
-    // copies from the row.
+    // A successful statement that fits its line has nothing to unfold, and copy
+    // lives only in an unfolded block.
     const okRow = rows.filter({ hasText: okMarker(3) });
-    await expect(
-      okRow.getByRole("button", { name: "Show full statement" }),
-    ).toHaveCount(0);
     await okRow.hover();
-    await okRow.getByRole("button", { name: "Copy" }).click();
-    await expect.poll(clipboard).toContain(okMarker(3));
+    await expect(okRow.getByRole("button")).toHaveCount(0);
   });
 });

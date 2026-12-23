@@ -290,6 +290,23 @@ func TestCollectResult(t *testing.T) {
 		require.Zero(t, s.calls["GetTaskRunLog"])
 	})
 
+	t.Run("a log whose statements were deleted is reported by status only", func(t *testing.T) {
+		s, w, c := newResultTest(t)
+		s.logs["projects/example/plans/101/rollout/stages/prod/tasks/hr/taskRuns/1"] = &v1pb.TaskRunLog{
+			Entries:        []*v1pb.TaskRunLogEntry{{Type: v1pb.TaskRunLogEntry_DATABASE_SYNC}},
+			CommandsPurged: true,
+		}
+
+		got := collectResult(context.Background(), w, c)
+
+		tasks := got.Stages[0].Tasks
+		require.Equal(t, result.Done, got.Outcome)
+		require.True(t, tasks[0].LogUnavailable)
+		require.False(t, tasks[0].Unchanged)
+		require.Zero(t, tasks[0].CommandCount)
+		require.Equal(t, int64(7), *tasks[1].AffectedRows)
+	})
+
 	t.Run("a log that cannot be read costs only that task's detail", func(t *testing.T) {
 		s, w, c := newResultTest(t)
 		delete(s.logs, "projects/example/plans/101/rollout/stages/prod/tasks/hr/taskRuns/1")

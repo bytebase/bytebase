@@ -598,6 +598,10 @@ message TaskRunLog {
 
   // The log entries for this task run.
   repeated TaskRunLogEntry entries = 2;
+
+  // Whether the executed statements were deleted from this log under the
+  // workspace's log retention policy. The entries left do not tell what ran.
+  bool commands_purged = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 message TaskRunLogEntry {
@@ -671,8 +675,14 @@ message TaskRunLogEntry {
     // Example: For "SELECT 你好;" in a UTF-8 sheet, range [0, 13) represents all 13 bytes.
     Range range = 2;
 
-    // The executed statement.
+    // The full text of the executed statement, with no length limit. Set instead
+    // of `range` when Bytebase generated the SQL, as for a declarative release,
+    // because no sheet contains it. Empty otherwise.
     string statement = 4;
+
+    // The number of statements in the range, when several fast ones were logged
+    // as one group. Unset otherwise.
+    int32 grouped_statements = 5;
 
     // The response from executing the command.
     CommandResponse response = 3;

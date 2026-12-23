@@ -91,6 +91,10 @@ func collectResult(commandCtx context.Context, w *world.World, client *client) *
 				failed++
 				return nil
 			}
+			if log.GetCommandsPurged() {
+				// What is left would read as a run that executed nothing.
+				return nil
+			}
 			in.Logs[latest.GetName()] = digest
 			return nil
 		})

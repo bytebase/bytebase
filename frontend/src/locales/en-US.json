@@ -4208,6 +4208,12 @@
           "editor-theme-tip": "Syntax highlighting palette for the code editor.",
           "self": "SQL Editor theme"
         },
+        "task-run-log": {
+          "keep-forever": "Keep forever",
+          "retention": "Statement retention",
+          "retention-description": "Executed statements in the logs of finished task runs, including failed and canceled ones, are permanently deleted after this period. This also applies to existing logs. Each run's status, error message and other log entries are kept.",
+          "self": "Task run log"
+        },
         "title": "Workspace title",
         "watermark": {
           "description": "Display watermarks on pages, including username, ID and email.",
@@ -5485,6 +5491,7 @@
       "dumping": "Dumping...",
       "hide-full-statement": "Hide full statement",
       "show-full-statement": "Show full statement",
+      "statement-cut": "Only the beginning is shown. Copy to get the full SQL.",
       "syncing": "Syncing..."
     },
     "log-type": {
@@ -5504,10 +5511,16 @@
       "attempt-reason": "failed: {{reason}}",
       "collapse-all": "Collapse all",
       "expand-all": "Expand all",
+      "expired": {
+        "description": "The executed statements were permanently deleted at the end of the workspace's log retention period.",
+        "title": "This log has expired"
+      },
       "multiple-replicas-notice": "Server restart detected during execution. Logs are grouped by replica.",
       "previous-attempts": "Previous attempts",
       "replica-n": "Replica #{{n}}",
       "retrying": "retrying",
+      "statement-count_one": "{{count}} statement",
+      "statement-count_other": "{{count}} statements",
       "summary": "{{sections}} sections · {{entries}} entries"
     },
     "no-blocking-sessions": "No blocking sessions",

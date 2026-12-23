@@ -15,8 +15,8 @@ For schema update, please follow [Bytebase Schema Update Guide](https://github.c
 Several tables use composite primary keys (e.g., `(project, id)`). Check
 `backend/migrator/migration/LATEST.sql` for the full list — any table with a
 multi-column PRIMARY KEY. `task_run_log` deliberately has no primary key (it is
-an append-only log whose entries can share a `created_at` microsecond,
-BYT-10035) but is equally project-scoped, so the same predicate rules apply to
+a log whose rows are only inserted and deleted, never updated, and can share a
+`created_at` microsecond, BYT-10035) but is equally project-scoped, so the same predicate rules apply to
 it.
 
 When writing or modifying queries on these tables:

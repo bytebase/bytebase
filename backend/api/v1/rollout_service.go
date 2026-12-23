@@ -624,6 +624,13 @@ func (s *RolloutService) GetTaskRunLog(ctx context.Context, req *v1pb.GetTaskRun
 		return nil, connect.Errorf(connect.CodeNotFound, "plan %d not found in project %s", planID, projectID)
 	}
 
+	// The entries are read before the task run's purged mark. In the other order, a
+	// purge in between would return a log without statements and without the mark.
+	logs, err := s.store.ListTaskRunLogs(ctx, projectID, taskRunUID)
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to list task run logs: %v", err).WithCause(err)
+	}
+
 	taskRun, err := s.store.GetTaskRunV1(ctx, &store.FindTaskRunMessage{
 		Workspace: common.GetWorkspaceIDFromContext(ctx),
 		ProjectID: projectID,
@@ -636,12 +643,7 @@ func (s *RolloutService) GetTaskRunLog(ctx context.Context, req *v1pb.GetTaskRun
 	if taskRun == nil {
 		return nil, connect.Errorf(connect.CodeNotFound, "task run %d not found in plan %d", taskRunUID, planID)
 	}
-
-	logs, err := s.store.ListTaskRunLogs(ctx, projectID, taskRunUID)
-	if err != nil {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to list task run logs: %v", err).WithCause(err)
-	}
-	return convertToTaskRunLog(request.Parent, logs), nil
+	return convertToTaskRunLog(request.Parent, taskRun, logs), nil
 }
 
 func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *v1pb.GetTaskRunSessionRequest) (*v1pb.TaskRunSession, error) {

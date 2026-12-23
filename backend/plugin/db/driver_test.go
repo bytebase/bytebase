@@ -14,8 +14,8 @@ func TestExecuteOptionsLog(t *testing.T) {
 	// Nil receiver and nil callback are no-ops.
 	var nilOpts *ExecuteOptions
 	nilOpts.LogComputeDiffStart()
-	nilOpts.LogCommandExecute(&storepb.Range{Start: 0, End: 5}, "SELECT 1")
-	nilOpts.LogRetryInfo(errors.New("lock timeout"), 1)
+	nilOpts.LogCommandExecute(time.Now(), &storepb.Range{Start: 0, End: 5}, "SELECT 1", 0)
+	nilOpts.LogRetryInfo(time.Now(), errors.New("lock timeout"), 1)
 	(&ExecuteOptions{}).LogDatabaseSyncEnd("boom")
 
 	var entries []*storepb.TaskRunLog
@@ -32,14 +32,14 @@ func TestExecuteOptionsLog(t *testing.T) {
 	opts.LogComputeDiffEnd("diff err")
 	opts.LogDatabaseSyncStart()
 	opts.LogDatabaseSyncEnd("sync err")
-	opts.LogCommandExecute(&storepb.Range{Start: 0, End: 8}, "SELECT 1")
+	opts.LogCommandExecute(time.Now(), &storepb.Range{Start: 0, End: 8}, "SELECT 1", 0)
 	opts.LogCommandStatement = false
-	opts.LogCommandExecute(&storepb.Range{Start: 0, End: 8}, "SELECT 1")
-	opts.LogCommandResponse(2, []int64{1, 1}, "")
+	opts.LogCommandExecute(time.Now(), &storepb.Range{Start: 0, End: 8}, "SELECT 1", 0)
+	opts.LogCommandResponse(time.Now(), 2, []int64{1, 1}, "")
 	opts.LogGhostMigrationStart()
 	opts.LogGhostMigrationEnd("ghost err")
-	opts.LogRetryInfo(errors.New("deadlock"), 2)
-	opts.LogTransactionControl(storepb.TaskRunLog_TransactionControl_COMMIT, "")
+	opts.LogRetryInfo(time.Now(), errors.New("deadlock"), 2)
+	opts.LogTransactionControl(time.Now(), storepb.TaskRunLog_TransactionControl_COMMIT, "")
 
 	require.Len(t, entries, 11)
 	require.Equal(t, storepb.TaskRunLog_COMPUTE_DIFF_START, entries[0].Type)

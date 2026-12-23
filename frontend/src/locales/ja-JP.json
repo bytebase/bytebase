@@ -4208,6 +4208,12 @@
           "editor-theme-tip": "コードエディターの構文ハイライト配色。",
           "self": "SQL エディターのテーマ"
         },
+        "task-run-log": {
+          "keep-forever": "無期限に保持",
+          "retention": "ステートメントの保持期間",
+          "retention-description": "この期間を過ぎると、終了したタスク実行（失敗またはキャンセルされたものを含む）のログから実行済みステートメントが完全に削除されます。既存のログも対象です。各実行のステータス、エラーメッセージ、その他のログエントリは保持されます。",
+          "self": "タスク実行ログ"
+        },
         "title": "ワークスペース名",
         "watermark": {
           "description": "ユーザー名、ID、メールアドレスを含むページにウォーターマークを表示します。",
@@ -5485,6 +5491,7 @@
       "dumping": "ダンピング...",
       "hide-full-statement": "ステートメント全体を非表示",
       "show-full-statement": "ステートメント全体を表示",
+      "statement-cut": "先頭部分のみ表示しています。コピーすると SQL 全体を取得できます。",
       "syncing": "同期中..."
     },
     "log-type": {
@@ -5504,10 +5511,16 @@
       "attempt-reason": "失敗: {{reason}}",
       "collapse-all": "すべて折りたたむ",
       "expand-all": "すべて展開",
+      "expired": {
+        "description": "実行されたステートメントは、ワークスペースのログ保持期間の終了後に完全に削除されました。",
+        "title": "このログは期限切れです"
+      },
       "multiple-replicas-notice": "実行中にサーバーの再起動が検出されました。ログはレプリカごとにグループ化されています。",
       "previous-attempts": "以前の試行",
       "replica-n": "レプリカ #{{n}}",
       "retrying": "再試行中",
+      "statement-count_one": "{{count}} 件のステートメント",
+      "statement-count_other": "{{count}} 件のステートメント",
       "summary": "{{sections}} セクション · {{entries}} エントリ"
     },
     "no-blocking-sessions": "ブロッキングセッションはありません",

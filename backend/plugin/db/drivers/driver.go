@@ -115,6 +115,9 @@ func (d *Driver) Execute(ctx context.Context, statement string, opts db.ExecuteO
 		return 0, connect.NewError(connect.CodeUnimplemented, "method Execute unimplemented")
 	}
 	script, execOpts := executeOptions(statement, opts)
+	logger := newExecuteLogger(opts, directiveShift(statement, script))
+	defer logger.close()
+	execOpts.Log = logger
 	return executor.Execute(ctx, script, execOpts)
 }
 

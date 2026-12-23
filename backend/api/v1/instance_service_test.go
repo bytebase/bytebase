@@ -67,6 +67,127 @@ func TestSampleInstanceLifecycleHooksWrapMetadataUpdate(t *testing.T) {
 	require.Equal(t, []bool{true, false}, manager.lifecycleCalls)
 }
 
+func TestArchiveInstanceRejectsActiveTaskRuns(t *testing.T) {
+	t.Parallel()
+	ctx, stores, projectID, instanceID, _ := setupProjectInstanceLifecycleAPITest(t)
+	service := &InstanceService{store: stores, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	name := common.FormatProjectInstance(projectID, instanceID)
+	// The restore needs an instance that takes no license seat.
+	_, err := stores.UpdateInstance(ctx, &store.UpdateInstanceMessage{
+		ResourceID: &instanceID,
+		Workspace:  "default",
+		Metadata: &storepb.Instance{
+			DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
+		},
+	})
+	require.NoError(t, err)
+	setStatus := createInstanceTaskRun(ctx, t, stores, projectID, instanceID)
+	requireRejected := func(err error) {
+		t.Helper()
+		require.Error(t, err)
+		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	}
+	requireState := func(state v1pb.State) {
+		t.Helper()
+		got, err := service.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: name})
+		require.NoError(t, err)
+		require.Equal(t, state, got.State)
+	}
+
+	for _, status := range []string{"PENDING", "AVAILABLE", "RUNNING"} {
+		setStatus(status)
+		_, err := service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: name})
+		requireRejected(err)
+		requireState(v1pb.State_ACTIVE)
+	}
+
+	setStatus("CANCELED")
+	_, err = service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: name})
+	require.NoError(t, err)
+	requireState(v1pb.State_DELETED)
+
+	// Legacy data may contain an active task run on an already archived
+	// instance. Restoration must not make that work runnable without an
+	// explicit cancel-and-retry decision from the user.
+	setStatus("PENDING")
+	_, err = service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: name})
+	requireRejected(err)
+	_, err = service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: name})
+	requireRejected(err)
+	requireState(v1pb.State_DELETED)
+
+	setStatus("CANCELED")
+	restored, err := service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: name})
+	require.NoError(t, err)
+	require.Equal(t, v1pb.State_ACTIVE, restored.State)
+}
+
+func TestForceArchiveInstanceRejectsActiveTaskRunsWithoutTransferringDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores, projectID, _, _ := setupProjectInstanceLifecycleAPITest(t)
+	service := &InstanceService{store: stores, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	instanceID, databaseName := "workspace-instance", "db-a"
+	defaultProjectID := common.DefaultProjectID("default")
+	_, err := stores.GetDB().ExecContext(ctx, `
+		INSERT INTO project (resource_id, workspace, name) VALUES ($1, 'default', 'Default')
+	`, defaultProjectID)
+	require.NoError(t, err)
+	_, err = stores.CreateInstance(ctx, &store.InstanceMessage{
+		ResourceID: instanceID,
+		Workspace:  "default",
+		Metadata: &storepb.Instance{
+			DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
+		},
+	})
+	require.NoError(t, err)
+	_, err = stores.UpsertDatabase(ctx, &store.DatabaseMessage{
+		InstanceID:   instanceID,
+		DatabaseName: databaseName,
+		ProjectID:    projectID,
+		Metadata:     &storepb.DatabaseMetadata{},
+	})
+	require.NoError(t, err)
+	setStatus := createInstanceTaskRun(ctx, t, stores, projectID, instanceID)
+	requireDatabaseProject := func(want string) {
+		t.Helper()
+		var got string
+		require.NoError(t, stores.GetDB().QueryRowContext(ctx, `
+			SELECT project FROM db WHERE instance = $1 AND name = $2
+		`, instanceID, databaseName).Scan(&got))
+		require.Equal(t, want, got)
+	}
+	request := &v1pb.DeleteInstanceRequest{Name: common.FormatInstance(instanceID), Force: true}
+
+	setStatus("RUNNING")
+	_, err = service.DeleteInstance(ctx, request)
+	require.Error(t, err)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	requireDatabaseProject(projectID)
+
+	setStatus("CANCELED")
+	_, err = service.DeleteInstance(ctx, request)
+	require.NoError(t, err)
+	requireDatabaseProject(defaultProjectID)
+}
+
+// createInstanceTaskRun creates a pending task run on the instance and returns a
+// function that sets its status.
+func createInstanceTaskRun(ctx context.Context, t *testing.T, stores *store.Store, projectID, instanceID string) func(status string) {
+	t.Helper()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		_, err := stores.GetDB().ExecContext(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	exec(`INSERT INTO plan (id, creator, project, name, description) VALUES (101, 'creator@example.com', $1, 'Plan', '')`, projectID)
+	exec(`INSERT INTO task (id, project, plan_id, instance, type) VALUES (101, $1, 101, $2, 'DATABASE_CREATE')`, projectID, instanceID)
+	exec(`INSERT INTO task_run (id, project, task_id, attempt, status) VALUES (101, $1, 101, 0, 'PENDING')`, projectID)
+	return func(status string) {
+		t.Helper()
+		exec(`UPDATE task_run SET status = $1 WHERE project = $2 AND id = 101`, status, projectID)
+	}
+}
+
 func TestSampleProjectInstanceConnectErrorMapsUnknownFailure(t *testing.T) {
 	t.Parallel()
 	err := sampleProjectInstanceConnectError(errors.New("unexpected manager failure"))

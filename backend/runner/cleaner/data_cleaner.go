@@ -43,8 +43,9 @@ func NewDataCleaner(store *store.Store, licenseService *enterprise.LicenseServic
 func (c *DataCleaner) Run(ctx context.Context, wg *sync.WaitGroup) {
 	defer wg.Done()
 
-	cleanupTicker := time.NewTicker(cleanupInterval)
-	defer cleanupTicker.Stop()
+	// The first cleanup of a long task run log history can take minutes, which
+	// must not hold up stale run detection.
+	wg.Go(func() { c.runCleanup(ctx) })
 
 	staleTicker := time.NewTicker(staleDetectionInterval)
 	defer staleTicker.Stop()
@@ -53,20 +54,13 @@ func (c *DataCleaner) Run(ctx context.Context, wg *sync.WaitGroup) {
 		slog.Duration("cleanupInterval", cleanupInterval),
 		slog.Duration("staleDetectionInterval", staleDetectionInterval))
 
-	// Run cleanup immediately on startup
-	c.cleanup(ctx)
+	// Run detection immediately on startup
 	c.detectStaleTaskRuns(ctx)
 	c.detectStalePlanCheckRuns(ctx)
 	c.detectStaleReviewRuns(ctx)
 
 	for {
 		select {
-		case <-cleanupTicker.C:
-			if err := c.licenseService.CheckReplicaLimit(ctx); err != nil {
-				slog.Warn("Data cleaner skipped due to HA license restriction", log.BBError(err))
-				continue
-			}
-			c.cleanup(ctx)
 		case <-staleTicker.C:
 			if err := c.licenseService.CheckReplicaLimit(ctx); err != nil {
 				slog.Warn("Stale detection skipped due to HA license restriction", log.BBError(err))
@@ -81,6 +75,27 @@ func (c *DataCleaner) Run(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
+func (c *DataCleaner) runCleanup(ctx context.Context) {
+	ticker := time.NewTicker(cleanupInterval)
+	defer ticker.Stop()
+
+	// Run cleanup immediately on startup
+	c.cleanup(ctx)
+
+	for {
+		select {
+		case <-ticker.C:
+			if err := c.licenseService.CheckReplicaLimit(ctx); err != nil {
+				slog.Warn("Data cleaner skipped due to HA license restriction", log.BBError(err))
+				continue
+			}
+			c.cleanup(ctx)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 func (c *DataCleaner) cleanup(ctx context.Context) {
 	c.cleanupOAuth2Data(ctx)
 	c.cleanupWebRefreshTokens(ctx)
@@ -88,6 +103,7 @@ func (c *DataCleaner) cleanup(ctx context.Context) {
 	c.cleanupLoginAttempts(ctx)
 	c.cleanupStaleHeartbeats(ctx)
 	c.cleanupExpiredVCSProviderUsers(ctx)
+	c.cleanupTaskRunLogs(ctx)
 }
 
 func (c *DataCleaner) detectStaleTaskRuns(ctx context.Context) {
@@ -190,5 +206,23 @@ func (c *DataCleaner) cleanupEmailVerificationCodes(ctx context.Context) {
 		slog.Error("Failed to clean up expired email verification codes", log.BBError(err))
 	} else if rowsAffected > 0 {
 		slog.Info("Cleaned up expired email verification codes", slog.Int64("count", rowsAffected))
+	}
+}
+
+func (c *DataCleaner) cleanupTaskRunLogs(ctx context.Context) {
+	var total int64
+	for {
+		count, err := c.store.PurgeExpiredCommandLogs(ctx)
+		if err != nil {
+			slog.Error("Failed to clean up expired task run logs", log.BBError(err))
+			return
+		}
+		if count == 0 {
+			break
+		}
+		total += count
+	}
+	if total > 0 {
+		slog.Info("Cleaned up expired task run logs", slog.Int64("count", total))
 	}
 }
