@@ -63,11 +63,15 @@ Peter Zhu decided these on 2026-12-22. Everything else here is proposed.
     of decision 1.
 26. An access request and a role request follow one rule. One that needs an approver waits, even
     when nobody holds the approver's role. One that needs no approval goes through.
+    That includes a workspace with no rule for it, as in the console: Bytebase cannot tell whether
+    that was meant.
 27. For now, "Manage policies for data access" always asks. An admin cannot let people skip it.
 28. A title is easy to understand without thinking. "Members" does not say that the row assigns
     roles, so its title does.
 29. The skipping confirmations document takes the new names after this design is built and merged.
 30. "Approve or reject issues" stays one row.
+31. A form never shows a password or key that the request carries. A SQL statement is the exception:
+    it is shown as written.
 
 ## Rules
 
@@ -452,9 +456,10 @@ The generic path:
    the user is not asked about a change that one of these refuses.
 2. **Show** the action, the resources, and every field the request changes. For an update that is
    every path in the mask, with a value turned off or cleared shown as such. A secret shows as
-   "set", never its value. A webhook address is one, so the form shows only its host. Where the
-   request replaces a stored value, the form shows what is added, removed and changed. A change too
-   long for the form is refused, and the agent is told to split it.
+   "set", never its value, even when the request carries it: the user can ask the agent, which wrote
+   the request. A webhook address is one, so the form shows only its host. Where the request
+   replaces a stored value, the form shows what is added, removed and changed. A change too long for
+   the form is refused, and the agent is told to split it.
 3. **Bind** the answer to the request and, for a replacement, to the stored value the form showed.
 4. **Make** the write with a confirmed decision. The gate compares the decision with the request. A
    new key or token comes back once, in the tool's result, since no later read returns it.
@@ -578,9 +583,9 @@ choice, as in `query_database`. The end shown is the one that is enforced. The i
 the requester wrote.
 
 Filing a role request has handler checks to gain first, for every caller, tracked in BYT-10777 and
-BYT-10841. MCP serves it once both are fixed. `refuseGrantIssueCreation` in
-`backend/api/v1/mcp_gate.go`, the same refusal in the issue handler and the one in the
-`decide_issue` tool then go away.
+BYT-10841. MCP serves it once both are fixed. Neither fix may hold back a request that no rule
+covers, by decision 26. `refuseGrantIssueCreation` in `backend/api/v1/mcp_gate.go`, the same refusal
+in the issue handler and the one in the `decide_issue` tool then go away.
 
 ### The audit log and query history
 
