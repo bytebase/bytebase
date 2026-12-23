@@ -12,6 +12,10 @@ overrides:
   # transitive copy to the catalog version, which the direct dependency also
   # references, so the two can't drift apart again.
   dompurify: 'catalog:'
+  # `@tailwindcss/typography` pins exactly 6.0.10, which is vulnerable
+  # (GHSA-rj75-hqrm-r3gf and GHSA-67xj-gfww-g738, fixed in 6.1.6). Drop this
+  # once it relaxes the pin.
+  '@tailwindcss/typography>postcss-selector-parser': ^6.1.6
 
 allowBuilds:
   # code-inspector-plugin v2 adds an optional "terminal mode" backed by the
