@@ -103,7 +103,7 @@ describe("SelectionCopyTooltips", () => {
       expect(button).not.toHaveClass("border-control-border");
     }
     expect(screen.getByRole("button", { name: "common.copy-format" })).toHaveClass(
-      "border-l", "border-primary-text/30"
+      "border-l", "border-current/30"
     );
     expect(screen.getByRole("button", { name: "sql-editor.cancel-selection" })).toHaveClass(
       "text-control", "hover:bg-control-bg"

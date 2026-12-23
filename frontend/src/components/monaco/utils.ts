@@ -1,7 +1,7 @@
 import { Range } from "monaco-editor";
 import { pushNotification } from "@/stores";
 import type { Language, SQLDialect } from "@/types";
-import { callCssVariable, escapeMarkdown, minmax } from "@/utils";
+import { escapeMarkdown, minmax } from "@/utils";
 import { formatSQL } from "./sqlFormatter";
 import type { IStandaloneCodeEditor, Selection } from "./types";
 
@@ -140,8 +140,8 @@ export const buildAdviceHoverMessage = (advice: {
   source?: string;
 }) => {
   const colors = {
-    WARNING: callCssVariable("--color-warning"),
-    ERROR: callCssVariable("--color-error"),
+    WARNING: "var(--vscode-editorWarning-foreground)",
+    ERROR: "var(--vscode-editorError-foreground)",
   };
   const parts: string[] = [];
   parts.push(

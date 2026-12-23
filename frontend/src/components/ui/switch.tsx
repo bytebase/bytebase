@@ -74,7 +74,7 @@ function Switch({
         // `data-disabled`, so native `:disabled` selectors do not apply here.
         // Preserve the checked state with a muted accent while making the
         // locked control visually subordinate.
-        "data-disabled:cursor-not-allowed data-disabled:data-[checked]:bg-accent/50 data-disabled:not-data-[checked]:opacity-50 data-disabled:[&>span]:bg-control-bg",
+        "data-disabled:cursor-not-allowed data-disabled:data-[checked]:bg-indicator/50 data-disabled:not-data-[checked]:opacity-50 data-disabled:[&>span]:bg-control-bg",
         className
       )}
     >

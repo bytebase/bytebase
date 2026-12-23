@@ -311,7 +311,6 @@ export function MonacoEditor({
     let modelSubscription: { dispose(): void } | null = null;
     let cursorSubscription: { dispose(): void } | null = null;
     let formatAction: { dispose(): void } | null = null;
-    let suggestStyle: HTMLStyleElement | null = null;
     const host = document.createElement("div");
     host.className = "h-full w-full";
     containerRef.current?.replaceChildren(host);
@@ -394,6 +393,7 @@ export function MonacoEditor({
         onReadyRef.current?.(monaco, editor);
         emitSelectionSideEffects();
 
+        ensureSuggestOverrideStyle();
         if (!readOnlyRef.current) {
           formatAction = attachFormatAction(
             monaco,
@@ -401,7 +401,6 @@ export function MonacoEditor({
             () => dialect,
             t("sql-editor.format-sql")
           );
-          suggestStyle = ensureSuggestOverrideStyle();
         }
 
         if (autoFocus) {
@@ -425,7 +424,6 @@ export function MonacoEditor({
       modelSubscription?.dispose();
       cursorSubscription?.dispose();
       formatAction?.dispose();
-      suggestStyle?.remove();
       // Clear ALL active-statement decorations on the (shared, persistent)
       // model, not just this instance's tracked id, so teardown can't leave
       // an orphan highlight behind for the next editor lifecycle.
