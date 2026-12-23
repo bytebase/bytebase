@@ -919,6 +919,8 @@ promise. What to do:
 5. On every reclassification, even one an existing row already covers, check the floor row and the
    docs page's "What no mode allows" list against every row's sub-items in both modes, and cut back
    any line a served method now contradicts.
+6. If the method asks the user to confirm, decide what its form warns about, by [When a
+   confirmation warns](#when-a-confirmation-warns).
 
 Both surfaces render row titles only, so a caveat a title needs in order to be true, one that holds
 only for one mode or one engine, has to live in the bound line (D10) or the title itself, never
@@ -927,6 +929,33 @@ consent page does not render the summary. D10 records the two caveats left witho
 data read row's, which only the settings summary carries, and the DML and DDL row's, which neither
 surface carries. A note on how a true capability behaves, such as when a confirmation is
 asked, is not that kind of caveat; it lives in the docs (D2).
+
+## When a confirmation warns
+
+Peter Zhu decided this on 2026-12-22, for every action MCP asks about, now and later.
+
+A confirmation form always shows the action, what it acts on and every field the request changes. A
+warning is one more sentence. The form carries it when all three of these hold:
+
+1. **The form does not already show it.** The action's name, the target and the changed fields leave
+   the effect out.
+2. **It is true of this request.** The server can tell from the request and what is stored. Advice
+   that fits any request is not a warning.
+3. **It does at least one of these:**
+   - **Opens access.** Someone gains access, an approval or masking stops applying, or a stored
+     secret goes to a new address.
+   - **Loses something for good.** It cannot be undone, or a restore does not bring it back.
+   - **Breaks something in use.** A key, a sign-in, a connection or a plan stops working.
+   - **Reaches further.** It affects databases, projects or people that the request does not name.
+
+A warning states the fact, with a name or a number, and gives no advice. It stands in the message,
+not in the list under the choice, which some clients cut.
+
+A change the console blocks is refused, not warned about. A warning in the console is a candidate,
+and the form carries it only if it passes the same test.
+
+[What the forms warn about](mcp-wider-read-write.md#what-the-forms-warn-about) applies the test to
+each action.
 
 
 ## Out of scope

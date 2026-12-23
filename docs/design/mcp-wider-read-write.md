@@ -72,6 +72,10 @@ Peter Zhu decided these on 2026-12-22. Everything else here is proposed.
 30. "Approve or reject issues" stays one row.
 31. A form never shows a password or key that the request carries. A SQL statement is the exception:
     it is shown as written.
+32. A form warns only about an effect that it does not already show, that is true of the request, and
+    that opens access, loses something for good, breaks something in use, or reaches further. [When a
+    confirmation warns](mcp-capability-ladder.md#when-a-confirmation-warns) keeps the test, for this
+    design and for what MCP serves later.
 
 ## Rules
 
@@ -95,9 +99,10 @@ Peter Zhu decided these on 2026-12-22. Everything else here is proposed.
 - **W7 A refusal is about the action, not the tool.** An action in a refused group is refused in
   every shape that reaches it, whichever method carries it.
 - **W8 A change over MCP is never looser than in the console.** Where the console blocks a change
-  that the API accepts, MCP refuses it. Where the console warns, or a change reaches further than
-  its fields say, the form says so. [Where the API is looser than the
+  that the API accepts, MCP refuses it. [Where the API is looser than the
   console](#where-the-api-is-looser-than-the-console) lists what this covers today.
+- **W9 The form warns about what it would otherwise hide.** The test is decision 32's. [What the
+  forms warn about](#what-the-forms-warn-about) lists what passes it today.
 
 ### What asks first
 
@@ -319,7 +324,7 @@ groups".
 |---|---|---|
 | `InstanceService/UpdateInstance`, `BatchUpdateInstances` | – for only the title, external link, sync interval or labels · `manage_instances` for the environment, activation, synced databases and anything else | Instance |
 | `InstanceService/DeleteInstance` | `manage_instances` | Instance |
-| `InstanceService/UndeleteInstance` | `manage_instances` | Instance |
+| `InstanceService/UndeleteInstance` | `manage_instances` | Instance, and the projects of the task runs that start again (R7) |
 | `InstanceService/AddDataSource`, `UpdateDataSource` | `manage_instances` | Refused |
 | `InstanceService/RemoveDataSource` | `manage_instances` | Instance |
 | `InstanceService/ListInstanceDatabase` | – for a stored instance · `manage_instances` for a connection in the request | Instance; Refused for a connection in the request |
@@ -337,7 +342,8 @@ Some of these answers are not obvious:
 - **Activation asks.** Masking skips an instance that is not activated, unless the license covers
   every instance.
 - **Restoring an instance asks.** Archiving a workspace instance turns its activation off, and a
-  restore does not turn it on, so its data can come back unmasked. The form says so.
+  restore does not turn it on, so its data can come back unmasked. Task runs that were waiting on the
+  instance start again, as when a project is restored.
 - **A new environment reaches more databases than the request names.** A database with no
   environment of its own takes its instance's, and with it that environment's approval and rollout
   rules. So the form for an instance's environment says how many databases move with it, and the
@@ -502,28 +508,27 @@ request does not show:
   database and instance in it. The form names it and how many of each it holds.
 - **Semantic types.** MCP reads them without their masking salt, so a write that sends them back
   would erase it. Over MCP, a salt sent empty keeps the stored one. A column or an older masking
-  rule that uses a removed type stops masking with it, so the form names the type and says how many
-  use it.
+  rule that uses a removed type stops masking with it, and the form says how many columns that
+  leaves unmasked.
 
 The review rules are a policy, and what a request turns on is not all that changes: a project's own
 policy replaces the workspace's, and one without `SYNTAX` turns every rule off. So the form shows
 the rules in effect before and after.
 
 The other settings change only the fields in the mask. One field of the workspace profile reaches
-further: a connection signed in through Bytebase's consent page is tied to the external URL.
-Changing it disconnects them all, and the form says so. What happens to a stored secret differs:
+further: a connection signed in through Bytebase's consent page is tied to the external URL, so
+changing it disconnects them all. What happens to a stored secret differs:
 
 - **Mail and export** keep the stored secret when the request leaves it empty.
 - **AI** keeps the key unless the mask names it. A new provider must come with its own key.
 - **A chat app** is replaced whole, and its credentials are checked with the provider. So the
   request carries them all, since a read returns none. One that the mask names and the request
-  leaves out is removed, and the form says so.
+  leaves out is removed.
 
 Two handler behaviors matter here. A `validate_only` request must save nothing, and two paths would:
 an environment change clears the databases and instances of a removed environment, and a confirmed
 change of the approval rules writes them. The handler returns before both, for every caller. Saving
-data classification also makes it the one every project uses, those left out included, and the form
-says so.
+data classification also makes it the one every project uses, those left out included.
 
 ### Where the API is looser than the console
 
@@ -543,19 +548,50 @@ API callers see no change:
 | A custom role with no permissions | Save a role that does nothing |
 | A sync interval under 30 minutes, unless it turns the interval off | Sync again almost at once, all day |
 
-And these forms say, in the message, what the fields alone do not:
+### What the forms warn about
 
-| Change | What the form says |
-|---|---|
-| Giving or requesting a role that can run DDL or DML in SQL Editor | In which environments it can, without approval. With no environment condition that is every one, while the console adds a condition that allows none unless the admin picks some |
-| An approval rule that names no approver | That what it matches needs no approval |
-| Turning on "Allow access grants" where no rule covers access requests, or the rule names no approver | That a request is granted at once |
-| Changing a group's members, or deleting it | The roles the group holds, which its members gain or lose |
-| A custom role without the basic permissions the console starts one with | That someone with only this role cannot open the console |
-| Moving a database to another project | The project it leaves. The move is refused if that has changed since |
-| Deleting an instance or a project whose databases move to the default project | How many move. For an instance, that restoring it does not bring them back |
-| Replacing a service account's key or the directory sync token | That the old one stops working at once |
-| A workload identity for GitHub without the owner's ID | That whoever takes over the owner's name can sign in, as today's form says |
+By W9, these forms say more than their fields do. "When" is part of the test: the sentence appears
+only if it is true of the request. A count stands for a list that may be long. An action not listed
+here has no effect that passes the test.
+
+| Change | What the form says | When |
+|---|---|---|
+| **Opens access** | | |
+| Giving or requesting a role that can run DDL or DML in SQL Editor | In which environments it can, without approval. With no environment condition that is every one, while the console adds a condition that allows none unless the admin picks some | The role can |
+| An approval rule | That what it matches needs no approval, or that what no rule matches needs none | A rule names no approver, or a removal leaves no rule to match |
+| Turning on "Allow access grants" | That a request is granted at once | No rule covers access requests, or the rule names no approver |
+| The review rules | The rules in effect before and after | One goes off that the request does not name |
+| Removing a semantic type, or changing a column's | How many columns stop being masked | They are masked today |
+| Turning an instance's activation off, or restoring an instance | That its data is no longer masked | The license covers instances one by one, and the workspace masks data |
+| Removing a read-only data source | That queries then connect with the admin one | It is the only read-only one |
+| Moving a database to another project | The project it leaves, whose roles and policies stop applying. The move is refused if that project has changed since | Always |
+| Changing a group's members, or deleting it | The roles the group holds, which its members gain or lose | It holds one |
+| Changing what a custom role allows | Where people hold it: the workspace, or how many projects | Someone holds it |
+| Restoring a user, a service account or a workload identity | The roles it gets back. For a service account, that its old key works again | Always for the key; it holds a role |
+| A new service account key or directory sync token | That it works on the API directly, outside MCP's limits. For the token, that it can create users and change their emails | Always |
+| A workload identity for GitHub | That whoever takes over the owner's name can sign in, as today's form says | It lacks the owner's ID |
+| A new address for a stored secret, or a test that sends one | That the stored secret goes to that host | The request carries no new secret |
+| **Loses something for good** | | |
+| Deleting an instance or a project | That it is permanent | `purge` |
+| Deleting an instance whose databases move to the default project | That restoring it does not bring them back | It is not permanent |
+| Creating the sample instance | That a workspace gets only one | Always |
+| Changing a chat app's credentials | Which ones are removed | The request leaves one out |
+| **Breaks something in use** | | |
+| Replacing a service account's key or the directory sync token | That the old one stops working at once | Always |
+| Changing the external URL | How many connections it disconnects | There is one |
+| Taking a basic permission from a custom role | That someone with only this role can no longer open the console | Someone holds it |
+| Turning off "Allow access grants" | How many active grants stop working | There is one |
+| Deleting a database group | How many open plans target it | There is one |
+| Changing which databases an instance syncs | How many leave Bytebase at the next sync | One leaves |
+| **Reaches further** | | |
+| Changing an instance's environment | How many databases move with it | One has none of its own |
+| Changing or clearing a database's environment | The environment it ends up in | It differs from the one in the request |
+| Removing an environment | How many databases and instances lose it | One is in it |
+| Deleting an instance or a project whose databases move to the default project | How many move | One does |
+| Changing a database's labels or environment, or a database group's condition | The groups a database joins or leaves, or how many databases the group gains or loses | One does |
+| Deleting a review config | How many environments and projects it is detached from | One uses it |
+| Saving data classification | How many projects switch to it | One uses another today |
+| Restoring a project or an instance | How many waiting task runs start again | There is one |
 
 ## Behavior per method
 
@@ -810,6 +846,8 @@ methods.
   goes off; approval rules changed for one source, for the fallback, and by a removal, each needing
   its rows; the audit log, the same over both.
 - **Console parity.** Each refusal in "Where the API is looser than the console", over MCP and for
-  another API caller, who is not refused. Each form listed there, with its line in the message.
+  another API caller, who is not refused.
+- **Warnings.** Each row of "What the forms warn about", with its sentence in the message when its
+  condition holds and without it when the condition does not.
 - **By hand**, in one client with forms and one without: classify columns across tables, delete a
   project, rotate a service account key.
