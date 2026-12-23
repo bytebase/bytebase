@@ -86,10 +86,46 @@
       "unknown": "النتيجة غير معروفة",
       "verifying": "لم يتم التحقق من حالة الطلب"
     },
+    "approval-rule-draft": {
+      "append-warning": "تُضاف القواعد الجديدة في النهاية. قد تكون الأسبقية للقواعد المطابقة السابقة.",
+      "applied": "تم التطبيق على المسودة",
+      "apply": "تطبيق على المسودة",
+      "changes_few": "تم تغيير {{count}} حقول",
+      "changes_many": "تم تغيير {{count}} حقلاً",
+      "changes_one": "تم تغيير حقل واحد ({{count}})",
+      "changes_other": "تم تغيير {{count}} حقلاً",
+      "changes_two": "تم تغيير حقلين",
+      "changes_zero": "تم تغيير {{count}} حقول",
+      "current-form": "النموذج الحالي",
+      "edit-note": "تُحدَّث هذه القاعدة في مكانها. تبقى القواعد الأخرى وترتيبها دون تغيير.",
+      "expressions": "عرض تعبيرات الشروط",
+      "field": "الحقل",
+      "handoff-note": "لا يؤدي فتح المسودة أو تطبيقها إلى حفظ القاعدة.",
+      "health-candidate-not-checked": "لم تُفحص قاعدة المسودة.",
+      "health-duplicate-condition": "للقاعدة {{rulePosition}} \"{{ruleTitle}}\" الشرط نفسه الذي للقاعدة السابقة {{earlierRulePosition}} \"{{earlierRuleTitle}}\"، لذلك لن يتم الوصول إليها.",
+      "health-empty-condition": "ستُتخطى القاعدة {{rulePosition}} \"{{ruleTitle}}\" لأن شرطها فارغ.",
+      "health-partial": "فحص جزئي. عدد القواعد المفحوصة: {{checkedRules}}. قد تكون في القواعد غير المفحوصة مشكلات إضافية.",
+      "health-shadowed-by-catch-all": "لن يتم الوصول إلى القاعدة {{rulePosition}} \"{{ruleTitle}}\" لأن القاعدة السابقة {{earlierRulePosition}} \"{{earlierRuleTitle}}\" تطابق كل طلب من هذا النوع.",
+      "health-warning-title": "راجع سلوك القاعدة",
+      "inactive": "لم تعد هذه المسودة متاحة. اطلب من الوكيل تحضيرها مرة أخرى.",
+      "incomplete": "شرط غير مكتمل",
+      "no-approval-title": "لا تلزم موافقة",
+      "no-approval-warning": "لا تتطلب هذه القاعدة أي موافقة للطلبات المطابقة.",
+      "no-changes": "تطابق هذه المسودة النموذج الحالي. لا توجد تغييرات لتطبيقها.",
+      "open": "فتح مسودة قاعدة الموافقة",
+      "opened": "تم فتح المسودة",
+      "proposed": "مقترح",
+      "source": "نوع الطلب",
+      "steps": "خطوات الموافقة",
+      "unavailable": "تعذّر تطبيق هذه المسودة. ربما تغيّر المحرر أو الصلاحيات أو الإعدادات. راجع النموذج الحالي واطلب من الوكيل تحضيرها مرة أخرى.",
+      "unsaved": "لم يتم الحفظ. راجع القاعدة قبل اختيار إنشاء.",
+      "unsaved-edit": "لم يتم الحفظ. راجع التغييرات قبل اختيار تحديث."
+    },
     "archive-all-chats": "أرشفة كل المحادثات",
     "archive-all-chats-confirmation": "أرشفة كل المحادثات ({{count}})؟",
     "archive-chat": "أرشفة المحادثة",
     "archive-chat-confirmation": "أرشفة هذه المحادثة؟",
+    "archive-chat-consequences": "تُحذف نهائياً المتابعات المنتظرة ومسودات إصلاح SQL. قد تنتهي عمليات التشغيل أو الموافقات المعلّقة.",
     "archived-only-chats": "عرض المحادثات المؤرشفة",
     "args": "الوسائط",
     "assistant-title": "مساعد الذكاء الاصطناعي",
@@ -176,9 +212,13 @@
     "delete-all-chats-confirmation": "حذف كل المحادثات المؤرشفة ({{count}})؟ لا يمكن التراجع عن هذا الإجراء.",
     "delete-chat": "حذف المحادثة",
     "delete-chat-confirmation": "هل أنت متأكد من حذف هذه المحادثة؟ لا يمكن التراجع عن هذا الإجراء.",
+    "delete-chat-title": "حذف \"{{title}}\"؟",
     "diagnostic-help": {
       "ask-agent": "اسأل الوكيل",
       "scope-mismatch": "هذه المحادثة التشخيصية مرتبطة بموردها الأصلي. افتح طلب مساعدة جديداً لمورد آخر."
+    },
+    "draft-handoff": {
+      "retry-hint": "تعذّر فتح هذه المسودة أو تطبيقها. تحقّق من الصفحة الحالية والصلاحيات، ثم حاول مرة أخرى."
     },
     "empty-chat": {
       "project-heading": "كيف يمكنني المساعدة في هذا المشروع؟",
@@ -269,10 +309,10 @@
         "workspace": "كل قواعد البيانات في مساحة العمل"
       },
       "semantic-type-choice": {
-        "create": "إنشاء نوع إخفاء مخصص…",
-        "create-description": "حضّر نوعاً دلالياً جديداً بإعدادات الإخفاء الخاصة بك.",
-        "create-placeholder": "صف كيف يجب إخفاء القيم",
-        "question": "أي نوع دلالي ينبغي أن يخفي هذه الأعمدة؟"
+        "create": "إنشاء نوع دلالي مخصص…",
+        "create-description": "حضّر نوعاً دلالياً جديداً لوسم الأعمدة الحساسة.",
+        "create-placeholder": "صف البيانات التي يحددها هذا النوع",
+        "question": "أي نوع دلالي ينبغي أن تطابقه هذه القاعدة؟"
       },
       "unmask-method": {
         "exemption": "استثناء الإخفاء",
@@ -282,7 +322,7 @@
         "exemption-query-access-required": "لا يستطيع استثناء الإخفاء منح وصول الاستعلام الذي ينقصك.",
         "exemption-unverified": "تعذّر التحقق من توفّر استثناء الإخفاء.",
         "jit": "منح الوصول",
-        "jit-description": "لمهمة قصيرة أو للتحقيق. اطلب وصولاً لنفسك إلى استعلام محدد للقراءة فقط حتى انتهاء الصلاحية، وفق سياسة الموافقة في المشروع. يشمل كشف البيانات غير المخفية النتيجة كاملة.",
+        "jit-description": "لمهمة قصيرة أو للتحقيق. اطلب وصولاً لنفسك إلى استعلام محدد للقراءة فقط حتى انتهاء الصلاحية، وفق سياسة الموافقة في المشروع. يشمل الكشف النتيجة كاملة.",
         "jit-disabled": "منح الوصول معطّل في هذا المشروع.",
         "jit-feature-unavailable": "منح الوصول غير متاح ضمن الاشتراك الحالي.",
         "jit-permission-denied": "ليست لديك صلاحية لطلب منح وصول في هذا المشروع.",
@@ -309,6 +349,7 @@
       "open": "فتح مسودة القاعدة",
       "opened": "تم فتح مسودة القاعدة",
       "queue": {
+        "check-failed": "تعذّر التحقق من مسودات قواعد الإخفاء. حاول مرة أخرى.",
         "editing": "قيد التعديل",
         "needs-recheck": "تغيّرت قواعد الإخفاء أو الأنواع الدلالية. أعد فحص المسودات قبل المتابعة.",
         "pending": "بانتظار المراجعة",
@@ -327,7 +368,6 @@
     "other-chats": "محادثات أخرى",
     "pending-choose-hint": "اختر خياراً، ثم انقر على رد.",
     "pending-confirm-hint": "يرجى التأكيد أو الإلغاء أعلاه",
-    "pending-input-hint": "يرجى تقديم الإدخال أعلاه",
     "permission": {
       "after": "بعد",
       "before": "قبل",
@@ -388,7 +428,7 @@
     "project-reference-unavailable": "لم يعد هذا المشروع متاحاً، أو ليست لديك صلاحية الوصول إليه.",
     "provider-attempt-limit": "توقفت قبل إرسال طلب ذكاء اصطناعي آخر لأن هذا التشغيل بلغ حد المحاولات لدى المزوّد. ربما اكتملت إجراءات سابقة؛ تحقّق من حالتها قبل أن تطلب مني إعادة المحاولة.",
     "query-result": {
-      "omitted-rows": "انتهت صلاحية معاينة الصفوف. تم استلام {{received}} صف.",
+      "omitted-rows": "انتهت صلاحية معاينة الصفوف. عدد الصفوف المستلمة: {{received}}.",
       "preview-expired": "انتهت صلاحية معاينات الصفوف؛ تفاصيل الاستعلام ونتائجه محفوظة.",
       "preview-partial": "يُحتفظ بمعاينة جزئية للصفوف فقط.",
       "returned-rows": "الصفوف المُعادة: {{count}}",
@@ -409,6 +449,7 @@
     "rename-chat": "إعادة التسمية",
     "rename-chat-placeholder": "أدخل اسم المحادثة",
     "reply": "رد",
+    "reply-placeholder": "اكتب إجابتك",
     "request-failed": "تعذّر على المساعد إكمال هذا الطلب.",
     "request-stopped-by-user": "أوقف المستخدم الطلب",
     "request-stopped-retry-hint": "قد يكتمل إجراء أُرسل بالفعل. تحقّق من حالته قبل إعادة المحاولة.",
@@ -478,20 +519,42 @@
       "busy": "انتظر حتى ينتهي هذا التشخيص قبل تطبيق الاقتراح.",
       "checked-sql": "SQL المُدقَّق",
       "loading": "جارٍ تحميل محرر SQL الأصلي...",
+      "open-failed": "تعذّر فتح التغيير الأصلي. لم يتغيّر أي SQL.",
+      "open-original": "فتح التغيير الأصلي",
       "original-unavailable": "لم يعد SQL الأصلي متاحاً في هذا التبويب. ابدأ تشخيصاً جديداً انطلاقاً من المشكلة.",
       "permission-denied": "ليست لديك صلاحية تعديل هذا SQL.",
       "proposed-sql": "SQL المقترح",
+      "read-only-suggestion": "اقتراح للقراءة فقط",
       "readonly": "SQL هذا للقراءة فقط.",
       "review": "مراجعة إصلاح SQL",
       "review-current": "مراجعة SQL الحالي",
-      "stale": "تغيّر SQL منذ تحضير هذا الإصلاح. راجع SQL الحالي قبل تحضير إصلاح جديد.",
+      "stale": "لم يعد هذا الإصلاح يطابق تغيير SQL الحالي. راجع SQL الحالي قبل تحضير إصلاح جديد.",
+      "stale-reasons": {
+        "context-mismatch": "لا يمكن التطبيق: هذا الإصلاح يخص خطة مختلفة أو سياق محرر مختلفاً.",
+        "revision-mismatch": "لا يمكن التطبيق: أُعدّ هذا الإصلاح من نسخة مختلفة من SQL.",
+        "spec-mismatch": "لا يمكن التطبيق: تغيير SQL الذي أُعدّ منه هذا الإصلاح لم يعد يطابق المحرر الحالي.",
+        "sql-mismatch": "لا يمكن التطبيق: SQL الحالي يختلف عن SQL الذي أُعدّ منه هذا الإصلاح.",
+        "targets-mismatch": "لا يمكن التطبيق: قواعد البيانات المستهدفة لهذا الإصلاح لا تطابق التغيير الحالي."
+      },
       "unavailable": "محرر SQL الأصلي غير متاح. ارجع إلى التغيير الأصلي لتطبيق هذا الاقتراح.",
       "unsaved-checks": "فحوص SQL غير المحفوظ",
-      "unsaved-only": "المسودة غير المحفوظة فقط"
+      "unsaved-only": "المسودة غير المحفوظة فقط",
+      "view-suggestion": "عرض الاقتراح"
+    },
+    "sql-review": {
+      "applied": "تم التطبيق على المحرر",
+      "apply": "تطبيق على المحرر",
+      "autosave": "يؤدي تطبيق الاقتراح إلى تحديث المحرر، وقد يحفظ الاستعلام عبر الحفظ التلقائي المعتاد. ولا يشغّل الاستعلام.",
+      "not-run": "لم يُشغَّل الاستعلام.",
+      "review-correction": "مراجعة إصلاح SQL",
+      "review-proposal": "{{action}} ({{proposal}})",
+      "review-rewrite": "مراجعة إعادة الكتابة",
+      "sql-proposal": "SQL {{number}}"
     },
     "stop": "إيقاف",
     "storage": {
       "free-and-retry": "تحرير المساحة وإعادة المحاولة",
+      "free-description": "قد يؤدي هذا إلى إزالة محادثات محفوظة أخرى ومسوداتها ورسائلها وتفاصيل استردادها من هذا المتصفح، بما فيها محادثات الحسابات ومساحات العمل الأخرى. تبقى المحادثة الحالية، لكن قد تُمسح معاينات نتائج الاستعلام. تبقى المحادثات المستخدمة حالياً وأدلة استرداد API المحمية التي تتعذّر قراءتها.",
       "free-failed": "تعذّر تحرير مساحة كافية. أغلق تبويبات الوكيل الأخرى أو أنهِ التشغيلات النشطة، ثم حاول مرة أخرى.",
       "free-title": "حذف محادثات الوكيل المحفوظة الأخرى؟",
       "full": "مساحة تخزين سجل الوكيل ممتلئة.",
@@ -712,14 +775,7 @@
   "banner": {
     "external-url": "لم يتم إعداد --external-url في Bytebase",
     "license-expired": "انتهت صلاحية ترخيصك لخطة {{plan}} في {{expireAt}}.",
-    "license-expires": "ستنتهي صلاحية ترخيصك لخطة {{plan}} خلال {{days}} أيام في {{expireAt}}.",
-    "trial-expires": "ستنتهي تجربتك المجانية لخطة {{plan}} خلال {{days}} أيام في {{expireAt}}."
-  },
-  "bbkit": {
-    "confirm-button": {
-      "cannot-undo": "لا يمكنك التراجع عن هذا الإجراء.",
-      "sure-to-delete": "هل أنت متأكد من حذف هذا؟"
-    }
+    "license-expires": "ستنتهي صلاحية ترخيصك لخطة {{plan}} خلال {{days}} أيام في {{expireAt}}."
   },
   "cel": {
     "agent-help": {
@@ -733,6 +789,8 @@
       "mode-raw": "CEL خام",
       "mode-selector": "المحدِّد",
       "no-attributes": "لا شيء",
+      "retry-raw": "إعادة المحاولة بـ CEL خام",
+      "retry-selector": "إعادة المحاولة بالمحدِّد",
       "selector-instructions": "Prefer selector-compatible CEL. Supported fields, value types, and operation templates (example literals are placeholders): {{capabilities}}. Combine conditions with &&, ||, and parentheses. For selector output, do not transform fields (such as lowerAscii()), compare fields with each other, use arbitrary functions, or return standalone constants or raw CEL. For case-insensitive matching, use an equivalent matches() pattern only if supported. If the request cannot be represented, explain the limitation and ask how to proceed without changing its meaning. Only offer raw CEL if allowed: {{allowRaw}}.",
       "starter": "Help me write a CEL condition for this editor. Ask clarifying questions first, one at a time. Mode: {{mode}}. Available attributes: {{attributes}}. Use only these attributes and do not inspect data or run queries. When ready, explain the condition and provide exactly one fenced `cel` block. Do not claim it is applied or saved; I will review before applying.",
       "unsaved": "يستبدل التطبيق التعبير الحالي في هذا المحرر غير المحفوظ. لا يحفظ القاعدة."
@@ -747,7 +805,7 @@
       "description-tips": "الشرط قاعدة يمكن ضبطها عبر تعبير. على سبيل المثال، يطابق الشرط \"البيئة هي prod\" الطلبات المنفّذة في بيئة \"prod\".",
       "group": {
         "and": {
-          "description": "تتحقق كل ما يلي..."
+          "description": "يتحقق كل ما يلي..."
         },
         "or": {
           "description": "يتحقق أي مما يلي..."
@@ -771,6 +829,7 @@
   "common": {
     "Default": "الافتراضي",
     "access-denied": "تم رفض الوصول",
+    "action-outcome-unknown": "قد تكون العملية اكتملت. حدّث هذه الصفحة قبل المحاولة مرة أخرى.",
     "action-required": "يتطلب إجراءً",
     "actions": "الإجراءات",
     "activated": "مفعّل",
@@ -795,7 +854,6 @@
     "bypassed": "تم التجاوز",
     "cancel": "إلغاء",
     "canceled": "أُلغي",
-    "cannot-undo-this-action": "لا يمكن التراجع عن هذا الإجراء",
     "catalog": "الكتالوج",
     "changelog": "سجل التغييرات",
     "classification-level": "مستوى التصنيف",
@@ -809,15 +867,30 @@
     "configure": "إعداد",
     "configure-now": "الإعداد الآن",
     "confirm": "تأكيد",
-    "confirm-archive": "أرشفة المورد؟",
-    "confirm-delete": "حذف المورد؟",
     "confirm-to-revert": "تجاهل تغييراتك؟",
     "continue-anyway": "المتابعة على أي حال",
     "copied": "تم النسخ",
     "copy": "نسخ",
     "copy-all": "نسخ الكل",
+    "copy-code": "نسخ الكود",
+    "copy-document": "نسخ المستند",
+    "copy-email": "نسخ البريد الإلكتروني",
     "copy-failed": "فشل النسخ",
+    "copy-file-contents": "نسخ محتويات الملف",
+    "copy-file-path": "نسخ مسار الملف",
+    "copy-format": "اختر تنسيق النسخ",
     "copy-link": "نسخ الرابط",
+    "copy-message": "نسخ الرسالة",
+    "copy-password": "نسخ كلمة المرور",
+    "copy-resource-id": "نسخ معرّف المورد",
+    "copy-resource-name": "نسخ اسم المورد",
+    "copy-row": "نسخ الصف بصيغة JSON",
+    "copy-schema": "نسخ المخطط",
+    "copy-secret": "نسخ السر",
+    "copy-sql": "نسخ SQL",
+    "copy-token": "نسخ الرمز",
+    "copy-value": "نسخ القيمة",
+    "copy-workspace-id": "نسخ معرّف مساحة العمل",
     "create": "إنشاء",
     "created": "أُنشئ",
     "created-at": "أُنشئ في",
@@ -919,12 +992,13 @@
     "members_other": "عضواً",
     "members_two": "الأعضاء",
     "members_zero": "الأعضاء",
+    "merge": "دمج",
     "minutes": "الدقائق",
     "missing-permission": "الصلاحيات المطلوبة مفقودة",
     "missing-required-permission": "الصلاحيات المطلوبة مفقودة: {{permissions}}",
     "missing-required-permission-for-resource": "الصلاحيات المطلوبة للمورد {{resource}} مفقودة",
     "more": "المزيد",
-    "n-items-selected": "تم تحديد {{n}} عناصر",
+    "n-items-selected": "العناصر المحددة: {{n}}",
     "n-more": "+{{n}} أخرى",
     "n-selected": "تم تحديد {{n}}",
     "name": "الاسم",
@@ -1033,7 +1107,7 @@
     "toggle-password-visibility": "إظهار كلمة المرور أو إخفاؤها",
     "token": "الرمز المميّز",
     "total": "الإجمالي",
-    "total-n-items": "الإجمالي {{n}} عنصر",
+    "total-n-items": "إجمالي العناصر: {{n}}",
     "transfer": "نقل",
     "type": "النوع",
     "type-to-search": "اكتب للبحث",
@@ -1086,6 +1160,17 @@
     "resend-in": "إعادة الإرسال خلال {{seconds}} ث"
   },
   "custom-approval": {
+    "agent-draft": {
+      "changed": "تغيّرت إعدادات الموافقة. راجع القواعد الحالية وحضّر مسودة جديدة قبل الحفظ.",
+      "draft-with-agent": "صياغة مسودة بواسطة الوكيل",
+      "help-prompt": "Help me set up approval for {{source}}. Explain what this controls, then guide me one step at a time.",
+      "help-unavailable": "مساعدة الوكيل غير متاحة لهذه المسودة. حاول مرة أخرى عندما تكون المحادثة جاهزة.",
+      "refine-prompt": "Help me improve this unsaved approval rule for {{source}}. Use the current form and our conversation, and ask only about what is still unclear.",
+      "refine-with-agent": "تحسين بواسطة الوكيل",
+      "save-failed": "تعذّر حفظ قاعدة الموافقة هذه. راجع المسودة وحاول مرة أخرى.",
+      "saving": "جارٍ الحفظ...",
+      "uncertain": "تعذّر التحقق من نتيجة الحفظ. حدّث إعدادات الموافقة وراجع مسودة جديدة قبل الحفظ مرة أخرى."
+    },
     "approval-flow": {
       "fallback-rules": "قواعد البديل",
       "fallback-rules-hint": "تُقيَّم قواعد البديل من الأعلى إلى الأسفل فقط عندما لا تتطابق أي قاعدة خاصة بالمصدر.",
@@ -1113,6 +1198,8 @@
         "presets-title": "القوالب الجاهزة"
       }
     },
+    "delete-rule-title": "حذف قاعدة الموافقة \"{{name}}\"؟",
+    "editor-owner-changed": "تغيّر حسابك أو مساحة العمل. أعد فتح المحرر وراجع قواعد الموافقة الحالية قبل الحفظ.",
     "issue-review": {
       "and-n-other-users": "{{names}} وآخرون ({{count}})",
       "approved-by": "وافق عليه",
@@ -1129,6 +1216,11 @@
       "rejected-issue": "رفض الطلب",
       "retry-approval-finding": "إعادة المحاولة",
       "self-approval-not-allowed": "الموافقة الذاتية غير مسموح بها في هذا المشروع، لذلك لا يمكنك الموافقة على طلبك."
+    },
+    "reviewers": {
+      "ask-agent": "من يستطيع المراجعة؟",
+      "help-prompt": "Show me who can review in these approval flows. Guide me one step at a time.",
+      "help-unavailable": "تعذّر بدء البحث عن المراجعين. حاول مرة أخرى."
     },
     "risk": {
       "description": "يقيّم تقييم المخاطر تغييرات قواعد البيانات تلقائياً، ويحدد مستويات المخاطر بحسب نوع العملية المنفّذة.",
@@ -1179,7 +1271,7 @@
     "direct-connection": "اتصال مباشر",
     "extra-params": {
       "description": "معاملات إضافية لسلسلة اتصال قاعدة البيانات",
-      "overridden-by-tls": "تتجاوزها قسم TLS.",
+      "overridden-by-tls": "يتجاوزها قسم TLS.",
       "self": "معاملات إضافية",
       "wallet-overridden-by-tls": "تُستخدم كلمة المرور المخزّنة فقط. يوفّر قسم TLS الشهادات."
     },
@@ -1290,6 +1382,8 @@
       "available-files-description": "حدّد الملفات لاستيرادها كمراجعات جديدة",
       "content-preview": "معاينة المحتوى",
       "delete-confirm-dialog": "سيؤدي هذا إلى حذف المراجعات المطبّقة ولن يتغير مخطط قاعدة البيانات. لا يمكن التراجع عن هذا الإجراء.",
+      "delete-description": "حذف سجلات المراجعة من Bytebase. عدد السجلات: {{count}}. لا يغيّر هذا قاعدة البيانات.",
+      "delete-status-unverified": "تعذّر التحقق من نتيجة الحذف. تحقّق من حالة المراجعة قبل الضغط على حذف مرة أخرى.",
       "drag-drop-or-click": "اسحب الملفات وأفلتها هنا، أو انقر للتحديد",
       "filename": "اسم الملف",
       "files-already-imported": "مستوردة مسبقاً",
@@ -1315,7 +1409,8 @@
       "upload-files": "رفع الملفات",
       "upload-files-description": "ارفع ملفات SQL من جهازك المحلي لإنشاء مراجعات قاعدة البيانات",
       "uploaded-files": "الملفات المرفوعة",
-      "version-already-exists": "هذا الإصدار موجود بالفعل في قاعدة البيانات"
+      "version-already-exists": "هذا الإصدار موجود بالفعل في قاعدة البيانات",
+      "versioned-delete-description": "هل تريد حذف إدخالات سجل الترحيل؟ عدد الإدخالات: {{count}}. قد يؤدي حذف مراجعة مُصنّفة بالإصدارات إلى جعل SQL المطبّق سابقاً مؤهلاً للتشغيل مرة أخرى."
     },
     "row-count-est": "التقدير التقريبي لعدد الصفوف",
     "row-count-estimate": "تقدير عدد الصفوف",
@@ -1330,7 +1425,6 @@
     "sync-complete-for-instance": "اكتملت المزامنة للمثيل '{{0}}'",
     "sync-database": "مزامنة قاعدة البيانات",
     "sync-schema": {
-      "copy-schema": "نسخ المخطط",
       "description": "تدعم Bytebase مزامنة المخطط إلى قاعدة بيانات مستهدفة واحدة أو أكثر. (MySQL وPostgreSQL وOracle وMSSQL وTiDB فقط)",
       "generated-ddl-statement": "عبارة DDL المُولَّدة",
       "message": {
@@ -1355,9 +1449,10 @@
     "sync-status": "حالة المزامنة",
     "sync-status-failed": "فشلت المزامنة",
     "transfer-project": "نقل المشروع",
+    "transfer-source-changed": "تغيّرت ملكية قواعد البيانات. أغلق هذه المراجعة وحدد قواعد البيانات مرة أخرى.",
     "unassign": "إلغاء التعيين",
-    "unassign-alert-description": "ستُزال قواعد البيانات المحددة من المشروع",
     "unassign-alert-title": "إلغاء تعيين قواعد البيانات",
+    "unassign-review-description": "نقل قواعد البيانات إلى {{project}}. عدد قواعد البيانات: {{count}}. لم تعد سياسات المشروع المصدر تحكم قواعد البيانات هذه، وتُطبَّق سياسات المشروع الوجهة. لا يحذف هذا قواعد البيانات.",
     "unique": "فريد",
     "visible": "مرئي"
   },
@@ -1365,6 +1460,7 @@
     "condition": {
       "self": "الشرط"
     },
+    "delete-description": "يحذف هذا محدِّد قواعد البيانات، لا قواعد البيانات التي يطابقها.",
     "delete-group": "حذف مجموعة قواعد البيانات {{name}}",
     "load-database-failed": "فشل تحميل قواعد البيانات",
     "matched-databases": "قواعد البيانات المطابقة",
@@ -1409,7 +1505,7 @@
     "project-instance-synced-title": "تم ربط قاعدة البيانات",
     "project-instance-syncing-description": "قد يستغرق ذلك من بضع ثوانٍ إلى بضع دقائق. يمكنك تحديث هذه الصفحة لاحقاً.",
     "project-instance-syncing-empty": "ما زالت قواعد البيانات تتم مزامنتها. حدّث هذه الصفحة بعد لحظة لرؤيتها هنا.",
-    "project-instance-syncing-title": "جارٍ مزامنة قواعد البيانات من <instance></instance>.",
+    "project-instance-syncing-title": "جارٍ مزامنة قواعد البيانات من <instance />.",
     "schema": {
       "default": "المخطط الافتراضي"
     },
@@ -1453,6 +1549,7 @@
     "unexpected-error-description": "حدث خطأ غير متوقع أثناء عرض هذه الصفحة. يؤدي التحديث عادةً إلى حل المشكلة؛ وإن استمرت، فيرجى الإبلاغ عنها لمسؤولك."
   },
   "export-data": {
+    "all-rows": "كل الصفوف",
     "destination": {
       "download": "تنزيل",
       "self": "الوجهة",
@@ -1480,10 +1577,10 @@
         "not-configured": "لم يُعدّ تصدير SharePoint لهذا المشروع. اطلب من مسؤول التحقق من إعدادات SharePoint.",
         "request-failed": "تعذّر على SharePoint إكمال التصدير. حاول مرة أخرى. إذا استمر الفشل، فشارك تفاصيل الخطأ مع مسؤول.",
         "storage-full": "مساحة موقع SharePoint ممتلئة. اطلب من مسؤول SharePoint تحرير بعض المساحة.",
-        "upload-unconfirmed": "تعذّرت على Bytebase التأكد من اكتمال الرفع."
+        "upload-unconfirmed": "تعذّر على Bytebase التأكد من اكتمال الرفع."
       },
       "exported-title": "تم التصدير إلى SharePoint",
-      "not-started-description": "أُلغي التصدير قبل بدء هذه قاعدة البيانات. لم يُصدَّر شيء.",
+      "not-started-description": "أُلغي التصدير قبل بدء تصدير قاعدة البيانات هذه. لم يُصدَّر شيء.",
       "open": "فتح في SharePoint",
       "result-title": "نتائج تصدير SharePoint",
       "retry-failed": "إعادة محاولة عمليات التصدير الفاشلة",
@@ -1617,7 +1714,7 @@
         "every-repository": "كل مستودعات {{owner}}",
         "field-label": "تسجيل الدخول باسم",
         "no-role-description": "يستطيع سير العمل تسجيل الدخول، لكن Bytebase سترفض المراجعة والنشر. امنحه دور وكيل خدمة GitOps من صفحة الأعضاء.",
-        "no-role-title": "لا يملك هذه الهوية دور يسمح بـ GitOps",
+        "no-role-title": "لا تملك هذه الهوية دوراً يسمح بـ GitOps",
         "none": "لا توجد هوية عبء عمل لهذا المشروع بعد.",
         "open-members": "فتح الأعضاء",
         "other-provider": "OIDC آخر. لا يوفر الإعداد ملفات سير عمل له.",
@@ -1678,7 +1775,9 @@
   "identity-provider": {
     "attributes-description": "أُعيدت السمات التالية من إدخال الدليل المطابق. استخدم أسماء السمات هذه بالضبط في ربط حقول معلومات المستخدم.",
     "claims-description": "أعاد موفّر الهوية المطالبات التالية. يمكن أن تساعدك هذه المعلومات في إعداد ربط الحقول.",
-    "delete-warning": "هل أنت متأكد من حذف موفّر الهوية هذا؟ لن يتمكن المستخدمون الذين سجّلوا عبر تسجيل الدخول الموحّد هذا من تسجيل الدخول به بعد الآن. إذا كان تسجيل الدخول بكلمة المرور معطّلاً في إعدادات مساحة العمل، فقد يُمنع هؤلاء المستخدمون تماماً.",
+    "delete-description": "لن يتمكن المستخدمون من تسجيل الدخول عبر هذا الموفّر بعد الآن. لا تتغير طرق تسجيل الدخول الأخرى المضبوطة.",
+    "delete-last-signin-path": "فعّل طريقة تسجيل دخول أخرى قبل حذف هذا الموفّر.",
+    "delete-title": "حذف موفّر الهوية \"{{name}}\"؟",
     "identity-provider-create-failed": "فشل إنشاء موفّر الهوية",
     "identity-provider-created": "تم إنشاء موفّر الهوية بنجاح",
     "identity-provider-delete-failed": "فشل حذف موفّر الهوية",
@@ -1714,6 +1813,7 @@
       }
     },
     "archive-instance-instance-name": "أرشفة المثيل '{{0}}'؟",
+    "archive-preserves-databases": "لا تُحذف قواعد البيانات الفعلية.",
     "archived-instances-will-not-be-displayed": "لن تُعرض المثيلات المؤرشفة.",
     "ask-agent": "تحتاج إلى مساعدة؟ اسأل الوكيل",
     "ask-agent-about-error": "اسأل الوكيل عن هذا الخطأ",
@@ -1744,8 +1844,8 @@
       },
       "docs": "فتح دليل الاتصال",
       "network": {
-        "description-saas": "تأكد من إمكانية الوصول إلى المضيف والمنفذ من Bytebase Cloud. تحقّق من قواعد جدار الحماية وقوائم السماح والوكلاء والأنفاق، ومن أن قاعدة البيانات تقبل حركة الشبكة الخاصة فقط.",
-        "description-self-hosted": "تأكد من إمكانية الوصول إلى المضيف والمنفذ من نشرك لـ Bytebase. تحقّق من قواعد جدار الحماية وتوجيه الشبكة والوكلاء والأنفاق، ومن أن قاعدة البيانات لا تقبل إلا حركة من شبكة أخرى.",
+        "description-saas": "تأكد من إمكانية الوصول إلى المضيف والمنفذ من Bytebase Cloud. تحقّق من قواعد جدار الحماية وقوائم السماح والوكلاء والأنفاق، ومما إذا كانت قاعدة البيانات لا تقبل إلا حركة الشبكة الخاصة.",
+        "description-self-hosted": "تأكد من إمكانية الوصول إلى المضيف والمنفذ من نشرك لـ Bytebase. تحقّق من قواعد جدار الحماية وتوجيه الشبكة والوكلاء والأنفاق، ومما إذا كانت قاعدة البيانات لا تقبل إلا حركة من شبكة أخرى.",
         "steps": {
           "address": "تحقّق من أن المضيف أو المقبس والمنفذ يطابقان نقطة نهاية قاعدة البيانات.",
           "firewall-saas": "أضف IP الخاص بـ Bytebase Cloud إلى قائمة السماح في جدار حماية قاعدة البيانات.",
@@ -1767,7 +1867,7 @@
         "description-saas": "لم يكتمل اختبار الاتصال في الوقت المحدد. تحقّق من قواعد جدار الحماية وإعدادات المنفذ والتوجيه الشبكي، ومن أن قاعدة البيانات تسمح بالاتصالات من Bytebase Cloud.",
         "description-self-hosted": "لم يكتمل اختبار الاتصال في الوقت المحدد. تحقّق من قواعد جدار الحماية وإعدادات المنفذ والتوجيه الشبكي، ومن أن قاعدة البيانات تسمح بالاتصالات من نشرك لـ Bytebase.",
         "steps": {
-          "load": "تأكد من أن قاعدة البيانات متصلة بالإنترنت وتقبل اتصالات جديدة.",
+          "load": "تأكد من أن قاعدة البيانات تعمل وتقبل اتصالات جديدة.",
           "retry": "إذا كانت قاعدة البيانات خلف جدار حماية، فأكمل إعداد قائمة السماح أو النفق قبل إعادة المحاولة.",
           "route": "تحقّق من إعدادات التوجيه والوكيل والنفق والمنفذ ومهلة الاتصال."
         },
@@ -1867,7 +1967,7 @@
     "delete-confirmation": "سيؤدي هذا إلى حذف المثيل \"{{name}}\" نهائياً. لا يمكن التراجع عن هذا الإجراء. اكتب معرّف المثيل \"{{id}}\" للتأكيد.",
     "endpoint": "نقطة النهاية",
     "external-id": "المعرّف الخارجي",
-    "external-id-description": "معرّف خارجي لمزيد من الأمان عند انتحال الدور (اختياري)",
+    "external-id-description": "معرّف خارجي لمزيد من الأمان عند تولّي الدور (اختياري)",
     "external-id-placeholder": "optional-external-id",
     "external-link": "رابط خارجي",
     "external-secret": {
@@ -1915,7 +2015,7 @@
     "filter-instance-name": "تصفية حسب اسم المثيل",
     "find-gcp-project-id": "لإيجاد معرّف مشروع GCP، راجع",
     "find-gcp-project-id-and-instance-id": "لإيجاد معرّف مشروع GCP ومعرّف المثيل، راجع",
-    "force-archive-description": "أرشفة إجبارية. سيتم إلغاء تعيين جميع قواعد البيانات.",
+    "force-archive-review": "نقل قواعد البيانات المُعيّنة إلى \"غير مُعيّن\"",
     "gcp-endpoint-tip": "اختياري. يتجاوز نقطة نهاية Google API الافتراضية، مثل نقطة نهاية Private Service Connect بالشكل {{example}}.",
     "gcp-endpoint-toggle": "تعيين نقطة نهاية API مخصصة",
     "grants": "الصلاحيات الممنوحة",
@@ -2009,9 +2109,9 @@
     "keytab-resupply-required": "يتصل مصدر البيانات هذا الآن بوجهة جديدة. أعد رفع ملف keytab لتأكيد أنك ما زلت تملكه.",
     "keytab-upload-placeholder": "انقر أو اسحب ملف .keytab الخاص بك وأفلته هنا",
     "keytab-write-only": "ملف Keytab للكتابة فقط. ارفع ملفاً جديداً لاستبدال الملف الحالي.",
-    "master-name": "اسم الماستر",
-    "master-password": "كلمة مرور الماستر",
-    "master-username": "اسم مستخدم الماستر",
+    "master-name": "اسم العقدة الرئيسية",
+    "master-password": "كلمة مرور العقدة الرئيسية",
+    "master-username": "اسم مستخدم العقدة الرئيسية",
     "neon": {
       "choose-role": "اختر الدور",
       "close": {
@@ -2041,13 +2141,6 @@
           "interval-title_two": "تعيين فترة المزامنة لصفين",
           "interval-title_zero": "تعيين فترة المزامنة لـ {{count}} صفوف",
           "remove": "إزالة من الاستيراد",
-          "remove-body": "يمكنك إعادة تحديدها في خطوة اختيار الفروع.",
-          "remove-title_few": "إزالة {{count}} صفوف من الاستيراد؟",
-          "remove-title_many": "إزالة {{count}} صفاً من الاستيراد؟",
-          "remove-title_one": "إزالة صف واحد ({{count}}) من الاستيراد؟",
-          "remove-title_other": "إزالة {{count}} صفاً من الاستيراد؟",
-          "remove-title_two": "إزالة صفين من الاستيراد؟",
-          "remove-title_zero": "إزالة {{count}} صفوف من الاستيراد؟",
           "set-environment": "تعيين البيئة",
           "set-interval": "تعيين فترة المزامنة",
           "use-shared": "استخدام الإعدادات المشتركة",
@@ -2068,11 +2161,10 @@
         "footer-needs_other": "{{count}} مثيلاً يحتاج إلى إدخال أعلاه",
         "footer-needs_two": "مثيلان يحتاجان إلى إدخال أعلاه",
         "footer-needs_zero": "{{count}} مثيلات تحتاج إلى إدخال أعلاه",
-        "footer-over": "{{instances}} يتجاوز حد المثيلات",
-        "group-select-label": "تحديد الصفوف من مشروع Neon {{project}}",
+        "footer-over": "المثيلات الزائدة عن الحد: {{instances}}",
         "interval": "فترة المزامنة المجدولة",
         "limit": {
-          "over": "{{instances}} يتجاوز الحد. أزل بعض الصفوف، أو ارفع الحد من الإعدادات > الاشتراك.",
+          "over": "المثيلات الزائدة عن الحد: {{instances}}. أزل بعض الصفوف للمتابعة.",
           "title": "حد المثيلات",
           "unlimited": "خطتك لا تتضمن حداً للمثيلات.",
           "usage": "متبقٍ {{count}} من أصل {{capacity}}"
@@ -2084,12 +2176,6 @@
           "name-title": "أدخل اسم مثيل لـ {{id}}",
           "password-title": "أدخل كلمة مرور الدور {{role}} على {{name}}",
           "role-body": "لقواعد البيانات مالكون مختلفون ({{owners}}).",
-          "role-label_few": "دور لهذه المثيلات ({{count}})",
-          "role-label_many": "دور لهذه المثيلات ({{count}})",
-          "role-label_one": "دور لهذا المثيل ({{count}})",
-          "role-label_other": "دور لهذه المثيلات ({{count}})",
-          "role-label_two": "دور لهذين المثيلين",
-          "role-label_zero": "دور لهذه المثيلات ({{count}})",
           "role-title": "اختر دور الاتصال لـ {{names}}",
           "title_few": "{{count}} مثيلات تحتاج إلى إدخالك قبل الاستيراد",
           "title_many": "{{count}} مثيلاً يحتاج إلى إدخالك قبل الاستيراد",
@@ -2129,21 +2215,26 @@
         "title_zero": "إعداد {{count}} مثيلات"
       },
       "confirm": {
-        "instances-value": "{{instances}} من {{projects}}.",
+        "instances-value_few": "{{count}} مثيلات PostgreSQL، واحد للفرع الافتراضي لكل مشروع Neon.",
+        "instances-value_many": "{{count}} مثيلاً من PostgreSQL، واحد للفرع الافتراضي لكل مشروع Neon.",
+        "instances-value_one": "مثيل PostgreSQL واحد ({{count}}) من الفرع الافتراضي لمشروع Neon.",
+        "instances-value_other": "{{count}} مثيلاً من PostgreSQL، واحد للفرع الافتراضي لكل مشروع Neon.",
+        "instances-value_two": "مثيلا PostgreSQL، واحد للفرع الافتراضي لكل مشروع Neon.",
+        "instances-value_zero": "{{count}} مثيلات PostgreSQL، واحد للفرع الافتراضي لكل مشروع Neon.",
         "remain": "إذا فشل مدخل، فستبقى المثيلات التي أُنشئت بالفعل.",
         "sync-all-scheduled": "مزامنة مجدولة. تظهر قواعد البيانات بعد أول مزامنة.",
-        "sync-manual_few": "مزامنة يدوية فقط لـ {{count}}.",
-        "sync-manual_many": "مزامنة يدوية فقط لـ {{count}}.",
-        "sync-manual_one": "مزامنة يدوية فقط لـ {{count}}.",
-        "sync-manual_other": "مزامنة يدوية فقط لـ {{count}}.",
+        "sync-manual_few": "مزامنة يدوية فقط لـ {{count}} مثيلات.",
+        "sync-manual_many": "مزامنة يدوية فقط لـ {{count}} مثيلاً.",
+        "sync-manual_one": "مزامنة يدوية فقط لمثيل واحد ({{count}}).",
+        "sync-manual_other": "مزامنة يدوية فقط لـ {{count}} مثيلاً.",
         "sync-manual_two": "مزامنة يدوية فقط لمثيلين.",
-        "sync-manual_zero": "مزامنة يدوية فقط لـ {{count}}.",
-        "sync-scheduled_few": "تتم مزامنة {{count}} وفق جدول.",
-        "sync-scheduled_many": "تتم مزامنة {{count}} وفق جدول.",
-        "sync-scheduled_one": "يتم مزامنة {{count}} وفق جدول.",
-        "sync-scheduled_other": "تتم مزامنة {{count}} وفق جدول.",
+        "sync-manual_zero": "مزامنة يدوية فقط لـ {{count}} مثيلات.",
+        "sync-scheduled_few": "تتم مزامنة {{count}} مثيلات وفق جدول.",
+        "sync-scheduled_many": "تتم مزامنة {{count}} مثيلاً وفق جدول.",
+        "sync-scheduled_one": "تتم مزامنة مثيل واحد ({{count}}) وفق جدول.",
+        "sync-scheduled_other": "تتم مزامنة {{count}} مثيلاً وفق جدول.",
         "sync-scheduled_two": "تتم مزامنة مثيلين وفق جدول.",
-        "sync-scheduled_zero": "تتم مزامنة {{count}} وفق جدول.",
+        "sync-scheduled_zero": "تتم مزامنة {{count}} مثيلات وفق جدول.",
         "title_few": "استيراد {{count}} مثيلات؟",
         "title_many": "استيراد {{count}} مثيلاً؟",
         "title_one": "استيراد مثيل واحد ({{count}})؟",
@@ -2158,7 +2249,7 @@
           "key-empty": "أدخل مفتاح Neon API.",
           "key-invalid": "رفضت Neon مفتاح API هذا. تحقّق من صلاحيته ومن أنه لم تنتهِ مدة صلاحيته.",
           "other-body": "فشل الطلب. حاول مرة أخرى.",
-          "other-title": "تعذّرت على Bytebase عرض الفروع",
+          "other-title": "تعذّر على Bytebase عرض مشاريع Neon",
           "permission-body": "دورك في Bytebase لا يستطيع إنشاء مثيلات في {{destination}}.",
           "permission-title": "لا يمكنك إضافة مثيلات إلى هذه الوجهة",
           "project-id-invalid": "أدخل معرّف مشروع Neon صالحاً.",
@@ -2170,7 +2261,7 @@
           "unavailable-body": "انتهت مهلة الطلب أو أن Neon غير متاحة مؤقتاً. حاول مرة أخرى بعد لحظة.",
           "unavailable-title": "لم يستجب Neon"
         },
-        "find": "البحث عن الفروع",
+        "find": "البحث عن مشاريع Neon",
         "finding": "جارٍ الاتصال بـ Neon…",
         "project-id": "معرّف مشروع Neon",
         "project-id-help": "مطلوب للمفاتيح المحددة بمشروع.",
@@ -2178,12 +2269,6 @@
         "try-again": "حاول مرة أخرى"
       },
       "count": {
-        "branches_few": "{{count}} فروع",
-        "branches_many": "{{count}} فرعاً",
-        "branches_one": "فرع واحد ({{count}})",
-        "branches_other": "{{count}} فرعاً",
-        "branches_two": "فرعين",
-        "branches_zero": "{{count}} فروع",
         "entries_few": "{{count}} مدخلات",
         "entries_many": "{{count}} مدخلاً",
         "entries_one": "مدخل واحد ({{count}})",
@@ -2194,26 +2279,20 @@
         "instances_many": "{{count}} مثيلاً",
         "instances_one": "مثيل واحد ({{count}})",
         "instances_other": "{{count}} مثيلاً",
-        "instances_two": "مثيلين",
+        "instances_two": "مثيلان",
         "instances_zero": "{{count}} مثيلات",
         "more-instances_few": "{{count}} مثيلات إضافية",
         "more-instances_many": "{{count}} مثيلاً إضافياً",
         "more-instances_one": "مثيل إضافي واحد ({{count}})",
         "more-instances_other": "{{count}} مثيلاً إضافياً",
-        "more-instances_two": "مثيلان إضافيان",
+        "more-instances_two": "مثيلين إضافيين",
         "more-instances_zero": "{{count}} مثيلات إضافية",
         "neon-projects_few": "{{count}} مشاريع Neon",
         "neon-projects_many": "{{count}} مشروعاً من Neon",
         "neon-projects_one": "مشروع Neon واحد ({{count}})",
         "neon-projects_other": "{{count}} مشروعاً من Neon",
-        "neon-projects_two": "مشروعا Neon",
+        "neon-projects_two": "مشروعي Neon",
         "neon-projects_zero": "{{count}} مشاريع Neon",
-        "postgres-instances_few": "{{count}} مثيلات PostgreSQL",
-        "postgres-instances_many": "{{count}} مثيلاً من PostgreSQL",
-        "postgres-instances_one": "مثيل PostgreSQL واحد ({{count}})",
-        "postgres-instances_other": "{{count}} مثيلاً من PostgreSQL",
-        "postgres-instances_two": "مثيلا PostgreSQL",
-        "postgres-instances_zero": "{{count}} مثيلات PostgreSQL",
         "rows-selected_few": "{{count}} صفوف محددة",
         "rows-selected_many": "{{count}} صفاً محدداً",
         "rows-selected_one": "صف واحد محدد ({{count}})",
@@ -2238,12 +2317,12 @@
           "retrying": "جارٍ إعادة المحاولة…"
         },
         "banner": {
-          "finished-body_few": "تأكد أن {{count}} مدخلات لم تُنشأ. أصلحها أدناه، وأعد المحاولة عند الجاهزية.",
-          "finished-body_many": "تأكد أن {{count}} مدخلاً لم يُنشأ. أصلحه أدناه، وأعد المحاولة عند الجاهزية.",
-          "finished-body_one": "تأكد أن مدخلاً واحداً ({{count}}) لم يُنشأ. أصلحه أدناه، وأعد المحاولة عند الجاهزية.",
-          "finished-body_other": "تأكد أن {{count}} مدخلاً لم يُنشأ. أصلحه أدناه، وأعد المحاولة عند الجاهزية.",
-          "finished-body_two": "تأكد من أن مدخلين لم يُنشآ. أصلحهما أدناه، وأعد المحاولة عند الجاهزية.",
-          "finished-body_zero": "تأكد أن {{count}} مدخلات لم تُنشأ. أصلحها أدناه، وأعد المحاولة عند الجاهزية.",
+          "finished-body_few": "ثبت أن {{count}} مدخلات لم تُنشأ. أصلحها أدناه، وأعد المحاولة عند الجاهزية.",
+          "finished-body_many": "ثبت أن {{count}} مدخلاً لم يُنشأ. أصلحه أدناه، وأعد المحاولة عند الجاهزية.",
+          "finished-body_one": "ثبت أن مدخلاً واحداً ({{count}}) لم يُنشأ. أصلحه أدناه، وأعد المحاولة عند الجاهزية.",
+          "finished-body_other": "ثبت أن {{count}} مدخلاً لم يُنشأ. أصلحه أدناه، وأعد المحاولة عند الجاهزية.",
+          "finished-body_two": "ثبت أن مدخلين لم يُنشآ. أصلحهما أدناه، وأعد المحاولة عند الجاهزية.",
+          "finished-body_zero": "ثبت أن {{count}} مدخلات لم تُنشأ. أصلحها أدناه، وأعد المحاولة عند الجاهزية.",
           "finished-title": "عادت كل الدفعات",
           "paused-lost-body": "أرسلت Bytebase الدفعة، ثم انقطع الاتصال قبل وصول النتيجة.",
           "paused-lost-title": "الاستيراد متوقف: فُقدت استجابة إحدى الدفعات",
@@ -2251,7 +2330,7 @@
           "paused-note-all-sent": "تحقّق من المدخلات غير المعروفة أدناه قبل إعادة المحاولة.",
           "paused-resolved-body": "لا توجد نتيجة مجهولة الآن.",
           "paused-resolved-title": "الاستيراد ما زال متوقفاً",
-          "paused-unknown-body": "أعادت دفعة ما بدون نتيجة مؤكدة لبعض المدخلات.",
+          "paused-unknown-body": "عادت إحدى الدفعات دون نتيجة مؤكدة لبعض المدخلات.",
           "paused-unknown-title_few": "الاستيراد متوقف: {{count}} نتائج غير معروفة",
           "paused-unknown-title_many": "الاستيراد متوقف: {{count}} نتيجةً غير معروفة",
           "paused-unknown-title_one": "الاستيراد متوقف: نتيجة واحدة ({{count}}) غير معروفة",
@@ -2312,14 +2391,14 @@
         },
         "failed": {
           "choose-database": "اختر قاعدة البيانات",
-          "database-error": "لم تعد قاعدة البيانات {{database}} موجودة في هذا الفرع.",
+          "database-error": "لم تعد قاعدة البيانات {{database}} موجودة في الفرع الافتراضي.",
           "database-help": "اختر قاعدة بيانات أخرى.",
           "description": "أصلح المشكلات أدناه وأعد المحاولة.",
           "id-error": "معرّف المثيل {{id}} موجود بالفعل.",
           "id-help": "اختر معرّف مثيل مختلفاً.",
           "id-scope": "يجب أن يكون فريداً في {{destination}}.",
           "limit-error": "تم الوصول إلى حد مثيلات مساحة العمل.",
-          "limit-help": "أزل المثيلات غير المستخدمة، أو ارفع الحد من الإعدادات > الاشتراك، ثم أعد المحاولة.",
+          "limit-help": "أزل المثيلات غير المستخدمة لتحرير مساحة، ثم أعد المحاولة.",
           "limit-title_few": "{{count}} مدخلات: تم الوصول إلى حد المثيلات",
           "limit-title_many": "{{count}} مدخلاً: تم الوصول إلى حد المثيلات",
           "limit-title_one": "مدخل واحد ({{count}}): تم الوصول إلى حد المثيلات",
@@ -2327,7 +2406,7 @@
           "limit-title_two": "مدخلان: تم الوصول إلى حد المثيلات",
           "limit-title_zero": "{{count}} مدخلات: تم الوصول إلى حد المثيلات",
           "other-help": "أعد المحاولة كما هي، أو غيّر إعدادات هذا المدخل أولاً.",
-          "password-error": "تعذّر على Neon إرجاع كلمة مرور الدور {{role}} في هذا الفرع.",
+          "password-error": "تعذّر على Neon إرجاع كلمة مرور الدور {{role}}.",
           "password-help": "أدخل كلمة المرور لإعادة المحاولة.",
           "ready": "جاهز لإعادة المحاولة.",
           "retry-none": "إعادة محاولة المدخلات المصلحة",
@@ -2337,7 +2416,7 @@
           "retry_other": "إعادة محاولة {{count}} مدخلاً",
           "retry_two": "إعادة محاولة مدخلين",
           "retry_zero": "إعادة محاولة {{count}} مدخلات",
-          "role-error": "الدور {{role}} لم يعد موجوداً في هذا الفرع.",
+          "role-error": "الدور {{role}} لم يعد موجوداً في الفرع الافتراضي.",
           "role-help": "اختر دوراً آخر."
         },
         "open-list": "فتح قائمة المثيلات",
@@ -2389,7 +2468,7 @@
           "checking": "جارٍ التحقق…",
           "description": "فُقدت الاستجابة، لذلك قد تكون هذه المثيلات موجودة بالفعل. تحقّق من قائمة المثيلات قبل إعادة المحاولة.",
           "lost": "أُرسل ضمن الدفعة التي فُقدت استجابتها.",
-          "reported": "تعذّرت على Bytebase التأكد مما إذا كان هذا المثيل قد أُنشئ.",
+          "reported": "تعذّر على Bytebase التأكد مما إذا كان هذا المثيل قد أُنشئ.",
           "retry": "أعد محاولة هذا المدخل",
           "stopped": "ضمن الدفعة التي أُرسلت بالفعل عندما أوقفت الاستيراد."
         },
@@ -2446,22 +2525,21 @@
         "off": "إيقاف"
       },
       "leave": {
-        "body": "سيتم تجاهل اختياراتك للفروع وإعداداتك.",
+        "body": "سيتم تجاهل مشاريع Neon التي حددتها وإعداداتك.",
         "confirm": "مغادرة الإعداد",
         "title": "مغادرة إعداد Neon؟"
       },
       "limit-reached": {
-        "body": "لا تسمح خطتك بإضافة مزيد من المثيلات. أزل المثيلات التي لم تعد تحتاجها، أو ارفع الحد من الإعدادات > الاشتراك.",
+        "body": "أزل المثيلات غير المستخدمة لتحرير مساحة، ثم أعد المحاولة.",
         "title": "تم الوصول إلى حد مثيلات مساحة العمل"
       },
       "method": {
-        "discover": "اكتشاف الفروع باستخدام مفتاح Neon API",
-        "discover-help": "حدّد واستورد فرعاً واحداً أو أكثر دفعة واحدة.",
+        "discover": "استيراد المشاريع من Neon",
+        "discover-help": "استخدم مفتاح Neon API لعرض مشاريعك واستيراد الفرع الافتراضي لكل مشروع.",
         "manual": "إدخال تفاصيل الاتصال",
-        "manual-help": "اربط فرعاً واحداً بسلسلة اتصال أو مضيف.",
+        "manual-help": "اربط أي فرع Neon يدوياً بسلسلة اتصال أو مضيف.",
         "title": "طريقة الإعداد"
       },
-      "neon-project": "مشروع Neon",
       "optional": "(اختياري)",
       "password-for": "كلمة المرور لـ {{role}}",
       "reason": {
@@ -2470,14 +2548,14 @@
         "connection-auth-failed": "رفضت قاعدة البيانات هذا الدور وكلمة المرور.",
         "connection-failed": "تعذّر على Bytebase الاتصال بهذه الإعدادات.",
         "connection-unreachable": "تعذّر على Bytebase الوصول إلى نقطة نهاية قاعدة البيانات في الوقت المحدد.",
-        "database-not-found": "قاعدة بيانات الاتصال الأولية لم تعد موجودة في هذا الفرع.",
+        "database-not-found": "قاعدة بيانات الاتصال الأولية لم تعد موجودة في الفرع الافتراضي.",
         "destination-not-found": "الوجهة لم تعد موجودة.",
         "endpoint-unavailable": "لا توجد نقطة نهاية مباشرة للقراءة والكتابة",
-        "inspection-failed": "أعاد Neon خطأ أثناء فحص هذا الفرع",
+        "inspection-failed": "أعاد Neon خطأ أثناء فحص هذا المشروع",
         "instance-id-exists": "معرّف هذا المثيل موجود بالفعل.",
         "instance-limit": "وصلت مساحة العمل إلى حد المثيلات.",
         "key-invalid": "رفض Neon مفتاح API. أغلق الإعداد وابدأ من جديد بمفتاح صالح.",
-        "no-databases": "لا توجد قواعد بيانات في هذا الفرع",
+        "no-databases": "لا توجد قواعد بيانات في الفرع الافتراضي",
         "not-processed": "انتهى الطلب قبل معالجة هذا المدخل، لذلك لم يُنشأ له شيء.",
         "other": "فشل الطلب.",
         "password-required": "تعذّر على Neon إرجاع كلمة المرور لهذا الدور.",
@@ -2485,7 +2563,7 @@
         "rate-limited": "يحد Neon من الطلبات لمفتاح API هذا. انتظر لحظة، ثم أعد المحاولة.",
         "resource-not-found": "تعذّر على Neon العثور عليه بمفتاح API هذا.",
         "response-invalid": "أعاد Neon استجابة لا تفهمها Bytebase. إعادة المحاولة لن تصلح ذلك.",
-        "role-not-found": "دور الاتصال لم يعد موجوداً في هذا الفرع.",
+        "role-not-found": "دور الاتصال لم يعد موجوداً في الفرع الافتراضي.",
         "session-expired": "انتهت جلستك في Bytebase قبل قبول الدفعة. سجّل الدخول مرة أخرى، ثم أعد المحاولة.",
         "settings-invalid": "رفضت Bytebase إعدادات المثيل هذه.",
         "unavailable": "لم يستجب Neon في الوقت المحدد."
@@ -2505,24 +2583,25 @@
         "some_zero": "{{count}} قواعد بيانات من أصل {{total}}"
       },
       "select": {
-        "all-selected-matching_few": "تم تحديد كل الفروع المطابقة ({{count}})",
-        "all-selected-matching_many": "تم تحديد كل الفروع المطابقة ({{count}})",
-        "all-selected-matching_one": "تم تحديد فرع مطابق واحد ({{count}})",
-        "all-selected-matching_other": "تم تحديد كل الفروع المطابقة ({{count}})",
-        "all-selected-matching_two": "تم تحديد الفرعين المطابقين كليهما",
-        "all-selected-matching_zero": "تم تحديد كل الفروع المطابقة ({{count}})",
-        "all-selected_few": "تم تحديد كل الفروع ({{count}})",
-        "all-selected_many": "تم تحديد كل الفروع ({{count}})",
-        "all-selected_one": "تم تحديد فرع واحد ({{count}})",
-        "all-selected_other": "تم تحديد كل الفروع ({{count}})",
-        "all-selected_two": "تم تحديد الفرعين كليهما",
-        "all-selected_zero": "تم تحديد كل الفروع ({{count}})",
+        "all-selected-matching_few": "تم تحديد كل مشاريع Neon المطابقة ({{count}})",
+        "all-selected-matching_many": "تم تحديد كل مشاريع Neon المطابقة ({{count}})",
+        "all-selected-matching_one": "تم تحديد مشروع Neon مطابق واحد ({{count}})",
+        "all-selected-matching_other": "تم تحديد كل مشاريع Neon المطابقة ({{count}})",
+        "all-selected-matching_two": "تم تحديد مشروعي Neon المطابقين كليهما",
+        "all-selected-matching_zero": "تم تحديد كل مشاريع Neon المطابقة ({{count}})",
+        "all-selected_few": "تم تحديد كل مشاريع Neon ({{count}})",
+        "all-selected_many": "تم تحديد كل مشاريع Neon ({{count}})",
+        "all-selected_one": "تم تحديد مشروع Neon واحد ({{count}})",
+        "all-selected_other": "تم تحديد كل مشاريع Neon ({{count}})",
+        "all-selected_two": "تم تحديد مشروعي Neon كليهما",
+        "all-selected_zero": "تم تحديد كل مشاريع Neon ({{count}})",
         "available": "متاح",
         "cannot-import": "لا يمكن الاستيراد",
         "clear-filter": "مسح التصفية",
         "col": {
-          "branch": "الفرع",
           "databases": "قواعد البيانات",
+          "default-branch": "الفرع الافتراضي",
+          "project": "مشروع Neon",
           "roles": "الأدوار"
         },
         "configure-none": "إعداد المثيلات",
@@ -2532,36 +2611,21 @@
         "configure_other": "إعداد {{count}} مثيلاً",
         "configure_two": "إعداد مثيلين",
         "configure_zero": "إعداد {{count}} مثيلات",
-        "deselect-shown": "إلغاء تحديد الفروع المحددة المعروضة",
-        "empty": "لم يُرجع Neon أي فروع لمفتاح API هذا.",
-        "empty-filter": "لا يطابق أي فرع محمّل \"{{query}}\".",
-        "empty-more": "لا توجد فروع في الصفحات المحمّلة حتى الآن. ما زال هناك المزيد.",
-        "empty-selected": "لم يتم تحديد أي فرع بعد.",
-        "filter-label": "تصفية الفروع المحمّلة",
-        "filter-locked": "حمّل كل الفروع لتتمكن من التصفية.",
+        "deselect-shown": "إلغاء تحديد مشاريع Neon المحددة المعروضة",
+        "empty": "لم يُرجع Neon أي مشاريع لمفتاح API هذا.",
+        "empty-filter": "لا يطابق أي مشروع Neon محمّل \"{{query}}\".",
+        "empty-more": "لا توجد مشاريع Neon في الصفحات المحمّلة حتى الآن. ما زال هناك المزيد.",
+        "empty-selected": "لم يتم تحديد أي مشروع Neon بعد.",
+        "filter-label": "تصفية مشاريع Neon المحمّلة",
+        "filter-locked": "حمّل كل مشاريع Neon لتتمكن من التصفية.",
         "filter-placeholder": "تصفية حسب الاسم",
-        "footer-over": "{{branches}} يتجاوز حد المثيلات",
-        "group-select-label": "تحديد الفروع المحمّلة والمتاحة في مشروع Neon {{project}}",
-        "group-select-shown-label": "تحديد الفروع المعروضة والمتاحة في مشروع Neon {{project}}",
-        "group-shown_few": "{{count}} معروضة",
-        "group-shown_many": "{{count}} معروضاً",
-        "group-shown_one": "{{count}} معروض",
-        "group-shown_other": "{{count}} معروضاً",
-        "group-shown_two": "معروضان",
-        "group-shown_zero": "{{count}} معروضة",
-        "group-summary": "{{selected}} من {{count}} محددة",
-        "group-unavailable_few": "لا يمكن استيراد {{count}} عناصر",
-        "group-unavailable_many": "لا يمكن استيراد {{count}} عنصراً",
-        "group-unavailable_one": "لا يمكن استيراد عنصر واحد ({{count}})",
-        "group-unavailable_other": "لا يمكن استيراد {{count}} عنصراً",
-        "group-unavailable_two": "لا يمكن استيراد عنصرين",
-        "group-unavailable_zero": "لا يمكن استيراد {{count}} عناصر",
+        "footer-over": "تم تجاوز حد المثيلات بمقدار {{projects}}",
         "load-all": "تحميل كل المتبقي",
-        "load-more": "تحميل المزيد",
+        "load-more": "تحميل المزيد من المشاريع",
         "loading": "جارٍ التحميل…",
         "not-available": "غير متاح",
-        "over-limit-body": "ألغِ تحديد {{branches}} للمتابعة، أو ارفع الحد من الإعدادات > الاشتراك.",
-        "over-limit-title": "تم تحديد {{branches}}، وخطتك تسمح بإضافة {{instances}}",
+        "over-limit-body": "ألغِ تحديد {{projects}} للمتابعة.",
+        "over-limit-title": "تم تحديد {{projects}}، وخطتك تسمح بإضافة {{instances}}",
         "owner": "المالك {{owner}}",
         "page-error-key": "رفض Neon مفتاح API. ارجع وأدخله مرة أخرى.",
         "page-error-rate": "يحد Neon من الطلبات لمفتاح API هذا.",
@@ -2572,46 +2636,41 @@
         "page-error-unavailable": "لم يستجب Neon في الوقت المحدد.",
         "project-failed": "تعذّر عرض مشروع Neon {{id}}",
         "restart": "إعادة بدء الاكتشاف",
-        "restart-help": "يعرض الفروع من جديد بدءاً من الصفحة الأولى. تُحفظ اختياراتك للفروع التي تُرجَع مرة أخرى.",
+        "restart-help": "يعرض مشاريع Neon من جديد بدءاً من الصفحة الأولى. تُحفظ اختياراتك للمشاريع التي تُرجَع مرة أخرى.",
         "retry": "إعادة المحاولة",
         "retry-page": "إعادة محاولة هذه الصفحة",
         "retry-project": "إعادة محاولة مشروع Neon {{id}}",
         "retrying": "جارٍ إعادة المحاولة…",
         "row-select-label": "تحديد {{name}}",
-        "select-all-label": "تحديد كل الفروع المحمّلة والمتاحة",
-        "select-all-matching_few": "تحديد كل الفروع المطابقة ({{count}})",
-        "select-all-matching_many": "تحديد كل الفروع المطابقة ({{count}})",
-        "select-all-matching_one": "تحديد فرع مطابق واحد ({{count}})",
-        "select-all-matching_other": "تحديد كل الفروع المطابقة ({{count}})",
-        "select-all-matching_two": "تحديد الفرعين المطابقين كليهما",
-        "select-all-matching_zero": "تحديد كل الفروع المطابقة ({{count}})",
-        "select-all_few": "تحديد كل الفروع ({{count}})",
-        "select-all_many": "تحديد كل الفروع ({{count}})",
-        "select-all_one": "تحديد فرع واحد ({{count}})",
-        "select-all_other": "تحديد كل الفروع ({{count}})",
-        "select-all_two": "تحديد الفرعين كليهما",
-        "select-all_zero": "تحديد كل الفروع ({{count}})",
-        "selected-shown_few": "{{count}} فروع محددة معروضة",
-        "selected-shown_many": "{{count}} فرعاً محدداً معروضاً",
-        "selected-shown_one": "فرع محدد واحد ({{count}}) معروض",
-        "selected-shown_other": "{{count}} فرعاً محدداً معروضاً",
-        "selected-shown_two": "فرعان محددان معروضان",
-        "selected-shown_zero": "{{count}} فروع محددة معروضة",
+        "select-all-label": "تحديد كل مشاريع Neon المحمّلة والمتاحة",
+        "select-all-matching_few": "تحديد كل مشاريع Neon المطابقة ({{count}})",
+        "select-all-matching_many": "تحديد كل مشاريع Neon المطابقة ({{count}})",
+        "select-all-matching_one": "تحديد مشروع Neon مطابق واحد ({{count}})",
+        "select-all-matching_other": "تحديد كل مشاريع Neon المطابقة ({{count}})",
+        "select-all-matching_two": "تحديد مشروعي Neon المطابقين كليهما",
+        "select-all-matching_zero": "تحديد كل مشاريع Neon المطابقة ({{count}})",
+        "select-all_few": "تحديد كل مشاريع Neon ({{count}})",
+        "select-all_many": "تحديد كل مشاريع Neon ({{count}})",
+        "select-all_one": "تحديد مشروع Neon واحد ({{count}})",
+        "select-all_other": "تحديد كل مشاريع Neon ({{count}})",
+        "select-all_two": "تحديد مشروعي Neon كليهما",
+        "select-all_zero": "تحديد كل مشاريع Neon ({{count}})",
+        "selected-shown_few": "{{count}} مشاريع محددة معروضة",
+        "selected-shown_many": "{{count}} مشروعاً محدداً معروضاً",
+        "selected-shown_one": "مشروع محدد واحد ({{count}}) معروض",
+        "selected-shown_other": "{{count}} مشروعاً محدداً معروضاً",
+        "selected-shown_two": "مشروعان محددان معروضان",
+        "selected-shown_zero": "{{count}} مشاريع محددة معروضة",
         "status": {
-          "complete": "تم تحميل كل الفروع: {{count}} في {{projects}}.",
+          "complete": "تم تحميل {{projects}}.",
           "failed-projects_few": "تعذّر عرض {{count}} مشاريع Neon.",
           "failed-projects_many": "تعذّر عرض {{count}} مشروعاً من Neon.",
           "failed-projects_one": "تعذّر عرض مشروع Neon واحد ({{count}}).",
           "failed-projects_other": "تعذّر عرض {{count}} مشروعاً من Neon.",
           "failed-projects_two": "تعذّر عرض مشروعين من Neon.",
           "failed-projects_zero": "تعذّر عرض {{count}} مشاريع Neon.",
-          "listing": "جارٍ عرض الفروع من Neon…",
-          "partial_few": "تم تحميل {{count}} فروع من {{projects}}. ما زال هناك المزيد.",
-          "partial_many": "تم تحميل {{count}} فرعاً من {{projects}}. ما زال هناك المزيد.",
-          "partial_one": "تم تحميل فرع واحد ({{count}}) من {{projects}}. ما زال هناك المزيد.",
-          "partial_other": "تم تحميل {{count}} فرعاً من {{projects}}. ما زال هناك المزيد.",
-          "partial_two": "تم تحميل فرعين من {{projects}}. ما زال هناك المزيد.",
-          "partial_zero": "تم تحميل {{count}} فروع من {{projects}}. ما زال هناك المزيد."
+          "listing": "جارٍ عرض مشاريع Neon…",
+          "partial": "تم تحميل {{projects}}. ما زال هناك المزيد."
         },
         "view-label": "الصفوف المعروضة",
         "view-loaded": "المحمّلة {{count}}",
@@ -2621,7 +2680,7 @@
         "connection": "الاتصال",
         "database": "قاعدة بيانات الاتصال الأولية",
         "databases-legend": "قواعد البيانات للمزامنة",
-        "description": "مشروع Neon {{project}} ({{projectId}}) · الفرع {{branchId}}",
+        "description": "مشروع Neon {{project}} ({{projectId}}) · الفرع الافتراضي {{branch}} ({{branchId}})",
         "id-duplicate": "يستخدم صف آخر معرّف المثيل هذا.",
         "identity": "الهوية",
         "instance-id": "معرّف المثيل",
@@ -2641,7 +2700,7 @@
         "connect": "الاتصال",
         "import": "الاستيراد",
         "label": "خطوات الإعداد",
-        "select": "اختيار الفروع"
+        "select": "اختيار مشاريع Neon"
       },
       "stop": {
         "awaiting_few": "سيتم وسم {{count}} مثيلات قيد التنفيذ كنتائج غير معروفة.",
@@ -2701,9 +2760,8 @@
     "project-bound-description": "هذا المثيل مرتبط بهذا المشروع. تُنقل كل قواعد بياناته تلقائياً إلى المشروع، ولا يمكن نقلها أو إلغاء تعيينها.",
     "project-bound-title": "مثيل مرتبط بمشروع",
     "project-id": "معرّف المشروع",
-    "restore-instance-instance-name-to-normal-state": "استعادة المثيل '{{0}}' إلى الحالة العادية؟",
     "role-arn": "ARN الخاص بالدور",
-    "role-arn-description": "دور IAM الذي يُنتحل للوصول عبر الحسابات. اتركه فارغاً للوصول ضمن الحساب نفسه.",
+    "role-arn-description": "دور IAM المراد تولّيه للوصول عبر الحسابات. اتركه فارغاً للوصول ضمن الحساب نفسه.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
     "sample-expiration-expired": "انتهت صلاحية مثيل العينة في {{time}} وسيُزال قريباً.",
     "sample-expiration-future_few": "سيُزال مثيل العينة خلال {{count}} أيام، في {{time}}.",
@@ -2717,7 +2775,7 @@
     "sample-project-instance-title": "جرّب مثيل مشروع العينة",
     "scan-interval": {
       "description": "تزامن Bytebase مخطط المثيل بشكل دوري وتكتشف الشذوذ.",
-      "min-value": "الحد الأدنى {{value}} دقائق",
+      "min-value": "الحد الأدنى (بالدقائق): {{value}}",
       "self": "فترة الفحص"
     },
     "section": {
@@ -2946,10 +3004,10 @@
     },
     "batch-transition": {
       "close": "إغلاق",
-      "closed": "أُغلق",
+      "closed": "إغلاق",
       "not-allowed-tips": "لا يمكن {{operation}} بعض الطلبات المحددة",
       "reopen": "إعادة الفتح",
-      "reopened": "أُعيد فتحه"
+      "reopened": "إعادة فتح"
     },
     "checks-manual-rollout-hint": "اكتملت الموافقة، لكن لم يُنشأ النشر تلقائياً لأن هذه الخطة ما زال فيها فحوص فاشلة. انتقل إلى الخطة للمتابعة.",
     "checks-warning-hint": "لم تنجح بعض الفحوص. تابع على أي حال فقط إذا كان ذلك متوقعاً.",
@@ -3074,6 +3132,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "القناع الكامل",
+      "hash-md5": "التجزئة (MD5)",
+      "hash-sha256": "التجزئة (SHA-256)",
+      "inner-outer-mask": "القناع الداخلي / الخارجي",
+      "partial-mask": "القناع الجزئي"
+    },
     "reason": {
       "algorithm": "طريقة الإخفاء",
       "classification": "مستوى التصنيف",
@@ -3132,7 +3197,7 @@
           },
           "unknown": {
             "description": "تعذّر على Bytebase قراءة سياسة وصول MCP لمساحة العمل هذه الآن.",
-            "line": "لا يمكن عرض ما ستُسمح به هذه الجلسة",
+            "line": "لا يمكن عرض ما سيُسمح به لهذه الجلسة",
             "retry": "التحقق مرة أخرى",
             "title": "تعذّر التحقق من سياسة MCP"
           }
@@ -3185,7 +3250,8 @@
       "details": "التفاصيل",
       "failed": "تعذّر التشغيل",
       "failed-to-rerun": "تعذّر بدء المراجعة",
-      "ghost": "تجربة الترحيل عبر الإنترنت",
+      "ghost": "تجربة الترحيل أثناء التشغيل",
+      "ghost-passed": "نجح",
       "n-databases_few": "{{count}} قواعد بيانات",
       "n-databases_many": "{{count}} قاعدة بيانات",
       "n-databases_one": "قاعدة بيانات واحدة ({{count}})",
@@ -3194,6 +3260,7 @@
       "n-databases_zero": "{{count}} قواعد بيانات",
       "needs-attention": "يحتاج إلى انتباه: {{count}} من {{total}}",
       "no-findings": "لا توجد نتائج",
+      "not-available": "غير متاح",
       "not-run": "لم يُشغَّل بعد",
       "off": "متوقف",
       "off-for-project": "متوقف لهذا المشروع",
@@ -3201,20 +3268,12 @@
       "out-of-date": "قديم",
       "outdated": "تغيّر SQL بعد هذا التشغيل",
       "passed": "نجح",
-      "passed-on_few": "نجح على {{count}} قواعد بيانات",
-      "passed-on_many": "نجح على {{count}} قاعدة بيانات",
-      "passed-on_one": "نجح على قاعدة بيانات واحدة ({{count}})",
-      "passed-on_other": "نجح على {{count}} قاعدة بيانات",
-      "passed-on_two": "نجح على قاعدتي بيانات",
-      "passed-on_zero": "نجح على {{count}} قواعد بيانات",
       "policy": "سياسة المراجعة",
       "project-rules": "قواعد المشروع: {{on}} من {{total}} مفعّلة",
       "rerun": "إعادة التشغيل",
       "rerun-all": "إعادة تشغيل الكل",
       "retry": "إعادة المحاولة",
       "reviewing": "جارٍ المراجعة…",
-      "run-again-description": "يُجري التشغيل استدعاءات للنموذج لكل قاعدة بيانات يراجعها، وقد يجد مشكلات مختلفة. يحتفظ الملاحظة التي يعيد الإبلاغ عنها بسلسلتها، والملاحظة التي لم يعد يبلغ عنها تُعدّ محلولة.",
-      "run-again-title": "إعادة تشغيل المراجعة؟",
       "running": "قيد التشغيل",
       "sampled": "غطّت المراجعة عيّنة من قواعد البيانات: {{count}} من أصل {{total}}",
       "save-first": "احفظ تعديلاتك أو ألغِها لتشغيل المراجعة.",
@@ -3223,6 +3282,8 @@
       "scope-with-engines": "تمت مراجعة {{databases}} ({{engines}})",
       "self": "المراجعة الآلية",
       "summary-part": "{{reviewer}}: {{status}}",
+      "unavailable": "غير متاح",
+      "unavailable-for": "غير متاح لـ {{engine}}",
       "workspace-rules": "قواعد مساحة العمل: {{on}} من {{total}} مفعّلة"
     },
     "blocker": {
@@ -3231,10 +3292,24 @@
     "cannot-create": "لا يمكن إنشاء الخطة",
     "checks": {
       "completed": "اكتملت فحوص الخطة",
+      "couldnt-run": "تعذّر التشغيل: {{error}}",
       "failed-to-run": "فشل تشغيل فحوص الخطة",
       "no-check-results": "لا توجد نتائج فحص",
-      "no-results-match-filters": "لا توجد نتائج تطابق عوامل التصفية",
+      "no-findings-on_few": "لا توجد نتائج على {{count}} قواعد بيانات",
+      "no-findings-on_many": "لا توجد نتائج على {{count}} قاعدة بيانات",
+      "no-findings-on_one": "لا توجد نتائج على قاعدة بيانات واحدة ({{count}})",
+      "no-findings-on_other": "لا توجد نتائج على {{count}} قاعدة بيانات",
+      "no-findings-on_two": "لا توجد نتائج على قاعدتي بيانات",
+      "no-findings-on_zero": "لا توجد نتائج على {{count}} قواعد بيانات",
       "self": "الفحوص",
+      "sql-review-unavailable": "مراجعة SQL غير متاحة لقواعد البيانات هذه",
+      "sql-review-unavailable-for": "مراجعة SQL غير متاحة لـ {{engine}}",
+      "sql-review-unavailable-on_few": "مراجعة SQL غير متاحة على {{count}} قواعد بيانات",
+      "sql-review-unavailable-on_many": "مراجعة SQL غير متاحة على {{count}} قاعدة بيانات",
+      "sql-review-unavailable-on_one": "مراجعة SQL غير متاحة على قاعدة بيانات واحدة ({{count}})",
+      "sql-review-unavailable-on_other": "مراجعة SQL غير متاحة على {{count}} قاعدة بيانات",
+      "sql-review-unavailable-on_two": "مراجعة SQL غير متاحة على قاعدتي بيانات",
+      "sql-review-unavailable-on_zero": "مراجعة SQL غير متاحة على {{count}} قواعد بيانات",
       "started": "بدأت فحوص الخطة"
     },
     "create-plan": "إنشاء خطة",
@@ -3244,6 +3319,7 @@
       "approval-rejected": "تم رفض الموافقة",
       "auto-create": "تُنشئ Bytebase النشر عندما تنجح كل هذه البنود.",
       "creating-rollout": "نجح كل شيء؛ جارٍ إنشاء النشر…",
+      "creating-rollout-only": "جارٍ إنشاء النشر…",
       "manual-rollout": "لا تُنشئ Bytebase نشر هذه الخطة تلقائياً؛ انشره بعد نجاح هذه البنود.",
       "open-discussions_few": "{{count}} نقاشات مفتوحة",
       "open-discussions_many": "{{count}} نقاشاً مفتوحاً",
@@ -3258,6 +3334,7 @@
       "overridden_two": "تم حل نتيجتي P0 في {{reviewer}} دون تغيير",
       "overridden_zero": "تم حل {{count}} نتائج P0 في {{reviewer}} دون تغيير",
       "ready-to-deploy": "نجح كل شيء؛ جاهز للنشر.",
+      "ready-to-deploy-only": "جاهز للنشر.",
       "reviewer-failed": "تعذّر تشغيل {{reviewer}}",
       "reviewer-findings": "{{reviewer}}: <findings />",
       "reviewer-not-run": "لم يُشغَّل {{reviewer}}",
@@ -3360,11 +3437,6 @@
       "deployed-with-skipped_zero": "تم النشر، مع تخطي {{count}} مهام",
       "gate-automated-review-passed": "نجحت المراجعة الآلية",
       "gate-checks-failed": "لم تنجح بعض الفحوص",
-      "gate-checks-failed-sub": "{{failing}} فاشل، {{passed}} ناجح",
-      "gate-checks-passed": "نجحت كل الفحوص",
-      "gate-checks-passed-sub": "ناجح: {{count}}",
-      "gate-checks-running": "الفحوص قيد التشغيل",
-      "gate-checks-running-sub": "{{running}} قيد التشغيل، {{passed}} ناجح",
       "gate-no-open-discussions": "لا توجد نقاشات مفتوحة",
       "gate-review-approved": "تمت الموافقة على التغييرات",
       "gate-review-pending": "المراجعة قيد التنفيذ",
@@ -3479,27 +3551,9 @@
         "confirm-unresolved-threads_two": "نقاشان غير محلولين",
         "confirm-unresolved-threads_zero": "{{count}} نقاشات غير محلولة",
         "creating-rollout-automatically": "جارٍ إنشاء النشر تلقائياً...",
-        "errors-passed-not-created_few": "{{count}} نتائج P0، {{passed}} ناجح. لم يُنشأ النشر تلقائياً.",
-        "errors-passed-not-created_many": "{{count}} نتيجةً من نتائج P0، {{passed}} ناجح. لم يُنشأ النشر تلقائياً.",
-        "errors-passed-not-created_one": "نتيجة P0 واحدة ({{count}})، {{passed}} ناجح. لم يُنشأ النشر تلقائياً.",
-        "errors-passed-not-created_other": "{{count}} نتيجةً من نتائج P0، {{passed}} ناجح. لم يُنشأ النشر تلقائياً.",
-        "errors-passed-not-created_two": "نتيجتا P0، {{passed}} ناجح. لم يُنشأ النشر تلقائياً.",
-        "errors-passed-not-created_zero": "{{count}} نتائج P0، {{passed}} ناجح. لم يُنشأ النشر تلقائياً.",
         "gate-approval": "موافقة الطلب",
         "gate-no-failed-checks": "لا توجد فحوص خطة فاشلة",
         "gates-blocked": "لم تُستوفَ بوابات المشروع المطلوبة، والنشر محجوب.",
-        "n-checks-failed_few": "فشل {{count}} فحوص",
-        "n-checks-failed_many": "فشل {{count}} فحصاً",
-        "n-checks-failed_one": "فشل فحص واحد ({{count}})",
-        "n-checks-failed_other": "فشل {{count}} فحصاً",
-        "n-checks-failed_two": "فشل فحصان",
-        "n-checks-failed_zero": "فشل {{count}} فحوص",
-        "n-checks-passed_few": "نجح {{count}} فحوص",
-        "n-checks-passed_many": "نجح {{count}} فحصاً",
-        "n-checks-passed_one": "نجح فحص واحد ({{count}})",
-        "n-checks-passed_other": "نجح {{count}} فحصاً",
-        "n-checks-passed_two": "نجح فحصان",
-        "n-checks-passed_zero": "نجح {{count}} فحوص",
         "rollout-auto-creates": "يُنشأ النشر تلقائياً بعد الموافقة",
         "rollout-blocked-by-failed-checks": "لن يُنشأ النشر تلقائياً حتى تنجح الفحوص",
         "rollout-not-created": "لم يُنشأ النشر تلقائياً",
@@ -3648,6 +3702,8 @@
         "new-change": "تغيير جديد",
         "tooltip-title": "التغيير {{index}}"
       },
+      "delete-description": "يزيل هذا إدخال المقترح المحفوظ. لا ينفّذ SQL ولا يحذف ورقة SQL المحفوظة الخاصة به.",
+      "delete-title": "حذف التغيير {{name}}؟",
       "type": {
         "database-change": "تغيير قاعدة البيانات"
       }
@@ -3656,7 +3712,8 @@
       "close-confirm": "إغلاق هذه الخطة؟",
       "close-review-confirm": "إغلاق هذه المراجعة؟",
       "reopen-confirm": "إعادة فتح هذه الخطة؟",
-      "reopen-review-confirm": "إعادة فتح هذه المراجعة؟"
+      "reopen-review-confirm": "إعادة فتح هذه المراجعة؟",
+      "updated-refresh-needed": "تم تحديث الحالة. حدّث الخطة والنقاش لعرض النتيجة."
     },
     "status-scope": {
       "description": "صفِّ حسب الحالة الحالية لمهام الخطة",
@@ -3665,20 +3722,21 @@
     "submit-review-anyway": "إرسال على أي حال",
     "summary": {
       "approved-by": "وافق عليه {{names}}",
+      "checks-couldnt-run": "تعذّر تشغيل الفحوص",
       "last-approved-by": "آخر من وافق عليه {{name}}",
       "n-changes": "{{n}} تغييرات",
       "n-database-groups": "{{n}} مجموعات قواعد بيانات",
       "n-databases": "{{n}} قواعد بيانات",
       "n-of-m-approved": "تمت الموافقة على {{n}} من {{m}}",
       "n-of-m-tasks": "{{n}}/{{m}} مهام",
-      "n-passed": "نجح {{n}}",
       "n-unresolved-threads_few": "{{count}} نقاشات غير محلولة",
       "n-unresolved-threads_many": "{{count}} نقاشاً غير محلول",
       "n-unresolved-threads_one": "نقاش واحد غير محلول ({{count}})",
       "n-unresolved-threads_other": "{{count}} نقاشاً غير محلول",
       "n-unresolved-threads_two": "نقاشان غير محلولين",
       "n-unresolved-threads_zero": "{{count}} نقاشات غير محلولة",
-      "no-approval-required": "لا تتطلب موافقة"
+      "no-approval-required": "لا تتطلب موافقة",
+      "sql-review-unavailable": "مراجعة SQL غير متاحة"
     },
     "targets": {
       "no-targets-found": "لم يُعثر على أهداف",
@@ -3743,7 +3801,8 @@
         "title_zero": "أرشفة {{count}} مشاريع؟"
       },
       "delete": {
-        "description": "سيؤدي هذا إلى حذف المشاريع المحددة نهائياً، ونقل كل قواعد البيانات إلى المشروع الافتراضي.",
+        "archive-first": "أرشف كل المشاريع المحددة قبل حذفها نهائياً.",
+        "description": "يحذف المشاريع المحددة وسجلها نهائياً.",
         "error": "فشل حذف المشاريع",
         "success_few": "تم حذف {{count}} مشاريع بنجاح",
         "success_many": "تم حذف {{count}} مشروعاً بنجاح",
@@ -3756,8 +3815,7 @@
         "title_one": "حذف مشروع واحد ({{count}})؟",
         "title_other": "حذف {{count}} مشروعاً؟",
         "title_two": "حذف مشروعين؟",
-        "title_zero": "حذف {{count}} مشاريع؟",
-        "warning": "لا يمكن التراجع عن هذا الإجراء. ستُزال بيانات المشروع كلها، بما فيها الطلبات والإعدادات والسجل، نهائياً."
+        "title_zero": "حذف {{count}} مشاريع؟"
       }
     },
     "connect-instance": "ربط مثيل",
@@ -3767,6 +3825,11 @@
     "create-modal": {
       "project-name": "اسم المشروع",
       "success-prompt": "تم إنشاء المشروع {{name}} بنجاح."
+    },
+    "delete-impact": {
+      "connected-databases": "لا تُحذف قواعد البيانات المتصلة (drop)، أما قواعد بيانات العينة في Bytebase فتُحذف.",
+      "project-instances": "تُزال مثيلات المشروع من Bytebase.",
+      "workspace-databases": "تنتقل قواعد البيانات الموجودة على مثيلات مساحة العمل إلى \"غير مُعيّن\"."
     },
     "filter-projects": "تصفية المشاريع",
     "home": {
@@ -3893,8 +3956,10 @@
     },
     "select": "اختر المشروع",
     "settings": {
+      "archive-before-delete": "أرشف هذا المشروع قبل حذفه نهائياً.",
       "confirm-archive-project": "ستجعل أرشفة \"{{name}}\" المشروع للقراءة فقط وتخفيه من قوائم المشاريع النشطة. ستُحفظ كل الطلبات وقواعد البيانات والإعدادات. يمكنك استعادته لاحقاً من قائمة المشاريع المؤرشفة.",
-      "confirm-delete-project": "سيؤدي حذف \"{{name}}\" إلى إزالة المشروع وكل البيانات المرتبطة به نهائياً، بما فيها الطلبات والإعدادات والسجل. ستُنقل كل قواعد البيانات في هذا المشروع إلى المشروع الافتراضي. لا يمكن التراجع عن هذا الإجراء.",
+      "confirm-delete-project": "يؤدي هذا إلى حذف المشروع وسجله نهائياً.",
+      "confirm-delete-project-title": "حذف \"{{name}}\"؟",
       "export-destination": {
         "description": "المكان الذي تُرفع إليه عمليات التصدير من هذا المشروع.",
         "self": "وجهات التصدير",
@@ -3907,7 +3972,7 @@
           "self": "السماح بمنح الوصول"
         },
         "allow-last-plan-editor-approval": {
-          "description": "السماح للشخص الذي غيّر الخطة مؤخراً بالموافقة على طلب تغيير قاعدة البيانات المرتبط بها.",
+          "description": "السماح للشخص الذي كان آخر من غيّر الخطة بالموافقة على طلب تغيير قاعدة البيانات المرتبط بالخطة.",
           "self": "السماح بالموافقة من الشخص الذي غيّر الخطة آخر مرة"
         },
         "allow-request-role": {
@@ -4018,7 +4083,8 @@
         "view-doc": "عرض مستند {{destination}}"
       },
       "deletion": {
-        "confirm-title": "حذف Webhook '{{title}}'؟"
+        "confirm-title": "حذف Webhook '{{title}}'؟",
+        "description": "لن تستقبل نقطة النهاية هذه إشعارات المشروع بعد الآن."
       },
       "destination": "الوجهة",
       "direct-messages": "الرسائل المباشرة",
@@ -4200,6 +4266,7 @@
     },
     "stage": {
       "confirm-create": "إنشاء المهام لهذه المرحلة؟",
+      "created-refresh-needed": "تم إنشاء المرحلة. حدّث الصفحة لتحميل مهامها.",
       "self_few": "المراحل",
       "self_many": "مرحلةً",
       "self_one": "المرحلة",
@@ -4277,7 +4344,6 @@
     },
     "partitions": "الأقسام",
     "preview": "معاينة",
-    "raw-sql": "SQL خام",
     "schema": {
       "duplicate-name": "اسم المخطط موجود بالفعل",
       "name-placeholder": "اسم المخطط",
@@ -4326,13 +4392,10 @@
       "provider": "المزوّد"
     },
     "general": {
+      "im": {
+        "delete-title": "حذف تكامل {{name}}؟"
+      },
       "workspace": {
-        "access-token-duration": {
-          "description": "المدة التي يبقى فيها الرمز المميّز صالحاً قبل أن يحتاج إلى التجديد. كلما كانت المدة أقصر كان ذلك أكثر أماناً.",
-          "hours": "ساعة/ساعات",
-          "minutes": "دقيقة/دقائق",
-          "self": "مدة صلاحية رمز الوصول"
-        },
         "account": "الحساب",
         "ai-assistant": {
           "api-key": {
@@ -4421,8 +4484,7 @@
           "exit-description": "غادر مساحة العمل هذه وأزل صلاحية وصولك. ستحتاج إلى دعوة جديدة للانضمام مجدداً.",
           "exit-failed": "فشلت مغادرة مساحة العمل.",
           "exit-workspace": "مغادرة مساحة العمل",
-          "exited": "لقد غادرت مساحة العمل.",
-          "exiting": "جارٍ المغادرة..."
+          "exited": "لقد غادرت مساحة العمل."
         },
         "data-copy": "تفعيل نسخ البيانات",
         "default-landing-page": {
@@ -4472,13 +4534,13 @@
         },
         "failed-to-update-setting": "فشل تحديث الإعداد \"{{title}}\"",
         "id": "معرّف مساحة العمل",
-        "id-description": "معرّف مساحة العمل الفريد، للقراءة فقط.",
         "inactive-session-timeout": {
           "description": "المدة التي يمكن أن تبقى فيها الجلسة غير نشطة قبل انتهائها. يُسجَّل خروج المستخدمين عند بلوغ هذا الحد.",
           "hours": "ساعة/ساعات",
           "self": "مهلة انتهاء الجلسة غير النشطة"
         },
         "log": "السجل",
+        "log-replica-restart": "أعد تشغيل Bytebase لتطبّق كل نسخة متماثلة إعدادات السجل الجديدة.",
         "logo": "الشعار",
         "logo-aspect": "حجم الشعار المقترح هو نسبة 5:2، مثل 100 × 40.",
         "logo-upload-tip": "{{extension}} بحجم يصل إلى {{size}} ميبي بايت",
@@ -4544,19 +4606,25 @@
         "sql-editor-theme": {
           "anchor": {
             "accent": "التمييز",
-            "accent-tip": "الأزرار والتبويبات النشطة والروابط والتحديدات.",
+            "accent-tip": "التبويبات النشطة والروابط والتحديدات وحلقات التركيز.",
             "background": "الخلفية",
             "background-tip": "خلفية منطقة المحرر الرئيسية.",
             "border": "الحدود",
             "border-tip": "الفواصل والأطر حول الحقول والجداول واللوحات.",
             "text": "النص",
-            "text-tip": "لون النص الأساسي وعناصر التحكم."
+            "text-tip": "النص الأساسي وعناصر التحكم وخلفيات الأزرار الأساسية."
           },
           "custom": "مخصص",
           "description": "اختر سمة مدمجة، أو عرّف سمة مخصصة لمحرر SQL في مساحة العمل.",
           "editor-theme": "تلوين بناء الجملة",
           "editor-theme-tip": "لوحة ألوان تمييز بناء الجملة لمحرر الكود.",
           "self": "سمة محرر SQL"
+        },
+        "task-run-log": {
+          "keep-forever": "الاحتفاظ دائماً",
+          "retention": "مدة الاحتفاظ بالعبارات",
+          "retention-description": "تُحذف العبارات المنفّذة في سجلات مهام التشغيل المنتهية، بما فيها الفاشلة والملغاة، نهائياً بعد هذه المدة. ينطبق هذا أيضاً على السجلات الموجودة. تبقى حالة كل تشغيل ورسالة الخطأ وسائر إدخالات السجل.",
+          "self": "سجل مهمة التشغيل"
         },
         "title": "عنوان مساحة العمل",
         "watermark": {
@@ -4570,6 +4638,13 @@
     },
     "mcp": {
       "connect": {
+        "antigravity": {
+          "add": "إذا كان الملف يسرد خوادم ضمن <code>{{key}}</code> بالفعل، فضع الإدخال <code>{{name}}</code> مباشرةً بعد <code>{{brace}}</code> الخاصة بـ <code>{{key}}</code>، متبوعاً بفاصلة. وإلا فالصق هذا بوصفه محتوى الملف كاملاً. ثم احفظ الملف.",
+          "copy-path": "في Antigravity، انقر على <ui>{{plugins}}</ui>، ثم <ui>{{installed}}</ui>. بجانب <ui>{{servers}}</ui>، انقر على أيقونة النسخ <icon></icon> (<ui>{{copy}}</ui>).",
+          "guide": "دليل إعداد Antigravity",
+          "open-file": "افتح الملف الموجود في ذلك المسار في محرر نصوص.",
+          "restart": "أغلق Antigravity ثم افتحه مرة أخرى."
+        },
         "copy-off": "النسخ معطّل حتى يُعيَّن عنوان URL الخارجي.",
         "copy-prompt": "نسخ الموجّه",
         "copy-setup": "نسخ إعداد {{tool}}",
@@ -4590,12 +4665,12 @@
         "prompt-title": "اسأل أداة الذكاء الاصطناعي لديك",
         "setup-guide": "دليل الإعداد",
         "sign-in": {
+          "antigravity": "في Antigravity، افتح {{path}} وانقر على {{authenticate}} بجانب bytebase. في نافذة المتصفح التي تُفتح، سجّل الدخول إلى Bytebase وانقر على {{allow}}. الصق في Antigravity الرمز الذي تعرضه هذه النافذة، ثم انقر على {{submit}}.",
           "claude-code": "في Claude Code، شغّل /mcp، واختر bytebase، ثم اختر Authenticate. في نافذة المتصفح التي تُفتح، سجّل الدخول إلى Bytebase وانقر على {{allow}}.",
           "claude-desktop": "أعد فتح Claude Desktop. في نافذة المتصفح التي تُفتح، سجّل الدخول إلى Bytebase وانقر على {{allow}}.",
           "codex": "يفتح الأمر نافذة متصفح. سجّل الدخول إلى Bytebase وانقر على {{allow}}. إذا لم تُفتح أي نافذة، فشغّل codex mcp login bytebase.",
           "copilot-cli": "ابدأ Copilot CLI. في نافذة المتصفح التي تُفتح، سجّل الدخول إلى Bytebase وانقر على {{allow}}. إذا لم تُفتح أي نافذة، فشغّل /mcp auth bytebase في Copilot CLI.",
-          "default": "في أول مرة تستخدم فيها أداة الذكاء الاصطناعي لديك Bytebase، ستُفتح نافذة متصفح. سجّل الدخول إلى Bytebase وانقر على {{allow}}.",
-          "gemini-cli": "في Gemini CLI، شغّل /mcp auth bytebase. في نافذة المتصفح التي تُفتح، سجّل الدخول إلى Bytebase وانقر على {{allow}}."
+          "default": "في أول مرة تستخدم فيها أداة الذكاء الاصطناعي لديك Bytebase، ستُفتح نافذة متصفح. سجّل الدخول إلى Bytebase وانقر على {{allow}}."
         },
         "step": {
           "add": "أضف Bytebase إلى أداة الذكاء الاصطناعي لديك",
@@ -4701,6 +4776,31 @@
             "title": "قراءة وكتابة"
           }
         },
+        "projects": {
+          "add": "إضافة مشاريع",
+          "all": "كل المشاريع",
+          "allow-all": "السماح بكل المشاريع",
+          "allow-all-off": "المشاريع الواردة أدناه فقط. تبقى المشاريع الجديدة خارج النطاق حتى تضيفها.",
+          "allow-all-on": "يشمل المشاريع المنشأة لاحقاً.",
+          "archived": "مؤرشف",
+          "default-description": "قواعد البيانات غير المُعيّنة لمشروع، بما فيها المكتشفة حديثاً.",
+          "description": "المشاريع التي تستطيع أدوات الذكاء الاصطناعي الوصول إليها.",
+          "empty": "أضف مشروعاً واحداً على الأقل للحفظ. لحظر كل المشاريع، اختر معطّل.",
+          "none-left": "لا تستطيع أدوات الذكاء الاصطناعي الوصول إلى أي مشروع، لأن كل مشروع في القائمة قد حُذف.",
+          "remove": "إزالة {{project}}",
+          "remove-column": "إزالة",
+          "search": "بحث في المشاريع",
+          "some_few": "{{count}} مشاريع",
+          "some_many": "{{count}} مشروعاً",
+          "some_one": "مشروع واحد ({{count}})",
+          "some_other": "{{count}} مشروعاً",
+          "some_two": "مشروعان",
+          "some_zero": "{{count}} مشاريع",
+          "title": "المشاريع",
+          "view-all": "تستطيع أدوات الذكاء الاصطناعي الوصول إلى كل مشروع.",
+          "view-selected": "تستطيع أدوات الذكاء الاصطناعي الوصول إلى هذه المشاريع فقط: {{projects}}.",
+          "view-selected-unlisted": "لا تستطيع أدوات الذكاء الاصطناعي الوصول إلا إلى المشاريع التي أدرجها مسؤول مساحة العمل."
+        },
         "read-failed": {
           "description": "أعد التحميل للمحاولة مرة أخرى. إذا استمر الفشل، فلن تستطيع Bytebase تحليل السياسة المخزّنة، ويجب على مشغّل إصلاح السجل مباشرة. وحتى ذلك الحين، يتم رفض كل اتصال MCP.",
           "title": "تعذّرت قراءة سياسة الوصول"
@@ -4743,7 +4843,7 @@
         "reactivate-tip": "يستطيع الحساب تسجيل الدخول مجدداً ببياناته الحالية وأدواره.",
         "reset-mfa": "إعادة تعيين المصادقة الثنائية",
         "reset-mfa-optional": "سيفقد {{user}} تطبيق المصادقة ورموز الاسترداد، وسيسجّل الدخول دون مصادقة ثنائية حتى يسجّل من جديد.",
-        "reset-mfa-recovery-first": "إذا كان لديه ما زال رمز استرداد، فيمكنه تسجيل الدخول به وإعادة التسجيل بنفسه، دون الحاجة إلى هذه الإعادة.",
+        "reset-mfa-recovery-first": "إذا كان ما زال لديه رمز استرداد، فيمكنه تسجيل الدخول به وإعداد المصادقة الثنائية من جديد بنفسه، دون الحاجة إلى إعادة التعيين هذه.",
         "reset-mfa-required": "سيفقد {{user}} تطبيق المصادقة ورموز الاسترداد. تشترط مساحة العمل هذه المصادقة الثنائية، لذلك يجب عليه إعداد تطبيق مصادقة جديد عند تسجيل الدخول التالي.",
         "reset-password": "إعادة تعيين كلمة المرور",
         "reset-password-deliver": "أرسلها إليه عبر قناة تثق بها. لا ترسلها Bytebase بالبريد الإلكتروني.",
@@ -4758,7 +4858,7 @@
       "entra-sync": {
         "description": "زامن المستخدمين والمجموعات من Entra ID (المعروف سابقاً باسم Azure AD) أو Okta إلى مثيل Bytebase الخاص بك.",
         "endpoint": "نقطة النهاية",
-        "endpoint-tip": "ستُزامَن المستخدمون والمجموعات مع Bytebase عبر نقطة النهاية هذه.",
+        "endpoint-tip": "سيُزامَن المستخدمون والمجموعات مع Bytebase عبر نقطة النهاية هذه.",
         "generate-token": "إنشاء رمز",
         "regenerate-token": "إعادة إنشاء الرمز",
         "regenerate-token-warning": "يتوقف الرمز الحالي عن العمل فوراً، وسيلزمك تحديث إعداد توفير التطبيق. هل تريد المتابعة؟",
@@ -4771,6 +4871,7 @@
       },
       "grant-access": "منح الوصول",
       "groups": {
+        "delete-title": "حذف المجموعة \"{{name}}\"؟",
         "external-readonly": "المجموعة الخارجية للقراءة فقط.",
         "form": {
           "description": "الوصف",
@@ -4794,6 +4895,8 @@
       "revoke-access": "سحب الوصول",
       "revoke-access-alert": "هل أنت متأكد من سحب الوصول؟",
       "revoke-allusers-alert": "سيؤدي سحب \"كل المستخدمين\" إلى سحب الأدوار المرتبطة من جميع المستخدمين الآخرين في مساحة العمل. هل أنت متأكد من المتابعة؟",
+      "revoke-member-title": "سحب الوصول من {{name}}؟",
+      "revoke-selected-title": "سحب الوصول من الأعضاء المحددين ({{count}})؟",
       "revoked": "مسحوب",
       "search-member": "ابحث عن عضو",
       "select-account-hint": "يمكنك البحث عن المستخدمين والمجموعات، أو إدخال البريد الإلكتروني كاملاً لاختيار حساب خدمة أو هوية عبء عمل.",
@@ -4840,6 +4943,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "يجب أن يكون طول البادئة أو طول اللاحقة أكبر من 0",
           "salt-required": "الملح مطلوب",
           "slice-invalid-number": "بداية الشريحة أو نهايتها ليست رقماً صالحاً",
           "slice-overlap": "لا يمكن أن يتداخل نطاق الشريحة",
@@ -4853,15 +4957,16 @@
           "substitution-label": "الاستبدال هو النص الذي يحل محل القيمة الأصلية، والحد الأقصى لطوله 16 بايت."
         },
         "inner-outer-mask": {
-          "inner-label": "يُخفي القناع الداخلي الجزء الداخلي من النص. يمثل البادئة واللاحقة الأجزاء غير المخفية من البيانات.",
+          "inner-label": "يُخفي القناع الداخلي الجزء الداخلي من النص. تمثل البادئة واللاحقة الأجزاء غير المخفية من البيانات.",
           "inner-mask": "القناع الداخلي",
-          "outer-label": "يُخفي القناع الخارجي طرفي النص الأيمن والأيسر. يمثل البادئة واللاحقة الأجزاء المخفية من البيانات.",
+          "outer-label": "يُخفي القناع الخارجي طرفي النص الأيمن والأيسر. تمثل البادئة واللاحقة الأجزاء المخفية من البيانات.",
           "outer-mask": "القناع الخارجي",
           "prefix-length": "طول البادئة",
           "self": "القناع الداخلي / الخارجي",
           "suffix-length": "طول اللاحقة",
           "type": "نوع القناع"
         },
+        "legacy": "قديم",
         "md5-mask": {
           "salt": "الملح",
           "salt-label": "يُستخدم الملح لتوليد قيمة تجزئة (hash) من القيمة الأصلية.",
@@ -4874,12 +4979,18 @@
           "slice-start": "بداية الشريحة",
           "substitution": "الاستبدال"
         },
+        "sha256-mask": {
+          "description": "استبدال القيم بقيمة تجزئة SHA-256 مرمّزة بالنظام السداسي عشري وبأحرف صغيرة، باستخدام ملح عشوائي لكل استعلام.",
+          "self": "التجزئة (SHA-256)"
+        },
         "table": {
           "masking-type": "نوع الإخفاء"
         }
       },
-      "apply-masking": "تطبيق الإخفاء",
+      "apply-masking": "تحديد كبيانات حساسة",
+      "catalog-cleanup-pending": "تمت إزالة البيانات الوصفية في الكتالوج الخاصة بـ {{target}}. ما زال تنظيف استثناءات الإخفاء المطابقة معلّقاً.",
       "classification": {
+        "clear-title": "مسح تصنيف البيانات؟",
         "empty-classification": "حقل \"classification\" فارغ",
         "guide-classification": "يربط \"classification\" كل فئة بمعرّفها. يجب أن تشير الفئات الطرفية إلى رقم مستوى؛ أما الفئات الأصلية فلا تحتوي على مستوى.",
         "guide-hierarchy": "تستخدم المعرّفات تسلسلاً هرمياً مفصولاً بشرطات (مثلاً \"1\" فئة أصلية، و\"1-1\" و\"1-2\" فئتان فرعيتان لها).",
@@ -4889,45 +5000,68 @@
         "missing-classification": "حقل \"classification\" مفقود",
         "missing-levels": "حقل \"levels\" مفقود"
       },
-      "columns-to-mask": "الأعمدة المراد إخفاؤها",
+      "columns-to-mask": "الأعمدة المراد تحديدها كبيانات حساسة",
       "global-rules": {
+        "algorithm": "خوارزمية الإخفاء",
         "condition": "شرط القاعدة",
         "condition-order": "ترتيب الشروط",
+        "configure-algorithm": "ضبط الخوارزمية",
         "create-rule": "إنشاء قاعدة",
+        "default-rules-banner": {
+          "action": "إضافة القواعد الافتراضية",
+          "description": "لا توجد حالياً قاعدة إخفاء عامة تطابق resource.semantic_type. أضف القواعد الافتراضية الأربع لإخفاء أعمدة البريد الإلكتروني والهاتف وبطاقة الائتمان وأي أعمدة أخرى موسومة.",
+          "title": "قواعد إخفاء النوع الدلالي الافتراضية غير مُعدّة"
+        },
         "delete-rule": "حذف القاعدة",
         "delete-rule-tip": "هل تريد حذف هذه القاعدة؟",
-        "description": "استخدم القاعدة العامة لتطبيق الإخفاء دفعة واحدة، مثلاً: ستُخفى كل الأعمدة المسماة \"email\" بالنوع الدلالي المحدد وخوارزمية الإخفاء.",
+        "description": "عرّف قواعد إخفاء على مستوى مساحة العمل تطبّق خوارزمية إخفاء مباشرة على الأعمدة التي تطابق شروطاً مثل اسم العمود أو النوع الدلالي أو مستوى التصنيف.",
         "edit-rule": "تعديل {{name}}",
         "edit-rule-tooltip": "تعديل القاعدة",
         "error": {
           "invalid-condition": "الشرط غير صالح",
-          "missing-semantic-type": "النوع الدلالي مطلوب",
+          "missing-algorithm": "اضبط خوارزمية إخفاء.",
           "save-failed": "تعذّر حفظ التغييرات. تم الاحتفاظ بالمسودة؛ حاول مرة أخرى."
         },
-        "move-down": "نقل القاعدة إلى الأسفل",
-        "move-up": "نقل القاعدة إلى الأعلى",
+        "legacy-default-partial": "القناع الجزئي الافتراضي",
+        "legacy-migration-notice": "يؤدي حفظ هذه القاعدة إلى ترحيلها إلى خوارزمية الإخفاء المضبوطة ومسح مرجع النوع الدلالي القديم.",
+        "legacy-preserve-notice": "تستخدم هذه القاعدة مرجع نوع دلالي قديماً. عند حفظ تغييرات في الاسم أو الشرط، يبقى سلوك الإخفاء الحالي كما هو إلى أن تستبدل المرجع بخوارزمية.",
+        "legacy-rule-badge": "قاعدة بنوع دلالي قديم",
         "name": "اسم القاعدة",
+        "no-algorithm": "لم تُحدَّد خوارزمية إخفاء",
         "re-order": "إعادة الترتيب",
+        "replace-algorithm": "الاستبدال بخوارزمية",
         "rule-count": "القواعد ({{count}})",
-        "save-order": "حفظ الترتيب",
-        "save-rule": "حفظ القاعدة",
-        "semantic-type": "النوع الدلالي"
+        "save-rule": "حفظ القاعدة"
       },
       "grant-access": "منح الوصول",
       "mark-sensitive-data": "تحديد البيانات الحساسة",
-      "mark-sensitive-data-description": "اختر الأعمدة التي يجب إخفاء قيمها في نتائج الاستعلام.",
+      "mark-sensitive-data-description": "اختر الأعمدة التي تريد وسمها بنوع دلالي حتى تتمكن قواعد الإخفاء وسياسات الحوكمة من مطابقتها.",
       "never-expires": "لا تنتهي أبداً",
+      "open-global-masking-rules": "فتح الإخفاء العام",
+      "remove-sensitive-column-scope": "إزالة تصنيف الكتالوج لـ {{target}}. يؤدي هذا أيضاً إلى إزالة استثناءات الإخفاء المطابقة في المشروع بأكملها، بما فيها الاستثناءات التي قد تشمل أعمدة أو قواعد بيانات أخرى. لا يؤدي إلى حذف العمود (drop).",
       "remove-sensitive-column-tips": "هل تريد كشف هذا العمود؟",
-      "semantic-type-description": "تجمع الأنواع الدلالية الأعمدة التي تمثل النوع نفسه من البيانات، كي تتمكن Bytebase من تطبيق إخفاء متسق.",
+      "semantic-type-description": "تصنّف الأنواع الدلالية الأعمدة التي تمثل النوع نفسه من البيانات، كي تتمكن قواعد الإخفاء العامة من مطابقتها بشكل متسق.",
       "semantic-types": {
+        "built-in": "مدمج",
+        "copy-id": "نسخ معرّف النوع الدلالي",
+        "create-title": "إنشاء نوع دلالي",
+        "description-placeholder": "وصف اختياري لما يحدده هذا النوع",
+        "edit-title": "تعديل النوع الدلالي",
         "error": {
-          "no-changes-to-save": "لا توجد تغييرات للحفظ",
+          "icon-too-large": "يجب ألا يتجاوز حجم ملف الأيقونة 2 ميبي بايت.",
+          "save-failed": "تعذّر حفظ التغييرات. تم الاحتفاظ بالمسودة؛ حاول مرة أخرى.",
           "title-required": "العنوان مطلوب"
         },
-        "label": "ستستخدم الأعمدة التي لها النوع الدلالي نفسه خوارزميات الإخفاء نفسها.",
+        "icon-hint": "PNG أو JPG أو WebP أو SVG حتى 2 ميبي بايت.",
+        "keep-fallback-algorithm": "الاحتفاظ بالخوارزمية الاحتياطية",
+        "label": "تَسِم الأنواع الدلالية الأعمدة حسب فئة البيانات (مثل البريد الإلكتروني أو الهاتف) لأغراض التصنيف والمطابقة في قواعد الإخفاء العامة.",
+        "legacy-fallback-algorithm": "الخوارزمية الاحتياطية القديمة",
+        "managed-by-rules": "تُدار بواسطة قواعد الإخفاء العامة",
         "masking-effect": "تأثير الإخفاء: {{effect}}",
+        "remove-fallback-algorithm": "إزالة الخوارزمية الاحتياطية",
         "select": "اختر النوع الدلالي",
         "self": "الأنواع الدلالية",
+        "summary": "مخصص: {{custom}} · مدمج: {{builtin}}",
         "table": {
           "delete": "هل تريد حذف هذا النوع الدلالي؟",
           "description": "الوصف",
@@ -4935,14 +5069,19 @@
           "masking-algorithm": "خوارزمية الإخفاء",
           "semantic-type": "النوع الدلالي",
           "title": "العنوان"
-        }
-      }
+        },
+        "title-placeholder": "مثلاً: معرّف الموظف"
+      },
+      "unmasked-semantic-type-warning": "لا يتضمن هذا النوع الدلالي خوارزمية إخفاء مضمّنة، ولا توجد حالياً قاعدة إخفاء عامة تطابق الأنواع الدلالية. ستبقى الأعمدة الموسومة غير مخفية إلى أن تغطيها قاعدة إخفاء عامة.",
+      "unset-catalog-field-description": "يُمسح حقل الكتالوج هذا فقط. لا تُحذف أي كائنات قاعدة بيانات ولا استثناءات إخفاء.",
+      "unset-classification-title": "إزالة التصنيف من {{target}}؟",
+      "unset-semantic-type-title": "إزالة النوع الدلالي من {{target}}؟"
     },
     "sharepoint": {
       "caption": "تطبيق Microsoft Entra",
       "client-id": "معرّف العميل",
       "client-secret": "سر العميل",
-      "client-secret-description": "السر السري للعميل في تطبيق Microsoft Entra. لا يمكن قراءته بعد الحفظ.",
+      "client-secret-description": "سر العميل لتطبيق Microsoft Entra. لا يمكن قراءته بعد الحفظ.",
       "client-secret-saved": "تم حفظ سر العميل. أدخل سراً جديداً لاستبداله.",
       "remove": {
         "description": "سيتم حذف بيانات اعتماد التطبيق. تحتفظ المشاريع بمجلدات SharePoint الخاصة بها، لكن عمليات التصدير إلى SharePoint ستفشل حتى يُعدّ تطبيق مرة أخرى.",
@@ -4951,7 +5090,7 @@
       "setup": {
         "grant": "امنح التطبيق صلاحية الكتابة إلى كل مكتبة وجهة. لا تدير Bytebase صلاحيات SharePoint أو مدة الاحتفاظ أو الحذف.",
         "project": "عيّن مجلد الوجهة لكل مشروع من إعدادات المشروع.",
-        "register": "سجّل تطبيقاً في Microsoft Entra ID بصلاحية التطبيق Lists.SelectedOperations.Selected، وأنشئ سراً سرياً للعميل.",
+        "register": "سجّل تطبيقاً في Microsoft Entra ID بصلاحية التطبيق Lists.SelectedOperations.Selected، وأنشئ سراً للعميل.",
         "title": "قبل أن تبدأ"
       },
       "tenant-id": "معرّف المستأجر"
@@ -5068,15 +5207,15 @@
       "show-shared": "عرض المشاركة"
     },
     "hint-tips": {
-      "confirm-multi-delete-content": "سيتم حذف الاستعلامات المحفوظة والمجلدات المحددة نهائياً.",
+      "confirm-multi-delete-scope": "حذف الاستعلامات المحمّلة المحددة (عددها: {{count}}) وإزالة المجلدات (عددها: {{folderCount}})؟ تبقى أي استعلامات غير محددة وتُنقل إلى المجلد الجذر.",
       "confirm-multi-delete-title": "حذف العناصر المحددة؟",
-      "confirm-to-delete-sheet-title": "حذف هذا الاستعلام المحفوظ؟",
-      "confirm-to-duplicate-sheet": "تكرار هذا الاستعلام المحفوظ؟",
-      "delete-all-sheets": "حذف الكل",
+      "delete-loaded-sheets": "حذف الاستعلامات المحمّلة ({{count}})",
+      "delete-saved-query-title": "حذف \"{{name}}\"؟",
+      "delete-status-unverified": "تعذّر التحقق من نتيجة الحذف. تحقّق من حالة الاستعلام المحفوظ قبل الضغط على حذف مرة أخرى أو نقل هذا المجلد.",
       "duplicate-folder-name-content": "هل تريد دمج كل المجلدات الفرعية والاستعلامات المحفوظة في المجلد الموجود \"{{folder}}\"؟",
       "duplicate-folder-name-title": "اسم المجلد مكرر",
       "move-to-root-folder": "نقل إلى المجلد الجذر",
-      "non-empty-folder-content": "هل تريد نقل كل الاستعلامات المحفوظة إلى المجلد الجذر، أم حذفها فقط؟",
+      "non-empty-folder-loaded-content": "يمكن حذف الاستعلامات المحمّلة (عددها: {{count}}) أو الاحتفاظ بها بنقلها إلى المجلد الجذر. أما الاستعلامات غير المحمّلة في هذه الشجرة فتبقى دائماً وتُنقل إلى المجلد الجذر.",
       "non-empty-folder-title": "المجلد غير فارغ"
     },
     "mine": "ما أنشأته",
@@ -5114,11 +5253,20 @@
       "exit": "الخروج من وضع المسؤول",
       "self": "وضع المسؤول"
     },
+    "agent": {
+      "analyze-plan": "تحليل بواسطة الوكيل",
+      "context-unavailable": "لم يعد هذا التنفيذ متاحاً. افتح نتيجته الحالية وحاول مرة أخرى.",
+      "diagnose-error": "تشخيص بواسطة الوكيل",
+      "error-prompt": "Diagnose this query error and propose a correction without running SQL.",
+      "evidence-sharing-blocked": "لا يمكن إرسال أدلة التنفيذ ما دامت قاعدة البيانات الخاصة بها أو سياسة نسخ البيانات غير متاحة أو مقيّدة أو قيد التحقق.",
+      "plan-prompt": "Analyze this execution plan and suggest a safe improvement without running SQL."
+    },
     "and-more-grant": "… و{{count}} منحة أخرى",
     "and-more-grants": "… و{{count}} منح أخرى",
     "and-n-more-databases": "و{{n}} قواعد بيانات أخرى",
     "batch-export": {
       "failed-for-db": "فشل تصدير البيانات لـ {{db}}",
+      "lookup-failed": "تعذّر فحص صلاحية التصدير لهذه الدفعة.",
       "partial": "تصدير دفعي جزئي",
       "self": "تصدير دفعي",
       "tooltip": "حدّد {{max}} قواعد بيانات كحد أقصى لتصدير أحدث نتائج الاستعلام دفعةً واحدة"
@@ -5306,7 +5454,7 @@
         "postgres-invalid": "خطة الاستعلام ليست JSON صالحاً. يُتوقع مخرجات EXPLAIN (FORMAT JSON).",
         "postgres-no-plan": "لا يحتوي JSON خطة الاستعلام على كائن \"Plan\".",
         "redshift-empty": "لم تُرجع Redshift أي خطة استعلام لهذه العبارة.",
-        "redshift-no-plan": "لا يحتوي خطة الاستعلام على أي عامل تشغيل: تحدد خطة Redshift تكلفة لكل عامل.",
+        "redshift-no-plan": "لا تحتوي خطة الاستعلام على أي عامل تشغيل: تحدد خطة Redshift تكلفة لكل عامل.",
         "snowflake-empty": "لم تُرجع Snowflake أي خطة استعلام لهذه العبارة.",
         "snowflake-invalid": "خطة الاستعلام ليست JSON صالحاً. يُتوقع مخرجات EXPLAIN USING JSON من Snowflake.",
         "snowflake-no-plan": "لا يحتوي JSON خطة الاستعلام على أي عملية تبدأ منها.",
@@ -5331,7 +5479,7 @@
         "actual-rows-hint": "الصفوف التي أعادها عامل التشغيل فعلياً، مجموعةً عبر كل تشغيلاته",
         "added-cost": "التكلفة المضافة",
         "added-cost-hint": "التكلفة التي تضيفها هذه العقدة فوق عُقد أبنائها؛ بعض المحركات تحتسب هنا أيضاً تكرار المدخلات، كما في الحلقة المتداخلة. الشريط يمثل هذه التكلفة كنسبة من الخطة.",
-        "caption": "عُقد الخطة بالترتيب الذي يتداخل به المُخطِّط، والآباء قبل الأبناء.",
+        "caption": "عُقد الخطة بترتيب تداخلها الذي يضعه المُخطِّط، الآباء قبل الأبناء.",
         "estimated-rows": "الصفوف المقدّرة",
         "node": "العقدة",
         "rows": "الصفوف",
@@ -5430,6 +5578,7 @@
     "request-unmask": "طلب كشف البيانات",
     "result-detail": {
       "cell": "تفاصيل الخلية",
+      "copy-row": "نسخ الصف",
       "next-match": "النتيجة التالية",
       "previous-match": "النتيجة السابقة",
       "search": "بحث في التفاصيل"
@@ -5455,7 +5604,9 @@
       "owner": "المالك",
       "people-with-access": "الأشخاص الذين لديهم وصول",
       "policy-changed": "تغيّرت إعدادات المشاركة في مكان آخر. تم تحميل أحدث نسخة.",
-      "private-hint": "لا يمكنك فتح هذا الاستعلام المحفوظ إلا أنت ومسؤولو مساحة العمل.",
+      "private-hint": "لا يستطيع فتح هذا الاستعلام المحفوظ إلا أنت ومسؤولو مساحة العمل.",
+      "remove-description": "يزيل هذا وصول هذا العضو عبر سياسة مشاركة هذا الاستعلام المحفوظ.",
+      "remove-title": "إزالة وصول {{member}}؟",
       "share-title": "“{{title}}”",
       "viewer": "قارئ"
     },
@@ -5517,15 +5668,15 @@
     }
   },
   "subscription": {
+    "activated-instances": "المثيلات المفعّلة",
+    "contact-sales": "التواصل مع المبيعات",
     "contact-to-upgrade": "تواصل مع مسؤول مساحة العمل لترقية الخطة.",
     "contact-us": "تواصل معنا",
     "current": "الخطة الحالية",
-    "description": "يمكنك رفع ترخيص Bytebase لفتح ميزات الخطة Pro والخطة Enterprise.",
+    "description": "ارفع ترخيص Bytebase لتفعيل ميزاته وحدوده.",
     "disabled-feature": "ميزة معطّلة",
-    "enterprise-free-trial": "تجربة Enterprise مجانية لمدة {{days}} يوماً",
     "expired": "منتهٍ",
     "expires-at": "ينتهي في",
-    "inquire-enterprise-plan": "الاستفسار عن خطة Enterprise",
     "instance-assignment": {
       "assign-license": "تعيين الترخيص",
       "license": "الترخيص",
@@ -5535,33 +5686,75 @@
       "project-instance-hint": "تتضمن هذه القائمة مثيلات مساحة العمل فقط. لإدارة ترخيص مثيل مشروع، افتح صفحة تفاصيل المثيل الخاصة به.",
       "require-license": "يتطلب ترخيص مثيل",
       "success-notification": "تم تحديث تعيين الترخيص بنجاح",
-      "used-and-total-instance": "المثيلات النشطة / حد المثيلات الإجمالي",
-      "used-and-total-license": "التراخيص المُعيّنة / إجمالي تراخيص المثيلات",
-      "used-and-total-user": "المستخدمون النشطون / حد المستخدمين الإجمالي"
+      "used-and-total-license": "التراخيص المُعيّنة / إجمالي تراخيص المثيلات"
     },
+    "license-key": "مفتاح الترخيص",
+    "load-failed": "تعذّر تحميل تفاصيل الاشتراك.",
+    "manage-assignments": "إدارة التعيينات",
     "overuse-modal": {
       "description": "أنت تستخدم ميزات غير متاحة في {{plan}}. قم بالترقية الآن لضمان استمرار الوصول:"
     },
     "overuse-warning": "ستُقيَّد <neededPlan>{{neededPlan}}</neededPlan> على {{currentPlan}}. قم بالترقية الآن لضمان استمرار الوصول.",
     "plan": {
+      "cloud": {
+        "add": "إضافة مقاعد",
+        "billing-failed": "تعذّر التحقق من حالة الفوترة. حدّث الصفحة قبل المحاولة مرة أخرى.",
+        "cancel": "إلغاء المقاعد المدفوعة",
+        "checkout": "المتابعة إلى إتمام الشراء",
+        "decrease": "إزالة مقعد",
+        "description": "راجع تغييرات قواعد البيانات وتحكّم في الوصول إلى البيانات الحساسة في مساحة عمل تستضيفها Bytebase.",
+        "extra-seats": "المقاعد الإضافية: {{seats}} × {{price}}",
+        "features": "الميزات المضمّنة",
+        "in-use": "المقاعد المستخدمة: {{seats}}. اختر هذا العدد من المقاعد على الأقل.",
+        "included": "للمقاعد الأولى (العدد: {{users}})",
+        "included-seats": "المقاعد المضمّنة: {{seats}}",
+        "increase": "إضافة مقعد",
+        "instances": "الحد الأقصى للمثيلات: {{instances}}، بغض النظر عن عدد المقاعد.",
+        "invalid-seat-count": "رفض مزوّد الفوترة عدد المقاعد هذا. حدّث الصفحة واختر عدداً مختلفاً من المقاعد.",
+        "manage": "إدارة المقاعد",
+        "monthly": "الإجمالي الشهري",
+        "paused": "الفوترة متوقفة مؤقتاً. المقاعد المضمّنة فقط متاحة.",
+        "payment-declined": "تعذّر الدفع. تحقّق من طريقة الدفع وحدّث الصفحة قبل المحاولة مرة أخرى.",
+        "pending": "تغيير معلّق. عدد المقاعد الجديد: {{seats}}. ما زال الحد الحالي ساري المفعول.",
+        "price": "لكل مقعد إضافي شهرياً",
+        "price-unavailable": "تعذّر تحميل أسعار Cloud.",
+        "pricing": "أسعار المقاعد",
+        "prorate": "ستُحصَّل رسوم المقاعد الإضافية الآن عن المدة المتبقية من فترة الفوترة الحالية.",
+        "purchased": "المقاعد الإضافية المشتراة: {{seats}}",
+        "reduce": "يسري الحد الأقل في {{date}}.",
+        "renewal-pending": "التجديد معلّق. يمكنك تغيير المقاعد بعد تأكيد الدفع.",
+        "retry-reduction": "المقاعد المستخدمة: {{seats}}. يحتفظ الأعضاء الحاليون بالوصول عندما يسري الحد الأقل عند التجديد.",
+        "scheduled": "سيتغير الحد في {{date}}. عدد المقاعد الجديد: {{seats}}.",
+        "title": "Cloud",
+        "total-seats": "إجمالي المقاعد",
+        "unavailable": "المقاعد الإضافية غير متاحة للشراء.",
+        "unconfirmed": "لم تُؤكَّد تغييرات المقاعد بعد. حدّث الصفحة للتحقق من أحدث حالة."
+      },
       "enterprise": {
+        "everything": "كل ما في Free",
+        "limits": "حدود المقاعد والمثيلات",
+        "masking": "إخفاء البيانات والأدوار المخصصة",
+        "sso": "SSO للمؤسسات وSCIM",
         "title": "Enterprise"
       },
       "free": {
+        "docs": "عرض الوثائق",
+        "limits": "المقاعد: {{seats}}، المثيلات: {{instances}}",
+        "name": "Free",
+        "per-month": "شهرياً",
+        "sql": "مراجعة SQL ومحرر SQL بمساعدة الذكاء الاصطناعي",
         "title": "Community"
       },
-      "team": {
-        "title": "Pro"
-      },
-      "try": "ابدأ تجربة مجانية"
+      "legacy-team": {
+        "title": "Team (قديم)"
+      }
     },
-    "plan-compare": "قارن الميزات بين الخطط المختلفة",
+    "plan-compare": "مقارنة الخطط",
     "plan-features": "ميزات {{plan}}",
     "purchase": {
       "accept-terms-prefix": "أوافق على",
       "and": "و",
       "billing-period": "فترة الفوترة",
-      "cancel": "إلغاء الاشتراك",
       "cancel-dialog": {
         "comment-label": "هل تود مشاركة أي شيء آخر؟ (اختياري)",
         "comment-placeholder": "أخبرنا بالمزيد لنتمكن من التحسين...",
@@ -5581,37 +5774,16 @@
         "reason-label": "لماذا تقوم بالإلغاء؟ (مطلوب)",
         "title": "إلغاء اشتراكك"
       },
-      "cancel-pending": "تم إلغاء اشتراكك وسينتهي في {{date}}.",
-      "canceled": "تم إلغاء الاشتراك",
       "custom": "مخصص",
-      "discount": {
-        "month-off": "شهر مجاني {{value}}",
-        "percentage-off": "خصم {{value}}% على الشهر الأول",
-        "price-off": "خصم ${{value}}"
-      },
-      "enterprise-description": "طوّر عملك بأمان مع الالتزام بالامتثال.",
-      "free-description": "مصمّمة للمطورين الفرديين والمشاريع الجانبية والتجارب.",
       "manage-invoices": "إدارة الفواتير",
-      "next-period-price": "سعر الفترة التالية",
-      "payment-info": "معلومات الدفع",
-      "pending-description": "يرجى الانتظار بينما نؤكد الدفع. يستغرق هذا عادةً بضع ثوانٍ.",
       "pending-title": "جارٍ إتمام عملية الشراء...",
-      "per-user-per-month": "/ المستخدم شهرياً",
       "privacy-policy": "سياسة الخصوصية",
-      "pro-description": "مصممة للفرق التي تنشئ تطبيقات جاهزة للإنتاج.",
-      "seats": "المستخدمون",
-      "see-comparison": "عرض مقارنة الميزات بالتفصيل",
-      "subscribe": "الاشتراك الآن",
       "terms-of-service": "شروط الخدمة",
-      "total-price": "السعر الإجمالي",
       "update": "تحديث الاشتراك"
     },
-    "request-n-days-trial": "اطلب تجربة لمدة {{days}} يوماً (دون الحاجة إلى بطاقة ائتمان)",
+    "replace-license": "استبدال الترخيص",
     "require-subscription": "تتطلب هذه الميزة اشتراكاً في {{requiredPlan}}. اشترِ ترخيص Bytebase لفتحها.",
-    "required-plan-with-trial": "تتطلب هذه الميزة {{requiredPlan}}. {{startTrial}}",
-    "trial-for-days": "يمكنك بدء تجربة مجانية لمدة {{days}} يوماً، دون الحاجة إلى بطاقة ائتمان.",
-    "trialing": "في التجربة",
-    "try-for-free": "تجربة مجانية",
+    "seats-used": "المقاعد المستخدمة",
     "update": {
       "failure": {
         "description": "يرجى التحقق من أن ترخيصك صالح.",
@@ -5626,10 +5798,16 @@
     "upgrade-now": "الترقية الآن",
     "upload-license": "رفع الترخيص",
     "usage": {
+      "activation-limit": "حد المثيلات المفعّلة",
+      "exceeded": "قيد الاستخدام: {{count}} من {{limit}}. الزيادة المطلوبة: {{increase}}.",
+      "free-activations": "ألغِ تعيين التراخيص غير المستخدمة قبل تفعيل مزيد من المثيلات.",
+      "free-seats": "حرّر مقاعد أو تواصل مع مسؤول الفوترة، ثم أعد المحاولة.",
       "instance-count": {
-        "runoutof": "لقد استنفدت حصتك البالغة {{total}} مثيلات.",
+        "runoutof": "استُخدم {{count}} من أصل {{total}} من خانات المثيلات. أزل المثيلات غير المستخدمة لتحرير مساحة، ثم أعد المحاولة.",
         "title": "حد عدد المثيلات"
       },
+      "manage-seats": "حرّر مقاعد أو راجع حد المقاعد، ثم أعد المحاولة.",
+      "review-seats": "مراجعة المقاعد",
       "user-count": {
         "remaining": "إجمالي حصة المستخدمين لديك هو {{total}}، ولم يتبقَّ منها سوى {{count}}.",
         "runoutof": "لقد استنفدت حصتك البالغة {{total}} مستخدمين.",
@@ -5656,7 +5834,6 @@
         "self": "الصفوف المتأثرة"
       },
       "sql-review": {
-        "description": "يحلل عبارة SQL بحثاً عن مشكلات محتملة ويقدّم توصيات. يشمل القواعد المدمجة والقواعد المخصصة لديك.",
         "self": "مراجعة SQL القائمة على القواعد"
       }
     },
@@ -5671,13 +5848,13 @@
       "about-rows_many": "حوالي {{rows}} صفاً",
       "about-rows_one": "حوالي صف واحد ({{rows}})",
       "about-rows_other": "حوالي {{rows}} صفاً",
-      "about-rows_two": "حوالي {{rows}} صفوف",
+      "about-rows_two": "حوالي صفين",
       "about-rows_zero": "حوالي {{rows}} صفوف",
       "all-applied_few": "طُبّقت كل الملفات ({{count}})",
       "all-applied_many": "طُبّقت كل الملفات ({{count}})",
       "all-applied_one": "طُبّق الملف الوحيد ({{count}})",
       "all-applied_other": "طُبّقت كل الملفات ({{count}})",
-      "all-applied_two": "طُبّق الملفان كليهما",
+      "all-applied_two": "طُبّق الملفان كلاهما",
       "all-applied_zero": "طُبّقت كل الملفات ({{count}})",
       "already-applied_few": "طُبّق {{count}} ملفات مسبقاً",
       "already-applied_many": "طُبّق {{count}} ملفاً مسبقاً",
@@ -5712,7 +5889,7 @@
     "no-skippable-tasks": "لا توجد مهام قابلة للتخطي",
     "no-tasks-selected": "لم يتم تحديد أي مهام",
     "online-migration": {
-      "self": "الترحيل عبر الإنترنت"
+      "self": "الترحيل أثناء التشغيل"
     },
     "prior-backup": "النسخ الاحتياطي المسبق",
     "run-immediately": {
@@ -5758,6 +5935,7 @@
       "dumping": "جارٍ التفريغ...",
       "hide-full-statement": "إخفاء العبارة الكاملة",
       "show-full-statement": "عرض العبارة الكاملة",
+      "statement-cut": "يُعرض الجزء الأول فقط. انسخ للحصول على SQL كاملاً.",
       "syncing": "جارٍ المزامنة..."
     },
     "log-type": {
@@ -5781,10 +5959,20 @@
       "attempt-reason": "فشلت: {{reason}}",
       "collapse-all": "طيّ الكل",
       "expand-all": "توسيع الكل",
+      "expired": {
+        "description": "حُذفت العبارات المنفّذة نهائياً عند انتهاء مدة الاحتفاظ بالسجلات في مساحة العمل.",
+        "title": "انتهت صلاحية هذا السجل"
+      },
       "multiple-replicas-notice": "تم اكتشاف إعادة تشغيل للخادم أثناء التنفيذ. تُجمّع السجلات حسب النسخة المتماثلة.",
       "previous-attempts": "المحاولات السابقة",
       "replica-n": "النسخة المتماثلة #{{n}}",
       "retrying": "جارٍ إعادة المحاولة",
+      "statement-count_few": "{{count}} عبارات",
+      "statement-count_many": "{{count}} عبارةً",
+      "statement-count_one": "عبارة واحدة ({{count}})",
+      "statement-count_other": "{{count}} عبارةً",
+      "statement-count_two": "عبارتان",
+      "statement-count_zero": "{{count}} عبارات",
       "summary": "{{sections}} أقسام · {{entries}} مدخلات"
     },
     "no-blocking-sessions": "لا توجد جلسات حاجبة",
@@ -5987,7 +6175,7 @@
       "group-hint": "المجموعة (أو المستخدم) الذي يملك المشروع.",
       "group-required": "أدخل المجموعة.",
       "name-invalid": "استخدم اسماً بلا مسافات أو *، أو :، أو @، أو /.",
-      "oidc-pattern-hint": "يجب أن يساوي <code>sub</code> الخاص بالرمز. انتهِ بـ <code>*</code> للمطابقة بالبادئة.",
+      "oidc-pattern-hint": "يجب أن يساوي <code>sub</code> الخاص بالرمز. أنهِه بـ <code>*</code> للمطابقة بالبادئة.",
       "oidc-question": "أي الرموز يمكنها تسجيل الدخول؟",
       "owner": "المالك",
       "owner-hint": "المؤسسة (أو المستخدم) التي تملك المستودع.",
@@ -6000,7 +6188,7 @@
       "owner-required": "أدخل المالك.",
       "pattern-hint": "يُبنى من الحقول أعلاه. عدّله فقط للقاعدة التي لا تستطيع الحقول التعبير عنها.",
       "pattern-required": "أدخل نمط الموضوع.",
-      "pattern-unreadable": "لا تستطيع الحقول أعلاه قراءة هذا النمط، لذلك تم تعطيلها، ولا تُطابَق إلا بالبادئة فقط. يُعيد إعادة التعيين بناء النمط من الحقول مرة أخرى.",
+      "pattern-unreadable": "لا تستطيع الحقول أعلاه قراءة هذا النمط، لذلك تم تعطيلها، ولا يُطابَق النمط إلا بالبادئة. يُعيد إعادة التعيين بناء النمط من الحقول مرة أخرى.",
       "project": "المشروع",
       "project-hint": "اتركه فارغاً للمطابقة مع أي مشروع في المجموعة.",
       "project-invalid": "استخدم مساراً بلا مسافات أو *، أو :، أو @.",
@@ -6120,6 +6308,7 @@
       "finish-invite_other": "إرسال {{count}} دعوةً والإنهاء",
       "finish-invite_two": "إرسال دعوتين والإنهاء",
       "finish-invite_zero": "إرسال {{count}} دعوات والإنهاء",
+      "finish-without-invites": "إنهاء بدون دعوات",
       "finish-without-sample": "إنهاء بدون العينة",
       "finishing": "جارٍ الإعداد…",
       "invite-teammates": "دعوة زملاء العمل",
@@ -6130,6 +6319,8 @@
       "progress": "جارٍ إنشاء {{project}}…",
       "progress-sample": "جارٍ إنشاء {{project}} وقاعدة بيانات العينة الخاصة به…",
       "remove-address": "إزالة {{email}}",
+      "seats": "المقاعد الجديدة المطلوبة: {{needed}}. المتاح: {{available}}.",
+      "seats-short": "أزل بعض العناوين أو أنهِ الإعداد دون دعوة أحد.",
       "size": "كم عدد الأشخاص الذين سيستخدمون Bytebase؟",
       "sizes": {
         "11-50": "11–50",
