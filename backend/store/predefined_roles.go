@@ -17,6 +17,18 @@ const (
 	ProjectViewerRole      = "projectViewer"
 )
 
+// IsWorkspaceRole reports whether roleID is a predefined role meant for the
+// workspace, not for a single project. The console keeps the same list in
+// PRESET_WORKSPACE_ROLES.
+func IsWorkspaceRole(roleID string) bool {
+	switch roleID {
+	case WorkspaceAdminRole, WorkspaceDBARole, WorkspaceMemberRole:
+		return true
+	default:
+		return false
+	}
+}
+
 func permissionSet(perms ...permission.Permission) map[permission.Permission]bool {
 	m := make(map[permission.Permission]bool, len(perms))
 	for _, p := range perms {
