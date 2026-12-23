@@ -3,6 +3,22 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
+          "bb-address": {
+            "description": "Địa chỉ nhà hoặc địa chỉ thư tín",
+            "title": "Địa chỉ"
+          },
+          "bb-bank_account": {
+            "description": "Số tài khoản ngân hàng hoặc mã IBAN",
+            "title": "Tài khoản ngân hàng"
+          },
+          "bb-birth_date": {
+            "description": "Ngày sinh cá nhân",
+            "title": "Ngày sinh"
+          },
+          "bb-credit_card": {
+            "description": "Số thẻ thanh toán",
+            "title": "Thẻ tín dụng"
+          },
           "bb-default": {
             "algorithm": {
               "description": "Tất cả các giá trị sẽ được che giấu thành \"******\"",
@@ -18,6 +34,34 @@
             },
             "description": "Loại mặc định một phần với che giấu một phần",
             "title": "Mặc định một phần"
+          },
+          "bb-email": {
+            "description": "Địa chỉ email",
+            "title": "Email"
+          },
+          "bb-ip_address": {
+            "description": "Địa chỉ mạng IPv4 hoặc IPv6",
+            "title": "Địa chỉ IP"
+          },
+          "bb-national_id": {
+            "description": "Số định danh cá nhân hoặc số an sinh xã hội",
+            "title": "Số định danh cá nhân"
+          },
+          "bb-person_name": {
+            "description": "Họ tên cá nhân",
+            "title": "Tên cá nhân"
+          },
+          "bb-phone": {
+            "description": "Số điện thoại cố định hoặc di động",
+            "title": "Số điện thoại"
+          },
+          "bb-secret": {
+            "description": "Mật khẩu, khóa API, token hoặc thông tin xác thực",
+            "title": "Bí mật"
+          },
+          "bb-sensitive": {
+            "description": "Dữ liệu nhạy cảm chung",
+            "title": "Nhạy cảm"
           }
         }
       }
@@ -32,10 +76,6 @@
       "FEATURE_AI_QUERY_SUGGESTIONS": {
         "desc": "Nhận gợi ý truy vấn và khuyến nghị chỉ mục được hỗ trợ bởi AI.",
         "title": "Gợi ý truy vấn AI"
-      },
-      "FEATURE_AI_SQL_REVIEW": {
-        "desc": "Một mô hình AI đánh giá SQL của mỗi issue theo chính sách của bạn và bình luận về các rủi ro tìm thấy.",
-        "title": "Đánh giá SQL bằng AI"
       },
       "FEATURE_API_INTEGRATION_GUIDANCE": {
         "desc": "Tài liệu và hướng dẫn cho tích hợp API.",
@@ -317,42 +357,15 @@
     "purchase": {
       "features": {
         "enterprise": {
-          "2fa": "Xác thực hai yếu tố và chính sách xác thực nâng cao",
           "approval": "Đánh giá rủi ro và quy trình phê duyệt",
           "audit-log": "Nhật ký kiểm toán đầy đủ",
-          "branding": "Thương hiệu tùy chỉnh và hình mờ",
-          "custom-limits": "Giới hạn người dùng và phiên bản tùy chỉnh",
-          "everything": "Tất cả trong Pro, cộng thêm:",
-          "limits": "Giới hạn tùy chỉnh theo nhu cầu",
-          "masking": "Che dấu và phân loại dữ liệu",
-          "roles": "Vai trò tùy chỉnh và quy trình yêu cầu vai trò",
-          "scim": "Cung cấp người dùng SCIM và đồng bộ thư mục",
-          "secret": "Tích hợp trình quản lý bí mật bên ngoài",
-          "sso": "SSO doanh nghiệp (OAuth2, OIDC, LDAP tùy chỉnh)",
           "support": "Hỗ trợ chuyên dụng với SLA"
         },
         "free": {
           "backup": "Sao lưu tự động và hoàn tác một cú nhấp",
           "dcm": "Quản lý thay đổi cơ sở dữ liệu hoàn chỉnh",
           "git": "Kiểm soát phiên bản và di chuyển schema dựa trên Git",
-          "iam": "Các tính năng IAM và bảo mật cơ bản",
-          "limits": "Tối đa 20 người dùng và 10 phiên bản",
-          "schema": "Sơ đồ schema và xuất dữ liệu",
-          "sql-editor": "Trình soạn SQL trên web với hỗ trợ AI",
-          "sql-review": "Đánh giá SQL với hơn 200 quy tắc",
           "support": "Hỗ trợ cộng đồng"
-        },
-        "pro": {
-          "audit-log": "Nhật ký kiểm toán hạn chế",
-          "batch-query": "Khả năng truy vấn hàng loạt",
-          "db-groups": "Nhóm cơ sở dữ liệu",
-          "everything": "Tất cả trong Miễn phí, cộng thêm:",
-          "groups": "Quản lý nhóm người dùng",
-          "limits": "Người dùng không giới hạn với $20/người dùng/tháng, 10 phiên bản",
-          "query-policy": "Chính sách truy vấn cho quản trị",
-          "read-only": "Kết nối chỉ đọc phiên bản",
-          "sso": "Google & GitHub SSO",
-          "support": "Hỗ trợ qua email"
         }
       }
     }

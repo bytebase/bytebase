@@ -73,7 +73,7 @@ export function PasswordForgotPage() {
     <div className="h-full flex flex-col justify-center mx-auto w-full max-w-sm">
       <div>
         <img src={logoFull} alt="Bytebase" className="h-12 w-auto" />
-        <h2 className="mt-6 text-3xl leading-9 font-extrabold text-main">
+        <h2 className="mt-6 text-2xl font-semibold text-main">
           {t("auth.password-forget.title")}
         </h2>
       </div>

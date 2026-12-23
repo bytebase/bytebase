@@ -465,10 +465,15 @@ type TaskRunLog_CommandExecute struct {
 	// Uses byte offsets (not character indices) for efficient slicing of sheet content bytes.
 	// Example: For "SELECT 你好;" in a UTF-8 sheet, range [0, 13) represents all 13 bytes.
 	Range *Range `protobuf:"bytes,1,opt,name=range,proto3" json:"range,omitempty"`
-	// The statement to be executed.
-	Statement     string `protobuf:"bytes,2,opt,name=statement,proto3" json:"statement,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The full text of the executed statement, with no length limit. Set instead
+	// of `range` when Bytebase generated the SQL, as for a declarative release,
+	// because no sheet contains it. Empty otherwise.
+	Statement string `protobuf:"bytes,2,opt,name=statement,proto3" json:"statement,omitempty"`
+	// The number of statements in the range, when several were logged as one
+	// group. Unset otherwise.
+	GroupedStatements int32 `protobuf:"varint,3,opt,name=grouped_statements,json=groupedStatements,proto3" json:"grouped_statements,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *TaskRunLog_CommandExecute) Reset() {
@@ -513,6 +518,13 @@ func (x *TaskRunLog_CommandExecute) GetStatement() string {
 		return x.Statement
 	}
 	return ""
+}
+
+func (x *TaskRunLog_CommandExecute) GetGroupedStatements() int32 {
+	if x != nil {
+		return x.GroupedStatements
+	}
+	return 0
 }
 
 type TaskRunLog_CommandResponse struct {
@@ -1213,7 +1225,7 @@ var File_store_task_run_log_proto protoreflect.FileDescriptor
 
 const file_store_task_run_log_proto_rawDesc = "" +
 	"\n" +
-	"\x18store/task_run_log.proto\x12\x0ebytebase.store\x1a\x12store/common.proto\"\xec\x15\n" +
+	"\x18store/task_run_log.proto\x12\x0ebytebase.store\x1a\x12store/common.proto\"\x9c\x16\n" +
 	"\n" +
 	"TaskRunLog\x123\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x1f.bytebase.store.TaskRunLog.TypeR\x04type\x12\x1d\n" +
@@ -1238,10 +1250,11 @@ const file_store_task_run_log_proto_rawDesc = "" +
 	"\x13ghost_migration_end\x18\x12 \x01(\v2,.bytebase.store.TaskRunLog.GhostMigrationEndR\x11ghostMigrationEnd\x1a\x11\n" +
 	"\x0fSchemaDumpStart\x1a%\n" +
 	"\rSchemaDumpEnd\x12\x14\n" +
-	"\x05error\x18\x01 \x01(\tR\x05error\x1a[\n" +
+	"\x05error\x18\x01 \x01(\tR\x05error\x1a\x8a\x01\n" +
 	"\x0eCommandExecute\x12+\n" +
 	"\x05range\x18\x01 \x01(\v2\x15.bytebase.store.RangeR\x05range\x12\x1c\n" +
-	"\tstatement\x18\x02 \x01(\tR\tstatement\x1a~\n" +
+	"\tstatement\x18\x02 \x01(\tR\tstatement\x12-\n" +
+	"\x12grouped_statements\x18\x03 \x01(\x05R\x11groupedStatements\x1a~\n" +
 	"\x0fCommandResponse\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12#\n" +
 	"\raffected_rows\x18\x03 \x01(\x03R\faffectedRows\x12*\n" +

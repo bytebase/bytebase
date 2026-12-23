@@ -330,14 +330,13 @@ func TestStartReview(t *testing.T) {
 		return attempts
 	}
 	sqlReviewV2 := &config.Profile{SQLReviewV2: true}
-	licenseService := newEnterpriseLicenseService(ctx, t, stores)
 
 	issue := createReviewRunIssue(ctx, t, stores, "project-a")
-	startReview(ctx, &config.Profile{}, stores, licenseService, b, issue)
+	startReview(ctx, &config.Profile{}, stores, b, issue)
 	require.Empty(t, claimedAttempts(), "without SQL Review V2 the review is the AI review, which is off")
 	require.Empty(t, b.ReviewRunTickleChan)
 
-	startReview(ctx, sqlReviewV2, stores, licenseService, b, issue)
+	startReview(ctx, sqlReviewV2, stores, b, issue)
 	require.Equal(t, []int64{0}, claimedAttempts())
 	require.Len(t, b.ReviewRunTickleChan, 1)
 
@@ -347,13 +346,13 @@ func TestStartReview(t *testing.T) {
 		Value:     &storepb.AISetting{Enabled: true, SqlReviewEnabled: true},
 	})
 	require.NoError(t, err)
-	startReview(ctx, sqlReviewV2, stores, licenseService, b, issue)
+	startReview(ctx, sqlReviewV2, stores, b, issue)
 	require.Equal(t, []int64{1}, claimedAttempts(), "the review is one run with the AI review on too")
 
 	issue.Status = storepb.Issue_DONE
-	startReview(ctx, sqlReviewV2, stores, licenseService, b, issue)
+	startReview(ctx, sqlReviewV2, stores, b, issue)
 	require.Empty(t, claimedAttempts(), "a closed issue is skipped")
-	startReview(ctx, sqlReviewV2, stores, licenseService, b, nil)
+	startReview(ctx, sqlReviewV2, stores, b, nil)
 	require.Empty(t, claimedAttempts(), "a plan with no issue is skipped")
 }
 
@@ -444,8 +443,7 @@ func TestReviewStartsWhenTheSQLIsSubmittedOrChanged(t *testing.T) {
 	setAIReviewForTest(ctx, t, stores, true)
 
 	issueService := newIssueServiceForTest(t, stores)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	planService := NewPlanService(stores, issueService.bus, iamManager, nil, &config.Profile{SQLReviewV2: true})
 	getRun := func(issueUID int64) *store.ReviewRunMessage {
 		t.Helper()
@@ -509,8 +507,7 @@ func TestAIReviewStartsOnADraft(t *testing.T) {
 	issueService := newIssueServiceForTest(t, stores)
 	issueService.profile = &config.Profile{}
 	issueService.licenseService = newEnterpriseLicenseService(ctx, t, stores)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	planService := NewPlanService(stores, issueService.bus, iamManager, issueService.licenseService, &config.Profile{})
 	getRun := func(issueUID int64) *store.ReviewRunMessage {
 		t.Helper()
@@ -597,7 +594,7 @@ func TestAIReviewStartsOnADraft(t *testing.T) {
 	require.NotNil(t, getRun(otherUID))
 }
 
-func TestAIReviewNeedsTheEnterprisePlan(t *testing.T) {
+func TestAIReviewNeedsNoLicense(t *testing.T) {
 	t.Parallel()
 	ctx := issueServiceTestContext()
 	stores := setupIssueServiceTestStore(ctx, t)
@@ -606,7 +603,9 @@ func TestAIReviewNeedsTheEnterprisePlan(t *testing.T) {
 	setAIReviewForTest(ctx, t, stores, true)
 	issueService := newIssueServiceForTest(t, stores)
 	issueService.profile = &config.Profile{}
-	issueService.licenseService = newEnterpriseLicenseService(ctx, t, stores)
+	freeLicenseService, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
+	require.NoError(t, err)
+	issueService.licenseService = freeLicenseService
 
 	// createIssue submits a new issue for review and reports whether its
 	// review started.
@@ -633,17 +632,10 @@ func TestAIReviewNeedsTheEnterprisePlan(t *testing.T) {
 		return issueUID, run != nil
 	}
 
-	_, started := createIssue()
-	require.True(t, started, "the Enterprise plan reviews an issue while the workspace switch is on")
-
-	freeLicenseService, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
-	require.NoError(t, err)
-	issueService.licenseService = freeLicenseService
 	issueUID, started := createIssue()
-	require.False(t, started, "a plan without the AI review reviews nothing")
+	require.True(t, started, "the Free plan reviews an issue while the workspace switch is on")
 	_, err = issueService.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{Name: reviewRunName(projectID, issueUID)}))
-	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-	require.ErrorContains(t, err, "FEATURE_AI_SQL_REVIEW")
+	require.NoError(t, err)
 }
 
 func TestGetReviewRunReportsAnOutdatedRun(t *testing.T) {
@@ -813,8 +805,7 @@ func TestUpdatePlanStartsTheReviewBeforeTheChecks(t *testing.T) {
 
 	b, err := bus.New()
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := NewPlanService(stores, b, iamManager, nil, &config.Profile{SQLReviewV2: true})
 	// Unbuffered and not yet received, so either signal blocks the update: a
 	// slot not reset before the first signal stays DONE until the listener

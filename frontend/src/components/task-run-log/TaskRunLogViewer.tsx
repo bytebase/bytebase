@@ -1,5 +1,4 @@
 import {
-  AlertTriangle,
   ChevronsDownUp,
   ChevronsUpDown,
   FileCode,
@@ -8,6 +7,7 @@ import {
 } from "lucide-react";
 import { memo, type ReactNode, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useSeededState } from "@/hooks/useSeededState";
@@ -90,6 +90,7 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
   const narrow = useMediaQuery("(max-width: 639px)");
   const {
     entries,
+    commandsPurged,
     logFetch,
     logSnapshot,
     sheet,
@@ -264,10 +265,17 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
   const footerHelp = alertOwnsHelp ? null : help;
   const showRevisions =
     revisionsLink !== undefined && taskRunStatus === TaskRun_Status.DONE;
+  const expiredNotice = commandsPurged ? (
+    <Alert
+      title={t("task-run.log-viewer.expired.title")}
+      description={t("task-run.log-viewer.expired.description")}
+    />
+  ) : null;
   const withAlert = (node: ReactNode) =>
-    errorAlert || showRevisions || footerHelp ? (
+    errorAlert || showRevisions || footerHelp || expiredNotice ? (
       <div className="flex flex-col gap-2">
         {errorAlert}
+        {expiredNotice}
         {node}
         {footerHelp && <div className="flex justify-end">{footerHelp}</div>}
         {showRevisions && revisionsLink ? (
@@ -288,7 +296,7 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
     !hasMultipleReplicas &&
     (logFetch.status === "success" || entries.length > 0)
   ) {
-    return (
+    const spine = (
       <ReleaseSpineView
         key={datasetKey}
         files={spineFiles}
@@ -303,6 +311,14 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
         revisionsLink={revisionsLink}
         diagnosticHelp={renderHelp(narrow)}
       />
+    );
+    return expiredNotice ? (
+      <div className="flex flex-col gap-2">
+        {expiredNotice}
+        {spine}
+      </div>
+    ) : (
+      spine
     );
   }
 
@@ -422,10 +438,9 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
 
   const content = hasMultipleReplicas ? (
     <>
-      <div className="flex items-center gap-x-2 border-warning/40 border-b bg-warning/10 px-3 py-2 text-warning">
-        <AlertTriangle className="size-4 shrink-0" />
-        <span>{t("task-run.log-viewer.multiple-replicas-notice")}</span>
-      </div>
+      <Alert variant="warning" role="note" className="m-2 w-auto font-sans">
+        {t("task-run.log-viewer.multiple-replicas-notice")}
+      </Alert>
       {replicaGroups.map((replicaGroup, replicaIdx) => (
         <div
           key={replicaGroup.replicaId}

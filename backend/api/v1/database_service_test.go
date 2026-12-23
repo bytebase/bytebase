@@ -1,12 +1,18 @@
 package v1
 
 import (
+	"cmp"
 	"context"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
+	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
@@ -14,6 +20,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -48,8 +55,7 @@ func TestListDatabasesProjectParentChecksDatabasesList(t *testing.T) {
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-a"), "lister@example.com", "roles/database-lister")
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "elsewhere@example.com", "roles/database-lister")
 
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
 	list := func(email string) ([]string, error) {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
@@ -119,8 +125,7 @@ func TestSearchDatabases(t *testing.T) {
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "lister@example.com", "roles/database-lister")
 	grant(storepb.Policy_PROJECT, common.FormatProject("project-b"), "getter@example.com", "roles/database-getter")
 
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
 	search := func(email, filter string, pageSize int32) ([]string, error) {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
@@ -166,85 +171,257 @@ func TestSearchDatabases(t *testing.T) {
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
-func TestShouldDiffSchemaViaSDL(t *testing.T) {
+// newDatabaseBatchFixture seeds one database named app on each kind of instance
+// a batch can name: workspace, project-owned, archived, owned by an archived
+// project, and in another workspace.
+func newDatabaseBatchFixture(t *testing.T) (context.Context, *store.Store) {
+	t.Helper()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default'), ('other');
+		INSERT INTO project (resource_id, workspace, name, deleted) VALUES
+			('project-a', 'default', 'Project A', FALSE),
+			('project-b', 'default', 'Project B', FALSE),
+			('project-archived', 'default', 'Archived', TRUE),
+			('project-other', 'other', 'Other', FALSE);
+		INSERT INTO instance (resource_id, workspace, project, deleted) VALUES
+			('prod', 'default', NULL, FALSE),
+			('staging', 'default', NULL, FALSE),
+			('archived', 'default', NULL, TRUE),
+			('team', 'default', 'project-a', FALSE),
+			('orphan', 'default', 'project-archived', FALSE),
+			('foreign', 'other', NULL, FALSE);
+		INSERT INTO db (instance, name, project, deleted) VALUES
+			('prod', 'app', 'project-a', FALSE),
+			('prod', 'orders', 'project-a', FALSE),
+			('prod', 'dropped', 'project-a', TRUE),
+			('prod', 'hidden', 'project-b', FALSE),
+			('staging', 'app', 'project-a', FALSE),
+			('archived', 'app', 'project-a', FALSE),
+			('team', 'app', 'project-a', FALSE),
+			('orphan', 'app', 'project-archived', FALSE),
+			('foreign', 'app', 'project-other', FALSE);
+	`)
+	require.NoError(t, err)
+	return ctx, stores
+}
+
+const (
+	prodApp       = "instances/prod/databases/app"
+	prodOrders    = "instances/prod/databases/orders"
+	prodDropped   = "instances/prod/databases/dropped"
+	prodHidden    = "instances/prod/databases/hidden"
+	prodMissing   = "instances/prod/databases/missing"
+	stagingApp    = "instances/staging/databases/app"
+	stagingOrders = "instances/staging/databases/orders"
+	archivedApp   = "instances/archived/databases/app"
+	teamApp       = "projects/project-a/instances/team/databases/app"
+	orphanApp     = "projects/project-archived/instances/orphan/databases/app"
+	foreignApp    = "instances/foreign/databases/app"
+	teamAppBare   = "instances/team/databases/app"
+	teamAppWrong  = "projects/project-b/instances/team/databases/app"
+)
+
+func TestSearchDatabasesByName(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name   string
-		engine storepb.Engine
-		req    *v1pb.DiffSchemaRequest
-		want   bool
+	ctx, stores := newDatabaseBatchFixture(t)
+	// Granting the archived project shows that archiving hides it, not the missing grant.
+	for _, project := range []string{"project-a", "project-archived"} {
+		_, err := stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject(project), func(policy *storepb.IamPolicy) error {
+			policy.Bindings = []*storepb.Binding{{Role: "roles/projectDeveloper", Members: []string{"users/dev@example.com"}}}
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	iamManager := iam.NewManager(stores, false)
+	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	callerCtx := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "dev@example.com"})
+
+	for _, tc := range []struct {
+		name  string
+		names []string
+		want  []string
 	}{
 		{
-			name:   "postgres raw schema text uses SDL",
-			engine: storepb.Engine_POSTGRES,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: "CREATE TABLE t(id int);"},
-			},
-			want: true,
+			name:  "hidden, missing and other workspaces' databases are left out, and the rest stay",
+			names: []string{prodOrders, prodHidden, prodMissing, foreignApp, prodApp, prodApp},
+			want:  []string{prodApp, prodOrders},
 		},
 		{
-			name:   "postgres empty raw schema text uses SDL",
-			engine: storepb.Engine_POSTGRES,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: ""},
-			},
-			want: true,
+			name:  "an instance and a database name that were not asked for together do not match",
+			names: []string{stagingOrders, prodApp},
+			want:  []string{prodApp},
 		},
 		{
-			name:   "postgres changelog target uses metadata diff",
-			engine: storepb.Engine_POSTGRES,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Changelog{Changelog: "instances/prod/databases/app/changelogs/123"},
-			},
-			want: false,
+			name:  "a database on a project's instance answers only to its canonical name",
+			names: []string{teamAppBare, teamAppWrong, prodApp},
+			want:  []string{prodApp},
 		},
 		{
-			name:   "cockroach raw schema text uses SDL",
-			engine: storepb.Engine_COCKROACHDB,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: "CREATE TABLE t(id int);"},
-			},
-			want: true,
+			name:  "deleted databases and those of archived instances and projects are left out",
+			names: []string{prodDropped, archivedApp, orphanApp, teamApp},
+			want:  []string{teamApp},
 		},
 		{
-			name:   "mysql raw schema text uses SDL",
-			engine: storepb.Engine_MYSQL,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: "CREATE TABLE t(id int);"},
-			},
-			want: true,
+			name:  "nothing readable is an empty answer, not an error",
+			names: []string{prodHidden, prodMissing},
 		},
-		{
-			name:   "mysql changelog target uses metadata diff",
-			engine: storepb.Engine_MYSQL,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Changelog{Changelog: "instances/prod/databases/app/changelogs/123"},
-			},
-			want: false,
-		},
-		{
-			name:   "mariadb raw schema text does NOT use SDL",
-			engine: storepb.Engine_MARIADB,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: "CREATE TABLE t(id int);"},
-			},
-			want: false,
-		},
-		{
-			name:   "oceanbase raw schema text does NOT use SDL",
-			engine: storepb.Engine_OCEANBASE,
-			req: &v1pb.DiffSchemaRequest{
-				Target: &v1pb.DiffSchemaRequest_Schema{Schema: "CREATE TABLE t(id int);"},
-			},
-			want: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tt.want, shouldDiffSchemaViaSDL(tt.engine, tt.req))
+			resp, err := service.SearchDatabases(callerCtx, connect.NewRequest(&v1pb.SearchDatabasesRequest{
+				Filter:   `name in ["` + strings.Join(tc.names, `", "`) + `"]`,
+				PageSize: 100,
+			}))
+			require.NoError(t, err)
+			var got []string
+			for _, database := range resp.Msg.Databases {
+				got = append(got, database.Name)
+			}
+			require.Equal(t, tc.want, got)
 		})
+	}
+}
+
+func TestBatchGetDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	_, err := stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject("project-a"), func(policy *storepb.IamPolicy) error {
+		policy.Bindings = []*storepb.Binding{{Role: "roles/projectDeveloper", Members: []string{"users/dev@example.com"}}}
+		return nil
+	})
+	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
+	service := &DatabaseService{store: stores, iamManager: iamManager, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+
+	notFound := func(name string) string { return `database "` + name + `" not found` }
+	for _, tc := range []struct {
+		name       string
+		parent     string
+		names      []string
+		wantCode   connect.Code
+		wantErr    string
+		wantDenied bool
+	}{
+		{name: "granted, in request order with duplicates", names: []string{stagingApp, teamApp, prodOrders, prodApp, stagingApp}},
+		{name: "deleted database and archived instance", names: []string{prodDropped, archivedApp}},
+		{name: "none", names: nil},
+		{name: "hidden", names: []string{prodApp, prodHidden}, wantCode: connect.CodeNotFound, wantErr: notFound(prodHidden), wantDenied: true},
+		{name: "missing", names: []string{prodApp, prodMissing}, wantCode: connect.CodeNotFound, wantErr: notFound(prodMissing)},
+		{name: "name exists on another instance only", names: []string{prodOrders, stagingOrders}, wantCode: connect.CodeNotFound, wantErr: notFound(stagingOrders)},
+		{name: "another workspace", names: []string{prodApp, foreignApp}, wantCode: connect.CodeNotFound, wantErr: notFound(foreignApp)},
+		{name: "hidden before missing", names: []string{prodHidden, prodMissing}, wantCode: connect.CodeNotFound, wantErr: notFound(prodHidden), wantDenied: true},
+		{name: "hidden before malformed", names: []string{prodHidden, "malformed"}, wantCode: connect.CodeNotFound, wantErr: notFound(prodHidden), wantDenied: true},
+		{name: "missing before hidden", names: []string{prodMissing, prodHidden}, wantCode: connect.CodeNotFound, wantErr: notFound(prodMissing)},
+		{name: "malformed before missing", names: []string{"malformed", prodMissing}, wantCode: connect.CodeInvalidArgument, wantErr: `failed to parse "malformed"`},
+		{name: "project instance without its project", names: []string{prodApp, teamAppBare, prodMissing}, wantCode: connect.CodeInvalidArgument, wantErr: `instance "team" must be addressed through its project`},
+		{name: "project instance through another project", names: []string{teamAppWrong}, wantCode: connect.CodeInvalidArgument, wantErr: `project in database resource name does not own instance "team"`},
+		{name: "project instance of an archived project", names: []string{orphanApp}, wantCode: connect.CodeInvalidArgument, wantErr: `project "project-archived" not found`},
+		{name: "outside the parent instance", parent: "instances/prod", names: []string{prodApp, stagingApp}, wantCode: connect.CodeInvalidArgument, wantErr: `database "app" does not belong to parent instance`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			denied := false
+			callerCtx := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "dev@example.com"})
+			callerCtx = common.WithSetPermissionDenied(callerCtx, func() { denied = true })
+			parent := tc.parent
+			if parent == "" {
+				parent = "-"
+			}
+			resp, err := service.BatchGetDatabases(callerCtx, connect.NewRequest(&v1pb.BatchGetDatabasesRequest{Parent: parent, Names: tc.names}))
+			require.Equal(t, tc.wantDenied, denied)
+			if tc.wantErr != "" {
+				require.Equal(t, tc.wantCode, connect.CodeOf(err))
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			var names []string
+			for _, database := range resp.Msg.Databases {
+				names = append(names, database.Name)
+				require.Equal(t, database.InstanceResource.Name+"/databases/", database.Name[:strings.LastIndex(database.Name, "/")+1])
+			}
+			require.Equal(t, tc.names, names)
+		})
+	}
+}
+
+func TestBatchSyncDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	service := &DatabaseService{store: stores, schemaSyncer: &schemasync.Syncer{}}
+
+	for _, tc := range []struct {
+		name    string
+		parent  string
+		names   []string
+		wantErr string
+	}{
+		{name: "skips databases it cannot find", parent: "-", names: []string{prodMissing, prodDropped, archivedApp, foreignApp, teamApp, prodApp}},
+		{name: "project instance without its project", parent: "-", names: []string{prodApp, teamAppBare, "malformed"}, wantErr: `instance "team" must be addressed through its project`},
+		{name: "malformed", parent: "-", names: []string{prodApp, "malformed", teamAppBare}, wantErr: `failed to parse "malformed"`},
+		{name: "archived project", parent: "-", names: []string{orphanApp}, wantErr: `project "project-archived" not found`},
+		{name: "outside the parent instance", parent: "instances/prod", names: []string{prodApp, stagingApp}, wantErr: `database "app" does not belong to parent instance`},
+	} {
+		_, err := service.BatchSyncDatabases(ctx, connect.NewRequest(&v1pb.BatchSyncDatabasesRequest{Parent: tc.parent, Names: tc.names}))
+		if tc.wantErr == "" {
+			require.NoError(t, err, tc.name)
+			continue
+		}
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), tc.name)
+		require.ErrorContains(t, err, tc.wantErr, tc.name)
+	}
+}
+
+func TestBatchUpdateDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	service := &DatabaseService{store: stores, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+
+	for i, tc := range []struct {
+		name    string
+		parent  string
+		names   []string
+		wantErr string
+		// wantWritten is set when the batch fails after updating its first database.
+		wantWritten bool
+	}{
+		{name: "in request order with duplicates", names: []string{stagingApp, teamApp, prodApp, stagingApp}, wantWritten: true},
+		{name: "missing database keeps the updates before it", names: []string{prodApp, prodMissing}, wantErr: `not_found: database "` + prodMissing + `" not found`, wantWritten: true},
+		{name: "archived instance", names: []string{archivedApp}, wantErr: `not_found: database "` + archivedApp + `" not found`},
+		{name: "another workspace", names: []string{foreignApp}, wantErr: `not_found: database "` + foreignApp + `" not found`},
+		{name: "malformed", names: []string{prodApp, "malformed", teamAppBare}, wantErr: `invalid_argument: failed to parse "malformed": invalid request "malformed"`},
+		{name: "project instance without its project", names: []string{prodApp, teamAppBare, "malformed"}, wantErr: `invalid_argument: instance "team" must be addressed through its project`},
+		{name: "archived project", names: []string{prodApp, orphanApp}, wantErr: `invalid_argument: not_found: project "project-archived" not found`},
+		{name: "outside the parent instance", parent: "instances/prod", names: []string{prodApp, stagingApp}, wantErr: `invalid_argument: database "app" does not belong to parent instance`},
+		{name: "no database", names: []string{prodApp, ""}, wantErr: "invalid_argument: database must be set"},
+	} {
+		label := strconv.Itoa(i)
+		request := &v1pb.BatchUpdateDatabasesRequest{Parent: cmp.Or(tc.parent, "-")}
+		for _, name := range tc.names {
+			update := &v1pb.UpdateDatabaseRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"labels"}}}
+			if name != "" {
+				update.Database = &v1pb.Database{Name: name, Labels: map[string]string{"case": label}}
+			}
+			request.Requests = append(request.Requests, update)
+		}
+		resp, err := service.BatchUpdateDatabases(ctx, connect.NewRequest(request))
+		if tc.wantErr != "" {
+			require.EqualError(t, err, tc.wantErr, tc.name)
+		} else {
+			require.NoError(t, err, tc.name)
+			var names []string
+			for _, database := range resp.Msg.Databases {
+				names = append(names, database.Name)
+			}
+			require.Equal(t, tc.names, names, tc.name)
+		}
+		found, err := listDatabasesByName(ctx, stores, tc.names[:1], false)
+		require.NoError(t, err, tc.name)
+		for _, database := range found {
+			require.Equal(t, tc.wantWritten, database.Metadata.Labels["case"] == label, tc.name)
+		}
 	}
 }
 
@@ -398,23 +575,70 @@ func ptrValue[T any](v T) *T {
 	return &v
 }
 
-// TestCheckDiffSchemaTargetProject pins the gate DiffSchema puts on a changelog
-// target. The ACL interceptor authorizes request.name only, so without it a
-// changelog under another project's database would hand over that project's
-// schema. A foreign changelog is indistinguishable from one that does not
-// exist, or the error itself answers the question.
-func TestCheckDiffSchemaTargetProject(t *testing.T) {
+func TestDiffSchema(t *testing.T) {
 	t.Parallel()
-	source := &store.DatabaseMessage{ProjectID: "project-a", InstanceID: "shared-instance", DatabaseName: "app-a"}
+	ctx, stores := newDatabaseBatchFixture(t)
+	_, err := stores.GetDB().ExecContext(ctx, `
+		UPDATE instance SET metadata = '{"engine": "POSTGRES"}';
+		INSERT INTO sync_history (resource_id, instance, db_name, metadata, raw_dump) VALUES
+			('recorded', 'prod', 'orders', '{"name": "orders", "schemas": [{"name": "public"}]}', '');
+		INSERT INTO changelog (resource_id, instance, db_name, status, sync_history) VALUES
+			('recorded', 'prod', 'orders', 'DONE', 'recorded'),
+			('hidden', 'prod', 'hidden', 'DONE', NULL);
+	`)
+	require.NoError(t, err)
+	for _, database := range []struct{ instance, name, table string }{
+		{"prod", "app", "app_table"},
+		{"prod", "orders", "orders_table"},
+		{"prod", "hidden", "hidden_table"},
+		{"staging", "app", "staging_table"},
+	} {
+		_, err := stores.UpsertDBSchema(ctx, database.instance, database.name, &metadatapb.DatabaseSchemaMetadata{
+			Name: database.name,
+			Schemas: []*metadatapb.SchemaMetadata{{
+				Name:   "public",
+				Tables: []*metadatapb.TableMetadata{{Name: database.table, Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}}}},
+			}},
+		}, nil, time.Now())
+		require.NoError(t, err)
+	}
+	service := &DatabaseService{store: stores}
 
-	require.NoError(t, checkDiffSchemaTargetProject(source.ProjectID, source, "instances/shared-instance/databases/app-a/changelogs/1"))
-
-	foreign := checkDiffSchemaTargetProject(source.ProjectID,
-		&store.DatabaseMessage{ProjectID: "project-b", InstanceID: "shared-instance", DatabaseName: "app-b"},
-		"instances/shared-instance/databases/app-b/changelogs/2")
-	require.Equal(t, connect.CodeNotFound, connect.CodeOf(foreign))
-	require.NotContains(t, foreign.Error(), "project-b")
-
-	missing := checkDiffSchemaTargetProject(source.ProjectID, nil, "instances/shared-instance/databases/no-such-db/changelogs/1")
-	require.Equal(t, connect.CodeOf(foreign), connect.CodeOf(missing))
+	database := func(name string) *v1pb.DiffSchemaRequest {
+		return &v1pb.DiffSchemaRequest{Name: prodApp, Target: &v1pb.DiffSchemaRequest_Database{Database: name}}
+	}
+	changelog := func(name string) *v1pb.DiffSchemaRequest {
+		return &v1pb.DiffSchemaRequest{Name: prodApp, Target: &v1pb.DiffSchemaRequest_Changelog{Changelog: name}}
+	}
+	for _, tc := range []struct {
+		name     string
+		request  *v1pb.DiffSchemaRequest
+		wantCode connect.Code
+		wantErr  string
+		wantDiff []string
+	}{
+		{name: "database", request: database(prodOrders), wantDiff: []string{`DROP TABLE "public"."app_table"`, `CREATE TABLE "public"."orders_table"`}},
+		{name: "database on another instance", request: database(stagingApp), wantDiff: []string{`DROP TABLE "public"."app_table"`, `CREATE TABLE "public"."staging_table"`}},
+		{name: "changelog", request: changelog(prodOrders + "/changelogs/recorded"), wantDiff: []string{`DROP TABLE "public"."app_table"`}},
+		{name: "no target", request: &v1pb.DiffSchemaRequest{Name: prodApp}, wantCode: connect.CodeInvalidArgument, wantErr: "target changelog or database is required"},
+		// A foreign target reads the same as a missing one.
+		{name: "database in another project", request: database(prodHidden), wantCode: connect.CodeNotFound, wantErr: `target "` + prodHidden + `" not found`},
+		{name: "changelog in another project", request: changelog(prodHidden + "/changelogs/hidden"), wantCode: connect.CodeNotFound, wantErr: `target "` + prodHidden + `/changelogs/hidden" not found`},
+		{name: "database in another workspace", request: database(foreignApp), wantCode: connect.CodeNotFound, wantErr: `target "` + foreignApp + `" not found`},
+		{name: "missing database", request: database(prodMissing), wantCode: connect.CodeNotFound, wantErr: `target "` + prodMissing + `" not found`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			resp, err := service.DiffSchema(ctx, connect.NewRequest(tc.request))
+			if tc.wantErr != "" {
+				require.Equal(t, tc.wantCode, connect.CodeOf(err))
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			for _, want := range tc.wantDiff {
+				require.Contains(t, resp.Msg.Diff, want)
+			}
+		})
+	}
 }

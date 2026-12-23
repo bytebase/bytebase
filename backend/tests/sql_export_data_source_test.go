@@ -100,7 +100,9 @@ func TestSQLExportDataSourceResolution(t *testing.T) {
 	instanceID, err := common.GetInstanceID(instance.Name)
 	a.NoError(err)
 	stores := getStore(t, ctl.server)
-	instanceMessage, err := stores.GetInstance(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &instanceID})
+	workspaceID, err := stores.GetWorkspaceID(ctx)
+	a.NoError(err)
+	instanceMessage, err := stores.GetInstance(ctx, &store.FindInstanceMessage{Workspace: workspaceID, ResourceID: &instanceID})
 	a.NoError(err)
 	metadata := proto.CloneOf(instanceMessage.Metadata)
 	var readOnly *storepb.DataSource
@@ -117,7 +119,7 @@ func TestSQLExportDataSourceResolution(t *testing.T) {
 	metadata.DataSources = append(metadata.DataSources, readOnly)
 	_, err = stores.UpdateInstance(ctx, &store.UpdateInstanceMessage{
 		ResourceID: &instanceID,
-		Workspace:  common.GetWorkspaceIDFromContext(ctx),
+		Workspace:  workspaceID,
 		Metadata:   metadata,
 	})
 	a.NoError(err)

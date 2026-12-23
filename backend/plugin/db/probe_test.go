@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,18 +17,17 @@ type testAdapter struct{ inner []any }
 func (a testAdapter) Unwrap() []any { return a.inner }
 
 func TestAs(t *testing.T) {
-	estimator, ok := As[RowEstimator](testEstimator{})
+	estimator, ok := As[odriver.RowEstimator](testEstimator{})
 	require.True(t, ok)
 	rows, err := estimator.CountAffectedRows(context.Background(), "")
 	require.NoError(t, err)
 	require.Equal(t, int64(7), rows)
 
-	_, ok = As[RowEstimator](testAdapter{inner: []any{nil, "not a capability", testEstimator{}}})
+	_, ok = As[odriver.RowEstimator](testAdapter{inner: []any{nil, "not a capability", testEstimator{}}})
 	require.True(t, ok)
 
-	_, ok = As[RowEstimator](testAdapter{})
+	_, ok = As[odriver.RowEstimator](testAdapter{})
 	require.False(t, ok)
-	_, ok = As[Prober](testAdapter{inner: []any{testEstimator{}}})
+	_, ok = As[odriver.Prober](testAdapter{inner: []any{testEstimator{}}})
 	require.False(t, ok)
-	require.Nil(t, ProberOf(nil))
 }

@@ -565,8 +565,12 @@ type Instance struct {
 	// Whether the server compares database names as written, as SQL Server does
 	// under a case-sensitive server collation.
 	CaseSensitiveDatabaseNames bool `protobuf:"varint,15,opt,name=case_sensitive_database_names,json=caseSensitiveDatabaseNames,proto3" json:"case_sensitive_database_names,omitempty"`
-	unknownFields              protoimpl.UnknownFields
-	sizeCache                  protoimpl.SizeCache
+	// The MySQL family's foreign_key_checks as the admin data source's
+	// connection reads it at sync. Unset for other engines and before the
+	// instance's next sync.
+	MysqlForeignKeyChecks *bool `protobuf:"varint,16,opt,name=mysql_foreign_key_checks,json=mysqlForeignKeyChecks,proto3,oneof" json:"mysql_foreign_key_checks,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Instance) Reset() {
@@ -693,6 +697,13 @@ func (x *Instance) GetVendor() Vendor {
 func (x *Instance) GetCaseSensitiveDatabaseNames() bool {
 	if x != nil {
 		return x.CaseSensitiveDatabaseNames
+	}
+	return false
+}
+
+func (x *Instance) GetMysqlForeignKeyChecks() bool {
+	if x != nil && x.MysqlForeignKeyChecks != nil {
+		return *x.MysqlForeignKeyChecks
 	}
 	return false
 }
@@ -2053,7 +2064,7 @@ const file_store_instance_proto_rawDesc = "" +
 	"\n" +
 	"\x14store/instance.proto\x12\x0ebytebase.store\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x12store/common.proto\"-\n" +
 	"\rSyncDatabases\x12\x1c\n" +
-	"\tdatabases\x18\x01 \x03(\tR\tdatabases\"\x9c\x06\n" +
+	"\tdatabases\x18\x01 \x03(\tR\tdatabases\"\xf7\x06\n" +
 	"\bInstance\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12.\n" +
 	"\x06engine\x18\x02 \x01(\x0e2\x16.bytebase.store.EngineR\x06engine\x12\x1e\n" +
@@ -2071,10 +2082,12 @@ const file_store_instance_proto_rawDesc = "" +
 	"\x05roles\x18\f \x03(\v2\x1c.bytebase.store.InstanceRoleR\x05roles\x12<\n" +
 	"\x06labels\x18\r \x03(\v2$.bytebase.store.Instance.LabelsEntryR\x06labels\x12.\n" +
 	"\x06vendor\x18\x0e \x01(\x0e2\x16.bytebase.store.VendorR\x06vendor\x12A\n" +
-	"\x1dcase_sensitive_database_names\x18\x0f \x01(\bR\x1acaseSensitiveDatabaseNames\x1a9\n" +
+	"\x1dcase_sensitive_database_names\x18\x0f \x01(\bR\x1acaseSensitiveDatabaseNames\x12<\n" +
+	"\x18mysql_foreign_key_checks\x18\x10 \x01(\bH\x00R\x15mysqlForeignKeyChecks\x88\x01\x01\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\b\x10\t\"\xce\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x1b\n" +
+	"\x19_mysql_foreign_key_checksJ\x04\b\b\x10\t\"\xce\x01\n" +
 	"\fInstanceRole\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
 	"\x10connection_limit\x18\x02 \x01(\x05H\x00R\x0fconnectionLimit\x88\x01\x01\x12$\n" +
@@ -2349,6 +2362,7 @@ func file_store_instance_proto_init() {
 		return
 	}
 	file_store_common_proto_init()
+	file_store_instance_proto_msgTypes[1].OneofWrappers = []any{}
 	file_store_instance_proto_msgTypes[2].OneofWrappers = []any{}
 	file_store_instance_proto_msgTypes[3].OneofWrappers = []any{
 		(*DataSource_AzureCredential_)(nil),

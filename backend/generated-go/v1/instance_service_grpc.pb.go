@@ -53,7 +53,7 @@ type InstanceServiceClient interface {
 	// Creates a new database instance.
 	// Permissions required: bb.instances.create
 	CreateInstance(ctx context.Context, in *CreateInstanceRequest, opts ...grpc.CallOption) (*Instance, error)
-	// Discovers Neon branches without persisting the management API key.
+	// Discovers each Neon project's default branch without persisting the management API key.
 	// Permissions required: bb.instances.create
 	DiscoverNeonBranches(ctx context.Context, in *DiscoverNeonBranchesRequest, opts ...grpc.CallOption) (*DiscoverNeonBranchesResponse, error)
 	// Registers instances resolved from a vendor's control plane. Synchronous;
@@ -283,7 +283,7 @@ type InstanceServiceServer interface {
 	// Creates a new database instance.
 	// Permissions required: bb.instances.create
 	CreateInstance(context.Context, *CreateInstanceRequest) (*Instance, error)
-	// Discovers Neon branches without persisting the management API key.
+	// Discovers each Neon project's default branch without persisting the management API key.
 	// Permissions required: bb.instances.create
 	DiscoverNeonBranches(context.Context, *DiscoverNeonBranchesRequest) (*DiscoverNeonBranchesResponse, error)
 	// Registers instances resolved from a vendor's control plane. Synchronous;

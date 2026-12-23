@@ -110,6 +110,71 @@ for (const width of [390, 1280]) {
   }
 }
 
+async function sidebarRowGeometry(row: Locator) {
+  return row.evaluate((element) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let label = walker.nextNode();
+    while (label && (!label.textContent?.trim() || label.parentElement?.closest("svg"))) {
+      label = walker.nextNode();
+    }
+    if (!label) throw new Error("Sidebar row has no label");
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const icon = element.querySelector("svg")?.getBoundingClientRect();
+    const navigationX = element.closest("nav")!.getBoundingClientRect().x;
+    return {
+      labelX: range.getBoundingClientRect().x - navigationX,
+      iconX: icon ? icon.x - navigationX : undefined,
+      iconWidth: icon?.width,
+      height: element.getBoundingClientRect().height,
+    };
+  });
+}
+
+for (const width of [390, 1280]) {
+  test(`project sidebar keeps icon and label rails aligned at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`${env.baseURL}/${projectName}`);
+    await expect(page.getByRole("heading", { name: projectTitle, exact: true })).toBeVisible();
+    if (width < 768) {
+      await page.getByRole("button", { name: "Open mobile sidebar", exact: true }).click();
+    }
+    const navigation = page.getByRole("navigation", { name: "Navigation", exact: true });
+    const groups = ["CI/CD", "Database", "Data Access", "Manage"];
+    const cicd = navigation.getByRole("button", { name: "CI/CD", exact: true });
+    await expect(cicd).toBeVisible();
+    const reference = await sidebarRowGeometry(cicd);
+    expect(reference.iconX).toBeDefined();
+    expect(reference.iconWidth).toBeGreaterThan(0);
+    for (const name of ["Home", "Issues", "Settings"]) {
+      const row = navigation.getByRole("link", { name, exact: true });
+      await expect(row).toBeVisible();
+      const geometry = await sidebarRowGeometry(row);
+      expect(Math.abs(geometry.labelX - reference.labelX), `${name} label rail`).toBeLessThanOrEqual(1);
+      expect(Math.abs(geometry.iconX! - reference.iconX!), `${name} icon rail`).toBeLessThanOrEqual(1);
+      expect(geometry.iconWidth, `${name} icon width`).toBe(reference.iconWidth);
+      expect(geometry.height, `${name} row height`).toBe(reference.height);
+    }
+    for (const name of groups) {
+      const group = navigation.getByRole("button", { name, exact: true });
+      const childLinks = group.locator("..").getByRole("link");
+      await expect(group).toHaveAttribute("aria-expanded", "true");
+      const geometry = await sidebarRowGeometry(group);
+      expect(Math.abs(geometry.labelX - reference.labelX), `${name} label rail`).toBeLessThanOrEqual(1);
+      expect(Math.abs(geometry.iconX! - reference.iconX!), `${name} icon rail`).toBeLessThanOrEqual(1);
+      expect(geometry.height, `${name} row height`).toBe(reference.height);
+      await expect(childLinks.first()).toBeVisible();
+      for (const child of await childLinks.all()) {
+        const childGeometry = await sidebarRowGeometry(child);
+        expect(Math.abs(childGeometry.labelX - reference.labelX), `${await child.innerText()} label rail`).toBeLessThanOrEqual(1);
+      }
+      if (name === "Data Access" || name === "Manage") await group.click();
+    }
+    await navigation.getByRole("link", { name: "Home", exact: true }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`project-sidebar-alignment-${width}.png`), fullPage: true, animations: "disabled" });
+  });
+}
+
 async function expectHeaderToFit(header: Locator, width: number) {
   await expect(header).toBeVisible();
   const controls = await header.locator("a,button").evaluateAll((elements) =>

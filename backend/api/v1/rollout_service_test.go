@@ -3,17 +3,24 @@ package v1
 import (
 	"context"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
+	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/bus"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -343,4 +350,148 @@ func TestRolloutCreationStoresReleaseState(t *testing.T) {
 	require.Len(t, missing, 1)
 	attachReleaseStates(ctx, s, s, missing)
 	require.Nil(t, missing[0].Payload.GetReleaseState())
+}
+
+func TestGenerateRestoreSQL(t *testing.T) {
+	database := &metadatapb.DatabaseSchemaMetadata{Name: "db", Schemas: []*metadatapb.SchemaMetadata{{Name: "public", Tables: []*metadatapb.TableMetadata{{
+		Name:    "t",
+		Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "int"}, {Name: "a", Type: "int"}},
+		Indexes: []*metadatapb.IndexMetadata{{Name: "pk", Primary: true, Unique: true, Expressions: []string{"id"}}},
+	}}}}}
+	catalog := omnianalysis.Catalog{GetDatabase: func(context.Context, string) (*omnianalysis.Database, error) {
+		return store.NewDatabaseMetadata(database, nil, nil, storepb.Engine_POSTGRES, false).Omni(), nil
+	}}
+	item := &storepb.PriorBackupDetail_Item{
+		SourceTable:   &storepb.PriorBackupDetail_Item_Table{Database: "projects/p1/instances/i1/databases/db", Table: "t"},
+		TargetTable:   &storepb.PriorBackupDetail_Item_Table{Database: "instances/i1/databases/bb", Schema: "bb", Table: "b_t"},
+		StartPosition: &storepb.Position{Line: 3, Column: 0},
+		EndPosition:   &storepb.Position{Line: 3, Column: math.MaxInt32},
+	}
+	sql, err := generateRestoreSQL(context.Background(), storepb.Engine_POSTGRES, catalog, false, "SET ROLE admin;\nDELETE FROM t WHERE id = 1;\nUPDATE t SET a = 2 WHERE id = 2;", item)
+	require.NoError(t, err)
+	require.Equal(t, "SET ROLE admin;\n/*\nOriginal SQL:\nUPDATE t SET a = 2 WHERE id = 2\n*/\n"+
+		`INSERT INTO "public"."t" ("id", "a") SELECT "id", "a" FROM "bb"."b_t" ON CONFLICT ON CONSTRAINT "pk" DO UPDATE SET "a" = EXCLUDED."a";`, sql)
+
+	_, err = generateRestoreSQL(context.Background(), storepb.Engine_OCEANBASE, catalog, false, "DELETE FROM t", item)
+	require.EqualError(t, err, "engine OCEANBASE is not supported")
+}
+
+func TestBackupItemDatabases(t *testing.T) {
+	for _, tc := range []struct {
+		item *storepb.PriorBackupDetail_Item
+		err  string
+	}{
+		{nil, "backup item is nil"},
+		{&storepb.PriorBackupDetail_Item{}, "backup item source table is nil"},
+		{&storepb.PriorBackupDetail_Item{SourceTable: &storepb.PriorBackupDetail_Item_Table{}}, "backup item target table is nil"},
+		{&storepb.PriorBackupDetail_Item{
+			SourceTable: &storepb.PriorBackupDetail_Item_Table{Database: "bad"},
+			TargetTable: &storepb.PriorBackupDetail_Item_Table{},
+		}, "failed to get source database ID for bad"},
+		{&storepb.PriorBackupDetail_Item{
+			SourceTable: &storepb.PriorBackupDetail_Item_Table{Database: "instances/i1/databases/src"},
+			TargetTable: &storepb.PriorBackupDetail_Item_Table{Database: "bad"},
+		}, "failed to get target database ID for bad"},
+	} {
+		_, _, err := backupItemDatabases(tc.item)
+		require.ErrorContains(t, err, tc.err)
+	}
+
+	source, backup, err := backupItemDatabases(&storepb.PriorBackupDetail_Item{
+		SourceTable: &storepb.PriorBackupDetail_Item_Table{Database: "instances/i1/databases/src"},
+		TargetTable: &storepb.PriorBackupDetail_Item_Table{Database: "projects/p1/instances/i1/databases/bak"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "src", source)
+	require.Equal(t, "bak", backup)
+}
+
+// Task run 101 is claimed but not started. Task run 102 starts while the cancel
+// waits for its row, after the request already listed it as AVAILABLE.
+func TestBatchCancelTaskRunsDuringStart(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	db, s, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES
+			('project-a', 'default', 'Project A'),
+			('project-b', 'default', 'Project B');
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default');
+		INSERT INTO plan (id, creator, project, name, description)
+			SELECT 101, 'creator@example.com', project, 'Plan', ''
+			FROM unnest(ARRAY['project-a', 'project-b']) AS project;
+		INSERT INTO task (id, project, plan_id, instance, environment, type)
+			SELECT id, project, 101, 'instance-a', 'prod', 'DATABASE_MIGRATE'
+			FROM unnest(ARRAY['project-a', 'project-b']) AS project, generate_series(101, 102) AS id;
+		INSERT INTO task_run (id, project, task_id, attempt, status)
+			SELECT run.id, project, run.id, 0, run.status
+			FROM unnest(ARRAY['project-a', 'project-b']) AS project,
+				(VALUES (101, 'RUNNING'), (102, 'AVAILABLE')) AS run(id, status);
+	`)
+	require.NoError(t, err)
+	_, err = s.PatchIamPolicy(ctx, "default", storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), func(policy *storepb.IamPolicy) error {
+		policy.Bindings = append(policy.Bindings, &storepb.Binding{Role: "roles/workspaceAdmin", Members: []string{common.FormatUserEmail("admin@example.com")}})
+		return nil
+	})
+	require.NoError(t, err)
+	iamManager := iam.NewManager(s, false)
+	b, err := bus.New()
+	require.NoError(t, err)
+	service := NewRolloutService(s, nil, b, nil, iamManager)
+
+	startedCtx, cancelStarted := context.WithCancel(ctx)
+	defer cancelStarted()
+	b.RunningTaskRunsCancelFunc.Store(bus.TaskRunRef{ProjectID: "project-a", ID: 102}, cancelStarted)
+	otherCtx, cancelOther := context.WithCancel(ctx)
+	defer cancelOther()
+	b.RunningTaskRunsCancelFunc.Store(bus.TaskRunRef{ProjectID: "project-b", ID: 102}, cancelOther)
+
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	var blockerPID int
+	require.NoError(t, tx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&blockerPID))
+	_, err = tx.ExecContext(ctx, `
+		UPDATE task_run SET status = 'RUNNING', started_at = now() WHERE project = 'project-a' AND id = 102
+	`)
+	require.NoError(t, err)
+
+	callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+	callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: "admin@example.com"})
+	result := make(chan error, 1)
+	go func() {
+		_, err := service.BatchCancelTaskRuns(callerCtx, connect.NewRequest(&v1pb.BatchCancelTaskRunsRequest{
+			Parent: "projects/project-a/plans/101/rollout/stages/prod/tasks/-",
+			TaskRuns: []string{
+				common.FormatTaskRun("project-a", 101, "prod", 101, 101),
+				common.FormatTaskRun("project-a", 101, "prod", 102, 102),
+			},
+		}))
+		result <- err
+	}()
+	require.Eventually(t, func() bool {
+		var blocked bool
+		err := db.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))
+		)`, blockerPID).Scan(&blocked)
+		return err == nil && blocked
+	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, tx.Commit())
+	require.NoError(t, <-result)
+
+	statuses := func(projectID string) []storepb.TaskRun_Status {
+		taskRuns, err := s.ListTaskRuns(ctx, &store.FindTaskRunMessage{ProjectID: projectID})
+		require.NoError(t, err)
+		var got []storepb.TaskRun_Status
+		for _, taskRun := range taskRuns {
+			got = append(got, taskRun.Status)
+		}
+		return got
+	}
+	require.Equal(t, []storepb.TaskRun_Status{storepb.TaskRun_CANCELED, storepb.TaskRun_RUNNING}, statuses("project-a"))
+	require.ErrorIs(t, startedCtx.Err(), context.Canceled, "a started task run must be signaled")
+	require.Equal(t, []storepb.TaskRun_Status{storepb.TaskRun_RUNNING, storepb.TaskRun_AVAILABLE}, statuses("project-b"))
+	require.NoError(t, otherCtx.Err())
 }

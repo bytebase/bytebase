@@ -1,3 +1,5 @@
+import { ErrorInfoSchema } from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
+import { fromJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   codeToString,
@@ -5,7 +7,17 @@ import {
 } from "@connectrpc/connect/protocol-connect";
 import { isQueryAccessGrantPermission } from "@/modules/sql-editor/model/queryAccessRequest";
 import { PermissionDeniedDetailSchema } from "@/types/proto-es/v1/common_pb";
+import {
+  ImportInstancesResponseSchema,
+  InstanceImportFailure_CreationOutcome,
+} from "@/types/proto-es/v1/instance_service_pb";
 import { PlanFeatureSchema } from "@/types/proto-es/v1/subscription_service_pb";
+import { protobufJsonRegistry } from "@/types/protobufJsonRegistry";
+import {
+  type CapacityInfo,
+  capacityFromError,
+  capacityFromImportStatus,
+} from "@/utils/capacity";
 import { parseStringToResource } from "@/utils/v1/databaseResource";
 import { isAgentApiEvidenceForEnvelope } from "./apiExecution";
 import { parseAgentRpcError } from "./apiRpcError";
@@ -24,6 +36,11 @@ type PermissionDetails = { requiredPermissions: string[]; resources: string[] };
 
 export type AgentApiRecovery = (
   | { kind: "api-error"; code?: Code }
+  | {
+      kind: "capacity-exceeded";
+      limits: (CapacityInfo & { importIndex?: number })[];
+    }
+  | { kind: "feature-unavailable"; feature: string }
   | { kind: "query-access-denied"; request: DeniedQueryAccessRequest }
   | ({ kind: "permission-denied" } & PermissionDetails)
   | {
@@ -169,6 +186,12 @@ const knownFeatures = new Set(
 function licenseRecovery(message: string): AgentApiRecovery | undefined {
   // Recognized backend license errors describe this failed call, not the
   // caller's current subscription.
+  const unavailable =
+    /^feature (FEATURE_[A-Z0-9_]+) is unavailable in this workspace$/.exec(
+      message
+    );
+  if (unavailable?.[0] === message && knownFeatures.has(unavailable[1]))
+    return { kind: "feature-unavailable", feature: unavailable[1] };
   const paid =
     /^feature (FEATURE_[A-Z0-9_]+) is a (TEAM|ENTERPRISE) feature, please upgrade to access it$/.exec(
       message
@@ -293,6 +316,33 @@ function classifyApiRecovery(
   if (!isRecord(response)) return undefined;
   if (
     status === 200 &&
+    (reason === "import-partial" ||
+      reason === "import-none-created" ||
+      reason === "import-outcome-unknown")
+  ) {
+    try {
+      const { results } = fromJsonString(
+        ImportInstancesResponseSchema,
+        JSON.stringify(response),
+        { registry: protobufJsonRegistry }
+      );
+      const limits = results.flatMap(({ outcome }, importIndex) => {
+        if (
+          outcome.case !== "failure" ||
+          outcome.value.creationOutcome !==
+            InstanceImportFailure_CreationOutcome.NOT_CREATED
+        )
+          return [];
+        const capacity = capacityFromImportStatus(outcome.value.status);
+        return capacity ? [{ ...capacity, importIndex }] : [];
+      });
+      return limits.length ? { kind: "capacity-exceeded", limits } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  if (
+    status === 200 &&
     (agentExecution === undefined || reason === "query-result-error")
   ) {
     return queryResultRecovery(args, response);
@@ -318,6 +368,8 @@ function rpcErrorRecovery(
   response: Record<string, unknown>,
   rpcError: ConnectError
 ): AgentApiRecovery {
+  const capacity = capacityFromError(rpcError);
+  if (capacity) return { kind: "capacity-exceeded", limits: [capacity] };
   if (rpcError.code !== Code.PermissionDenied)
     return { kind: "api-error", code: rpcError.code };
 
@@ -397,6 +449,32 @@ export function agentApiErrorResult(
     );
   const response = errorToJson(error, undefined);
   const recovery = rpcErrorRecovery(args, response, error);
+  if (recovery.kind === "capacity-exceeded") {
+    // Keep only validated fields, not arbitrary client messages or metadata.
+    const { resource, count, limit, increase } = recovery.limits[0];
+    const safeError = new ConnectError("", error.code, undefined, [
+      {
+        desc: ErrorInfoSchema,
+        value: {
+          domain: "bytebase.com",
+          reason: "CAPACITY_EXCEEDED",
+          metadata: {
+            resource,
+            count: String(count),
+            limit: String(limit),
+            increase: String(increase),
+          },
+        },
+      },
+    ]);
+    return handleAgentApiResponse(
+      args,
+      JSON.stringify({
+        error: fallback,
+        apiError: { source: "connect", ...errorToJson(safeError, undefined) },
+      })
+    );
+  }
   const permission =
     recovery.kind === "permission-denied"
       ? recovery

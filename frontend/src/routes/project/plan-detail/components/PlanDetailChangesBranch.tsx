@@ -27,16 +27,10 @@ import { EnvironmentLabel } from "@/components/EnvironmentLabel";
 import { GhostFlagsButton } from "@/components/ghost/GhostFlagsButton";
 import { RouterLink } from "@/components/RouterLink";
 import { Alert } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -117,7 +111,10 @@ import {
 } from "@/utils";
 import { getStatementSize } from "@/utils/sheet";
 import { extractDatabaseGroupName } from "@/utils/v1/databaseGroup";
-import { BACKUP_AVAILABLE_ENGINES } from "@/utils/v1/instance";
+import {
+  BACKUP_AVAILABLE_ENGINES,
+  type IsolationLevel,
+} from "@/utils/v1/instance";
 import { sheetNameOfSpec } from "@/utils/v1/issue/plan";
 import { extractSheetUID, getSheetStatement } from "@/utils/v1/sheet";
 import { usePlanChangeReferenceData } from "../hooks/usePlanChangeReferenceData";
@@ -179,16 +176,19 @@ const pushSpecDetailRoute = (
     { preventScrollReset: true }
   );
 
-type IsolationLevel =
-  | "READ_UNCOMMITTED"
-  | "READ_COMMITTED"
-  | "REPEATABLE_READ"
-  | "SERIALIZABLE";
-
 type DraftCheckResultState = {
   results: CheckReleaseResponse_CheckResult[];
   content: Uint8Array | undefined;
+  targets: string;
 };
+
+// Draft check results describe the targets they were checked against.
+const specTargetSignature = (spec: Plan_Spec | undefined) =>
+  JSON.stringify(
+    spec?.config.case === "changeDatabaseConfig"
+      ? spec.config.value.targets
+      : []
+  );
 
 export function PlanDetailChangesBranch({
   selectedSpecId,
@@ -216,6 +216,8 @@ export function PlanDetailChangesBranch({
   const [specPendingDelete, setSpecPendingDelete] = useState<Plan_Spec | null>(
     null
   );
+  const deleteAnchors = useRef(new Map<string, HTMLButtonElement>());
+  const [deleteLabel, setDeleteLabel] = useState("");
   // Locally-held new spec for an already-created plan. We don't persist a new
   // spec to the backend at the "pick targets" step — that would create a spec
   // with an empty SQL statement. The spec lives here until the user fills in
@@ -397,7 +399,7 @@ export function PlanDetailChangesBranch({
     const actionPageKey = page.pageKey;
     try {
       const updated = await commitSpecs(nextSpecs);
-      if (!updated || pageKeyRef.current !== actionPageKey) return;
+      if (!updated || pageKeyRef.current !== actionPageKey) return false;
       if (fallbackSpec) {
         selectSpec(fallbackSpec.id);
       }
@@ -406,18 +408,17 @@ export function PlanDetailChangesBranch({
         style: "SUCCESS",
         title: t("common.updated"),
       });
+      setSpecPendingDelete(null);
+      return true;
     } catch (error) {
-      if (pageKeyRef.current !== actionPageKey) return;
+      if (pageKeyRef.current !== actionPageKey) return false;
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
         title: t("common.error"),
         description: String(error),
       });
-    } finally {
-      if (pageKeyRef.current === actionPageKey) {
-        setSpecPendingDelete(null);
-      }
+      throw error;
     }
   };
 
@@ -507,6 +508,7 @@ export function PlanDetailChangesBranch({
   ]);
 
   const selectedSpecIdForDraftChecks = selectedSpec?.id;
+  const selectedSpecTargets = specTargetSignature(selectedSpec);
   const draftCheckPageKey = page.pageKey;
   const handleDraftCheckResultsChange = useCallback(
     (
@@ -519,11 +521,14 @@ export function PlanDetailChangesBranch({
       )
         return;
       setDraftCheckResultsBySpecId((prev) => {
-        const nextState = results ? { results, content } : undefined;
+        const nextState = results
+          ? { results, content, targets: selectedSpecTargets }
+          : undefined;
         const previousState = prev[selectedSpecIdForDraftChecks];
         if (
           previousState?.content === nextState?.content &&
-          previousState?.results === nextState?.results
+          previousState?.results === nextState?.results &&
+          previousState?.targets === nextState?.targets
         ) {
           return prev;
         }
@@ -533,7 +538,7 @@ export function PlanDetailChangesBranch({
         };
       });
     },
-    [draftCheckPageKey, selectedSpecIdForDraftChecks]
+    [draftCheckPageKey, selectedSpecIdForDraftChecks, selectedSpecTargets]
   );
   const handleStatementPersisted = useCallback((specId: string) => {
     setStatementVersionBySpecId((prev) => ({
@@ -560,10 +565,11 @@ export function PlanDetailChangesBranch({
   // one of them actually changes (an edit), not on every render.
   const draftCheckResults = useMemo(
     () =>
-      isSameStatementContent(draftCheckState?.content, draftContent)
-        ? draftCheckState?.results
+      draftCheckState?.targets === selectedSpecTargets &&
+      isSameStatementContent(draftCheckState.content, draftContent)
+        ? draftCheckState.results
         : undefined,
-    [draftCheckState, draftContent]
+    [draftCheckState, draftContent, selectedSpecTargets]
   );
   const draftCheckRuns = useMemo(
     () => transformReleaseCheckResultsToPlanCheckRuns(draftCheckResults ?? []),
@@ -650,21 +656,37 @@ export function PlanDetailChangesBranch({
               action={
                 canModifySpecs && visibleSpecs.length > 1 ? (
                   <DropdownMenu>
-                    <DropdownMenuTrigger className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-xs text-control-light outline-hidden transition-colors hover:bg-control-bg hover:text-control focus-visible:ring-2 focus-visible:ring-accent">
+                    <DropdownMenuTrigger
+                      ref={(element: HTMLButtonElement | null) => {
+                        if (element)
+                          deleteAnchors.current.set(spec.id, element);
+                        else deleteAnchors.current.delete(spec.id);
+                      }}
+                      className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-xs text-control-light outline-hidden transition-colors hover:bg-control-bg hover:text-control focus-visible:ring-2 focus-visible:ring-accent"
+                    >
                       <EllipsisVertical className="size-3.5" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent>
                       <DropdownMenuItem
                         className="text-error"
                         onClick={() => {
-                          if (isPending) {
+                          if (isPending || page.isCreating) {
                             // Drafts only live in local state; clear and
                             // fall back to the first real spec.
-                            setPendingNewSpec(null);
-                            setIsPendingSelected(false);
+                            if (isPending) {
+                              setPendingNewSpec(null);
+                              setIsPendingSelected(false);
+                            } else {
+                              void commitSpecs(
+                                page.plan.specs.filter(
+                                  (item) => item.id !== spec.id
+                                )
+                              );
+                            }
                             return;
                           }
                           setSpecPendingDelete(spec);
+                          setDeleteLabel(reference.fullLabel);
                         }}
                       >
                         {t("common.delete")}
@@ -764,35 +786,22 @@ export function PlanDetailChangesBranch({
         title={t("plan.add-spec")}
       />
 
-      <AlertDialog
+      <ConfirmationPopover
+        failureTitle={t("common.failed")}
+        anchor={
+          specPendingDelete
+            ? deleteAnchors.current.get(specPendingDelete.id)
+            : null
+        }
         open={specPendingDelete !== null}
         onOpenChange={(open) => {
           if (!open) setSpecPendingDelete(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("bbkit.confirm-button.sure-to-delete")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("bbkit.confirm-button.cannot-undo")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button
-              appearance="outline"
-              onClick={() => setSpecPendingDelete(null)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleDeleteSpec()}
-            >
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={t("plan.spec.delete-title", { name: deleteLabel })}
+        description={t("plan.spec.delete-description")}
+        confirmLabel={t("common.delete")}
+        onConfirm={handleDeleteSpec}
+      />
     </div>
   );
 }
@@ -888,6 +897,7 @@ function OptionsSection({
     !selectedSpec.config.value.release;
 
   const {
+    isolationLevels,
     shouldShow,
     showGhost,
     showInstanceRole,
@@ -904,6 +914,12 @@ function OptionsSection({
       }),
     [databases, isSheetBasedDatabaseChange, selectedSpec.config?.case]
   );
+  const isolationLevelLabels: Record<IsolationLevel, string> = {
+    READ_UNCOMMITTED: t("plan.isolation-level.read-uncommitted"),
+    READ_COMMITTED: t("plan.isolation-level.read-committed"),
+    REPEATABLE_READ: t("plan.isolation-level.repeatable-read"),
+    SERIALIZABLE: t("plan.isolation-level.serializable"),
+  };
   const allowChange = useMemo(() => {
     if (page.readonly) return false;
     if (page.plan.hasRollout && !page.issue?.draft) return false;
@@ -929,6 +945,10 @@ function OptionsSection({
         : [selectedRole, ...instanceRoles];
     return roles.map((role) => ({ label: role, value: role }));
   }, [instanceRoles, selectedRole]);
+  const roleLabel = selectedRole || t("instance.select-database-user");
+  const isolationLabel = selectedIsolation
+    ? isolationLevelLabels[selectedIsolation]
+    : t("plan.select-isolation-level");
   const oversizeTooltip = isSheetOversize
     ? t("issue.options-disabled-due-to-oversize")
     : undefined;
@@ -1104,16 +1124,18 @@ function OptionsSection({
 
   return (
     <div className="flex flex-col gap-y-2">
-      <h3 className="textlabel uppercase">{t("plan.options.self")}</h3>
+      <h3 className="text-xs font-medium text-control uppercase">
+        {t("plan.options.self")}
+      </h3>
       {shouldShow ? (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showInstanceRole && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("common.role.self")}
             </span>
             <Tooltip
@@ -1121,7 +1143,7 @@ function OptionsSection({
                 (!allowChange ? t("common.read-only") : oversizeTooltip) ?? ""
               }
             >
-              <div>
+              <div className="min-w-0 max-w-full">
                 <Select
                   disabled={!allowChange || isSheetOversize}
                   onValueChange={(value) => {
@@ -1136,12 +1158,12 @@ function OptionsSection({
                   }}
                   value={selectedRole || EMPTY_SELECT_VALUE}
                 >
-                  <SelectTrigger className="w-44" size="sm">
-                    <SelectValue>
-                      {instanceRoleOptions.find(
-                        (option) => option.value === selectedRole
-                      )?.label || t("instance.select-database-user")}
-                    </SelectValue>
+                  <SelectTrigger
+                    className="w-44 max-w-full"
+                    size="sm"
+                    title={roleLabel}
+                  >
+                    <SelectValue className="truncate">{roleLabel}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={EMPTY_SELECT_VALUE}>
@@ -1159,11 +1181,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showTransactionMode && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("issue.transaction-mode.label")}
             </span>
             <Tooltip content={oversizeTooltip}>
@@ -1186,11 +1208,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showIsolationLevel && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("plan.isolation-level.self")}
             </span>
             <Tooltip
@@ -1198,7 +1220,7 @@ function OptionsSection({
                 (!allowChange ? t("common.read-only") : oversizeTooltip) ?? ""
               }
             >
-              <div>
+              <div className="min-w-0 max-w-full">
                 <Select
                   disabled={!allowChange || isSheetOversize}
                   onValueChange={(value) => {
@@ -1213,45 +1235,24 @@ function OptionsSection({
                   }}
                   value={selectedIsolation || EMPTY_SELECT_VALUE}
                 >
-                  <SelectTrigger className="w-44" size="sm">
-                    <SelectValue>
-                      {[
-                        {
-                          label: t("plan.isolation-level.read-uncommitted"),
-                          value: "READ_UNCOMMITTED",
-                        },
-                        {
-                          label: t("plan.isolation-level.read-committed"),
-                          value: "READ_COMMITTED",
-                        },
-                        {
-                          label: t("plan.isolation-level.repeatable-read"),
-                          value: "REPEATABLE_READ",
-                        },
-                        {
-                          label: t("plan.isolation-level.serializable"),
-                          value: "SERIALIZABLE",
-                        },
-                      ].find((option) => option.value === selectedIsolation)
-                        ?.label || t("plan.select-isolation-level")}
+                  <SelectTrigger
+                    className="w-44 max-w-full"
+                    size="sm"
+                    title={isolationLabel}
+                  >
+                    <SelectValue className="truncate">
+                      {isolationLabel}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={EMPTY_SELECT_VALUE}>
                       {t("plan.select-isolation-level")}
                     </SelectItem>
-                    <SelectItem value="READ_UNCOMMITTED">
-                      {t("plan.isolation-level.read-uncommitted")}
-                    </SelectItem>
-                    <SelectItem value="READ_COMMITTED">
-                      {t("plan.isolation-level.read-committed")}
-                    </SelectItem>
-                    <SelectItem value="REPEATABLE_READ">
-                      {t("plan.isolation-level.repeatable-read")}
-                    </SelectItem>
-                    <SelectItem value="SERIALIZABLE">
-                      {t("plan.isolation-level.serializable")}
-                    </SelectItem>
+                    {isolationLevels.map((level) => (
+                      <SelectItem key={level} value={level}>
+                        {isolationLevelLabels[level]}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -1259,11 +1260,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showPreBackup && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("task.prior-backup")}
             </span>
             <Tooltip content={preBackupTooltip ?? ""}>
@@ -1284,11 +1285,11 @@ function OptionsSection({
           </div>
           <div
             className={cn(
-              "flex min-h-8 items-center gap-2",
+              "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-2",
               !showGhost && "hidden"
             )}
           >
-            <span className="inline-flex h-8 shrink-0 items-center whitespace-nowrap text-sm text-control-placeholder">
+            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
               {t("task.online-migration.self")}
             </span>
             <Tooltip content={ghostTooltip ?? ""}>
@@ -1481,7 +1482,6 @@ function TargetsSection({
         </div>
         {!isLoadingTargets && nonEnvDatabaseNames.length > 0 && (
           <Alert
-            className="px-3 py-2"
             variant="warning"
             description={
               <>
@@ -2128,7 +2128,7 @@ export function DatabaseGroupTarget({
               <PopoverTrigger
                 render={
                   <Button
-                    className="text-accent hover:bg-accent/10 hover:text-accent"
+                    className="text-accent hover:bg-accent/10 hover:text-main"
                     size="xs"
                     type="button"
                     appearance="secondary"
@@ -2214,28 +2214,32 @@ function parseStatement(statement: string): {
   };
 }
 
+// A target that fails to load is still listed by its name, and must not keep
+// the others from loading.
 async function fetchTargets(targets: string[]) {
-  await Promise.all(
-    targets.map(async (target) => {
-      if (isValidDatabaseName(target)) {
-        await useAppStore.getState().getOrFetchDatabaseByName(target, true);
-        return;
-      }
-      if (isValidDatabaseGroupName(target)) {
-        const dbGroup = await useAppStore
-          .getState()
-          .getOrFetchDBGroupByName(target, {
-            silent: true,
-            view: DatabaseGroupView.FULL,
-          });
-        const databaseNames =
-          dbGroup.matchedDatabases?.map((database) => database.name) ?? [];
-        if (databaseNames.length > 0) {
-          await useAppStore.getState().batchGetOrFetchDatabases(databaseNames);
-        }
-      }
-    })
+  const groups = await Promise.all(
+    targets.filter(isValidDatabaseGroupName).map((target) =>
+      useAppStore
+        .getState()
+        .getOrFetchDBGroupByName(target, {
+          silent: true,
+          view: DatabaseGroupView.FULL,
+        })
+        .catch(() => undefined)
+    )
   );
+  const databaseNames = [
+    ...targets.filter(isValidDatabaseName),
+    ...groups.flatMap((group) =>
+      (group?.matchedDatabases ?? []).map((database) => database.name)
+    ),
+  ];
+  if (databaseNames.length > 0) {
+    await useAppStore
+      .getState()
+      .batchGetOrFetchDatabases(databaseNames, true)
+      .catch(() => undefined);
+  }
 }
 
 function areTargetsCached(

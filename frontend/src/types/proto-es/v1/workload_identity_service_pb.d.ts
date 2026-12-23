@@ -263,7 +263,7 @@ export declare type ListWorkloadIdentitiesRequest = Message<"bytebase.v1.ListWor
    *
    * Supported filter:
    * - name: the workload identity name, support "==" and ".contains()" operator.
-   * - email: the workload identity email, support "==" and ".contains()" operator.
+   * - email: the workload identity email, support "==", "in [xx]" and ".contains()" operator.
    * - state: check State enum for values, support "==" operator.
    *
    * For example:
@@ -271,6 +271,7 @@ export declare type ListWorkloadIdentitiesRequest = Message<"bytebase.v1.ListWor
    * name.contains("ed")
    * state == "DELETED"
    * email == "ed@workload.bytebase.com"
+   * email in ["ed@workload.bytebase.com"]
    * email.contains("ed")
    *
    * @generated from field: string filter = 5;

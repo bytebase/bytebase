@@ -324,7 +324,9 @@ func checkEveryClassHasAServingDecision(
 	for i := range modeValues.Len() {
 		value := modeValues.Get(i)
 		mode := storepb.MCPSetting_Capability(value.Number())
-		if mode == storepb.MCPSetting_CAPABILITY_UNSPECIFIED {
+		// PROJECT_LIMITED marks a stored limit; the mode it serves is the one
+		// inside the limit (store.MCPMode).
+		if mode == storepb.MCPSetting_CAPABILITY_UNSPECIFIED || mode == storepb.MCPSetting_PROJECT_LIMITED {
 			continue
 		}
 		if _, ok := serving[mode]; !ok {
@@ -415,28 +417,25 @@ func TestLintCeilingAdmissionMatchesTheServingTable(t *testing.T) {
 }
 
 // TestMCPCapabilityEnumsAgree is what lets the lint above read one enum and the
-// gate read the other. The settings API writes the v1 ceiling, the setting row
-// stores the store ceiling, and the conversion between them is by number
-// (setting_service_converter.go). If the two ever disagree — a mode added to
-// one, a number reused — a customer could set a ceiling the gate would read as
-// something else entirely, and every serving decision above would be about the
-// wrong vocabulary.
+// gate read the other.
 func TestMCPCapabilityEnumsAgree(t *testing.T) {
 	t.Parallel()
 	v1Values := v1pb.MCPSetting_Capability(0).Descriptor().Values()
-	storeValues := storepb.MCPSetting_Capability(0).Descriptor().Values()
-
-	byNumber := func(values protoreflect.EnumValueDescriptors) map[int32]string {
-		out := map[int32]string{}
-		for i := range values.Len() {
-			value := values.Get(i)
-			out[int32(value.Number())] = string(value.Name())
-		}
-		return out
+	for i := range v1Values.Len() {
+		mode := v1pb.MCPSetting_Capability(v1Values.Get(i).Number())
+		stored := convertToStoreMCPCapability(mode)
+		require.Equal(t, mode.String(), stored.String(), "API mode %v stores as %v", mode, stored)
+		require.Equal(t, mode, convertToV1MCPCapability(stored), "stored mode %v reads back as another", stored)
 	}
-	require.Equal(t, byNumber(v1Values), byNumber(storeValues),
-		"the API ceiling enum and the stored ceiling enum must name the same numbers; "+
-			"they convert by number and the gate reads the stored one")
+	storeValues := storepb.MCPSetting_Capability(0).Descriptor().Values()
+	for i := range storeValues.Len() {
+		stored := storepb.MCPSetting_Capability(storeValues.Get(i).Number())
+		if stored == storepb.MCPSetting_PROJECT_LIMITED {
+			require.Equal(t, v1pb.MCPSetting_CAPABILITY_UNSPECIFIED, convertToV1MCPCapability(stored))
+			continue
+		}
+		require.Equal(t, stored.String(), convertToV1MCPCapability(stored).String(), "stored mode %v has no API mode", stored)
+	}
 }
 
 // TestLintClausesFireWhenBroken is the RED half: one mutation per clause,
@@ -710,6 +709,7 @@ func TestTheApprovalReadsAreServed(t *testing.T) {
 		v1connect.WorkspaceServiceGetIamPolicyProcedure,
 		v1connect.GroupServiceGetGroupProcedure,
 		v1connect.GroupServiceListGroupsProcedure,
+		v1connect.GroupServiceSearchGroupsProcedure,
 		v1connect.GroupServiceBatchGetGroupsProcedure,
 		v1connect.RoleServiceGetRoleProcedure,
 		v1connect.RoleServiceListRolesProcedure,
@@ -1195,7 +1195,7 @@ type mcpGateStore struct {
 	err     error
 }
 
-func (s mcpGateStore) GetMCPSettingsUncached(context.Context, string) (*storepb.MCPSetting, error) {
+func (s mcpGateStore) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
 	if s.err != nil {
 		return nil, s.err
 	}
@@ -1243,7 +1243,7 @@ func invokeMCPGateFrom(ctx context.Context, t *testing.T, stores mcpSettingsRead
 		ctx = context.WithValue(ctx, common.AuthContextKey, authCtx)
 	}
 	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, auditTestWorkspace)
-	ctx = withSetPermissionDenied(ctx, func() { out.auditMarked = true })
+	ctx = common.WithSetPermissionDenied(ctx, func() { out.auditMarked = true })
 	_, out.err = NewInternalMCPGateInterceptor(stores).WrapUnary(next)(ctx,
 		&specRequest{AnyRequest: req, procedure: procedure})
 	return out
@@ -1857,8 +1857,8 @@ type mcpDenialRequestReview struct {
 // The decision is keyed on (method, field), not on the field name alone. A name
 // exempted globally is an exemption for every future method that happens to
 // reuse it, which is the same silent admission the exercise is trying to close:
-// `schema` looks inert next to `name` and `parent`, and on DiffSchema it is the
-// caller's entire DDL body.
+// `query` looks inert next to `name` and `parent`, and on ListIssues it is free
+// text the caller wrote.
 //
 // This exists because the first sweep was done by reading, and reading missed
 // ListInstanceDatabase — whose request carries an entire Instance, and with it
@@ -1906,8 +1906,7 @@ var mcpDenialRequestsUnderReview = map[string]mcpDenialRequestReview{
 		"recorded: the caller's own proposed schema, which is the subject of the call",
 	},
 	v1connect.DatabaseServiceDiffSchemaProcedure: {
-		[]string{"changelog", "schema"},
-		"recorded: the caller's own proposed schema, or the changelog it named",
+		[]string{"changelog", "database"}, "recorded: resource names",
 	},
 	v1connect.DatabaseServiceGetSchemaStringProcedure: {
 		[]string{"metadata", "object", "schema", "type"},
@@ -1983,10 +1982,9 @@ var mcpDenialRequestsUnderReview = map[string]mcpDenialRequestReview{
 // — `page_token` is an opaque cursor on every method that has one, by
 // definition.
 //
-// Nothing else is exempt by name, and the near misses are the reason. `schema`
-// looks like vocabulary and is DiffSchema's entire DDL body; `query` looks like
-// `filter` and is free text the caller wrote. A field means whatever its own
-// RPC decided, so it is reviewed per method above.
+// Nothing else is exempt by name, and the near misses are the reason. `query`
+// looks like `filter` and is free text the caller wrote. A field means whatever
+// its own RPC decided, so it is reviewed per method above.
 var mcpAIPRequestFields = map[string]bool{
 	"name": true, "parent": true, "filter": true, "order_by": true,
 	"page_size": true, "page_token": true, "show_deleted": true, "view": true,

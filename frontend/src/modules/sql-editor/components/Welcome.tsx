@@ -1,4 +1,4 @@
-import { Database, FolderOpen, PlugZap, RotateCw } from "lucide-react";
+import { Database, FolderOpen, PlugZap } from "lucide-react";
 import {
   type MouseEvent as ReactMouseEvent,
   useEffect,
@@ -20,15 +20,14 @@ import {
   usePermissionCheck,
 } from "@/components/PermissionGuard";
 import { ProjectPageLayout } from "@/components/ProjectPageLayout";
-import { Alert, AlertActions } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useAppProject } from "@/hooks/useAppProject";
 import { useSqlEditorAgentOverlay } from "@/modules/sql-editor/hooks/useSqlEditorAgentOverlay";
 import {
@@ -142,7 +141,6 @@ export function Welcome({
     ["bb.instances.create"],
     project
   );
-  const [canConnect] = usePermissionCheck(["bb.sql.select"], project);
   const [canBrowseSavedQueries] = usePermissionCheck(
     ["bb.savedQueries.search"],
     project
@@ -376,11 +374,25 @@ export function Welcome({
     }
   };
 
+  const handleQueryDatabase = () => {
+    const tabs = getSQLEditorTabsState();
+    const editor = getSQLEditorEditorState();
+    if (
+      !projectName ||
+      !editor.projectContextReady ||
+      editor.project !== projectName ||
+      currentActorKey() !== actorKey ||
+      tabs.currentTabId
+    )
+      return;
+    tabs.addTab();
+    onChangeConnection();
+  };
+
   const handleSelectDatabase = (database: ProjectDatabase) => {
     const app = useAppStore.getState();
     const tabs = getSQLEditorTabsState();
     if (
-      !canConnect ||
       JSON.stringify([
         getSQLEditorEditorState().project,
         app.currentUser?.name,
@@ -421,22 +433,16 @@ export function Welcome({
   );
 
   const connectDatabaseAction = (
-    <PermissionGuard permissions={["bb.sql.select"]} project={project}>
-      <Button
-        type="button"
-        appearance={databaseState === "empty" ? "outline" : "solid"}
-        data-testid="connect-database"
-        disabled={
-          !canConnect ||
-          databaseState === "loading" ||
-          databaseState === "empty"
-        }
-        onClick={onChangeConnection}
-      >
-        <Database size={16} />
-        {t("sql-editor.landing.query-database")}
-      </Button>
-    </PermissionGuard>
+    <Button
+      type="button"
+      appearance={databaseState === "empty" ? "outline" : "solid"}
+      data-testid="connect-database"
+      disabled={databaseState === "loading" || databaseState === "empty"}
+      onClick={handleQueryDatabase}
+    >
+      <Database size={16} />
+      {t("sql-editor.landing.query-database")}
+    </Button>
   );
 
   return (
@@ -458,7 +464,7 @@ export function Welcome({
             <div className="min-w-0 flex-1 basis-full lg:basis-0">
               <h1
                 id={headingId}
-                className="max-w-full break-words text-2xl font-bold text-main"
+                className="max-w-full break-words text-2xl font-semibold text-main"
               >
                 {project?.title || t("common.loading")}
               </h1>
@@ -504,7 +510,7 @@ export function Welcome({
           workspaceLanding={workspaceLanding}
         />
         {navigationFailed && (
-          <Alert variant="warning">
+          <Alert variant="error">
             {t("sql-editor.landing.open-project-error")}
           </Alert>
         )}
@@ -531,7 +537,6 @@ export function Welcome({
                       .slice(0, 5)
                   : []
               }
-              canQuery={canConnect}
               onSelectDatabase={handleSelectDatabase}
               onBrowse={onChangeConnection}
             >
@@ -547,20 +552,21 @@ export function Welcome({
                     </p>
                   )}
                   {databaseState === "unavailable" && (
-                    <Alert variant="warning">
+                    <Alert
+                      className="mt-3"
+                      variant="error"
+                      actions={
+                        <AlertActions>
+                          <AlertRetryButton
+                            disabled={databaseDiscovery.pending}
+                            onClick={() => retryDatabaseDiscovery.current()}
+                          >
+                            {t("common.retry")}
+                          </AlertRetryButton>
+                        </AlertActions>
+                      }
+                    >
                       {t("sql-editor.database-discovery-unavailable")}
-                      <AlertActions>
-                        <Button
-                          type="button"
-                          size="sm"
-                          appearance="outline"
-                          disabled={databaseDiscovery.pending}
-                          onClick={() => retryDatabaseDiscovery.current()}
-                        >
-                          <RotateCw size={16} />
-                          {t("common.retry")}
-                        </Button>
-                      </AlertActions>
                     </Alert>
                   )}
                 </div>
@@ -575,22 +581,22 @@ export function Welcome({
             onViewAll={(trigger) => openSidebar("ACCESS", trigger)}
           />
         )}
-        <AlertDialog
+        <Dialog
           open={confirmSwitch}
           onOpenChange={(open) => {
             if (!open) resolveConfirmation(false);
           }}
         >
-          <AlertDialogContent>
-            <AlertDialogTitle>
+          <DialogContent className="max-w-lg">
+            <DialogTitle>
               {t("sql-editor.landing.unsaved-projectless-title")}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
+            </DialogTitle>
+            <DialogDescription>
               {retainedProjectName
                 ? `${t("sql-editor.tab.unsaved-changes")} ${t("common.leave-without-saving")}`
                 : t("sql-editor.landing.unsaved-projectless-description")}
-            </AlertDialogDescription>
-            <AlertDialogFooter>
+            </DialogDescription>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
               <Button
                 appearance="outline"
                 onClick={() => resolveConfirmation(false)}
@@ -603,9 +609,9 @@ export function Welcome({
               >
                 {t("sql-editor.landing.discard-and-open-project")}
               </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+            </div>
+          </DialogContent>
+        </Dialog>
       </ProjectPageLayout>
     </section>
   );

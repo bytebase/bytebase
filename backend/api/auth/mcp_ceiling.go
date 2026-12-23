@@ -8,6 +8,7 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // MCPCeilingVerdict is what a read of a workspace's MCP capability ceiling
@@ -44,7 +45,7 @@ func (v MCPCeilingVerdict) IsPolicy() bool {
 	}
 }
 
-// ClassifyMCPCeiling turns the result of store.GetMCPSettingsUncached into the
+// ClassifyMCPCeiling turns the result of store.GetMCPSettings into the
 // verdict its caller acts on. Everything this build cannot act on refuses; what
 // the split decides is the message and the audit row. A value nobody can
 // interpret never succeeds on retry; an outage may.
@@ -55,7 +56,7 @@ func ClassifyMCPCeiling(settings *storepb.MCPSetting, err error) MCPCeilingVerdi
 	if settings == nil {
 		return MCPCeilingUnavailable
 	}
-	switch settings.Capability {
+	switch store.MCPMode(settings) {
 	case storepb.MCPSetting_DISABLED:
 		return MCPCeilingDisabled
 	case storepb.MCPSetting_READ_ONLY, storepb.MCPSetting_READ_WRITE:
@@ -67,6 +68,16 @@ func ClassifyMCPCeiling(settings *storepb.MCPSetting, err error) MCPCeilingVerdi
 
 // MCPCeilingLocation is where an admin changes the ceiling; every refusal names it.
 const MCPCeilingLocation = "Integration > MCP > Access policy"
+
+// MCPProjectLimitNoteHeader is on an internal API response whose list leaves
+// out projects MCP may not reach. Its value is the sentence that tells the
+// agent so.
+const MCPProjectLimitNoteHeader = "X-Bytebase-Mcp-Project-Limit-Note"
+
+// MCPHiddenNameHeader is on an internal API response once per item its list
+// left out, holding the item's resource name, path-escaped. The MCP tools read
+// it to decide; it never goes to the agent.
+const MCPHiddenNameHeader = "X-Bytebase-Mcp-Hidden-Name"
 
 // Refusal is what a door tells the caller it is refusing: what is wrong with
 // this workspace's ceiling, and what an admin does about it. Empty for
@@ -170,7 +181,8 @@ func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, proce
 	default:
 		return &MCPCeilingRefusal{Verdict: verdict, Reason: fmt.Sprintf("%s is refused: %s", procedure, verdict.Refusal())}
 	}
-	served, known := mcpServingClasses[settings.Capability]
+	mode := store.MCPMode(settings)
+	served, known := mcpServingClasses[mode]
 	if !known {
 		// Unreachable: a capability no mode serves is MCPCeilingUnserved, which
 		// the switch above already refused. Kept because the serving table and
@@ -185,7 +197,7 @@ func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, proce
 		"%s is a %v method and this workspace's MCP capability ceiling is %v, which serves %s. "+
 			"Ask a workspace admin to raise the MCP ceiling under %s, "+
 			"or perform this action signed in to the Bytebase console instead",
-		procedure, class, settings.Capability, describeServedClasses(served), MCPCeilingLocation)}
+		procedure, class, mode, describeServedClasses(served), MCPCeilingLocation)}
 }
 
 // describeServedClasses renders a mode's serving list for a denial message.

@@ -133,8 +133,7 @@ describe("AccessGrantActions", () => {
       expect(popup).toBeVisible();
       nowMs = deadlineMs;
       await waitFor(
-        () => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-        { timeout: 3_000 }
+        () => expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       );
       expect(
         screen.queryByRole("button", { name: "common.more" })
@@ -287,28 +286,31 @@ describe("AccessGrantActions", () => {
     );
   });
 
-  test("retains a failed confirmation and permits retry", async () => {
-    const onRevoke = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("Request failed"))
-      .mockResolvedValueOnce(undefined);
-    renderActions({ onRevoke });
-    const popup = await openConfirmation("sql-editor.revoke-access");
-    fireEvent.click(
-      within(popup).getByRole("button", { name: "sql-editor.revoke-access" })
-    );
-    expect(await within(popup).findByRole("alert")).toHaveTextContent(
-      "Request failed"
-    );
-    expect(popup).toBeVisible();
-    const retry = within(popup).getByRole("button", {
-      name: "sql-editor.revoke-access",
-    });
-    expect(retry).toBeEnabled();
-    fireEvent.click(retry);
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    );
-    expect(onRevoke).toHaveBeenCalledTimes(2);
-  });
+  test.each([
+    { status: "ACTIVE", action: "revoke" },
+    { status: "REVOKED", action: "activate" },
+  ] as const)(
+    "keeps long $action failures and retry inside a scrollable confirmation",
+    async ({ status, action }) => {
+      const message = `Request failed: ${"a".repeat(240)}`;
+      const submit = vi.fn().mockRejectedValueOnce(new Error(message))
+        .mockResolvedValueOnce(undefined);
+      renderActions({
+        status,
+        ...(action === "revoke" ? { onRevoke: submit } : { onActivate: submit }),
+      });
+      const label = `sql-editor.${action}-access`;
+      const popup = await openConfirmation(label);
+      const confirm = within(popup).getByRole("button", { name: label });
+      fireEvent.click(confirm);
+      const failure = await within(popup).findByRole("alert");
+      expect(failure).toHaveTextContent(message);
+      expect(popup).toHaveClass("max-h-[var(--available-height)]", "overflow-y-auto");
+      expect(failure).not.toHaveClass("overflow-y-auto");
+      expect(confirm).toBeEnabled();
+      fireEvent.click(confirm);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(submit).toHaveBeenCalledTimes(2);
+    }
+  );
 });

@@ -1,14 +1,14 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { cloneDeep, isEqual } from "lodash-es";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createBehaviorMetric } from "@/app/analytics/behavior";
 import { behaviorAnalytics } from "@/app/analytics/provider";
 import { router } from "@/app/router";
 import { INSTANCE_ROUTE_DETAIL } from "@/app/router/handles";
 import { useHasInvalidSecretInputs } from "@/components/SecretInput";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import {
   PREPARE_DATABASE_PRODUCT_INTRO,
   PREPARE_DATABASE_TRANSFER_TIP,
@@ -34,15 +34,16 @@ import {
   engineNameV1,
   extractInstanceResourceName,
 } from "@/utils";
+import { capacityFromError } from "@/utils/capacity";
 import { extractGrpcErrorMessage } from "@/utils/connect";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "../ui/dialog";
 import { StickyActionFooter } from "../ui/sticky-action-footer";
 import { isIAMAuthentication } from "./authentication";
 import {
@@ -144,9 +145,16 @@ export function InstanceFormButtons({
       message: "",
       failureCategory: "unknown",
     });
-  const [connectionFailureResolver, setConnectionFailureResolver] = useState<
+  const connectionFailureResolver = useRef<
     ((confirmed: boolean) => void) | undefined
-  >();
+  >(undefined);
+  useEffect(
+    () => () => {
+      connectionFailureResolver.current?.(false);
+      connectionFailureResolver.current = undefined;
+    },
+    [instance?.name, parent]
+  );
   const [testConnectionFailure, setTestConnectionFailure] = useState<
     ConnectionFailureDialogState | undefined
   >();
@@ -236,8 +244,8 @@ export function InstanceFormButtons({
       message: "",
       failureCategory: "unknown",
     });
-    connectionFailureResolver?.(confirmed);
-    setConnectionFailureResolver(undefined);
+    connectionFailureResolver.current?.(confirmed);
+    connectionFailureResolver.current = undefined;
   };
 
   const confirmContinueWithConnectionFailure = async (
@@ -245,12 +253,13 @@ export function InstanceFormButtons({
     failureCategory: ConnectionFailureCategory
   ): Promise<boolean> => {
     return await new Promise<boolean>((resolve) => {
+      connectionFailureResolver.current?.(false);
       setConnectionFailureDialogState({
         open: true,
         message,
         failureCategory,
       });
-      setConnectionFailureResolver(() => resolve);
+      connectionFailureResolver.current = resolve;
     });
   };
 
@@ -297,6 +306,8 @@ export function InstanceFormButtons({
         .getState()
         .createInstance(payload, false, parent ? { parent } : undefined);
     } catch (error) {
+      // The quota notification already explains recovery without exposing connection details.
+      if (capacityFromError(error)) return;
       setCreateFailure({
         message: extractGrpcErrorMessage(error),
         failureCode: getSafeConnectFailureCode(error),
@@ -586,29 +597,32 @@ export function InstanceFormButtons({
         <ConnectionRecovery
           category={testConnectionFailure.failureCategory}
           className="max-w-3xl"
+          evidence={
+            <p
+              className="mt-2 whitespace-pre-wrap wrap-anywhere text-main"
+              data-agent-sensitive
+            >
+              {testConnectionFailure.message}
+            </p>
+          }
+          actions={
+            onAskAgent ? (
+              <AgentHelpButton
+                size="md"
+                onClick={() =>
+                  askAgentAboutFailure(
+                    "connection test",
+                    testConnectionFailure.failureCategory,
+                    undefined,
+                    testConnectionFailure.message
+                  )
+                }
+              >
+                {t("instance.ask-agent-about-error")}
+              </AgentHelpButton>
+            ) : undefined
+          }
         />
-        <p
-          className="mt-2 whitespace-pre-wrap break-all text-sm text-error"
-          data-agent-sensitive
-        >
-          {testConnectionFailure.message}
-        </p>
-        {onAskAgent && (
-          <AgentHelpButton
-            size="md"
-            className="mt-3"
-            onClick={() =>
-              askAgentAboutFailure(
-                "connection test",
-                testConnectionFailure.failureCategory,
-                undefined,
-                testConnectionFailure.message
-              )
-            }
-          >
-            {t("instance.ask-agent-about-error")}
-          </AgentHelpButton>
-        )}
       </div>
     </div>
   );
@@ -619,24 +633,26 @@ export function InstanceFormButtons({
         variant="error"
         title={t("instance.create-failed")}
         description={<span data-agent-sensitive>{createFailure.message}</span>}
-      >
-        {onAskAgent && (
-          <AgentHelpButton
-            size="md"
-            className="mt-3"
-            onClick={() =>
-              askAgentAboutFailure(
-                "instance creation",
-                undefined,
-                createFailure.failureCode,
-                createFailure.message
-              )
-            }
-          >
-            {t("instance.ask-agent-about-error")}
-          </AgentHelpButton>
-        )}
-      </Alert>
+        actions={
+          onAskAgent ? (
+            <AlertActions>
+              <AgentHelpButton
+                size="md"
+                onClick={() =>
+                  askAgentAboutFailure(
+                    "instance creation",
+                    undefined,
+                    createFailure.failureCode,
+                    createFailure.message
+                  )
+                }
+              >
+                {t("instance.ask-agent-about-error")}
+              </AgentHelpButton>
+            </AlertActions>
+          ) : undefined
+        }
+      />
     </div>
   );
 
@@ -646,7 +662,7 @@ export function InstanceFormButtons({
   };
 
   const connectionFailureDialog = (
-    <AlertDialog
+    <Dialog
       open={connectionFailureDialogState.open}
       onOpenChange={(next) => {
         if (!next) {
@@ -654,36 +670,40 @@ export function InstanceFormButtons({
         }
       }}
     >
-      <AlertDialogContent className="max-w-2xl">
-        <AlertDialogTitle>
-          {t("instance.failed-to-connect-instance")}
-        </AlertDialogTitle>
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-2xl max-h-[calc(100dvh-2rem)]">
+        <DialogTitle>{t("instance.failed-to-connect-instance")}</DialogTitle>
         <ConnectionRecovery
           category={connectionFailureDialogState.failureCategory}
-          className="my-2"
-        />
-        <AlertDialogDescription className="whitespace-pre-wrap break-all">
-          {t("instance.unable-to-connect", {
-            0: connectionFailureDialogState.message,
-          })}
-        </AlertDialogDescription>
-        <AlertDialogFooter>
-          {onAskAgent && (
-            <AgentHelpButton
-              size="md"
-              onClick={() => {
-                closeConnectionFailureDialog(false);
-                askAgentAboutFailure(
-                  "connection test",
-                  connectionFailureDialogState.failureCategory,
-                  undefined,
-                  connectionFailureDialogState.message
-                );
-              }}
+          className="mt-4"
+          evidence={
+            <DialogDescription
+              className="mt-2 whitespace-pre-wrap wrap-anywhere text-main"
+              data-agent-sensitive
             >
-              {t("instance.ask-agent-about-error")}
-            </AgentHelpButton>
-          )}
+              {t("instance.unable-to-connect", {
+                0: connectionFailureDialogState.message,
+              })}
+            </DialogDescription>
+          }
+          actions={
+            onAskAgent ? (
+              <AgentHelpButton
+                onClick={() => {
+                  closeConnectionFailureDialog(false);
+                  askAgentAboutFailure(
+                    "connection test",
+                    connectionFailureDialogState.failureCategory,
+                    undefined,
+                    connectionFailureDialogState.message
+                  );
+                }}
+              >
+                {t("instance.ask-agent-about-error")}
+              </AgentHelpButton>
+            ) : undefined
+          }
+        />
+        <DialogFooter>
           <Button
             appearance="outline"
             onClick={() => closeConnectionFailureDialog(false)}
@@ -693,9 +713,9 @@ export function InstanceFormButtons({
           <Button onClick={() => closeConnectionFailureDialog(true)}>
             {t("common.continue-anyway")}
           </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 
   if (isCreating) {

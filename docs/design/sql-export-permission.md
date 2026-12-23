@@ -165,13 +165,12 @@ not cover it. `EXPLAIN ANALYZE` checks its statement, so its reads require `bb.s
 
 On engines that classify statements, DML and DDL keep their own permissions, so `Export` does
 not become a way to change data. This matters on MySQL, where `Export` skips read-only
-validation (`sql_service.go:1180`). Engines with neither statement classification nor a
-validator are an existing exception: on Databricks, a write produces no spans and passes the
-database-level select check through both `Query` and `Export` today
-(`docs/design/mcp-capability-ladder.md:160`). Under this design `Export` checks `bb.sql.export`
-there, so an export-only custom role can run such a write through `Export`, as a select role can
-today. For an MCP session, `Export` refuses every statement Bytebase cannot show is a read,
-Databricks included (`mcp_sql_write.go`). The console keeps the exception.
+validation (`sql_service.go:1180`). Where `Query` or `Export` runs the read-only gate, it refuses a
+statement `classifyRead` (`query_statement_classification.go`) does not show to be a read: the
+engine's validator decides, or its spans where it has none, and a statement neither can classify
+is refused.
+Databricks used to be an exception, with neither, so a write passed the database-level select
+check; it now registers a validator.
 
 The CEL input is unchanged: database, schema and table per source column (`sql_service.go:1756`),
 and the database-level fallback. `hasDatabaseAccessRights` strips the environment condition for

@@ -84,8 +84,8 @@ vi.mock("@/api", () => ({
 }));
 
 vi.mock("@/components/RouterLink", () => ({
-  RouterLink: ({ children, to }: { children: ReactNode; to: unknown }) => (
-    <a href="#" data-route={JSON.stringify(to)}>{children}</a>
+  RouterLink: ({ children, to, className }: { children: ReactNode; to: unknown; className?: string }) => (
+    <a href="#" className={className} data-route={JSON.stringify(to)}>{children}</a>
   ),
 }));
 
@@ -602,7 +602,7 @@ describe("LandingPage", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByText("landing.quick-link.yours")).toBeVisible();
     expect(screen.getByText("settings.sidebar.general")).toBeVisible();
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "project.home.ask-ai" })
     ).not.toBeInTheDocument();
@@ -642,7 +642,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toHaveTextContent(
       "@Orders"
     );
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(screen.queryByTestId("agent-project-reference")).toBeNull();
     expect(screen.getByTestId("landing-starter-primary")).toBeVisible();
     expect(mocks.queueUserMessage).not.toHaveBeenCalled();
@@ -685,7 +685,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toHaveTextContent(
       "@orders (primary)"
     );
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(mocks.queueUserMessage).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
@@ -720,7 +720,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
 
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(screen.getByTestId("landing-starter-primary")).toBeVisible();
     expect(mocks.queueUserMessage).toHaveBeenLastCalledWith({
       chatId: "workspace-chat",
@@ -794,7 +794,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toBeNull();
     expect(screen.queryByRole("button", { name: "Select Orders project" })).toBeNull();
     expect(screen.getByRole("button", { name: "agent.send" })).toBeDisabled();
-    expect(screen.getByText("agent.context: Other workspace")).toBeVisible();
+    expect(screen.getByTitle("Other workspace")).toBeVisible();
 
     fireEvent.change(newPrompt, { target: { value: "Show workspace status" } });
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
@@ -943,8 +943,8 @@ describe("LandingPage", () => {
     );
     expect(screen.queryByText("agent.input-keyboard-hint")).not.toBeInTheDocument();
     expect(
-      screen.getByText("agent.context: Acme workspace").parentElement?.parentElement
-    ).toHaveClass("items-end");
+      screen.getByTitle("Acme workspace").closest("[data-agent-composer-footer]")
+    ).toHaveClass("flex-nowrap", "items-center");
     fireEvent.change(prompt, { target: { value: "Workspace\nprojects" } });
 
     expect(fireEvent.keyDown(prompt, { key: "Enter", shiftKey: true })).toBe(true);
@@ -965,6 +965,12 @@ describe("LandingPage", () => {
     expect(screen.queryByRole("button", { name: "agent.send" })).not.toBeInTheDocument();
     expect(screen.getByText("landing.ai-setup.description")).toBeVisible();
     const configure = screen.getByRole("link", { name: "landing.ai-setup.action" });
+    const notice = screen.getByRole("region", { name: "landing.ai-setup.title" });
+    expect(notice).toHaveClass("bg-info/10", "border-info/40");
+    expect(notice.querySelector(":scope > svg")).toHaveClass("size-5", "lucide-info");
+    expect(notice.querySelector('[data-slot="alert-footer"]')).toContainElement(configure);
+    expect(configure).toHaveClass("border-control-border", "bg-background", "min-h-7", "whitespace-normal");
+    expect(configure).not.toHaveClass("bg-primary");
     expect(JSON.parse(configure.getAttribute("data-route")!)).toEqual({
       name: SETTING_ROUTE_WORKSPACE_GENERAL,
       hash: "#ai-assistant",

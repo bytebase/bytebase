@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/alexmullins/zip"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -22,7 +23,24 @@ func TestSQLExportMatchesQueryMasking(t *testing.T) {
 	a := require.New(t)
 	ctl, ctx := startWorkspace(context.Background(), t)
 
-	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	// Clear the workspace's seeded default masking rules so the legacy column-level
+	// MD5Mask semantic type fallback applies directly (non-idempotent hash check).
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	a.NoError(err)
+	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+		Policy: &v1pb.Policy{
+			Name: workspace.Msg.Name + "/policies/masking_rule",
+			Type: v1pb.PolicyType_MASKING_RULE,
+			Policy: &v1pb.Policy_MaskingRulePolicy{
+				MaskingRulePolicy: &v1pb.MaskingRulePolicy{},
+			},
+		},
+		AllowMissing: true,
+		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
+	}))
+	a.NoError(err)
+
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_SEMANTIC_TYPES.String(),

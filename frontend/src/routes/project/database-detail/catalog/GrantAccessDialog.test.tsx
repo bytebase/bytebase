@@ -55,6 +55,7 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock("react-i18next", () => ({
+  initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({
     t: (key: string) => key,
   }),
@@ -263,12 +264,14 @@ vi.mock("@/stores/app", () => ({
     (
       selector: (state: {
         settingsByName: Record<string, unknown>;
+        getSettingByName: () => unknown;
         hasInstanceFeature: () => boolean;
         workspaceResourceName: () => string;
       }) => unknown
     ) =>
       selector({
         settingsByName: {},
+        getSettingByName: () => undefined,
         hasInstanceFeature: () => mocks.featureToRef().value,
         workspaceResourceName: () => "workspaces/default",
       }),
@@ -431,6 +434,9 @@ describe("GrantAccessDialog", () => {
     const { container, unmount } = renderGrantAccessDialog();
     await flush();
 
+    const notice = container.querySelector('[data-testid="feature-attention"]')?.parentElement;
+    expect(notice).toHaveClass("mt-4", "empty:hidden");
+    expect(notice?.nextElementSibling).toHaveClass("mt-4", "gap-y-8");
     expect(getResourceModeRadios(container)).toHaveLength(3);
     expect(selectedResourceMode(container)).toBe("SELECT");
     expect(isResourceModeDisabled(container, "ALL")).toBe(true);

@@ -1,9 +1,35 @@
 // @vitest-environment node
 import { create } from "@bufbuild/protobuf";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { ExprSchema as ConditionExprSchema } from "@/types/proto-es/google/type/expr_pb";
 import { BindingSchema } from "@/types/proto-es/v1/iam_policy_pb";
-import { groupProjectRoleBindings } from "./memberBindings";
+import type * as Utils from "@/utils";
+import { getMemberBinding, groupProjectRoleBindings } from "./memberBindings";
+
+const mocks = vi.hoisted(() => ({ permissions: new Set<string>() }));
+vi.mock("@/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof Utils>()),
+  hasWorkspacePermissionV2: (permission: string) =>
+    mocks.permissions.has(permission),
+}));
+
+describe("getMemberBinding", () => {
+  afterEach(() => mocks.permissions.clear());
+
+  test.each([
+    { permission: "bb.users.list", pending: true },
+    { permission: "bb.users.get", pending: false },
+  ])(
+    "an unresolved member is pending with $permission: $pending",
+    ({ permission, pending }) => {
+      mocks.permissions.add(permission);
+      expect(getMemberBinding("user:invited@example.com", "")).toMatchObject({
+        title: "invited@example.com",
+        pending,
+      });
+    }
+  );
+});
 
 describe("groupProjectRoleBindings", () => {
   test("groups repeated roles without dropping distinct bindings", () => {

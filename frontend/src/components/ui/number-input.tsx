@@ -9,11 +9,11 @@ import { type ControlSize, controlSizeStyle } from "./styles.stylex";
 // the regular Input at every size.
 const numberInputClasses = cva(
   cn(
-    "flex w-full rounded-xs border border-control-border bg-transparent text-main transition-colors",
+    "flex w-full rounded-xs border border-control-outline bg-transparent text-main transition-colors",
     "placeholder:text-control-placeholder",
-    "focus:outline-hidden",
+    "focus:outline-hidden focus:ring-2 focus:ring-accent focus:ring-offset-1",
     "disabled:cursor-not-allowed disabled:bg-control-bg disabled:opacity-50",
-    "read-only:cursor-default read-only:bg-control-bg read-only:focus:ring-0 read-only:focus:border-control-border"
+    "read-only:cursor-default read-only:bg-control-bg"
   )
 );
 

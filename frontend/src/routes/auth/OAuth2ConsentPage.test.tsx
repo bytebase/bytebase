@@ -1,3 +1,4 @@
+import { within } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -200,11 +201,9 @@ describe("OAuth2ConsentPage", () => {
     );
     render();
     await flushPromises();
-    // The component now resolves error text via the i18n key. Our t() mock
-    // returns the key as-is, so we assert on the key rather than English.
-    expect(container.textContent).toContain(
-      "oauth2.consent.error-missing-params"
-    );
+    const error = container.querySelector('[role="alert"]');
+    expect(error).toHaveTextContent("oauth2.consent.error-missing-params");
+    expect(error?.querySelector('[data-slot="alert-footer"] button')).toHaveTextContent("common.go-back");
     unmount();
   });
 
@@ -687,14 +686,30 @@ describe("OAuth2ConsentPage", () => {
     expect(container.textContent).not.toContain("oauth2.consent.allow-access");
     expect(container.querySelector('form[method="POST"]')).toBeNull();
 
-    // The default mock resolves, so the retry reaches a ceiling and the page
-    // becomes the ordinary consent card — the failure was not terminal.
-    const retry = [...container.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("oauth2.consent.mcp.undisclosed.unknown.retry")
+    const alert = within(container).getByRole("alert");
+    const policyGroup = alert.parentElement;
+    expect(policyGroup).toHaveClass("gap-4");
+    expect(alert.previousElementSibling).toHaveTextContent("oauth2.consent.workspace-label");
+    expect(alert.nextElementSibling).toHaveTextContent("oauth2.consent.mcp.undisclosed.policy-label");
+    const retry = within(alert).getByRole("button", {
+      name: "oauth2.consent.mcp.undisclosed.unknown.retry",
+    });
+    expect(retry.closest('[data-slot="alert-actions"]')?.parentElement).toHaveAttribute(
+      "data-slot",
+      "alert-footer"
     );
-    expect(retry).toBeDefined();
+    expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw");
+    const close = within(container).getByRole("button", { name: "common.close" });
+    expect(close.parentElement).toHaveClass("gap-6");
+    expect(close.previousElementSibling).toBe(policyGroup);
+
+    const pending = Promise.withResolvers<{ mcpSetting: { capability: number } }>();
+    mocks.refreshServerInfo.mockReturnValueOnce(pending.promise);
+    act(() => retry.click());
+    expect(retry).toBeDisabled();
+    expect(close).toBeDisabled();
     await act(async () => {
-      retry?.click();
+      pending.resolve({ mcpSetting: { capability: 3 } });
     });
     await flushPromises();
     expect(container.textContent).toContain("settings.mcp.ladder.row.read-databases.title");
@@ -727,6 +742,7 @@ describe("OAuth2ConsentPage", () => {
     expect(container.textContent).not.toContain(
       "oauth2.consent.mcp.undisclosed.undisclosable.retry"
     );
+    expect(within(container).getByRole("alert").querySelector('[data-slot="alert-footer"]')).toBeNull();
     unmount();
   });
 

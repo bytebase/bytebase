@@ -8,7 +8,6 @@ import (
 	omnidriver "github.com/bytebase/omni/driver"
 	"github.com/stretchr/testify/require"
 
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
@@ -20,25 +19,6 @@ type fakeBinlogDriver struct {
 
 func (d *fakeBinlogDriver) BinlogAccess(context.Context) (omnidriver.BinlogAccess, error) {
 	return d.access, d.err
-}
-
-func TestSupportsEngine(t *testing.T) {
-	tests := map[storepb.Engine]bool{
-		storepb.Engine_MYSQL:              true,
-		storepb.Engine_MARIADB:            true,
-		storepb.Engine_TIDB:               false,
-		storepb.Engine_OCEANBASE:          false,
-		storepb.Engine_STARROCKS:          false,
-		storepb.Engine_POSTGRES:           false,
-		storepb.Engine_SPANNER:            false,
-		storepb.Engine_COCKROACHDB:        false,
-		storepb.Engine_ENGINE_UNSPECIFIED: false,
-	}
-	for engine, want := range tests {
-		t.Run(engine.String(), func(t *testing.T) {
-			require.Equal(t, want, SupportsEngine(engine))
-		})
-	}
 }
 
 func TestValidateBinlogAccess(t *testing.T) {

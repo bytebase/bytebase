@@ -33,7 +33,7 @@ func TestLiveSharePoint(t *testing.T) {
 	folderName := "bytebase-live-test " + time.Now().UTC().Format("20060102T150405Z")
 	files := []File{
 		{Name: "statement.sql", Content: []byte("SELECT 1;\n")},
-		{Name: "result.csv", Content: bytes.Repeat([]byte("a,b\n"), uploadChunkSize/4+1)},
+		{Name: "result.csv", Content: bytes.Repeat([]byte("a,b\n"), UploadChunkSize/4+1)},
 	}
 	folder, err := client.Upload(ctx, loc, folderName, files)
 	require.NoError(t, err)

@@ -2,9 +2,11 @@ package drivers
 
 import (
 	"context"
+	"io"
 	"testing"
 
 	odriver "github.com/bytebase/omni/driver"
+	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 )
@@ -19,14 +21,21 @@ type fakeDriver struct {
 	execScript string
 	execOpts   odriver.ExecuteOptions
 	execFn     func(script string, opts odriver.ExecuteOptions) (int64, error)
-	pingErr    error
 	sessionErr error
 	closed     bool
 }
 
-func (f *fakeDriver) Ping(context.Context) error { return f.pingErr }
+func (*fakeDriver) Ping(context.Context) error { return nil }
 func (f *fakeDriver) Close() error {
 	f.closed = true
+	return nil
+}
+
+func (*fakeDriver) SyncInstance(context.Context) (*odriver.Instance, error) { return nil, nil }
+func (*fakeDriver) SyncDatabase(context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
+	return nil, nil
+}
+func (*fakeDriver) Dump(context.Context, io.Writer, *metadatapb.DatabaseSchemaMetadata) error {
 	return nil
 }
 
@@ -78,7 +87,7 @@ func (s *fakeSession) Close() error {
 	return nil
 }
 
-// fakeOmni is a Driver over the fake with the spec under test.
-func fakeOmni(s spec, f odriver.Driver) *Driver {
-	return &Driver{spec: s, Driver: f}
+// fakeOmni is a Driver over the fake.
+func fakeOmni(f odriver.Driver) *Driver {
+	return &Driver{Driver: f}
 }

@@ -243,9 +243,7 @@ function SchemaEditorSheetBody({
         }
       >
         <div className="flex min-w-0 items-center gap-x-3">
-          <SheetTitle className="text-base font-semibold">
-            {t("schema-editor.self")}
-          </SheetTitle>
+          <SheetTitle>{t("schema-editor.self")}</SheetTitle>
           {databaseNames.length > 1 && (
             <div className="flex min-w-0 items-center gap-x-2">
               <span className="shrink-0 text-xs text-control-light">

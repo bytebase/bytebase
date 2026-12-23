@@ -152,7 +152,9 @@ export function RevisionDetailPanel({
           {revision.taskRun ? (
             <div className="flex flex-col gap-y-2">
               <div className="flex items-center justify-between">
-                <p className="text-lg text-main">{t("issue.task-run.logs")}</p>
+                <p className="text-base font-semibold text-main">
+                  {t("issue.task-run.logs")}
+                </p>
                 {taskFullLink ? (
                   <RouterLink
                     to={{ path: taskFullLink }}
@@ -168,14 +170,20 @@ export function RevisionDetailPanel({
           ) : null}
 
           <div className="flex flex-col gap-y-2">
-            <p className="flex items-center gap-x-2 text-lg text-main">
+            <p className="flex items-center gap-x-2 text-base font-semibold text-main">
               {t("common.statement")}
               {formattedStatementSize ? (
                 <span className="text-sm font-normal text-control-light">
                   ({formattedStatementSize})
                 </span>
               ) : null}
-              {statement ? <CopyButton content={statement} /> : null}
+              {statement ? (
+                <CopyButton
+                  content={statement}
+                  size="sm"
+                  label={t("common.copy-sql")}
+                />
+              ) : null}
             </p>
             {withheld && !statement ? (
               <Alert variant="info" description={withheldMessage} />

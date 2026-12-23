@@ -13,11 +13,14 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -62,6 +65,127 @@ func TestSampleInstanceLifecycleHooksWrapMetadataUpdate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, manager.validateCalls)
 	require.Equal(t, []bool{true, false}, manager.lifecycleCalls)
+}
+
+func TestArchiveInstanceRejectsActiveTaskRuns(t *testing.T) {
+	t.Parallel()
+	ctx, stores, projectID, instanceID, _ := setupProjectInstanceLifecycleAPITest(t)
+	service := &InstanceService{store: stores, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	name := common.FormatProjectInstance(projectID, instanceID)
+	// The restore needs an instance that takes no license seat.
+	_, err := stores.UpdateInstance(ctx, &store.UpdateInstanceMessage{
+		ResourceID: &instanceID,
+		Workspace:  "default",
+		Metadata: &storepb.Instance{
+			DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
+		},
+	})
+	require.NoError(t, err)
+	setStatus := createInstanceTaskRun(ctx, t, stores, projectID, instanceID)
+	requireRejected := func(err error) {
+		t.Helper()
+		require.Error(t, err)
+		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	}
+	requireState := func(state v1pb.State) {
+		t.Helper()
+		got, err := service.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: name}))
+		require.NoError(t, err)
+		require.Equal(t, state, got.Msg.State)
+	}
+
+	for _, status := range []string{"PENDING", "AVAILABLE", "RUNNING"} {
+		setStatus(status)
+		_, err := service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: name}))
+		requireRejected(err)
+		requireState(v1pb.State_ACTIVE)
+	}
+
+	setStatus("CANCELED")
+	_, err = service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: name}))
+	require.NoError(t, err)
+	requireState(v1pb.State_DELETED)
+
+	// Legacy data may contain an active task run on an already archived
+	// instance. Restoration must not make that work runnable without an
+	// explicit cancel-and-retry decision from the user.
+	setStatus("PENDING")
+	_, err = service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: name}))
+	requireRejected(err)
+	_, err = service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: name}))
+	requireRejected(err)
+	requireState(v1pb.State_DELETED)
+
+	setStatus("CANCELED")
+	restored, err := service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: name}))
+	require.NoError(t, err)
+	require.Equal(t, v1pb.State_ACTIVE, restored.Msg.State)
+}
+
+func TestForceArchiveInstanceRejectsActiveTaskRunsWithoutTransferringDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores, projectID, _, _ := setupProjectInstanceLifecycleAPITest(t)
+	service := &InstanceService{store: stores, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	instanceID, databaseName := "workspace-instance", "db-a"
+	defaultProjectID := common.DefaultProjectID("default")
+	_, err := stores.GetDB().ExecContext(ctx, `
+		INSERT INTO project (resource_id, workspace, name) VALUES ($1, 'default', 'Default')
+	`, defaultProjectID)
+	require.NoError(t, err)
+	_, err = stores.CreateInstance(ctx, &store.InstanceMessage{
+		ResourceID: instanceID,
+		Workspace:  "default",
+		Metadata: &storepb.Instance{
+			DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
+		},
+	})
+	require.NoError(t, err)
+	_, err = stores.UpsertDatabase(ctx, &store.DatabaseMessage{
+		InstanceID:   instanceID,
+		DatabaseName: databaseName,
+		ProjectID:    projectID,
+		Metadata:     &storepb.DatabaseMetadata{},
+	})
+	require.NoError(t, err)
+	setStatus := createInstanceTaskRun(ctx, t, stores, projectID, instanceID)
+	requireDatabaseProject := func(want string) {
+		t.Helper()
+		var got string
+		require.NoError(t, stores.GetDB().QueryRowContext(ctx, `
+			SELECT project FROM db WHERE instance = $1 AND name = $2
+		`, instanceID, databaseName).Scan(&got))
+		require.Equal(t, want, got)
+	}
+	request := &v1pb.DeleteInstanceRequest{Name: common.FormatInstance(instanceID), Force: true}
+
+	setStatus("RUNNING")
+	_, err = service.DeleteInstance(ctx, connect.NewRequest(request))
+	require.Error(t, err)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	requireDatabaseProject(projectID)
+
+	setStatus("CANCELED")
+	_, err = service.DeleteInstance(ctx, connect.NewRequest(request))
+	require.NoError(t, err)
+	requireDatabaseProject(defaultProjectID)
+}
+
+// createInstanceTaskRun creates a pending task run on the instance and returns a
+// function that sets its status.
+func createInstanceTaskRun(ctx context.Context, t *testing.T, stores *store.Store, projectID, instanceID string) func(status string) {
+	t.Helper()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		_, err := stores.GetDB().ExecContext(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	exec(`INSERT INTO plan (id, creator, project, name, description) VALUES (101, 'creator@example.com', $1, 'Plan', '')`, projectID)
+	exec(`INSERT INTO task (id, project, plan_id, instance, type) VALUES (101, $1, 101, $2, 'DATABASE_CREATE')`, projectID, instanceID)
+	exec(`INSERT INTO task_run (id, project, task_id, attempt, status) VALUES (101, $1, 101, 0, 'PENDING')`, projectID)
+	return func(status string) {
+		t.Helper()
+		exec(`UPDATE task_run SET status = $1 WHERE project = $2 AND id = 101`, status, projectID)
+	}
 }
 
 func TestSampleProjectInstanceConnectErrorMapsUnknownFailure(t *testing.T) {
@@ -519,4 +643,70 @@ func setupProjectInstanceLifecycleAPITest(t *testing.T) (context.Context, *store
 	})
 	require.NoError(t, err)
 	return ctx, stores, projectID, instanceID, databaseName
+}
+
+type batchSyncTestDriver struct {
+	db.Driver
+	err error
+}
+
+func (*batchSyncTestDriver) Close(context.Context) error { return nil }
+
+func (d *batchSyncTestDriver) SyncInstance(context.Context) (*db.InstanceMetadata, error) {
+	return &db.InstanceMetadata{}, d.err
+}
+
+func TestBatchSyncInstancesContinuesAfterFailure(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := metadataDB.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A');
+	`)
+	require.NoError(t, err)
+
+	instanceIDs := []string{"first", "bad", "last"}
+	request := &v1pb.BatchSyncInstancesRequest{Parent: new("projects/project-a")}
+	for _, instanceID := range instanceIDs {
+		_, err := stores.CreateInstance(ctx, &store.InstanceMessage{
+			ResourceID: instanceID,
+			Workspace:  "default",
+			ProjectID:  new("project-a"),
+			Metadata:   &storepb.Instance{DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		})
+		require.NoError(t, err)
+		request.Requests = append(request.Requests, &v1pb.SyncInstanceRequest{Name: "projects/project-a/instances/" + instanceID})
+	}
+
+	licenseService := newInstanceServiceTestLicenseService(t, stores)
+	factory := dbfactory.New(stores, licenseService)
+	factory.OpenDriver = func(_ context.Context, _ storepb.Engine, config db.ConnectionConfig) (db.Driver, error) {
+		if config.ConnectionContext.InstanceID == "bad" {
+			return &batchSyncTestDriver{err: errors.New("connection refused")}, nil
+		}
+		return &batchSyncTestDriver{}, nil
+	}
+	service := &InstanceService{
+		store:          stores,
+		licenseService: licenseService,
+		dbFactory:      factory,
+		schemaSyncer:   schemasync.NewSyncer(stores, factory, licenseService, nil),
+	}
+
+	_, err = service.BatchSyncInstances(ctx, connect.NewRequest(request))
+
+	synced := map[string]bool{}
+	for _, instanceID := range instanceIDs {
+		instance, err := stores.GetInstanceByResourceID(ctx, instanceID)
+		require.NoError(t, err)
+		synced[instanceID] = instance.Metadata.LastSyncTime != nil
+	}
+	require.Equal(t, map[string]bool{"first": true, "bad": false, "last": true}, synced)
+
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	require.ErrorContains(t, err, "failed to sync projects/project-a/instances/bad: ")
+	require.ErrorContains(t, err, "connection refused")
+	require.NotContains(t, err.Error(), "instances/first")
+	require.NotContains(t, err.Error(), "instances/last")
 }

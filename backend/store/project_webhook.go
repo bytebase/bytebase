@@ -76,7 +76,6 @@ func (s *Store) CreateProjectWebhook(ctx context.Context, projectID string, crea
 		return nil, err
 	}
 
-	s.removeProjectCache(projectID)
 	return &projectWebhook, nil
 }
 
@@ -171,7 +170,7 @@ func (s *Store) GetProjectWebhook(ctx context.Context, find *FindProjectWebhookM
 }
 
 // UpdateProjectWebhook updates an instance of ProjectWebhook.
-func (s *Store) UpdateProjectWebhook(ctx context.Context, projectResourceID string, webhookResourceID string, update *UpdateProjectWebhookMessage) (*ProjectWebhookMessage, error) {
+func (s *Store) UpdateProjectWebhook(ctx context.Context, webhookResourceID string, update *UpdateProjectWebhookMessage) (*ProjectWebhookMessage, error) {
 	var payload []byte
 	if update.Payload != nil {
 		p, err := protojson.Marshal(update.Payload)
@@ -213,12 +212,11 @@ func (s *Store) UpdateProjectWebhook(ctx context.Context, projectResourceID stri
 		return nil, errors.Wrapf(err, "failed to unmarshal")
 	}
 
-	s.removeProjectCache(projectResourceID)
 	return &projectWebhook, nil
 }
 
 // DeleteProjectWebhook deletes an existing projectWebhook by resource ID.
-func (s *Store) DeleteProjectWebhook(ctx context.Context, projectResourceID string, webhookResourceID string) error {
+func (s *Store) DeleteProjectWebhook(ctx context.Context, webhookResourceID string) error {
 	q := qb.Q().Space("DELETE FROM project_webhook WHERE resource_id = ?", webhookResourceID)
 
 	query, args, err := q.ToSQL()
@@ -230,6 +228,5 @@ func (s *Store) DeleteProjectWebhook(ctx context.Context, projectResourceID stri
 		return err
 	}
 
-	s.removeProjectCache(projectResourceID)
 	return nil
 }

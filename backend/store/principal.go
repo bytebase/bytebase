@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -33,10 +34,8 @@ type FindUserMessage struct {
 
 // UpdateUserMessage is the message to update a user.
 type UpdateUserMessage struct {
-	Email        *string
 	Name         *string
 	PasswordHash *string
-	Delete       *bool
 	MFAConfig    *storepb.MFAConfig
 	Profile      *storepb.UserProfile
 	Phone        *string
@@ -71,18 +70,26 @@ func (s *Store) GetUserByID(ctx context.Context, id int) (*UserMessage, error) {
 	return users[0], nil
 }
 
-// GetUserByEmail gets the user by email.
-func (s *Store) GetUserByEmail(ctx context.Context, email string) (*UserMessage, error) {
-	if v, ok := s.userEmailCache.Get(email); ok && s.enableCache {
-		return v, nil
+// BatchGetUsersByIDs gets the users with the given IDs in one query. Unlike
+// GetUserByID, it includes deactivated users.
+func (s *Store) BatchGetUsersByIDs(ctx context.Context, ids []int) ([]*UserMessage, error) {
+	if len(ids) == 0 {
+		return nil, nil
 	}
+	return s.ListUsers(ctx, &FindUserMessage{ShowDeleted: true, FilterQ: qb.Q().Space("principal.id = ANY(?)", ids)})
+}
 
-	if err := s.listAndCacheAllUsers(ctx); err != nil {
+// GetUserByEmail gets the user by email, including a deactivated one. It returns
+// nil if no user has the email.
+func (s *Store) GetUserByEmail(ctx context.Context, email string) (*UserMessage, error) {
+	users, err := s.BatchGetUsersByEmails(ctx, "" /* workspace */, []string{email})
+	if err != nil {
 		return nil, err
 	}
-
-	user, _ := s.userEmailCache.Get(email)
-	return user, nil
+	if len(users) == 0 {
+		return nil, nil
+	}
+	return users[0], nil
 }
 
 // BatchGetUsersByEmails gets users (of any type) by emails in batch.
@@ -155,9 +162,6 @@ func (s *Store) BatchGetUsersByEmails(ctx context.Context, workspace string, ema
 		return nil, errors.Wrapf(err, "failed to scan rows")
 	}
 
-	for _, user := range users {
-		s.userEmailCache.Add(user.Email, user)
-	}
 	return users, nil
 }
 
@@ -178,33 +182,7 @@ func (s *Store) ListUsers(ctx context.Context, find *FindUserMessage) ([]*UserMe
 		return nil, err
 	}
 
-	for _, user := range users {
-		s.userEmailCache.Add(user.Email, user)
-	}
 	return users, nil
-}
-
-// listAndCacheAllUsers is used for caching all users.
-func (s *Store) listAndCacheAllUsers(ctx context.Context) error {
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	users, err := listUserImpl(ctx, tx, &FindUserMessage{ShowDeleted: true})
-	if err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-
-	for _, user := range users {
-		s.userEmailCache.Add(user.Email, user)
-	}
-	return nil
 }
 
 func listUserImpl(ctx context.Context, txn *sql.Tx, find *FindUserMessage) ([]*UserMessage, error) {
@@ -371,7 +349,6 @@ func (s *Store) ConsumeRecoveryCode(ctx context.Context, userID int, code string
 		}
 		return false, errors.Wrapf(err, "failed to consume recovery code")
 	}
-	s.userEmailCache.Remove(email)
 	return true, nil
 }
 
@@ -415,7 +392,6 @@ func (s *Store) SetPendingMFAState(ctx context.Context, userID int, tempOtpSecre
 	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(&email); err != nil {
 		return errors.Wrapf(err, "failed to set pending mfa state")
 	}
-	s.userEmailCache.Remove(email)
 	return nil
 }
 
@@ -472,7 +448,6 @@ func (s *Store) UpdateUserMFAConfigIfPending(ctx context.Context, userID int, ex
 		return nil, err
 	}
 
-	s.userEmailCache.Add(updatedUser.Email, updatedUser)
 	return updatedUser, nil
 }
 
@@ -511,8 +486,14 @@ func scanPrincipalRow(ctx context.Context, tx *sql.Tx, sqlStr string, args []any
 	return &user, nil
 }
 
-// CreateUser creates an user.
+// CreateUser creates a principal without adding any new workspace grants.
 func (s *Store) CreateUser(ctx context.Context, create *UserMessage) (*UserMessage, error) {
+	return s.CreateUserWithMembership(ctx, create, "")
+}
+
+// CreateUserWithMembership can grant membership on first workspace SSO login.
+// If the grant exceeds capacity, the new principal must not survive either.
+func (s *Store) CreateUserWithMembership(ctx context.Context, create *UserMessage, workspace string) (*UserMessage, error) {
 	// Double check the passing-in emails.
 	// We use lower-case for emails.
 	if create.Email != strings.ToLower(create.Email) {
@@ -555,18 +536,110 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage) (*UserMessa
 		MFAConfig:    &storepb.MFAConfig{},
 	}
 
-	if err := s.GetDB().QueryRowContext(ctx, sqlStr, args...).Scan(&user.ID, &user.CreatedAt); err != nil {
+	err = s.admitPrincipal(ctx, create.Email, workspace, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, sqlStr, args...).Scan(&user.ID, &user.CreatedAt)
+	})
+	if err != nil {
 		return nil, err
 	}
 
-	s.userEmailCache.Add(user.Email, user)
 	return user, nil
 }
 
-// UpdateUser updates a user.
+// EnsureWorkspaceMembership avoids a write on ordinary logins. Admission
+// rechecks membership under lock so a concurrent invitation takes precedence.
+func (s *Store) EnsureWorkspaceMembership(ctx context.Context, email, workspace string) error {
+	ws, err := s.FindWorkspace(ctx, &FindWorkspaceMessage{
+		WorkspaceID: &workspace, Email: email, IncludeAllUser: !s.capacitySaaS,
+	})
+	if err != nil || ws != nil {
+		return err
+	}
+	return s.admitPrincipal(ctx, email, workspace, nil)
+}
+
+func (s *Store) admitPrincipal(ctx context.Context, email, workspace string, insert func(*sql.Tx) error) error {
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	seats, err := s.preparePrincipalMembership(ctx, tx, email, workspace)
+	if err != nil {
+		return err
+	}
+	if insert != nil {
+		if err := insert(tx); err != nil {
+			return err
+		}
+	}
+	if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Lock the optional SSO grant and all affected seat counts before changing
+// either the principal or the IAM policy.
+func (s *Store) preparePrincipalMembership(ctx context.Context, tx *sql.Tx, email, workspace string) ([]seatUsage, error) {
+	if workspace == "" {
+		return s.lockSelfHostedPrincipalSeats(ctx, tx)
+	}
+	resource := common.FormatWorkspace(workspace)
+	if err := acquireIamPolicyLock(ctx, tx, workspace, storepb.Policy_WORKSPACE, resource); err != nil {
+		return nil, err
+	}
+	usage, err := s.lockWorkspaceSeats(ctx, tx, workspace)
+	if err != nil {
+		return nil, err
+	}
+	seats := []seatUsage{usage}
+	// A group grant must not become a permanent direct grant.
+	memberships, err := listWorkspacesByEmail(ctx, tx, &FindWorkspaceMessage{
+		WorkspaceID: &workspace, Email: email, IncludeAllUser: !s.capacitySaaS,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(memberships) > 0 {
+		return seats, nil
+	}
+	iam, err := lockIamPolicyImpl(ctx, tx, workspace, storepb.Policy_WORKSPACE, resource)
+	if err != nil {
+		return nil, err
+	}
+	applyIamPolicyMemberPatch(iam.Policy, common.FormatUserEmail(email), []string{common.FormatRole(WorkspaceMemberRole)})
+	if _, err := writeIamPolicyImpl(ctx, tx, workspace, storepb.Policy_WORKSPACE, resource, iam.Policy); err != nil {
+		return nil, err
+	}
+	return seats, nil
+}
+
+// DeactivateUser soft-deletes the user, applies patch in the same write, and
+// deletes the user's sessions so that a later restore does not revive them. A
+// principal is not scoped to a workspace in SaaS mode, so nothing acting for one
+// workspace may deactivate it there.
+func (s *Store) DeactivateUser(ctx context.Context, user *UserMessage, patch *UpdateUserMessage, saas bool) (*UserMessage, error) {
+	if saas {
+		return nil, common.Errorf(common.Invalid, "cannot deactivate a user in SaaS mode")
+	}
+	return s.updatePrincipal(ctx, user, patch, new(true))
+}
+
+// ReactivateUser restores a deactivated user and applies patch in the same write.
+func (s *Store) ReactivateUser(ctx context.Context, user *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
+	return s.updatePrincipal(ctx, user, patch, new(false))
+}
+
+// UpdateUser updates a user. Use DeactivateUser and ReactivateUser to change
+// whether the user is active, and UpdateUserEmail to change the email.
 func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
+	return s.updatePrincipal(ctx, currentUser, patch, nil)
+}
+
+func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage, deleted *bool) (*UserMessage, error) {
 	set := qb.Q()
-	if v := patch.Delete; v != nil {
+	if v := deleted; v != nil {
 		set.Comma("deleted = ?", *v)
 	}
 	if v := patch.Name; v != nil {
@@ -601,42 +674,82 @@ func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch 
 		return currentUser, nil
 	}
 
-	sql, args, err := qb.Q().Space(`UPDATE principal SET ? WHERE id = ?
-		RETURNING id, deleted, email, name, password_hash, mfa_config, phone, profile, created_at`,
-		set, currentUser.ID).ToSQL()
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to build sql")
+	write := func(requireSameStatus bool) (*UserMessage, error) {
+		q := qb.Q().Space("UPDATE principal SET ? WHERE id = ?", set, currentUser.ID)
+		if requireSameStatus {
+			q.And("deleted = ?", *deleted)
+		}
+		query, args, err := q.Space("RETURNING id, deleted, email, name, password_hash, mfa_config, phone, profile, created_at").ToSQL()
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to build sql")
+		}
+
+		tx, err := s.GetDB().BeginTx(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		defer tx.Rollback()
+		var seats []seatUsage
+		if deleted != nil && !requireSameStatus {
+			seats, err = s.lockSelfHostedPrincipalSeats(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+		}
+		updated, err := scanPrincipalRow(ctx, tx, query, args)
+		if err != nil {
+			return nil, err
+		}
+		if deleted != nil && *deleted {
+			// An email change locks the principal and then cascades to these tables, so
+			// follow the same order and use the email it left.
+			for _, table := range []string{"web_refresh_token", "oauth2_refresh_token", "oauth2_authorization_code"} {
+				if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE user_email = $1", table), updated.Email); err != nil {
+					return nil, errors.Wrapf(err, "failed to delete sessions from %s", table)
+				}
+			}
+		}
+		if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		return updated, nil
 	}
 
-	tx, err := s.GetDB().BeginTx(ctx, nil)
+	// SCIM sends the active flag even on profile-only updates. Verify it in
+	// the UPDATE; a concurrent status change requires a fresh, locked transaction.
+	sameStatus := deleted != nil && *deleted == currentUser.MemberDeleted
+	updatedUser, err := write(sameStatus)
+	if sameStatus && errors.Is(err, sql.ErrNoRows) {
+		updatedUser, err = write(false)
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
 
-	updatedUser, err := scanPrincipalRow(ctx, tx, sql, args)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-
-	s.userEmailCache.Remove(currentUser.Email)
-	s.userEmailCache.Add(updatedUser.Email, updatedUser)
 	return updatedUser, nil
 }
 
-// UpdateUserEmail updates a user's email and all related references.
+// UpdateUserEmail updates a user's email and all related references. It returns a
+// common.Conflict error when another user has the email.
 func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail string) (*UserMessage, error) {
 	newEmail = strings.ToLower(newEmail)
+	if newEmail == user.Email {
+		return user, nil
+	}
 
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+
+	seats, err := s.lockSelfHostedPrincipalSeats(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 
 	// 1. Update Principal table
 	query := qb.Q().Space(`UPDATE principal SET email = ? WHERE id = ?
@@ -649,6 +762,10 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 
 	updatedUser, err := scanPrincipalRow(ctx, tx, sqlStr, args)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
+			return nil, common.Errorf(common.Conflict, "email %q already belongs to another user", newEmail)
+		}
 		return nil, errors.Wrapf(err, "failed to update principal email")
 	}
 
@@ -669,12 +786,6 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 	// 2. Update Policies
 	// Update IAM policies: bindings->members array contains user references
 	// Update MASKING_EXEMPTION policies: exemptions->members field contains user references
-	var invalidatedPolicies []struct {
-		Workspace    string
-		ResourceType storepb.Policy_Resource
-		Resource     string
-		Type         storepb.Policy_Type
-	}
 
 	// 3a. Update IAM policy bindings
 	iamPolicySQL := `
@@ -713,42 +824,11 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 			  FROM jsonb_array_elements(payload->'bindings') AS binding,
 				   jsonb_array_elements_text(binding->'members') AS member
 			  WHERE member = $1
-		  )
-		RETURNING workspace, resource_type, resource, type`
+		  )`
 
-	rows, err := tx.QueryContext(ctx, iamPolicySQL, oldUserRef, newUserRef, storepb.Policy_IAM.String())
-	if err != nil {
+	if _, err := tx.ExecContext(ctx, iamPolicySQL, oldUserRef, newUserRef, storepb.Policy_IAM.String()); err != nil {
 		return nil, errors.Wrapf(err, "failed to update IAM policies")
 	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var workspace, resourceTypeStr, resource, typeStr string
-		if err := rows.Scan(&workspace, &resourceTypeStr, &resource, &typeStr); err != nil {
-			return nil, errors.Wrapf(err, "failed to scan updated IAM policy")
-		}
-
-		var invalidation struct {
-			Workspace    string
-			ResourceType storepb.Policy_Resource
-			Resource     string
-			Type         storepb.Policy_Type
-		}
-		invalidation.Workspace = workspace
-		invalidation.Resource = resource
-
-		if val, ok := storepb.Policy_Resource_value[resourceTypeStr]; ok {
-			invalidation.ResourceType = storepb.Policy_Resource(val)
-		}
-		if val, ok := storepb.Policy_Type_value[typeStr]; ok {
-			invalidation.Type = storepb.Policy_Type(val)
-		}
-		invalidatedPolicies = append(invalidatedPolicies, invalidation)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
 
 	// 3b. Update MASKING_EXEMPTION policy exemptions
 	maskingPolicySQL := `
@@ -791,42 +871,11 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 			  FROM jsonb_array_elements(payload->'exemptions') AS exemption,
 			       jsonb_array_elements_text(exemption->'members') AS member
 			  WHERE member = $1
-		  )
-		RETURNING workspace, resource_type, resource, type`
+		  )`
 
-	rows, err = tx.QueryContext(ctx, maskingPolicySQL, oldUserRef, newUserRef, storepb.Policy_MASKING_EXEMPTION.String())
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to update MASKING_EXCEPTION policies")
+	if _, err := tx.ExecContext(ctx, maskingPolicySQL, oldUserRef, newUserRef, storepb.Policy_MASKING_EXEMPTION.String()); err != nil {
+		return nil, errors.Wrapf(err, "failed to update MASKING_EXEMPTION policies")
 	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var workspace, resourceTypeStr, resource, typeStr string
-		if err := rows.Scan(&workspace, &resourceTypeStr, &resource, &typeStr); err != nil {
-			return nil, errors.Wrapf(err, "failed to scan updated MASKING_EXEMPTION policy")
-		}
-
-		var invalidation struct {
-			Workspace    string
-			ResourceType storepb.Policy_Resource
-			Resource     string
-			Type         storepb.Policy_Type
-		}
-		invalidation.Workspace = workspace
-		invalidation.Resource = resource
-
-		if val, ok := storepb.Policy_Resource_value[resourceTypeStr]; ok {
-			invalidation.ResourceType = storepb.Policy_Resource(val)
-		}
-		if val, ok := storepb.Policy_Type_value[typeStr]; ok {
-			invalidation.Type = storepb.Policy_Type(val)
-		}
-		invalidatedPolicies = append(invalidatedPolicies, invalidation)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
 
 	if err := updateReference("UPDATE saved_query_star SET principal = $1 WHERE principal = $2"); err != nil {
 		return nil, err
@@ -980,29 +1029,10 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 			  SELECT 1
 			  FROM jsonb_array_elements(payload->'members') AS member
 			  WHERE member->>'member' = $1
-		  )
-		RETURNING email`
-
-	rows, err = tx.QueryContext(ctx, userGroupSQL, oldUserRef, newUserRef)
-	if err != nil {
+		  )`
+	if _, err := tx.ExecContext(ctx, userGroupSQL, oldUserRef, newUserRef); err != nil {
 		return nil, errors.Wrapf(err, "failed to update user_group memberships")
 	}
-	defer rows.Close()
-
-	var invalidatedGroupEmails []string
-	for rows.Next() {
-		var email sql.NullString
-		if err := rows.Scan(&email); err != nil {
-			return nil, errors.Wrapf(err, "failed to scan updated group")
-		}
-		if email.Valid {
-			invalidatedGroupEmails = append(invalidatedGroupEmails, email.String)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
 
 	// 5. Update Audit Logs
 	// Update the audit log principal reference.
@@ -1022,28 +1052,12 @@ func (s *Store) UpdateUserEmail(ctx context.Context, user *UserMessage, newEmail
 		return nil, errors.Wrapf(err, "failed to update audit_log user references")
 	}
 
+	if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-
-	// 6. Update caches
-	s.userEmailCache.Remove(user.Email)
-
-	// Invalidate policy cache for updated policies
-	for _, p := range invalidatedPolicies {
-		s.policyCache.Remove(getPolicyCacheKey(p.Workspace, p.ResourceType, p.Resource, p.Type))
-		if p.Type == storepb.Policy_IAM {
-			s.iamPolicyCache.Remove(getIamPolicyCacheKey(p.Workspace, p.ResourceType, p.Resource))
-		}
-	}
-
-	// Purge all group caches — email change is rare and affects groups cross-workspace.
-	if len(invalidatedGroupEmails) > 0 {
-		s.PurgeGroupCaches()
-	}
-
-	// Re-populate user cache
-	s.userEmailCache.Add(updatedUser.Email, updatedUser)
 
 	return updatedUser, nil
 }

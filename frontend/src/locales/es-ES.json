@@ -86,10 +86,42 @@
       "unknown": "Resultado desconocido",
       "verifying": "Estado de la solicitud sin verificar"
     },
+    "approval-rule-draft": {
+      "append-warning": "Las reglas nuevas se agregan al final. Las reglas anteriores que coincidan pueden tener prioridad.",
+      "applied": "Aplicado al borrador",
+      "apply": "Aplicar al borrador",
+      "changes_one": "{{count}} campo modificado",
+      "changes_other": "{{count}} campos modificados",
+      "current-form": "Formulario actual",
+      "edit-note": "Actualiza esta regla en su posición actual. Las demás reglas y su orden no cambian.",
+      "expressions": "Ver expresiones de condición",
+      "field": "Campo",
+      "handoff-note": "Abrir o aplicar un borrador no guarda la regla.",
+      "health-candidate-not-checked": "La regla del borrador no se ha comprobado.",
+      "health-duplicate-condition": "La regla {{rulePosition}} \"{{ruleTitle}}\" tiene la misma condición que la regla anterior {{earlierRulePosition}} \"{{earlierRuleTitle}}\" y no se aplicaría.",
+      "health-empty-condition": "La regla {{rulePosition}} \"{{ruleTitle}}\" se omitiría porque su condición está vacía.",
+      "health-partial": "Comprobación parcial: se comprobaron {{checkedRules}} reglas. Las reglas no comprobadas pueden tener otros problemas.",
+      "health-shadowed-by-catch-all": "La regla {{rulePosition}} \"{{ruleTitle}}\" no se aplicaría porque la regla anterior {{earlierRulePosition}} \"{{earlierRuleTitle}}\" coincide con todas las solicitudes de este tipo.",
+      "health-warning-title": "Revisa el comportamiento de las reglas",
+      "inactive": "Este borrador ya no está disponible. Pide a Agent que lo prepare de nuevo.",
+      "incomplete": "Condición incompleta",
+      "no-approval-title": "No requiere aprobación",
+      "no-approval-warning": "Esta regla no requiere aprobación para las solicitudes que coincidan.",
+      "no-changes": "El borrador coincide con el formulario actual. No hay cambios que aplicar.",
+      "open": "Abrir borrador de regla de aprobación",
+      "opened": "Borrador abierto",
+      "proposed": "Propuesta",
+      "source": "Tipo de solicitud",
+      "steps": "Pasos de aprobación",
+      "unavailable": "No se pudo aplicar este borrador. El editor, los permisos o la configuración pueden haber cambiado. Revisa el formulario actual y pide a Agent que lo prepare de nuevo.",
+      "unsaved": "Sin guardar. Revisa la regla antes de seleccionar Crear.",
+      "unsaved-edit": "Sin guardar. Revisa los cambios antes de seleccionar Actualizar."
+    },
     "archive-all-chats": "Archivar todos los chats",
     "archive-all-chats-confirmation": "¿Archivar todos los chats ({{count}})?",
     "archive-chat": "Archivar chat",
     "archive-chat-confirmation": "¿Archivar este chat?",
+    "archive-chat-consequences": "Descarta permanentemente los seguimientos en cola y los borradores de correcciones SQL. Las ejecuciones o aprobaciones pendientes pueden finalizar.",
     "archived-only-chats": "Ver chats archivados",
     "args": "Argumentos",
     "assistant-title": "Asistente de IA",
@@ -176,9 +208,13 @@
     "delete-all-chats-confirmation": "¿Eliminar todos los chats archivados ({{count}})? Esta acción no se puede deshacer.",
     "delete-chat": "Eliminar chat",
     "delete-chat-confirmation": "¿Está seguro de que desea eliminar este chat? Esta acción no se puede deshacer.",
+    "delete-chat-title": "¿Eliminar \"{{title}}\"?",
     "diagnostic-help": {
       "ask-agent": "Preguntar al Agente",
       "scope-mismatch": "Este chat de diagnóstico está vinculado a su recurso original. Abre una nueva solicitud de ayuda para otro recurso."
+    },
+    "draft-handoff": {
+      "retry-hint": "No se pudo abrir o aplicar este borrador. Comprueba la página actual y los permisos, e inténtalo de nuevo."
     },
     "empty-chat": {
       "project-heading": "¿Cómo puedo ayudar con este proyecto?",
@@ -269,10 +305,10 @@
         "workspace": "Todas las bases de datos del espacio de trabajo"
       },
       "semantic-type-choice": {
-        "create": "Crear un tipo de enmascaramiento personalizado…",
-        "create-description": "Preparar un nuevo tipo semántico con su configuración de enmascaramiento.",
-        "create-placeholder": "Describe cómo deben enmascararse los valores",
-        "question": "¿Qué tipo semántico debe enmascarar estas columnas?"
+        "create": "Crear un tipo semántico personalizado…",
+        "create-description": "Preparar un nuevo tipo semántico para etiquetar columnas sensibles.",
+        "create-placeholder": "Describe los datos que identifica este tipo",
+        "question": "¿Con qué tipo semántico debe coincidir esta regla?"
       },
       "unmask-method": {
         "exemption": "Exención de enmascaramiento",
@@ -309,6 +345,7 @@
       "open": "Abrir borrador de regla",
       "opened": "Borrador de regla abierto",
       "queue": {
+        "check-failed": "No se pudieron verificar los borradores de reglas de enmascaramiento. Inténtalo de nuevo.",
         "editing": "En edición",
         "needs-recheck": "Las reglas de enmascaramiento o los tipos semánticos han cambiado. Revalida los borradores antes de continuar.",
         "pending": "Pendiente",
@@ -327,7 +364,6 @@
     "other-chats": "Otros chats",
     "pending-choose-hint": "Seleccione una opción y luego haga clic en Responder.",
     "pending-confirm-hint": "Confirme o cancele arriba",
-    "pending-input-hint": "Proporcione la entrada arriba",
     "permission": {
       "after": "Después",
       "before": "Antes",
@@ -409,6 +445,7 @@
     "rename-chat": "Renombrar",
     "rename-chat-placeholder": "Ingrese el nombre del chat",
     "reply": "Responder",
+    "reply-placeholder": "Escribe tu respuesta",
     "request-failed": "El asistente no pudo completar esta solicitud.",
     "request-stopped-by-user": "Solicitud detenida por el usuario",
     "request-stopped-retry-hint": "Una acción ya enviada puede completarse igualmente. Compruebe su estado antes de reintentar.",
@@ -478,20 +515,42 @@
       "busy": "Espera a que termine este diagnóstico antes de aplicar la sugerencia.",
       "checked-sql": "SQL comprobado",
       "loading": "Cargando el editor SQL original...",
+      "open-failed": "No se pudo abrir el cambio original. No se ha modificado ningún SQL.",
+      "open-original": "Abrir cambio original",
       "original-unavailable": "El SQL original ya no está disponible en esta pestaña. Inicia un nuevo diagnóstico desde el problema.",
       "permission-denied": "No tienes permiso para editar este SQL.",
       "proposed-sql": "SQL propuesto",
+      "read-only-suggestion": "Sugerencia de solo lectura",
       "readonly": "Este SQL es de solo lectura.",
       "review": "Revisar corrección SQL",
       "review-current": "Revisar SQL actual",
-      "stale": "El SQL cambió desde que se preparó esta corrección. Revisa el SQL actual antes de preparar otra.",
+      "stale": "Esta corrección ya no coincide con el cambio SQL actual. Revisa el SQL actual antes de preparar otra.",
+      "stale-reasons": {
+        "context-mismatch": "No se puede aplicar: esta corrección pertenece a otro plan o contexto del editor.",
+        "revision-mismatch": "No se puede aplicar: esta corrección se preparó a partir de otra revisión del SQL.",
+        "spec-mismatch": "No se puede aplicar: el cambio SQL usado para preparar esta corrección ya no coincide con el editor actual.",
+        "sql-mismatch": "No se puede aplicar: el SQL actual difiere del SQL usado para preparar esta corrección.",
+        "targets-mismatch": "No se puede aplicar: las bases de datos de destino de esta corrección no coinciden con el cambio actual."
+      },
       "unavailable": "El editor SQL original no está disponible. Vuelve al cambio original para aplicar esta sugerencia.",
       "unsaved-checks": "Comprobaciones del SQL sin guardar",
-      "unsaved-only": "Solo en el borrador sin guardar"
+      "unsaved-only": "Solo en el borrador sin guardar",
+      "view-suggestion": "Ver sugerencia"
+    },
+    "sql-review": {
+      "applied": "Aplicado en el editor",
+      "apply": "Aplicar al editor",
+      "autosave": "Al aplicar los cambios, se actualiza el editor y es posible que la consulta se guarde automáticamente. La consulta no se ejecuta.",
+      "not-run": "No se ejecutó la consulta.",
+      "review-correction": "Revisar corrección SQL",
+      "review-proposal": "{{action}} ({{proposal}})",
+      "review-rewrite": "Revisar la reescritura",
+      "sql-proposal": "SQL {{number}}"
     },
     "stop": "Detener",
     "storage": {
       "free-and-retry": "Liberar espacio y reintentar",
+      "free-description": "Esto puede eliminar otros chats guardados y sus borradores, mensajes y datos de recuperación de este navegador, incluidos los de otras cuentas y espacios de trabajo. Se conserva el chat actual, pero se pueden borrar las vistas previas de resultados. Se conservan los chats en uso y la evidencia protegida de recuperación de API ilegible.",
       "free-failed": "No se pudo liberar suficiente espacio. Cierra otras pestañas de Agent o finaliza las ejecuciones activas y vuelve a intentarlo.",
       "free-title": "¿Eliminar otros chats guardados de Agent?",
       "full": "El almacenamiento del historial de Agent está lleno.",
@@ -708,14 +767,7 @@
   "banner": {
     "external-url": "Bytebase no ha configurado --external-url",
     "license-expired": "Su licencia para {{plan}} ha expirado el {{expireAt}}.",
-    "license-expires": "Su licencia para {{plan}} caducará en {{days}} días el {{expireAt}}.",
-    "trial-expires": "Su prueba gratuita para {{plan}} caducará en {{days}} días el {{expireAt}}."
-  },
-  "bbkit": {
-    "confirm-button": {
-      "cannot-undo": "Esta acción no se puede deshacer.",
-      "sure-to-delete": "¿Estás seguro de que deseas eliminar?"
-    }
+    "license-expires": "Su licencia para {{plan}} caducará en {{days}} días el {{expireAt}}."
   },
   "cel": {
     "agent-help": {
@@ -729,6 +781,8 @@
       "mode-raw": "CEL sin procesar",
       "mode-selector": "selector",
       "no-attributes": "ninguno",
+      "retry-raw": "Reintentar CEL sin procesar",
+      "retry-selector": "Reintentar selector",
       "selector-instructions": "Prefiere CEL compatible con el selector. Campos, tipos de valores y plantillas de operaciones admitidos (los valores de ejemplo son marcadores): {{capabilities}}. Combina condiciones con &&, || y paréntesis. Para el selector, no transformes campos (como lowerAscii()), compares campos entre sí, uses funciones arbitrarias ni devuelvas constantes independientes o CEL sin procesar. Para ignorar mayúsculas y minúsculas, usa un patrón matches() equivalente solo si está admitido. Si la solicitud no puede representarse, explica la limitación y pregunta cómo continuar sin cambiar su significado. Ofrece CEL sin procesar solo si está permitido: {{allowRaw}}.",
       "starter": "Ayúdame a escribir una condición CEL para este editor. Primero hazme preguntas aclaratorias, de una en una. Modo: {{mode}}. Atributos disponibles: {{attributes}}. Usa solo estos atributos y no inspecciones datos ni ejecutes consultas. Cuando esté lista, explica la condición y proporciona exactamente un bloque `cel` delimitado por comillas invertidas. No afirmes que se aplicó ni se guardó; la revisaré antes de aplicarla.",
       "unsaved": "La aplicación reemplaza la expresión actual de este editor sin guardar. No guarda la regla."
@@ -767,6 +821,7 @@
   "common": {
     "Default": "Predeterminado",
     "access-denied": "Acceso denegado",
+    "action-outcome-unknown": "Es posible que la operación se haya completado. Actualiza esta página antes de volver a intentarlo.",
     "action-required": "Acción requerida",
     "actions": "Acciones",
     "activated": "Activado",
@@ -791,7 +846,6 @@
     "bypassed": "Omitido",
     "cancel": "Cancelar",
     "canceled": "Cancelado",
-    "cannot-undo-this-action": "No se puede deshacer esta acción",
     "catalog": "Catálogo",
     "changelog": "Changelog",
     "classification-level": "Nivel de clasificación",
@@ -805,15 +859,30 @@
     "configure": "Configurar",
     "configure-now": "Configurar ahora",
     "confirm": "Confirmar",
-    "confirm-archive": "¿Archivar recurso?",
-    "confirm-delete": "¿Eliminar recurso?",
     "confirm-to-revert": "¿Confirmar para revertir su edición?",
     "continue-anyway": "De todas maneras, continúe",
     "copied": "Copiado",
     "copy": "Copiar",
     "copy-all": "Copiar todo",
+    "copy-code": "Copiar código",
+    "copy-document": "Copiar documento",
+    "copy-email": "Copiar correo electrónico",
     "copy-failed": "Error al copiar",
+    "copy-file-contents": "Copiar contenido del archivo",
+    "copy-file-path": "Copiar ruta del archivo",
+    "copy-format": "Elegir formato de copia",
     "copy-link": "Copiar enlace",
+    "copy-message": "Copiar mensaje",
+    "copy-password": "Copiar contraseña",
+    "copy-resource-id": "Copiar ID del recurso",
+    "copy-resource-name": "Copiar nombre del recurso",
+    "copy-row": "Copiar fila como JSON",
+    "copy-schema": "Copiar esquema",
+    "copy-secret": "Copiar secreto",
+    "copy-sql": "Copiar SQL",
+    "copy-token": "Copiar token",
+    "copy-value": "Copiar valor",
+    "copy-workspace-id": "Copiar ID del espacio de trabajo",
     "create": "Crear",
     "created": "Creado",
     "created-at": "Creado",
@@ -911,6 +980,7 @@
     "members": "Miembros",
     "members_one": "Miembro",
     "members_other": "Miembros",
+    "merge": "Combinar",
     "minutes": "Minutos",
     "missing-permission": "Faltan permisos requeridos",
     "missing-required-permission": "Faltan permisos requeridos {{permissions}}",
@@ -1078,6 +1148,17 @@
     "resend-in": "Reenviar en {{seconds}}s"
   },
   "custom-approval": {
+    "agent-draft": {
+      "changed": "La configuración de aprobación ha cambiado. Revisa las reglas actuales y prepara un borrador nuevo antes de guardar.",
+      "draft-with-agent": "Crear con Agent",
+      "help-prompt": "Ayúdame a configurar la aprobación para {{source}}. Explica qué controla y guíame paso a paso.",
+      "help-unavailable": "La ayuda de Agent no está disponible para este borrador. Inténtalo de nuevo cuando la conversación esté lista.",
+      "refine-prompt": "Ayúdame a mejorar esta regla de aprobación sin guardar para {{source}}. Usa el formulario actual y nuestra conversación, y pregunta solo lo que aún no esté claro.",
+      "refine-with-agent": "Ajustar con Agent",
+      "save-failed": "No se pudo guardar esta regla de aprobación. Revisa el borrador e inténtalo de nuevo.",
+      "saving": "Guardando...",
+      "uncertain": "No se pudo verificar el resultado del guardado. Actualiza la configuración de aprobación y revisa un borrador nuevo antes de volver a guardar."
+    },
     "approval-flow": {
       "fallback-rules": "Reglas de respaldo",
       "fallback-rules-hint": "Las reglas de respaldo se evalúan de arriba abajo solo cuando ninguna regla específica de origen coincide.",
@@ -1105,6 +1186,8 @@
         "presets-title": "Plantillas"
       }
     },
+    "delete-rule-title": "¿Eliminar la regla de aprobación \"{{name}}\"?",
+    "editor-owner-changed": "Tu cuenta o espacio de trabajo ha cambiado. Vuelve a abrir el editor y revisa las reglas de aprobación actuales antes de guardar.",
     "issue-review": {
       "and-n-other-users": "{{names}} y {{count}} otros usuarios",
       "approved-by": "Aprobado por",
@@ -1121,6 +1204,11 @@
       "rejected-issue": "rechazó el issue",
       "retry-approval-finding": "Reintentar",
       "self-approval-not-allowed": "No se permite la autoaprobación para este proyecto. No puedes aprobarlo como creador."
+    },
+    "reviewers": {
+      "ask-agent": "¿Quién puede revisar?",
+      "help-prompt": "Muéstrame quién puede revisar en estos flujos de aprobación. Guíame paso a paso.",
+      "help-unavailable": "No se pudo iniciar la consulta de revisores. Inténtalo de nuevo."
     },
     "risk": {
       "description": "La evaluación de riesgos evalúa automáticamente los cambios en la base de datos y asigna niveles de riesgo según el tipo de operación que se realiza.",
@@ -1282,6 +1370,8 @@
       "available-files-description": "Seleccionar archivos para importar como nuevas revisiones",
       "content-preview": "Vista previa del contenido",
       "delete-confirm-dialog": "Esto eliminará las revisiones aplicadas y el esquema de la base de datos no se modificará. Esta acción no se puede deshacer.",
+      "delete-description": "Eliminar {{count}} registros de revisión de Bytebase. Esto no modifica la base de datos.",
+      "delete-status-unverified": "No se pudo verificar el resultado de la eliminación. Verifica el estado de las revisiones antes de volver a eliminar.",
       "drag-drop-or-click": "Arrastre y suelte archivos aquí, o haga clic para seleccionar",
       "filename": "Nombre del archivo",
       "files-already-imported": "Ya importado",
@@ -1307,7 +1397,8 @@
       "upload-files": "Subir archivos",
       "upload-files-description": "Cargue archivos SQL desde su computadora local para crear revisiones de base de datos",
       "uploaded-files": "Archivos subidos",
-      "version-already-exists": "Esta versión ya existe en la base de datos"
+      "version-already-exists": "Esta versión ya existe en la base de datos",
+      "versioned-delete-description": "¿Eliminar {{count}} registros de migración? Eliminar una revisión versionada puede permitir que SQL ya aplicado se ejecute de nuevo."
     },
     "row-count-est": "Conteo estimado de filas",
     "row-count-estimate": "Estimación de la cantidad de filas",
@@ -1322,7 +1413,6 @@
     "sync-complete-for-instance": "Sincronización completada para la instancia '{{0}}'",
     "sync-database": "Sincronizar base de datos",
     "sync-schema": {
-      "copy-schema": "Copiar esquema",
       "description": "Bytebase admite la sincronización de un esquema a una o varias bases de datos de destino. (Solo MySQL, PostgreSQL, Oracle, MSSQL, TiDB)",
       "generated-ddl-statement": "Sentencia DDL generada",
       "message": {
@@ -1347,9 +1437,10 @@
     "sync-status": "Estado de sincronización",
     "sync-status-failed": "Sincronización fallida",
     "transfer-project": "Transferir proyecto",
+    "transfer-source-changed": "Cambió la propiedad de las bases de datos. Cierra esta revisión y vuelve a seleccionarlas.",
     "unassign": "Desasignar",
-    "unassign-alert-description": "Las bases de datos seleccionadas serán eliminadas del proyecto",
     "unassign-alert-title": "Desasignar bases de datos",
+    "unassign-review-description": "Mover {{count}} bases de datos a {{project}}. Dejarán de regirse por las políticas del proyecto de origen y se aplicarán las del destino. No se eliminan las bases de datos.",
     "unique": "Único",
     "visible": "Visible"
   },
@@ -1357,6 +1448,7 @@
     "condition": {
       "self": "Condición"
     },
+    "delete-description": "Se elimina el selector de bases de datos, no las bases de datos que coinciden.",
     "delete-group": "Eliminar el grupo de bases de datos {{name}}",
     "load-database-failed": "Error al cargar bases de datos",
     "matched-databases": "Bases de datos coincidentes",
@@ -1401,7 +1493,7 @@
     "project-instance-synced-title": "Base de datos conectada",
     "project-instance-syncing-description": "Esto puede tardar de unos segundos a unos minutos. Puedes actualizar esta página más tarde.",
     "project-instance-syncing-empty": "Las bases de datos aún se están sincronizando. Actualiza esta página en un momento para verlas aquí.",
-    "project-instance-syncing-title": "Las bases de datos de <instance></instance> se están sincronizando.",
+    "project-instance-syncing-title": "Las bases de datos de <instance /> se están sincronizando.",
     "schema": {
       "default": "Esquema predeterminado"
     },
@@ -1445,6 +1537,7 @@
     "unexpected-error-description": "Se produjo un error inesperado al mostrar esta página. Actualizar suele solucionarlo; si persiste, informa el problema a tu administrador."
   },
   "export-data": {
+    "all-rows": "Todas las filas",
     "destination": {
       "download": "Descarga",
       "self": "Destino",
@@ -1634,7 +1727,9 @@
   "identity-provider": {
     "attributes-description": "Los siguientes atributos fueron devueltos por la entrada del directorio coincidente. Utilice estos nombres de atributo exactos en la asignación de campos de información del usuario.",
     "claims-description": "El proveedor de identidad devolvió las siguientes notificaciones. Esta información puede ayudarle a configurar las asignaciones de campos.",
-    "delete-warning": "¿Seguro que desea eliminar este proveedor de identidad? Los usuarios que se registraron con este SSO ya no podrán iniciar sesión con él. Si el inicio de sesión con contraseña está deshabilitado en la configuración de su espacio de trabajo, es posible que estos usuarios queden completamente bloqueados.",
+    "delete-description": "Los usuarios ya no podrán iniciar sesión con este proveedor. Los otros métodos configurados no cambian.",
+    "delete-last-signin-path": "Habilita otro método de inicio de sesión antes de eliminar este proveedor.",
+    "delete-title": "¿Eliminar el proveedor de identidad \"{{name}}\"?",
     "identity-provider-create-failed": "No se pudo crear el proveedor de identidad",
     "identity-provider-created": "Proveedor de identidad creado exitosamente",
     "identity-provider-delete-failed": "No se pudo eliminar el proveedor de identidad",
@@ -1670,6 +1765,7 @@
       }
     },
     "archive-instance-instance-name": "¿Archivar la instancia '{{0}}'?",
+    "archive-preserves-databases": "Las bases de datos físicas no se eliminan.",
     "archived-instances-will-not-be-displayed": "Las instancias archivadas no se mostrarán.",
     "ask-agent": "¿Necesitas ayuda? Pregunta al agente",
     "ask-agent-about-error": "Preguntar al agente sobre este error",
@@ -1871,7 +1967,7 @@
     "filter-instance-name": "Filtrar nombre de instancia",
     "find-gcp-project-id": "Para encontrar el ID del proyecto de GCP, consulta",
     "find-gcp-project-id-and-instance-id": "Para encontrar el ID de proyecto y el ID de instancia de GCP, consulte",
-    "force-archive-description": "Forzar a archivar. Todas las bases de datos quedarán desasignadas.",
+    "force-archive-review": "Mover las bases de datos asignadas a Sin asignar",
     "gcp-endpoint-tip": "Opcional. Reemplaza el punto de conexión predeterminado de la API de Google, p. ej., un punto de conexión de Private Service Connect como {{example}}.",
     "gcp-endpoint-toggle": "Configurar un punto de conexión de API personalizado",
     "grants": "Concesiones",
@@ -1985,9 +2081,6 @@
           "interval-title_one": "Definir el intervalo de sincronización de {{count}} fila",
           "interval-title_other": "Definir el intervalo de sincronización de {{count}} filas",
           "remove": "Quitar de la importación",
-          "remove-body": "Puedes volver a seleccionarlas en el paso Seleccionar ramas.",
-          "remove-title_one": "¿Quitar {{count}} fila de la importación?",
-          "remove-title_other": "¿Quitar {{count}} filas de la importación?",
           "set-environment": "Definir entorno",
           "set-interval": "Definir intervalo de sincronización",
           "use-shared": "Usar ajustes compartidos",
@@ -2000,11 +2093,10 @@
         "empty-needs": "Nada necesita datos.",
         "footer-needs_one": "{{count}} instancia necesita datos arriba",
         "footer-needs_other": "{{count}} instancias necesitan datos arriba",
-        "footer-over": "{{instances}} por encima del límite de instancias",
-        "group-select-label": "Seleccionar las filas del proyecto de Neon {{project}}",
+        "footer-over": "{{instances}} por encima del límite",
         "interval": "Intervalo de sincronización programada",
         "limit": {
-          "over": "{{instances}} por encima del límite. Quita filas o aumenta el límite en Ajustes, Suscripción.",
+          "over": "{{instances}} por encima del límite. Elimina filas para continuar.",
           "title": "Límite de instancias",
           "unlimited": "Tu plan no tiene límite de instancias.",
           "usage": "{{count}} de {{capacity}} disponibles"
@@ -2016,8 +2108,6 @@
           "name-title": "Introduce un nombre de instancia para {{id}}",
           "password-title": "Introduce la contraseña del rol {{role}} en {{name}}",
           "role-body": "Las bases de datos tienen propietarios distintos ({{owners}}).",
-          "role-label_one": "Rol para esta {{count}} instancia",
-          "role-label_other": "Rol para estas {{count}} instancias",
           "role-title": "Elige un rol de conexión para {{names}}",
           "title_one": "{{count}} instancia necesita tus datos antes de importar",
           "title_other": "{{count}} instancias necesitan tus datos antes de importar",
@@ -2049,7 +2139,8 @@
         "title_other": "Configurar {{count}} instancias"
       },
       "confirm": {
-        "instances-value": "{{instances}} de {{projects}}.",
+        "instances-value_one": "{{count}} instancia de PostgreSQL de la rama predeterminada del proyecto de Neon.",
+        "instances-value_other": "{{count}} instancias de PostgreSQL, una por la rama predeterminada de cada proyecto de Neon.",
         "remain": "Si una entrada falla, las instancias ya creadas se mantienen.",
         "sync-all-scheduled": "Sincronización programada. Las bases de datos aparecen tras la primera sincronización.",
         "sync-manual_one": "{{count}} solo con sincronización manual.",
@@ -2066,7 +2157,7 @@
           "key-empty": "Introduce una clave de API de Neon.",
           "key-invalid": "Neon rechazó esta clave de API. Comprueba que sea válida y no haya caducado.",
           "other-body": "La solicitud falló. Inténtalo de nuevo.",
-          "other-title": "Bytebase no pudo listar las ramas",
+          "other-title": "Bytebase no pudo listar los proyectos de Neon",
           "permission-body": "Tu rol de Bytebase no puede crear instancias en {{destination}}.",
           "permission-title": "No puedes añadir instancias a este destino",
           "project-id-invalid": "Introduce un ID de proyecto de Neon válido.",
@@ -2078,7 +2169,7 @@
           "unavailable-body": "La solicitud agotó el tiempo de espera o Neon no está disponible temporalmente. Inténtalo de nuevo en un momento.",
           "unavailable-title": "Neon no respondió"
         },
-        "find": "Buscar ramas",
+        "find": "Buscar proyectos de Neon",
         "finding": "Contactando con Neon…",
         "project-id": "ID del proyecto de Neon",
         "project-id-help": "Obligatorio para claves de proyecto.",
@@ -2086,8 +2177,6 @@
         "try-again": "Reintentar"
       },
       "count": {
-        "branches_one": "{{count}} rama",
-        "branches_other": "{{count}} ramas",
         "entries_one": "{{count}} entrada",
         "entries_other": "{{count}} entradas",
         "instances_one": "{{count}} instancia",
@@ -2096,8 +2185,6 @@
         "more-instances_other": "{{count}} instancias más",
         "neon-projects_one": "{{count}} proyecto de Neon",
         "neon-projects_other": "{{count}} proyectos de Neon",
-        "postgres-instances_one": "{{count}} instancia de PostgreSQL",
-        "postgres-instances_other": "{{count}} instancias de PostgreSQL",
         "rows-selected_one": "{{count}} fila seleccionada",
         "rows-selected_other": "{{count}} filas seleccionadas"
       },
@@ -2164,24 +2251,24 @@
         },
         "failed": {
           "choose-database": "Elegir base de datos",
-          "database-error": "La base de datos {{database}} ya no existe en esta rama.",
+          "database-error": "La base de datos {{database}} ya no existe en la rama predeterminada.",
           "database-help": "Elige otra base de datos.",
           "description": "Corrige los problemas de abajo y reintenta.",
           "id-error": "El ID de instancia {{id}} ya existe.",
           "id-help": "Elige otro ID de instancia.",
           "id-scope": "Debe ser único en {{destination}}.",
           "limit-error": "Se alcanzó el límite de instancias del espacio de trabajo.",
-          "limit-help": "Elimina instancias sin usar o aumenta el límite en Ajustes > Suscripción y reintenta.",
+          "limit-help": "Elimina las instancias que no uses y vuelve a intentarlo.",
           "limit-title_one": "{{count}} entrada: se alcanzó el límite de instancias",
           "limit-title_other": "{{count}} entradas: se alcanzó el límite de instancias",
           "other-help": "Reintenta tal cual o cambia antes los ajustes de esta entrada.",
-          "password-error": "Neon no pudo devolver la contraseña del rol {{role}} en esta rama.",
+          "password-error": "Neon no pudo devolver la contraseña del rol {{role}}.",
           "password-help": "Introduce la contraseña para reintentar.",
           "ready": "Lista para reintentar.",
           "retry-none": "Reintentar entradas corregidas",
           "retry_one": "Reintentar {{count}} entrada",
           "retry_other": "Reintentar {{count}} entradas",
-          "role-error": "El rol {{role}} ya no existe en esta rama.",
+          "role-error": "El rol {{role}} ya no existe en la rama predeterminada.",
           "role-help": "Elige otro rol."
         },
         "open-list": "Abrir lista de instancias",
@@ -2246,22 +2333,21 @@
         "off": "Desactivado"
       },
       "leave": {
-        "body": "Se descartarán tus selecciones de ramas y tu configuración.",
+        "body": "Se descartarán los proyectos de Neon seleccionados y tu configuración.",
         "confirm": "Salir de la configuración",
         "title": "¿Salir de la configuración de Neon?"
       },
       "limit-reached": {
-        "body": "Tu plan no permite añadir más instancias. Quita las instancias que ya no necesites o aumenta el límite en Ajustes, Suscripción.",
+        "body": "Elimina las instancias que no uses y vuelve a intentarlo.",
         "title": "Se alcanzó el límite de instancias del espacio de trabajo"
       },
       "method": {
-        "discover": "Descubrir ramas con una clave de API de Neon",
-        "discover-help": "Selecciona e importa una o varias ramas a la vez.",
+        "discover": "Importar proyectos desde Neon",
+        "discover-help": "Usa una clave de API de Neon para listar tus proyectos e importar la rama predeterminada de cada uno.",
         "manual": "Introducir datos de conexión",
-        "manual-help": "Conecta una sola rama por cadena de conexión o host.",
+        "manual-help": "Conecta cualquier rama de Neon manualmente con una cadena de conexión o host.",
         "title": "Método de configuración"
       },
-      "neon-project": "Proyecto de Neon",
       "optional": "(opcional)",
       "password-for": "Contraseña de {{role}}",
       "reason": {
@@ -2270,14 +2356,14 @@
         "connection-auth-failed": "La base de datos rechazó este rol y esta contraseña.",
         "connection-failed": "Bytebase no pudo conectarse con estos ajustes.",
         "connection-unreachable": "Bytebase no pudo alcanzar a tiempo el endpoint de la base de datos.",
-        "database-not-found": "La base de datos de conexión inicial ya no existe en esta rama.",
+        "database-not-found": "La base de datos de conexión inicial ya no existe en la rama predeterminada.",
         "destination-not-found": "El destino ya no existe.",
         "endpoint-unavailable": "Sin endpoint directo de lectura y escritura",
-        "inspection-failed": "Neon devolvió un error al inspeccionar esta rama",
+        "inspection-failed": "Neon devolvió un error al inspeccionar este proyecto",
         "instance-id-exists": "Este ID de instancia ya existe.",
         "instance-limit": "El espacio de trabajo alcanzó su límite de instancias.",
         "key-invalid": "Neon rechazó la clave de API. Cierra la configuración y empieza de nuevo con una clave válida.",
-        "no-databases": "No hay bases de datos en esta rama",
+        "no-databases": "No hay bases de datos en la rama predeterminada",
         "not-processed": "La solicitud terminó antes de procesar esta entrada, así que no se creó nada para ella.",
         "other": "La solicitud falló.",
         "password-required": "Neon no pudo devolver la contraseña de este rol.",
@@ -2285,7 +2371,7 @@
         "rate-limited": "Neon está limitando las solicitudes de esta clave de API. Espera un momento y reintenta.",
         "resource-not-found": "Neon no pudo encontrarlo con esta clave de API.",
         "response-invalid": "Neon devolvió una respuesta que Bytebase no entiende. Reintentar no lo resolverá.",
-        "role-not-found": "El rol de conexión ya no existe en esta rama.",
+        "role-not-found": "El rol de conexión ya no existe en la rama predeterminada.",
         "session-expired": "Tu sesión de Bytebase caducó antes de que se aceptara el lote. Vuelve a iniciar sesión y reintenta.",
         "settings-invalid": "Bytebase rechazó estos ajustes de la instancia.",
         "unavailable": "Neon no respondió a tiempo."
@@ -2301,43 +2387,37 @@
         "some_other": "{{count}} de {{total}} bases de datos"
       },
       "select": {
-        "all-selected-matching_one": "{{count}} rama coincidente seleccionada",
-        "all-selected-matching_other": "Las {{count}} ramas coincidentes seleccionadas",
-        "all-selected_one": "{{count}} rama seleccionada",
-        "all-selected_other": "Las {{count}} ramas seleccionadas",
+        "all-selected-matching_one": "{{count}} proyecto de Neon coincidente seleccionado",
+        "all-selected-matching_other": "Los {{count}} proyectos de Neon coincidentes seleccionados",
+        "all-selected_one": "{{count}} proyecto de Neon seleccionado",
+        "all-selected_other": "Los {{count}} proyectos de Neon seleccionados",
         "available": "Disponible",
         "cannot-import": "No se puede importar",
         "clear-filter": "Borrar filtro",
         "col": {
-          "branch": "Rama",
           "databases": "Bases de datos",
+          "default-branch": "Rama predeterminada",
+          "project": "Proyecto de Neon",
           "roles": "Roles"
         },
         "configure-none": "Configurar instancias",
         "configure_one": "Configurar {{count}} instancia",
         "configure_other": "Configurar {{count}} instancias",
-        "deselect-shown": "Deseleccionar las ramas seleccionadas mostradas",
-        "empty": "Neon no devolvió ninguna rama para esta clave de API.",
-        "empty-filter": "Ninguna rama cargada coincide con «{{query}}».",
-        "empty-more": "No hay ramas en las páginas cargadas hasta ahora. Quedan más.",
-        "empty-selected": "Aún no hay ramas seleccionadas.",
-        "filter-label": "Filtrar ramas cargadas",
-        "filter-locked": "Carga todas las ramas para filtrar.",
+        "deselect-shown": "Deseleccionar los proyectos de Neon mostrados",
+        "empty": "Neon no devolvió ningún proyecto para esta clave de API.",
+        "empty-filter": "Ningún proyecto de Neon cargado coincide con “{{query}}”.",
+        "empty-more": "No hay proyectos de Neon en las páginas cargadas hasta ahora. Quedan más.",
+        "empty-selected": "Aún no hay proyectos de Neon seleccionados.",
+        "filter-label": "Filtrar proyectos de Neon cargados",
+        "filter-locked": "Carga todos los proyectos de Neon para filtrar.",
         "filter-placeholder": "Filtrar por nombre",
-        "footer-over": "{{branches}} por encima del límite de instancias",
-        "group-select-label": "Seleccionar las ramas cargadas y disponibles del proyecto de Neon {{project}}",
-        "group-select-shown-label": "Seleccionar las ramas mostradas y disponibles del proyecto de Neon {{project}}",
-        "group-shown_one": "{{count}} mostrada",
-        "group-shown_other": "{{count}} mostradas",
-        "group-summary": "{{selected}} / {{count}} seleccionadas",
-        "group-unavailable_one": "{{count}} no se puede importar",
-        "group-unavailable_other": "{{count}} no se pueden importar",
+        "footer-over": "{{projects}} por encima del límite",
         "load-all": "Cargar todas las restantes",
-        "load-more": "Cargar más",
+        "load-more": "Cargar más proyectos",
         "loading": "Cargando…",
         "not-available": "No disponible",
-        "over-limit-body": "Deselecciona {{branches}} para continuar o aumenta el límite en Ajustes > Suscripción.",
-        "over-limit-title": "{{branches}} seleccionadas, y tu plan permite añadir {{instances}}",
+        "over-limit-body": "Deselecciona {{projects}} para continuar.",
+        "over-limit-title": "{{projects}} seleccionados, y tu plan puede añadir {{instances}}",
         "owner": "propietario {{owner}}",
         "page-error-key": "Neon rechazó la clave de API. Vuelve atrás e introdúcela de nuevo.",
         "page-error-rate": "Neon está limitando las solicitudes de esta clave de API.",
@@ -2348,26 +2428,25 @@
         "page-error-unavailable": "Neon no respondió a tiempo.",
         "project-failed": "No se pudo listar el proyecto de Neon {{id}}",
         "restart": "Reiniciar descubrimiento",
-        "restart-help": "Vuelve a listar las ramas desde la primera página. Tus selecciones se conservan para las ramas que se devuelvan de nuevo.",
+        "restart-help": "Vuelve a listar los proyectos de Neon desde la primera página. Se mantienen las selecciones de los proyectos que vuelvan a aparecer.",
         "retry": "Reintentar",
         "retry-page": "Reintentar esta página",
         "retry-project": "Reintentar el proyecto de Neon {{id}}",
         "retrying": "Reintentando…",
         "row-select-label": "Seleccionar {{name}}",
-        "select-all-label": "Seleccionar todas las ramas cargadas y disponibles",
-        "select-all-matching_one": "Seleccionar {{count}} rama coincidente",
-        "select-all-matching_other": "Seleccionar las {{count}} ramas coincidentes",
-        "select-all_one": "Seleccionar {{count}} rama",
-        "select-all_other": "Seleccionar las {{count}} ramas",
-        "selected-shown_one": "{{count}} rama seleccionada mostrada",
-        "selected-shown_other": "{{count}} ramas seleccionadas mostradas",
+        "select-all-label": "Seleccionar todos los proyectos de Neon cargados y disponibles",
+        "select-all-matching_one": "Seleccionar {{count}} proyecto de Neon coincidente",
+        "select-all-matching_other": "Seleccionar los {{count}} proyectos de Neon coincidentes",
+        "select-all_one": "Seleccionar {{count}} proyecto de Neon",
+        "select-all_other": "Seleccionar los {{count}} proyectos de Neon",
+        "selected-shown_one": "{{count}} proyecto seleccionado mostrado",
+        "selected-shown_other": "{{count}} proyectos seleccionados mostrados",
         "status": {
-          "complete": "Todas las ramas cargadas: {{count}} en {{projects}}.",
+          "complete": "{{projects}} cargados.",
           "failed-projects_one": "No se pudo listar {{count}} proyecto de Neon.",
           "failed-projects_other": "No se pudieron listar {{count}} proyectos de Neon.",
-          "listing": "Listando ramas de Neon…",
-          "partial_one": "{{count}} rama cargada de {{projects}}. Quedan más.",
-          "partial_other": "{{count}} ramas cargadas de {{projects}}. Quedan más."
+          "listing": "Listando proyectos de Neon…",
+          "partial": "{{projects}} cargados. Quedan más."
         },
         "view-label": "Filas mostradas",
         "view-loaded": "Cargadas {{count}}",
@@ -2377,7 +2456,7 @@
         "connection": "Conexión",
         "database": "Base de datos de conexión inicial",
         "databases-legend": "Bases de datos para sincronizar",
-        "description": "Proyecto de Neon {{project}} ({{projectId}}) · rama {{branchId}}",
+        "description": "Proyecto de Neon {{project}} ({{projectId}}) · rama predeterminada {{branch}} ({{branchId}})",
         "id-duplicate": "Otra fila usa este ID de instancia.",
         "identity": "Identidad",
         "instance-id": "ID de instancia",
@@ -2397,7 +2476,7 @@
         "connect": "Conectar",
         "import": "Importar",
         "label": "Pasos de configuración",
-        "select": "Seleccionar ramas"
+        "select": "Seleccionar proyectos de Neon"
       },
       "stop": {
         "awaiting_one": "{{count}} instancia en curso se marcará como desconocida.",
@@ -2445,7 +2524,6 @@
     "project-bound-description": "Esta instancia está vinculada a este proyecto. Todas sus bases de datos se transfieren automáticamente al proyecto y no se pueden transferir ni desasignar.",
     "project-bound-title": "Instancia vinculada al proyecto",
     "project-id": "ID del proyecto",
-    "restore-instance-instance-name-to-normal-state": "¿Restaurar la instancia '{{0}}' al estado normal?",
     "role-arn": "ARN del rol",
     "role-arn-description": "Rol IAM para asumir en acceso entre cuentas. Dejar vacío para acceso en la misma cuenta.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2810,6 +2888,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "Enmascaramiento completo",
+      "hash-md5": "Hash (MD5)",
+      "hash-sha256": "Hash (SHA-256)",
+      "inner-outer-mask": "Enmascaramiento interno/externo",
+      "partial-mask": "Enmascaramiento parcial"
+    },
     "reason": {
       "algorithm": "Método de enmascaramiento",
       "classification": "Nivel de clasificación",
@@ -2910,10 +2995,12 @@
       "failed": "No se pudo ejecutar",
       "failed-to-rerun": "No se pudo iniciar la revisión",
       "ghost": "Simulación de migración en línea",
+      "ghost-passed": "Superado",
       "n-databases_one": "{{count}} base de datos",
       "n-databases_other": "{{count}} bases de datos",
       "needs-attention": "{{count}} de {{total}} requieren atención",
       "no-findings": "Sin hallazgos",
+      "not-available": "no disponible",
       "not-run": "Aún no se ha ejecutado",
       "off": "desactivada",
       "off-for-project": "Desactivada en este proyecto",
@@ -2921,16 +3008,12 @@
       "out-of-date": "desactualizado",
       "outdated": "El SQL cambió después de esta ejecución",
       "passed": "aprobado",
-      "passed-on_one": "Aprobado en {{count}} base de datos",
-      "passed-on_other": "Aprobado en {{count}} bases de datos",
       "policy": "Política de revisión",
       "project-rules": "Reglas del proyecto: {{on}} de {{total}} activas",
       "rerun": "Volver a ejecutar",
       "rerun-all": "Volver a ejecutar todo",
       "retry": "Reintentar",
       "reviewing": "Revisando…",
-      "run-again-description": "Cada ejecución llama al modelo por cada base de datos revisada y puede encontrar problemas distintos. Un hallazgo que vuelve a aparecer conserva su hilo, y uno que ya no aparece queda resuelto.",
-      "run-again-title": "¿Ejecutar de nuevo la revisión?",
       "running": "En ejecución",
       "sampled": "La revisión cubrió una muestra de {{count}} de {{total}} bases de datos",
       "save-first": "Guarda o descarta tus cambios para ejecutar la revisión.",
@@ -2939,6 +3022,8 @@
       "scope-with-engines": "Se revisó {{databases}} ({{engines}})",
       "self": "Revisión automática",
       "summary-part": "{{reviewer}}: {{status}}",
+      "unavailable": "No disponible",
+      "unavailable-for": "No disponible para {{engine}}",
       "workspace-rules": "Reglas del espacio de trabajo: {{on}} de {{total}} activas"
     },
     "blocker": {
@@ -2947,10 +3032,16 @@
     "cannot-create": "No se puede crear el plan",
     "checks": {
       "completed": "Se completaron las verificaciones del plan",
+      "couldnt-run": "No se pudo ejecutar: {{error}}",
       "failed-to-run": "No se pudieron ejecutar las verificaciones del plan",
       "no-check-results": "No hay resultados de verificación",
-      "no-results-match-filters": "No hay resultados que coincidan con los filtros",
+      "no-findings-on_one": "Sin hallazgos en {{count}} base de datos",
+      "no-findings-on_other": "Sin hallazgos en {{count}} bases de datos",
       "self": "Verificaciones",
+      "sql-review-unavailable": "La revisión SQL no está disponible para estas bases de datos",
+      "sql-review-unavailable-for": "La revisión SQL no está disponible para {{engine}}",
+      "sql-review-unavailable-on_one": "La revisión SQL no está disponible en {{count}} base de datos",
+      "sql-review-unavailable-on_other": "La revisión SQL no está disponible en {{count}} bases de datos",
       "started": "Se iniciaron las verificaciones del plan"
     },
     "create-plan": "Crear plan",
@@ -2960,12 +3051,14 @@
       "approval-rejected": "Aprobación rechazada",
       "auto-create": "Bytebase crea el despliegue cuando todo esto se cumple.",
       "creating-rollout": "Todo aprobado; creando el despliegue…",
+      "creating-rollout-only": "Creando el despliegue…",
       "manual-rollout": "Bytebase no crea automáticamente el despliegue de este plan; despliégalo cuando todo esto se cumpla.",
       "open-discussions_one": "{{count}} conversación abierta",
       "open-discussions_other": "{{count}} conversaciones abiertas",
       "overridden_one": "{{count}} hallazgo P0 de {{reviewer}} se resolvió sin cambios",
       "overridden_other": "{{count}} hallazgos P0 de {{reviewer}} se resolvieron sin cambios",
       "ready-to-deploy": "Todo superado; listo para desplegar.",
+      "ready-to-deploy-only": "Listo para desplegar.",
       "reviewer-failed": "{{reviewer}} no se pudo ejecutar",
       "reviewer-findings": "{{reviewer}}: <findings />",
       "reviewer-not-run": "{{reviewer}} aún no se ha ejecutado",
@@ -3052,11 +3145,6 @@
       "deployed-with-skipped_other": "Desplegado, {{count}} tareas omitidas",
       "gate-automated-review-passed": "La revisión automática se aprobó",
       "gate-checks-failed": "Algunas comprobaciones fallaron",
-      "gate-checks-failed-sub": "{{failing}} con errores, {{passed}} correctas",
-      "gate-checks-passed": "Todas las comprobaciones correctas",
-      "gate-checks-passed-sub": "{{count}} correctas",
-      "gate-checks-running": "Comprobaciones en curso",
-      "gate-checks-running-sub": "{{running}} en curso, {{passed}} correctas",
       "gate-no-open-discussions": "No hay conversaciones abiertas",
       "gate-review-approved": "Cambios aprobados",
       "gate-review-pending": "Revisión en curso",
@@ -3151,15 +3239,9 @@
         "confirm-unresolved-threads_one": "{{count}} hilo sin resolver",
         "confirm-unresolved-threads_other": "{{count}} hilos sin resolver",
         "creating-rollout-automatically": "creando el despliegue automáticamente...",
-        "errors-passed-not-created_one": "{{count}} P0, {{passed}} superadas. El despliegue no se creó automáticamente.",
-        "errors-passed-not-created_other": "{{count}} P0, {{passed}} superadas. El despliegue no se creó automáticamente.",
         "gate-approval": "Aprobación del problema",
         "gate-no-failed-checks": "Sin comprobaciones fallidas",
         "gates-blocked": "No se cumplen los controles obligatorios del proyecto: el despliegue está bloqueado.",
-        "n-checks-failed_one": "{{count}} comprobación fallida",
-        "n-checks-failed_other": "{{count}} comprobaciones fallidas",
-        "n-checks-passed_one": "{{count}} comprobación superada",
-        "n-checks-passed_other": "{{count}} comprobaciones superadas",
         "rollout-auto-creates": "El despliegue se crea automáticamente tras la aprobación",
         "rollout-blocked-by-failed-checks": "el despliegue no se creará automáticamente hasta que las comprobaciones pasen",
         "rollout-not-created": "El despliegue no se creó automáticamente",
@@ -3256,6 +3338,8 @@
         "new-change": "Nuevo cambio",
         "tooltip-title": "Cambio {{index}}"
       },
+      "delete-description": "Se elimina la entrada guardada de la propuesta. No se ejecuta SQL ni se elimina su hoja SQL guardada.",
+      "delete-title": "¿Eliminar el cambio {{name}}?",
       "type": {
         "database-change": "Cambio de base de datos"
       }
@@ -3264,7 +3348,8 @@
       "close-confirm": "¿Cerrar este plan?",
       "close-review-confirm": "¿Cerrar esta revisión?",
       "reopen-confirm": "¿Reabrir este plan?",
-      "reopen-review-confirm": "¿Reabrir esta revisión?"
+      "reopen-review-confirm": "¿Reabrir esta revisión?",
+      "updated-refresh-needed": "El estado se actualizó. Actualiza el plan y la discusión para ver el resultado."
     },
     "status-scope": {
       "description": "Filtrar por el estado actual de las tareas del plan",
@@ -3273,16 +3358,17 @@
     "submit-review-anyway": "Enviar de todos modos",
     "summary": {
       "approved-by": "Aprobado por {{names}}",
+      "checks-couldnt-run": "No se pudieron ejecutar las verificaciones",
       "last-approved-by": "Última aprobación por {{name}}",
       "n-changes": "{{n}} cambios",
       "n-database-groups": "{{n}} grupos de bases de datos",
       "n-databases": "{{n}} bases de datos",
       "n-of-m-approved": "{{n}} de {{m}} aprobadas",
       "n-of-m-tasks": "{{n}}/{{m}} tareas",
-      "n-passed": "{{n}} aprobadas",
       "n-unresolved-threads_one": "{{count}} hilo sin resolver",
       "n-unresolved-threads_other": "{{count}} hilos sin resolver",
-      "no-approval-required": "No requiere aprobación"
+      "no-approval-required": "No requiere aprobación",
+      "sql-review-unavailable": "La revisión SQL no está disponible"
     },
     "targets": {
       "no-targets-found": "No se encontraron objetivos",
@@ -3339,13 +3425,13 @@
         "title_other": "¿Archivar {{count}} Proyectos?"
       },
       "delete": {
-        "description": "Esto eliminará permanentemente los proyectos seleccionados y moverá todas las bases de datos al proyecto predeterminado.",
+        "archive-first": "Archiva todos los proyectos seleccionados antes de eliminarlos permanentemente.",
+        "description": "Elimina permanentemente los proyectos seleccionados y su historial.",
         "error": "No se pudieron eliminar los proyectos",
         "success_one": "Proyecto {{count}} eliminado correctamente",
         "success_other": "Proyectos {{count}} eliminados correctamente",
         "title_one": "¿Eliminar {{count}} Proyecto?",
-        "title_other": "¿Eliminar {{count}} Proyectos?",
-        "warning": "Esta acción no se puede deshacer. Todos los datos del proyecto, incluidos problemas, configuraciones e historial, se eliminarán permanentemente."
+        "title_other": "¿Eliminar {{count}} Proyectos?"
       }
     },
     "connect-instance": "Conectar instancia",
@@ -3355,6 +3441,11 @@
     "create-modal": {
       "project-name": "Proyecto Nombre",
       "success-prompt": "Proyecto {{name}} creado exitosamente."
+    },
+    "delete-impact": {
+      "connected-databases": "Las bases de datos conectadas no se borran físicamente; las bases de datos de ejemplo de Bytebase sí.",
+      "project-instances": "Las instancias del proyecto se eliminan de Bytebase.",
+      "workspace-databases": "Las bases de datos de instancias del espacio de trabajo se trasladan a Sin asignar."
     },
     "filter-projects": "Filtrar proyectos",
     "home": {
@@ -3465,8 +3556,10 @@
     },
     "select": "Seleccionar proyecto",
     "settings": {
+      "archive-before-delete": "Archiva este proyecto antes de eliminarlo permanentemente.",
       "confirm-archive-project": "Archivar \"{{name}}\" lo hará de solo lectura y lo ocultará de las listas de proyectos activos. Se conservarán todos los issues, bases de datos y configuraciones. Puede restaurarlo más tarde desde la lista de proyectos archivados.",
-      "confirm-delete-project": "Eliminar \"{{name}}\" eliminará permanentemente el proyecto y todos los datos asociados, incluidos issues, configuraciones e historial. Todas las bases de datos de este proyecto se moverán al proyecto predeterminado. Esta acción no se puede deshacer.",
+      "confirm-delete-project": "Elimina permanentemente este proyecto y su historial.",
+      "confirm-delete-project-title": "¿Eliminar \"{{name}}\"?",
       "export-destination": {
         "description": "Dónde se suben las exportaciones de este proyecto.",
         "self": "Destinos de exportación",
@@ -3590,7 +3683,8 @@
         "view-doc": "Ver documentación de {{destination}}"
       },
       "deletion": {
-        "confirm-title": "¿Eliminar el webhook '{{title}}'?"
+        "confirm-title": "¿Eliminar el webhook '{{title}}'?",
+        "description": "Este endpoint dejará de recibir notificaciones del proyecto."
       },
       "destination": "Destino",
       "direct-messages": "Mensajes directos",
@@ -3764,6 +3858,7 @@
     },
     "stage": {
       "confirm-create": "¿Confirmas la creación de tareas para esta etapa?",
+      "created-refresh-needed": "La etapa se creó. Actualiza para cargar sus tareas.",
       "self_one": "Etapa",
       "self_other": "Etapas"
     },
@@ -3837,7 +3932,6 @@
     },
     "partitions": "Particiones",
     "preview": "Previsualización",
-    "raw-sql": "SQL sin procesar",
     "schema": {
       "duplicate-name": "El nombre del esquema ya existe",
       "name-placeholder": "Nombre del esquema",
@@ -3886,13 +3980,10 @@
       "provider": "Proveedor"
     },
     "general": {
+      "im": {
+        "delete-title": "¿Eliminar la integración {{name}}?"
+      },
       "workspace": {
-        "access-token-duration": {
-          "description": "Cuánto tiempo permanecen válidos los tokens de acceso antes de requerir una renovación. Las duraciones más cortas mejoran la seguridad.",
-          "hours": "Hora(s)",
-          "minutes": "Minuto(s)",
-          "self": "Duración del token de acceso"
-        },
         "account": "Cuenta",
         "ai-assistant": {
           "api-key": {
@@ -3981,8 +4072,7 @@
           "exit-description": "Abandonar este espacio de trabajo y eliminar su acceso. Necesitará ser reinvitado para volver a unirse.",
           "exit-failed": "Error al salir del espacio de trabajo.",
           "exit-workspace": "Salir del espacio de trabajo",
-          "exited": "Ha salido del espacio de trabajo.",
-          "exiting": "Saliendo..."
+          "exited": "Ha salido del espacio de trabajo."
         },
         "data-copy": "Habilitar la copia de datos",
         "default-landing-page": {
@@ -4032,13 +4122,13 @@
         },
         "failed-to-update-setting": "No se pudo actualizar la configuración \"{{title}}\"",
         "id": "ID del espacio de trabajo",
-        "id-description": "La identificación única del espacio de trabajo de solo lectura.",
         "inactive-session-timeout": {
           "description": "Tiempo de expiración de la sesión si no se detecta actividad del usuario. Los usuarios serán forzados a cerrar sesión cuando alcancen el límite.",
           "hours": "Horas",
           "self": "Tiempo de espera de sesión inactiva"
         },
         "log": "Registro",
+        "log-replica-restart": "Reinicie Bytebase para que todas las réplicas apliquen los nuevos ajustes de registro.",
         "logo": "Logotipo",
         "logo-aspect": "El tamaño sugerido para el logo debería tener una proporción de 5:2, por ejemplo, 100 x 40.",
         "logo-upload-tip": "{{extension}} hasta {{size}} MiB",
@@ -4104,19 +4194,25 @@
         "sql-editor-theme": {
           "anchor": {
             "accent": "Acento",
-            "accent-tip": "Botones, pestañas activas, enlaces y selecciones.",
+            "accent-tip": "Pestañas activas, enlaces, selecciones y anillos de enfoque.",
             "background": "Fondo",
             "background-tip": "El fondo principal del lienzo del editor.",
             "border": "Borde",
             "border-tip": "Divisores y bordes de campos, tablas y paneles.",
             "text": "Texto",
-            "text-tip": "Color principal del texto y los controles."
+            "text-tip": "Texto principal, controles y fondo de los botones principales."
           },
           "custom": "Personalizado",
           "description": "Elija un tema integrado o defina uno personalizado para el Editor SQL del espacio de trabajo.",
           "editor-theme": "Sintaxis del editor",
           "editor-theme-tip": "Paleta de resaltado de sintaxis del editor de código.",
           "self": "Tema del Editor SQL"
+        },
+        "task-run-log": {
+          "keep-forever": "Conservar para siempre",
+          "retention": "Retención de sentencias",
+          "retention-description": "Las sentencias ejecutadas en los registros de las ejecuciones de tareas finalizadas, incluidas las fallidas y canceladas, se eliminan de forma permanente tras este período. Esto también se aplica a los registros existentes. Se conservan el estado, el mensaje de error y las demás entradas del registro de cada ejecución.",
+          "self": "Registro de ejecución de tareas"
         },
         "title": "Nombre del espacio de trabajo",
         "watermark": {
@@ -4130,6 +4226,13 @@
     },
     "mcp": {
       "connect": {
+        "antigravity": {
+          "add": "Si ya enumera servidores en <code>{{key}}</code>, coloque la entrada <code>{{name}}</code> justo después de la <code>{{brace}}</code> de <code>{{key}}</code>, seguida de una coma. Si no, pegue esto como el archivo completo. Guárdelo.",
+          "copy-path": "En Antigravity, haga clic en <ui>{{plugins}}</ui> y luego en <ui>{{installed}}</ui>. Junto a <ui>{{servers}}</ui>, haga clic en el icono de copiar <icon></icon> (<ui>{{copy}}</ui>).",
+          "guide": "Guía de configuración de Antigravity",
+          "open-file": "Abra el archivo de esa ruta en un editor de texto.",
+          "restart": "Salga de Antigravity y vuelva a abrirlo."
+        },
         "copy-off": "Copiar está desactivado hasta que se configure la URL externa.",
         "copy-prompt": "Copiar el prompt",
         "copy-setup": "Copiar la configuración de {{tool}}",
@@ -4150,12 +4253,12 @@
         "prompt-title": "Pregunte a su herramienta de IA",
         "setup-guide": "Guía de configuración",
         "sign-in": {
+          "antigravity": "En Antigravity, abra {{path}} y haga clic en {{authenticate}} junto a bytebase. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}. Pegue en Antigravity el código que se muestra y haga clic en {{submit}}.",
           "claude-code": "En Claude Code, ejecute /mcp, seleccione bytebase y elija Authenticate. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}.",
           "claude-desktop": "Vuelva a abrir Claude Desktop. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}.",
           "codex": "El comando abre una ventana del navegador. Inicie sesión en Bytebase y haga clic en {{allow}}. Si no se abrió ninguna ventana, ejecute codex mcp login bytebase.",
           "copilot-cli": "Inicie Copilot CLI. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}. Si no se abre ninguna ventana, ejecute /mcp auth bytebase en Copilot CLI.",
-          "default": "La primera vez que su herramienta de IA usa Bytebase, se abre una ventana del navegador. Inicie sesión en Bytebase y haga clic en {{allow}}.",
-          "gemini-cli": "En Gemini CLI, ejecute /mcp auth bytebase. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}."
+          "default": "La primera vez que su herramienta de IA usa Bytebase, se abre una ventana del navegador. Inicie sesión en Bytebase y haga clic en {{allow}}."
         },
         "step": {
           "add": "Añada Bytebase a su herramienta de IA",
@@ -4261,6 +4364,27 @@
             "title": "Lectura y escritura"
           }
         },
+        "projects": {
+          "add": "Añadir proyectos",
+          "all": "Todos los proyectos",
+          "allow-all": "Permitir todos los proyectos",
+          "allow-all-off": "Solo los proyectos de abajo. Los proyectos nuevos quedan fuera hasta que los añadas.",
+          "allow-all-on": "Incluye los proyectos creados más adelante.",
+          "archived": "Archivado",
+          "default-description": "Bases de datos no asignadas a ningún proyecto, incluidas las recién descubiertas.",
+          "description": "Los proyectos a los que pueden acceder las herramientas de IA.",
+          "empty": "Añade al menos un proyecto para guardar. Para bloquear todos los proyectos, elige Desactivado.",
+          "none-left": "Las herramientas de IA no pueden acceder a ningún proyecto, porque se eliminaron todos los proyectos de la lista.",
+          "remove": "Quitar {{project}}",
+          "remove-column": "Quitar",
+          "search": "Buscar proyectos",
+          "some_one": "{{count}} proyecto",
+          "some_other": "{{count}} proyectos",
+          "title": "Proyectos",
+          "view-all": "Las herramientas de IA pueden acceder a todos los proyectos.",
+          "view-selected": "Las herramientas de IA solo pueden acceder a estos proyectos: {{projects}}.",
+          "view-selected-unlisted": "Las herramientas de IA solo pueden acceder a los proyectos que indicó un administrador del espacio de trabajo."
+        },
         "read-failed": {
           "description": "Recargue para reintentar. Si sigue fallando, la política almacenada es una que Bytebase no puede analizar y un operador debe reparar la fila directamente. Mientras no se pueda leer, se rechaza toda conexión MCP.",
           "title": "No se pudo leer la política de acceso"
@@ -4331,6 +4455,7 @@
       },
       "grant-access": "Conceder acceso",
       "groups": {
+        "delete-title": "¿Eliminar el grupo \"{{name}}\"?",
         "external-readonly": "El grupo externo es de solo lectura.",
         "form": {
           "description": "Descripción",
@@ -4354,6 +4479,8 @@
       "revoke-access": "Revocar acceso",
       "revoke-access-alert": "¿Está seguro de revocar el acceso?",
       "revoke-allusers-alert": "Revocar \"Todos los usuarios\" revocará los roles relacionados de todos los demás usuarios de su espacio de trabajo. ¿Desea continuar?",
+      "revoke-member-title": "¿Revocar el acceso de {{name}}?",
+      "revoke-selected-title": "¿Revocar el acceso de los miembros seleccionados ({{count}})?",
       "revoked": "Revocado",
       "search-member": "Buscar miembro",
       "select-account-hint": "Puede buscar usuarios y grupos, o introducir el correo electrónico completo para seleccionar la cuenta de servicio o identidad de carga de trabajo.",
@@ -4392,6 +4519,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "La longitud del prefijo o del sufijo debe ser mayor que 0",
           "salt-required": "Se requiere sal",
           "slice-invalid-number": "El inicio o el final del segmento no es un número válido",
           "slice-overlap": "El rango de corte no puede superponerse",
@@ -4414,6 +4542,7 @@
           "suffix-length": "Longitud del sufijo",
           "type": "Tipo de máscara"
         },
+        "legacy": "Heredado",
         "md5-mask": {
           "salt": "Sal (Salt)",
           "salt-label": "La sal (Salt) se utiliza para generar un hash a partir del valor original.",
@@ -4426,12 +4555,18 @@
           "slice-start": "Inicio de corte",
           "substitution": "Sustitución"
         },
+        "sha256-mask": {
+          "description": "Reemplaza los valores por su resumen SHA-256 hexadecimal en minúsculas con una sal aleatoria por consulta.",
+          "self": "Hash (SHA-256)"
+        },
         "table": {
           "masking-type": "Tipo De Enmascaramiento"
         }
       },
-      "apply-masking": "Aplicar enmascaramiento",
+      "apply-masking": "Marcar como sensible",
+      "catalog-cleanup-pending": "Se eliminaron los metadatos del catálogo de {{target}}. Aún queda limpiar las exenciones de enmascaramiento coincidentes.",
       "classification": {
+        "clear-title": "¿Borrar la clasificación de datos?",
         "empty-classification": "El campo \"classification\" está vacío",
         "guide-classification": "\"classification\" asigna cada categoría por ID. Las categorías hoja deben referenciar un número de nivel; las categorías padre omiten el nivel.",
         "guide-hierarchy": "Los ID utilizan una jerarquía separada por guiones (por ejemplo, \"1\" es un padre, \"1-1\" y \"1-2\" son sus hijos).",
@@ -4441,45 +4576,68 @@
         "missing-classification": "Falta el campo \"classification\"",
         "missing-levels": "Falta el campo \"levels\""
       },
-      "columns-to-mask": "Columnas que se enmascararán",
+      "columns-to-mask": "Columnas para marcar",
       "global-rules": {
+        "algorithm": "Algoritmo de enmascaramiento",
         "condition": "Condición de la regla",
         "condition-order": "Orden de condición",
+        "configure-algorithm": "Configurar algoritmo",
         "create-rule": "Crear regla",
+        "default-rules-banner": {
+          "action": "Agregar reglas predeterminadas",
+          "description": "Ninguna regla global de enmascaramiento coincide actualmente con resource.semantic_type. Agregue las 4 reglas predeterminadas para enmascarar correo electrónico, teléfono, tarjeta de crédito y otras columnas etiquetadas.",
+          "title": "Reglas predeterminadas de tipo semántico no configuradas"
+        },
         "delete-rule": "Eliminar regla",
         "delete-rule-tip": "¿Eliminar esta regla?",
-        "description": "Utilice una regla global para aplicar el enmascaramiento en lote, por ejemplo, todas las columnas denominadas \"correo electrónico\" se enmascararán con el tipo semántico específico y se aplicará el algoritmo de enmascaramiento.",
+        "description": "Define reglas globales de enmascaramiento que aplican un algoritmo de enmascaramiento directamente a las columnas que coincidan con condiciones como nombre de columna, tipo semántico o nivel de clasificación.",
         "edit-rule": "Editar {{name}}",
         "edit-rule-tooltip": "Editar regla",
         "error": {
           "invalid-condition": "La condición no es válida.",
-          "missing-semantic-type": "Se requiere el tipo semántico.",
+          "missing-algorithm": "Configure un algoritmo de enmascaramiento.",
           "save-failed": "No se pudieron guardar los cambios. El borrador se conserva; inténtelo de nuevo."
         },
-        "move-down": "Bajar regla",
-        "move-up": "Subir regla",
+        "legacy-default-partial": "Máscara parcial predeterminada",
+        "legacy-migration-notice": "Al guardar esta regla se migrará al algoritmo de enmascaramiento configurado y se eliminará la referencia obsoleta al tipo semántico.",
+        "legacy-preserve-notice": "Esta regla usa una referencia heredada a un tipo semántico. Guardar cambios en el nombre o la condición conserva su comportamiento de enmascaramiento actual hasta que lo reemplaces por un algoritmo.",
+        "legacy-rule-badge": "Regla heredada de tipo semántico",
         "name": "Nombre de la regla",
+        "no-algorithm": "Ningún algoritmo de enmascaramiento seleccionado",
         "re-order": "Reordenar",
+        "replace-algorithm": "Reemplazar con algoritmo",
         "rule-count": "Reglas ({{count}})",
-        "save-order": "Guardar orden",
-        "save-rule": "Guardar regla",
-        "semantic-type": "Tipo semántico"
+        "save-rule": "Guardar regla"
       },
       "grant-access": "Conceder acceso",
       "mark-sensitive-data": "Marcar datos confidenciales",
-      "mark-sensitive-data-description": "Selecciona las columnas cuyos valores deben ocultarse en los resultados de las consultas.",
+      "mark-sensitive-data-description": "Selecciona las columnas para etiquetarlas con un tipo semántico y que las reglas de enmascaramiento y políticas de gobierno puedan aplicarlas.",
       "never-expires": "Nunca expira",
+      "open-global-masking-rules": "Abrir Enmascaramiento Global",
+      "remove-sensitive-column-scope": "Eliminar la clasificación del catálogo para {{target}}. También se eliminan por completo las exenciones de enmascaramiento coincidentes del proyecto, incluidas las que pueden abarcar otras columnas o bases de datos. No se elimina la columna.",
       "remove-sensitive-column-tips": "¿Exponer esta columna?",
-      "semantic-type-description": "Los tipos semánticos agrupan columnas que representan la misma clase de datos para que Bytebase aplique un enmascaramiento coherente.",
+      "semantic-type-description": "Los tipos semánticos categorizan las columnas que representan el mismo tipo de datos para que las reglas globales de enmascaramiento las identifiquen de forma coherente.",
       "semantic-types": {
+        "built-in": "Integrado",
+        "copy-id": "Copiar ID del tipo semántico",
+        "create-title": "Crear tipo semántico",
+        "description-placeholder": "Descripción opcional de lo que identifica este tipo",
+        "edit-title": "Editar tipo semántico",
         "error": {
-          "no-changes-to-save": "No hay cambios para guardar",
+          "icon-too-large": "El archivo de icono debe pesar 2 MiB o menos.",
+          "save-failed": "No se pudieron guardar los cambios. El borrador se conserva; inténtelo de nuevo.",
           "title-required": "El título es obligatorio"
         },
-        "label": "Las columnas que tengan el mismo tipo semántico utilizarán los mismos algoritmos de enmascaramiento.",
+        "icon-hint": "PNG, JPG, WebP o SVG de hasta 2 MiB.",
+        "keep-fallback-algorithm": "Mantener algoritmo de respaldo",
+        "label": "Los tipos semánticos etiquetan columnas por categoría de datos (como correo electrónico o teléfono) para su clasificación y para coincidir con reglas globales de enmascaramiento.",
+        "legacy-fallback-algorithm": "Algoritmo de respaldo heredado",
+        "managed-by-rules": "Gestionado por reglas globales de enmascaramiento",
         "masking-effect": "Efecto de enmascaramiento: {{effect}}",
+        "remove-fallback-algorithm": "Eliminar algoritmo de respaldo",
         "select": "Seleccionar tipo semántico",
         "self": "Tipos Semánticos",
+        "summary": "{{custom}} personalizados · {{builtin}} integrados",
         "table": {
           "delete": "¿Eliminar este tipo semántico?",
           "description": "Descripción",
@@ -4487,8 +4645,13 @@
           "masking-algorithm": "Algoritmo de enmascaramiento",
           "semantic-type": "Tipo Semántico",
           "title": "Título"
-        }
-      }
+        },
+        "title-placeholder": "p. ej. ID de empleado"
+      },
+      "unmasked-semantic-type-warning": "Este tipo semántico no tiene un algoritmo de enmascaramiento integrado y ninguna regla de enmascaramiento global coincide actualmente con los tipos semánticos. Las columnas marcadas permanecerán sin enmascarar hasta que una regla de enmascaramiento global las cubra.",
+      "unset-catalog-field-description": "Solo se borra este campo del catálogo. No se eliminan objetos de base de datos ni exenciones de enmascaramiento.",
+      "unset-classification-title": "¿Quitar la clasificación de {{target}}?",
+      "unset-semantic-type-title": "¿Quitar el tipo semántico de {{target}}?"
     },
     "sharepoint": {
       "caption": "Aplicación de Microsoft Entra",
@@ -4620,15 +4783,15 @@
       "show-shared": "Mostrar compartidas"
     },
     "hint-tips": {
-      "confirm-multi-delete-content": "Las consultas guardadas y carpetas seleccionadas se eliminarán permanentemente.",
+      "confirm-multi-delete-scope": "¿Eliminar {{count}} consultas cargadas seleccionadas y quitar {{folderCount}} carpetas? Las consultas no seleccionadas se conservan y se mueven a la carpeta raíz.",
       "confirm-multi-delete-title": "¿Eliminar los elementos seleccionados?",
-      "confirm-to-delete-sheet-title": "¿Eliminar esta consulta guardada?",
-      "confirm-to-duplicate-sheet": "¿Duplicar esta consulta guardada?",
-      "delete-all-sheets": "Eliminar todo",
+      "delete-loaded-sheets": "Eliminar consultas cargadas ({{count}})",
+      "delete-saved-query-title": "¿Eliminar \"{{name}}\"?",
+      "delete-status-unverified": "No se pudo verificar el resultado de la eliminación. Verifica el estado de las consultas guardadas antes de volver a eliminar o mover esta carpeta.",
       "duplicate-folder-name-content": "¿Desea fusionar todas las subcarpetas y consultas guardadas en la carpeta existente \"{{folder}}\"?",
       "duplicate-folder-name-title": "Nombre de carpeta duplicado",
       "move-to-root-folder": "Mover a la carpeta raíz",
-      "non-empty-folder-content": "¿Desea mover todas las consultas guardadas a la carpeta raíz o simplemente eliminarlas?",
+      "non-empty-folder-loaded-content": "Las {{count}} consultas cargadas se pueden eliminar o conservar moviéndolas a la carpeta raíz. Las consultas no cargadas en este árbol siempre se conservan y se mueven a la carpeta raíz.",
       "non-empty-folder-title": "Carpeta no vacía"
     },
     "mine": "Mío",
@@ -4666,11 +4829,20 @@
       "exit": "Salir del modo administrador",
       "self": "Modo administrador"
     },
+    "agent": {
+      "analyze-plan": "Analizar con Agent",
+      "context-unavailable": "Esta ejecución ya no está disponible. Abre su resultado actual y vuelve a intentarlo.",
+      "diagnose-error": "Diagnosticar con Agent",
+      "error-prompt": "Diagnostica este error de consulta y propón una corrección sin ejecutar SQL.",
+      "evidence-sharing-blocked": "No se pueden enviar las evidencias de ejecución mientras su base de datos o política de copia de datos no esté disponible, esté restringida o se esté comprobando.",
+      "plan-prompt": "Analiza este plan de ejecución y sugiere una mejora segura sin ejecutar SQL."
+    },
     "and-more-grant": "… y {{count}} concesión más",
     "and-more-grants": "… y {{count}} concesiones más",
     "and-n-more-databases": "y {{n}} bases de datos más",
     "batch-export": {
       "failed-for-db": "No se pudieron exportar los datos de {{db}}",
+      "lookup-failed": "No se pudo comprobar el acceso de exportación para este lote.",
       "partial": "Exportación parcial por lotes",
       "self": "Exportación por lotes",
       "tooltip": "Seleccione como máximo {{max}} bases de datos para exportar por lotes los resultados de las últimas consultas"
@@ -4982,6 +5154,7 @@
     "request-unmask": "Solicitar desenmascaramiento",
     "result-detail": {
       "cell": "Detalle de celda",
+      "copy-row": "Copiar fila",
       "next-match": "Siguiente coincidencia",
       "previous-match": "Coincidencia anterior",
       "search": "Buscar en detalles"
@@ -5008,6 +5181,8 @@
       "people-with-access": "Usuarios con acceso",
       "policy-changed": "El uso compartido cambió en otro lugar. Se recargó la versión más reciente.",
       "private-hint": "Solo tú y los administradores del espacio de trabajo pueden abrir esta consulta guardada.",
+      "remove-description": "Esto elimina el acceso de este miembro mediante la política de uso compartido de esta consulta guardada.",
+      "remove-title": "¿Quitar el acceso de {{member}}?",
       "share-title": "“{{title}}”",
       "viewer": "Lector"
     },
@@ -5069,15 +5244,15 @@
     }
   },
   "subscription": {
+    "activated-instances": "Instancias activadas",
+    "contact-sales": "Contactar con ventas",
     "contact-to-upgrade": "Contacta al administrador de tu espacio de trabajo para actualizar el plan.",
     "contact-us": "Contáctenos",
     "current": "Plan actual",
-    "description": "Puedes subir tu licencia Bytebase para desbloquear funciones de edición/empresa.",
+    "description": "Sube tu licencia de Bytebase para activar las funciones y los límites correspondientes.",
     "disabled-feature": "Función deshabilitada",
-    "enterprise-free-trial": "{{days}}-días de prueba gratuita para la empresa",
     "expired": "expirado",
     "expires-at": "Expira el",
-    "inquire-enterprise-plan": "Consulta el Plan de Empresas",
     "instance-assignment": {
       "assign-license": "Asignar licencia",
       "license": "Licencia",
@@ -5087,33 +5262,75 @@
       "project-instance-hint": "Esta lista solo incluye instancias del espacio de trabajo. Para administrar la licencia de una instancia de proyecto, abra su página de detalles.",
       "require-license": "Requerir licencia de instancia",
       "success-notification": "Actualizar correctamente la asignación de licencia",
-      "used-and-total-instance": "Límite de instancias activas/totales",
-      "used-and-total-license": "Licencia asignada / total",
-      "used-and-total-user": "Límite de usuarios activos/totales"
+      "used-and-total-license": "Licencia asignada / total"
     },
+    "license-key": "Clave de licencia",
+    "load-failed": "No se pudieron cargar los detalles de la suscripción.",
+    "manage-assignments": "Gestionar asignaciones",
     "overuse-modal": {
       "description": "Está utilizando funciones no disponibles en {{plan}}. Actualice ahora para garantizar el acceso continuo:"
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> puede estar restringido en {{currentPlan}}, actualice ahora para asegurar un uso adecuado.",
     "plan": {
+      "cloud": {
+        "add": "Añadir puestos",
+        "billing-failed": "No se pudo verificar el estado de facturación. Actualiza antes de volver a intentarlo.",
+        "cancel": "Cancelar plazas de pago",
+        "checkout": "Continuar al pago",
+        "decrease": "Quitar una plaza",
+        "description": "Revisa los cambios en las bases de datos y controla el acceso a datos sensibles en un espacio de trabajo alojado por Bytebase.",
+        "extra-seats": "Puestos adicionales: {{seats}} × {{price}}",
+        "features": "Funciones incluidas",
+        "in-use": "Hay {{seats}} plazas en uso. Selecciona al menos esa cantidad.",
+        "included": "por los primeros {{users}} puestos",
+        "included-seats": "Puestos incluidos: {{seats}}",
+        "increase": "Añadir una plaza",
+        "instances": "Hasta {{instances}} instancias, independientemente de los puestos.",
+        "invalid-seat-count": "El proveedor de pagos rechazó esta cantidad de plazas. Actualiza la página y selecciona otra cantidad.",
+        "manage": "Gestionar puestos",
+        "monthly": "Total mensual",
+        "paused": "La facturación está en pausa. Solo se pueden usar las plazas incluidas.",
+        "payment-declined": "El pago falló. Comprueba tu método de pago y actualiza la página antes de volver a intentarlo.",
+        "pending": "Cambio a {{seats}} plazas pendiente. Se mantiene el límite actual.",
+        "price": "por puesto adicional al mes",
+        "price-unavailable": "No se pudo cargar el precio de Cloud.",
+        "pricing": "Precio por puesto",
+        "prorate": "Se cobrarán ahora las plazas adicionales de forma proporcional al resto del período.",
+        "purchased": "Plazas adicionales compradas: {{seats}}",
+        "reduce": "El límite inferior se aplicará el {{date}}.",
+        "renewal-pending": "La renovación está pendiente. Podrás modificar las plazas cuando se confirme el pago.",
+        "retry-reduction": "Hay {{seats}} plazas en uso. Los miembros actuales conservarán el acceso cuando se reduzca el límite al renovar.",
+        "scheduled": "Tu límite cambiará a {{seats}} plazas el {{date}}.",
+        "title": "Cloud",
+        "total-seats": "Plazas totales",
+        "unavailable": "No se pueden comprar plazas adicionales en este momento.",
+        "unconfirmed": "Los cambios de plazas aún no se han confirmado. Actualiza para consultar el estado."
+      },
       "enterprise": {
+        "everything": "Todo lo del plan gratuito",
+        "limits": "límites de puestos e instancias",
+        "masking": "Enmascaramiento de datos y roles personalizados",
+        "sso": "SSO empresarial y SCIM",
         "title": "Empresarial"
       },
       "free": {
+        "docs": "Ver documentación",
+        "limits": "{{seats}} puestos y {{instances}} instancias",
+        "name": "Gratis",
+        "per-month": "al mes",
+        "sql": "Revisión y editor de SQL con IA",
         "title": "Comunitario"
       },
-      "team": {
-        "title": "Pro"
-      },
-      "try": "Empezar la prueba gratuita"
+      "legacy-team": {
+        "title": "Team (anterior)"
+      }
     },
-    "plan-compare": "Compara características entre los diferentes planes",
+    "plan-compare": "Comparar planes",
     "plan-features": "{{plan}} función",
     "purchase": {
       "accept-terms-prefix": "Acepto los",
       "and": "y",
       "billing-period": "Período de facturación",
-      "cancel": "Cancelar suscripción",
       "cancel-dialog": {
         "comment-label": "¿Algo más que le gustaría compartir? (opcional)",
         "comment-placeholder": "Cuéntenos más para que podamos mejorar...",
@@ -5133,37 +5350,16 @@
         "reason-label": "¿Por qué cancela? (obligatorio)",
         "title": "Cancelar su suscripción"
       },
-      "cancel-pending": "Su suscripción ha sido cancelada y finalizará el {{date}}.",
-      "canceled": "Suscripción cancelada",
       "custom": "Personalizado",
-      "discount": {
-        "month-off": "{{value}} mes gratis",
-        "percentage-off": "primer mes {{value}}% de descuento",
-        "price-off": "${{value}} de descuento"
-      },
-      "enterprise-description": "Escale su negocio de forma segura manteniendo el cumplimiento normativo.",
-      "free-description": "Diseñado para desarrolladores individuales, proyectos paralelos y experimentos.",
       "manage-invoices": "Gestionar facturas",
-      "next-period-price": "Precio del próximo período",
-      "payment-info": "Información de pago",
-      "pending-description": "Por favor espere mientras confirmamos su pago. Esto suele tardar unos segundos.",
       "pending-title": "Completando su compra...",
-      "per-user-per-month": "/ usuario / mes",
       "privacy-policy": "Política de privacidad",
-      "pro-description": "Creado para equipos que desarrollan aplicaciones listas para producción.",
-      "seats": "Usuarios",
-      "see-comparison": "Ver comparación detallada de funciones",
-      "subscribe": "Suscribirse ahora",
       "terms-of-service": "Términos de servicio",
-      "total-price": "Precio total",
       "update": "Actualizar suscripción"
     },
-    "request-n-days-trial": "Solicite una prueba de {{days}} días (no se requiere tarjeta de crédito)",
+    "replace-license": "Reemplazar licencia",
     "require-subscription": "Esta función requiere una suscripción a {{requiredPlan}}. Compre una licencia de Bytebase para desbloquearla.",
-    "required-plan-with-trial": "Esta función requiere {{requiredPlan}}. {{startTrial}}",
-    "trial-for-days": "Puedes iniciar una prueba gratuita por {{days}} días - no se requiere tarjeta de crédito.",
-    "trialing": "probando",
-    "try-for-free": "Prueba gratis",
+    "seats-used": "Puestos en uso",
     "update": {
       "failure": {
         "description": "Por favor, comprueba si tu licencia es válida.",
@@ -5178,10 +5374,16 @@
     "upgrade-now": "Actualizar ahora",
     "upload-license": "Subir licencia",
     "usage": {
+      "activation-limit": "Límite de instancias activadas",
+      "exceeded": "En uso: {{count}} de {{limit}}. Aumento solicitado: {{increase}}.",
+      "free-activations": "Desasigna las licencias no utilizadas antes de activar más instancias.",
+      "free-seats": "Libera plazas o contacta con el administrador de facturación y vuelve a intentarlo.",
       "instance-count": {
-        "runoutof": "Te has quedado sin tu cuota de instancias {{total}}.",
+        "runoutof": "En uso: {{count}} de {{total}} instancias. Elimina las instancias que no uses y vuelve a intentarlo.",
         "title": "Límite de cantidad de instancias"
       },
+      "manage-seats": "Libera plazas o revisa el límite de plazas y vuelve a intentarlo.",
+      "review-seats": "Revisar plazas",
       "user-count": {
         "remaining": "Su cuota total de usuarios es {{total}}, solo quedan {{count}} usuarios.",
         "runoutof": "Se ha quedado sin su cuota de usuario {{total}}.",
@@ -5208,7 +5410,6 @@
         "self": "Filas afectadas"
       },
       "sql-review": {
-        "description": "Analiza la sentencia SQL en busca de posibles problemas y ofrece recomendaciones. Incluye reglas integradas y sus reglas personalizadas.",
         "self": "Revisión de SQL basada en reglas"
       }
     },
@@ -5290,6 +5491,7 @@
       "dumping": "dumping...",
       "hide-full-statement": "Ocultar la declaración completa",
       "show-full-statement": "Mostrar la declaración completa",
+      "statement-cut": "Solo se muestra el principio. Copia para obtener el SQL completo.",
       "syncing": "sincronizando..."
     },
     "log-type": {
@@ -5309,10 +5511,16 @@
       "attempt-reason": "falló: {{reason}}",
       "collapse-all": "Contraer todo",
       "expand-all": "Expandir todo",
+      "expired": {
+        "description": "Las sentencias ejecutadas se eliminaron de forma permanente al finalizar el período de retención de registros del espacio de trabajo.",
+        "title": "Este registro ha caducado"
+      },
       "multiple-replicas-notice": "Se detectó un reinicio del servidor durante la ejecución. Los registros están agrupados por réplica.",
       "previous-attempts": "Intentos anteriores",
       "replica-n": "Réplica #{{n}}",
       "retrying": "reintentando",
+      "statement-count_one": "{{count}} sentencia",
+      "statement-count_other": "{{count}} sentencias",
       "summary": "{{sections}} secciones · {{entries}} entradas"
     },
     "no-blocking-sessions": "Sin sesiones bloqueantes",
@@ -5632,6 +5840,7 @@
       "finish": "Finalizar",
       "finish-invite_one": "Enviar {{count}} invitación y finalizar",
       "finish-invite_other": "Enviar {{count}} invitaciones y finalizar",
+      "finish-without-invites": "Finalizar sin invitar",
       "finish-without-sample": "Finalizar sin la base de datos de ejemplo",
       "finishing": "Configurando…",
       "invite-teammates": "Invitar a compañeros",
@@ -5642,6 +5851,8 @@
       "progress": "Creando {{project}}…",
       "progress-sample": "Creando {{project}} y su base de datos de ejemplo…",
       "remove-address": "Quitar {{email}}",
+      "seats": "Plazas nuevas necesarias: {{needed}}. Disponibles: {{available}}.",
+      "seats-short": "Quite algunas direcciones o finalice sin invitar a nadie.",
       "size": "¿Cuántas personas usarán Bytebase?",
       "sizes": {
         "11-50": "11–50",

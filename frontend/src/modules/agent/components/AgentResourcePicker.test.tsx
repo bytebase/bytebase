@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getLayerRoot } from "@/components/ui/layer";
-import { DEBOUNCE_SEARCH_DELAY } from "@/types/common";
 import { State } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
@@ -272,6 +271,36 @@ afterEach(() => {
 });
 
 describe("AgentResourcePicker", () => {
+  test("uses compact label icons in every resource category", () => {
+    render(<PickerHarness projectName={project.name} />);
+    for (const name of ["Projects", "Databases", "Issues", "Plans"]) {
+      const category = screen.getByRole("button", { name });
+      const icons = category.querySelectorAll("svg");
+      expect(icons).toHaveLength(2);
+      for (const icon of icons) {
+        expect(icon).toHaveAttribute("width", "14");
+        expect(icon).toHaveAttribute("height", "14");
+      }
+    }
+  });
+
+  test.each([
+    { category: "Projects", search: mocks.searchAgentProjects, item: project, rowName: "Orders projects/orders" },
+    { category: "Plans", search: mocks.searchAgentPlans, item: plan, rowName: /Add an orders index.*#42/ },
+  ])("uses compact label icons in $category results and Back", async ({ category, search, item, rowName }) => {
+    search.mockResolvedValueOnce({ items: [item], nextPageToken: "" });
+    render(<PickerHarness projectName={project.name} />);
+    fireEvent.click(screen.getByRole("button", { name: category }));
+    const row = await screen.findByRole("button", { name: rowName });
+    const back = screen.getByRole("button", { name: "Back" });
+    for (const button of [row, back]) {
+      expect(button.querySelector("svg")).toHaveAttribute("width", "14");
+      expect(button.querySelector("svg")).toHaveAttribute("height", "14");
+    }
+    fireEvent.click(back);
+    expect(screen.getByRole("button", { name: category })).toBeInTheDocument();
+  });
+
   test("requires a project before offering database discovery when requested", async () => {
     mocks.searchAgentDatabases.mockResolvedValue({
       items: [database],
@@ -1388,6 +1417,8 @@ describe("AgentResourcePicker", () => {
     const loading = screen.getByRole("button", { name: "Loading" });
     expect(loading).toBeDisabled();
     expect(loading.querySelector(".animate-spin")).not.toBeNull();
+    expect(loading.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(loading.querySelector("svg")).toHaveAttribute("height", "14");
     expect(screen.getByRole("button", {
       name: "Orders projects/orders",
     })).toBeInTheDocument();
@@ -1485,7 +1516,13 @@ describe("AgentResourcePicker", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Could not load projects")
     );
     expect(screen.queryByText("No projects found")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "border-error/40", "text-sm", "text-main");
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "flex-wrap");
+    expect(retry).toHaveClass("border-control-border", "whitespace-normal");
+    expect(retry.lastChild).toHaveClass("lucide-refresh-cw", "size-3.5");
+    fireEvent.click(retry);
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Orders projects/orders" })).toBeInTheDocument()
     );
@@ -1524,9 +1561,7 @@ describe("AgentResourcePicker", () => {
     fireEvent.change(search, { target: { value: "pay" } });
     fireEvent.change(search, { target: { value: "" } });
     expect(screen.getByRole("status")).toHaveTextContent("Loading");
-    await waitFor(() => expect(mocks.searchAgentProjects).toHaveBeenCalledTimes(2), {
-      timeout: DEBOUNCE_SEARCH_DELAY + 1000,
-    });
+    await waitFor(() => expect(mocks.searchAgentProjects).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("button", {
       name: "Orders projects/orders",
     })).toBeInTheDocument();
@@ -1578,8 +1613,7 @@ describe("AgentResourcePicker", () => {
     await waitFor(() =>
       expect(mocks.searchAgentProjects).toHaveBeenCalledWith(
         "pay", "", expect.any(AbortSignal)
-      ),
-      { timeout: DEBOUNCE_SEARCH_DELAY + 1000 }
+      )
     );
 
     await act(async () => {

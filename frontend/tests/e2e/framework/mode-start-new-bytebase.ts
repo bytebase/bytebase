@@ -6,7 +6,7 @@ import * as path from "path";
 
 import { BytebaseApiClient } from "./api-client";
 
-const PID_FILE = "/tmp/bytebase-e2e-pid";
+const PID_FILE = process.env.BYTEBASE_E2E_PID_FILE ?? "/tmp/bytebase-e2e-pid";
 const DEFAULT_PORT = 18234;
 const DEFAULT_TIMEOUT = 300000; // 5 minutes — server startup includes embedded Postgres + migrations + sample-instance bring-up
 export const ADMIN_EMAIL = "demo@example.com";
@@ -372,17 +372,6 @@ export async function startServer(): Promise<{
   // the top of startServer (before boot); install it now that the API client
   // is logged in. See frontend/tests/e2e/AGENTS.md for a dev license.
   await api.uploadLicense(license);
-
-  // Keep every browser session valid for the whole run. The setup project
-  // captures the admin's storage state once; access tokens default to one
-  // hour and refresh tokens are single-use, so after the first hour a context
-  // built from that state lands on the sign-in page and its spec fails on an
-  // unrelated element. Needs the license (sign-in frequency control) above.
-  await api.upsertSetting(
-    "WORKSPACE_PROFILE",
-    { workspaceProfile: { accessTokenDuration: "86400s" } },
-    "value.workspace_profile.access_token_duration",
-  );
 
   // Phase 3c: Provision the fixture users the approval specs sign in as.
   // Create only what a spec references; add more here, never inside a spec.

@@ -83,6 +83,13 @@ describe("semanticTypeDraftTarget", () => {
     await expect(
       openSemanticTypeDraftInEditor(draft, context, undefined, snapshot)
     ).rejects.toThrow(/changed/i);
+    await expect(
+      openSemanticTypeDraftInEditor(draft, context, undefined, snapshot)
+    ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
+    getSnapshot.mockResolvedValue({ ...snapshot, revision: "2", busy: true });
+    await expect(
+      openSemanticTypeDraftInEditor(draft, context, undefined, snapshot)
+    ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     expect(open).not.toHaveBeenCalled();
   });
   it("does not let old cleanup unregister a newer target or a stale snapshot open it", async () => {

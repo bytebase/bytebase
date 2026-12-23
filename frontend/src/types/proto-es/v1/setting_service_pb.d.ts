@@ -683,9 +683,10 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
   passwordRestriction?: WorkspaceProfileSetting_PasswordRestriction | undefined;
 
   /**
-   * The duration for access token. Default is 1 hour.
+   * Deprecated: access tokens always last 1 hour, and the server ignores this field.
    *
-   * @generated from field: google.protobuf.Duration access_token_duration = 18;
+   * @generated from field: google.protobuf.Duration access_token_duration = 18 [deprecated = true];
+   * @deprecated
    */
   accessTokenDuration?: Duration | undefined;
 
@@ -751,6 +752,15 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
    * @generated from field: bool directory_sync_token_configured = 27;
    */
   directorySyncTokenConfigured: boolean;
+
+  /**
+   * The number of days to keep the executed statements in the logs of
+   * finished task runs. Older ones are deleted permanently, including those
+   * logged before this was set. 0 keeps them forever.
+   *
+   * @generated from field: int32 task_run_log_retention_days = 28;
+   */
+  taskRunLogRetentionDays: number;
 };
 
 /**
@@ -837,6 +847,24 @@ export declare type MCPSetting = Message<"bytebase.v1.MCPSetting"> & {
    * @generated from field: bytebase.v1.MCPSetting.Capability capability = 1;
    */
   capability: MCPSetting_Capability;
+
+  /**
+   * Read as ALL_PROJECTS or SELECTED_PROJECTS, never PROJECT_SCOPE_UNSPECIFIED.
+   * Writing PROJECT_SCOPE_UNSPECIFIED is rejected.
+   *
+   * @generated from field: bytebase.v1.MCPSetting.ProjectScope project_scope = 2;
+   */
+  projectScope: MCPSetting_ProjectScope;
+
+  /**
+   * The projects MCP may reach under SELECTED_PROJECTS.
+   * Format: projects/{project}
+   * Saving SELECTED_PROJECTS needs at least one, and every project added must
+   * be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out.
+   *
+   * @generated from field: repeated string allowed_projects = 3;
+   */
+  allowedProjects: string[];
 };
 
 /**
@@ -888,6 +916,38 @@ export enum MCPSetting_Capability {
  * Describes the enum bytebase.v1.MCPSetting.Capability.
  */
 export declare const MCPSetting_CapabilitySchema: GenEnum<MCPSetting_Capability>;
+
+/**
+ * Which projects MCP may reach.
+ *
+ * @generated from enum bytebase.v1.MCPSetting.ProjectScope
+ */
+export enum MCPSetting_ProjectScope {
+  /**
+   * @generated from enum value: PROJECT_SCOPE_UNSPECIFIED = 0;
+   */
+  PROJECT_SCOPE_UNSPECIFIED = 0,
+
+  /**
+   * Every project, including projects created later.
+   *
+   * @generated from enum value: ALL_PROJECTS = 1;
+   */
+  ALL_PROJECTS = 1,
+
+  /**
+   * Only the projects in allowed_projects. A project created later is
+   * excluded until an admin adds it.
+   *
+   * @generated from enum value: SELECTED_PROJECTS = 2;
+   */
+  SELECTED_PROJECTS = 2,
+}
+
+/**
+ * Describes the enum bytebase.v1.MCPSetting.ProjectScope.
+ */
+export declare const MCPSetting_ProjectScopeSchema: GenEnum<MCPSetting_ProjectScope>;
 
 /**
  * @generated from message bytebase.v1.SQLEditorThemeSetting
@@ -1230,6 +1290,9 @@ export declare type SemanticTypeSetting_SemanticType = Message<"bytebase.v1.Sema
   description: string;
 
   /**
+   * Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead.
+   * Retained as an optional fallback for backward compatibility.
+   *
    * @generated from field: bytebase.v1.Algorithm algorithm = 6;
    */
   algorithm?: Algorithm | undefined;
@@ -1279,6 +1342,12 @@ export declare type Algorithm = Message<"bytebase.v1.Algorithm"> & {
      */
     value: Algorithm_InnerOuterMask;
     case: "innerOuterMask";
+  } | {
+    /**
+     * @generated from field: bytebase.v1.Algorithm.SHA256Mask sha256_mask = 5;
+     */
+    value: Algorithm_SHA256Mask;
+    case: "sha256Mask";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1362,6 +1431,8 @@ export declare type Algorithm_RangeMask_Slice = Message<"bytebase.v1.Algorithm.R
 export declare const Algorithm_RangeMask_SliceSchema: GenMessage<Algorithm_RangeMask_Slice>;
 
 /**
+ * Deprecated for new rules; retained for backward compatibility.
+ *
  * @generated from message bytebase.v1.Algorithm.MD5Mask
  */
 export declare type Algorithm_MD5Mask = Message<"bytebase.v1.Algorithm.MD5Mask"> & {
@@ -1399,6 +1470,9 @@ export declare type Algorithm_InnerOuterMask = Message<"bytebase.v1.Algorithm.In
   type: Algorithm_InnerOuterMask_MaskType;
 
   /**
+   * substitution is the string used to replace the masked portion, the
+   * max length of the string is 16 bytes.
+   *
    * @generated from field: string substitution = 4;
    */
   substitution: string;
@@ -1434,6 +1508,21 @@ export enum Algorithm_InnerOuterMask_MaskType {
  * Describes the enum bytebase.v1.Algorithm.InnerOuterMask.MaskType.
  */
 export declare const Algorithm_InnerOuterMask_MaskTypeSchema: GenEnum<Algorithm_InnerOuterMask_MaskType>;
+
+/**
+ * Replaces values with their lowercase hex-encoded SHA-256 digest using a
+ * cryptographically random salt generated once per query execution.
+ *
+ * @generated from message bytebase.v1.Algorithm.SHA256Mask
+ */
+export declare type Algorithm_SHA256Mask = Message<"bytebase.v1.Algorithm.SHA256Mask"> & {
+};
+
+/**
+ * Describes the message bytebase.v1.Algorithm.SHA256Mask.
+ * Use `create(Algorithm_SHA256MaskSchema)` to create a new message.
+ */
+export declare const Algorithm_SHA256MaskSchema: GenMessage<Algorithm_SHA256Mask>;
 
 /**
  * @generated from message bytebase.v1.AISetting

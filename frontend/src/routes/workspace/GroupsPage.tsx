@@ -20,15 +20,11 @@ import { RouterLink } from "@/components/RouterLink";
 import { UserCell } from "@/components/UserCell";
 import { UserSelect } from "@/components/UserSelect";
 import { Alert } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { CopyButton } from "@/components/ui/copy-button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, FormField, FormFieldGroup } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
@@ -225,22 +221,13 @@ function GroupTable({
 
   const handleDelete = useCallback(
     async (group: Group) => {
-      const confirmed = window.confirm(
-        t("settings.members.action.deactivate-confirm-title")
-      );
-      if (!confirmed) return;
-
-      try {
-        await deleteGroup(group.name);
-        onGroupDeleted(group);
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("common.deleted"),
-        });
-      } catch {
-        // error shown by store
-      }
+      await deleteGroup(group.name);
+      onGroupDeleted(group);
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("common.deleted"),
+      });
     },
     [deleteGroup, onGroupDeleted, t]
   );
@@ -318,10 +305,11 @@ function GroupRow({
   canOpen: boolean;
   onToggle: () => void;
   onEdit: () => void;
-  onDelete: () => void;
+  onDelete: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const stripeBg = index % 2 === 1 ? "bg-control-bg/50" : "";
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   return (
     <>
@@ -339,6 +327,7 @@ function GroupRow({
         onKeyDown={
           canOpen
             ? (e) => {
+                if (e.target !== e.currentTarget) return;
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
                   onEdit();
@@ -387,7 +376,10 @@ function GroupRow({
                 </span>
                 {group.name && (
                   <div onClick={(event) => event.stopPropagation()}>
-                    <CopyButton content={group.name} />
+                    <CopyButton
+                      content={group.name}
+                      label={t("common.copy-resource-name")}
+                    />
                   </div>
                 )}
               </div>
@@ -397,19 +389,29 @@ function GroupRow({
         <TableCell className="py-2">
           <div className="flex justify-end gap-x-1">
             {canDelete && (
-              <Tooltip content={t("common.delete")}>
-                <Button
-                  appearance="secondary"
-                  size="sm"
-                  className="text-error hover:text-error"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete();
-                  }}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </Tooltip>
+              <ConfirmationPopover
+                failureTitle={t("common.failed")}
+                open={deleteOpen}
+                onOpenChange={setDeleteOpen}
+                title={t("settings.members.groups.delete-title", {
+                  name: group.title,
+                })}
+                confirmLabel={t("common.delete")}
+                onConfirm={onDelete}
+                trigger={
+                  <Button
+                    appearance="secondary"
+                    size="sm"
+                    aria-label={t("common.delete")}
+                    className="text-error hover:text-error"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                    }}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                }
+              />
             )}
           </div>
         </TableCell>
@@ -469,6 +471,7 @@ function GroupRow({
 
 interface CreateGroupSheetProps {
   open: boolean;
+  sessionKey: number;
   group: Group | undefined;
   onClose: () => void;
   onUpdated: (group: Group) => void;
@@ -483,13 +486,17 @@ type PendingLeaveTarget = {
 };
 
 function CreateGroupSheet(props: CreateGroupSheetProps) {
-  const { open, group, onClose } = props;
+  const { open, sessionKey, group, onClose } = props;
   const { t } = useTranslation();
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [pendingLeaveConfirm, setPendingLeaveConfirm] = useState(false);
   const [pendingLeaveTarget, setPendingLeaveTarget] =
     useState<PendingLeaveTarget | null>(null);
   const bypassLeaveGuardRef = useRef(false);
+  const requestingRef = useRef(false);
+  const [isRequesting, setIsRequesting] = useState(false);
+  const current = useRef({ open, sessionKey });
+  current.current = { open, sessionKey };
   // Freeze the entity while open=false so the inner form stays visually
   // stable during the Sheet's close animation.
   const openEntityRef = useRef(group);
@@ -510,12 +517,32 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
   }, [clearPendingLeave, pendingLeaveTarget]);
 
   const closeWithoutConfirm = useCallback(() => {
+    if (!current.current.open || current.current.sessionKey !== sessionKey)
+      return;
     setHasUnsavedChanges(false);
     clearPendingLeave();
     onClose();
-  }, [clearPendingLeave, onClose]);
+  }, [clearPendingLeave, onClose, sessionKey]);
+
+  const startRequest = () => {
+    if (
+      requestingRef.current ||
+      !current.current.open ||
+      current.current.sessionKey !== sessionKey
+    )
+      return false;
+    requestingRef.current = true;
+    setIsRequesting(true);
+    return true;
+  };
+
+  const finishRequest = () => {
+    requestingRef.current = false;
+    setIsRequesting(false);
+  };
 
   const requestClose = useCallback(() => {
+    if (requestingRef.current) return;
     if (hasUnsavedChanges) {
       setPendingLeaveConfirm(true);
       return;
@@ -524,6 +551,7 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
   }, [closeWithoutConfirm, hasUnsavedChanges]);
 
   const discardChanges = useCallback(() => {
+    if (requestingRef.current) return;
     const target = pendingLeaveTarget;
     closeWithoutConfirm();
     if (target) {
@@ -546,9 +574,10 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
   }, [clearPendingLeave, open]);
 
   useEffect(() => {
-    if (!open || !hasUnsavedChanges) return;
+    if (!open) return;
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!requestingRef.current && !hasUnsavedChanges) return;
       e.preventDefault();
       e.returnValue = "";
     };
@@ -557,6 +586,15 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
     const removeGuard = router.beforeEach((to, _from, next, options) => {
       if (bypassLeaveGuardRef.current) {
         bypassLeaveGuardRef.current = false;
+        next();
+        return;
+      }
+      if (requestingRef.current) {
+        next(false);
+        options?.reset?.();
+        return;
+      }
+      if (!hasUnsavedChanges) {
         next();
         return;
       }
@@ -579,51 +617,41 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
   return (
     <>
       <Sheet open={open} onOpenChange={(next) => !next && requestClose()}>
-        <SheetContent width="standard">
+        <SheetContent width="standard" aria-busy={isRequesting}>
           <GroupForm
-            key={stableGroup?.name ?? "new"}
+            key={sessionKey}
             group={stableGroup}
             onClose={requestClose}
             onCloseWithoutConfirm={closeWithoutConfirm}
             onDirtyChange={setHasUnsavedChanges}
             onUpdated={props.onUpdated}
             onRemoved={props.onRemoved}
+            isRequesting={isRequesting}
+            onRequestStart={startRequest}
+            onRequestFinish={finishRequest}
           />
         </SheetContent>
       </Sheet>
-      <AlertDialog
+      <Dialog
         open={pendingLeaveConfirm}
-        onOpenChange={(
-          nextOpen: boolean,
-          eventDetails?: { reason?: string; cancel?: () => void }
-        ) => {
-          if (
-            !nextOpen &&
-            (eventDetails?.reason === "escape-key" ||
-              eventDetails?.reason === "outside-press")
-          ) {
-            eventDetails.cancel?.();
-            return;
-          }
+        onOpenChange={(nextOpen) => {
           if (!nextOpen) {
             stayOnCurrentPage();
           }
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("common.leave-without-saving")}
-          </AlertDialogTitle>
-          <AlertDialogFooter>
+        <DialogContent>
+          <DialogTitle>{t("common.leave-without-saving")}</DialogTitle>
+          <div className="mt-6 flex justify-end gap-x-2">
             <Button appearance="outline" onClick={stayOnCurrentPage}>
               {t("common.cancel")}
             </Button>
             <Button variant="destructive" onClick={discardChanges}>
               {t("common.discard-changes")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -635,9 +663,15 @@ function GroupForm({
   onDirtyChange,
   onUpdated,
   onRemoved,
-}: Omit<CreateGroupSheetProps, "open"> & {
+  isRequesting,
+  onRequestStart,
+  onRequestFinish,
+}: Omit<CreateGroupSheetProps, "open" | "sessionKey"> & {
   onCloseWithoutConfirm: () => void;
   onDirtyChange: (dirty: boolean) => void;
+  isRequesting: boolean;
+  onRequestStart: () => boolean;
+  onRequestFinish: () => void;
 }) {
   const { t } = useTranslation();
   const currentUser = useCurrentUser();
@@ -685,7 +719,6 @@ function GroupForm({
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
   const [members, setMembers] = useState<GroupMember[]>(initialMembers);
-  const [isRequesting, setIsRequesting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const isExternalGroup = !!group?.source;
@@ -807,8 +840,7 @@ function GroupForm({
   };
 
   const handleSubmit = async () => {
-    if (!allowConfirm || !allowEdit) return;
-    setIsRequesting(true);
+    if (!allowConfirm || !allowEdit || !onRequestStart()) return;
     try {
       const normalizedMembers = members
         .filter((m) => m.member.trim())
@@ -838,7 +870,6 @@ function GroupForm({
             style: "WARN",
             title: `User not found: ${notFound.join(", ")}`,
           });
-          setIsRequesting(false);
           return;
         }
       }
@@ -877,13 +908,12 @@ function GroupForm({
     } catch {
       // error shown by store
     } finally {
-      setIsRequesting(false);
+      onRequestFinish();
     }
   };
 
   const handleDelete = async () => {
-    if (!group) return;
-    setIsRequesting(true);
+    if (!group || !canDelete || !onRequestStart()) return false;
     try {
       await deleteGroup(group.name);
       onRemoved(group);
@@ -893,11 +923,8 @@ function GroupForm({
         title: t("common.deleted"),
       });
       onCloseWithoutConfirm();
-    } catch {
-      // error shown by store
     } finally {
-      setIsRequesting(false);
-      setShowDeleteConfirm(false);
+      onRequestFinish();
     }
   };
 
@@ -913,19 +940,18 @@ function GroupForm({
 
   return (
     <>
-      <SheetHeader>
+      <SheetHeader closeDisabled={isRequesting}>
         <SheetTitle>{t("common.group")}</SheetTitle>
       </SheetHeader>
 
-      <SheetBody>
+      <SheetBody className="gap-y-4">
+        {isExternalGroup && (
+          <Alert
+            variant="info"
+            description={t("settings.members.groups.external-readonly")}
+          />
+        )}
         <FormFieldGroup>
-          {isExternalGroup && (
-            <Alert
-              variant="info"
-              description={t("settings.members.groups.external-readonly")}
-            />
-          )}
-
           {/* Email */}
           <FormField
             title={
@@ -1083,43 +1109,35 @@ function GroupForm({
       <SheetFooter className="justify-between">
         <div>
           {canDelete && (
-            <>
-              {showDeleteConfirm ? (
-                <div className="flex items-center gap-x-2">
-                  <span className="text-sm text-error">
-                    {t("settings.members.action.deactivate-confirm-title")}
-                  </span>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={handleDelete}
-                    disabled={isRequesting}
-                  >
-                    {t("common.deactivate")}
-                  </Button>
-                  <Button
-                    appearance="outline"
-                    size="sm"
-                    onClick={() => setShowDeleteConfirm(false)}
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                </div>
-              ) : (
+            <ConfirmationPopover
+              failureTitle={t("common.failed")}
+              open={showDeleteConfirm}
+              onOpenChange={setShowDeleteConfirm}
+              title={t("settings.members.groups.delete-title", {
+                name: group?.title,
+              })}
+              confirmLabel={t("common.delete")}
+              onConfirm={handleDelete}
+              disabled={isRequesting}
+              trigger={
                 <Button
                   appearance="secondary"
                   className="text-error hover:text-error"
-                  onClick={() => setShowDeleteConfirm(true)}
+                  disabled={isRequesting}
                 >
-                  <Trash2 className="h-4 w-4 mr-1" />
+                  <Trash2 className="size-4 mr-1" />
                   {t("common.delete")}
                 </Button>
-              )}
-            </>
+              }
+            />
           )}
         </div>
         <div className="flex items-center gap-x-2">
-          <Button appearance="outline" onClick={onClose}>
+          <Button
+            appearance="outline"
+            disabled={isRequesting}
+            onClick={onClose}
+          >
             {t("common.cancel")}
           </Button>
           <Button
@@ -1150,14 +1168,21 @@ export function GroupsPage() {
   const hasDirectorySyncFeature = useAppStore((s) =>
     s.hasInstanceFeature(PlanFeature.FEATURE_DIRECTORY_SYNC)
   );
+  const isSaaSMode = useAppStore((s) => s.isSaaSMode());
   const canAccessSettings = hasWorkspacePermissionV2("bb.settings.get");
 
   const [groupSearchText, setGroupSearchText] = useState("");
   const [showCreateGroupDrawer, setShowCreateGroupDrawer] = useState(false);
+  const [groupSheetSession, setGroupSheetSession] = useState(0);
   const [showAadSyncDrawer, setShowAadSyncDrawer] = useState(false);
   const [editingGroup, setEditingGroup] = useState<Group | undefined>(
     undefined
   );
+  const openGroupSheet = useCallback((group?: Group) => {
+    setEditingGroup(group);
+    setGroupSheetSession((session) => session + 1);
+    setShowCreateGroupDrawer(true);
+  }, []);
 
   // Groups paged data
   const fetchGroups = useCallback(
@@ -1193,8 +1218,7 @@ export function GroupsPage() {
         fetchGroup(name)
           .then((group) => {
             if (group) {
-              setEditingGroup(group);
-              setShowCreateGroupDrawer(true);
+              openGroupSheet(group);
             }
           })
           .catch(() => {
@@ -1211,11 +1235,6 @@ export function GroupsPage() {
     return () => unregister();
   }, []); // mount-only setup, router.afterEach handles subsequent changes
 
-  const handleGroupSelected = (group: Group) => {
-    setEditingGroup(group);
-    setShowCreateGroupDrawer(true);
-  };
-
   const handleGroupDeleted = (group: Group) => {
     groupPaged.removeCache(group);
   };
@@ -1230,18 +1249,20 @@ export function GroupsPage() {
           onChange={(e) => setGroupSearchText(e.target.value)}
         />
         <div className="flex items-center gap-x-2">
-          <Button
-            appearance="outline"
-            disabled={!hasDirectorySyncFeature || !canAccessSettings}
-            onClick={() => setShowAadSyncDrawer(true)}
-          >
-            <Settings className="h-4 w-4 mr-1" />
-            <FeatureBadge
-              feature={PlanFeature.FEATURE_DIRECTORY_SYNC}
-              clickable={false}
-            />
-            {t("settings.members.entra-sync.self")}
-          </Button>
+          {!isSaaSMode && (
+            <Button
+              appearance="outline"
+              disabled={!hasDirectorySyncFeature || !canAccessSettings}
+              onClick={() => setShowAadSyncDrawer(true)}
+            >
+              <Settings className="h-4 w-4 mr-1" />
+              <FeatureBadge
+                feature={PlanFeature.FEATURE_DIRECTORY_SYNC}
+                clickable={false}
+              />
+              {t("settings.members.entra-sync.self")}
+            </Button>
+          )}
           {workspaceDomains.length === 0 ? (
             <Tooltip
               content={
@@ -1266,6 +1287,7 @@ export function GroupsPage() {
               <Button disabled>
                 <FeatureBadge
                   feature={PlanFeature.FEATURE_USER_GROUPS}
+                  className="inline-flex text-inherit"
                   clickable={false}
                   fallback={<Plus className="h-4 w-4 mr-1" />}
                 />
@@ -1278,13 +1300,11 @@ export function GroupsPage() {
                 !hasUserGroupFeature ||
                 !hasWorkspacePermissionV2("bb.groups.create")
               }
-              onClick={() => {
-                setEditingGroup(undefined);
-                setShowCreateGroupDrawer(true);
-              }}
+              onClick={() => openGroupSheet()}
             >
               <FeatureBadge
                 feature={PlanFeature.FEATURE_USER_GROUPS}
+                className="inline-flex text-inherit"
                 clickable={false}
                 fallback={<Plus className="h-4 w-4 mr-1" />}
               />
@@ -1305,7 +1325,7 @@ export function GroupsPage() {
             <GroupTable
               groups={groupPaged.dataList}
               searchText={groupSearchText}
-              onGroupSelected={handleGroupSelected}
+              onGroupSelected={openGroupSheet}
               onGroupDeleted={handleGroupDeleted}
             />
             <WorkspacePageFooter>
@@ -1324,6 +1344,7 @@ export function GroupsPage() {
 
       <CreateGroupSheet
         open={showCreateGroupDrawer}
+        sessionKey={groupSheetSession}
         group={editingGroup}
         onClose={() => {
           setShowCreateGroupDrawer(false);
@@ -1332,11 +1353,7 @@ export function GroupsPage() {
         onUpdated={(group) => {
           groupPaged.updateCache([group]);
         }}
-        onRemoved={(group) => {
-          groupPaged.removeCache(group);
-          setShowCreateGroupDrawer(false);
-          setEditingGroup(undefined);
-        }}
+        onRemoved={handleGroupDeleted}
       />
 
       <AADSyncSheet

@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -135,14 +136,14 @@ var legacySpannerHostRegexp = regexp.MustCompile(`^projects/([^/]+)/instances/([
 // host/port optionally override the default Google API endpoint.
 func normalizeGCPDataSources(engine storepb.Engine, dataSources []*storepb.DataSource) {
 	for _, ds := range dataSources {
-		switch engine {
-		case storepb.Engine_SPANNER:
+		switch engines.LegacyHostOf(engine) {
+		case engines.LegacyHostSpannerInstance:
 			if m := legacySpannerHostRegexp.FindStringSubmatch(ds.GetHost()); m != nil {
 				ds.ProjectId = m[1]
 				ds.InstanceId = m[2]
 				ds.Host = ""
 			}
-		case storepb.Engine_BIGQUERY:
+		case engines.LegacyHostProject:
 			if ds.GetProjectId() == "" && ds.GetHost() != "" {
 				ds.ProjectId = ds.GetHost()
 				ds.Host = ""
@@ -445,9 +446,9 @@ func convertDataSourceSaslConfig(saslConfig *storepb.SASLConfig) *v1pb.SASLConfi
 //
 // In. host and port, plus each additional_addresses entry, are the data
 // source's own endpoints. ssh_host and ssh_port are the tunnel every byte
-// transits when it is set (plugin/db/util/ssh.go dials that pair). The
+// transits when it is set (plugin/db/ssh.go dials that pair). The
 // krb_config kdc_host and kdc_port are where kinit presents the keytab itself
-// (plugin/db/util/sasl.go writes them into krb5.conf), and that is the only
+// (plugin/db/drivers/kerberos.go writes them into krb5.conf), and that is the only
 // peer the keytab material reaches — the database server gets a ticket derived
 // from it, not the keytab. extra_connection_parameters is spliced verbatim
 // into the connection string the driver then parses, and both parsers take the
@@ -681,7 +682,7 @@ func validateInstanceVendor(instance *storepb.Instance) error {
 	case storepb.Vendor_VENDOR_UNSPECIFIED:
 		return nil
 	case storepb.Vendor_NEON:
-		if instance.Engine != storepb.Engine_POSTGRES {
+		if !engines.Supports(instance.Engine, engines.NeonVendor) {
 			return errors.New("Neon requires PostgreSQL")
 		}
 		for _, ds := range instance.DataSources {

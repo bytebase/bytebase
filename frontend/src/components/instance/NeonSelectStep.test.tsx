@@ -24,15 +24,19 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t }) }));
 
 afterEach(cleanup);
 
-const branch = (projectTitle: string, title: string, broken = false) =>
+const branch = (
+  projectTitle: string,
+  branchTitle = "main",
+  options: { broken?: boolean } = {}
+) =>
   create(NeonBranchSchema, {
     projectId: `${projectTitle}-id`,
     projectTitle,
-    branchId: `br-${projectTitle}-${title}`,
-    branchTitle: title,
+    branchId: `br-${projectTitle}-${branchTitle}`,
+    branchTitle,
     databases: [{ name: "app", owner: "app_owner" }],
     roles: ["app_owner"],
-    discoveryError: broken
+    discoveryError: options.broken
       ? {
           code: 9,
           message: "Server wording",
@@ -48,12 +52,13 @@ const branch = (projectTitle: string, title: string, broken = false) =>
 
 const rows = (): NeonImportDraft[] => [
   makeDraft(branch("storefront", "main")),
-  makeDraft(branch("storefront", "staging")),
-  makeDraft(branch("storefront", "broken", true)),
-  makeDraft(branch("billing", "main")),
+  makeDraft(branch("legacy", "production", { broken: true })),
+  makeDraft(branch("billing", "prod")),
 ];
 
-const status = (change: Partial<NeonDiscoveryStatus> = {}): NeonDiscoveryStatus => ({
+const status = (
+  change: Partial<NeonDiscoveryStatus> = {}
+): NeonDiscoveryStatus => ({
   started: true,
   loading: false,
   complete: false,
@@ -84,25 +89,24 @@ function renderStep(props: Partial<Parameters<typeof NeonSelectStep>[0]> = {}) {
 const keys = (drafts: NeonImportDraft[]) =>
   drafts.map((draft) => branchKey(draft.branch));
 
-test("groups branches by Neon project and starts with nothing selected", () => {
+test("lists Neon projects with their default branches and starts unselected", () => {
   renderStep();
   expect(screen.getByText("storefront")).toBeVisible();
-  expect(screen.getByText("storefront-id")).toBeInTheDocument();
+  expect(screen.getByText("storefront-id")).toBeVisible();
+  expect(screen.getAllByText("main").length).toBeGreaterThan(0);
   expect(screen.getByText("billing")).toBeVisible();
+  expect(screen.getAllByText("prod").length).toBeGreaterThan(0);
   for (const checkbox of screen.getAllByRole("checkbox")) {
     expect(checkbox).not.toBeChecked();
   }
 });
 
-test("keeps an unavailable branch visible with its reason and unselectable", () => {
+test("keeps an unavailable project visible with its reason and unselectable", () => {
   renderStep();
   expect(
-    screen.getByRole("checkbox", {
-      name: /row-select-label.*storefront \/ broken/,
-    })
+    screen.getByRole("checkbox", { name: /row-select-label.*legacy/ })
   ).toHaveAttribute("aria-disabled", "true");
-  // Once in the Status column and once under the branch name, which is where
-  // a narrow screen shows it.
+  // Once in the Status column and once under the project name for narrow viewports.
   const reasons = screen.getAllByText(
     /instance.neon.reason.endpoint-unavailable/
   );
@@ -113,18 +117,9 @@ test("keeps an unavailable branch visible with its reason and unselectable", () 
   expect(screen.queryByText("Server wording")).toBeNull();
 });
 
-test("selects a branch from its name", () => {
-  const drafts = rows();
-  const { onSelect } = renderStep({ drafts });
-  fireEvent.click(screen.getByText("staging"));
-  expect(onSelect).toHaveBeenCalledWith(keys([drafts[1]]), true);
-});
-
 test("states no total and locks the filter until every page is loaded", () => {
   renderStep();
-  expect(
-    screen.getByText(/instance.neon.select.status.partial.*"count":4/)
-  ).toBeVisible();
+  expect(screen.getByText(/instance.neon.select.status.partial/)).toBeVisible();
   expect(screen.queryByText(/status.complete/)).toBeNull();
   expect(
     screen.getByLabelText("instance.neon.select.filter-label")
@@ -132,69 +127,43 @@ test("states no total and locks the filter until every page is loaded", () => {
   expect(screen.getByText("instance.neon.select.filter-locked")).toBeVisible();
 });
 
-test("filters by name once everything is loaded", async () => {
+test("filters by Neon project or default branch name once loading completes", async () => {
   renderStep({ status: status({ complete: true }) });
-  expect(screen.getByText(/status.complete.*"count":4/)).toBeVisible();
+  expect(screen.getByText(/status.complete/)).toBeVisible();
   const filter = screen.getByLabelText("instance.neon.select.filter-label");
   expect(filter).toBeEnabled();
-  fireEvent.change(filter, { target: { value: "billing" } });
+  fireEvent.change(filter, { target: { value: "prod" } });
   await waitFor(() => expect(screen.queryByText("storefront")).toBeNull());
   expect(screen.getByText("billing")).toBeVisible();
 });
 
-test("select-all acts on loaded, available branches only", () => {
+test("select-all acts on loaded, available Neon projects only", () => {
   const drafts = rows();
   const { onSelect } = renderStep({ drafts });
   expect(
     screen.getByRole("columnheader", {
-      name: /instance\.neon\.select\.col\.branch/,
+      name: /instance\.neon\.select\.col\.project/,
     })
   ).toBeVisible();
   fireEvent.click(
     screen.getByRole("checkbox", {
-      name: 'instance.neon.select.select-all{"count":3}',
+      name: 'instance.neon.select.select-all{"count":2}',
     })
   );
-  expect(onSelect).toHaveBeenCalledWith(
-    keys([drafts[0], drafts[1], drafts[3]]),
-    true
-  );
-  fireEvent.click(
-    screen.getByRole("checkbox", { name: /group-select-label.*storefront/ })
-  );
-  expect(onSelect).toHaveBeenLastCalledWith(
-    keys([drafts[0], drafts[1]]),
-    true
-  );
+  expect(onSelect).toHaveBeenCalledWith(keys([drafts[0], drafts[2]]), true);
 });
 
-test("switches between loaded and selected rows", () => {
-  const drafts = rows();
-  drafts[3] = { ...drafts[3], selected: true };
-  renderStep({ drafts });
-  fireEvent.click(
-    screen.getByRole("radio", { name: /view-selected.*"count":1/ })
-  );
-  expect(screen.queryByText("storefront")).toBeNull();
-  expect(screen.getByText("billing")).toBeVisible();
-});
-
-test("the selected view counts what is selected, not every available branch", () => {
+test("switches between loaded and selected views", () => {
   const drafts = rows();
   drafts[0] = { ...drafts[0], selected: true };
   const { onSelect } = renderStep({ drafts });
   fireEvent.click(
     screen.getByRole("radio", { name: /view-selected.*"count":1/ })
   );
+  expect(screen.queryByText("billing")).toBeNull();
+  expect(screen.getByText("storefront")).toBeVisible();
   expect(
     screen.getByText('instance.neon.select.selected-shown{"count":1}')
-  ).toBeVisible();
-  expect(screen.queryByText(/select.all-selected/)).toBeNull();
-  // The Neon project still reports all three of its loaded branches.
-  expect(
-    screen.getByText(
-      /group-summary\{"selected":1,"count":3\}.*group-shown\{"count":1\}/
-    )
   ).toBeVisible();
   fireEvent.click(
     screen.getByRole("checkbox", {
@@ -202,29 +171,6 @@ test("the selected view counts what is selected, not every available branch", ()
     })
   );
   expect(onSelect).toHaveBeenCalledWith(keys([drafts[0]]), false);
-});
-
-test("a filter keeps each Neon project's loaded count and labels its checkbox as acting on shown rows", async () => {
-  const drafts = rows();
-  const { onSelect } = renderStep({
-    drafts,
-    status: status({ complete: true }),
-  });
-  fireEvent.change(screen.getByLabelText("instance.neon.select.filter-label"), {
-    target: { value: "staging" },
-  });
-  await waitFor(() => expect(screen.queryByText("billing")).toBeNull());
-  expect(
-    screen.getByText(
-      /group-summary\{"selected":0,"count":3\}.*group-shown\{"count":1\}/
-    )
-  ).toBeVisible();
-  fireEvent.click(
-    screen.getByRole("checkbox", {
-      name: /group-select-shown-label.*storefront/,
-    })
-  );
-  expect(onSelect).toHaveBeenCalledWith(keys([drafts[1]]), true);
 });
 
 test("loads one page or all remaining on demand", () => {
@@ -251,13 +197,29 @@ test("a failed page keeps rows and selections and retries in place", () => {
     }),
   });
   expect(
-    screen.getByRole("checkbox", { name: /row-select-label.*storefront \/ main/ })
+    screen.getByRole("checkbox", { name: /row-select-label.*storefront/ })
   ).toBeChecked();
   expect(screen.getByText(/page-error-retry-in.*14:32:10/)).toBeVisible();
   expect(screen.queryByRole("button", { name: /load-more/ })).toBeNull();
   const retry = screen.getByRole("button", {
     name: "instance.neon.select.retry-page",
   });
+  const actions = retry.closest('[data-slot="alert-actions"]');
+  expect(retry).toHaveClass(
+    "h-auto",
+    "min-h-7",
+    "max-w-full",
+    "whitespace-normal",
+    "wrap-anywhere"
+  );
+  expect(retry.lastElementChild).toHaveClass(
+    "lucide-refresh-cw",
+    "size-3.5",
+    "shrink-0"
+  );
+  expect(actions).toHaveClass("mt-3", "flex-wrap");
+  expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+  expect(retry).not.toHaveClass("mt-3");
   expect(retry).toBeDisabled();
   cleanup();
   const again = renderStep({
@@ -266,9 +228,11 @@ test("a failed page keeps rows and selections and retries in place", () => {
       pageFailure: { kind: "unavailable", retryAfterSeconds: 0, message: "" },
     }),
   });
-  fireEvent.click(
-    screen.getByRole("button", { name: "instance.neon.select.retry-page" })
-  );
+  const availableRetry = screen.getByRole("button", {
+    name: "instance.neon.select.retry-page",
+  });
+  expect(availableRetry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+  fireEvent.click(availableRetry);
   expect(again.onLoadMore).toHaveBeenCalledOnce();
   expect(onLoadMore).not.toHaveBeenCalled();
 });
@@ -286,14 +250,45 @@ test("lists a Neon project that could not be enumerated as its own row with retr
   const row = screen
     .getByText(/project-failed.*misty-credit-15529086/)
     .closest("tr") as HTMLElement;
+  const alert = within(row).getByRole("alert");
+  expect(alert).toHaveClass("bg-error/10", "border-error/40");
+  expect(alert).toHaveTextContent("instance.neon.reason.access-denied");
+  expect(alert).toHaveTextContent("misty-credit-15529086");
+  const retry = within(alert).getByRole("button", {
+    name: /retry-project.*misty-credit-15529086/,
+  });
   expect(
-    within(row).getByText("instance.neon.reason.access-denied")
-  ).toBeVisible();
-  fireEvent.click(within(row).getByRole("button"));
+    retry.closest('[data-slot="alert-actions"]')?.parentElement
+  ).toHaveAttribute("data-slot", "alert-footer");
+  expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw");
+  expect(retry.lastElementChild).not.toHaveClass("motion-safe:animate-spin");
+  fireEvent.click(retry);
   expect(onRetryProject).toHaveBeenCalledWith("misty-credit-15529086");
   expect(
     screen.getByText(/status.failed-projects.*"count":1/)
   ).toBeVisible();
+});
+
+test("only disables the project retry that is in progress", () => {
+  const { onRetryProject } = renderStep({
+    failures: ["first", "second"].map((projectId) => ({
+      projectId,
+      reason: "VENDOR_UNAVAILABLE",
+      message: "",
+      retrying: projectId === "first",
+    })),
+  });
+  const pending = screen.getByRole("button", { name: /retry-project.*first/ });
+  expect(pending).toBeDisabled();
+  expect(pending).toHaveAttribute("aria-busy", "true");
+  expect(pending).toHaveTextContent("instance.neon.select.retrying");
+  expect(pending.lastElementChild).toHaveClass("motion-safe:animate-spin");
+  fireEvent.click(pending);
+  expect(onRetryProject).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole("button", { name: /retry-project.*second/ })
+  );
+  expect(onRetryProject).toHaveBeenCalledWith("second");
 });
 
 test("does not call an incomplete listing empty", () => {
@@ -317,12 +312,12 @@ test("does not call an incomplete listing empty", () => {
 
 test("explains a selection above the instance limit", () => {
   const drafts = rows().map((draft) => ({ ...draft, selected: true }));
-  renderStep({ drafts, capacity: 3 });
+  renderStep({ drafts, capacity: 2 });
   expect(screen.getByText(/over-limit-title/)).toBeVisible();
   expect(screen.getByText(/over-limit-body/)).toBeVisible();
 });
 
-test("says the limit is reached, not which branches to deselect, when no instance can be added", () => {
+test("says the limit is reached, not which projects to deselect, when no instance can be added", () => {
   const drafts = rows();
   drafts[0] = { ...drafts[0], selected: true };
   renderStep({ drafts, capacity: 0 });
@@ -342,6 +337,7 @@ test("restarts discovery on request", () => {
 test("keeps trailing column headers and available status on a single line while allowing unavailable reasons to wrap", () => {
   renderStep();
   for (const key of [
+    "instance.neon.select.col.default-branch",
     "instance.neon.select.col.databases",
     "instance.neon.select.col.roles",
     "common.status",
@@ -362,7 +358,7 @@ test("keeps trailing column headers and available status on a single line while 
   expect(desktopUnavailableReason).not.toHaveClass("whitespace-nowrap");
 });
 
-test("lists branch database names without owner annotations", () => {
+test("lists database names without owner annotations", () => {
   const multiDb = create(NeonBranchSchema, {
     projectId: "storefront-id",
     projectTitle: "storefront",

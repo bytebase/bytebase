@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import { groupBy } from "lodash-es";
 import {
   CalendarClock,
   Check,
@@ -7,7 +8,6 @@ import {
   CircleX,
   ExternalLink,
   Hand,
-  Info,
   ListChecks,
   LoaderCircle,
 } from "lucide-react";
@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { capacityMessage } from "@/utils/capacity";
 import { NeonOptionSelect } from "./NeonOptionSelect";
 import { useEnvironmentTitle } from "./NeonRowSheet";
 import { NeonWarning } from "./NeonWarning";
@@ -147,8 +148,9 @@ export function NeonImportStep({
   const retryable = failed.filter((entry) =>
     entryRetryable(entry, duplicateIds)
   );
-  const limited = failed.filter(
-    (entry) => failureKind(entry.reason) === "limit"
+  const limitGroups = groupBy(
+    failed.filter((entry) => failureKind(entry.reason) === "limit"),
+    (entry) => JSON.stringify(entry.capacity ?? null)
   );
   const scheduled = created.filter(
     (entry) => schedule !== "off" && entry.draft.syncSeconds > 0
@@ -168,15 +170,17 @@ export function NeonImportStep({
     switch (phase) {
       case "running":
         return (
-          <p className="flex items-start gap-1.5 text-xs leading-4 text-control-light">
-            <Info className="mt-px size-3.5 shrink-0" />
-            <span>{t("instance.neon.import.banner.running")}</span>
-          </p>
+          <Alert
+            variant="info"
+            role="note"
+            description={t("instance.neon.import.banner.running")}
+          />
         );
       case "paused":
         if (unknown.length === 0) {
           return (
-            <NeonWarning
+            <Alert
+              variant={rejection ? "error" : "warning"}
               title={
                 rejection
                   ? t("instance.neon.import.banner.rejected-title")
@@ -236,7 +240,8 @@ export function NeonImportStep({
         );
       case "finished":
         return rejection ? (
-          <NeonWarning
+          <Alert
+            variant="error"
             title={t("instance.neon.import.banner.rejected-title")}
             description={[
               rejectionText(t, rejection),
@@ -245,7 +250,7 @@ export function NeonImportStep({
           />
         ) : (
           <Alert
-            variant="info"
+            variant="error"
             title={t("instance.neon.import.banner.finished-title")}
             description={t("instance.neon.import.banner.finished-body", {
               count: failed.length,
@@ -262,7 +267,7 @@ export function NeonImportStep({
       <h1
         data-step-heading
         tabIndex={-1}
-        className="text-lg font-semibold leading-7 text-balance tabular-nums text-main focus:outline-hidden"
+        className="text-lg font-semibold text-balance tabular-nums text-main focus:outline-hidden"
       >
         {title}
       </h1>
@@ -486,22 +491,30 @@ export function NeonImportStep({
                   onEdit={() => onEditEntry(entry.key)}
                 />
               ))}
-            {limited.length > 0 && (
-              <li className="flex flex-col gap-1 px-4 py-3">
-                <div className="font-medium text-main">
-                  {t("instance.neon.import.failed.limit-title", {
-                    count: limited.length,
-                  })}
-                </div>
-                <p className="text-xs leading-4 text-error">
-                  {t("instance.neon.import.failed.limit-error")}
-                </p>
-                <p className="text-xs leading-4 text-control-light">
-                  {t("instance.neon.import.failed.limit-help")}
-                </p>
-                <Names entries={limited} max={6} />
-              </li>
-            )}
+            {Object.entries(limitGroups).map(([key, limited]) => {
+              const { capacity } = limited[0];
+              const message = capacity && capacityMessage(t, capacity);
+              return (
+                <li key={key} className="flex flex-col gap-1 px-4 py-3">
+                  <div className="font-medium text-main">
+                    {message?.title ??
+                      t("instance.neon.import.failed.limit-title", {
+                        count: limited.length,
+                      })}
+                  </div>
+                  <p className="text-xs leading-4 text-error">
+                    {capacity
+                      ? t("subscription.usage.exceeded", capacity)
+                      : t("instance.neon.import.failed.limit-error")}
+                  </p>
+                  <p className="text-xs leading-4 text-control-light">
+                    {message?.help ??
+                      t("instance.neon.import.failed.limit-help")}
+                  </p>
+                  <Names entries={limited} max={6} />
+                </li>
+              );
+            })}
           </ul>
         </Group>
       )}

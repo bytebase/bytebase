@@ -55,6 +55,43 @@ beforeEach(() => {
   mocks.fingerprint.mockResolvedValue("fingerprint");
 });
 
+test.each([undefined, false, true])(
+  "approval configuration cannot use generic API permission even with validateOnly=%s",
+  async (validateOnly) => {
+    const result = await admitPreparedAgentApiCall({
+      ...input(),
+      call: {
+        operationId: "bytebase.v1.SettingService.UpdateSetting",
+        path: "/bytebase.v1.SettingService/UpdateSetting",
+        body: JSON.stringify({
+          setting: { name: "settings/WORKSPACE_APPROVAL" },
+          validateOnly,
+        }),
+      },
+    });
+    expect(result).toMatchObject({
+      kind: "tool_result",
+      result: expect.stringContaining("native"),
+    });
+    expect(mocks.permission).not.toHaveBeenCalled();
+    expect(mocks.pending).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  }
+);
+
+test("unrelated settings still use normal API permission", async () => {
+  const result = await admitPreparedAgentApiCall({
+    ...input(),
+    call: {
+      operationId: "bytebase.v1.SettingService.UpdateSetting",
+      path: "/bytebase.v1.SettingService/UpdateSetting",
+      body: JSON.stringify({ setting: { name: "settings/AI" } }),
+    },
+  });
+  expect(result).toMatchObject({ kind: "ask_user" });
+  expect(mocks.pending).toHaveBeenCalledOnce();
+});
+
 test("protected admission freezes the exact request and requests one permission", async () => {
   const result = await admitPreparedAgentApiCall({
     ...input(),

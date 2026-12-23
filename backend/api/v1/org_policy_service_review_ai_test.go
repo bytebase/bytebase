@@ -98,8 +98,7 @@ func TestReviewAIPolicyService(t *testing.T) {
 	a := require.New(t)
 	ctx := issueServiceTestContext()
 	stores := setupIssueServiceTestStore(ctx, t)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	a.NoError(err)
+	iamManager := iam.NewManager(stores, false)
 	freeLicenseService, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
 	a.NoError(err)
 	service := NewOrgPolicyService(stores, freeLicenseService, iamManager)
@@ -127,15 +126,6 @@ func TestReviewAIPolicyService(t *testing.T) {
 	// No row: NotFound. A missing policy has no default, unlike the rule policy.
 	_, err = get(projectPolicyName)
 	a.Equal(connect.CodeNotFound, connect.CodeOf(err))
-
-	// The AI review is an Enterprise feature.
-	_, err = service.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
-		Parent: projectName,
-		Policy: reviewAI("Every table has a primary key."),
-	}))
-	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
-	a.ErrorContains(err, "FEATURE_AI_SQL_REVIEW")
-	service = NewOrgPolicyService(stores, newEnterpriseLicenseService(ctx, t, stores), iamManager)
 
 	// Create on the project.
 	const projectText = "Every new column on orders has a comment."

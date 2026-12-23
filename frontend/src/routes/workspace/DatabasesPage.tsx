@@ -441,12 +441,12 @@ export function DatabasesPage() {
   );
 
   const handleTransferProject = useCallback(
-    async (projectName: string) => {
+    async (projectName: string, reviewedDatabases: Database[]) => {
       try {
         await useAppStore.getState().batchUpdateDatabases(
           create(BatchUpdateDatabasesRequestSchema, {
             parent: "-",
-            requests: selectedDatabasesRef.current.map((database) =>
+            requests: reviewedDatabases.map((database) =>
               create(UpdateDatabaseRequestSchema, {
                 database: create(DatabaseSchema$, {
                   name: database.name,
@@ -457,19 +457,20 @@ export function DatabasesPage() {
             ),
           })
         );
-        refresh();
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("database.successfully-transferred-databases"),
-        });
-      } catch {
+      } catch (error) {
         pushNotification({
           module: "bytebase",
           style: "CRITICAL",
           title: t("common.failed"),
         });
+        throw error;
       }
+      refresh();
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("database.successfully-transferred-databases"),
+      });
     },
     [refresh, t]
   );

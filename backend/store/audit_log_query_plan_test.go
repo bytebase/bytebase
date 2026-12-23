@@ -80,7 +80,7 @@ func checkAuditLogSearchPlanCaching(t *testing.T, dateStyle string, parameters m
 			query.Set(key, value)
 		}
 		metadataURL.RawQuery = query.Encode()
-		configuredStore, err := store.New(ctx, metadataURL.String(), false)
+		configuredStore, err := store.New(ctx, metadataURL.String())
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, configuredStore.Close()) })
 		s = configuredStore

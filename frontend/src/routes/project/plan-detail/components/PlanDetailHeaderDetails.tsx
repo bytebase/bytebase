@@ -146,7 +146,7 @@ export function PlanDetailHeaderDetails() {
         {editingDescription ? (
           <div className="py-2">
             <div className="flex items-center justify-between">
-              <span className="text-base font-medium">
+              <span className="text-base font-semibold">
                 {t("common.description")}
               </span>
               <div className="flex items-center gap-2">

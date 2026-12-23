@@ -1,9 +1,11 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
-import { Sheet, SheetContent, SheetTitle } from "./sheet";
+import { afterEach, expect, test, vi } from "vitest";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./sheet";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -48,5 +50,24 @@ test("retains the default right sheet placement and width", async () => {
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
   expect(dialog?.className).toContain("right-0");
   expect(dialog?.className).toContain("w-[44rem]");
+  await act(async () => root.unmount());
+});
+
+test("disables the shared close control while its owner is submitting", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const onOpenChange = vi.fn();
+  await act(async () => root.render(
+    <Sheet open onOpenChange={onOpenChange}>
+      <SheetContent>
+        <SheetHeader closeDisabled><SheetTitle>Run tasks</SheetTitle></SheetHeader>
+      </SheetContent>
+    </Sheet>
+  ));
+  const close = document.querySelector<HTMLButtonElement>('[role="dialog"] button');
+  expect(close).toBeDisabled();
+  await act(async () => close?.click());
+  expect(onOpenChange).not.toHaveBeenCalled();
   await act(async () => root.unmount());
 });

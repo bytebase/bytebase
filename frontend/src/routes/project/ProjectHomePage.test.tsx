@@ -279,8 +279,12 @@ describe("ProjectHomePage", () => {
   test("places active work and databases before optional project setup", async () => {
     render(<ProjectHomePage projectId="orders" />);
     const setup = await screen.findByRole("region", { name: "project.home.next-step" });
+    const project = screen.getByRole("heading", { level: 1, name: "Order service" });
+    expect(project.classList.contains("text-2xl")).toBe(true);
     for (const name of ["project.home.active-issues", "project.home.databases"]) {
       const work = screen.getByRole("region", { name });
+      const section = within(work).getByRole("heading", { level: 2, name });
+      expect(section.classList.contains("text-base")).toBe(true);
       expect(work.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     expect(within(setup).queryByRole("link", { name: "project.home.query-database" })).toBeNull();
@@ -451,7 +455,7 @@ describe("ProjectHomePage", () => {
       name: "sql-editor.project",
       params: { project: "orders" },
     });
-    expect(query.className).not.toContain("bg-accent");
+    expect(query.className).not.toContain("bg-primary");
     expect(mocks.probedPermissions).not.toContain("bb.plans.list");
   });
 
@@ -467,7 +471,7 @@ describe("ProjectHomePage", () => {
 
   test("keeps project starter prompts visible while composing a message", async () => {
     render(<ProjectHomePage projectId="orders" />);
-    expect(screen.getByText("Order service")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Order service" })).toBeTruthy();
     await waitFor(() => {
       expect(screen.getByRole("region", { name: "project.home.next-step" })).toBeTruthy();
     });
@@ -504,7 +508,7 @@ describe("ProjectHomePage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toHaveTextContent(
       "@Second project"
     );
-    expect(screen.getByText("agent.context: Order service")).toBeVisible();
+    expect(screen.getByTitle("Order service")).toBeVisible();
     expect(screen.queryByTestId("agent-project-reference")).toBeNull();
     expect(screen.getByTestId("landing-starter-primary")).toBeVisible();
     expect(mocks.queueUserMessage).not.toHaveBeenCalled();
@@ -550,7 +554,7 @@ describe("ProjectHomePage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toHaveTextContent(
       "@app (primary)"
     );
-    expect(screen.getByText("agent.context: Order service")).toBeVisible();
+    expect(screen.getByTitle("Order service")).toBeVisible();
     expect(mocks.queueUserMessage).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
@@ -602,7 +606,7 @@ describe("ProjectHomePage", () => {
     });
     await waitFor(() => expect(nextPrompt).toHaveValue(""));
     expect(document.querySelector("[data-agent-inline-mention]")).toBeNull();
-    expect(screen.getByText("agent.context: Second project")).toBeVisible();
+    expect(screen.getByTitle("Second project")).toBeVisible();
     expect(screen.getByRole("button", { name: "agent.send" })).toBeDisabled();
 
     fireEvent.change(nextPrompt, { target: { value: "How many databases?" } });
@@ -633,7 +637,7 @@ describe("ProjectHomePage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
 
-    expect(screen.getByText("agent.context: Order service")).toBeVisible();
+    expect(screen.getByTitle("Order service")).toBeVisible();
     expect(screen.queryByTestId("agent-project-reference")).toBeNull();
     expect(screen.getByTestId("landing-starter-primary")).toBeVisible();
     expect(mocks.queueUserMessage).toHaveBeenLastCalledWith({
@@ -796,8 +800,8 @@ describe("ProjectHomePage", () => {
     );
     expect(screen.queryByText("agent.input-keyboard-hint")).toBeNull();
     expect(
-      screen.getByText("agent.context: Order service").parentElement?.parentElement?.className
-    ).toContain("items-end");
+      screen.getByTitle("Order service").closest("[data-agent-composer-footer]")
+    ).toHaveClass("flex-nowrap", "items-center");
     const shiftEnterWasNotCanceled = fireEvent.keyDown(prompt, { key: "Enter", shiftKey: true });
     expect(shiftEnterWasNotCanceled).toBe(true);
     expect(mocks.selectOrCreateChatForContext).not.toHaveBeenCalled();
@@ -919,8 +923,8 @@ describe("ProjectHomePage", () => {
         targetProject: "projects/orders",
       },
     });
-    expect(transfer.classList.contains("bg-accent")).toBe(true);
-    expect(connectLink.classList.contains("bg-accent")).toBe(false);
+    expect(transfer.classList.contains("bg-primary")).toBe(true);
+    expect(connectLink.classList.contains("bg-primary")).toBe(false);
     expect(within(next).queryByRole("link", { name: "project.home.create-database" })).toBeNull();
     expect(screen.getByText("project.home.no-databases-transfer-connect-description")).toBeTruthy();
     expect(mocks.state.fetchDatabases).toHaveBeenCalledWith(
@@ -1078,10 +1082,16 @@ describe("ProjectHomePage", () => {
     render(<ProjectHomePage projectId="orders" />);
 
     const databases = screen.getByRole("region", { name: "project.home.databases" });
-    await within(databases).findByText("project.home.databases-load-error");
-    fireEvent.click(within(databases).getByRole("button", { name: "common.refresh" }));
+    const error = await within(databases).findByRole("alert");
+    expect(error).toHaveTextContent("project.home.databases-load-error");
+    expect(error).toHaveClass("bg-error/10", "text-main");
+    const refresh = within(error).getByRole("button", { name: "common.refresh" });
+    expect(refresh.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(refresh.lastElementChild).toHaveClass("lucide-refresh-cw", "size-3.5");
+    fireEvent.click(refresh);
 
     await within(databases).findByText("orders");
+    expect(within(databases).queryByRole("alert")).toBeNull();
     expect(mocks.state.fetchDatabases).toHaveBeenCalledTimes(2);
   });
 
@@ -1264,7 +1274,7 @@ describe("ProjectHomePage", () => {
 
     mocks.state.fetchDatabases.mockImplementation(() => new Promise(() => {}));
     view.rerender(<ProjectHomePage projectId="second" />);
-    expect(screen.getByText("Second project")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Second project" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "project.home.next-step" })).toBeNull();
     expect(screen.queryByText("project.home.connect")).toBeNull();
     await waitFor(() =>
@@ -1388,8 +1398,14 @@ describe("ProjectHomePage", () => {
     const view = render(<ProjectHomePage projectId="orders" />);
     const issues = screen.getByRole("region", { name: "project.home.active-issues" });
 
-    expect(await within(issues).findByText("project.home.active-issues-load-error")).toBeTruthy();
-    expect(within(issues).getByRole("button", { name: "common.retry" })).toBeTruthy();
+    const error = await within(issues).findByRole("alert");
+    expect(error).toHaveTextContent("project.home.active-issues-load-error");
+    expect(error).toHaveClass("bg-error/10", "text-main");
+    const retry = within(error).getByRole("button", { name: "common.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry).toHaveClass("min-h-7", "whitespace-normal");
+    expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw", "size-3.5", "shrink-0");
+    expect(retry.lastChild).toBe(retry.querySelector("svg"));
     expect(within(issues).queryByText("project.home.active-issues-unavailable")).toBeNull();
     expect(within(issues).queryByText("project.home.no-active-issues")).toBeNull();
     view.unmount();
@@ -1398,6 +1414,7 @@ describe("ProjectHomePage", () => {
     render(<ProjectHomePage projectId="orders" />);
     const denied = screen.getByRole("region", { name: "project.home.active-issues" });
     expect(await within(denied).findByText("project.home.active-issues-unavailable")).toBeTruthy();
+    expect(within(denied).queryByRole("alert")).toBeNull();
     expect(within(denied).queryByRole("button", { name: "common.retry" })).toBeNull();
   });
 
@@ -1419,8 +1436,10 @@ describe("ProjectHomePage", () => {
     render(<ProjectHomePage projectId="orders" />);
     const issues = screen.getByRole("region", { name: "project.home.active-issues" });
     expect(await within(issues).findByText("Available review")).toBeTruthy();
-    expect(within(issues).getByText("project.home.active-issues-partial")).toBeTruthy();
-    const retry = within(issues).getByRole("button", { name: "common.retry" });
+    const warning = within(issues).getByRole("alert");
+    expect(warning).toHaveTextContent("project.home.active-issues-partial");
+    expect(warning).toHaveClass("bg-warning/10", "text-main");
+    const retry = within(warning).getByRole("button", { name: "common.retry" });
     fireEvent.click(retry);
     fireEvent.click(retry);
     expect(within(issues).getByText("Available review")).toBeTruthy();
@@ -1497,6 +1516,9 @@ describe("ProjectHomePage", () => {
     render(<ProjectHomePage projectId="orders" />);
     expect(mocks.state.fetchDatabases).not.toHaveBeenCalled();
     expect(screen.getByText("project.home.databases-unavailable")).toBeTruthy();
+    const databases = screen.getByRole("region", { name: "project.home.databases" });
+    expect(within(databases).queryByRole("alert")).toBeNull();
+    expect(within(databases).queryByRole("button", { name: "common.refresh" })).toBeNull();
     expect(
       within(screen.getByRole("region", { name: "project.home.databases" })).queryByRole("link", { name: "project.home.view-all" })
     ).toBeNull();

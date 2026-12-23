@@ -69,7 +69,7 @@ vi.mock("./WelcomeAccessGrants", () => ({ WelcomeAccessGrants: ({ onViewAll }: {
 vi.mock("@/modules/sql-editor/hooks/useSqlEditorAgentOverlay", () => ({ useSqlEditorAgentOverlay: vi.fn() }));
 vi.mock("./WelcomeDatabases", () => ({ WelcomeDatabases: (props: WelcomeDatabasesProps) => {
   mocks.databaseProps = props;
-  return <>{props.children}<button disabled={!props.canQuery} onClick={() => props.onSelectDatabase(props.databases[0])}>Quick pick</button></>;
+  return <>{props.children}<button onClick={() => props.onSelectDatabase(props.databases[0])}>Quick pick</button></>;
 } }));
 vi.mock("./SQLEditorSidebarContext", () => ({ useOpenSQLEditorSidebar: () => mocks.openSidebar }));
 
@@ -86,15 +86,6 @@ vi.mock("@/app/router", async (importOriginal) => ({
     push: mocks.navigatePush,
     resolve: mocks.navigateResolve,
   }),
-}));
-
-vi.mock("@/app/router/handles", () => ({
-  SQL_EDITOR_HOME_MODULE: "sql-editor.home",
-  PROJECT_V1_ROUTE_INSTANCE_CREATE: "workspace.project.instance.create",
-  SQL_EDITOR_PROJECT_MODULE: "sql-editor.project",
-  SQL_EDITOR_DATABASE_MODULE: "sql-editor.database",
-  SQL_EDITOR_INSTANCE_MODULE: "sql-editor.instance",
-  SQL_EDITOR_SAVED_QUERY_MODULE: "sql-editor.saved-query",
 }));
 
 vi.mock("@/utils/v1/project", () => ({
@@ -201,6 +192,7 @@ const flushEffects = async () => {
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.fetchDatabases.mockReset();
+  mocks.addTab.mockReset();
   mocks.projectName = "";
   mocks.projectContextReady = true;
   mocks.setProjectContextReady.mockImplementation((ready: boolean) => { mocks.projectContextReady = ready; });
@@ -229,6 +221,56 @@ beforeEach(async () => {
 });
 
 describe("Welcome", () => {
+  test("starts one blank worksheet before opening the database drawer and preserves parked SQL", async () => {
+    mocks.projectName = "projects/test";
+    mocks.fetchDatabases.mockResolvedValue({ databases: [{ name: "instances/main/databases/app" }] });
+    mocks.tabsById.set("parked", { statement: "SELECT 42;", status: "DIRTY" });
+    mocks.addTab.mockImplementation(() => {
+      const draft = { id: "new-draft", statement: "", status: "CLEAN" };
+      mocks.tabsById.set(draft.id, draft);
+      mocks.currentTabId = draft.id;
+      return draft;
+    });
+    const openedTabs: string[] = [];
+    const onChangeConnection = vi.fn(() => openedTabs.push(mocks.currentTabId));
+    const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={onChangeConnection} />);
+    render();
+    await flushEffects();
+    const command = within(container).getByRole("button", { name: "sql-editor.landing.query-database" });
+    act(() => {
+      command.click();
+      command.click();
+    });
+    expect(mocks.addTab).toHaveBeenCalledExactlyOnceWith();
+    expect(onChangeConnection).toHaveBeenCalledOnce();
+    expect(openedTabs).toEqual(["new-draft"]);
+    expect(mocks.tabsById.get("new-draft")?.statement).toBe("");
+    expect(mocks.addTab.mock.invocationCallOrder[0]).toBeLessThan(onChangeConnection.mock.invocationCallOrder[0]);
+    expect(mocks.tabsById.get("parked")).toEqual({ statement: "SELECT 42;", status: "DIRTY" });
+    expect(mocks.onChangeProject).not.toHaveBeenCalled();
+    expect(mocks.initProject).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test.each(["project", "user", "workspace", "active tab", "project readiness"])("does not start a blank worksheet from a stale project landing after %s changes", async (change) => {
+    mocks.projectName = "projects/test";
+    mocks.fetchDatabases.mockResolvedValue({ databases: [{ name: "instances/main/databases/app" }] });
+    const onChangeConnection = vi.fn();
+    const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={onChangeConnection} />);
+    render();
+    await flushEffects();
+    const command = within(container).getByRole("button", { name: "sql-editor.landing.query-database" });
+    if (change === "project") mocks.projectName = "projects/other";
+    if (change === "user") mocks.currentUser = { ...mocks.currentUser, email: "other@example.com" };
+    if (change === "workspace") mocks.currentUser = { ...mocks.currentUser, workspace: "workspaces/other" };
+    if (change === "active tab") mocks.currentTabId = "another-draft";
+    if (change === "project readiness") mocks.projectContextReady = false;
+    act(() => command.click());
+    expect(mocks.addTab).not.toHaveBeenCalled();
+    expect(onChangeConnection).not.toHaveBeenCalled();
+    unmount();
+  });
+
   test("shows only Workspace content without mutating a retained Project worksheet", () => {
     mocks.projectName = "projects/selected";
     mocks.currentTabId = "draft";
@@ -266,7 +308,7 @@ describe("Welcome", () => {
     const { container, render, unmount } = renderIntoContainer(<Welcome workspaceLanding onChangeConnection={() => {}} />);
     render();
     await act(async () => within(container).getByRole("button", { name: "Choose project" }).click());
-    const dialog = within(document.body).getByRole("alertdialog");
+    const dialog = within(document.body).getByRole("dialog");
     expect(dialog).toBeVisible();
     await act(async () => within(dialog).getByRole("button", { name: "common.cancel" }).click());
     expect(mocks.navigatePush).not.toHaveBeenCalled();
@@ -651,7 +693,7 @@ describe("Welcome", () => {
     render();
     act(() => within(container).getByTestId("choose-project").click());
     expect(mocks.onChangeProject).not.toHaveBeenCalled();
-    const dialog = within(document.body).getByRole("alertdialog");
+    const dialog = within(document.body).getByRole("dialog");
     await act(async () => within(dialog).getByRole("button", { name: "common.cancel" }).click());
     expect(mocks.onChangeProject).not.toHaveBeenCalled();
     expect(mocks.tabsById.get("unsaved")?.statement).toBe("SELECT 42;");
@@ -664,7 +706,9 @@ describe("Welcome", () => {
     const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={() => {}} />);
     render();
     await act(async () => within(container).getByTestId("choose-project").click());
-    expect(within(container).getByRole("alert")).toHaveTextContent("sql-editor.landing.open-project-error");
+    const alert = within(container).getByRole("alert");
+    expect(alert).toHaveTextContent("sql-editor.landing.open-project-error");
+    expect(alert).toHaveClass("border-error/40");
     expect(mocks.navigatePush).not.toHaveBeenCalled();
     expect(mocks.setRecentProject).not.toHaveBeenCalled();
     unmount();
@@ -890,26 +934,10 @@ describe("Welcome", () => {
     unmount();
   });
 
-  test("keeps the database action visible but disabled without query permission", async () => {
+  test("opens the connection panel without standing query access", async () => {
     mocks.projectName = "projects/test";
-    mocks.fetchDatabases.mockResolvedValue({
-      databases: [{ name: "databases/db" }],
-    });
     mocks.deniedPermissions.add("bb.sql.select");
-    const { container, render, unmount } = renderIntoContainer(
-      <Welcome onChangeConnection={() => {}} />
-    );
-    render();
-    await flushEffects();
-
-    expect(
-      container.querySelector('[data-testid="connect-database"]')
-    ).toBeDisabled();
-    unmount();
-  });
-
-  test("opens the connection panel when a database is available", async () => {
-    mocks.projectName = "projects/test";
+    mocks.deniedPermissions.add("bb.projects.getIamPolicy");
     mocks.fetchDatabases.mockResolvedValue({
       databases: [{ name: "databases/db" }],
     });
@@ -970,10 +998,16 @@ describe("Welcome", () => {
     const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={() => {}} />);
     render();
     await flushEffects();
-    expect(within(container).getByRole("alert").textContent).toContain("sql-editor.database-discovery-unavailable");
+    const alert = within(container).getByRole("alert");
+    expect(alert).toHaveTextContent("sql-editor.database-discovery-unavailable");
+    expect(alert).toHaveClass("border-error/40", "mt-3");
     const retry = within(container).getByRole("button", { name: "common.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry).toHaveClass("h-auto", "min-h-7", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+    expect(retry.lastChild).toHaveClass("lucide-refresh-cw", "size-3.5", "shrink-0");
     act(() => { retry.click(); retry.click(); });
     expect(retry).toBeDisabled();
+    expect(within(container).getByRole("alert")).toHaveClass("mt-3");
     expect(container.querySelector('[data-testid="create-project-instance"]')).toBeNull();
     expect(container.querySelector('[data-testid="connect-database"]')).not.toBeNull();
     expect(mocks.fetchDatabases).toHaveBeenCalledTimes(2);
@@ -1018,8 +1052,10 @@ describe("Welcome", () => {
     unmount();
   });
 
-  test("reuses bounded discovery for database quick picks and opens a fresh connected draft", async () => {
+  test("reuses bounded discovery for quick picks and opens a fresh draft without standing query access", async () => {
     mocks.projectName = "projects/test";
+    mocks.deniedPermissions.add("bb.sql.select");
+    mocks.deniedPermissions.add("bb.databases.list");
     const database = create(DatabaseSchema$, { name: "instances/main/databases/app", project: mocks.projectName, state: State.ACTIVE });
     mocks.fetchDatabases.mockResolvedValue({ databases: [database] });
     const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={() => {}} />);

@@ -3,6 +3,7 @@ package reviewrun
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"slices"
 	"testing"
@@ -43,7 +44,7 @@ type catalogCode struct {
 }
 
 // TestFrontendStandardRuleCatalogInSync fails when the frontend catalog drifts
-// from what omni and engineReviews define: the engines reviewed, which of them
+// from what omni defines: the engines reviewed, which of them
 // check each rule, and each rule's finding codes.
 func TestFrontendStandardRuleCatalogInSync(t *testing.T) {
 	t.Parallel()
@@ -63,17 +64,14 @@ func TestFrontendStandardRuleCatalogInSync(t *testing.T) {
 
 func buildStandardRuleCatalog(t *testing.T) standardRuleCatalog {
 	t.Helper()
-	engines := make([]storepb.Engine, 0, len(engineReviews))
-	for engine := range engineReviews {
-		engines = append(engines, engine)
-	}
-	slices.Sort(engines)
+	byEngine := reviewers()
+	engines := slices.Sorted(maps.Keys(byEngine))
 
 	catalog := standardRuleCatalog{Rules: make(map[string]catalogRule)}
 	for _, engine := range engines {
 		catalog.Engines = append(catalog.Engines, engine.String())
 		lacking := lackingFeatureRules(t, engine)
-		for _, rule := range engineReviews[engine].rules {
+		for _, rule := range byEngine[engine].Rules() {
 			if lacking[rule] {
 				continue
 			}
@@ -101,7 +99,7 @@ func buildStandardRuleCatalog(t *testing.T) standardRuleCatalog {
 // OM101 or PB101 whatever the SQL.
 func lackingFeatureRules(t *testing.T, engine storepb.Engine) map[review.Rule]bool {
 	t.Helper()
-	result, err := engineReviews[engine].review(context.Background(), "UPDATE t SET a = 1 WHERE id = 1;", review.Options{
+	result, err := reviewers()[engine].Review(context.Background(), "UPDATE t SET a = 1 WHERE id = 1;", review.Options{
 		Rules:  []review.Rule{review.OnlineMigration, review.PriorBackup},
 		Change: review.Change{OnlineMigration: true, PriorBackup: true},
 	}, []review.Target{{}})

@@ -93,6 +93,7 @@ frontend/tests/e2e/
 | `framework/api-client.ts` | Bytebase v1 REST API wrapper, token refresh on 401 |
 | `framework/env.ts` | `TestEnv` interface, load/save via `.e2e-env.json` |
 | `framework/mode-start-new-bytebase.ts` | Disposable server lifecycle + port reconciliation |
+| `framework/keep-session-fresh.ts` | Renews the admin login in `.auth/state.json` during runs longer than an hour |
 | `framework/global-setup.ts` | Starts server before any test runs |
 | `framework/global-teardown.ts` | Stops server after all tests finish |
 | `framework/setup-project.ts` | Auth + instance/database discovery, writes env + auth state |

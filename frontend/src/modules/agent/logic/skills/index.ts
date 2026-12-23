@@ -1,4 +1,5 @@
 import { skill as databaseChangeSkill } from "./databaseChange";
+import { skill as approvalConfigurationSkill } from "./approvalConfiguration";
 import { maskingSections, skill as dataMaskingSkill } from "./dataMasking";
 import { skill as grantPermissionSkill } from "./grantPermission";
 import { skill as justInTimeSkill } from "./justInTime";
@@ -16,6 +17,7 @@ const skills: Skill[] = [
   grantPermissionSkill,
   justInTimeSkill,
   dataMaskingSkill,
+  approvalConfigurationSkill,
 ];
 
 const skillMap = new Map(skills.map((s) => [s.name, s]));

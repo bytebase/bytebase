@@ -65,6 +65,8 @@ func (c *instanceCreation) confirmedResource() string {
 	return common.FormatProjectInstance(c.projectID, c.request.GetInstanceId())
 }
 
+func (c *instanceCreation) confirmedRequest() proto.Message { return c.request }
+
 func (c *instanceCreation) dataSource() *v1pb.DataSource {
 	return c.request.GetInstance().GetDataSources()[0]
 }
@@ -404,10 +406,8 @@ func instanceLayouts(c *instanceCreation, instanceID string, notActivated bool, 
 		whole = append(whole, formChange{text: instanceNotActivated})
 		notes += " " + instanceNotActivated
 	}
-	// Activation can take one of the license's fixed number of instance
-	// licenses (InstanceService.checkActivationLimit), so the form names it: in
-	// the question, or beside the environment when that keeps the question to
-	// one row.
+	// Activation can consume a licensed slot, so the form names it in the
+	// question or beside the environment when space is tight.
 	plain := fmt.Sprintf("Add instance %q to %q", instanceID, c.projectID)
 	question, dense := plain, plain
 	if c.request.GetInstance().GetActivation() {

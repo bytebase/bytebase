@@ -60,6 +60,16 @@ describe("ConnectionRecovery", () => {
       "href",
       "https://docs.bytebase.com/get-started/cloud#prerequisites"
     );
+    expect(container.querySelector("ul")).toHaveClass("leading-5");
+    expect(
+      container.querySelector("a")?.closest('[data-slot="alert-footer"]')
+    ).not.toBeNull();
+    expect(container.querySelector("a")).toHaveClass(
+      "min-h-7",
+      "text-xs",
+      "leading-4",
+      "whitespace-normal"
+    );
 
     act(() => root.unmount());
   });

@@ -22,7 +22,7 @@ describe("Input", () => {
     container.remove();
   });
 
-  test("uses an inset error focus ring when invalid", () => {
+  test("keeps keyboard focus separate from the invalid border", () => {
     act(() => {
       root.render(<Input aria-invalid="true" />);
     });
@@ -31,8 +31,7 @@ describe("Input", () => {
     expect(input).not.toBeNull();
     expect(input?.className).toContain("aria-invalid:border-error");
     expect(input?.className).toContain("aria-invalid:focus:border-error");
-    expect(input?.className).toContain("aria-invalid:focus:ring-1");
-    expect(input?.className).toContain("aria-invalid:focus:ring-error/30");
-    expect(input?.className).toContain("aria-invalid:focus:ring-inset");
+    expect(input).toHaveClass("border-control-outline", "focus:ring-2", "focus:ring-accent", "focus:ring-offset-1");
+    expect(input).not.toHaveClass("read-only:focus:ring-0");
   });
 });

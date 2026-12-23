@@ -1,4 +1,4 @@
-import { ExternalLink } from "lucide-react";
+import { Copy, ExternalLink } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -11,6 +11,7 @@ export const MCP_SETUP_GUIDE_URL =
   "https://docs.bytebase.com/integrations/mcp/setup";
 const DESKTOP_GUIDE_URL = `${MCP_SETUP_GUIDE_URL}#claude-desktop`;
 const VSCODE_GUIDE_URL = `${MCP_SETUP_GUIDE_URL}#vs-code`;
+const ANTIGRAVITY_GUIDE_URL = `${MCP_SETUP_GUIDE_URL}#antigravity`;
 
 const EXTERNAL_URL_PLACEHOLDER = "{https://your-bytebase-url.com}";
 
@@ -19,8 +20,18 @@ const DESKTOP_SETTINGS_PATH = "Settings > Desktop app > Extensions";
 const DESKTOP_SETTINGS_SECTION = "Local MCP servers";
 const DESKTOP_SETTINGS_BUTTON = "Edit config";
 const DESKTOP_CONFIG_FILE = "claude_desktop_config.json";
-const DESKTOP_SERVERS_KEY = "mcpServers";
+const MCP_SERVERS_KEY = "mcpServers";
 const DESKTOP_TOOL_ID = "claude-desktop";
+
+// Antigravity's own labels and file name, shown as that app shows them.
+const ANTIGRAVITY_PLUGINS = "Plugins";
+const ANTIGRAVITY_INSTALLED = "Installed";
+const ANTIGRAVITY_SERVERS = "MCP Servers";
+const ANTIGRAVITY_COPY_PATH = "Copy Config File Path";
+const ANTIGRAVITY_AUTHENTICATE = "Authenticate";
+const ANTIGRAVITY_SUBMIT = "Submit";
+const ANTIGRAVITY_CONFIG_FILE = "mcp_config.json";
+const ANTIGRAVITY_TOOL_ID = "antigravity";
 
 // Text the user copies: a command for a terminal, or an entry for a file.
 interface CodeSpec {
@@ -91,7 +102,7 @@ export function MCPConnectSection() {
         block: {
           title: DESKTOP_CONFIG_FILE,
           value: [
-            `"${DESKTOP_SERVERS_KEY}": {`,
+            `"${MCP_SERVERS_KEY}": {`,
             '  "bytebase": {',
             '    "command": "npx",',
             '    "args": ["-y", "@bytebase/bytebase-mcp"],',
@@ -120,12 +131,24 @@ export function MCPConnectSection() {
         signIn: t("settings.mcp.connect.sign-in.copilot-cli", { allow }),
       },
       {
-        ...command(
-          "gemini-cli",
-          "Gemini CLI",
-          `gemini mcp add --transport http bytebase ${endpoint}`
-        ),
-        signIn: t("settings.mcp.connect.sign-in.gemini-cli", { allow }),
+        id: ANTIGRAVITY_TOOL_ID,
+        title: "Antigravity",
+        // The entry is the whole file, since the file usually starts out empty.
+        block: {
+          title: ANTIGRAVITY_CONFIG_FILE,
+          value: JSON.stringify(
+            { mcpServers: { bytebase: { serverUrl: endpoint } } },
+            null,
+            2
+          ),
+          wrap: false,
+        },
+        signIn: t("settings.mcp.connect.sign-in.antigravity", {
+          allow,
+          path: `${ANTIGRAVITY_PLUGINS} > ${ANTIGRAVITY_INSTALLED}`,
+          authenticate: ANTIGRAVITY_AUTHENTICATE,
+          submit: ANTIGRAVITY_SUBMIT,
+        }),
       },
       {
         id: "vscode",
@@ -165,7 +188,7 @@ export function MCPConnectSection() {
   return (
     <div className="flex flex-col gap-y-3">
       <div className="flex items-center justify-between gap-x-2">
-        <h3 className="text-base font-medium">
+        <h3 className="text-lg font-semibold">
           {t("settings.mcp.connect.title")}
         </h3>
         <GuideLink href={MCP_SETUP_GUIDE_URL}>
@@ -254,6 +277,15 @@ function ToolPanel({
   if (tool.id === DESKTOP_TOOL_ID) {
     return (
       <DesktopSetup
+        toolTitle={tool.title}
+        block={tool.block}
+        urlReady={urlReady}
+      />
+    );
+  }
+  if (tool.id === ANTIGRAVITY_TOOL_ID) {
+    return (
+      <AntigravitySetup
         toolTitle={tool.title}
         block={tool.block}
         urlReady={urlReady}
@@ -367,7 +399,7 @@ function DesktopSetup({ toolTitle, block, urlReady }: BlockProps) {
             <span>
               <Trans
                 i18nKey="settings.mcp.connect.desktop.other-file"
-                values={{ empty: "{}", key: DESKTOP_SERVERS_KEY }}
+                values={{ empty: "{}", key: MCP_SERVERS_KEY }}
                 components={{ code: <InlineCode /> }}
               />
             </span>
@@ -394,6 +426,66 @@ function DesktopSetup({ toolTitle, block, urlReady }: BlockProps) {
       <p className="text-sm text-control-light">
         {t("settings.mcp.connect.desktop.requirement")}
       </p>
+    </div>
+  );
+}
+
+// Antigravity has no field for a custom server, so its tab walks through
+// adding the entry to the config file the app, CLI and IDE share.
+function AntigravitySetup({ toolTitle, block, urlReady }: BlockProps) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-y-3">
+      <ol className="flex list-decimal flex-col gap-y-2 pl-5 text-sm text-control marker:text-control-light">
+        <li className="pl-1">
+          <Trans
+            i18nKey="settings.mcp.connect.antigravity.copy-path"
+            values={{
+              plugins: ANTIGRAVITY_PLUGINS,
+              installed: ANTIGRAVITY_INSTALLED,
+              servers: ANTIGRAVITY_SERVERS,
+              copy: ANTIGRAVITY_COPY_PATH,
+            }}
+            components={{
+              ui: <span className="font-medium text-main" />,
+              icon: (
+                <Copy
+                  aria-hidden
+                  className="inline size-3.5 align-text-bottom text-main"
+                />
+              ),
+            }}
+          />
+        </li>
+        <li className="pl-1">
+          {t("settings.mcp.connect.antigravity.open-file")}
+        </li>
+        <li className="pl-1">
+          <div className="flex flex-col gap-y-2">
+            {/* The exception comes before the paste it overrides. */}
+            <span>
+              <Trans
+                i18nKey="settings.mcp.connect.antigravity.add"
+                values={{ key: MCP_SERVERS_KEY, name: "bytebase", brace: "{" }}
+                components={{ code: <InlineCode /> }}
+              />
+            </span>
+            <ToolBlock
+              toolTitle={toolTitle}
+              block={block}
+              urlReady={urlReady}
+            />
+          </div>
+        </li>
+        <li className="pl-1">
+          {t("settings.mcp.connect.antigravity.restart")}
+        </li>
+      </ol>
+      <div>
+        <GuideLink href={ANTIGRAVITY_GUIDE_URL}>
+          {t("settings.mcp.connect.antigravity.guide")}
+        </GuideLink>
+      </div>
     </div>
   );
 }

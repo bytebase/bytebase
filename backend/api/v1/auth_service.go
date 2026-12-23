@@ -20,7 +20,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/config"
-	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -90,17 +89,15 @@ type AuthService struct {
 	secret         string
 	licenseService *enterprise.LicenseService
 	profile        *config.Profile
-	iamManager     *iam.Manager
 }
 
 // NewAuthService creates a new AuthService.
-func NewAuthService(store *store.Store, secret string, licenseService *enterprise.LicenseService, profile *config.Profile, iamManager *iam.Manager) *AuthService {
+func NewAuthService(store *store.Store, secret string, licenseService *enterprise.LicenseService, profile *config.Profile) *AuthService {
 	return &AuthService{
 		store:          store,
 		secret:         secret,
 		licenseService: licenseService,
 		profile:        profile,
-		iamManager:     iamManager,
 	}
 }
 
@@ -167,13 +164,9 @@ func (s *AuthService) resolveAuthenticationWorkspaceID(ctx context.Context, work
 // listLoginIdentityProviders returns the providers the login page renders for a
 // workspace, falling back to the global providers when the workspace has none.
 func (s *AuthService) listLoginIdentityProviders(ctx context.Context, workspaceID string) ([]*v1pb.LoginIdentityProvider, error) {
-	find := &store.FindIdentityProviderMessage{}
-	if workspaceID != "" {
-		find.Workspace = &workspaceID
-	}
-	identityProviders, err := s.store.ListIdentityProviders(ctx, find)
+	identityProviders, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list identity providers"))
+		return nil, err
 	}
 	// Global providers are the SaaS shared login path. Self-hosted has none to
 	// fall back to, and counting them there would disagree with the
@@ -265,7 +258,7 @@ func (s *AuthService) Login(ctx context.Context, req *connect.Request[v1pb.Login
 		}
 		workspaceID, err = s.provisionResolvedWorkspace(ctx, loginUser.Email, targetWorkspaceID, isMember)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to provision workspace"))
+			return nil, membershipWriteError(errors.Wrap(err, "failed to provision workspace"))
 		}
 	}
 	setAuditWorkspaceID(ctx, workspaceID)
@@ -287,7 +280,7 @@ func (s *AuthService) Login(ctx context.Context, req *connect.Request[v1pb.Login
 	// 6. Generate token (workspace already resolved)
 	token, err := s.generateLoginToken(ctx, loginUser, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate access token"))
+		return nil, err
 	}
 
 	// 7. Build response and finalize
@@ -308,15 +301,6 @@ func (s *AuthService) needResetPassword(ctx context.Context, user *store.UserMes
 		return false
 	}
 
-	if restriction == nil {
-		var err error
-		restriction, err = getAccountRestriction(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
-		if err != nil {
-			slog.Error("failed to get workspace restriction", log.BBError(err), slog.String("workspace", workspaceID))
-			return false
-		}
-	}
-
 	// Don't need to reset password if password signin is not allowed.
 	if restriction.DisallowPasswordSignin {
 		return false
@@ -326,12 +310,7 @@ func (s *AuthService) needResetPassword(ctx context.Context, user *store.UserMes
 		if !restriction.PasswordRestriction.GetRequireResetPasswordForFirstLogin() {
 			return false
 		}
-		iamPolicy, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
-		if err != nil {
-			slog.Error("failed to get workspace IAM policy", log.BBError(err), slog.String("workspace", workspaceID))
-			return false
-		}
-		count, err := countUsersInIamPolicy(ctx, s.store, workspaceID, iamPolicy.Policy, s.profile.SaaS)
+		count, err := s.store.CountSeatOccupyingUsers(ctx, workspaceID)
 		if err != nil {
 			slog.Error("failed to count users in workspace IAM policy", log.BBError(err), slog.String("workspace", workspaceID))
 			return false
@@ -427,7 +406,7 @@ func (s *AuthService) Signup(ctx context.Context, req *connect.Request[v1pb.Sign
 
 	workspaceID, err = s.provisionResolvedWorkspace(ctx, email, targetWorkspaceID, targetIsMember)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to provision workspace"))
+		return nil, membershipWriteError(errors.Wrap(err, "failed to provision workspace"))
 	}
 
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(request.Password), bcrypt.DefaultCost)
@@ -443,14 +422,14 @@ func (s *AuthService) Signup(ctx context.Context, req *connect.Request[v1pb.Sign
 		Profile:      &storepb.UserProfile{},
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create user"))
+		return nil, membershipWriteError(errors.Wrap(err, "failed to create user"))
 	}
 
 	// Step 3: Generate token and finalize login. Signup is always web-based —
 	// finalizeLogin sets the tokens as HTTP-only cookies.
 	token, err := s.generateLoginToken(ctx, user, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate access token"))
+		return nil, err
 	}
 	return s.finalizeLogin(ctx, req.Header(), true, user, token, workspaceID, false)
 }
@@ -524,14 +503,17 @@ func (s *AuthService) provisionResolvedWorkspace(ctx context.Context, email, wor
 		return workspaceID, nil
 	}
 
-	// No existing workspace — create a new one with the user as admin.
+	return s.createSignupWorkspace(ctx, email, "Default workspace")
+}
+
+func (s *AuthService) createSignupWorkspace(ctx context.Context, email, title string) (string, error) {
 	wsID, err := common.RandomString(16)
 	if err != nil {
 		return "", errors.Wrap(err, "failed to generate workspace ID")
 	}
 	ws, err := s.store.CreateWorkspace(ctx, &store.WorkspaceMessage{
 		ResourceID:         wsID,
-		Payload:            &storepb.WorkspacePayload{Title: "Default workspace"},
+		Payload:            &storepb.WorkspacePayload{Title: title},
 		AdditionalSettings: s.getAdditionalWorkspaceSettings(),
 	}, email)
 	if err != nil {
@@ -562,53 +544,53 @@ func (s *AuthService) clearSessionAndSetCookies(ctx context.Context, reqHeaders 
 
 // Refresh exchanges a refresh token for new access and refresh tokens.
 func (s *AuthService) Refresh(ctx context.Context, req *connect.Request[v1pb.RefreshRequest]) (*connect.Response[v1pb.RefreshResponse], error) {
-	// 1. Extract refresh token from cookie
 	refreshToken := auth.GetRefreshTokenFromCookie(req.Header())
 	if refreshToken == "" {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("refresh token not found"))
 	}
 
-	// 2. Look up and delete atomically
+	// Keep the session retryable on policy read failure, not on invalid credentials.
 	tokenHash := auth.HashToken(refreshToken)
-	stored, err := s.store.GetAndDeleteWebRefreshToken(ctx, tokenHash)
+	stored, err := s.store.GetWebRefreshToken(ctx, tokenHash)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get refresh token"))
 	}
 	if stored == nil {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid refresh token"))
 	}
-
-	// 3. Check expiration
-	if time.Now().After(stored.ExpiresAt) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("refresh token expired"))
+	reject := func(cause error) error {
+		if err := s.store.DeleteWebRefreshToken(ctx, tokenHash); err != nil {
+			slog.Error("failed to revoke invalid refresh token", log.BBError(err))
+		}
+		return connect.NewError(connect.CodeUnauthenticated, cause)
 	}
 
-	// 4. Get user
+	if time.Now().After(stored.ExpiresAt) {
+		return nil, reject(errors.New("refresh token expired"))
+	}
+
 	user, err := s.store.GetUserByEmail(ctx, stored.UserEmail)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get user"))
 	}
 	if user == nil || user.MemberDeleted {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("user not found"))
+		return nil, reject(errors.New("user not found"))
 	}
 
-	// 5. Extract workspace from the access token cookie (still present because cookie
-	// outlives the JWT by 30 seconds). This ensures per-session workspace isolation.
-	// Also verify the token's subject matches the refresh token's user to prevent
-	// pairing a refresh token with an access token from a different session.
+	// The expired JWT still binds the refresh to a user and workspace.
 	accessTokenStr, err := auth.GetTokenFromHeaders(req.Header())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Wrap(err, "invalid access token header"))
+		return nil, reject(errors.Wrap(err, "invalid access token header"))
 	}
 	if accessTokenStr == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("access token cookie required for refresh"))
+		return nil, reject(errors.New("access token cookie required for refresh"))
 	}
 	tokenClaims, err := auth.ExtractClaimsFromExpiredToken(accessTokenStr, s.secret)
 	if err != nil || tokenClaims.WorkspaceID == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("failed to extract workspace from access token"))
+		return nil, reject(errors.New("failed to extract workspace from access token"))
 	}
 	if tokenClaims.Subject != stored.UserEmail {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("access token does not match refresh token"))
+		return nil, reject(errors.New("access token does not match refresh token"))
 	}
 	workspaceID := tokenClaims.WorkspaceID
 
@@ -622,17 +604,23 @@ func (s *AuthService) Refresh(ctx context.Context, req *connect.Request[v1pb.Ref
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to verify workspace membership"))
 	}
 	if ws == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("user %q is no longer a member of workspace %q", user.Email, workspaceID))
+		return nil, reject(errors.Errorf("user %q is no longer a member of workspace %q", user.Email, workspaceID))
 	}
 
-	accessTokenDuration := auth.GetAccessTokenDuration(ctx, s.store, s.licenseService, workspaceID)
-	accessToken, err := auth.GenerateAccessToken(user.Email, workspaceID, s.secret, accessTokenDuration)
+	// Only one concurrent refresh can consume this session.
+	stored, err = s.store.GetAndDeleteWebRefreshToken(ctx, tokenHash)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to consume refresh token"))
+	}
+	if stored == nil || stored.UserEmail != user.Email || !stored.ExpiresAt.After(time.Now()) {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid or expired refresh token"))
+	}
+	accessToken, err := auth.GenerateAccessToken(user.Email, workspaceID, s.secret, auth.AccessTokenDuration)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to generate access token"))
 	}
 
-	// 6. Rotate the session: the new refresh token inherits the original
-	// expiration (absolute session lifetime).
+	// Rotation preserves the absolute session lifetime.
 	resp := connect.NewResponse(&v1pb.RefreshResponse{})
 	if err := s.issueSessionCookies(ctx, resp.Header(), req.Header().Get("Origin"), user.Email, workspaceID, accessToken, stored.ExpiresAt); err != nil {
 		return nil, err
@@ -673,16 +661,8 @@ func (s *AuthService) getAndVerifyUser(ctx context.Context, request *v1pb.LoginR
 		return nil, invalidCredentialsError
 	}
 
-	// Convert AccountMessage to UserMessage for downstream use.
-	user, err := s.store.ResolvePrincipalAsUser(ctx, account)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to resolve principal %q", account.Email))
-	}
-	if user == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("user %q not found", account.Email))
-	}
 	s.clearLoginAttempt(ctx, email, storepb.LoginAttemptKind_PASSWORD)
-	return user, nil
+	return account.AsUser(), nil
 }
 
 func challengeMFACode(user *store.UserMessage, mfaCode string) error {
@@ -778,11 +758,6 @@ func (s *AuthService) validateLoginPermissions(ctx context.Context, user *store.
 		return nil, nil
 	}
 
-	// Skip restrictions for MFA second login (already validated in first step)
-	if request.GetMfaTempToken() != "" {
-		return nil, nil
-	}
-
 	restriction, err := getAccountRestriction(
 		ctx,
 		s.store,
@@ -792,6 +767,11 @@ func (s *AuthService) validateLoginPermissions(ctx context.Context, user *store.
 	)
 	if err != nil {
 		return nil, err
+	}
+	// The first step validated the sign-in method, but password reset checks
+	// still need a verified policy before issuing a session.
+	if request.GetMfaTempToken() != "" {
+		return restriction, nil
 	}
 	if request.GetIdpName() == "" {
 		if request.Password != "" && restriction.DisallowPasswordSignin {
@@ -816,9 +796,14 @@ func (s *AuthService) checkMFARequired(ctx context.Context, user *store.UserMess
 		return nil, nil
 	}
 
-	userMFAEnabled := user.MFAConfig != nil && user.MFAConfig.OtpSecret != ""
-	mfaFeatureEnabled := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TWO_FA) == nil
-	if !mfaFeatureEnabled || !userMFAEnabled {
+	if user.MFAConfig.GetOtpSecret() == "" {
+		return nil, nil
+	}
+	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	if !policy.HasFeature(v1pb.PlanFeature_FEATURE_TWO_FA) {
 		return nil, nil
 	}
 
@@ -834,20 +819,24 @@ func (s *AuthService) checkMFARequired(ctx context.Context, user *store.UserMess
 
 // generateLoginToken generates the appropriate token based on user type.
 func (s *AuthService) generateLoginToken(ctx context.Context, user *store.UserMessage, workspaceID string) (string, error) {
-	tokenDuration := auth.GetAccessTokenDuration(ctx, s.store, s.licenseService, workspaceID)
-
 	var token string
 	var err error
 	switch user.Type {
 	case storepb.PrincipalType_END_USER:
-		token, err = auth.GenerateAccessToken(user.Email, workspaceID, s.secret, tokenDuration)
+		// The plan decides how long the new session lasts. GetRefreshTokenDuration
+		// falls back to the default when it cannot read the plan, which could
+		// outlast the configured length, so refuse the login instead.
+		if _, policyErr := s.licenseService.FeaturePolicy(ctx, workspaceID); policyErr != nil {
+			return "", connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		}
+		token, err = auth.GenerateAccessToken(user.Email, workspaceID, s.secret, auth.AccessTokenDuration)
 	case storepb.PrincipalType_SERVICE_ACCOUNT:
 		token, err = auth.GenerateAPIToken(user.Email, workspaceID, s.secret)
 	default:
 		return "", connect.NewError(connect.CodeUnauthenticated, errors.Errorf("user type %s cannot login", user.Type))
 	}
 	if err != nil {
-		return "", err
+		return "", connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to generate access token"))
 	}
 	return token, nil
 }
@@ -1058,7 +1047,7 @@ func (s *AuthService) switchWorkspaceInternal(ctx context.Context, user *store.U
 
 	token, err := s.generateLoginToken(ctx, user, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to generate token"))
+		return nil, err
 	}
 
 	// Update last login workspace.
@@ -1103,7 +1092,7 @@ func (s *AuthService) switchWorkspaceInternal(ctx context.Context, user *store.U
 		response.Token = token
 	}
 
-	v1User, err := convertToUser(ctx, s.iamManager, user)
+	v1User, err := convertToUser(ctx, s.store, user)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to convert user"))
 	}
@@ -1144,7 +1133,7 @@ func (s *AuthService) finalizeLogin(ctx context.Context, header http.Header, web
 			slog.Error("failed to update user profile", log.BBError(err), slog.String("user", user.Email))
 		}
 
-		v1User, err := convertToUser(ctx, s.iamManager, user)
+		v1User, err := convertToUser(ctx, s.store, user)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
 		}
@@ -1278,14 +1267,17 @@ func getAccountRestriction(
 			AllowEmailCodeSignin:   setting.AllowEmailCodeSignin,
 		}
 
-		// Override if features are not enabled
-		if licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DISALLOW_SELF_SERVICE_SIGNUP) != nil {
+		policy, err := licenseService.FeaturePolicy(ctx, workspaceID)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		}
+		if !policy.HasFeature(v1pb.PlanFeature_FEATURE_DISALLOW_SELF_SERVICE_SIGNUP) {
 			restriction.DisallowSignup = false
 		}
-		if licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DISALLOW_PASSWORD_SIGNIN) != nil {
+		if !policy.HasFeature(v1pb.PlanFeature_FEATURE_DISALLOW_PASSWORD_SIGNIN) {
 			restriction.DisallowPasswordSignin = false
 		}
-		if licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_PASSWORD_RESTRICTIONS) != nil {
+		if !policy.HasFeature(v1pb.PlanFeature_FEATURE_PASSWORD_RESTRICTIONS) {
 			restriction.PasswordRestriction = defaultPasswordRestriction
 		}
 	}

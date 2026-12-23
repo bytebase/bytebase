@@ -52,7 +52,6 @@ const mocks = vi.hoisted(() => ({
     batchGetOrFetchDatabases: vi.fn(async () => []),
     fetchDatabases: vi.fn(),
     getDatabaseByName: vi.fn(),
-    getOrFetchDatabaseByName: vi.fn(async () => ({})),
   },
   dbGroupStore: {
     fetchDBGroupListByProjectName: vi.fn(),
@@ -562,6 +561,7 @@ beforeEach(() => {
   mocks.issueComments = [];
   mocks.sheetsByName = {};
   mocks.getPlanOptionVisibility.mockReturnValue({
+    isolationLevels: [],
     shouldShow: false,
     showGhost: false,
     showInstanceRole: false,
@@ -683,6 +683,23 @@ function TestHarness({ rerenderToken }: { rerenderToken: number }) {
     </PlanDetailProvider>
   );
 }
+
+it("uses the shared warning frame for targets without an environment", async () => {
+  mocks.databaseStore.getDatabaseByName.mockImplementation((name: string) => ({ name, effectiveEnvironment: "" }));
+  const page = buildPageState();
+  if (page.plan.specs[0].config.case === "changeDatabaseConfig") {
+    page.plan.specs[0].config.value.targets = [DB_WIDGETS];
+  }
+  act(() => root.render(<PlanDetailProvider value={page}><PlanDetailChangesBranch selectedSpecId="spec-1" onSelectedSpecIdChange={vi.fn()} /></PlanDetailProvider>));
+  await flush();
+  const warning = container.querySelector('[role="alert"]');
+  expect(warning?.textContent).toContain("plan.targets.non-env-warning.one");
+  expect(warning?.classList.contains("px-4")).toBe(true);
+  expect(warning?.classList.contains("py-3")).toBe(true);
+  expect(warning?.classList.contains("px-3")).toBe(false);
+  expect(warning?.classList.contains("py-2")).toBe(false);
+  expect(warning?.classList.contains("text-main")).toBe(true);
+});
 
 function StatefulSpecHarness({
   targets = [[], []],
@@ -1285,6 +1302,7 @@ describe("PlanDetailChangesBranch", () => {
       contentSize: 0n,
     });
     mocks.getPlanOptionVisibility.mockReturnValue({
+      isolationLevels: [],
       shouldShow: true,
       showGhost: false,
       showInstanceRole: false,
@@ -1450,7 +1468,7 @@ describe("PlanDetailChangesBranch", () => {
   });
 
   it("does not show target loading when switching between cached changes", () => {
-    mocks.databaseStore.getOrFetchDatabaseByName.mockImplementation(
+    mocks.databaseStore.batchGetOrFetchDatabases.mockImplementation(
       () => new Promise(() => {})
     );
 
@@ -1546,9 +1564,42 @@ describe("PlanDetailChangesBranch", () => {
     expect(container.textContent).not.toContain("plan.select-targets");
   });
 
+  it("loads the other targets when a database group fails to load", async () => {
+    mocks.databaseStore.getDatabaseByName.mockReturnValue({ name: "" });
+    mocks.dbGroupStore.getOrFetchDBGroupByName.mockImplementation((async (
+      name: string
+    ) => {
+      if (name.endsWith("/deleted")) throw new Error("group not found");
+      return { name, matchedDatabases: [{ name: DB_WIDGETS }, { name: DB_COGS }] };
+    }) as never);
+
+    act(() => {
+      root.render(
+        <StatefulSpecHarness
+          targets={[
+            [
+              DB_WIDGETS,
+              "projects/foo/databaseGroups/deleted",
+              "projects/foo/databaseGroups/group-a",
+            ],
+            [],
+          ]}
+        />
+      );
+    });
+    await flush();
+
+    // The repeated name sets this request apart from the change reference's,
+    // which asks for each database once.
+    expect(mocks.databaseStore.batchGetOrFetchDatabases).toHaveBeenCalledWith(
+      [DB_WIDGETS, DB_WIDGETS, DB_COGS],
+      true
+    );
+  });
+
   it("shows target loading while a change target is not cached", () => {
     mocks.databaseStore.getDatabaseByName.mockReturnValue({ name: "" });
-    mocks.databaseStore.getOrFetchDatabaseByName.mockImplementation(
+    mocks.databaseStore.batchGetOrFetchDatabases.mockImplementation(
       () => new Promise(() => {})
     );
 
@@ -1749,6 +1800,59 @@ describe("PlanDetailChangesBranch", () => {
     expect(container.textContent).not.toContain("check-run-for-spec-1");
   });
 
+  it("hides draft check runs after the create-plan targets change", async () => {
+    const sheetName = "projects/foo/sheets/-1";
+    mocks.localSheets.set(sheetName, {
+      name: sheetName,
+      content: new TextEncoder().encode("select 1;"),
+      contentSize: 0n,
+    });
+    const page = buildPageState();
+    const specWithTargets = (targets: string[]) =>
+      [
+        {
+          id: "spec-1",
+          config: {
+            case: "changeDatabaseConfig",
+            value: { sheet: sheetName, targets },
+          },
+        },
+      ] as unknown as PlanDetailPageState["plan"]["specs"];
+    page.plan.specs = specWithTargets(["instances/i/databases/a"]);
+
+    const render = () => {
+      root.render(
+        <PlanDetailProvider value={page}>
+          <PlanDetailChangesBranch
+            selectedSpecId="spec-1"
+            onSelectedSpecIdChange={vi.fn()}
+          />
+        </PlanDetailProvider>
+      );
+    };
+
+    act(render);
+    await flush();
+    await act(async () => {
+      (
+        [...container.querySelectorAll("button")].find(
+          (button) => button.textContent === "run draft checks"
+        ) as HTMLButtonElement
+      ).click();
+    });
+    await flush();
+    expect(container.textContent).toContain("spec-1:check-run-for-spec-1");
+
+    page.plan = {
+      ...page.plan,
+      specs: specWithTargets(["instances/i/databases/b"]),
+    } as PlanDetailPageState["plan"];
+    act(render);
+    await flush();
+
+    expect(container.textContent).not.toContain("check-run-for-spec-1");
+  });
+
   it("keeps draft check runs when the statement is reverted to the checked text", async () => {
     const sheetName = "projects/foo/sheets/-1";
     mocks.localSheets.set(sheetName, {
@@ -1811,6 +1915,7 @@ describe("PlanDetailChangesBranch", () => {
 
   it("refreshes the statement section after changing create-plan options", async () => {
     mocks.getPlanOptionVisibility.mockReturnValue({
+      isolationLevels: [],
       shouldShow: true,
       showGhost: false,
       showInstanceRole: false,
@@ -1860,6 +1965,7 @@ describe("PlanDetailChangesBranch", () => {
 
   it("clears the selected role with the default role option", async () => {
     mocks.getPlanOptionVisibility.mockReturnValue({
+      isolationLevels: [],
       shouldShow: true,
       showGhost: false,
       showInstanceRole: true,

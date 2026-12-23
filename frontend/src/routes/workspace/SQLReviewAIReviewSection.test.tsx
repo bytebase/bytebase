@@ -14,7 +14,6 @@ import {
   PolicyType,
   ReviewAIPolicySchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 
 const SWITCH = { name: "sql-review.ai-review.enable.self" };
@@ -22,7 +21,6 @@ const POLICY_EDITOR = { name: "sql-review.ai-review.policy.self" };
 const WORKSPACE = "workspaces/ws";
 
 const mocks = vi.hoisted(() => ({
-  licensed: true,
   permissions: {} as Record<string, boolean>,
   saas: { value: false },
   upsertSetting: vi.fn(),
@@ -35,7 +33,6 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
-  usePlanFeature: () => mocks.licensed,
   useServerState: () => ({ isSaaSMode: mocks.saas.value }),
   useWorkspaceResourceName: () => "workspaces/ws",
 }));
@@ -45,17 +42,19 @@ vi.mock("@/utils", () => ({
     mocks.permissions[permission] ?? true,
 }));
 
-vi.mock("@/components/FeatureAttention", () => ({
-  FeatureAttention: ({ feature }: { feature: number }) => (
-    <div role="note">feature-attention-{feature}</div>
-  ),
-}));
-
 vi.mock("@/stores", () => ({ pushNotification: mocks.pushNotification }));
 
 vi.mock("@/components/RouterLink", () => ({
-  RouterLink: ({ children, to }: { children: ReactNode; to: object }) => (
-    <a href="/" data-route={JSON.stringify(to)}>
+  RouterLink: ({
+    children,
+    to,
+    className,
+  }: {
+    children: ReactNode;
+    to: object;
+    className?: string;
+  }) => (
+    <a href="/" data-route={JSON.stringify(to)} className={className}>
       {children}
     </a>
   ),
@@ -204,7 +203,6 @@ describe("SQLReviewAIReviewSection", () => {
   beforeEach(() => {
     mocks.permissions = {};
     mocks.saas.value = false;
-    mocks.licensed = true;
     mocks.upsertSetting.mockReset();
     mocks.upsertPolicy.mockReset();
     mocks.pushNotification.mockReset();
@@ -243,23 +241,6 @@ describe("SQLReviewAIReviewSection", () => {
     expect(screen.getByText("policy saved: true")).toBeInTheDocument();
     expect(mocks.upsertSetting).not.toHaveBeenCalled();
     expect(mocks.pushNotification).not.toHaveBeenCalled();
-  });
-
-  test("without the Enterprise plan the review is off and asks for the plan", async () => {
-    mocks.licensed = false;
-    seedServerInfo({ aiEnabled: true, aiSqlReviewEnabled: true });
-    render(<Harness />);
-
-    expect(
-      screen.getByText(`feature-attention-${PlanFeature.FEATURE_AI_SQL_REVIEW}`)
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("switch", { name: "sql-review.ai-review.enable.self" })
-    ).not.toBeInTheDocument();
-    expect(screen.getByText("sql-review.standard-rules.off")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("textbox", POLICY_EDITOR)
-    ).not.toBeInTheDocument();
   });
 
   test("a failed policy save keeps the edit", async () => {
@@ -407,6 +388,24 @@ describe("SQLReviewAIReviewSection", () => {
       name: "sql-review.ai-review.turn-on-ai",
     });
     expect(link).toBeInTheDocument();
+    const actions = link.closest('[data-slot="alert-actions"]');
+    const footer = actions?.parentElement;
+    expect(actions).toHaveClass("mt-3", "gap-2", "flex-wrap");
+    expect(footer).toHaveAttribute("data-slot", "alert-footer");
+    expect(footer?.parentElement?.lastElementChild).toBe(footer);
+    expect(link).toHaveClass(
+      "min-h-7",
+      "text-xs",
+      "leading-4",
+      "px-2",
+      "border-control-border",
+      "bg-background",
+      "text-control",
+      "whitespace-normal"
+    );
+    expect(screen.getByText("sql-review.ai-review.ai-off")).not.toContainElement(
+      link
+    );
     expect(JSON.parse(link.getAttribute("data-route")!)).toEqual({
       name: SETTING_ROUTE_WORKSPACE_GENERAL,
       hash: "#ai-assistant",
@@ -440,6 +439,9 @@ describe("SQLReviewAIReviewSection", () => {
       screen.getByText("sql-review.ai-review.ai-off")
     ).toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("alert").querySelector('[data-slot="alert-footer"]')
+    ).toBeNull();
   });
 
   test("shows no warning while AI is on", () => {

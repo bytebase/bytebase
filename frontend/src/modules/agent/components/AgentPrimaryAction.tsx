@@ -1,12 +1,16 @@
-import { ArrowUpRight, Check, FilePenLine, Loader2 } from "lucide-react";
+import { ArrowUpRight, Check, Eye, Loader2, RefreshCw } from "lucide-react";
 import type { ComponentProps } from "react";
 import { RouterLink, type RouterLinkProps } from "@/components/RouterLink";
+import { useAlertActionClassName } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 
 interface ActionPresentation {
   children: string;
-  actionKind?: "open" | "apply";
+  actionKind?: "open" | "apply" | "view" | "retry";
+  showIcon?: boolean;
+  emphasis?: "primary" | "secondary";
   loading?: boolean;
   completed?: boolean;
 }
@@ -17,6 +21,7 @@ const actionClassName =
 function ActionContent({
   children,
   actionKind = "open",
+  showIcon = true,
   loading,
   completed,
 }: ActionPresentation) {
@@ -24,16 +29,23 @@ function ActionContent({
     ? Loader2
     : completed
       ? Check
-      : actionKind === "apply"
-        ? FilePenLine
-        : ArrowUpRight;
+      : !showIcon || actionKind === "apply"
+        ? undefined
+        : actionKind === "retry"
+          ? RefreshCw
+          : actionKind === "view"
+            ? Eye
+            : ArrowUpRight;
   return (
     <>
       <span className="min-w-0 wrap-anywhere">{children}</span>
-      <Icon
-        className={cn("size-4 shrink-0", loading && "animate-spin")}
-        aria-hidden="true"
-      />
+      {Icon && (
+        <Icon
+          size={agentControlIconSize.compactLabel}
+          className={cn("shrink-0", loading && "animate-spin")}
+          aria-hidden="true"
+        />
+      )}
     </>
   );
 }
@@ -47,6 +59,8 @@ type AgentPrimaryActionProps = Omit<
 export function AgentPrimaryAction({
   children,
   actionKind,
+  showIcon,
+  emphasis = "primary",
   loading,
   completed,
   disabled,
@@ -57,16 +71,22 @@ export function AgentPrimaryAction({
   return (
     <Button
       {...props}
-      appearance="ghost"
+      appearance={
+        emphasis === "secondary" || actionKind === "retry"
+          ? "outline"
+          : "soft-accent"
+      }
       size="sm"
       className={cn(actionClassName, className)}
       title={title ?? children}
-      data-agent-primary-action
+      data-agent-primary-action={emphasis === "primary" || undefined}
+      data-agent-secondary-action={emphasis === "secondary" || undefined}
       aria-busy={loading || undefined}
       disabled={disabled || loading || completed}
     >
       <ActionContent
         actionKind={actionKind}
+        showIcon={showIcon}
         loading={loading}
         completed={completed}
       >
@@ -82,6 +102,8 @@ type AgentPrimaryActionLinkProps = Omit<RouterLinkProps, "children"> &
 export function AgentPrimaryActionLink({
   children,
   actionKind,
+  showIcon,
+  emphasis = "primary",
   loading,
   completed,
   className,
@@ -89,21 +111,29 @@ export function AgentPrimaryActionLink({
   onClick,
   ...props
 }: AgentPrimaryActionLinkProps) {
+  const alertActionClassName = useAlertActionClassName();
   const unavailable = loading || completed;
   return (
     <RouterLink
       {...props}
       className={buttonVariants({
-        appearance: "ghost",
+        appearance:
+          emphasis === "secondary" || actionKind === "retry"
+            ? "outline"
+            : "soft-accent",
         size: "sm",
         className: cn(
           actionClassName,
           "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
+          emphasis === "primary" &&
+            actionKind !== "retry" &&
+            alertActionClassName,
           className
         ),
       })}
       title={title ?? children}
-      data-agent-primary-action
+      data-agent-primary-action={emphasis === "primary" || undefined}
+      data-agent-secondary-action={emphasis === "secondary" || undefined}
       aria-busy={loading || undefined}
       aria-disabled={unavailable || undefined}
       onClick={(event) => {
@@ -113,6 +143,7 @@ export function AgentPrimaryActionLink({
     >
       <ActionContent
         actionKind={actionKind}
+        showIcon={showIcon}
         loading={loading}
         completed={completed}
       >

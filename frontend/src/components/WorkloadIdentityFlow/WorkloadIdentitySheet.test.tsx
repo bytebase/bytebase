@@ -268,7 +268,7 @@ describe("WorkloadIdentitySheet", () => {
     expect(header?.textContent).toContain(
       ".github/workflows/bytebase-wif-test.yml"
     );
-    expect(header?.querySelector('[aria-label="common.copy"]')).toBeTruthy();
+    expect(header?.querySelector('[aria-label="common.copy-code"]')).toBeTruthy();
   });
 
   test("uses the External URL in the test file", async () => {
@@ -518,6 +518,8 @@ describe("WorkloadIdentitySheet", () => {
     });
     const radios = container.querySelectorAll('[role="radio"]');
     expect(radios).toHaveLength(3);
+    expect(container.querySelector('[role="alert"]')).toHaveClass("py-3");
+    expect(container.querySelector('[role="alert"]')).not.toHaveClass("py-1.5");
     expect(radios[2].getAttribute("aria-checked")).toBe("true");
   });
 
@@ -621,7 +623,7 @@ describe("WorkloadIdentitySheet", () => {
     expect(header?.textContent).toContain(
       ".github/workflows/bytebase-wif-test.yml"
     );
-    expect(header?.querySelector('[aria-label="common.copy"]')).toBeTruthy();
+    expect(header?.querySelector('[aria-label="common.copy-code"]')).toBeTruthy();
 
     await click("common.done");
     expect(onClose).toHaveBeenCalledOnce();

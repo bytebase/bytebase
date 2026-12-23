@@ -7,6 +7,7 @@ import {
   menuRowStateClassName,
   menuRowStyle,
   overlaySurfaceClassName,
+  typography,
 } from "./styles.stylex";
 
 // ---- Root ----
@@ -158,7 +159,8 @@ function DropdownMenuLabel({
   return (
     <div
       className={cn(
-        "px-2 py-1.5 text-xs font-semibold text-control-light",
+        "px-2 py-1.5 text-control-light",
+        typography.groupLabel,
         className
       )}
       {...props}

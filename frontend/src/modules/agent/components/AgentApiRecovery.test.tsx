@@ -41,6 +41,9 @@ function expectTextOnlyWarning() {
 
 test("outcome warnings have no API-specific actions", () => {
   setup();
+  const warning = screen.getByRole("region");
+  expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "text-main");
+  expect(warning.querySelector(":scope > svg")).toHaveClass("lucide-triangle-alert", "size-5");
   expect(screen.getByText("agent.api-recovery.unknown")).toBeVisible();
   expectTextOnlyWarning();
 });

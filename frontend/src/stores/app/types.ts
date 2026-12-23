@@ -86,11 +86,8 @@ import type {
   QueryRequest,
 } from "@/types/proto-es/v1/sql_service_pb";
 import type {
-  BillingInterval,
-  PaymentInfo,
   PlanFeature,
   PlanType,
-  PurchasePlan,
   Subscription,
 } from "@/types/proto-es/v1/subscription_service_pb";
 import type {
@@ -241,9 +238,14 @@ export type WorkspaceSlice = {
   appFeatures: AppFeatures;
   subscription?: Subscription;
   subscriptionRequest?: Promise<Subscription | undefined>;
+  subscriptionReadFailed?: boolean;
+  // The first activation revision in this workspace. Earlier writes belong elsewhere.
+  workspaceRevision: number;
+  activationRevision: number;
+  // Mounted views watch this set for license changes. Workspace switches
+  // invalidate requests without triggering new reads for the old view.
+  staleActivation?: WeakSet<Instance | Database>;
   // Subscription purchase metadata (SaaS).
-  purchasePlans: PurchasePlan[];
-  paymentInfo?: PaymentInfo;
   loadServerInfo: () => Promise<ActuatorInfo | undefined>;
   refreshServerInfo: () => Promise<ActuatorInfo | undefined>;
   fetchServerInfo: () => Promise<ActuatorInfo | undefined>;
@@ -256,7 +258,8 @@ export type WorkspaceSlice = {
   ) => Promise<Workspace>;
   switchWorkspace: (
     workspaceName: string,
-    redirect?: boolean,
+    // Use a resolved route for a custom destination, or false to switch in place.
+    redirect?: boolean | string,
     recordVisit?: boolean
   ) => Promise<void>;
   loadWorkspaceProfile: (
@@ -281,17 +284,14 @@ export type WorkspaceSlice = {
     updateMask?: FieldMask;
   }) => Promise<Setting>;
   loadSubscription: () => Promise<Subscription | undefined>;
+  subscriptionUnavailable: () => boolean;
   refreshSubscription: () => Promise<Subscription | undefined>;
-  startTrial: () => Promise<Subscription>;
   uploadLicense: (license: string) => Promise<Subscription | undefined>;
   currentPlan: () => PlanType;
   isFreePlan: () => boolean;
   isTrialing: () => boolean;
-  canStartTrial: () => boolean;
   isExpired: () => boolean;
   daysBeforeExpire: () => number;
-  trialingDays: () => number;
-  showTrial: () => boolean;
   expireAt: () => string;
   instanceCountLimit: () => number;
   userCountLimit: () => number;
@@ -304,9 +304,9 @@ export type WorkspaceSlice = {
   ) => boolean;
   instanceMissingLicense: (
     feature: PlanFeature,
-    instance?: Instance | InstanceResource
+    instance?: Pick<Instance, "activation">
   ) => boolean;
-  getMinimumRequiredPlan: (feature: PlanFeature) => PlanType;
+  getMinimumRequiredPlan: (...features: PlanFeature[]) => PlanType;
   isSaaSMode: () => boolean;
   workspaceResourceName: () => string;
   externalUrl: () => string;
@@ -346,21 +346,6 @@ export type WorkspaceSlice = {
     predicate: (subscription: Subscription) => boolean,
     options?: { timeoutMs?: number; intervalMs?: number; signal?: AbortSignal }
   ) => Promise<Subscription | undefined>;
-  createPurchase: (
-    plan: PlanType,
-    interval: BillingInterval,
-    seats: number
-  ) => Promise<string>;
-  updatePurchase: (
-    plan: PlanType,
-    interval: BillingInterval,
-    seats: number,
-    etag: string
-  ) => Promise<string>;
-  cancelPurchase: (feedback: string, comment: string) => Promise<void>;
-  fetchPaymentInfo: () => Promise<PaymentInfo | undefined>;
-  verifyCheckoutSession: (sessionId: string) => Promise<string>;
-  fetchPurchasePlans: () => Promise<PurchasePlan[] | undefined>;
 };
 
 export type IamSlice = {
@@ -683,7 +668,8 @@ export type SavedQuerySlice = {
   patchSavedQuery: (
     savedQuery: SavedQuery,
     updateMask: string[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    isCurrent?: () => boolean
   ) => Promise<SavedQuery | undefined>;
   deleteSavedQueryByName: (name: string) => Promise<void>;
   updateSavedQueryStar: (name: string, starred: boolean) => Promise<void>;
@@ -961,10 +947,12 @@ export type PreferencesSlice = {
 
 // Org policy slice: keyed by the policy resource name. Async fetchers dedupe
 // via `policyRequests`. `getQueryDataPolicyByParent` returns a stable empty
-// fallback when the policy isn't cached.
+// fallback when the policy isn't cached. Failed reads preserve the cache and
+// expose `policyErrorsByName` for consumers that must reject stale policy data.
 export type PolicySlice = {
   policyMapByName: Record<string, Policy>;
   policyRequests: Record<string, Promise<Policy | null | undefined>>;
+  policyErrorsByName: Record<string, Error | undefined>;
   getOrFetchPolicyByName: (
     name: string,
     refresh?: boolean

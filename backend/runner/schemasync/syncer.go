@@ -7,12 +7,14 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/sourcegraph/conc/pool"
@@ -20,14 +22,14 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/productmetrics"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -52,13 +54,11 @@ func NewSyncer(stores *store.Store, dbFactory *dbfactory.DBFactory, licenseServi
 
 // Syncer is the schema syncer.
 type Syncer struct {
-	sync.Mutex
-
 	store           *store.Store
 	dbFactory       *dbfactory.DBFactory
 	licenseService  *enterprise.LicenseService
 	productMetrics  *productmetrics.ProductMetrics
-	databaseSyncMap sync.Map // map[string]*store.DatabaseMessage
+	databaseSyncMap sync.Map // map[string]*store.DatabaseMessage, requested syncs only
 }
 
 // Run will run the schema syncer once.
@@ -107,6 +107,8 @@ func (s *Syncer) Run(ctx context.Context, wg *sync.WaitGroup) {
 	sp.Wait()
 }
 
+// trySyncAll syncs the instances and databases that are due. It holds the advisory
+// lock until every sync has finished, so that no other replica finds them still due.
 func (s *Syncer) trySyncAll(ctx context.Context) {
 	startedAt := time.Now()
 	result := productmetrics.ResultFailure
@@ -159,20 +161,11 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		return
 	}
 	now := time.Now()
+	intervals := map[string]time.Duration{}
 	for _, instance := range instances {
 		instance := instance
-		canSchedule, err := s.canScheduleInstanceSync(ctx, instance)
-		if err != nil {
-			syncFailed.Store(true)
-			slog.Error("Failed to determine whether instance sync can be scheduled",
-				slog.String("instance", instance.ResourceID),
-				log.BBError(err))
-			continue
-		}
-		if !canSchedule {
-			continue
-		}
 		interval := s.getOrDefaultSyncInterval(ctx, instance)
+		intervals[instance.ResourceID] = interval
 		if interval == defaultSyncInterval {
 			continue
 		}
@@ -181,6 +174,18 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		// Next round not started yet.
 		nextSyncTime := lastSyncTime.Add(interval)
 		if now.Before(nextSyncTime) {
+			continue
+		}
+		// This loop waits for free workers, so read the project again for each instance.
+		canSchedule, err := s.canScheduleInstanceSync(ctx, instance, map[string]bool{})
+		if err != nil {
+			syncFailed.Store(true)
+			slog.Error("Failed to determine whether instance sync can be scheduled",
+				slog.String("instance", instance.ResourceID),
+				log.BBError(err))
+			continue
+		}
+		if !canSchedule {
 			continue
 		}
 
@@ -206,6 +211,8 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		slog.Error("Failed to retrieve databases", log.BBError(err))
 		return
 	}
+	activeProjects := map[string]bool{}
+	dbwp := pool.New().WithMaxGoroutines(MaximumOutstanding)
 	for _, database := range databases {
 		database := database
 		if database.Deleted {
@@ -215,7 +222,19 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database)
+		// The database inherits the sync interval from the instance.
+		interval := intervals[database.InstanceID]
+		if interval == defaultSyncInterval {
+			continue
+		}
+		lastSyncTime := getOrDefaultLastSyncTime(database.Metadata.LastSyncTime)
+		// lastSyncTime + syncInterval > now
+		// Next round not started yet.
+		nextSyncTime := lastSyncTime.Add(interval)
+		if now.Before(nextSyncTime) {
+			continue
+		}
+		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database, activeProjects)
 		if err != nil {
 			syncFailed.Store(true)
 			slog.Error("Failed to determine whether database sync can be scheduled",
@@ -227,21 +246,15 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		if !canSchedule {
 			continue
 		}
-		// The database inherits the sync interval from the instance.
-		interval := s.getOrDefaultSyncInterval(ctx, instance)
-		if interval == defaultSyncInterval {
-			continue
-		}
-		lastSyncTime := getOrDefaultLastSyncTime(database.Metadata.LastSyncTime)
-		// lastSyncTime + syncInterval > now
-		// Next round not started yet.
-		nextSyncTime := lastSyncTime.Add(interval)
-		if now.Before(nextSyncTime) {
-			continue
-		}
 
-		s.databaseSyncMap.Store(database.String(), database)
+		dbwp.Go(func() {
+			if err := s.syncDatabase(ctx, database); err != nil {
+				syncFailed.Store(true)
+			}
+		})
 	}
+	dbwp.Wait()
+
 	if !syncFailed.Load() {
 		result = productmetrics.ResultSuccess
 	}
@@ -266,6 +279,14 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 		}
 	}()
 
+	// Drain a snapshot and drop entries with CompareAndDelete, so that a request made
+	// during the drain is not dropped because of a project read before it.
+	queued := maps.Collect(s.databaseSyncMap.Range)
+	if len(queued) == 0 {
+		result = productmetrics.ResultSuccess
+		return nil
+	}
+
 	instances, err := s.store.ListAllInstances(ctx, false)
 	if err != nil {
 		return errors.Wrap(err, "failed to list instances")
@@ -274,62 +295,41 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 	for _, instance := range instances {
 		instanceMap[instance.ResourceID] = instance
 	}
+	// A project can be archived after its databases were queued, so read it again.
+	activeProjects := map[string]bool{}
 	dbwp := pool.New().WithMaxGoroutines(MaximumOutstanding)
 	var syncFailed atomic.Bool
-	s.databaseSyncMap.Range(func(key, value any) bool {
+	for key, value := range queued {
 		database, ok := value.(*store.DatabaseMessage)
 		if !ok {
-			return true
+			continue
 		}
 
 		instance, ok := instanceMap[database.InstanceID]
 		if !ok {
-			s.databaseSyncMap.Delete(key)
-			return true
+			s.databaseSyncMap.CompareAndDelete(key, value)
+			continue
 		}
-		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database)
+		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database, activeProjects)
 		if err != nil {
 			syncFailed.Store(true)
 			slog.Error("Failed to determine whether queued database sync can be scheduled",
 				slog.String("instance", database.InstanceID),
 				slog.String("database", database.DatabaseName),
 				log.BBError(err))
-			return true
+			continue
+		}
+		if !canSchedule {
+			s.databaseSyncMap.CompareAndDelete(key, value)
+			continue
 		}
 		s.databaseSyncMap.Delete(key)
-		if !canSchedule {
-			return true
-		}
 		dbwp.Go(func() {
-			slog.Debug("Sync database schema", slog.String("instance", database.InstanceID), slog.String("database", database.DatabaseName))
-			if err := s.SyncDatabaseSchema(ctx, database); err != nil {
+			if err := s.syncDatabase(ctx, database); err != nil {
 				syncFailed.Store(true)
-				slog.Debug("Failed to sync database schema",
-					slog.String("instance", database.InstanceID),
-					slog.String("databaseName", database.DatabaseName),
-					log.BBError(err))
-				// Save sync error to database metadata
-				if _, updateErr := s.store.UpdateDatabase(ctx, &store.UpdateDatabaseMessage{
-					InstanceID:   database.InstanceID,
-					DatabaseName: database.DatabaseName,
-					MetadataUpdates: []func(*storepb.DatabaseMetadata){
-						func(md *storepb.DatabaseMetadata) {
-							md.SyncStatus = storepb.SyncStatus_SYNC_STATUS_FAILED
-							md.SyncError = err.Error()
-							md.LastSyncTime = timestamppb.Now()
-						},
-					},
-				}); updateErr != nil {
-					syncFailed.Store(true)
-					slog.Error("Failed to update database sync error",
-						slog.String("instance", database.InstanceID),
-						slog.String("database", database.DatabaseName),
-						log.BBError(updateErr))
-				}
 			}
 		})
-		return true
-	})
+	}
 	dbwp.Wait()
 
 	if syncFailed.Load() {
@@ -339,40 +339,78 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 	return nil
 }
 
-func (s *Syncer) canScheduleInstanceSync(ctx context.Context, instance *store.InstanceMessage) (bool, error) {
+// syncDatabase syncs a database schema and records a failure in the database metadata.
+func (s *Syncer) syncDatabase(ctx context.Context, database *store.DatabaseMessage) error {
+	slog.Debug("Sync database schema", slog.String("instance", database.InstanceID), slog.String("database", database.DatabaseName))
+	err := s.SyncDatabaseSchema(ctx, database)
+	if err == nil {
+		return nil
+	}
+	slog.Debug("Failed to sync database schema",
+		slog.String("instance", database.InstanceID),
+		slog.String("databaseName", database.DatabaseName),
+		log.BBError(err))
+	if _, updateErr := s.store.UpdateDatabase(ctx, &store.UpdateDatabaseMessage{
+		InstanceID:   database.InstanceID,
+		DatabaseName: database.DatabaseName,
+		MetadataUpdates: []func(*storepb.DatabaseMetadata){
+			func(md *storepb.DatabaseMetadata) {
+				md.SyncStatus = storepb.SyncStatus_SYNC_STATUS_FAILED
+				md.SyncError = err.Error()
+				md.LastSyncTime = timestamppb.Now()
+			},
+		},
+	}); updateErr != nil {
+		slog.Error("Failed to update database sync error",
+			slog.String("instance", database.InstanceID),
+			slog.String("database", database.DatabaseName),
+			log.BBError(updateErr))
+	}
+	return err
+}
+
+func (s *Syncer) canScheduleInstanceSync(ctx context.Context, instance *store.InstanceMessage, activeProjects map[string]bool) (bool, error) {
 	if instance.ProjectID == nil {
 		return true, nil
 	}
-	return s.isProjectActive(ctx, *instance.ProjectID)
+	return s.isProjectActive(ctx, *instance.ProjectID, activeProjects)
 }
 
-func (s *Syncer) canScheduleDatabaseSync(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage) (bool, error) {
+func (s *Syncer) canScheduleDatabaseSync(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, activeProjects map[string]bool) (bool, error) {
 	if database.Deleted {
 		return false, nil
 	}
-	canSchedule, err := s.canScheduleInstanceSync(ctx, instance)
+	canSchedule, err := s.canScheduleInstanceSync(ctx, instance, activeProjects)
 	if err != nil || !canSchedule {
 		return canSchedule, err
 	}
-	return s.isProjectActive(ctx, database.ProjectID)
+	return s.isProjectActive(ctx, database.ProjectID, activeProjects)
 }
 
-func (s *Syncer) isProjectActive(ctx context.Context, projectID string) (bool, error) {
+// isProjectActive reads each project once per activeProjects map, which must not
+// outlive a cycle. A failed read is not kept.
+func (s *Syncer) isProjectActive(ctx context.Context, projectID string, activeProjects map[string]bool) (bool, error) {
+	if active, ok := activeProjects[projectID]; ok {
+		return active, nil
+	}
 	project, err := s.store.GetProjectByResourceID(ctx, projectID)
 	if err != nil {
 		return false, errors.Wrapf(err, "failed to get project %q for schema sync", projectID)
 	}
 	if project == nil {
 		slog.Warn("project not found for schema sync", slog.String("project", projectID))
-		return false, nil
 	}
-	return !project.Deleted, nil
+	active := project != nil && !project.Deleted
+	activeProjects[projectID] = active
+	return active, nil
 }
 
+// SyncAllDatabases queues the databases. syncQueuedDatabases drops those whose
+// project is archived.
 func (s *Syncer) SyncAllDatabases(ctx context.Context, instance *store.InstanceMessage) {
 	find := &store.FindDatabaseMessage{}
 	if instance != nil {
-		canSchedule, err := s.canScheduleInstanceSync(ctx, instance)
+		canSchedule, err := s.canScheduleInstanceSync(ctx, instance, map[string]bool{})
 		if err != nil {
 			slog.Error("Failed to determine whether instance sync can be scheduled",
 				slog.String("instance", instance.ResourceID),
@@ -391,25 +429,7 @@ func (s *Syncer) SyncAllDatabases(ctx context.Context, instance *store.InstanceM
 		return
 	}
 
-	for _, database := range databases {
-		if database.Deleted {
-			continue
-		}
-		if instance != nil {
-			canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database)
-			if err != nil {
-				slog.Error("Failed to determine whether database sync can be scheduled",
-					slog.String("instance", database.InstanceID),
-					slog.String("database", database.DatabaseName),
-					log.BBError(err))
-				continue
-			}
-			if !canSchedule {
-				continue
-			}
-		}
-		s.databaseSyncMap.Store(database.String(), database)
-	}
+	s.SyncDatabasesAsync(databases)
 }
 
 func (s *Syncer) SyncDatabaseAsync(database *store.DatabaseMessage) {
@@ -427,14 +447,14 @@ func (s *Syncer) SyncDatabasesAsync(databases []*store.DatabaseMessage) {
 
 // GetInstanceMeta gets the instance metadata.
 func (s *Syncer) GetInstanceMeta(ctx context.Context, instance *store.InstanceMessage) (*db.InstanceMetadata, error) {
-	driver, err := s.dbFactory.GetAdminDatabaseDriver(ctx, instance, nil /* database */, db.ConnectionContext{})
+	deadlineCtx, cancelFunc := context.WithDeadline(ctx, time.Now().Add(syncTimeout))
+	defer cancelFunc()
+	driver, err := s.dbFactory.GetAdminDatabaseDriver(deadlineCtx, instance, nil /* database */, db.ConnectionContext{})
 	if err != nil {
 		return nil, err
 	}
 	defer driver.Close(ctx)
 
-	deadlineCtx, cancelFunc := context.WithDeadline(ctx, time.Now().Add(syncTimeout))
-	defer cancelFunc()
 	instanceMeta, err := driver.SyncInstance(deadlineCtx)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to sync instance: %s", instance.ResourceID)
@@ -556,14 +576,13 @@ func (s *Syncer) doSyncDatabaseSchema(ctx context.Context, database *store.Datab
 	if instance == nil {
 		return "", errors.Errorf("instance %q not found", database.InstanceID)
 	}
-	driver, err := s.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{})
+	deadlineCtx, cancelFunc := context.WithDeadline(ctx, time.Now().Add(syncTimeout))
+	defer cancelFunc()
+	driver, err := s.dbFactory.GetAdminDatabaseDriver(deadlineCtx, instance, database, db.ConnectionContext{})
 	if err != nil {
 		return "", err
 	}
 	defer driver.Close(ctx)
-	// Sync database schema
-	deadlineCtx, cancelFunc := context.WithDeadline(ctx, time.Now().Add(syncTimeout))
-	defer cancelFunc()
 	// Everything below describes the database as of this instant, so it is what
 	// orders this sync against the other syncs writing the same projection.
 	readAt := time.Now()
@@ -572,7 +591,7 @@ func (s *Syncer) doSyncDatabaseSchema(ctx context.Context, database *store.Datab
 		return "", errors.Wrapf(err, "failed to sync database schema for database %q", database.DatabaseName)
 	}
 	var schemaBuf bytes.Buffer
-	if err := driver.Dump(deadlineCtx, &schemaBuf, syncedDatabaseMetadata); err != nil {
+	if err := driver.Dump(deadlineCtx, &schemaBuf, withoutPriorBackupSchema(instance.Metadata.GetEngine(), syncedDatabaseMetadata)); err != nil {
 		return "", errors.Wrapf(err, "failed to dump database schema for database %q", database.DatabaseName)
 	}
 	rawDump := schemaBuf.Bytes()
@@ -660,11 +679,11 @@ func (s *Syncer) SyncDatabaseSchema(ctx context.Context, database *store.Databas
 
 func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.InstanceMessage, dbMetadata *metadatapb.DatabaseSchemaMetadata) bool {
 	engine := instance.Metadata.GetEngine()
-	if !parserbase.HasBackupGenerator(engine) {
+	if _, ok := parser.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false
 	}
-	dbName := common.BackupDatabaseNameOfEngine(engine)
-	if engine == storepb.Engine_POSTGRES {
+	dbName := engines.BackupDatabaseName(engine)
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInSchema {
 		for _, schema := range dbMetadata.GetSchemas() {
 			if schema.GetName() == dbName {
 				return true
@@ -684,17 +703,17 @@ func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.In
 }
 
 func (s *Syncer) getOrDefaultSyncInterval(ctx context.Context, instance *store.InstanceMessage) time.Duration {
+	if !instance.Metadata.GetSyncInterval().IsValid() {
+		return defaultSyncInterval
+	}
+	if instance.Metadata.GetSyncInterval().GetSeconds() == 0 && instance.Metadata.GetSyncInterval().GetNanos() == 0 {
+		return defaultSyncInterval
+	}
 	activated := instance.Metadata.GetActivation()
 	if s.licenseService != nil {
 		activated = s.licenseService.IsInstanceEffectivelyActivated(ctx, instance.Workspace, instance)
 	}
 	if !activated {
-		return defaultSyncInterval
-	}
-	if !instance.Metadata.GetSyncInterval().IsValid() {
-		return defaultSyncInterval
-	}
-	if instance.Metadata.GetSyncInterval().GetSeconds() == 0 && instance.Metadata.GetSyncInterval().GetNanos() == 0 {
 		return defaultSyncInterval
 	}
 	return instance.Metadata.GetSyncInterval().AsDuration()
@@ -705,4 +724,19 @@ func getOrDefaultLastSyncTime(t *timestamppb.Timestamp) time.Time {
 		return t.AsTime()
 	}
 	return time.Unix(0, 0)
+}
+
+// withoutPriorBackupSchema leaves out the schema an engine keeps prior backups
+// in, since a dump restores the user's database. It returns a copy and leaves
+// metadata unchanged.
+func withoutPriorBackupSchema(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) *metadatapb.DatabaseSchemaMetadata {
+	location, backupSchema := engines.PriorBackup(engine)
+	if location != engines.BackupInSchema || metadata == nil {
+		return metadata
+	}
+	filtered := proto.CloneOf(metadata)
+	filtered.Schemas = slices.DeleteFunc(filtered.Schemas, func(schema *metadatapb.SchemaMetadata) bool {
+		return schema.Name == backupSchema
+	})
+	return filtered
 }

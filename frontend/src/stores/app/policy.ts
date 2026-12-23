@@ -15,6 +15,7 @@ import {
   UpdatePolicyRequestSchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import type { AppSliceCreator, PolicySlice } from "./types";
+import { toError } from "./utils";
 
 const getUpdateMaskFromPolicyType = (policyType: PolicyType): string[] => {
   switch (policyType) {
@@ -115,6 +116,10 @@ export const createPolicySlice: AppSliceCreator<PolicySlice> = (set, get) => {
               ...state.policyMapByName,
               [policy.name]: policy,
             },
+            policyErrorsByName: {
+              ...state.policyErrorsByName,
+              [key]: undefined,
+            },
             policyRequests,
           };
         });
@@ -125,16 +130,21 @@ export const createPolicySlice: AppSliceCreator<PolicySlice> = (set, get) => {
           error instanceof ConnectError && error.code === Code.NotFound;
         set((state) => {
           const { [key]: _, ...policyRequests } = state.policyRequests;
+          const policyErrorsByName = {
+            ...state.policyErrorsByName,
+            [key]: notFound ? undefined : toError(error),
+          };
           if (notFound) {
             return {
               policyMapByName: {
                 ...state.policyMapByName,
                 [key]: createProto(PolicySchema, { name }),
               },
+              policyErrorsByName,
               policyRequests,
             };
           }
-          return { policyRequests };
+          return { policyErrorsByName, policyRequests };
         });
         return notFound ? null : undefined;
       });
@@ -147,6 +157,7 @@ export const createPolicySlice: AppSliceCreator<PolicySlice> = (set, get) => {
   return {
     policyMapByName: {},
     policyRequests: {},
+    policyErrorsByName: {},
 
     getOrFetchPolicyByName: async (name, refresh = false) =>
       (await fetchPolicy(name, refresh)) ?? undefined,
@@ -198,6 +209,10 @@ export const createPolicySlice: AppSliceCreator<PolicySlice> = (set, get) => {
         policyMapByName: {
           ...state.policyMapByName,
           [response.name]: response,
+        },
+        policyErrorsByName: {
+          ...state.policyErrorsByName,
+          [name]: undefined,
         },
       }));
       return response;

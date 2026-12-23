@@ -31,7 +31,7 @@ func TestVCSProviderUserTouchAndCount(t *testing.T) {
 		},
 	}
 
-	ok, err := s.TouchVCSProviderUser(ctx, workspace, user, store.VCSProviderUserActiveWindow, 1)
+	ok, err := s.TouchVCSProviderUser(ctx, workspace, user, store.VCSProviderUserActiveWindow)
 	require.NoError(t, err)
 	require.True(t, ok)
 
@@ -54,7 +54,7 @@ func TestVCSProviderUserTouchAndCount(t *testing.T) {
 			UserName:    "alice2",
 			DisplayName: "Alice Cooper",
 		},
-	}, store.VCSProviderUserActiveWindow, 1)
+	}, store.VCSProviderUserActiveWindow)
 	require.NoError(t, err)
 	require.True(t, ok)
 
@@ -67,6 +67,72 @@ func TestVCSProviderUserTouchAndCount(t *testing.T) {
 	require.Equal(t, "alice2", users[0].Payload.GetUserName())
 	require.Equal(t, "Alice Cooper", users[0].Payload.GetDisplayName())
 	require.Greater(t, users[0].LastSeenAt, agedLastSeenAt)
+}
+
+func TestVCSProviderUserWithoutResolverOnlyRefreshesActiveAuthors(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, db := setupVCSProviderUserStore(ctx, t)
+	_, err := db.ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('other')`)
+	require.NoError(t, err)
+	touch := func(workspace, id, name string) (bool, error) {
+		return s.TouchVCSProviderUser(ctx, workspace, &store.VCSProviderUserMessage{
+			VCSType: v1pb.VCSType_GITHUB, UserID: id, Payload: &storepb.VCSProviderUserPayload{UserName: name},
+		}, store.VCSProviderUserActiveWindow)
+	}
+	for _, workspace := range []string{"default", "other"} {
+		ok, err := touch(workspace, "shared", "original")
+		require.NoError(t, err)
+		require.True(t, ok)
+	}
+
+	s.SetCapacityResolver(true, nil)
+	ok, err := touch("default", "shared", "updated")
+	require.NoError(t, err)
+	require.True(t, ok)
+	ok, err = touch("default", "new", "new")
+	require.ErrorContains(t, err, "capacity resolver is not configured")
+	require.False(t, ok)
+	for workspace, want := range map[string]string{"default": "updated", "other": "original"} {
+		users, err := s.ListActiveVCSProviderUsers(ctx, workspace, store.VCSProviderUserActiveWindow)
+		require.NoError(t, err)
+		require.Len(t, users, 1)
+		require.Equal(t, "shared", users[0].UserID)
+		require.Equal(t, want, users[0].Payload.UserName)
+	}
+}
+
+func TestVCSProviderUserResolvesCapacityAfterSeatLock(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, s, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('ws')`)
+	require.NoError(t, err)
+	s.SetCapacityResolver(true, func(ctx context.Context, tx *sql.Tx, workspace string, _ store.CapacityResource) (store.CapacityLimits, error) {
+		var limit int
+		err := tx.QueryRowContext(ctx, `SELECT (payload->>'seat')::int FROM subscription WHERE workspace = $1`, workspace).Scan(&limit)
+		return store.CapacityLimits{Seats: limit}, err
+	})
+	billing, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer billing.Rollback()
+	require.NoError(t, store.AcquireAdvisoryXactLockWithStringKey(ctx, billing, store.AdvisoryLockKeySeatQuota, "ws"))
+	_, err = billing.ExecContext(ctx, `INSERT INTO subscription (workspace, payload) VALUES ('ws', '{"seat":1}')`)
+	require.NoError(t, err)
+
+	result := make(chan error, 1)
+	go func() {
+		_, err := s.TouchVCSProviderUser(ctx, "ws", &store.VCSProviderUserMessage{
+			VCSType: v1pb.VCSType_GITHUB, UserID: "new",
+		}, store.VCSProviderUserActiveWindow)
+		result <- err
+	}()
+	waitForSeatWriters(t, db, 1)
+	require.NoError(t, billing.Commit())
+	require.NoError(t, <-result)
+	count, err := s.CountActiveVCSProviderUsers(ctx, "ws", store.VCSProviderUserActiveWindow)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
 }
 
 func TestVCSProviderUserInactiveUsersDoNotCountAndLimitRejectionKeepsRows(t *testing.T) {
@@ -102,7 +168,7 @@ func TestVCSProviderUserInactiveUsersDoNotCountAndLimitRejectionKeepsRows(t *tes
 			UserName:    "inactive-updated",
 			DisplayName: "Inactive Updated",
 		},
-	}, store.VCSProviderUserActiveWindow, 1)
+	}, store.VCSProviderUserActiveWindow)
 	require.NoError(t, err)
 	require.False(t, ok)
 
@@ -122,7 +188,7 @@ func TestVCSProviderUserInactiveUsersDoNotCountAndLimitRejectionKeepsRows(t *tes
 		Payload: &storepb.VCSProviderUserPayload{
 			UserName: "new",
 		},
-	}, store.VCSProviderUserActiveWindow, 1)
+	}, store.VCSProviderUserActiveWindow)
 	require.NoError(t, err)
 	require.False(t, ok)
 
@@ -156,7 +222,7 @@ func TestVCSProviderUserTouchInactiveUserWhenUnderLimit(t *testing.T) {
 			UserName:    "active-again",
 			DisplayName: "Active Again",
 		},
-	}, store.VCSProviderUserActiveWindow, 1)
+	}, store.VCSProviderUserActiveWindow)
 	require.NoError(t, err)
 	require.True(t, ok)
 
@@ -199,7 +265,7 @@ func TestVCSProviderUserTouchStoresEmptyPayloadWhenNil(t *testing.T) {
 	ok, err := s.TouchVCSProviderUser(ctx, workspace, &store.VCSProviderUserMessage{
 		VCSType: v1pb.VCSType_GITHUB,
 		UserID:  "1001",
-	}, store.VCSProviderUserActiveWindow, 1)
+	}, store.VCSProviderUserActiveWindow)
 	require.NoError(t, err)
 	require.True(t, ok)
 
@@ -255,5 +321,9 @@ func setupVCSProviderUserStore(ctx context.Context, t *testing.T) (*store.Store,
 	_, err := db.ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('default')`)
 	require.NoError(t, err)
 
+	s.SetCapacityResolver(true, func(_ context.Context, _ *sql.Tx, _ string, resource store.CapacityResource) (store.CapacityLimits, error) {
+		require.Equal(t, store.CapacitySeats, resource)
+		return store.CapacityLimits{Seats: 1}, nil
+	})
 	return s, db
 }

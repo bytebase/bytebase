@@ -6,7 +6,11 @@ import {
   type Expr,
   ExprSchema,
 } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
-import { CEL_ATTRIBUTE_ISSUE_LABELS } from "@/utils/cel-attributes";
+import {
+  CEL_ATTRIBUTE_ISSUE_LABELS,
+  CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
+  CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
+} from "@/utils/cel-attributes";
 import { buildCELExpr } from "./build";
 import { resolveCELExpr } from "./resolve";
 
@@ -256,5 +260,50 @@ describe("resolveCELExpr", () => {
       throw new Error("expected built CEL expression");
     }
     expect(resolveCELExpr(built)).toEqual(expr);
+  });
+
+  it("round-trips @is_set on resource.semantic_type", async () => {
+    const expr: SimpleExpr = {
+      type: ExprType.Condition,
+      operator: "@is_set",
+      args: [CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE],
+    };
+
+    const built = await buildCELExpr(expr);
+    expect(built).toBeDefined();
+    if (!built) throw new Error("expected built CEL expression");
+    expect(resolveCELExpr(built)).toEqual(expr);
+  });
+
+  it("collapses classification_level > 0 && <= K back to <= K when collapseClassificationUpperBoundGuard is enabled", async () => {
+    const expr: SimpleExpr = {
+      type: ExprType.Condition,
+      operator: "_<=_",
+      args: [CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL, 2],
+    };
+
+    const built = await buildCELExpr(expr, {
+      guardClassificationUpperBound: true,
+    });
+    expect(built).toBeDefined();
+    if (!built) throw new Error("expected built CEL expression");
+
+    expect(
+      resolveCELExpr(built, { collapseClassificationUpperBoundGuard: true })
+    ).toEqual(expr);
+
+    // Without collapse option (e.g. exemptions), both conjuncts remain distinct.
+    expect(resolveCELExpr(built)).toEqual({
+      type: ExprType.ConditionGroup,
+      operator: "_&&_",
+      args: [
+        {
+          type: ExprType.Condition,
+          operator: "_>_",
+          args: [CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL, 0],
+        },
+        expr,
+      ],
+    });
   });
 });

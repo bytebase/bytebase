@@ -56,9 +56,9 @@ function renderLauncher(
   return { button, onOpen, render, unmount };
 }
 
-function createFooter(height: number, left = 0, width = window.innerWidth) {
+function createFooter(height: number, left = 0, width = window.innerWidth, slot = "sticky-action-footer") {
   const footer = document.createElement("footer");
-  footer.dataset.slot = "sticky-action-footer";
+  footer.dataset.slot = slot;
   rects.set(
     footer,
     new DOMRect(left, window.innerHeight - height, width, height)
@@ -376,8 +376,8 @@ describe("AgentMinimizedLauncher", () => {
     expect(button.style.bottom).toBe("16px");
   });
 
-  test("checks footer collisions at the dragged horizontal position", () => {
-    const footer = createFooter(72, 0, 500);
+  test.each(["sticky-action-footer", "sheet-footer"])("checks %s collisions at the dragged horizontal position", (slot) => {
+    const footer = createFooter(72, 0, 500, slot);
     document.body.appendChild(footer);
     const { button } = renderLauncher();
     pointer(button, "pointerdown");
@@ -385,7 +385,13 @@ describe("AgentMinimizedLauncher", () => {
     pointer(button, "pointerup");
     expect(button.style.right).toBe("1316px");
     expect(button.style.bottom).toBe("88px");
+    expect(button.getBoundingClientRect().bottom).toBeLessThan(footer.getBoundingClientRect().top);
     notifyResize();
+    expect(button.style.bottom).toBe("88px");
+    pointer(button, "pointerdown");
+    pointer(button, "pointermove", { clientX: 2864 });
+    pointer(button, "pointerup");
+    expect(button.style.right).toBe("16px");
     expect(button.style.bottom).toBe("88px");
   });
 
@@ -409,14 +415,16 @@ describe("AgentMinimizedLauncher", () => {
   });
 
   test.each([
-    { width: 1600, height: 1000, footerHeight: 72 },
-    { width: 390, height: 844, footerHeight: 120 },
+    { slot: "sticky-action-footer", width: 1600, height: 1000, footerHeight: 72 },
+    { slot: "sticky-action-footer", width: 390, height: 844, footerHeight: 120 },
+    { slot: "sheet-footer", width: 1600, height: 1000, footerHeight: 72 },
+    { slot: "sheet-footer", width: 390, height: 844, footerHeight: 120 },
   ])(
-    "clears an already mounted footer at $width px without oscillating",
-    ({ width, height, footerHeight }) => {
+    "clears an already mounted $slot at $width px without oscillating",
+    ({ slot, width, height, footerHeight }) => {
       vi.stubGlobal("innerWidth", width);
       vi.stubGlobal("innerHeight", height);
-      const footer = createFooter(footerHeight);
+      const footer = createFooter(footerHeight, 0, width, slot);
       document.body.appendChild(footer);
       const { button } = renderLauncher();
       for (let i = 0; i < 4; i++) {
@@ -450,6 +458,106 @@ describe("AgentMinimizedLauncher", () => {
 
     await act(async () => footer.remove());
     expect(button.style.bottom).toBe("16px");
+  });
+
+  test.each([
+    { width: 1440, height: 1000, footerLeft: 608 },
+    { width: 390, height: 844, footerLeft: 0 },
+  ])("docks in free sheet-footer space at $width px without covering actions or the approval caption", async ({ width, height, footerLeft }) => {
+    vi.stubGlobal("innerWidth", width);
+    vi.stubGlobal("innerHeight", height);
+    const footer = createFooter(69, footerLeft, width - footerLeft, "sheet-footer");
+    const cancel = document.createElement("button");
+    const create = document.createElement("button");
+    footer.append(cancel, create);
+    rects.set(cancel, new DOMRect(width - 171, height - 53, 71, 36));
+    rects.set(create, new DOMRect(width - 92, height - 53, 68, 36));
+    const caption = document.createElement("span");
+    rects.set(caption, new DOMRect(width - 160, height - 117, 136, 20));
+    document.body.append(caption, footer);
+    const onPositionChange = vi.fn();
+    const { button } = renderLauncher({ onPositionChange });
+    const launcher = button.getBoundingClientRect();
+    expect(launcher.left).toBe(footerLeft + 16);
+    expect(launcher.top).toBeGreaterThanOrEqual(footer.getBoundingClientRect().top);
+    for (const element of [cancel, create, caption]) {
+      const other = element.getBoundingClientRect();
+      expect(launcher.left < other.right && launcher.right > other.left && launcher.top < other.bottom && launcher.bottom > other.top).toBe(false);
+    }
+    expect(onPositionChange).not.toHaveBeenCalled();
+    await act(async () => footer.remove());
+    expect(button.style.right).toBe("16px");
+    expect(button.style.bottom).toBe("16px");
+  });
+
+  test("keeps vertical avoidance when sheet-footer children leave no proven left-side space", () => {
+    const footer = createFooter(69, 0, 1600, "sheet-footer");
+    const actions = document.createElement("div");
+    footer.appendChild(actions);
+    rects.set(actions, new DOMRect(24, 947, 1552, 36));
+    document.body.appendChild(footer);
+    const { button } = renderLauncher();
+    expect(button.style.right).toBe("16px");
+    expect(button.style.bottom).toBe("85px");
+  });
+
+  test.each([
+    { event: "transitionend", width: 1600, height: 1000, footerHeight: 72 },
+    { event: "transitioncancel", width: 1600, height: 1000, footerHeight: 72 },
+    { event: "transitionend", width: 390, height: 844, footerHeight: 120 },
+    { event: "transitioncancel", width: 390, height: 844, footerHeight: 120 },
+  ])("remeasures an entering footer ancestor on $event at $width px and restores the manual position", ({ event, width, height, footerHeight }) => {
+    vi.stubGlobal("innerWidth", width);
+    vi.stubGlobal("innerHeight", height);
+    const popup = document.createElement("div");
+    const footer = createFooter(footerHeight, width, width, "sheet-footer");
+    popup.appendChild(footer);
+    document.body.appendChild(popup);
+    const onPositionChange = vi.fn();
+    const { button } = renderLauncher({ initialPosition: { right: 116, bottom: 16 }, onPositionChange });
+    expect(button.style.bottom).toBe("16px");
+
+    rects.set(footer, new DOMRect(0, height - footerHeight, width, footerHeight));
+    act(() => popup.dispatchEvent(new Event(event, { bubbles: true })));
+    expect(button.style.bottom).toBe(`${footerHeight + 16}px`);
+    expect(button.getBoundingClientRect().bottom).toBeLessThan(footer.getBoundingClientRect().top);
+
+    rects.set(footer, new DOMRect(width, height - footerHeight, width, footerHeight));
+    act(() => popup.dispatchEvent(new Event(event, { bubbles: true })));
+    expect(button.style.right).toBe("116px");
+    expect(button.style.bottom).toBe("16px");
+    expect(onPositionChange).not.toHaveBeenCalled();
+  });
+
+  test("ignores unrelated and footer-descendant transitions and releases transition listeners on unmount", () => {
+    const popup = document.createElement("div");
+    const footer = createFooter(72, window.innerWidth, window.innerWidth, "sheet-footer");
+    const child = document.createElement("button");
+    footer.appendChild(child);
+    popup.appendChild(footer);
+    const unrelated = document.createElement("div");
+    document.body.append(popup, unrelated);
+    const measured = vi.spyOn(footer, "getBoundingClientRect");
+    const { button, unmount } = renderLauncher();
+    measured.mockClear();
+    rects.set(footer, new DOMRect(0, 928, 1600, 72));
+    act(() => {
+      unrelated.dispatchEvent(new Event("transitionend", { bubbles: true }));
+      child.dispatchEvent(new Event("transitioncancel", { bubbles: true }));
+    });
+    expect(measured).not.toHaveBeenCalled();
+    expect(button.style.bottom).toBe("16px");
+
+    act(() => popup.dispatchEvent(new Event("transitionend", { bubbles: true })));
+    expect(button.style.bottom).toBe("88px");
+    unmount();
+    cleanups = [];
+    measured.mockClear();
+    act(() => {
+      popup.dispatchEvent(new Event("transitionend", { bubbles: true }));
+      popup.dispatchEvent(new Event("transitioncancel", { bubbles: true }));
+    });
+    expect(measured).not.toHaveBeenCalled();
   });
 
   test("ignores off-axis and offscreen footers and tracks scroll and viewport changes", () => {

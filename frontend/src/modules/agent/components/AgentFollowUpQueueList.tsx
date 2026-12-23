@@ -1,6 +1,6 @@
 import { Play, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import type { QueuedUserMessage } from "../store/agent";
 import { AgentTooltip } from "./ui/AgentTooltip";
 
@@ -31,7 +31,7 @@ export function AgentFollowUpQueueList({
 
   return (
     <div className="flex min-w-0 shrink-0 flex-col gap-1 px-1">
-      <div className="flex min-h-6 items-center justify-between gap-2 px-2">
+      <div className="flex min-h-6 items-center justify-between gap-2 pl-2">
         <div
           role="status"
           className="flex flex-wrap items-center gap-2 text-xs text-control-light"
@@ -45,16 +45,15 @@ export function AgentFollowUpQueueList({
         </div>
         {queue.paused && (
           <AgentTooltip content={resume}>
-            <Button
+            <IconButton
+              icon={Play}
               size="sm"
               appearance="secondary"
-              className="shrink-0 text-control-light"
+              className="shrink-0"
               aria-label={resume}
               disabled={disabled || resumeDisabled}
               onClick={onResume}
-            >
-              <Play className="size-4" aria-hidden="true" />
-            </Button>
+            />
           </AgentTooltip>
         )}
       </div>
@@ -89,16 +88,15 @@ export function AgentFollowUpQueueList({
                 </AgentTooltip>
               </div>
               <AgentTooltip content={remove}>
-                <Button
+                <IconButton
+                  icon={Trash2}
                   size="sm"
                   appearance="secondary"
-                  className="shrink-0 text-control-light hover:text-error focus-visible:text-error"
+                  className="shrink-0 hover:text-error focus-visible:text-error"
                   aria-label={remove}
                   disabled={disabled}
                   onClick={() => onRemove(message.id)}
-                >
-                  <Trash2 className="size-4" aria-hidden="true" />
-                </Button>
+                />
               </AgentTooltip>
             </li>
           );

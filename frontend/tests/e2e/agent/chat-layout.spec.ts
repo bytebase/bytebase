@@ -20,6 +20,11 @@ import {
 } from "../agent-token-budget/token-budget.fixture";
 import { loadTestEnv } from "../framework/env";
 import { loginBrowserContext } from "../framework/sign-in";
+import {
+  expectAgentActionGroupHierarchy,
+  expectAgentResponseActionSize,
+  expectFullWidthResponse,
+} from "./agent-action-appearance";
 
 const chatId = "agent-chat-layout-e2e";
 const chatTitle = "Chat layout regression";
@@ -35,6 +40,10 @@ const userContent = JSON.stringify(
 );
 const assistantContent = `Review result: ${"longtoken".repeat(200)}.`;
 const sql = `SELECT '${"value_".repeat(400)}' AS value;`;
+const shortSql = "SELECT eval_label\nFROM eval_records\nWHERE id = 7;";
+const shortJson = JSON.stringify({ id: 7 }, null, 2);
+const shortUserContent = "Show SQL";
+const shortAssistantContent = "Ready.";
 const confirmLabel =
   "Prepare the unsaved database access request for review before submitting";
 const cancelLabel =
@@ -48,10 +57,12 @@ const storageErrors = {
 
 type Scenario =
   | "messages"
+  | "short-code-replies"
   | "storage-full"
   | "storage-unavailable"
   | "error-retry"
   | "error-no-retry"
+  | "imported-error"
   | "interrupted-unexpected"
   | "interrupted-user"
   | "interrupted-user-recoverable"
@@ -113,6 +124,20 @@ function layoutState(scenario: Scenario, workspace: string, project: string) {
         role: "assistant",
         content: `SQL statement:\n\n\`\`\`sql\n${sql}\n\`\`\``,
       },
+    ].map((message, index) => ({
+      ...message,
+      role: message.role as AgentMessage["role"],
+      id: `${chatId}-${index}`,
+      chatId,
+      createdTs: now + index,
+    }));
+  } else if (scenario === "short-code-replies") {
+    messages = [
+      { role: "user", content: shortUserContent },
+      { role: "assistant", content: shortAssistantContent },
+      { role: "assistant", content: `\`\`\`sql\n${shortSql}\n\`\`\`` },
+      { role: "assistant", content: `\`\`\`json\n${shortJson}\n\`\`\`` },
+      { role: "assistant", content: "| Step | Role |\n| --- | --- |\n| 1 | DBA |" },
     ].map((message, index) => ({
       ...message,
       role: message.role as AgentMessage["role"],
@@ -231,6 +256,18 @@ function layoutState(scenario: Scenario, workspace: string, project: string) {
         defaultValue: "development_orders",
       };
     }
+  } else if (scenario === "imported-error") {
+    chat.legacySqlImport = {
+      version: 1,
+      readOnly: true,
+      sourceId: "layout-transcript",
+      instance: "",
+      database: "",
+    };
+    messages[1].metadata = {
+      legacySqlStatus: "FAILED",
+      error: `Connection closed. Request ID: ${"abcdef0123456789".repeat(5)}`,
+    };
   } else if (scenario.startsWith("token-")) {
     const active = scenario === "token-warning" || scenario === "token-reached";
     const partial = scenario === "token-multi-action";
@@ -298,7 +335,8 @@ function layoutState(scenario: Scenario, workspace: string, project: string) {
       };
     }
     if (partial)
-      chat.lastError = "A provider attempt ended before usage was reported.";
+      chat.lastError =
+        "A provider attempt ended before usage was reported. The connection was closed before the full response arrived.";
   }
   return {
     currentChatId: chatId,
@@ -439,9 +477,13 @@ async function openLayoutFixture(
     ).toBeVisible();
     return agent;
   }
-  const title = agent.getByRole("button", { name: chatTitle, exact: true });
-  if ((await title.count()) === 0)
+  const row = agent.locator(`[data-agent-chat-row="${chatId}"]`);
+  const title = row.getByRole("button").filter({
+    has: page.locator("[data-agent-chat-title]"),
+  });
+  if (!(await row.isVisible()))
     await agent.getByRole("button", { name: "Chats", exact: true }).click();
+  await expect(row.getByText(chatTitle, { exact: true })).toBeVisible();
   await title.click();
   return agent;
 }
@@ -461,32 +503,125 @@ async function expectContained(element: Locator, container: Locator) {
   ).toBeLessThanOrEqual(1);
 }
 
-async function expectAIConfigurationSpacing(
+async function expectCompactIconButton(control: Locator) {
+  await expect(control).toHaveCSS("width", "28px");
+  await expect(control).toHaveCSS("height", "28px");
+  await expect(control).toHaveCSS("padding-left", "0px");
+  await expect(control).toHaveCSS("padding-right", "0px");
+  const icon = control.locator(":scope > svg");
+  await expect(icon).toHaveCount(1);
+  await expect(icon).toHaveCSS("width", "16px");
+  await expect(icon).toHaveCSS("height", "16px");
+}
+
+async function expectComposerToolbar(composer: Locator, actions: Locator[]) {
+  const footer = composer.locator("[data-agent-composer-footer]");
+  const metadata = composer.locator("[data-agent-input-footer]");
+  const commands = composer.locator("[data-agent-composer-actions]");
+  const composerInlineSize = await composer.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return node.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+  });
+  const footerBounds = (await footer.boundingBox())!;
+  const bodyBounds = (await composer.locator("[data-agent-composer-body]").boundingBox())!;
+  const padding = await footer.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return {
+      left: Number.parseFloat(style.paddingLeft),
+      right: Number.parseFloat(style.paddingRight),
+      bottom: Number.parseFloat(style.paddingBottom),
+    };
+  });
+  const toolbarBottom = footerBounds.y + footerBounds.height - padding.bottom;
+  expect(bodyBounds.y + bodyBounds.height).toBeLessThanOrEqual(footerBounds.y + 1);
+  expect(footerBounds.height - padding.bottom).toBe(28);
+  await expectContained(footer, composer);
+  await expectContained(metadata, footer);
+  await expectContained(commands, footer);
+  await expectAgentActionGroupHierarchy(commands);
+  const metadataBounds = (await metadata.boundingBox())!;
+  const showMetadataLabels = metadataBounds.width >= 512;
+  for (const label of [
+    metadata.locator("[data-agent-context-label]"),
+    metadata.locator("[data-agent-token-label]"),
+  ]) {
+    if (showMetadataLabels) {
+      await expect(label).toBeVisible();
+    } else {
+      await expect(label).toBeHidden();
+    }
+  }
+  await expect(metadata.locator("[data-agent-context-trigger]")).toHaveCSS("flex-grow", "0");
+
+  let previousRight = footerBounds.x + padding.left - 8;
+  for (const control of [...await metadata.getByRole("button").all(), ...actions]) {
+    const bounds = (await control.boundingBox())!;
+    await expectContained(control, footer);
+    expect(bounds.height).toBe(28);
+    expect(Math.abs(bounds.y + bounds.height - toolbarBottom)).toBeLessThanOrEqual(1);
+    expect(bounds.x).toBeGreaterThanOrEqual(previousRight + 7);
+    previousRight = bounds.x + bounds.width;
+    const icon = control.locator(":scope > svg");
+    await expect(icon).toHaveCount(1);
+    const isCommand = actions.some((action) => action === control);
+    const iconSize = isCommand && composerInlineSize < 512 ? "16px" : "14px";
+    await expect(icon).toHaveCSS("width", iconSize);
+    await expect(icon).toHaveCSS("height", iconSize);
+  }
+  expect(Math.abs(previousRight - footerBounds.x - footerBounds.width + padding.right)).toBeLessThanOrEqual(1);
+
+  for (const action of actions) {
+    const bounds = (await action.boundingBox())!;
+    const label = action.locator(":scope > span");
+    const showLabel = composerInlineSize >= 512;
+    await expect(label).toHaveCount(1);
+    await expect(action).toHaveCSS("font-size", "12px");
+    await expect(action).toHaveCSS("line-height", "16px");
+    await expect(action).toHaveCSS("padding-left", showLabel ? "8px" : "0px");
+    await expect(action).toHaveCSS("padding-right", showLabel ? "8px" : "0px");
+    if (showLabel) {
+      await expect(label).toBeVisible();
+      await expect(label).toHaveCSS("white-space", "nowrap");
+      await expect(label).toHaveCSS("overflow-x", "hidden");
+      await expect(label).toHaveCSS("text-overflow", "ellipsis");
+      expect(bounds.width).toBeGreaterThan(28);
+      expect(bounds.width).toBeLessThanOrEqual(128);
+    } else {
+      await expect(label).toBeHidden();
+      expect(bounds.width).toBe(28);
+    }
+  }
+}
+
+async function expectAlertSpacing(
   alert: Locator,
-  width: number,
   actions?: Locator
 ) {
-  const mobile = width < 640;
   for (const side of ["top", "bottom"]) {
-    await expect(alert).toHaveCSS(`padding-${side}`, mobile ? "8px" : "12px");
+    await expect(alert).toHaveCSS(`padding-${side}`, "12px");
   }
   for (const side of ["left", "right"]) {
-    await expect(alert).toHaveCSS(`padding-${side}`, mobile ? "8px" : "16px");
+    await expect(alert).toHaveCSS(`padding-${side}`, "16px");
   }
-  await expect(alert).toHaveCSS("column-gap", mobile ? "8px" : "12px");
+  await expect(alert).toHaveCSS("column-gap", "12px");
   if (actions) {
-    await expect(actions).toHaveCSS("margin-top", mobile ? "8px" : "12px");
+    await expect(actions).toHaveCSS("margin-top", "12px");
   }
 }
 
 async function expectBottomActions(
   group: Locator,
   container: Locator,
-  preceding: Locator[]
+  preceding: Locator[],
+  align: "start" | "end" = "end"
 ) {
   await expectContained(group, container);
   await expect(group).toHaveCSS("display", "flex");
   await expect(group).toHaveCSS("flex-wrap", "wrap");
+  await expect(group).toHaveCSS(
+    "justify-content",
+    align === "start" ? /^(?:flex-|flow-)?start$/ : /^(?:flex-|flow-)?end$/
+  );
   const groupBounds = (await group.boundingBox())!;
   for (const content of preceding) {
     await expectContained(content, container);
@@ -495,20 +630,29 @@ async function expectBottomActions(
   }
   const controls = group.getByRole("button").or(group.getByRole("link"));
   expect(await controls.count()).toBeGreaterThan(0);
+  const rows = new Map<number, { left: number; right: number }>();
   for (const control of await controls.all()) {
     await expectContained(control, group);
     await expect(control).toBeInViewport();
+    await expectAgentResponseActionSize(control, align === "start" ? "sm" : "md");
+    const bounds = (await control.boundingBox())!;
+    const center = Math.round(bounds.y + bounds.height / 2);
+    const row = rows.get(center);
+    rows.set(center, {
+      left: Math.min(row?.left ?? Infinity, bounds.x),
+      right: Math.max(row?.right ?? -Infinity, bounds.x + bounds.width),
+    });
     if (await control.isEnabled()) {
       await control.focus();
       await expect(control).toBeFocused();
     }
   }
-  const lastBounds = (await controls.last().boundingBox())!;
-  expect(
-    Math.abs(
-      lastBounds.x + lastBounds.width - groupBounds.x - groupBounds.width
-    )
-  ).toBeLessThanOrEqual(1);
+  await expectAgentActionGroupHierarchy(group);
+  for (const row of rows.values()) {
+    const edge = align === "start" ? row.left : row.right;
+    const expected = groupBounds.x + (align === "start" ? 0 : groupBounds.width);
+    expect(Math.abs(edge - expected)).toBeLessThanOrEqual(1);
+  }
 }
 
 async function expectGroupedConfirmation(agent: Locator, actions: Locator) {
@@ -569,7 +713,121 @@ async function captureScenario(
   });
 }
 
+test("a token warning keeps the permission preview and decisions reachable in landscape", async ({
+  page,
+  budget,
+  provider,
+}) => {
+  const { database } = loadTestEnv();
+  let writes = 0;
+  await page.route("**/bytebase.v1.DatabaseService/UpdateDatabase", (route) => {
+    writes++;
+    return route.abort();
+  });
+  provider.respond({
+    toolCalls: [
+      {
+        id: "budget-permission-preview",
+        name: "call_api",
+        arguments: JSON.stringify({
+          operationId: "bytebase.v1.DatabaseService.UpdateDatabase",
+          body: {
+            database: { name: database, labels: { "layout-review": "not-sent" } },
+            updateMask: "labels",
+          },
+        }),
+      },
+    ],
+    usage: { totalTokens: 800, inputTokens: 700, outputTokens: 100 },
+    stopReason: "TURN_COMPLETED",
+  });
+  await budget.send("Prepare a database label update for my review.");
+  const preview = budget.window.locator("[data-agent-pending-preview]");
+  const body = preview.locator("pre");
+  await expect(body).toContainText('"layout-review": "not-sent"');
+  await expect(budget.region).toContainText("Approaching this run's token limit.");
+
+  await page.setViewportSize({ width: 640, height: 350 });
+  await expect
+    .poll(async () => (await budget.window.boundingBox())!.height)
+    .toBeLessThanOrEqual(350);
+  const title = preview.getByText("Request permission", { exact: true });
+  for (const target of [budget.region, title, body]) {
+    await target.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await expect(target).toBeInViewport({ ratio: 1 });
+  }
+  for (const name of ["Deny", "Allow once"]) {
+    const button = budget.window.getByRole("button", { name, exact: true });
+    await button.click({ trial: true });
+    await expect(button).toBeInViewport({ ratio: 1 });
+  }
+  expect(writes).toBe(0);
+  expect(provider.calls).toBe(1);
+});
+
+for (const [width, height] of [[320, 568], [390, 667], [844, 390]]) {
+  test(`Agent keeps expanded token details and actions reachable at ${width}x${height}`, async ({
+    page,
+    provider,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    const agent = await openLayoutFixture(page, "token-multi-action");
+    const status = agent.locator("[data-agent-token-budget]");
+    await status.getByRole("button", { name: "Error details" }).click();
+    await expect(status.locator("pre")).toContainText("The connection was closed");
+
+    const composer = agent.locator("[data-agent-composer]");
+    const actions = status.locator("[data-agent-token-budget-actions]");
+    const partial = status.getByText("Some token usage was not reported.");
+    await expect(status).toBeInViewport({ ratio: 1 });
+    await expect(status.getByRole("status")).toBeInViewport({ ratio: 1 });
+    await expect(status.locator("pre")).toBeInViewport({ ratio: 1 });
+    await expect(partial).toBeInViewport({ ratio: 1 });
+    await expect(actions).toBeInViewport({ ratio: 1 });
+    await captureScenario(page, status, "token-expanded", width, testInfo);
+    await status.hover();
+    await page.mouse.wheel(0, height);
+    await expect(composer).toBeInViewport({ ratio: 1 });
+    const send = agent.locator("[data-agent-send]");
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await composer.locator("textarea").fill("A long draft.\n".repeat(30));
+    await send.scrollIntoViewIfNeeded();
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await status.scrollIntoViewIfNeeded();
+    await expect(status).toBeInViewport({ ratio: 1 });
+    await expect(actions).toBeInViewport({ ratio: 1 });
+
+    const chat = agent.locator("[data-agent-chat-scroll-area]");
+    await status.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await expect
+      .poll(async () => {
+        const messages = await chat.boundingBox();
+        const band = await status.boundingBox();
+        return messages && band ? band.y - (messages.y + messages.height) : null;
+      })
+      .toBe(12);
+    expect(provider.calls).toBe(0);
+  });
+}
+
 for (const width of widths) {
+  test(`Agent wraps imported errors without offering a retry at ${width}px`, async ({
+    page,
+    provider,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const agent = await openLayoutFixture(page, "imported-error");
+    const pane = agent.locator("[data-agent-chat-scroll-area]");
+    const note = pane.getByRole("note").filter({ hasText: "Connection closed" });
+    await expectContained(note, pane);
+    await expectContained(pane, agent);
+    await expectAlertSpacing(note);
+    await expect(agent.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
+    await expect(agent.locator("textarea")).toHaveCount(0);
+    await captureScenario(page, note, "imported-error", width, testInfo);
+    expect(provider.calls).toBe(0);
+  });
+
   for (const scenario of [
     "storage-full",
     "storage-unavailable",
@@ -610,7 +868,7 @@ for (const width of widths) {
         await expect(recovery).toHaveCount(0);
       } else {
         await expect(recovery).toBeVisible();
-        await expectBottomActions(actions, alert, [summary, details]);
+        await expectBottomActions(actions, alert, [summary, details], "start");
       }
       await captureScenario(
         page,
@@ -633,7 +891,7 @@ for (const width of widths) {
           summary,
           details,
           diagnostics,
-        ]);
+        ], "start");
       await captureScenario(
         page,
         alert,
@@ -703,7 +961,7 @@ for (const width of widths) {
         await expect(actions).toHaveCount(0);
         await expect(status.getByRole("button")).toHaveCount(0);
       } else {
-        await expectBottomActions(actions, status, [title, hint]);
+        await expectBottomActions(actions, status, [title, hint], "start");
         await expect(
           actions.getByRole("button", { name: "Retry", exact: true })
         ).toBeEnabled();
@@ -775,15 +1033,17 @@ for (const width of widths) {
           })
           .click();
       const reply = agent.getByRole("button", { name: "Reply", exact: true });
-      const composer =
-        scenario === "choose"
-          ? agent.getByRole("radiogroup").locator("../..")
-          : agent.locator("[data-agent-input-row]").locator("../..");
+      const composer = agent.locator("[data-agent-pending-request]").locator("..");
       if (scenario === "choose-custom")
         await agent
           .getByRole("textbox", { name: "Details", exact: true })
           .fill("development_orders");
       await expect(reply).toBeEnabled();
+      if (scenario === "choose") {
+        await expectAgentResponseActionSize(reply, "md");
+      } else {
+        await expectComposerToolbar(agent.locator("[data-agent-composer]"), [reply]);
+      }
       await expectContained(reply, composer);
       await expectContained(composer, agent);
       if (scenario !== "input")
@@ -801,13 +1061,13 @@ for (const width of widths) {
     const agent = await openLayoutFixture(page, "ai-configuration");
     const alert = agent.locator("[data-agent-ai-configuration]");
     const actions = alert.locator("[data-agent-ai-configuration-actions]");
-    await expectAIConfigurationSpacing(alert, width, actions);
+    await expectAlertSpacing(alert, actions);
     await expectBottomActions(actions, alert, [
       alert.getByText("AI Not Configured", { exact: true }),
       alert.getByText("AI is not configured for this workspace.", {
         exact: true,
       }),
-    ]);
+    ], "start");
     await expect(
       actions.getByRole("link", { name: "Configure", exact: true })
     ).toBeVisible();
@@ -825,13 +1085,13 @@ for (const width of widths) {
     const agent = await openLayoutFixture(page, "ai-contextual-start");
     const alert = agent.locator("[data-agent-ai-configuration]");
     const actions = alert.locator("[data-agent-ai-configuration-actions]");
-    await expectAIConfigurationSpacing(alert, width, actions);
+    await expectAlertSpacing(alert, actions);
     await expectBottomActions(actions, alert, [
       alert.getByText("AI Not Configured", { exact: true }),
       alert.getByText("AI is not configured for this workspace.", {
         exact: true,
       }),
-    ]);
+    ], "start");
     await expect(
       actions.getByRole("link", { name: "Configure", exact: true })
     ).toBeVisible();
@@ -875,7 +1135,7 @@ for (const width of widths) {
         "Contact your workspace admin to configure AI.",
         { exact: true }
       );
-      await expectAIConfigurationSpacing(alert, width);
+      await expectAlertSpacing(alert);
       await expectContained(alert, agent);
       await expectContained(contact, alert);
       await expect(actions).toHaveCount(0);
@@ -927,6 +1187,27 @@ for (const width of widths) {
       const control = queue.getByRole("button", { name, exact: true });
       await expect(control).toBeEnabled();
       await expectContained(control, queue);
+      await expectCompactIconButton(control);
+    }
+    const resumeBounds = (await queue
+      .getByRole("button", { name: "Resume queue", exact: true })
+      .boundingBox())!;
+    for (const remove of await queue
+      .getByRole("button", { name: /Remove queued message/ })
+      .all()) {
+      const bounds = (await remove.boundingBox())!;
+      expect(
+        Math.abs(bounds.x + bounds.width - resumeBounds.x - resumeBounds.width)
+      ).toBeLessThanOrEqual(1);
+    }
+    if (width >= 480) {
+      const rail = agent.locator("[data-agent-compact-rail]");
+      const controls = rail.getByRole("button");
+      await expect(controls).toHaveCount(3);
+      for (const control of await controls.all()) {
+        await expectContained(control, rail);
+        await expectCompactIconButton(control);
+      }
     }
     await expectContained(queue, agent);
     await captureScenario(
@@ -947,10 +1228,12 @@ for (const width of widths) {
     const agent = await openLayoutFixture(page, "interrupted-unexpected");
     const composer = agent.locator("[data-agent-composer]");
     const input = agent.locator("textarea").last();
+    const composerWidth = await composer.evaluate((node) => node.clientWidth);
+    await expect(input).toHaveCSS("height", composerWidth >= 768 ? "96px" : "36px");
     await input.fill("Review the development database access policy.");
     const send = composer.getByRole("button", { name: "Send", exact: true });
     await expect(send).toBeEnabled();
-    await expectContained(send, composer);
+    await expectComposerToolbar(composer, [send]);
     await captureScenario(page, composer, "composer-send", width, testInfo);
     const release = provider.hold(
       answer(20, "The scripted layout review completed.")
@@ -969,8 +1252,11 @@ for (const width of widths) {
       await input.fill("Check the production database access policy next.");
       for (const control of [stop, queue]) {
         await expect(control).toBeEnabled();
-        await expectContained(control, composer);
       }
+      await expectComposerToolbar(composer, [stop, queue]);
+      await expect(stop).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(stop).toHaveCSS("border-left-width", "1px");
+      await expect(queue).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await captureScenario(
         page,
         composer,
@@ -1007,7 +1293,8 @@ for (const width of widths) {
         status,
         await content
           .locator(":scope > :not([data-agent-token-budget-actions])")
-          .all()
+          .all(),
+        "start"
       );
       await expect(actions.getByRole("button")).toHaveCount(
         scenario === "token-warning" || scenario === "token-reached" ? 1 : 2
@@ -1034,7 +1321,7 @@ for (const width of widths) {
             .locator(":scope > :not([data-agent-token-budget-actions])")
             .all()),
           status.locator("pre"),
-        ]);
+        ], "start");
       }
       await captureScenario(page, status, scenario, width, testInfo);
       if (scenario === "token-exhausted") {
@@ -1051,6 +1338,9 @@ for (const width of widths) {
           exact: true,
         });
         await expect(input).toHaveValue("2");
+        await expect(input).toHaveCSS("height", "36px");
+        await expect(input).toHaveCSS("font-size", "14px");
+        await expect(input).toHaveCSS("line-height", "20px");
         const confirm = dialog.getByRole("button", {
           name: "Increase and resume",
           exact: true,
@@ -1177,6 +1467,77 @@ for (const width of widths) {
       expect(writes).toBe(0);
     });
   }
+
+  test(`short code and table replies fill the Agent response lane at ${width}px`, async ({
+    page,
+    provider,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const agent = await openLayoutFixture(page, "short-code-replies");
+    const pane = agent.locator("[data-agent-chat-scroll-area]");
+    const userBubble = agent.locator("[data-agent-user-message]");
+    const answers = agent.locator("[data-agent-answer]");
+    await expect(answers).toHaveCount(4);
+    expect(await userBubble.textContent()).toBe(shortUserContent);
+    expect(await answers.first().textContent()).toBe(shortAssistantContent);
+
+    for (const [answer, code] of [
+      [answers.nth(1), shortSql],
+      [answers.nth(2), shortJson],
+    ] as const) {
+      const pre = answer.locator("pre");
+      await expect(pre).toBeVisible();
+      expect(await pre.textContent()).toBe(`${code}\n`);
+      await expect(pre).toHaveCSS("white-space", "pre");
+      await expect(pre).toHaveCSS("overflow-x", "auto");
+    }
+
+    await expect(answers.nth(3).getByRole("table")).toBeVisible();
+    for (const answer of [answers.nth(1), answers.nth(2), answers.nth(3)]) {
+      await expectFullWidthResponse(answer);
+      await expectContained(answer, pane);
+    }
+
+    const sqlFrame = answers.nth(1).locator("[data-agent-sql-block]");
+    await expect(sqlFrame).toBeVisible();
+    await expect
+      .poll(() =>
+        sqlFrame.evaluate((node) => {
+          const answer = node.closest("[data-agent-answer]")!;
+          const style = getComputedStyle(answer);
+          const innerWidth =
+            answer.clientWidth -
+            Number.parseFloat(style.paddingLeft) -
+            Number.parseFloat(style.paddingRight);
+          return Math.abs(node.getBoundingClientRect().width - innerWidth);
+        })
+      )
+      .toBeLessThanOrEqual(1);
+
+    for (const bubble of [userBubble, answers.first()]) {
+      await expectContained(bubble, pane);
+      const { bubbleWidth, laneWidth } = await bubble.evaluate((node) => ({
+        bubbleWidth: node.getBoundingClientRect().width,
+        laneWidth: node.parentElement!.getBoundingClientRect().width,
+      }));
+      expect(bubbleWidth).toBeLessThan(laneWidth * 0.75);
+    }
+    expect(
+      await pane.evaluate((node) => node.scrollWidth - node.clientWidth)
+    ).toBeLessThanOrEqual(1);
+    expect(
+      await agent.evaluate((node) => node.scrollWidth - node.clientWidth)
+    ).toBeLessThanOrEqual(1);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
+    ).toBeLessThanOrEqual(1);
+    await captureScenario(page, pane, "short-code-replies", width, testInfo);
+    expect(provider.calls).toBe(0);
+  });
 
   test(`long Agent messages stay inside the conversation at ${width}px`, async ({
     page,

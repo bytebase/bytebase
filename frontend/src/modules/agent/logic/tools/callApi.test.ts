@@ -118,6 +118,23 @@ const getRequestBody = (): unknown => {
 };
 
 describe("callApi", () => {
+  test("a previously approved approval replacement is still blocked before transport", async () => {
+    mocks.fetch.mockResolvedValue(createResponse({ status: 200, body: {} }));
+    const result = await dispatchPreparedApiCall({
+      operationId: "bytebase.v1.SettingService.UpdateSetting",
+      path: "/bytebase.v1.SettingService/UpdateSetting",
+      body: JSON.stringify({
+        setting: { name: "settings/WORKSPACE_APPROVAL" },
+      }),
+    });
+    expect(JSON.parse(result)).toMatchObject({
+      error: expect.stringContaining("native"),
+      agentExecution: { result: "not-sent", effects: "none" },
+    });
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.refreshTokens).not.toHaveBeenCalled();
+  });
+
   test.each([
     { status: 200, body: { results: [] }, kind: "response" },
     {
@@ -263,8 +280,8 @@ describe("callApi", () => {
     );
     const result = JSON.parse(
       await directDispatch({
-        operationId: "bytebase.v1.SettingService.UpdateSetting",
-        path: "/bytebase.v1.SettingService/UpdateSetting",
+        operationId: "bytebase.v1.ProjectService.UpdateProject",
+        path: "/bytebase.v1.ProjectService/UpdateProject",
         body: "not JSON",
       })
     );

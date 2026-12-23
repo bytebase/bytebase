@@ -16,5 +16,8 @@ func (x *WorkspacePayload) Equal(y *WorkspacePayload) bool {
 	if x.Logo != y.Logo {
 		return false
 	}
+	if x.PricingVersion != y.PricingVersion {
+		return false
+	}
 	return true
 }

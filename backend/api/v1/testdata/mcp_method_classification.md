@@ -16,9 +16,9 @@ served by no ceiling.
 
 | Class | Methods | Meaning |
 |---|---|---|
-| READ | 73 | served to a read-only session and above |
+| READ | 74 | served to a read-only session and above |
 | WRITE | 46 | served to a read-write session only |
-| EXCLUDED | 72 | served by no ceiling this phase ships |
+| EXCLUDED | 71 | served by no ceiling this phase ships |
 | FORBIDDEN | 32 | never served, whatever the ceiling |
 | MCP_METHOD_CLASS_UNSPECIFIED | 0 | unclassified — CI rejects this, and the gate refuses it |
 | **total** | **223** | |
@@ -75,6 +75,7 @@ served by no ceiling.
 | GroupService/DeleteGroup | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.groups.delete |
 | GroupService/GetGroup | READ | — | bb.groups.get |
 | GroupService/ListGroups | READ | — | bb.groups.list |
+| GroupService/SearchGroups | READ | — | bb.groups.get |
 | GroupService/UpdateGroup | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.groups.update |
 | IdentityProviderService/CreateIdentityProvider | FORBIDDEN | MINTS_CREDENTIAL_FOR_OTHERS | bb.identityProviders.create |
 | IdentityProviderService/DeleteIdentityProvider | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.identityProviders.delete |
@@ -214,7 +215,6 @@ served by no ceiling.
 | SubscriptionService/GetPaymentInfo | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.subscription.manage |
 | SubscriptionService/GetSubscription | EXCLUDED | ADMINISTERS_THE_WORKSPACE | — |
 | SubscriptionService/ListPurchasePlans | EXCLUDED | ADMINISTERS_THE_WORKSPACE | — |
-| SubscriptionService/StartTrial | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.subscription.manage |
 | SubscriptionService/UpdatePurchase | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.subscription.manage |
 | SubscriptionService/UploadLicense | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.subscription.manage |
 | SubscriptionService/VerifyCheckoutSession | EXCLUDED | ADMINISTERS_THE_WORKSPACE | bb.subscription.manage |

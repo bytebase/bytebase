@@ -144,13 +144,6 @@ export declare type TableCatalog = Message<"bytebase.v1.TableCatalog"> & {
     value: ObjectSchema;
     case: "objectSchema";
   } | { case: undefined; value?: undefined };
-
-  /**
-   * The data classification level for this table.
-   *
-   * @generated from field: string classification = 4;
-   */
-  classification: string;
 };
 
 /**
@@ -198,13 +191,6 @@ export declare type ColumnCatalog = Message<"bytebase.v1.ColumnCatalog"> & {
    * @generated from field: string semantic_type = 2;
    */
   semanticType: string;
-
-  /**
-   * User-defined labels for this column.
-   *
-   * @generated from field: map<string, string> labels = 3;
-   */
-  labels: { [key: string]: string };
 
   /**
    * The data classification level for this column.
@@ -387,7 +373,7 @@ export declare const DatabaseCatalogService: GenService<{
     output: typeof DatabaseCatalogSchema;
   },
   /**
-   * Updates catalog metadata such as classifications and labels.
+   * Updates catalog metadata such as classifications and semantic types.
    * Permissions required: bb.databaseCatalogs.update
    *
    * @generated from rpc bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog

@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { databaseServiceClientConnect } from "@/api";
 import { ReadonlyMonaco } from "@/components/monaco/ReadonlyMonaco";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -31,6 +32,7 @@ export function TableSchemaViewer({
   type,
   className,
 }: Props) {
+  const { t } = useTranslation();
   const [schemaString, setSchemaString] = useState<string>("");
 
   const engine = getInstanceResource(database).engine;
@@ -67,7 +69,12 @@ export function TableSchemaViewer({
         <div className="text-sm text-control flex-1 truncate">
           {resourceName}
         </div>
-        <CopyButton content={schemaString} disabled={!schemaString} size="sm" />
+        <CopyButton
+          content={schemaString}
+          disabled={!schemaString}
+          size="sm"
+          label={t("common.copy-schema")}
+        />
       </div>
       <ReadonlyMonaco
         content={schemaString}

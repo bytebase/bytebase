@@ -311,7 +311,6 @@ export function MonacoEditor({
     let modelSubscription: { dispose(): void } | null = null;
     let cursorSubscription: { dispose(): void } | null = null;
     let formatAction: { dispose(): void } | null = null;
-    let suggestStyle: HTMLStyleElement | null = null;
     const host = document.createElement("div");
     host.className = "h-full w-full";
     containerRef.current?.replaceChildren(host);
@@ -394,6 +393,7 @@ export function MonacoEditor({
         onReadyRef.current?.(monaco, editor);
         emitSelectionSideEffects();
 
+        ensureSuggestOverrideStyle();
         if (!readOnlyRef.current) {
           formatAction = attachFormatAction(
             monaco,
@@ -401,7 +401,6 @@ export function MonacoEditor({
             () => dialect,
             t("sql-editor.format-sql")
           );
-          suggestStyle = ensureSuggestOverrideStyle();
         }
 
         if (autoFocus) {
@@ -425,7 +424,6 @@ export function MonacoEditor({
       modelSubscription?.dispose();
       cursorSubscription?.dispose();
       formatAction?.dispose();
-      suggestStyle?.remove();
       // Clear ALL active-statement decorations on the (shared, persistent)
       // model, not just this instance's tracked id, so teardown can't leave
       // an orphan highlight behind for the next editor lifecycle.
@@ -777,16 +775,16 @@ const resolveActiveRangeByCursor = (
     | undefined
 ) => {
   if (!position) return undefined;
+  // A range ends right after its statement's last character, so a cursor
+  // there, as one is just after typing `SELECT 1;`, is in the statement. Where
+  // the next statement starts at that same place (`SELECT 1;SELECT 2;`), the
+  // later match wins and the cursor is in the statement it starts.
+  let active: MonacoTypeRange | undefined;
   for (const range of ranges) {
     if (range.endLineNumber < position.lineNumber) continue;
     if (range.startLineNumber > position.lineNumber) break;
     // Cursor line is inside [startLine, endLine]. Apply column gates only
-    // at the boundary lines. LSP ranges (and the Monaco conversion used
-    // here) are END-EXCLUSIVE, so `position.column >= range.endColumn` on
-    // the end line means the cursor sits past the last covered position
-    // and is NOT inside the range — e.g. cursor at the start of the
-    // blank line that follows `SELECT 1;\n` was incorrectly matching the
-    // statement range that ends at that exact position.
+    // at the boundary lines.
     if (
       range.startLineNumber === position.lineNumber &&
       position.column < range.startColumn
@@ -795,13 +793,13 @@ const resolveActiveRangeByCursor = (
     }
     if (
       range.endLineNumber === position.lineNumber &&
-      position.column >= range.endColumn
+      position.column > range.endColumn
     ) {
       continue;
     }
-    return range;
+    active = range;
   }
-  return undefined;
+  return active;
 };
 
 const buildAdviceDecorations = (advices: AdviceOption[], content: string) => {

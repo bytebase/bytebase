@@ -27,8 +27,14 @@ import {
   useSQLEditorDatabasesWithExport,
   useSQLEditorQueryDataPolicy,
 } from "@/modules/sql-editor/hooks/useSQLEditorState";
+import { handoffSqlEditorExecution } from "@/modules/sql-editor/model/agentHandoff";
+import type { SqlEditorExecutionIdentity } from "@/modules/sql-editor/model/executionEvidence";
+import { canShareSqlExecutionEvidence } from "@/modules/sql-editor/model/executionEvidencePolicy";
 import { useSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
-import { getSQLEditorTabsState } from "@/modules/sql-editor/store/tab";
+import {
+  getSQLEditorTabsState,
+  useSQLEditorTabState,
+} from "@/modules/sql-editor/store/tab";
 import { useAppStore } from "@/stores/app";
 import type { SQLEditorQueryParams, SQLResultSetV1 } from "@/types";
 import { isValidDatabaseName } from "@/types";
@@ -39,7 +45,10 @@ import {
 } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { PolicyType } from "@/types/proto-es/v1/org_policy_service_pb";
-import { ExportRequestSchema } from "@/types/proto-es/v1/sql_service_pb";
+import {
+  ExportRequestSchema,
+  type QueryResult,
+} from "@/types/proto-es/v1/sql_service_pb";
 import { hasProjectPermissionV2 } from "@/utils/iam/permission";
 import {
   extractDatabaseResourceName,
@@ -62,6 +71,7 @@ export interface ResultViewProps {
   // The saved query panel leaves this false to keep the flex-grow layout.
   compact?: boolean;
   presentation?: ResultViewPresentation;
+  execution?: SqlEditorExecutionIdentity;
 }
 
 type ViewMode = "SINGLE-RESULT" | "MULTI-RESULT" | "EMPTY" | "ERROR";
@@ -79,6 +89,7 @@ export function ResultView({
   loading,
   compact = false,
   presentation = "STANDARD",
+  execution,
 }: ResultViewProps) {
   const { t } = useTranslation();
   const project = useSQLEditorEditorState((s) => s.project);
@@ -142,6 +153,59 @@ export function ResultView({
     return false;
   }, [queryDataPolicy, envQueryDataPolicy]);
 
+  const isSavedQuery = useSQLEditorTabState(
+    (s) => s.tabsById.get(s.currentTabId)?.mode === "SAVED_QUERY"
+  );
+  const canShareExecutionEvidence = useAppStore((s) =>
+    canShareSqlExecutionEvidence(s, environment)
+  );
+  const canOfferExecutionHelp =
+    !!execution?.id &&
+    !!resultSet?.results.length &&
+    !resultSet.error &&
+    !disallowCopyingData &&
+    canShareExecutionEvidence &&
+    isSavedQuery &&
+    database.project === project &&
+    !compact &&
+    !loading &&
+    presentation === "STANDARD";
+  const aiEnabled = useAppStore((s) => s.serverInfo?.aiEnabled === true);
+  const agentExecution =
+    canOfferExecutionHelp && aiEnabled ? execution : undefined;
+
+  const diagnoseResult = (result: QueryResult, resultIndex: number) => {
+    if (
+      !agentExecution ||
+      !resultSet ||
+      !result.error.trim() ||
+      result.detailedError.case === "permissionDenied"
+    ) {
+      return undefined;
+    }
+    return () => {
+      const opened = handoffSqlEditorExecution(
+        {
+          kind: "query-error",
+          database,
+          params: executeParams,
+          execution: agentExecution,
+          result,
+          resultIndex,
+          resultCount: resultSet.results.length,
+        },
+        t("sql-editor.agent.error-prompt")
+      );
+      if (!opened) {
+        useAppStore.getState().notify({
+          module: "bytebase",
+          style: "WARN",
+          title: t("sql-editor.agent.context-unavailable"),
+        });
+      }
+    };
+  };
+
   const exportDatabases = useMemo(() => [database], [database]);
   const allowExport = useSQLEditorDatabasesWithExport(exportDatabases).has(
     database.name
@@ -180,7 +244,7 @@ export function ResultView({
   // opens the access-grant drawer (pre-filled with this database, statement,
   // and unmask + export checked). The button self-hides when the project
   // doesn't allow just-in-time access.
-  const requestExportButton =
+  const exportSlot =
     grantLoading || failedDatabases.length > 0 ? (
       <ExportGrantLookupStatus
         loading={grantLoading}
@@ -193,6 +257,19 @@ export function ResultView({
         targets={[database.name]}
       />
     ) : null;
+
+  const lookupFailed = !grantLoading && failedDatabases.length > 0;
+  const requestExportButton = lookupFailed ? null : exportSlot;
+  const exportGrantError = lookupFailed ? (
+    <div
+      className={cn(
+        "mb-2 shrink-0 empty:hidden",
+        viewMode === "MULTI-RESULT" && "mt-2"
+      )}
+    >
+      {exportSlot}
+    </div>
+  ) : null;
 
   const filteredResults = useMemo(() => {
     if (!resultSet) return [];
@@ -282,11 +359,11 @@ export function ResultView({
     }
   };
 
-  const errorViewSuffix = (statement?: string): ReactNode => {
+  const recoveryAction = (statement?: string): ReactNode => {
     if (permissionDeniedError) {
       return (
         <RequestQueryButton
-          text={false}
+          size="sm"
           statement={statement}
           permissionDeniedDetail={permissionDeniedError}
         />
@@ -313,10 +390,10 @@ export function ResultView({
           {viewMode === "SINGLE-RESULT" &&
             (resultSet.results[0]?.error ? (
               <ErrorView
-                error={resultSet.results[0].error}
                 executeParams={executeParams}
-                resultSet={resultSet}
-                suffix={errorViewSuffix(executeParams.statement)}
+                result={resultSet.results[0]}
+                recoveryAction={recoveryAction(executeParams.statement)}
+                onDiagnose={diagnoseResult(resultSet.results[0], 0)}
               />
             ) : (
               <SingleResultView
@@ -324,12 +401,14 @@ export function ResultView({
                 params={executeParams}
                 database={database}
                 result={resultSet.results[0]}
+                execution={agentExecution}
                 showExport={showExport}
                 exportTooltip={exportTooltip}
                 exportDestination={exportDestination}
                 maximumExportCount={queryDataPolicy?.maximumResultRows}
                 onExport={handleExport}
                 requestExportSlot={requestExportButton}
+                exportGrantError={exportGrantError}
                 compact={compact}
                 presentation={presentation}
               />
@@ -338,10 +417,17 @@ export function ResultView({
           {viewMode === "MULTI-RESULT" && (
             <Tabs
               defaultValue={tabName(0)}
-              className="flex-1 flex flex-col overflow-hidden w-full"
+              className={cn(
+                "flex flex-1 flex-col",
+                !lookupFailed && "overflow-hidden"
+              )}
             >
               <div className="flex items-center justify-between gap-x-2">
-                <TabsList>
+                <TabsList
+                  className={
+                    lookupFailed ? "max-w-full overflow-x-auto" : undefined
+                  }
+                >
                   {filteredResults.map((result, i) => {
                     const share = costShares?.[i];
                     return (
@@ -403,18 +489,30 @@ export function ResultView({
                   {requestExportButton}
                 </div>
               </div>
+              {exportGrantError}
               {filteredResults.map((result, i) => (
                 <TabsPanel
                   key={i}
                   value={tabName(i)}
-                  className="flex-1 flex flex-col overflow-hidden"
+                  className={cn(
+                    "flex-1 flex flex-col",
+                    // Let the surrounding result pane scroll the alert and table together.
+                    lookupFailed
+                      ? "mt-0"
+                      : result.error
+                        ? "overflow-y-auto"
+                        : "overflow-hidden"
+                  )}
                 >
                   {result.error ? (
                     <ErrorView
-                      error={result.error}
                       executeParams={executeParams}
-                      resultSet={resultSet}
-                      suffix={errorViewSuffix(result.statement)}
+                      result={result}
+                      recoveryAction={recoveryAction(result.statement)}
+                      onDiagnose={diagnoseResult(
+                        result,
+                        resultSet.results.indexOf(result)
+                      )}
                     />
                   ) : (
                     <SingleResultView
@@ -424,7 +522,9 @@ export function ResultView({
                       result={result}
                       results={resultSet.results}
                       resultIndex={resultSet.results.indexOf(result)}
+                      execution={agentExecution}
                       showExport={false}
+                      exportGrantErrorInTabs={lookupFailed}
                       maximumExportCount={queryDataPolicy?.maximumResultRows}
                       onExport={handleExport}
                       compact={compact}
@@ -443,7 +543,7 @@ export function ResultView({
               error={resultSet.error}
               executeParams={executeParams}
               resultSet={resultSet}
-              suffix={errorViewSuffix(resultSet.results[0]?.statement)}
+              recoveryAction={recoveryAction(resultSet.results[0]?.statement)}
             />
           )}
         </>
@@ -521,8 +621,14 @@ function SyncDatabaseButton({ database }: { database: Database }) {
   };
 
   return (
-    <Button size="sm" appearance="link" disabled={syncing} onClick={handleSync}>
-      {syncing && <LoaderCircle className="size-3 animate-spin" />}
+    <Button
+      size="sm"
+      appearance="outline"
+      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+      disabled={syncing}
+      onClick={handleSync}
+    >
+      {syncing && <LoaderCircle className="size-3.5 shrink-0 animate-spin" />}
       {t("database.sync-database")}
     </Button>
   );

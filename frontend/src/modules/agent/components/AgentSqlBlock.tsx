@@ -7,13 +7,13 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { CopyButton } from "@/components/ui/copy-button";
+import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 import {
   type AgentSqlActionSource,
@@ -21,6 +21,7 @@ import {
   canBeginAgentSqlResponseAction,
   getCurrentAgentSqlActionSource,
   inspectAgentSqlAction,
+  isAgentSqlExecutionSource,
 } from "../logic/sqlResponse";
 import { useAgentStore } from "../store/agent";
 import { AgentActionGroup } from "./AgentActionGroup";
@@ -32,6 +33,7 @@ interface AgentSqlBlockProps {
   source?: AgentSqlActionSource;
   onRun?: (source: AgentSqlActionSource) => Promise<boolean>;
   executed?: boolean;
+  proposalNumber?: number;
 }
 
 export function AgentSqlBlock({
@@ -40,18 +42,23 @@ export function AgentSqlBlock({
   source,
   onRun,
   executed = false,
+  proposalNumber,
 }: AgentSqlBlockProps) {
   const { t } = useTranslation();
+  const review = isAgentSqlExecutionSource(source);
+  const directSource = review ? undefined : source;
   const status = useAgentStore(() =>
-    source ? inspectAgentSqlAction(source).status : undefined
+    directSource ? inspectAgentSqlAction(directSource).status : undefined
   );
   const replaceStatus = useAgentStore(() =>
-    source
-      ? inspectAgentSqlAction(source, "replace-selection").status
+    directSource
+      ? inspectAgentSqlAction(directSource, "replace-selection").status
       : undefined
   );
   const runReady = useAgentStore(() =>
-    Boolean(source && onRun && canBeginAgentSqlResponseAction(source))
+    Boolean(
+      directSource && onRun && canBeginAgentSqlResponseAction(directSource)
+    )
   );
   const [running, setRunning] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -66,7 +73,7 @@ export function AgentSqlBlock({
         : status === "unavailable"
           ? t("agent.sql-block.unavailable")
           : t("agent.sql-block.autosave");
-  const selection = source?.snapshot.editorTarget?.selection;
+  const selection = directSource?.snapshot.editorTarget?.selection;
   const replaceHint =
     replaceStatus === "ready"
       ? editHint
@@ -99,7 +106,9 @@ export function AgentSqlBlock({
           </CollapsibleTrigger>
         ) : (
           <span className="shrink-0 text-xs font-medium text-control-light">
-            {t("common.sql")}
+            {review && proposalNumber !== undefined
+              ? t("agent.sql-review.sql-proposal", { number: proposalNumber })
+              : t("common.sql")}
           </span>
         )}
         <AgentActionGroup
@@ -111,63 +120,61 @@ export function AgentSqlBlock({
             content={sql}
             label={t("agent.sql-block.copy")}
             appearance="secondary"
+            size="sm"
             tooltipLayer="agent"
           />
-          {source && (
+          {directSource && (
             <>
               <AgentTooltip
                 content={`${t("agent.sql-block.insert")}: ${editHint}`}
               >
-                <Button
+                <IconButton
+                  icon={BetweenHorizontalEnd}
                   type="button"
                   appearance="secondary"
-                  size="xs"
+                  size="sm"
                   aria-label={t("agent.sql-block.insert")}
                   disabled={status !== "ready"}
                   aria-description={editHint}
-                  onClick={() => applyAgentSqlAction(source, "insert")}
-                >
-                  <BetweenHorizontalEnd
-                    className="size-3.5"
-                    aria-hidden="true"
-                  />
-                </Button>
+                  onClick={() => applyAgentSqlAction(directSource, "insert")}
+                />
               </AgentTooltip>
               {selection && selection.start < selection.end && (
                 <AgentTooltip
                   content={`${t("agent.sql-block.replace-selection")}: ${replaceHint}`}
                 >
-                  <Button
+                  <IconButton
+                    icon={Replace}
                     type="button"
                     appearance="secondary"
-                    size="xs"
+                    size="sm"
                     aria-label={t("agent.sql-block.replace-selection")}
                     disabled={replaceStatus !== "ready"}
                     aria-description={replaceHint}
                     onClick={() =>
-                      applyAgentSqlAction(source, "replace-selection")
+                      applyAgentSqlAction(directSource, "replace-selection")
                     }
-                  >
-                    <Replace className="size-3.5" aria-hidden="true" />
-                  </Button>
+                  />
                 </AgentTooltip>
               )}
               {onRun &&
-                source.snapshot.connection &&
-                source.snapshot.rowLimit !== undefined && (
+                directSource.snapshot.connection &&
+                directSource.snapshot.rowLimit !== undefined && (
                   <AgentTooltip
                     content={runHint ? `${runLabel}: ${runHint}` : runLabel}
                   >
-                    <Button
+                    <IconButton
+                      icon={executed ? RotateCcw : Play}
                       type="button"
                       appearance="secondary"
-                      size="xs"
+                      size="sm"
                       aria-label={runLabel}
                       disabled={!runReady || running}
                       aria-description={runHint}
                       onClick={async () => {
                         if (running) return;
-                        const current = getCurrentAgentSqlActionSource(source);
+                        const current =
+                          getCurrentAgentSqlActionSource(directSource);
                         if (
                           !current ||
                           !canBeginAgentSqlResponseAction(current)
@@ -180,13 +187,7 @@ export function AgentSqlBlock({
                           setRunning(false);
                         }
                       }}
-                    >
-                      {executed ? (
-                        <RotateCcw className="size-3.5" aria-hidden="true" />
-                      ) : (
-                        <Play className="size-3.5" aria-hidden="true" />
-                      )}
-                    </Button>
+                    />
                   </AgentTooltip>
                 )}
             </>

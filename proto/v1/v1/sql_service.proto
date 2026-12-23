@@ -341,7 +341,7 @@ message QueryResult {
 }
 
 message MaskingReason {
-  // The semantic type that triggered masking (e.g., "SSN", "email", "phone").
+  // The semantic type that triggered masking (e.g., "bb.national_id", "bb.email", "bb.phone").
   string semantic_type_id = 1;
 
   // Human-readable semantic type title.

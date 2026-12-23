@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -248,20 +247,15 @@ func (s *IssueService) setNextApproverRoles(ctx context.Context, issueFind *stor
 	if err != nil {
 		return errors.Wrapf(err, "failed to list project iam policies")
 	}
-	// Resolved once rather than per project. GetUserRolesInIamPolicy unions the
-	// policies it is handed, so roles(workspace ∪ project) is roles(workspace)
-	// ∪ roles(project) and splitting the two changes nothing — but expanding
-	// the workspace policy inside the loop re-runs its group lookups for every
-	// project, and HA runs with the store cache off (server.go passes
-	// !profile.HA), so each of those is a real query.
-	workspaceRoles := utils.GetUserFormattedRolesMap(ctx, s.store, workspaceID, approver, workspacePolicy.Policy)
+	// The approver's groups are looked up once, not once per project.
+	userBindings := utils.NewUserBindingsGetter(ctx, s.store, workspaceID, approver)
+	workspaceBindings := userBindings(workspacePolicy.Policy)
 
 	projectRoles := []store.ProjectRole{}
 	for _, projectID := range issueFind.ProjectIDs {
 		roles := map[string]bool{}
-		maps.Copy(roles, workspaceRoles)
-		if projectPolicy, ok := projectPolicies[projectID]; ok {
-			maps.Copy(roles, utils.GetUserFormattedRolesMap(ctx, s.store, workspaceID, approver, projectPolicy))
+		for _, binding := range slices.Concat(workspaceBindings, userBindings(projectPolicies[projectID])) {
+			roles[binding.Role] = true
 		}
 		for role := range roles {
 			projectRoles = append(projectRoles, store.ProjectRole{ProjectID: projectID, Role: role})
@@ -528,7 +522,7 @@ func (s *IssueService) CreateIssue(ctx context.Context, req *connect.Request[v1p
 	// The review starts before the workflow, whose approval check can create
 	// the rollout: a slot already in place holds it until the review is done.
 	if created {
-		startReview(ctx, s.profile, s.store, s.licenseService, s.bus, issue)
+		startReview(ctx, s.profile, s.store, s.bus, issue)
 	}
 	if created && !issue.Payload.GetDraft() {
 		issue, err = startIssueWorkflow(ctx, s.store, s.webhookManager, s.licenseService, s.bus, project, user.Name, user.Email, issue)
@@ -633,8 +627,7 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 
 		// Check if role grant workflow feature is enabled.
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_REQUEST_ROLE_WORKFLOW); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied,
-				errors.Errorf("role request requires approval workflow feature (available in Enterprise plan)"))
+			return nil, featureAccessError(err)
 		}
 
 		// Validate role grant fields.

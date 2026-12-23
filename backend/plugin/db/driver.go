@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"sync"
 	"time"
 
+	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common/log"
@@ -25,13 +24,6 @@ type InstanceMetadata struct {
 	Databases []*metadatapb.DatabaseSchemaMetadata
 	Metadata  *storepb.Instance
 }
-
-var (
-	driversMu sync.RWMutex
-	drivers   = make(map[storepb.Engine]driverFunc)
-)
-
-type driverFunc func() Driver
 
 // ConnectionConfig is the configuration for connections.
 type ConnectionConfig struct {
@@ -65,14 +57,13 @@ type QueryContext struct {
 	// Schema is the specific schema for the query.
 	// Mainly used for the search path of PostgreSQL.
 	Schema string
-	// Container is the specific container for the query.
-	// Mainly used for CosmosDB.
+	// Container is the container the query reads, on an engine whose queries
+	// name one. A driver takes it as the query's schema.
 	Container string
 	// Limit is the maximum row count returned. No limit enforced if limit <= 0
-	Limit         int
-	Explain       bool
-	OperatorEmail string
-	Option        *v1pb.QueryOption
+	Limit   int
+	Explain bool
+	Option  *v1pb.QueryOption
 	// SkipMasking skips data masking when the query is authorized by an access grant with unmask=true.
 	SkipMasking bool
 	// MaskingEnabled means the results will be masked. Masking finds the columns to mask
@@ -89,10 +80,6 @@ type QueryContext struct {
 
 // Driver is the interface for database driver.
 type Driver interface {
-	// General execution
-	// A driver might support multiple engines (e.g. MySQL driver can support both MySQL and TiDB),
-	// So we pass the dbType to tell the exact engine.
-	Open(ctx context.Context, dbType storepb.Engine, config ConnectionConfig) (Driver, error)
 	// Remember to call Close to avoid connection leak
 	Close(ctx context.Context) error
 	Ping(ctx context.Context) error
@@ -100,6 +87,8 @@ type Driver interface {
 	Execute(ctx context.Context, statement string, opts ExecuteOptions) (int64, error)
 	// Used for execute readonly SELECT statement
 	QueryConn(ctx context.Context, statement string, queryContext QueryContext) ([]*v1pb.QueryResult, error)
+	// QueryStream streams read-only query results in batches without materializing all rows.
+	QueryStream(ctx context.Context, statement string, queryContext QueryContext, stream odriver.ResultStream) error
 
 	// Sync schema
 	// SyncInstance syncs the instance metadata.
@@ -111,40 +100,10 @@ type Driver interface {
 	Dump(ctx context.Context, out io.Writer, dbMetadata *metadatapb.DatabaseSchemaMetadata) error
 }
 
-// TaskRunSessionReader is the capability a driver offers when its engine can
-// describe one of its own sessions by application_name, with the sessions it
-// blocks and the sessions blocking it (pg: pg_stat_activity and
-// pg_blocking_pids; cockroachdb: crdb_internal.cluster_queries and
-// crdb_internal.cluster_sessions).
-type TaskRunSessionReader interface {
-	TaskRunSession(ctx context.Context, applicationName string) (*v1pb.TaskRunSession, error)
-}
-
-// Register makes a database driver available by the provided type.
-// If Register is called twice with the same name or if driver is nil,
-// it panics.
-func Register(dbType storepb.Engine, f driverFunc) {
-	driversMu.Lock()
-	defer driversMu.Unlock()
-	if f == nil {
-		panic("db: Register driver is nil")
-	}
-	if _, dup := drivers[dbType]; dup {
-		panic(fmt.Sprintf("db: Register called twice for driver %s", dbType))
-	}
-	drivers[dbType] = f
-}
-
-// Open opens a database specified by its database driver type and connection config without verifying the connection.
-func Open(ctx context.Context, dbType storepb.Engine, connectionConfig ConnectionConfig) (Driver, error) {
-	driversMu.RLock()
-	f, ok := drivers[dbType]
-	driversMu.RUnlock()
-	if !ok {
-		return nil, errors.Errorf("db: unknown driver %v", dbType)
-	}
-
-	return f().Open(ctx, dbType, connectionConfig)
+// TaskRunApplicationName is the application name a task run's session
+// carries, which its activity is looked up by.
+func TaskRunApplicationName(taskRunUID int64) string {
+	return fmt.Sprintf("bytebase-taskrun-%d", taskRunUID)
 }
 
 // ExecuteOptions is the options for execute.
@@ -160,10 +119,14 @@ type ExecuteOptions struct {
 }
 
 func (o *ExecuteOptions) log(action string, entry *storepb.TaskRunLog) {
+	o.logAt(time.Now(), action, entry)
+}
+
+func (o *ExecuteOptions) logAt(t time.Time, action string, entry *storepb.TaskRunLog) {
 	if o == nil || o.CreateTaskRunLog == nil {
 		return
 	}
-	if err := o.CreateTaskRunLog(time.Now(), entry); err != nil {
+	if err := o.CreateTaskRunLog(t, entry); err != nil {
 		slog.Warn("failed to log "+action, log.BBError(err))
 	}
 }
@@ -196,22 +159,24 @@ func (o *ExecuteOptions) LogDatabaseSyncEnd(e string) {
 	})
 }
 
-// LogCommandExecute logs the execution of a command.
-func (o *ExecuteOptions) LogCommandExecute(commandRange *storepb.Range, commandText string) {
-	ce := &storepb.TaskRunLog_CommandExecute{}
+// LogCommandExecute logs the execution of a command that started at t.
+// groupedStatements is how many statements it stands for, or 0 when it is not a group.
+func (o *ExecuteOptions) LogCommandExecute(t time.Time, commandRange *storepb.Range, commandText string, groupedStatements int32) {
+	ce := &storepb.TaskRunLog_CommandExecute{GroupedStatements: groupedStatements}
 	if o != nil && o.LogCommandStatement {
 		ce.Statement = commandText
 	} else {
 		ce.Range = commandRange
 	}
-	o.log("command execute", &storepb.TaskRunLog{
+	o.logAt(t, "command execute", &storepb.TaskRunLog{
 		Type:           storepb.TaskRunLog_COMMAND_EXECUTE,
 		CommandExecute: ce,
 	})
 }
 
-func (o *ExecuteOptions) LogCommandResponse(affectedRows int64, allAffectedRows []int64, rerr string) {
-	o.log("command response", &storepb.TaskRunLog{
+// LogCommandResponse logs the response to a command that ended at t.
+func (o *ExecuteOptions) LogCommandResponse(t time.Time, affectedRows int64, allAffectedRows []int64, rerr string) {
+	o.logAt(t, "command response", &storepb.TaskRunLog{
 		Type: storepb.TaskRunLog_COMMAND_RESPONSE,
 		CommandResponse: &storepb.TaskRunLog_CommandResponse{
 			AffectedRows:    affectedRows,
@@ -235,11 +200,11 @@ func (o *ExecuteOptions) LogGhostMigrationEnd(rerr string) {
 	})
 }
 
-func (o *ExecuteOptions) LogRetryInfo(err error, retryCount int) {
+func (o *ExecuteOptions) LogRetryInfo(t time.Time, err error, retryCount int) {
 	if o == nil || o.CreateTaskRunLog == nil {
 		return
 	}
-	o.log("retry info", &storepb.TaskRunLog{
+	o.logAt(t, "retry info", &storepb.TaskRunLog{
 		Type: storepb.TaskRunLog_RETRY_INFO,
 		RetryInfo: &storepb.TaskRunLog_RetryInfo{
 			Error:          err.Error(),
@@ -249,11 +214,11 @@ func (o *ExecuteOptions) LogRetryInfo(err error, retryCount int) {
 	})
 }
 
-func (o *ExecuteOptions) LogTransactionControl(t storepb.TaskRunLog_TransactionControl_Type, rerr string) {
-	o.log("command transaction control", &storepb.TaskRunLog{
+func (o *ExecuteOptions) LogTransactionControl(t time.Time, control storepb.TaskRunLog_TransactionControl_Type, rerr string) {
+	o.logAt(t, "command transaction control", &storepb.TaskRunLog{
 		Type: storepb.TaskRunLog_TRANSACTION_CONTROL,
 		TransactionControl: &storepb.TaskRunLog_TransactionControl{
-			Type:  t,
+			Type:  control,
 			Error: rerr,
 		},
 	})

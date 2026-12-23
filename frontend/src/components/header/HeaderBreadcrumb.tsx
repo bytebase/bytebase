@@ -36,6 +36,7 @@ import {
   workspaceNamePrefix,
 } from "@/lib/resourceName";
 import { cn } from "@/lib/utils";
+import { planTitleKey } from "@/types/plan";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { ProjectCreateDialog } from "./ProjectCreateDialog";
 import {
@@ -54,22 +55,6 @@ export type HeaderBreadcrumbProps = {
   ) => void;
   onSelectProject?: NonNullable<ProjectSwitchPanelProps["onSelectProject"]>;
 };
-
-function planLabel(
-  t: (key: string) => string,
-  plan: PlanType
-): string | undefined {
-  switch (plan) {
-    case PlanType.FREE:
-      return t("subscription.plan.free.title");
-    case PlanType.TEAM:
-      return t("subscription.plan.team.title");
-    case PlanType.ENTERPRISE:
-      return t("subscription.plan.enterprise.title");
-    default:
-      return undefined;
-  }
-}
 
 function planVariant(
   plan: PlanType
@@ -98,9 +83,10 @@ export function WorkspaceSegment({
   const workspace = useWorkspace();
   const workspaceList = useWorkspaceList();
   const currentWorkspaceName = workspace?.name ?? "";
-  const { subscription } = useSubscription();
-  const currentPlan = subscription?.plan ?? PlanType.FREE;
-  const label = planLabel(t, currentPlan);
+  const { subscription, isSaaSMode } = useSubscription();
+  const currentPlan = subscription?.plan ?? PlanType.PLAN_TYPE_UNSPECIFIED;
+  const labelKey = planTitleKey(currentPlan, isSaaSMode);
+  const label = labelKey && t(labelKey);
   const hasMultiple = workspaceList.length > 1;
   const switchWorkspace = useSwitchWorkspace();
   const [open, setOpen] = useState(false);
@@ -139,10 +125,12 @@ export function WorkspaceSegment({
           appearance="secondary"
           size="sm"
           onClick={(event) => onSelectWorkspace(currentWorkspaceName, event)}
-          className="text-sm gap-x-1.5"
+          className="text-sm font-normal gap-x-1.5"
         >
           <Building2 className="size-4 text-control-light shrink-0" />
-          <span className="truncate max-w-40">{workspace?.title}</span>
+          <span className="truncate max-w-40" title={workspace?.title}>
+            {workspace?.title}
+          </span>
           {label && (
             <Badge
               variant={planVariant(currentPlan)}
@@ -159,10 +147,12 @@ export function WorkspaceSegment({
             const route = navigate.resolve({ name: WORKSPACE_ROUTE_LANDING });
             record(route.fullPath);
           }}
-          className="inline-flex items-center gap-x-1.5 rounded-xs px-2 py-1 text-sm font-medium text-control hover:bg-control-bg cursor-pointer no-underline"
+          className="inline-flex items-center gap-x-1.5 rounded-xs px-2 py-1 text-sm font-normal text-control hover:bg-control-bg cursor-pointer no-underline"
         >
           <Building2 className="size-4 text-control-light shrink-0" />
-          <span className="truncate max-w-40">{workspace?.title}</span>
+          <span className="truncate max-w-40" title={workspace?.title}>
+            {workspace?.title}
+          </span>
           {label && (
             <Badge
               variant={planVariant(currentPlan)}
@@ -284,7 +274,10 @@ export function ProjectSegment({
               className="min-w-0 text-sm gap-x-1.5"
             >
               <FolderKanban className="size-4 text-control-light shrink-0" />
-              <span className="truncate max-w-48" title={currentProject.title}>
+              <span
+                className="truncate max-w-48 font-semibold"
+                title={currentProject.title}
+              >
                 {currentProject.title}
               </span>
             </Button>
@@ -301,10 +294,13 @@ export function ProjectSegment({
                 });
                 record(resolvedRoute.fullPath);
               }}
-              className="inline-flex min-w-0 items-center gap-x-1.5 rounded-xs px-2 py-1 text-sm font-medium text-control hover:bg-control-bg cursor-pointer no-underline"
+              className="inline-flex min-w-0 items-center gap-x-1.5 rounded-xs px-2 py-1 text-sm font-normal text-control hover:bg-control-bg cursor-pointer no-underline"
             >
               <FolderKanban className="size-4 text-control-light shrink-0" />
-              <span className="truncate max-w-48" title={currentProject.title}>
+              <span
+                className="truncate max-w-48 font-semibold"
+                title={currentProject.title}
+              >
                 {currentProject.title}
               </span>
             </RouterLink>
@@ -326,7 +322,7 @@ export function ProjectSegment({
                   type="button"
                   appearance="secondary"
                   size="sm"
-                  className="min-w-0 text-sm gap-x-1.5 text-control-placeholder"
+                  className="min-w-0 text-sm font-normal gap-x-1.5 text-control-placeholder"
                 />
               )
             }
@@ -336,7 +332,9 @@ export function ProjectSegment({
             ) : (
               <>
                 <FolderKanban className="size-4 text-control-light shrink-0" />
-                <span className="truncate max-w-48">{t("project.select")}</span>
+                <span className="truncate max-w-48" title={t("project.select")}>
+                  {t("project.select")}
+                </span>
                 <ChevronDown className="size-3.5 shrink-0" />
               </>
             )}
@@ -344,7 +342,7 @@ export function ProjectSegment({
           <PopoverContent
             align="start"
             sideOffset={6}
-            className="w-[24rem] max-w-[calc(100vw-2rem)] p-0! py-3!"
+            className="w-[24rem] max-w-[calc(100vw-2rem)]"
           >
             <ProjectSwitchPanel
               currentProjectName={currentProjectName}

@@ -53,6 +53,11 @@ message Instance {
   // Whether the server compares database names as written, as SQL Server does
   // under a case-sensitive server collation.
   bool case_sensitive_database_names = 15;
+
+  // The MySQL family's foreign_key_checks as the admin data source's
+  // connection reads it at sync. Unset for other engines and before the
+  // instance's next sync.
+  optional bool mysql_foreign_key_checks = 16;
 }
 
 // InstanceRole is the API message for instance role.

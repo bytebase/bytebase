@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from "react";
 import { ColumnResizeHandle } from "@/components/ui/column-resize-handle";
+import { typography } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 
 function Table({ className, ...props }: ComponentPropsWithoutRef<"table">) {
@@ -45,7 +46,9 @@ function TableRow({ className, striped = true, ...props }: TableRowProps) {
     <tr
       data-striped={striped ? undefined : "false"}
       className={cn(
-        "border-b border-block-border transition-colors hover:bg-control-bg/60 data-[state=selected]:!bg-control-bg",
+        "border-b border-block-border transition-colors hover:bg-control-bg/60",
+        "data-[state=selected]:!bg-selected data-[state=selected]:hover:!bg-selected-hover",
+        "data-[state=selected]:[&>td:first-child]:inset-shadow-[3px_0_0] data-[state=selected]:[&>td:first-child]:inset-shadow-selected-text",
         !striped && "!bg-transparent",
         className
       )}
@@ -86,7 +89,8 @@ function TableHead({
   return (
     <th
       className={cn(
-        "h-10 px-4 py-2 text-left align-middle font-medium text-control-light",
+        "h-10 px-4 py-2 text-left align-middle text-control-light",
+        typography.groupLabel,
         sortable && "cursor-pointer select-none hover:text-control",
         resizable && "relative",
         className

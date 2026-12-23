@@ -15,7 +15,7 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { displayableInstantMs } from "@/utils/datetime";
-import type { DisplayItem, Section } from "./types";
+import type { DisplayItem, ReadStatement, Section } from "./types";
 
 // The full reading is offered only for an instant the formatters can render.
 const fullTime = (timeMs: number | undefined) => {
@@ -35,6 +35,9 @@ const MAX_HEIGHT = `${MAX_VISIBLE_ITEMS * ITEM_HEIGHT}px`;
 const INDEX_COLUMN_MIN_WIDTH = "24px";
 // Fits every relative time below 100 seconds ("+99.99s").
 const RELATIVE_TIME_COLUMN_MIN_CHARS = 7;
+// How much SQL an opened row draws. The browser lays out all of it, which takes
+// seconds for tens of megabytes and no visible time up to this length.
+const MAX_SHOWN_CHARS = 100_000;
 
 export interface SectionContentProps {
   section: Section;
@@ -61,6 +64,20 @@ const isOpen = (
 // begins with the line break that followed the previous statement.
 const trimBlankEdges = (statement: string): string =>
   statement.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
+
+// The SQL an opened row draws: all of it, or its beginning, which ends at a line
+// break unless a very long line would leave little to show.
+const readShownStatement = (
+  statement: ReadStatement
+): { sql: string; isCut: boolean } => {
+  const text = statement(MAX_SHOWN_CHARS + 1);
+  if (text.length <= MAX_SHOWN_CHARS) {
+    return { sql: trimBlankEdges(text), isCut: false };
+  }
+  const lineBreak = text.lastIndexOf("\n");
+  const end = lineBreak > MAX_SHOWN_CHARS / 2 ? lineBreak : MAX_SHOWN_CHARS;
+  return { sql: trimBlankEdges(text.slice(0, end)), isCut: true };
+};
 
 // A ref callback's body: track the element until React detaches it.
 const register = (
@@ -296,7 +313,8 @@ function EntryRow({
 }: EntryRowProps) {
   const { t } = useTranslation();
   const { statement, error } = item;
-  const showBlock = open && statement !== undefined;
+  const shown = open && statement ? readShownStatement(statement) : undefined;
+  const showBlock = shown !== undefined;
   const hasBothPayloads = statement !== undefined && error !== undefined;
   const lineIsStatement = statement !== undefined && error === undefined;
   // Unfolding must show something the line does not. With both payloads the
@@ -306,9 +324,15 @@ function EntryRow({
   // clamp verdict does not survive this component remounting.
   const isFoldable =
     hasBothPayloads ||
-    (lineIsStatement &&
-      (open || statement.trim() !== item.detail || isClamped));
-  const copyStatement = () => statement ?? "";
+    (lineIsStatement && (open || item.isStatementShortened || isClamped));
+  const copyStatement = () => statement?.() ?? "";
+  const groupLabel = item.groupedStatements ? (
+    <span className="text-control-light">
+      {t("task-run.log-viewer.statement-count", {
+        count: item.groupedStatements,
+      })}
+    </span>
+  ) : null;
 
   // The whole line toggles, the statement and the error included, so a reader
   // never has to learn which part of a row is live. The unfolded block does
@@ -328,7 +352,7 @@ function EntryRow({
       ref={(element) => (element ? registerRow(item.key, element) : undefined)}
       data-testid="task-run-log-row"
       className={cn(
-        "group flex items-start gap-x-2 py-0.5 hover:bg-control-bg",
+        "flex items-start gap-x-2 py-0.5 hover:bg-control-bg",
         indent ? "px-6" : "px-3",
         index > 0 && "border-block-border border-t",
         isFoldable && "cursor-pointer"
@@ -394,7 +418,9 @@ function EntryRow({
           <span className={cn("max-w-full py-1 break-words", item.detailClass)}>
             {item.detail}
           </span>
-        ) : showBlock ? null : (
+        ) : showBlock ? (
+          groupLabel && <span className="py-1">{groupLabel}</span>
+        ) : (
           <span
             ref={(element) =>
               element ? registerLine(item.key, element) : undefined
@@ -402,10 +428,11 @@ function EntryRow({
             data-log-payload="line"
             className={cn("max-w-full truncate py-1", item.detailClass)}
           >
+            {groupLabel && <>{groupLabel} · </>}
             {item.detail}
           </span>
         )}
-        {showBlock ? (
+        {shown ? (
           <div
             data-log-payload="block"
             className={cn(
@@ -417,13 +444,23 @@ function EntryRow({
               data-log-sql
               className="min-w-0 flex-1 py-1 whitespace-pre-wrap break-words"
             >
-              {trimBlankEdges(statement)}
+              {shown.sql}
+              {shown.isCut ? (
+                <span
+                  data-log-cut
+                  className="mt-2 block select-none text-control-light italic"
+                >
+                  {t("task-run.log-detail.statement-cut")}
+                </span>
+              ) : null}
             </span>
             {/* Sticky to the section's scroll box, so a statement taller than
                 the box keeps its copy control in reach while it scrolls. */}
             <span data-log-copy className="sticky top-1 shrink-0">
               <CopyButton
                 content={copyStatement}
+                size="sm"
+                label={t("common.copy-sql")}
                 className="bg-control-bg text-control-light hover:bg-control-bg-hover hover:text-control"
               />
             </span>
@@ -431,12 +468,6 @@ function EntryRow({
         ) : null}
       </div>
       <span className="ml-auto flex shrink-0 items-center gap-x-2">
-        {lineIsStatement && !showBlock ? (
-          <CopyButton
-            content={copyStatement}
-            className="bg-control-bg-hover text-control-light opacity-0 hover:text-control focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
-          />
-        ) : null}
         {item.duration ? (
           <span className="py-1 text-info tabular-nums">{item.duration}</span>
         ) : null}

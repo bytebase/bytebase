@@ -1,12 +1,12 @@
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
+import { createContextValues } from "@connectrpc/connect";
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { projectServiceClientConnect } from "@/api";
-import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
+import { silentContextKey } from "@/api/context-key";
 import { ProjectTable } from "@/components/ProjectTable";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
@@ -18,8 +18,6 @@ import { getListProjectFilter } from "@/stores/app/project";
 import { MAX_RECENT_PROJECT } from "@/stores/app/utils";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
-  BatchGetProjectsRequestSchema,
-  GetProjectRequestSchema,
   type Project,
   ProjectSchema,
   SearchProjectsRequestSchema,
@@ -29,6 +27,7 @@ import {
   storageKeyRecentProjects,
   workspaceCacheScope,
 } from "@/utils/storage-keys";
+import { celStringList } from "@/utils/v1/celLiteral";
 
 export interface ProjectPickerProps {
   onSelectProject: (
@@ -85,59 +84,25 @@ function readRecentNames(scope: string, email: string, excludedName: string) {
   }
 }
 
-function isUnavailableProject(error: unknown) {
-  return (
-    error instanceof ConnectError &&
-    (error.code === Code.NotFound || error.code === Code.PermissionDenied)
-  );
-}
-
 function staleRequestError() {
   const error = new Error("Project picker request is no longer current");
   error.name = "AbortError";
   return error;
 }
 
-async function fetchRecentProjects(
-  names: string[],
-  signal: AbortSignal,
-  isCurrent: () => boolean
-) {
-  const options = {
-    signal,
-    contextValues: createContextValues()
-      .set(ignoredCodesContextKey, [Code.NotFound, Code.PermissionDenied])
-      .set(silentContextKey, true),
-  };
-  if (!isCurrent()) throw staleRequestError();
-  try {
-    const response = await projectServiceClientConnect.batchGetProjects(
-      create(BatchGetProjectsRequestSchema, { names }),
-      options
-    );
-    return response.projects;
-  } catch (error) {
-    signal.throwIfAborted();
-    if (!isCurrent()) throw staleRequestError();
-    if (!isUnavailableProject(error)) throw error;
-    // A denied name fails the whole batch; individual fresh reads salvage the rest.
-    const projects = await Promise.all(
-      names.map(async (name) => {
-        signal.throwIfAborted();
-        if (!isCurrent()) throw staleRequestError();
-        try {
-          return await projectServiceClientConnect.getProject(
-            create(GetProjectRequestSchema, { name }),
-            options
-          );
-        } catch (error) {
-          if (isUnavailableProject(error)) return undefined;
-          throw error;
-        }
-      })
-    );
-    return projects.filter((project): project is Project => Boolean(project));
-  }
+async function fetchRecentProjects(names: string[], signal: AbortSignal) {
+  const response = await projectServiceClientConnect.searchProjects(
+    create(SearchProjectsRequestSchema, {
+      filter: `resource_id in ${celStringList(names.map(getProjectName))}`,
+      pageSize: names.length,
+      showDeleted: false,
+    }),
+    {
+      signal,
+      contextValues: createContextValues().set(silentContextKey, true),
+    }
+  );
+  return response.projects;
 }
 
 export function ProjectPicker(props: ProjectPickerProps) {
@@ -224,7 +189,7 @@ function ProjectPickerContent({
     const load = async () => {
       try {
         const projects = names.length
-          ? await fetchRecentProjects(names, controller.signal, isCurrent)
+          ? await fetchRecentProjects(names, controller.signal)
           : [];
         if (controller.signal.aborted || !isCurrent()) return;
         const byName = new Map(
@@ -421,19 +386,22 @@ function ProjectPickerContent({
         </div>
       </div>
       {recent.status === "error" ? (
-        <Alert variant="error" className="mb-2 shrink-0">
+        <Alert
+          variant="error"
+          className="mb-2 shrink-0"
+          actions={
+            <AlertActions>
+              <AlertRetryButton
+                onClick={() => {
+                  if (isCurrent()) setRecentAttempt((attempt) => attempt + 1);
+                }}
+              >
+                {t("common.retry")}
+              </AlertRetryButton>
+            </AlertActions>
+          }
+        >
           {t("project.picker.recent-error")}
-          <AlertActions>
-            <Button
-              size="sm"
-              appearance="outline"
-              onClick={() => {
-                if (isCurrent()) setRecentAttempt((attempt) => attempt + 1);
-              }}
-            >
-              {t("common.retry")}
-            </Button>
-          </AlertActions>
         </Alert>
       ) : null}
       <TabsPanel
@@ -474,13 +442,18 @@ function ProjectPickerContent({
         )}
       >
         {failed ? (
-          <Alert variant="error" className="mb-2 shrink-0">
+          <Alert
+            variant="error"
+            className="mb-2 shrink-0"
+            actions={
+              <AlertActions>
+                <AlertRetryButton onClick={retryAll}>
+                  {t("common.retry")}
+                </AlertRetryButton>
+              </AlertActions>
+            }
+          >
             {t("project.picker.load-error")}
-            <AlertActions>
-              <Button size="sm" appearance="outline" onClick={retryAll}>
-                {t("common.retry")}
-              </Button>
-            </AlertActions>
           </Alert>
         ) : null}
         <div

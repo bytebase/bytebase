@@ -15,5 +15,5 @@ test("uses disabled state selectors for a locked checked switch", () => {
   const control = screen.getByRole("switch", { name: "Sync all databases" });
   expect(control).toHaveAttribute("data-disabled");
   expect(control).toHaveClass("data-disabled:cursor-not-allowed");
-  expect(control).toHaveClass("data-disabled:data-[checked]:bg-accent/50");
+  expect(control).toHaveClass("data-disabled:data-[checked]:bg-indicator/50");
 });

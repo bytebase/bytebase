@@ -15,8 +15,10 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/neon"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 const (
@@ -86,7 +88,11 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *connect.Requ
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	activation := importActivation(s.licenseService.IsUnifiedInstanceLicense(ctx, workspaceID), s.licenseService.GetActivatedInstanceLimit(ctx, workspaceID))
+	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	activation := importActivation(policy.Unified(), policy.ActivatedInstanceLimit)
 	results := runImport(ctx, req.Msg, activation, importOperations{
 		resolve: resolve,
 		create: func(ctx context.Context, request *connect.Request[v1pb.CreateInstanceRequest]) (*connect.Response[v1pb.Instance], error) {
@@ -240,14 +246,13 @@ func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImp
 	create.Msg.ValidateOnly = false
 	instance, err := operations.create(ctx, create)
 	if err != nil {
-		// These codes are returned only by checks that run before the instance
-		// row is written. Any other failure may follow a committed write.
-		switch connect.CodeOf(err) {
-		case connect.CodeAlreadyExists, connect.CodeInvalidArgument, connect.CodeResourceExhausted, connect.CodePermissionDenied, connect.CodeNotFound:
-			return notCreated(instanceCreateError(err))
-		default:
+		// A failed quota check rolls back even after INSERT. Only a failed
+		// commit can leave the outcome of this synchronous create uncertain.
+		var commitErr *store.InstanceCommitError
+		if errors.As(err, &commitErr) {
 			return creationUnknown(err)
 		}
+		return notCreated(instanceCreateError(err))
 	}
 	return &v1pb.InstanceImportResult{Outcome: &v1pb.InstanceImportResult_Imported{Imported: instance.Msg}}
 }
@@ -264,7 +269,7 @@ func creationUnknown(err error) *v1pb.InstanceImportResult {
 	return &v1pb.InstanceImportResult{Outcome: &v1pb.InstanceImportResult_Failure{Failure: &v1pb.InstanceImportFailure{Status: status, CreationOutcome: v1pb.InstanceImportFailure_UNKNOWN}}}
 }
 
-// instanceCreateError maps a CreateInstance failure that precedes the write
+// instanceCreateError maps a CreateInstance failure that precedes commit
 // to the import error model. A connection failure keeps only its category:
 // driver messages can carry the host and user name.
 func instanceCreateError(err error) *connect.Error {
@@ -280,7 +285,12 @@ func instanceCreateError(err error) *connect.Error {
 	}
 	switch code := connect.CodeOf(err); code {
 	case connect.CodeResourceExhausted:
-		return newReasonError(code, reasonInstanceLimitExceeded, "The workspace instance or activated-instance limit has been reached. Remove instances that are no longer needed or raise the limit, then retry.", nil)
+		var metadata map[string]string
+		var limit *store.CapacityError
+		if errors.As(err, &limit) {
+			metadata = capacityMetadata(limit)
+		}
+		return newReasonError(code, reasonInstanceLimitExceeded, "The workspace instance or activated-instance limit has been reached. Free up capacity, then retry.", metadata)
 	case connect.CodeAlreadyExists:
 		return newReasonError(code, reasonInstanceIDExists, "This instance ID already exists. Check the existing instance or choose a different ID.", nil)
 	case connect.CodeNotFound:

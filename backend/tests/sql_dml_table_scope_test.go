@@ -171,7 +171,7 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 
 	// assertDeniedOn asserts the Query was denied on a specific resource. The denial
 	// is surfaced on the last result's permission_denied detail (not as a top-level
-	// error): queryRetryStopOnError attaches the access-check failure to the result's
+	// error): query.Env.Run attaches the access-check failure to the result's
 	// Error field and returns a nil top-level error. The result detail must name a
 	// resource containing wantResourceSubstr (e.g. ".../tables/t_other"), and no row
 	// must have been written (rows == 0).
@@ -375,6 +375,25 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		resp, qErr = runAs(token, "INSERT INTO public.b (id) VALUES (1); INSERT INTO public.b (id) VALUES (2);")
 		assertAllowed(t, resp, qErr)
 		ra.Equal(before+2, countRows(t, "public.b"), "both INSERTs should execute under the database-level grant")
+	})
+
+	// Each statement of a script is authorized on its own: the statements before
+	// a refused one run, and it and the ones after it do not.
+	t.Run("LaterStatementDenied", func(t *testing.T) {
+		ra := require.New(t)
+		email, token := newLimitedUser(t)
+		setProjectBindings(t, readBinding(email))
+
+		before := countRows(t, "public.t_granted")
+		resp, qErr := runAs(token, "SELECT count(*) FROM public.t_src; SELECT 2; INSERT INTO public.t_granted (id) VALUES (1); SELECT 4;")
+		assertDeniedOn(t, resp, qErr, dbFullName)
+		ra.Len(resp.Results, 3)
+		ra.Equal([]string{"bb.sql.dml"}, resp.Results[2].GetPermissionDenied().GetRequiredPermissions())
+		for _, allowed := range resp.Results[:2] {
+			ra.Empty(allowed.Error)
+			ra.Len(allowed.Rows, 1)
+		}
+		ra.Equal(before, countRows(t, "public.t_granted"), "the refused INSERT must not run")
 	})
 
 	// 8. Empty-target fail-safe fallback (SUP-222). The DML/DDL access check resolves

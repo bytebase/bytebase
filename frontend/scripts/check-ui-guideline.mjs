@@ -178,6 +178,18 @@ const rulesForToken = (token) => {
   }
   const utility = tailwindUtility(token);
   if (utility) {
+    if (/^text-(?:xl|[3-9]xl)(?:\/.*)?$/.test(utility)) {
+      rules.push("no-off-scale-type");
+    }
+    if (/^tracking-(?:tight|tighter|\[-.+\])$/.test(utility)) {
+      rules.push("no-negative-tracking");
+    }
+    if (
+      /(?:^|:)(?:sm|md|lg|xl|2xl):/.test(token) &&
+      /^text-(?:xs|sm|base|lg|2xl)(?:\/.*)?$/.test(utility)
+    ) {
+      rules.push("no-viewport-type");
+    }
     const bareRadius = /^rounded(?:-[trblse]{1,2})?$/.test(utility);
     const radiusMatch = utility.match(
       /^rounded(?:-[trblse]{1,2})?-(\[[^\]]+\]|\([^)]+\)|[a-z0-9.]+)$/
@@ -266,6 +278,141 @@ const scanTextPill = (node, path, counts) => {
   }
 };
 
+const alertTags = new Set(["Alert", "ProjectPageInfo", "WorkspacePageInfo", "NeonWarning"]);
+const portaledSurfaces = new Set([
+  "AgentPopoverContent",
+  "AlertDialogContent",
+  "DialogContent",
+  "PopoverContent",
+  "SheetContent",
+]);
+const operationSurfaces = new Set([
+  ...portaledSurfaces,
+  "ConfirmationPopover",
+  "ProjectPageLayout",
+  "WorkspacePageLayout",
+]);
+
+const scanAlertContract = (node, path, counts) => {
+  if (isSharedPrimitive(path)) return;
+  const name = getTagName(node.tagName);
+  if (name === "AlertActions") {
+    for (const token of attributeTokens(node, new Set(["className"]))) {
+      if (/^(?:flex-row-reverse|flex-nowrap|justify-(?:end|center|between)|(?:mt|ml|pl)-.+)$/.test(tailwindUtility(token))) {
+        addViolation(counts, path, "no-alert-action-layout-override", token);
+      }
+    }
+  }
+  if (name === "AlertActions" || name === "AlertRetryButton") {
+    // A sibling action row is outside the frame even if it follows an alert.
+    const element = ts.isJsxOpeningElement(node) ? node.parent : node;
+    const parent = element.parent;
+    if (ts.isJsxElement(parent) || ts.isJsxFragment(parent)) {
+      const previous = parent.children.slice(0, parent.children.indexOf(element))
+        .findLast((child) => !ts.isJsxText(child) || child.text.trim());
+      const sibling = previous && (ts.isJsxElement(previous) ? previous.openingElement : previous);
+      if (sibling && (ts.isJsxOpeningElement(sibling) || ts.isJsxSelfClosingElement(sibling)) &&
+          alertTags.has(getTagName(sibling.tagName)) &&
+          !attributeTokens(sibling, new Set(["appearance"])).includes("caption")) {
+        addViolation(counts, path, "no-detached-alert-actions", name);
+      }
+    }
+  }
+  if (name === "FormError") {
+    // Field validation can sit next to its input and be linked by aria-describedby.
+    if (node.attributes.properties.some((p) => ts.isJsxAttribute(p) && p.name.getText() === "id")) return;
+    const element = ts.isJsxOpeningElement(node) ? node.parent : node;
+    for (let parent = element.parent; parent && !ts.isFunctionLike(parent); parent = parent.parent) {
+      if (ts.isJsxAttribute(parent)) break;
+      if (!ts.isJsxElement(parent)) continue;
+      const surface = getTagName(parent.openingElement.tagName);
+      if (surface === "div") continue;
+      if (operationSurfaces.has(surface)) {
+        addViolation(counts, path, "no-standalone-form-error", surface);
+      }
+      break;
+    }
+    return;
+  }
+  if (!alertTags.has(name)) return;
+
+  const attributes = new Map();
+  for (const property of node.attributes.properties) {
+    if (!ts.isJsxAttribute(property)) continue;
+    const value = property.initializer;
+    attributes.set(property.name.getText(), value && ts.isJsxExpression(value) ? value.expression : value);
+  }
+  const appearance = attributes.get("appearance");
+  const role = attributes.get("role");
+  const announcesAlert = !role || (ts.isStringLiteralLike(role) && role.text === "alert");
+  const caption = appearance && ts.isStringLiteralLike(appearance) && appearance.text === "caption";
+  if (caption && attributes.has("actions")) {
+    addViolation(counts, path, "no-caption-alert-actions", "actions");
+  }
+  if (attributes.get("showIcon")?.kind === ts.SyntaxKind.FalseKeyword) {
+    addViolation(counts, path, "no-hidden-alert-icon", "showIcon");
+  }
+  for (let parent = node.parent; parent && !ts.isFunctionLike(parent); parent = parent.parent) {
+    if (!ts.isJsxElement(parent)) continue;
+    const tag = getTagName(parent.openingElement.tagName);
+    // A popup renders outside the action row that owns its trigger.
+    if (portaledSurfaces.has(tag)) break;
+    if (tag === "AlertActions") {
+      addViolation(counts, path, "no-alert-in-actions", "AlertActions");
+      break;
+    }
+  }
+  const scanCopy = (element) => {
+    for (const token of attributeTokens(element, new Set(["className"]))) {
+      if (token.includes("[&")) continue;
+      const utility = tailwindUtility(token);
+      if (/^(?:max-h|line-clamp)-(?!none$)/.test(utility)) {
+        addViolation(counts, path, "no-alert-height-limit", token);
+      }
+      if (/^text-(?:info|warning|error)(?:[-/]|$)/.test(utility)) {
+        addViolation(counts, path, "no-alert-color-override", token);
+      }
+    }
+  };
+  scanCopy(node);
+
+  // Follow inline JSX through fragments and conditionals, not through props
+  // owned by another component or the contents of a portal.
+  const visitSlot = (child, actions = false) => {
+    const visit = (item) => visitSlot(item, actions);
+    if (!ts.isJsxElement(child) && !ts.isJsxSelfClosingElement(child)) {
+      ts.forEachChild(child, visit);
+      return;
+    }
+    const element = ts.isJsxElement(child) ? child.openingElement : child;
+    const tag = getTagName(element.tagName);
+    if (actions) {
+      if (tag !== "AlertActions") addViolation(counts, path, "require-alert-actions", tag);
+      return;
+    }
+    if (portaledSurfaces.has(tag)) return;
+    const roles = attributeTokens(element, new Set(["role"]));
+    if (alertTags.has(tag) || (announcesAlert && roles.includes("alert"))) {
+      addViolation(counts, path, "no-nested-alert", tag);
+      return;
+    }
+    if (tag === "AlertActions" || tag === "button" || tag.endsWith("Button") ||
+        tag === "AgentPrimaryAction" || tag === "AgentPrimaryActionLink" || roles.includes("button")) {
+      addViolation(counts, path, "no-alert-action-children", tag);
+      return;
+    }
+    if (["p", "pre", "span", "div", "strong", "b", "em", "code", "ul", "ol", "li"].includes(tag)) scanCopy(element);
+    if (ts.isJsxElement(child)) child.children.forEach(visit);
+  };
+  const actions = attributes.get("actions");
+  if (actions && !caption) visitSlot(actions, true);
+  for (const prop of ["title", "description"]) {
+    const copy = attributes.get(prop);
+    if (copy) visitSlot(copy);
+  }
+  if (ts.isJsxOpeningElement(node)) node.parent.children.forEach((child) => visitSlot(child));
+};
+
 const scanLiteralColor = (node, path, counts) => {
   if (!ts.isPropertyAssignment(node)) return;
   const propertyName = ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)
@@ -338,6 +485,7 @@ export function scanSource(source, path) {
       scanSheetWidth(node, path, counts);
       scanButtonDimensions(node, path, counts);
       scanTextPill(node, path, counts);
+      scanAlertContract(node, path, counts);
     }
     scanLiteralColor(node, path, counts);
     scanInlineRadius(node, path, counts);

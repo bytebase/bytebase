@@ -287,8 +287,6 @@ func (s *Store) UpdateWorkloadIdentity(ctx context.Context, wi *WorkloadIdentity
 	}
 	updated.Config = &config
 
-	s.userEmailCache.Remove(wi.Email)
-
 	return &updated, nil
 }
 

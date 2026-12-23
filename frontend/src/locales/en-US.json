@@ -86,10 +86,42 @@
       "unknown": "Outcome unknown",
       "verifying": "Request status unverified"
     },
+    "approval-rule-draft": {
+      "append-warning": "New rules are appended. Earlier matching rules may take precedence.",
+      "applied": "Applied to draft",
+      "apply": "Apply to draft",
+      "changes_one": "{{count}} field changed",
+      "changes_other": "{{count}} fields changed",
+      "current-form": "Current form",
+      "edit-note": "Updates this rule in place. Other rules and rule order stay unchanged.",
+      "expressions": "View condition expressions",
+      "field": "Field",
+      "handoff-note": "Opening or applying a draft does not save the rule.",
+      "health-candidate-not-checked": "The draft rule was not checked.",
+      "health-duplicate-condition": "Rule {{rulePosition}} \"{{ruleTitle}}\" has the same condition as earlier rule {{earlierRulePosition}} \"{{earlierRuleTitle}}\" and would not be reached.",
+      "health-empty-condition": "Rule {{rulePosition}} \"{{ruleTitle}}\" would be skipped because its condition is empty.",
+      "health-partial": "Partial check: {{checkedRules}} rules checked. Unchecked rules may have additional issues.",
+      "health-shadowed-by-catch-all": "Rule {{rulePosition}} \"{{ruleTitle}}\" would not be reached because earlier rule {{earlierRulePosition}} \"{{earlierRuleTitle}}\" matches every request of this type.",
+      "health-warning-title": "Review rule behavior",
+      "inactive": "This draft is no longer available. Ask Agent to prepare it again.",
+      "incomplete": "Incomplete condition",
+      "no-approval-title": "No approval required",
+      "no-approval-warning": "This rule requires no approval for matching requests.",
+      "no-changes": "This draft matches the current form. There are no changes to apply.",
+      "open": "Open approval rule draft",
+      "opened": "Draft opened",
+      "proposed": "Proposed",
+      "source": "Request type",
+      "steps": "Approval steps",
+      "unavailable": "Couldn't apply this draft. The editor, permissions, or configuration may have changed. Review the current form and ask Agent to prepare it again.",
+      "unsaved": "Not saved. Review the rule before selecting Create.",
+      "unsaved-edit": "Not saved. Review the changes before selecting Update."
+    },
     "archive-all-chats": "Archive all chats",
     "archive-all-chats-confirmation": "Archive all chats ({{count}})?",
     "archive-chat": "Archive chat",
     "archive-chat-confirmation": "Archive this chat?",
+    "archive-chat-consequences": "Permanently discards queued follow-ups and SQL-fix drafts. Pending runs or approvals may end.",
     "archived-only-chats": "View archived chats",
     "args": "Args",
     "assistant-title": "AI Assistant",
@@ -176,9 +208,13 @@
     "delete-all-chats-confirmation": "Delete all archived chats ({{count}})? This action cannot be undone.",
     "delete-chat": "Delete chat",
     "delete-chat-confirmation": "Are you sure you want to delete this chat? This action cannot be undone.",
+    "delete-chat-title": "Delete \"{{title}}\"?",
     "diagnostic-help": {
       "ask-agent": "Ask Agent",
       "scope-mismatch": "This diagnostic chat is bound to its original resource. Open a new help request for another resource."
+    },
+    "draft-handoff": {
+      "retry-hint": "Couldn't open or apply this draft. Check the current page and permissions, then try again."
     },
     "empty-chat": {
       "project-heading": "How can I help with this project?",
@@ -269,10 +305,10 @@
         "workspace": "All workspace databases"
       },
       "semantic-type-choice": {
-        "create": "Create a custom masking type…",
-        "create-description": "Prepare a new semantic type with your masking settings.",
-        "create-placeholder": "Describe how values should be masked",
-        "question": "Which semantic type should mask these columns?"
+        "create": "Create a custom semantic type…",
+        "create-description": "Prepare a new semantic type to tag sensitive columns.",
+        "create-placeholder": "Describe the data this type identifies",
+        "question": "Which semantic type should this rule match?"
       },
       "unmask-method": {
         "exemption": "Masking exemption",
@@ -309,6 +345,7 @@
       "open": "Open rule draft",
       "opened": "Opened rule draft",
       "queue": {
+        "check-failed": "Couldn't verify the masking rule drafts. Try again.",
         "editing": "Editing",
         "needs-recheck": "Masking rules or semantic types changed. Recheck drafts before continuing.",
         "pending": "Pending",
@@ -327,7 +364,6 @@
     "other-chats": "Other chats",
     "pending-choose-hint": "Select an option, then click Reply.",
     "pending-confirm-hint": "Please confirm or cancel above",
-    "pending-input-hint": "Please provide input above",
     "permission": {
       "after": "After",
       "before": "Before",
@@ -409,6 +445,7 @@
     "rename-chat": "Rename",
     "rename-chat-placeholder": "Enter chat name",
     "reply": "Reply",
+    "reply-placeholder": "Type your answer",
     "request-failed": "The assistant couldn't complete this request.",
     "request-stopped-by-user": "Request stopped by user",
     "request-stopped-retry-hint": "An action already sent may still complete. Check its status before retrying.",
@@ -478,20 +515,42 @@
       "busy": "Wait for this diagnostic to finish before applying the suggestion.",
       "checked-sql": "Checked SQL",
       "loading": "Loading the original SQL editor...",
+      "open-failed": "Could not open the original change. No SQL was changed.",
+      "open-original": "Open original change",
       "original-unavailable": "The original SQL is no longer available in this tab. Start a new diagnosis from the problem.",
       "permission-denied": "You don't have permission to edit this SQL.",
       "proposed-sql": "Proposed SQL",
+      "read-only-suggestion": "Read-only suggestion",
       "readonly": "This SQL is read-only.",
       "review": "Review SQL fix",
       "review-current": "Review current SQL",
-      "stale": "SQL changed since this fix was prepared. Review the current SQL before preparing a new fix.",
+      "stale": "This fix no longer matches the current SQL change. Review the current SQL before preparing a new fix.",
+      "stale-reasons": {
+        "context-mismatch": "Cannot apply: this fix belongs to a different plan or editor context.",
+        "revision-mismatch": "Cannot apply: this fix was prepared from a different SQL revision.",
+        "spec-mismatch": "Cannot apply: the SQL change used to prepare this fix no longer matches the current editor.",
+        "sql-mismatch": "Cannot apply: the current SQL differs from the SQL used to prepare this fix.",
+        "targets-mismatch": "Cannot apply: this fix's target databases do not match the current change."
+      },
       "unavailable": "The original SQL editor is unavailable. Return to the original change to apply this suggestion.",
       "unsaved-checks": "Unsaved SQL checks",
-      "unsaved-only": "Unsaved draft only"
+      "unsaved-only": "Unsaved draft only",
+      "view-suggestion": "View suggestion"
+    },
+    "sql-review": {
+      "applied": "Applied to editor",
+      "apply": "Apply to editor",
+      "autosave": "Applying updates the editor and may save the query through normal autosave. It does not run the query.",
+      "not-run": "Query not run.",
+      "review-correction": "Review SQL fix",
+      "review-proposal": "{{action}} ({{proposal}})",
+      "review-rewrite": "Review rewrite",
+      "sql-proposal": "SQL {{number}}"
     },
     "stop": "Stop",
     "storage": {
       "free-and-retry": "Free space and retry",
+      "free-description": "This may remove other saved chats and their drafts, messages, and recovery details from this browser, including other accounts and workspaces. The current chat is kept, but query-result previews may be cleared. Chats currently in use and protected unreadable API recovery evidence are kept.",
       "free-failed": "Could not free enough space. Close other Agent tabs or end active runs, then try again.",
       "free-title": "Remove other saved Agent chats?",
       "full": "Agent history storage is full.",
@@ -708,14 +767,7 @@
   "banner": {
     "external-url": "Bytebase has not configured --external-url",
     "license-expired": "Your license for {{plan}} has expired on {{expireAt}}.",
-    "license-expires": "Your license for {{plan}} will expire in {{days}} days on {{expireAt}}.",
-    "trial-expires": "Your free trial for {{plan}} will expire in {{days}} days on {{expireAt}}."
-  },
-  "bbkit": {
-    "confirm-button": {
-      "cannot-undo": "You cannot undo this action.",
-      "sure-to-delete": "Are you sure you want to delete this?"
-    }
+    "license-expires": "Your license for {{plan}} will expire in {{days}} days on {{expireAt}}."
   },
   "cel": {
     "agent-help": {
@@ -729,6 +781,8 @@
       "mode-raw": "raw CEL",
       "mode-selector": "selector",
       "no-attributes": "none",
+      "retry-raw": "Retry raw CEL",
+      "retry-selector": "Retry selector",
       "selector-instructions": "Prefer selector-compatible CEL. Supported fields, value types, and operation templates (example literals are placeholders): {{capabilities}}. Combine conditions with &&, ||, and parentheses. For selector output, do not transform fields (such as lowerAscii()), compare fields with each other, use arbitrary functions, or return standalone constants or raw CEL. For case-insensitive matching, use an equivalent matches() pattern only if supported. If the request cannot be represented, explain the limitation and ask how to proceed without changing its meaning. Only offer raw CEL if allowed: {{allowRaw}}.",
       "starter": "Help me write a CEL condition for this editor. Ask clarifying questions first, one at a time. Mode: {{mode}}. Available attributes: {{attributes}}. Use only these attributes and do not inspect data or run queries. When ready, explain the condition and provide exactly one fenced `cel` block. Do not claim it is applied or saved; I will review before applying.",
       "unsaved": "Applying replaces the current expression in this unsaved editor. It does not save the rule."
@@ -767,6 +821,7 @@
   "common": {
     "Default": "Default",
     "access-denied": "Access denied",
+    "action-outcome-unknown": "The operation may have completed. Refresh this page before trying again.",
     "action-required": "Action Required",
     "actions": "Actions",
     "activated": "Activated",
@@ -791,7 +846,6 @@
     "bypassed": "Bypassed",
     "cancel": "Cancel",
     "canceled": "Canceled",
-    "cannot-undo-this-action": "You cannot undo this action",
     "catalog": "Catalog",
     "changelog": "Changelog",
     "classification-level": "Classification Level",
@@ -805,15 +859,30 @@
     "configure": "Configure",
     "configure-now": "Configure now",
     "confirm": "Confirm",
-    "confirm-archive": "Archive Resource?",
-    "confirm-delete": "Delete Resource?",
     "confirm-to-revert": "Discard your changes?",
     "continue-anyway": "Continue anyway",
     "copied": "Copied",
     "copy": "Copy",
     "copy-all": "Copy all",
+    "copy-code": "Copy code",
+    "copy-document": "Copy document",
+    "copy-email": "Copy email",
     "copy-failed": "Copy failed",
+    "copy-file-contents": "Copy file contents",
+    "copy-file-path": "Copy file path",
+    "copy-format": "Choose copy format",
     "copy-link": "Copy link",
+    "copy-message": "Copy message",
+    "copy-password": "Copy password",
+    "copy-resource-id": "Copy resource ID",
+    "copy-resource-name": "Copy resource name",
+    "copy-row": "Copy row as JSON",
+    "copy-schema": "Copy schema",
+    "copy-secret": "Copy secret",
+    "copy-sql": "Copy SQL",
+    "copy-token": "Copy token",
+    "copy-value": "Copy value",
+    "copy-workspace-id": "Copy workspace ID",
     "create": "Create",
     "created": "Created",
     "created-at": "Created",
@@ -911,6 +980,7 @@
     "members": "Members",
     "members_one": "Member",
     "members_other": "Members",
+    "merge": "Merge",
     "minutes": "Minutes",
     "missing-permission": "Missing required permissions",
     "missing-required-permission": "Missing required permissions {{permissions}}",
@@ -1078,6 +1148,17 @@
     "resend-in": "Resend in {{seconds}}s"
   },
   "custom-approval": {
+    "agent-draft": {
+      "changed": "Approval configuration changed. Review the current rules and prepare a fresh draft before saving.",
+      "draft-with-agent": "Draft with Agent",
+      "help-prompt": "Help me set up approval for {{source}}. Explain what this controls, then guide me one step at a time.",
+      "help-unavailable": "Agent help is unavailable for this draft. Try again when the conversation is ready.",
+      "refine-prompt": "Help me improve this unsaved approval rule for {{source}}. Use the current form and our conversation, and ask only about what is still unclear.",
+      "refine-with-agent": "Refine with Agent",
+      "save-failed": "Unable to save this approval rule. Review the draft and try again.",
+      "saving": "Saving...",
+      "uncertain": "The save outcome could not be verified. Refresh approval settings and review a fresh draft before saving again."
+    },
     "approval-flow": {
       "fallback-rules": "Fallback Rules",
       "fallback-rules-hint": "Fallback rules are evaluated from top to bottom only when no source-specific rule matches.",
@@ -1105,6 +1186,8 @@
         "presets-title": "Presets"
       }
     },
+    "delete-rule-title": "Delete approval rule \"{{name}}\"?",
+    "editor-owner-changed": "Your account or workspace changed. Reopen the editor and review the current approval rules before saving.",
     "issue-review": {
       "and-n-other-users": "{{names}} and {{count}} other users",
       "approved-by": "Approved by",
@@ -1121,6 +1204,11 @@
       "rejected-issue": "rejected issue",
       "retry-approval-finding": "Retry",
       "self-approval-not-allowed": "Self-approval is not allowed in this project. So you cannot approve your own issue."
+    },
+    "reviewers": {
+      "ask-agent": "Who can review?",
+      "help-prompt": "Show me who can review in these approval flows. Guide me one step at a time.",
+      "help-unavailable": "The reviewer lookup could not be started. Try again."
     },
     "risk": {
       "description": "Risk assessment automatically evaluates database changes and assigns risk levels based on the type of operation being performed.",
@@ -1282,6 +1370,8 @@
       "available-files-description": "Select files to import as new revisions",
       "content-preview": "Content Preview",
       "delete-confirm-dialog": "This will delete these applied revisions and the database schema will not be changed. This action cannot be undone.",
+      "delete-description": "Delete {{count}} revision records from Bytebase. This does not change the database.",
+      "delete-status-unverified": "The delete outcome could not be verified. Verify revision status before trying Delete again.",
       "drag-drop-or-click": "Drag and drop files here, or click to select",
       "filename": "Filename",
       "files-already-imported": "Already Imported",
@@ -1307,7 +1397,8 @@
       "upload-files": "Upload Files",
       "upload-files-description": "Upload SQL files from your local computer to create database revisions",
       "uploaded-files": "Uploaded Files",
-      "version-already-exists": "This version already exists in the database"
+      "version-already-exists": "This version already exists in the database",
+      "versioned-delete-description": "Delete {{count}} migration ledger entries? Removing a versioned revision can make previously applied SQL eligible to run again."
     },
     "row-count-est": "Row count est.",
     "row-count-estimate": "Row count estimate",
@@ -1322,7 +1413,6 @@
     "sync-complete-for-instance": "Sync complete for instance '{{0}}'",
     "sync-database": "Sync Database",
     "sync-schema": {
-      "copy-schema": "Copy schema",
       "description": "Bytebase supports synchronizing a schema to one or multiple target databases. (MySQL, PostgreSQL, Oracle, MSSQL, TiDB only)",
       "generated-ddl-statement": "Generated DDL statement",
       "message": {
@@ -1347,9 +1437,10 @@
     "sync-status": "Sync status",
     "sync-status-failed": "Sync failed",
     "transfer-project": "Transfer Project",
+    "transfer-source-changed": "Database ownership changed. Close this review and select the databases again.",
     "unassign": "Unassign",
-    "unassign-alert-description": "The selected databases will be removed from the project",
     "unassign-alert-title": "Unassign databases",
+    "unassign-review-description": "Move {{count}} databases to {{project}}. The source project's policies no longer govern these databases; the destination project's policies apply. This does not delete the databases.",
     "unique": "Unique",
     "visible": "Visible"
   },
@@ -1357,6 +1448,7 @@
     "condition": {
       "self": "Condition"
     },
+    "delete-description": "This deletes the database selector, not the databases it matches.",
     "delete-group": "Delete the database group {{name}}",
     "load-database-failed": "Failed to load databases",
     "matched-databases": "Matched databases",
@@ -1401,7 +1493,7 @@
     "project-instance-synced-title": "Database connected",
     "project-instance-syncing-description": "This may take a few seconds to a few minutes. You can refresh this page later.",
     "project-instance-syncing-empty": "Databases are still syncing. Refresh this page in a moment to see them here.",
-    "project-instance-syncing-title": "Databases from <instance></instance> are syncing.",
+    "project-instance-syncing-title": "Databases from <instance /> are syncing.",
     "schema": {
       "default": "Default schema"
     },
@@ -1445,6 +1537,7 @@
     "unexpected-error-description": "An unexpected error occurred while displaying this page. Refreshing usually fixes it; if it keeps happening, please report the issue to your administrator."
   },
   "export-data": {
+    "all-rows": "All rows",
     "destination": {
       "download": "Download",
       "self": "Destination",
@@ -1634,7 +1727,9 @@
   "identity-provider": {
     "attributes-description": "The following attributes were returned from the matched directory entry. Use these exact attribute names in the user information field mapping.",
     "claims-description": "The following claims were returned by the identity provider. This information can help you configure field mappings.",
-    "delete-warning": "Are you sure you want to delete this identity provider? Users who signed up via this SSO will not be able to sign in with it anymore. If password sign-in is disabled in your workspace settings, these users may be locked out completely.",
+    "delete-description": "Users will no longer be able to sign in through this provider. Other configured sign-in methods are unchanged.",
+    "delete-last-signin-path": "Enable another sign-in method before deleting this provider.",
+    "delete-title": "Delete identity provider \"{{name}}\"?",
     "identity-provider-create-failed": "Failed to create identity provider",
     "identity-provider-created": "Identity provider created successfully",
     "identity-provider-delete-failed": "Failed to delete identity provider",
@@ -1670,6 +1765,7 @@
       }
     },
     "archive-instance-instance-name": "Archive instance '{{0}}'?",
+    "archive-preserves-databases": "Physical databases are not deleted.",
     "archived-instances-will-not-be-displayed": "Archived instances will not be displayed.",
     "ask-agent": "Need help? Ask Agent",
     "ask-agent-about-error": "Ask Agent about this error",
@@ -1871,7 +1967,7 @@
     "filter-instance-name": "Filter instance name",
     "find-gcp-project-id": "To find GCP Project ID, see",
     "find-gcp-project-id-and-instance-id": "To find GCP Project ID and instance ID, see",
-    "force-archive-description": "Force to archive. All databases will be unassigned.",
+    "force-archive-review": "Move assigned databases to Unassigned",
     "gcp-endpoint-tip": "Optional. Overrides the default Google API endpoint, e.g. with a Private Service Connect endpoint like {{example}}.",
     "gcp-endpoint-toggle": "Set a custom API endpoint",
     "grants": "Grants",
@@ -1985,9 +2081,6 @@
           "interval-title_one": "Set sync interval for {{count}} row",
           "interval-title_other": "Set sync interval for {{count}} rows",
           "remove": "Remove from import",
-          "remove-body": "You can re-select them in the Select branches step.",
-          "remove-title_one": "Remove {{count}} row from the import?",
-          "remove-title_other": "Remove {{count}} rows from the import?",
           "set-environment": "Set environment",
           "set-interval": "Set sync interval",
           "use-shared": "Use shared settings",
@@ -2000,11 +2093,10 @@
         "empty-needs": "Nothing needs input.",
         "footer-needs_one": "{{count}} instance needs input above",
         "footer-needs_other": "{{count}} instances need input above",
-        "footer-over": "{{instances}} over the instance limit",
-        "group-select-label": "Select rows from Neon project {{project}}",
+        "footer-over": "{{instances}} over the limit",
         "interval": "Scheduled sync interval",
         "limit": {
-          "over": "{{instances}} over the limit. Remove rows, or raise the limit in Settings, Subscription.",
+          "over": "{{instances}} over the limit. Remove rows to continue.",
           "title": "Instance limit",
           "unlimited": "Your plan has no instance limit.",
           "usage": "{{count}} of {{capacity}} remaining"
@@ -2016,8 +2108,6 @@
           "name-title": "Enter an instance name for {{id}}",
           "password-title": "Enter the password for role {{role}} on {{name}}",
           "role-body": "Databases have different owners ({{owners}}).",
-          "role-label_one": "Role for this {{count}} instance",
-          "role-label_other": "Role for these {{count}} instances",
           "role-title": "Choose a connection role for {{names}}",
           "title_one": "{{count}} instance needs your input before import",
           "title_other": "{{count}} instances need your input before import",
@@ -2049,7 +2139,8 @@
         "title_other": "Configure {{count}} instances"
       },
       "confirm": {
-        "instances-value": "{{instances}} from {{projects}}.",
+        "instances-value_one": "{{count}} PostgreSQL instance from the Neon project's default branch.",
+        "instances-value_other": "{{count}} PostgreSQL instances, one per Neon project's default branch.",
         "remain": "If an entry fails, instances already created are kept.",
         "sync-all-scheduled": "Scheduled sync. Databases appear after the first sync.",
         "sync-manual_one": "{{count}} manual sync only.",
@@ -2066,7 +2157,7 @@
           "key-empty": "Enter a Neon API key.",
           "key-invalid": "Neon rejected this API key. Check that it is valid and has not expired.",
           "other-body": "The request failed. Try again.",
-          "other-title": "Bytebase could not list branches",
+          "other-title": "Bytebase could not list Neon projects",
           "permission-body": "Your Bytebase role cannot create instances in {{destination}}.",
           "permission-title": "You cannot add instances to this destination",
           "project-id-invalid": "Enter a valid Neon project ID.",
@@ -2078,7 +2169,7 @@
           "unavailable-body": "The request timed out or Neon is temporarily unavailable. Try again in a moment.",
           "unavailable-title": "Neon did not respond"
         },
-        "find": "Find branches",
+        "find": "Find Neon projects",
         "finding": "Contacting Neon…",
         "project-id": "Neon project ID",
         "project-id-help": "Required for project-scoped keys.",
@@ -2086,8 +2177,6 @@
         "try-again": "Try again"
       },
       "count": {
-        "branches_one": "{{count}} branch",
-        "branches_other": "{{count}} branches",
         "entries_one": "{{count}} entry",
         "entries_other": "{{count}} entries",
         "instances_one": "{{count}} instance",
@@ -2096,8 +2185,6 @@
         "more-instances_other": "{{count}} more instances",
         "neon-projects_one": "{{count}} Neon project",
         "neon-projects_other": "{{count}} Neon projects",
-        "postgres-instances_one": "{{count}} PostgreSQL instance",
-        "postgres-instances_other": "{{count}} PostgreSQL instances",
         "rows-selected_one": "{{count}} row selected",
         "rows-selected_other": "{{count}} rows selected"
       },
@@ -2164,24 +2251,24 @@
         },
         "failed": {
           "choose-database": "Choose database",
-          "database-error": "Database {{database}} no longer exists on this branch.",
+          "database-error": "Database {{database}} no longer exists on the default branch.",
           "database-help": "Choose another database.",
           "description": "Fix the issues below and retry.",
           "id-error": "Instance ID {{id}} already exists.",
           "id-help": "Choose a different instance ID.",
           "id-scope": "Must be unique in {{destination}}.",
           "limit-error": "Workspace instance limit reached.",
-          "limit-help": "Remove unused instances or raise the limit in Settings > Subscription, then retry.",
+          "limit-help": "Remove unused instances to free up space, then retry.",
           "limit-title_one": "{{count}} entry: instance limit reached",
           "limit-title_other": "{{count}} entries: instance limit reached",
           "other-help": "Retry as is, or change this entry's settings first.",
-          "password-error": "Neon could not return the password for role {{role}} on this branch.",
+          "password-error": "Neon could not return the password for role {{role}}.",
           "password-help": "Enter the password to retry.",
           "ready": "Ready to retry.",
           "retry-none": "Retry fixed entries",
           "retry_one": "Retry {{count}} entry",
           "retry_other": "Retry {{count}} entries",
-          "role-error": "Role {{role}} no longer exists on this branch.",
+          "role-error": "Role {{role}} no longer exists on the default branch.",
           "role-help": "Choose another role."
         },
         "open-list": "Open instance list",
@@ -2246,22 +2333,21 @@
         "off": "Off"
       },
       "leave": {
-        "body": "Your branch selections and configuration will be discarded.",
+        "body": "Your selected Neon projects and configuration will be discarded.",
         "confirm": "Leave setup",
         "title": "Leave Neon setup?"
       },
       "limit-reached": {
-        "body": "Your plan cannot add more instances. Remove instances you no longer need, or raise the limit in Settings, Subscription.",
+        "body": "Remove unused instances to free up space, then retry.",
         "title": "Workspace instance limit reached"
       },
       "method": {
-        "discover": "Discover branches with a Neon API key",
-        "discover-help": "Select and import one or more branches at once.",
+        "discover": "Import projects from Neon",
+        "discover-help": "Use a Neon API key to list your projects and import each project's default branch.",
         "manual": "Enter connection details",
-        "manual-help": "Connect a single branch by connection string or host.",
+        "manual-help": "Connect any Neon branch manually with a connection string or host.",
         "title": "Setup method"
       },
-      "neon-project": "Neon project",
       "optional": "(optional)",
       "password-for": "Password for {{role}}",
       "reason": {
@@ -2270,14 +2356,14 @@
         "connection-auth-failed": "The database rejected this role and password.",
         "connection-failed": "Bytebase could not connect with these settings.",
         "connection-unreachable": "Bytebase could not reach the database endpoint in time.",
-        "database-not-found": "The initial connection database no longer exists on this branch.",
+        "database-not-found": "The initial connection database no longer exists on the default branch.",
         "destination-not-found": "The destination no longer exists.",
         "endpoint-unavailable": "No direct read-write endpoint",
-        "inspection-failed": "Neon returned an error while this branch was inspected",
+        "inspection-failed": "Neon returned an error while inspecting this project",
         "instance-id-exists": "This instance ID already exists.",
         "instance-limit": "The workspace reached its instance limit.",
         "key-invalid": "Neon rejected the API key. Close setup and start again with a valid key.",
-        "no-databases": "No databases on this branch",
+        "no-databases": "No databases on the default branch",
         "not-processed": "The request ended before this entry was processed, so nothing was created for it.",
         "other": "The request failed.",
         "password-required": "Neon could not return the password for this role.",
@@ -2285,7 +2371,7 @@
         "rate-limited": "Neon is limiting requests for this API key. Wait a moment, then retry.",
         "resource-not-found": "Neon could not find it with this API key.",
         "response-invalid": "Neon returned a response Bytebase does not understand. Retrying will not fix it.",
-        "role-not-found": "The connection role no longer exists on this branch.",
+        "role-not-found": "The connection role no longer exists on the default branch.",
         "session-expired": "Your Bytebase session expired before the batch was accepted. Sign in again, then retry.",
         "settings-invalid": "Bytebase rejected these instance settings.",
         "unavailable": "Neon did not respond in time."
@@ -2301,43 +2387,37 @@
         "some_other": "{{count}} of {{total}} databases"
       },
       "select": {
-        "all-selected-matching_one": "{{count}} matching branch selected",
-        "all-selected-matching_other": "All {{count}} matching branches selected",
-        "all-selected_one": "{{count}} branch selected",
-        "all-selected_other": "All {{count}} branches selected",
+        "all-selected-matching_one": "{{count}} matching Neon project selected",
+        "all-selected-matching_other": "All {{count}} matching Neon projects selected",
+        "all-selected_one": "{{count}} Neon project selected",
+        "all-selected_other": "All {{count}} Neon projects selected",
         "available": "Available",
         "cannot-import": "Cannot import",
         "clear-filter": "Clear filter",
         "col": {
-          "branch": "Branch",
           "databases": "Databases",
+          "default-branch": "Default branch",
+          "project": "Neon project",
           "roles": "Roles"
         },
         "configure-none": "Configure instances",
         "configure_one": "Configure {{count}} instance",
         "configure_other": "Configure {{count}} instances",
-        "deselect-shown": "Deselect the selected branches shown",
-        "empty": "Neon returned no branches for this API key.",
-        "empty-filter": "No loaded branch matches “{{query}}”.",
-        "empty-more": "No branches on the pages loaded so far. More remain.",
-        "empty-selected": "No branches selected yet.",
-        "filter-label": "Filter loaded branches",
-        "filter-locked": "Load all branches to filter.",
+        "deselect-shown": "Deselect the selected Neon projects shown",
+        "empty": "Neon returned no projects for this API key.",
+        "empty-filter": "No loaded Neon project matches “{{query}}”.",
+        "empty-more": "No Neon projects on the pages loaded so far. More remain.",
+        "empty-selected": "No Neon projects selected yet.",
+        "filter-label": "Filter loaded Neon projects",
+        "filter-locked": "Load all Neon projects to filter.",
         "filter-placeholder": "Filter by name",
-        "footer-over": "{{branches}} over the instance limit",
-        "group-select-label": "Select loaded, available branches in Neon project {{project}}",
-        "group-select-shown-label": "Select the shown, available branches in Neon project {{project}}",
-        "group-shown_one": "{{count}} shown",
-        "group-shown_other": "{{count}} shown",
-        "group-summary": "{{selected}} / {{count}} selected",
-        "group-unavailable_one": "{{count}} cannot be imported",
-        "group-unavailable_other": "{{count}} cannot be imported",
+        "footer-over": "{{projects}} over the limit",
         "load-all": "Load all remaining",
-        "load-more": "Load more",
+        "load-more": "Load more projects",
         "loading": "Loading…",
         "not-available": "Not available",
-        "over-limit-body": "Deselect {{branches}} to continue, or raise the limit in Settings > Subscription.",
-        "over-limit-title": "{{branches}} selected, and your plan can add {{instances}}",
+        "over-limit-body": "Deselect {{projects}} to continue.",
+        "over-limit-title": "{{projects}} selected, and your plan can add {{instances}}",
         "owner": "owner {{owner}}",
         "page-error-key": "Neon rejected the API key. Go back and enter it again.",
         "page-error-rate": "Neon is limiting requests for this API key.",
@@ -2348,26 +2428,25 @@
         "page-error-unavailable": "Neon did not respond in time.",
         "project-failed": "Neon project {{id}} could not be listed",
         "restart": "Restart discovery",
-        "restart-help": "Lists branches again from the first page. Your selections are kept for branches that are returned again.",
+        "restart-help": "Lists Neon projects again from the first page. Selections are kept for projects returned again.",
         "retry": "Retry",
         "retry-page": "Retry this page",
         "retry-project": "Retry Neon project {{id}}",
         "retrying": "Retrying…",
         "row-select-label": "Select {{name}}",
-        "select-all-label": "Select all loaded, available branches",
-        "select-all-matching_one": "Select {{count}} matching branch",
-        "select-all-matching_other": "Select all {{count}} matching branches",
-        "select-all_one": "Select {{count}} branch",
-        "select-all_other": "Select all {{count}} branches",
-        "selected-shown_one": "{{count}} selected branch shown",
-        "selected-shown_other": "{{count}} selected branches shown",
+        "select-all-label": "Select all loaded, available Neon projects",
+        "select-all-matching_one": "Select {{count}} matching Neon project",
+        "select-all-matching_other": "Select all {{count}} matching Neon projects",
+        "select-all_one": "Select {{count}} Neon project",
+        "select-all_other": "Select all {{count}} Neon projects",
+        "selected-shown_one": "{{count}} selected project shown",
+        "selected-shown_other": "{{count}} selected projects shown",
         "status": {
-          "complete": "All branches loaded: {{count}} in {{projects}}.",
+          "complete": "{{projects}} loaded.",
           "failed-projects_one": "{{count}} Neon project could not be listed.",
           "failed-projects_other": "{{count}} Neon projects could not be listed.",
-          "listing": "Listing branches from Neon…",
-          "partial_one": "{{count}} branch loaded from {{projects}}. More remain.",
-          "partial_other": "{{count}} branches loaded from {{projects}}. More remain."
+          "listing": "Listing Neon projects…",
+          "partial": "{{projects}} loaded. More remain."
         },
         "view-label": "Rows shown",
         "view-loaded": "Loaded {{count}}",
@@ -2377,7 +2456,7 @@
         "connection": "Connection",
         "database": "Initial connection database",
         "databases-legend": "Databases to sync",
-        "description": "Neon project {{project}} ({{projectId}}) · branch {{branchId}}",
+        "description": "Neon project {{project}} ({{projectId}}) · default branch {{branch}} ({{branchId}})",
         "id-duplicate": "Another row uses this instance ID.",
         "identity": "Identity",
         "instance-id": "Instance ID",
@@ -2397,7 +2476,7 @@
         "connect": "Connect",
         "import": "Import",
         "label": "Setup steps",
-        "select": "Select branches"
+        "select": "Select Neon projects"
       },
       "stop": {
         "awaiting_one": "{{count}} in-flight instance will be marked as unknown.",
@@ -2445,7 +2524,6 @@
     "project-bound-description": "This instance is bound to this project. All its databases are automatically transferred to the project and cannot be transferred or unassigned.",
     "project-bound-title": "Project-bound instance",
     "project-id": "Project ID",
-    "restore-instance-instance-name-to-normal-state": "Restore instance '{{0}}' to normal state?",
     "role-arn": "Role ARN",
     "role-arn-description": "IAM role to assume for cross-account access. Leave empty for same-account access.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2810,6 +2888,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "Full mask",
+      "hash-md5": "Hash (MD5)",
+      "hash-sha256": "Hash (SHA-256)",
+      "inner-outer-mask": "Inner/Outer mask",
+      "partial-mask": "Partial mask"
+    },
     "reason": {
       "algorithm": "Masking method",
       "classification": "Classification level",
@@ -2910,10 +2995,12 @@
       "failed": "Couldn't run",
       "failed-to-rerun": "Could not start the review",
       "ghost": "Online migration dry run",
+      "ghost-passed": "Passed",
       "n-databases_one": "{{count}} database",
       "n-databases_other": "{{count}} databases",
       "needs-attention": "Needs attention: {{count}} of {{total}}",
       "no-findings": "No findings",
+      "not-available": "not available",
       "not-run": "Not run yet",
       "off": "off",
       "off-for-project": "Off for this project",
@@ -2921,16 +3008,12 @@
       "out-of-date": "out of date",
       "outdated": "SQL changed after this run",
       "passed": "passed",
-      "passed-on_one": "Passed on {{count}} database",
-      "passed-on_other": "Passed on {{count}} databases",
       "policy": "Review policy",
       "project-rules": "Project rules: {{on}} of {{total}} on",
       "rerun": "Rerun",
       "rerun-all": "Re-run all",
       "retry": "Retry",
       "reviewing": "Reviewing…",
-      "run-again-description": "A run makes model calls for every database it reviews and may find different issues. A finding it reports again keeps its thread, and one it no longer reports is resolved.",
-      "run-again-title": "Run the review again?",
       "running": "Running",
       "sampled": "The review covered a sample of {{count}} of {{total}} databases",
       "save-first": "Save or discard your edits to run the review.",
@@ -2939,6 +3022,8 @@
       "scope-with-engines": "Reviewed {{databases}} ({{engines}})",
       "self": "Automated review",
       "summary-part": "{{reviewer}}: {{status}}",
+      "unavailable": "Not available",
+      "unavailable-for": "Not available for {{engine}}",
       "workspace-rules": "Workspace rules: {{on}} of {{total}} on"
     },
     "blocker": {
@@ -2947,10 +3032,16 @@
     "cannot-create": "Cannot create plan",
     "checks": {
       "completed": "Plan checks completed",
+      "couldnt-run": "Couldn't run: {{error}}",
       "failed-to-run": "Failed to run plan checks",
       "no-check-results": "No check results",
-      "no-results-match-filters": "No results match your filters",
+      "no-findings-on_one": "No findings on {{count}} database",
+      "no-findings-on_other": "No findings on {{count}} databases",
       "self": "Checks",
+      "sql-review-unavailable": "SQL review isn't available for these databases",
+      "sql-review-unavailable-for": "SQL review isn't available for {{engine}}",
+      "sql-review-unavailable-on_one": "SQL review isn't available on {{count}} database",
+      "sql-review-unavailable-on_other": "SQL review isn't available on {{count}} databases",
       "started": "Plan checks started"
     },
     "create-plan": "Create Plan",
@@ -2960,12 +3051,14 @@
       "approval-rejected": "Approval rejected",
       "auto-create": "Bytebase creates the rollout when all of these pass.",
       "creating-rollout": "Everything passed; creating the rollout…",
+      "creating-rollout-only": "Creating the rollout…",
       "manual-rollout": "Bytebase doesn't create this plan's rollout automatically; deploy it once these pass.",
       "open-discussions_one": "{{count}} open discussion",
       "open-discussions_other": "{{count}} open discussions",
       "overridden_one": "{{count}} P0 finding in {{reviewer}} was resolved without a change",
       "overridden_other": "{{count}} P0 findings in {{reviewer}} were resolved without a change",
       "ready-to-deploy": "Everything passed; ready to deploy.",
+      "ready-to-deploy-only": "Ready to deploy.",
       "reviewer-failed": "{{reviewer}} couldn't run",
       "reviewer-findings": "{{reviewer}}: <findings />",
       "reviewer-not-run": "{{reviewer}} has not run",
@@ -3052,11 +3145,6 @@
       "deployed-with-skipped_other": "Deployed, {{count}} tasks skipped",
       "gate-automated-review-passed": "Automated review passed",
       "gate-checks-failed": "Some checks were not successful",
-      "gate-checks-failed-sub": "{{failing}} failing, {{passed}} passed",
-      "gate-checks-passed": "All checks passed",
-      "gate-checks-passed-sub": "{{count}} passed",
-      "gate-checks-running": "Checks are running",
-      "gate-checks-running-sub": "{{running}} running, {{passed}} passed",
       "gate-no-open-discussions": "No open discussions",
       "gate-review-approved": "Changes approved",
       "gate-review-pending": "Review in progress",
@@ -3151,15 +3239,9 @@
         "confirm-unresolved-threads_one": "{{count}} unresolved thread",
         "confirm-unresolved-threads_other": "{{count}} unresolved threads",
         "creating-rollout-automatically": "creating rollout automatically...",
-        "errors-passed-not-created_one": "{{count}} P0, {{passed}} passed. Rollout was not created automatically.",
-        "errors-passed-not-created_other": "{{count}} P0, {{passed}} passed. Rollout was not created automatically.",
         "gate-approval": "Issue approval",
         "gate-no-failed-checks": "No failed plan checks",
         "gates-blocked": "Required project gates are not met — deployment is blocked.",
-        "n-checks-failed_one": "{{count}} check failed",
-        "n-checks-failed_other": "{{count}} checks failed",
-        "n-checks-passed_one": "{{count}} check passed",
-        "n-checks-passed_other": "{{count}} checks passed",
         "rollout-auto-creates": "Rollout auto-creates after approval",
         "rollout-blocked-by-failed-checks": "rollout won't be created automatically until checks pass",
         "rollout-not-created": "Rollout was not created automatically",
@@ -3256,6 +3338,8 @@
         "new-change": "New change",
         "tooltip-title": "Change {{index}}"
       },
+      "delete-description": "This removes the saved proposal entry. It does not execute SQL or delete its saved SQL sheet.",
+      "delete-title": "Delete change {{name}}?",
       "type": {
         "database-change": "Database Change"
       }
@@ -3264,7 +3348,8 @@
       "close-confirm": "Close this plan?",
       "close-review-confirm": "Close this review?",
       "reopen-confirm": "Reopen this plan?",
-      "reopen-review-confirm": "Reopen this review?"
+      "reopen-review-confirm": "Reopen this review?",
+      "updated-refresh-needed": "The status was updated. Refresh the plan and discussion to view the result."
     },
     "status-scope": {
       "description": "Filter by the current status of the plan's tasks",
@@ -3273,16 +3358,17 @@
     "submit-review-anyway": "Submit anyway",
     "summary": {
       "approved-by": "Approved by {{names}}",
+      "checks-couldnt-run": "Checks couldn't run",
       "last-approved-by": "Last approved by {{name}}",
       "n-changes": "{{n}} changes",
       "n-database-groups": "{{n}} database groups",
       "n-databases": "{{n}} databases",
       "n-of-m-approved": "{{n}} of {{m}} approved",
       "n-of-m-tasks": "{{n}}/{{m}} tasks",
-      "n-passed": "{{n}} passed",
       "n-unresolved-threads_one": "{{count}} unresolved thread",
       "n-unresolved-threads_other": "{{count}} unresolved threads",
-      "no-approval-required": "No approval required"
+      "no-approval-required": "No approval required",
+      "sql-review-unavailable": "SQL review isn't available"
     },
     "targets": {
       "no-targets-found": "No targets found",
@@ -3339,13 +3425,13 @@
         "title_other": "Archive {{count}} Projects?"
       },
       "delete": {
-        "description": "This will permanently delete the selected projects and move all databases to the default project.",
+        "archive-first": "Archive all selected projects before permanently deleting them.",
+        "description": "Permanently deletes the selected projects and their history.",
         "error": "Failed to delete projects",
         "success_one": "Successfully deleted {{count}} project",
         "success_other": "Successfully deleted {{count}} projects",
         "title_one": "Delete {{count}} Project?",
-        "title_other": "Delete {{count}} Projects?",
-        "warning": "This action cannot be undone. All project data including issues, configurations, and history will be permanently removed."
+        "title_other": "Delete {{count}} Projects?"
       }
     },
     "connect-instance": "Connect instance",
@@ -3355,6 +3441,11 @@
     "create-modal": {
       "project-name": "Project Name",
       "success-prompt": "Successfully created project {{name}}."
+    },
+    "delete-impact": {
+      "connected-databases": "Connected databases are not dropped; Bytebase sample databases are.",
+      "project-instances": "Project instances are removed from Bytebase.",
+      "workspace-databases": "Databases on workspace instances move to Unassigned."
     },
     "filter-projects": "Filter projects",
     "home": {
@@ -3465,8 +3556,10 @@
     },
     "select": "Select project",
     "settings": {
+      "archive-before-delete": "Archive this project before permanently deleting it.",
       "confirm-archive-project": "Archiving \"{{name}}\" will make it read-only and hide it from active project lists. All issues, databases, and settings will be preserved. You can restore it later from the archived projects list.",
-      "confirm-delete-project": "Deleting \"{{name}}\" will permanently remove the project and all associated data including issues, configurations, and history. All databases in this project will be moved to the default project. This action cannot be undone.",
+      "confirm-delete-project": "Permanently deletes this project and its history.",
+      "confirm-delete-project-title": "Delete \"{{name}}\"?",
       "export-destination": {
         "description": "Where exports from this project are uploaded.",
         "self": "Export destinations",
@@ -3590,7 +3683,8 @@
         "view-doc": "View {{destination}}'s doc"
       },
       "deletion": {
-        "confirm-title": "Delete webhook '{{title}}'?"
+        "confirm-title": "Delete webhook '{{title}}'?",
+        "description": "This endpoint will no longer receive project notifications."
       },
       "destination": "Destination",
       "direct-messages": "Direct messages",
@@ -3764,6 +3858,7 @@
     },
     "stage": {
       "confirm-create": "Create tasks for this stage?",
+      "created-refresh-needed": "The stage was created. Refresh to load its tasks.",
       "self_one": "Stage",
       "self_other": "Stages"
     },
@@ -3837,7 +3932,6 @@
     },
     "partitions": "Partitions",
     "preview": "Preview",
-    "raw-sql": "Raw SQL",
     "schema": {
       "duplicate-name": "Schema name already exists",
       "name-placeholder": "Schema name",
@@ -3886,13 +3980,10 @@
       "provider": "Provider"
     },
     "general": {
+      "im": {
+        "delete-title": "Delete {{name}} integration?"
+      },
       "workspace": {
-        "access-token-duration": {
-          "description": "How long an access token stays valid before it must be refreshed. Shorter durations are more secure.",
-          "hours": "Hour(s)",
-          "minutes": "Minute(s)",
-          "self": "Access token duration"
-        },
         "account": "Account",
         "ai-assistant": {
           "api-key": {
@@ -3981,8 +4072,7 @@
           "exit-description": "Leave this workspace and remove your access. You will need to be re-invited to rejoin.",
           "exit-failed": "Failed to exit workspace.",
           "exit-workspace": "Exit workspace",
-          "exited": "You have exited the workspace.",
-          "exiting": "Exiting..."
+          "exited": "You have exited the workspace."
         },
         "data-copy": "Enable data copying",
         "default-landing-page": {
@@ -4032,13 +4122,13 @@
         },
         "failed-to-update-setting": "Failed to update setting \"{{title}}\"",
         "id": "Workspace ID",
-        "id-description": "The unique, read-only workspace id.",
         "inactive-session-timeout": {
           "description": "How long a session can stay inactive before it expires. Users are signed out when they reach this limit.",
           "hours": "Hour(s)",
           "self": "Inactive session timeout"
         },
         "log": "Log",
+        "log-replica-restart": "Restart Bytebase so that every replica applies the new log settings.",
         "logo": "Logo",
         "logo-aspect": "The suggested logo size should be 5:2 aspect ratio, e.g 100 x 40.",
         "logo-upload-tip": "{{extension}} up to {{size}} MiB",
@@ -4104,19 +4194,25 @@
         "sql-editor-theme": {
           "anchor": {
             "accent": "Accent",
-            "accent-tip": "Buttons, active tabs, links, and selections.",
+            "accent-tip": "Active tabs, links, selections, and focus rings.",
             "background": "Background",
             "background-tip": "The main editor canvas background.",
             "border": "Border",
             "border-tip": "Dividers and outlines around inputs, tables, and panels.",
             "text": "Text",
-            "text-tip": "Primary text and control color."
+            "text-tip": "Primary text, controls, and primary button backgrounds."
           },
           "custom": "Custom",
           "description": "Choose a built-in theme or define a custom one for the workspace SQL Editor.",
           "editor-theme": "Editor syntax",
           "editor-theme-tip": "Syntax highlighting palette for the code editor.",
           "self": "SQL Editor theme"
+        },
+        "task-run-log": {
+          "keep-forever": "Keep forever",
+          "retention": "Statement retention",
+          "retention-description": "Executed statements in the logs of finished task runs, including failed and canceled ones, are permanently deleted after this period. This also applies to existing logs. Each run's status, error message and other log entries are kept.",
+          "self": "Task run log"
         },
         "title": "Workspace title",
         "watermark": {
@@ -4130,6 +4226,13 @@
     },
     "mcp": {
       "connect": {
+        "antigravity": {
+          "add": "If it already lists servers under <code>{{key}}</code>, put the <code>{{name}}</code> entry right after the <code>{{brace}}</code> of <code>{{key}}</code>, followed by a comma. Otherwise paste this as the whole file. Save it.",
+          "copy-path": "In Antigravity, click <ui>{{plugins}}</ui>, then <ui>{{installed}}</ui>. Next to <ui>{{servers}}</ui>, click the copy icon <icon></icon> (<ui>{{copy}}</ui>).",
+          "guide": "Antigravity setup guide",
+          "open-file": "Open the file at that path in a text editor.",
+          "restart": "Quit Antigravity and open it again."
+        },
         "copy-off": "Copy is off until the External URL is set.",
         "copy-prompt": "Copy the prompt",
         "copy-setup": "Copy the setup for {{tool}}",
@@ -4150,12 +4253,12 @@
         "prompt-title": "Ask your AI tool",
         "setup-guide": "Setup guide",
         "sign-in": {
+          "antigravity": "In Antigravity, open {{path}} and click {{authenticate}} next to bytebase. In the browser window that opens, sign in to Bytebase and click {{allow}}. Paste the code it shows into Antigravity and click {{submit}}.",
           "claude-code": "In Claude Code, run /mcp, select bytebase, and choose Authenticate. In the browser window that opens, sign in to Bytebase and click {{allow}}.",
           "claude-desktop": "Open Claude Desktop again. In the browser window that opens, sign in to Bytebase and click {{allow}}.",
           "codex": "The command opens a browser window. Sign in to Bytebase and click {{allow}}. If no window opened, run codex mcp login bytebase.",
           "copilot-cli": "Start Copilot CLI. In the browser window that opens, sign in to Bytebase and click {{allow}}. If no window opens, run /mcp auth bytebase in Copilot CLI.",
-          "default": "The first time your AI tool uses Bytebase, a browser window opens. Sign in to Bytebase and click {{allow}}.",
-          "gemini-cli": "In Gemini CLI, run /mcp auth bytebase. In the browser window that opens, sign in to Bytebase and click {{allow}}."
+          "default": "The first time your AI tool uses Bytebase, a browser window opens. Sign in to Bytebase and click {{allow}}."
         },
         "step": {
           "add": "Add Bytebase to your AI tool",
@@ -4261,6 +4364,27 @@
             "title": "Read-write"
           }
         },
+        "projects": {
+          "add": "Add projects",
+          "all": "All projects",
+          "allow-all": "Allow all projects",
+          "allow-all-off": "Only the projects below. New projects stay out until you add them.",
+          "allow-all-on": "Includes projects created later.",
+          "archived": "Archived",
+          "default-description": "Databases not assigned to a project, including newly discovered ones.",
+          "description": "Which projects AI tools can reach.",
+          "empty": "Add at least one project to save. To block every project, choose Disabled.",
+          "none-left": "AI tools can reach no project, because every project on the list was deleted.",
+          "remove": "Remove {{project}}",
+          "remove-column": "Remove",
+          "search": "Search projects",
+          "some_one": "{{count}} project",
+          "some_other": "{{count}} projects",
+          "title": "Projects",
+          "view-all": "AI tools can reach every project.",
+          "view-selected": "AI tools can reach only these projects: {{projects}}.",
+          "view-selected-unlisted": "AI tools can reach only the projects a workspace admin listed."
+        },
         "read-failed": {
           "description": "Reload to try again. If it keeps failing, Bytebase cannot parse the stored policy and an operator must repair the row directly. Until then, every MCP connection is refused.",
           "title": "The access policy could not be read"
@@ -4331,6 +4455,7 @@
       },
       "grant-access": "Grant Access",
       "groups": {
+        "delete-title": "Delete group \"{{name}}\"?",
         "external-readonly": "External group is read-only.",
         "form": {
           "description": "Description",
@@ -4354,6 +4479,8 @@
       "revoke-access": "Revoke Access",
       "revoke-access-alert": "Are you sure you want to revoke access?",
       "revoke-allusers-alert": "Revoking \"All users\" will revoke the related roles from all other users in your workspace. Are you sure you want to continue?",
+      "revoke-member-title": "Revoke access for {{name}}?",
+      "revoke-selected-title": "Revoke access for selected members ({{count}})?",
       "revoked": "Revoked",
       "search-member": "Search member",
       "select-account-hint": "You can search for users and groups, or input the entire email to select the service account or workload identity.",
@@ -4392,6 +4519,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "Prefix length or suffix length must be greater than 0",
           "salt-required": "Salt is required",
           "slice-invalid-number": "Slice start or end is not a valid number",
           "slice-overlap": "The slice range cannot overlap",
@@ -4414,6 +4542,7 @@
           "suffix-length": "Suffix Length",
           "type": "Mask Type"
         },
+        "legacy": "Legacy",
         "md5-mask": {
           "salt": "Salt",
           "salt-label": "Salt is used to generate a hash from the original value.",
@@ -4426,12 +4555,18 @@
           "slice-start": "Slice start",
           "substitution": "Substitution"
         },
+        "sha256-mask": {
+          "description": "Replaces values with their lowercase hex-encoded SHA-256 digest using a random per-query salt.",
+          "self": "Hash (SHA-256)"
+        },
         "table": {
           "masking-type": "Masking Type"
         }
       },
-      "apply-masking": "Apply masking",
+      "apply-masking": "Mark sensitive",
+      "catalog-cleanup-pending": "Catalog metadata for {{target}} was removed. Matching masking exemption cleanup is still pending.",
       "classification": {
+        "clear-title": "Clear data classification?",
         "empty-classification": "The \"classification\" field is empty",
         "guide-classification": "\"classification\" maps each category by ID. Leaf categories must reference a level number; parent categories omit the level.",
         "guide-hierarchy": "IDs use a dash-separated hierarchy (e.g., \"1\" is a parent, \"1-1\" and \"1-2\" are its children).",
@@ -4441,45 +4576,68 @@
         "missing-classification": "Missing \"classification\" field",
         "missing-levels": "Missing \"levels\" field"
       },
-      "columns-to-mask": "Columns to mask",
+      "columns-to-mask": "Columns to mark",
       "global-rules": {
+        "algorithm": "Masking algorithm",
         "condition": "Rule condition",
         "condition-order": "Condition order",
+        "configure-algorithm": "Configure algorithm",
         "create-rule": "Create rule",
+        "default-rules-banner": {
+          "action": "Add default rules",
+          "description": "No global masking rule currently matches resource.semantic_type. Add the 4 default rules to mask Email, Phone, Credit Card, and any other tagged columns.",
+          "title": "Default semantic type masking rules not configured"
+        },
         "delete-rule": "Delete rule",
         "delete-rule-tip": "Delete this rule?",
-        "description": "Use global rule to apply masking in batch, e.g. all columns named as \"email\" will be masked with the specific semantic type and apply the masking algorithm.",
+        "description": "Define workspace-wide masking rules that apply a masking algorithm directly to columns matching conditions such as column name, semantic type, or classification level.",
         "edit-rule": "Edit {{name}}",
         "edit-rule-tooltip": "Edit rule",
         "error": {
           "invalid-condition": "Condition is invalid",
-          "missing-semantic-type": "Semantic type is required",
+          "missing-algorithm": "Configure a masking algorithm.",
           "save-failed": "Couldn't save changes. Your draft is kept; try again."
         },
-        "move-down": "Move rule down",
-        "move-up": "Move rule up",
+        "legacy-default-partial": "Default partial mask",
+        "legacy-migration-notice": "Saving this rule migrates it to the configured masking algorithm and clears the deprecated semantic type reference.",
+        "legacy-preserve-notice": "This rule uses a legacy semantic type reference. Saving changes to the name or condition preserves its current masking behavior until you replace it with an algorithm.",
+        "legacy-rule-badge": "Legacy semantic type rule",
         "name": "Rule name",
+        "no-algorithm": "No masking algorithm selected",
         "re-order": "Reorder",
+        "replace-algorithm": "Replace with algorithm",
         "rule-count": "Rules ({{count}})",
-        "save-order": "Save order",
-        "save-rule": "Save rule",
-        "semantic-type": "Semantic type"
+        "save-rule": "Save rule"
       },
       "grant-access": "Grant Access",
       "mark-sensitive-data": "Mark sensitive data",
-      "mark-sensitive-data-description": "Choose columns whose values should be hidden in query results.",
+      "mark-sensitive-data-description": "Choose columns to tag with a semantic type so masking rules and governance policies can match them.",
       "never-expires": "Never expires",
+      "open-global-masking-rules": "Open Global Masking",
+      "remove-sensitive-column-scope": "Remove the catalog classification for {{target}}. This also removes whole matching project masking exemptions, including exemptions that may cover other columns or databases. It does not drop the column.",
       "remove-sensitive-column-tips": "Expose this column?",
-      "semantic-type-description": "Semantic types group columns representing the same kind of data so Bytebase can apply consistent masking.",
+      "semantic-type-description": "Semantic types categorize columns representing the same kind of data so Global Masking Rules can match them consistently.",
       "semantic-types": {
+        "built-in": "Built-in",
+        "copy-id": "Copy semantic type ID",
+        "create-title": "Create semantic type",
+        "description-placeholder": "Optional description of what this type identifies",
+        "edit-title": "Edit semantic type",
         "error": {
-          "no-changes-to-save": "No changes to save",
+          "icon-too-large": "Icon file must be 2 MiB or smaller.",
+          "save-failed": "Couldn't save changes. Your draft is kept; try again.",
           "title-required": "Title is required"
         },
-        "label": "Columns having the same semantic type will use the same masking algorithms.",
+        "icon-hint": "PNG, JPG, WebP, or SVG up to 2 MiB.",
+        "keep-fallback-algorithm": "Keep fallback algorithm",
+        "label": "Semantic types tag columns by data category (such as email or phone) for classification and for matching in Global Masking Rules.",
+        "legacy-fallback-algorithm": "Legacy fallback algorithm",
+        "managed-by-rules": "Managed by Global Masking Rules",
         "masking-effect": "Masking effect: {{effect}}",
+        "remove-fallback-algorithm": "Remove fallback algorithm",
         "select": "Select semantic type",
         "self": "Semantic Types",
+        "summary": "{{custom}} custom · {{builtin}} built-in",
         "table": {
           "delete": "Delete this semantic type?",
           "description": "Description",
@@ -4487,8 +4645,13 @@
           "masking-algorithm": "Masking Algorithm",
           "semantic-type": "Semantic Type",
           "title": "Title"
-        }
-      }
+        },
+        "title-placeholder": "e.g. Employee ID"
+      },
+      "unmasked-semantic-type-warning": "This semantic type has no embedded masking algorithm, and no Global Masking Rule currently matches semantic types. Marked columns will remain unmasked until a Global Masking Rule covers them.",
+      "unset-catalog-field-description": "Only this catalog field is cleared. No database objects or masking exemptions are deleted.",
+      "unset-classification-title": "Remove classification from {{target}}?",
+      "unset-semantic-type-title": "Remove semantic type from {{target}}?"
     },
     "sharepoint": {
       "caption": "Microsoft Entra application",
@@ -4620,15 +4783,15 @@
       "show-shared": "Show shared"
     },
     "hint-tips": {
-      "confirm-multi-delete-content": "The selected saved queries and folders will be permanently deleted.",
+      "confirm-multi-delete-scope": "Delete {{count}} selected loaded queries and remove {{folderCount}} folders? Any queries not selected are kept and moved to the root folder.",
       "confirm-multi-delete-title": "Delete selected items?",
-      "confirm-to-delete-sheet-title": "Delete this saved query?",
-      "confirm-to-duplicate-sheet": "Duplicate this saved query?",
-      "delete-all-sheets": "Delete all",
+      "delete-loaded-sheets": "Delete loaded queries ({{count}})",
+      "delete-saved-query-title": "Delete \"{{name}}\"?",
+      "delete-status-unverified": "The delete outcome could not be verified. Verify saved query status before trying Delete or moving this folder again.",
       "duplicate-folder-name-content": "Do you want to merge all subfolders and saved queries into the existing folder \"{{folder}}\"?",
       "duplicate-folder-name-title": "Duplicate folder name",
       "move-to-root-folder": "Move to root folder",
-      "non-empty-folder-content": "Do you want to move all saved queries into the root folder or just delete them?",
+      "non-empty-folder-loaded-content": "The {{count}} loaded queries can be deleted, or kept by moving them to the root folder. Queries not loaded in this tree are always kept and moved to the root folder.",
       "non-empty-folder-title": "Non-empty folder"
     },
     "mine": "Mine",
@@ -4666,11 +4829,20 @@
       "exit": "Exit admin mode",
       "self": "Admin mode"
     },
+    "agent": {
+      "analyze-plan": "Analyze with Agent",
+      "context-unavailable": "This execution is no longer available. Open its current result and try again.",
+      "diagnose-error": "Diagnose with Agent",
+      "error-prompt": "Diagnose this query error and propose a correction without running SQL.",
+      "evidence-sharing-blocked": "Execution evidence cannot be sent while its database or data-copy policy is unavailable, restricted, or still being checked.",
+      "plan-prompt": "Analyze this execution plan and suggest a safe improvement without running SQL."
+    },
     "and-more-grant": "… and {{count}} more grant",
     "and-more-grants": "… and {{count}} more grants",
     "and-n-more-databases": "and {{n}} more databases",
     "batch-export": {
       "failed-for-db": "Failed to export data for {{db}}",
+      "lookup-failed": "Could not check export access for this batch.",
       "partial": "Partial batch export",
       "self": "Batch export",
       "tooltip": "Select at most {{max}} databases to batch export latest query results"
@@ -4982,6 +5154,7 @@
     "request-unmask": "Request unmask",
     "result-detail": {
       "cell": "Cell detail",
+      "copy-row": "Copy row",
       "next-match": "Next match",
       "previous-match": "Previous match",
       "search": "Search detail"
@@ -5008,6 +5181,8 @@
       "people-with-access": "People with access",
       "policy-changed": "Sharing changed elsewhere. Reloaded the latest.",
       "private-hint": "Only you and workspace admins can open this saved query.",
+      "remove-description": "This removes this member's access through this saved query's sharing policy.",
+      "remove-title": "Remove access for {{member}}?",
       "share-title": "“{{title}}”",
       "viewer": "Viewer"
     },
@@ -5069,15 +5244,15 @@
     }
   },
   "subscription": {
+    "activated-instances": "Activated instances",
+    "contact-sales": "Contact sales",
     "contact-to-upgrade": "Contact your Workspace admin to upgrade the plan.",
     "contact-us": "Contact us",
     "current": "Current plan",
-    "description": "You can upload your Bytebase license to unlock pro/enterprise features.",
+    "description": "Upload your Bytebase license to activate its features and limits.",
     "disabled-feature": "Disabled Feature",
-    "enterprise-free-trial": "{{days}}-day free Enterprise trial",
     "expired": "expired",
     "expires-at": "Expires at",
-    "inquire-enterprise-plan": "Inquire Enterprise Plan",
     "instance-assignment": {
       "assign-license": "Assign License",
       "license": "License",
@@ -5087,33 +5262,75 @@
       "project-instance-hint": "This list only includes workspace instances. To manage a project instance license, open its instance detail page.",
       "require-license": "Require instance license",
       "success-notification": "License assignment updated successfully",
-      "used-and-total-instance": "Active / Total Instance Limit",
-      "used-and-total-license": "Assigned / Total Instance License",
-      "used-and-total-user": "Active / Total User Limit"
+      "used-and-total-license": "Assigned / Total Instance License"
     },
+    "license-key": "License key",
+    "load-failed": "Couldn't load subscription details.",
+    "manage-assignments": "Manage assignments",
     "overuse-modal": {
       "description": "You are using features unavailable in the {{plan}}. Upgrade now to ensure continued access:"
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> on {{currentPlan}} will be restricted. Upgrade now to ensure continued access.",
     "plan": {
+      "cloud": {
+        "add": "Add seats",
+        "billing-failed": "Couldn't verify your billing status. Refresh before trying again.",
+        "cancel": "Cancel paid seats",
+        "checkout": "Continue to checkout",
+        "decrease": "Remove a seat",
+        "description": "Review database changes and control access to sensitive data in a workspace hosted by Bytebase.",
+        "extra-seats": "Additional seats: {{seats}} × {{price}}",
+        "features": "Included features",
+        "in-use": "Seats in use: {{seats}}. Select at least this many seats.",
+        "included": "for the first {{users}} seats",
+        "included-seats": "Included seats: {{seats}}",
+        "increase": "Add a seat",
+        "instances": "Up to {{instances}} instances, regardless of seat count.",
+        "invalid-seat-count": "The billing provider rejected this seat count. Refresh and choose a different number of seats.",
+        "manage": "Manage seats",
+        "monthly": "Monthly total",
+        "paused": "Billing is paused. Only the included seats are available.",
+        "payment-declined": "Payment failed. Check your payment method and refresh before trying again.",
+        "pending": "Pending change to {{seats}} seats. Your current limit still applies.",
+        "price": "per additional seat per month",
+        "price-unavailable": "Couldn't load Cloud pricing.",
+        "pricing": "Seat pricing",
+        "prorate": "The additional seats will be charged now for the rest of this billing period.",
+        "purchased": "Additional seats purchased: {{seats}}",
+        "reduce": "The lower limit takes effect on {{date}}.",
+        "renewal-pending": "Renewal is pending. You can change seats once payment is confirmed.",
+        "retry-reduction": "Seats in use: {{seats}}. Existing members keep access when the lower limit takes effect at renewal.",
+        "scheduled": "Your limit will change to {{seats}} seats on {{date}}.",
+        "title": "Cloud",
+        "total-seats": "Total seats",
+        "unavailable": "Additional seats are unavailable for purchase.",
+        "unconfirmed": "Seat changes aren't confirmed yet. Refresh to check the latest status."
+      },
       "enterprise": {
+        "everything": "Everything in Free",
+        "limits": "seat and instance limits",
+        "masking": "Data masking and custom roles",
+        "sso": "Enterprise SSO and SCIM",
         "title": "Enterprise"
       },
       "free": {
+        "docs": "View documentation",
+        "limits": "{{seats}} seats and {{instances}} instances",
+        "name": "Free",
+        "per-month": "per month",
+        "sql": "SQL review and AI-assisted SQL editor",
         "title": "Community"
       },
-      "team": {
-        "title": "Pro"
-      },
-      "try": "Start free trial"
+      "legacy-team": {
+        "title": "Team (legacy)"
+      }
     },
-    "plan-compare": "Compare features between different plans",
+    "plan-compare": "Compare plans",
     "plan-features": "{{plan}} Features",
     "purchase": {
       "accept-terms-prefix": "I accept the",
       "and": "and",
       "billing-period": "Billing Period",
-      "cancel": "Cancel Subscription",
       "cancel-dialog": {
         "comment-label": "Anything else you'd like to share? (optional)",
         "comment-placeholder": "Tell us more so we can improve...",
@@ -5133,37 +5350,16 @@
         "reason-label": "Why are you canceling? (required)",
         "title": "Cancel your subscription"
       },
-      "cancel-pending": "Your subscription has been canceled and will end on {{date}}.",
-      "canceled": "Subscription canceled",
       "custom": "Custom",
-      "discount": {
-        "month-off": "{{value}} month free",
-        "percentage-off": "first month {{value}}% off",
-        "price-off": "${{value}} off"
-      },
-      "enterprise-description": "Scale your business securely while staying compliant.",
-      "free-description": "Designed for solo devs, side-projects, and experiments.",
       "manage-invoices": "Manage Invoices",
-      "next-period-price": "Next Period Price",
-      "payment-info": "Payment Info",
-      "pending-description": "Please wait while we confirm your payment. This usually takes a few seconds.",
       "pending-title": "Completing your purchase...",
-      "per-user-per-month": "/ user monthly",
       "privacy-policy": "Privacy policy",
-      "pro-description": "Built for teams creating production-ready applications.",
-      "seats": "Users",
-      "see-comparison": "See detailed feature comparison",
-      "subscribe": "Subscribe now",
       "terms-of-service": "Terms of Service",
-      "total-price": "Total Price",
       "update": "Update Subscription"
     },
-    "request-n-days-trial": "Request a {{days}}-day trial (no credit card required)",
+    "replace-license": "Replace license",
     "require-subscription": "This feature requires a subscription to {{requiredPlan}}. Purchase a Bytebase license to unlock it.",
-    "required-plan-with-trial": "This feature requires {{requiredPlan}}. {{startTrial}}",
-    "trial-for-days": "You can start a free trial for {{days}} days - no credit card required.",
-    "trialing": "trialing",
-    "try-for-free": "Free trial",
+    "seats-used": "Seats used",
     "update": {
       "failure": {
         "description": "Please check if your license is valid.",
@@ -5178,10 +5374,16 @@
     "upgrade-now": "Upgrade Now",
     "upload-license": "Upload license",
     "usage": {
+      "activation-limit": "Activated instance limit",
+      "exceeded": "In use: {{count}} of {{limit}}. Requested increase: {{increase}}.",
+      "free-activations": "Unassign unused licenses before activating more instances.",
+      "free-seats": "Free up seats or contact your billing administrator, then retry.",
       "instance-count": {
-        "runoutof": "You have run out of your {{total}} instance quota.",
+        "runoutof": "{{count}} of {{total}} instance slots used. Remove unused instances to free up space, then retry.",
         "title": "Instance count limit"
       },
+      "manage-seats": "Free up seats or review your seat limit, then retry.",
+      "review-seats": "Review seats",
       "user-count": {
         "remaining": "Your total user quota is {{total}}, with only {{count}} users remaining.",
         "runoutof": "You have run out of your {{total}} user quota.",
@@ -5208,7 +5410,6 @@
         "self": "Affected rows"
       },
       "sql-review": {
-        "description": "Analyze the SQL statement for potential issues and provide recommendations. Includes built-in rules and your custom rules.",
         "self": "Rule-based SQL review"
       }
     },
@@ -5290,6 +5491,7 @@
       "dumping": "Dumping...",
       "hide-full-statement": "Hide full statement",
       "show-full-statement": "Show full statement",
+      "statement-cut": "Only the beginning is shown. Copy to get the full SQL.",
       "syncing": "Syncing..."
     },
     "log-type": {
@@ -5309,10 +5511,16 @@
       "attempt-reason": "failed: {{reason}}",
       "collapse-all": "Collapse all",
       "expand-all": "Expand all",
+      "expired": {
+        "description": "The executed statements were permanently deleted at the end of the workspace's log retention period.",
+        "title": "This log has expired"
+      },
       "multiple-replicas-notice": "Server restart detected during execution. Logs are grouped by replica.",
       "previous-attempts": "Previous attempts",
       "replica-n": "Replica #{{n}}",
       "retrying": "retrying",
+      "statement-count_one": "{{count}} statement",
+      "statement-count_other": "{{count}} statements",
       "summary": "{{sections}} sections · {{entries}} entries"
     },
     "no-blocking-sessions": "No blocking sessions",
@@ -5632,6 +5840,7 @@
       "finish": "Finish",
       "finish-invite_one": "Send {{count}} invite and finish",
       "finish-invite_other": "Send {{count}} invites and finish",
+      "finish-without-invites": "Finish without invites",
       "finish-without-sample": "Finish without the sample",
       "finishing": "Setting up…",
       "invite-teammates": "Invite teammates",
@@ -5642,6 +5851,8 @@
       "progress": "Creating {{project}}…",
       "progress-sample": "Creating {{project}} and its sample database…",
       "remove-address": "Remove {{email}}",
+      "seats": "New seats needed: {{needed}}. Available: {{available}}.",
+      "seats-short": "Remove some addresses or finish without inviting anyone.",
       "size": "How many people will use Bytebase?",
       "sizes": {
         "11-50": "11–50",

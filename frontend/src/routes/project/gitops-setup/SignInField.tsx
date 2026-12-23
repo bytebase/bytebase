@@ -2,8 +2,8 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { PROJECT_V1_ROUTE_MEMBERS } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Alert, AlertActions } from "@/components/ui/alert";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form";
 import type { SelectPage } from "@/hooks/usePaginatedSelect";
 import type { WorkloadIdentity } from "@/types/proto-es/v1/workload_identity_service_pb";
@@ -132,14 +132,22 @@ export function SignInField({
           variant="warning"
           title={t("gitops.setup.identity.no-role-title")}
           description={t("gitops.setup.identity.no-role-description")}
-        >
-          <RouterLink
-            to={{ name: PROJECT_V1_ROUTE_MEMBERS, params: { projectId } }}
-            className="text-sm font-medium text-accent hover:underline"
-          >
-            {t("gitops.setup.identity.open-members")}
-          </RouterLink>
-        </Alert>
+          actions={
+            <AlertActions>
+              <RouterLink
+                to={{ name: PROJECT_V1_ROUTE_MEMBERS, params: { projectId } }}
+                className={buttonVariants({
+                  appearance: "outline",
+                  size: "sm",
+                  className:
+                    "h-auto min-h-7 min-w-0 max-w-full justify-start bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover",
+                })}
+              >
+                {t("gitops.setup.identity.open-members")}
+              </RouterLink>
+            </AlertActions>
+          }
+        />
       )}
     </FormField>
   );

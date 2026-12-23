@@ -238,23 +238,20 @@ func (m *factsModel) Chat(_ context.Context, request *v1pb.AIChatRequest) (*v1pb
 // factsExecutor reviews with a rule that flags the whole sheet as "no WHERE"
 // on every database, and with model as the AI review.
 func factsExecutor(stores *store.Store, model aireview.Model) *ReviewExecutor {
-	return NewReviewExecutor(stores, licenseStub{},
-		&RuleExecutor{store: stores, reviews: map[storepb.Engine]engineReview{
-			storepb.Engine_POSTGRES: {review: func(_ context.Context, sql string, _ review.Options, targets []review.Target) (*review.Result, error) {
-				every := make([]int, len(targets))
-				for i := range targets {
-					every[i] = i
-				}
-				whole := review.Range{Start: 0, End: len(sql)}
-				return &review.Result{
-					Statements: []review.Range{whole},
-					Bodies:     []review.Range{whole},
-					Findings:   []review.Finding{{Rule: review.RequireWhere, Statement: 0, Message: "no WHERE", Targets: every}},
-				}, nil
-			}},
-		}},
+	return NewReviewExecutor(stores,
+		&RuleExecutor{store: stores, reviewer: postgresReview(func(_ context.Context, sql string, _ review.Options, targets []review.Target) (*review.Result, error) {
+			every := make([]int, len(targets))
+			for i := range targets {
+				every[i] = i
+			}
+			whole := review.Range{Start: 0, End: len(sql)}
+			return &review.Result{
+				Statements: []review.Range{whole},
+				Bodies:     []review.Range{whole},
+				Findings:   []review.Finding{{Rule: review.RequireWhere, Statement: 0, Message: "no WHERE", Targets: every}},
+			}, nil
+		})},
 		&AIReviewExecutor{
-			license:  licenseStub{},
 			store:    stores,
 			newModel: func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return model },
 			slots:    semaphore.NewWeighted(aiReviewServerConcurrency),

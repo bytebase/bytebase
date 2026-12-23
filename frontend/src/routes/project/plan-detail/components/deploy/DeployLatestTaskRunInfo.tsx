@@ -68,7 +68,8 @@ export function DeployLatestTaskRunInfo({
   const executorEmail = executorEmailOfTaskRun(taskRun);
   const showSession =
     taskRun.status === TaskRun_Status.RUNNING &&
-    databaseEngine === EngineEnum.POSTGRES;
+    (databaseEngine === EngineEnum.POSTGRES ||
+      databaseEngine === EngineEnum.COCKROACHDB);
 
   return (
     <div className="flex flex-col gap-2">

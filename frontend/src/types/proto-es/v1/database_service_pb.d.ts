@@ -120,7 +120,7 @@ export declare type ListDatabasesRequest = Message<"bytebase.v1.ListDatabasesReq
    *
    * Supported filter:
    * - environment: the environment full name in "environments/{id}" format, support "==" operator.
-   * - name: the database name, support ".contains()" operator.
+   * - name: the database name, support ".contains()" operator; or the full name in "instances/{id}/databases/{name}" or "projects/{project}/instances/{id}/databases/{name}" format, support "in [xx]" operator.
    * - project: the project full name in "projects/{id}" format, support "==" operator.
    * - instance: the instance full name in "instances/{id}" or "projects/{project}/instances/{id}" format, support "==" operator.
    * - engine: the database engine, check Engine enum for values. Support "==", "in [xx]", "!(in [xx])" operator.
@@ -135,6 +135,7 @@ export declare type ListDatabasesRequest = Message<"bytebase.v1.ListDatabasesReq
    * instance == "instances/{instance resource id}"
    * instance == "projects/{project resource id}/instances/{instance resource id}"
    * name.contains("database name")
+   * name in ["instances/{instance resource id}/databases/{database name}"]
    * engine == "MYSQL"
    * engine in ["MYSQL", "POSTGRES"]
    * !(engine in ["MYSQL", "POSTGRES"])
@@ -562,17 +563,11 @@ export declare type DiffSchemaRequest = Message<"bytebase.v1.DiffSchemaRequest">
   name: string;
 
   /**
+   * The schema to migrate to. Its database must be in the same project as name.
+   *
    * @generated from oneof bytebase.v1.DiffSchemaRequest.target
    */
   target: {
-    /**
-     * The target schema.
-     *
-     * @generated from field: string schema = 2;
-     */
-    value: string;
-    case: "schema";
-  } | {
     /**
      * The resource name of the changelog
      * Format:
@@ -582,6 +577,15 @@ export declare type DiffSchemaRequest = Message<"bytebase.v1.DiffSchemaRequest">
      */
     value: string;
     case: "changelog";
+  } | {
+    /**
+     * The database whose latest synced schema is the target.
+     * Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+     *
+     * @generated from field: string database = 4;
+     */
+    value: string;
+    case: "database";
   } | { case: undefined; value?: undefined };
 };
 
@@ -2914,6 +2918,55 @@ export declare type ExcludeConstraintMetadata = Message<"bytebase.v1.ExcludeCons
 export declare const ExcludeConstraintMetadataSchema: GenMessage<ExcludeConstraintMetadata>;
 
 /**
+ * NotNullConstraintMetadata is a NOT NULL constraint of a PostgreSQL 18 and
+ * later partition.
+ *
+ * @generated from message bytebase.v1.NotNullConstraintMetadata
+ */
+export declare type NotNullConstraintMetadata = Message<"bytebase.v1.NotNullConstraintMetadata"> & {
+  /**
+   * The column the constraint holds.
+   *
+   * @generated from field: string column = 1;
+   */
+  column: string;
+
+  /**
+   * The name of the constraint.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * Whether the constraint is NO INHERIT.
+   *
+   * @generated from field: bool no_inherit = 3;
+   */
+  noInherit: boolean;
+
+  /**
+   * Whether the constraint is NOT VALID.
+   *
+   * @generated from field: bool not_validated = 4;
+   */
+  notValidated: boolean;
+
+  /**
+   * The comment on the constraint.
+   *
+   * @generated from field: string comment = 5;
+   */
+  comment: string;
+};
+
+/**
+ * Describes the message bytebase.v1.NotNullConstraintMetadata.
+ * Use `create(NotNullConstraintMetadataSchema)` to create a new message.
+ */
+export declare const NotNullConstraintMetadataSchema: GenMessage<NotNullConstraintMetadata>;
+
+/**
  * TablePartitionMetadata is the metadata for table partitions.
  *
  * @generated from message bytebase.v1.TablePartitionMetadata
@@ -3072,6 +3125,15 @@ export declare type TablePartitionMetadata = Message<"bytebase.v1.TablePartition
    * @generated from field: string placement_policy = 19;
    */
   placementPolicy: string;
+
+  /**
+   * The NOT NULL constraints of a partition. On a column the list leaves out,
+   * the partition holds its parent's NOT NULL constraint, if any, under the
+   * parent's name. PostgreSQL 18 and later.
+   *
+   * @generated from field: repeated bytebase.v1.NotNullConstraintMetadata not_null_constraints = 20;
+   */
+  notNullConstraints: NotNullConstraintMetadata[];
 };
 
 /**
@@ -3398,6 +3460,45 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
    * @generated from field: bool inherited = 30;
    */
   inherited: boolean;
+
+  /**
+   * The name of the column's NOT NULL constraint. Empty when the column is
+   * nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+   *
+   * @generated from field: string not_null_constraint_name = 31;
+   */
+  notNullConstraintName: string;
+
+  /**
+   * Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+   * later.
+   *
+   * @generated from field: bool not_null_no_inherit = 32;
+   */
+  notNullNoInherit: boolean;
+
+  /**
+   * Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+   * later.
+   *
+   * @generated from field: bool not_null_not_validated = 33;
+   */
+  notNullNotValidated: boolean;
+
+  /**
+   * Whether the table has the column's NOT NULL constraint only because a
+   * table it inherits from does. PostgreSQL 18 and later.
+   *
+   * @generated from field: bool not_null_inherited = 34;
+   */
+  notNullInherited: boolean;
+
+  /**
+   * The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
+   *
+   * @generated from field: string not_null_constraint_comment = 35;
+   */
+  notNullConstraintComment: string;
 };
 
 /**
@@ -4970,6 +5071,14 @@ export declare type ForeignKeyMetadata = Message<"bytebase.v1.ForeignKeyMetadata
    * @generated from field: bool initially_deferred = 14;
    */
   initiallyDeferred: boolean;
+
+  /**
+   * Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
+   * and later.
+   *
+   * @generated from field: bool period = 15;
+   */
+  period: boolean;
 };
 
 /**

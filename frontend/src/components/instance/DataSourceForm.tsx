@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   FormControlGroup,
@@ -30,6 +31,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
+import { planTitleKey } from "@/types/plan";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import {
   DataSource_AuthenticationType,
@@ -43,7 +45,7 @@ import {
   SASLConfigSchema,
   Vendor,
 } from "@/types/proto-es/v1/instance_service_pb";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { onlyAllowNumber } from "@/utils";
 import { CredentialSourceForm } from "./CredentialSourceForm";
 import {
@@ -190,7 +192,14 @@ export function DataSourceForm({
 }: Readonly<DataSourceFormProps>) {
   const { t } = useTranslation();
   const [showExtraParameters, setShowExtraParameters] = useState(false);
-  const currentPlan = useAppStore((s) => s.currentPlan());
+  const hasExternalSecrets = useAppStore((s) =>
+    s.hasFeature(PlanFeature.FEATURE_EXTERNAL_SECRET_MANAGER)
+  );
+  const externalSecretPlan = useAppStore((s) =>
+    planTitleKey(
+      s.getMinimumRequiredPlan(PlanFeature.FEATURE_EXTERNAL_SECRET_MANAGER)
+    )
+  );
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
   const ctx = useInstanceFormContext();
   const {
@@ -717,24 +726,30 @@ export function DataSourceForm({
     },
   ];
 
-  const secretOptions = passwordSourceOptions.map((item) => ({
-    value: `secret:${item.value}`,
-    label: (
-      <span className="flex items-center gap-x-1.5">
-        {item.value ===
-        DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED
-          ? t("common.password")
-          : item.label}
-        {item.value !==
-          DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED &&
-          currentPlan === PlanType.FREE && (
-            <span className="rounded-xs border border-current px-1.5 py-0.5 text-xs">
-              Pro
-            </span>
-          )}
-      </span>
-    ),
-  }));
+  const secretOptions = passwordSourceOptions
+    .filter(
+      (item) =>
+        item.value ===
+          DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED ||
+        item.value === passwordType ||
+        hasExternalSecrets ||
+        externalSecretPlan
+    )
+    .map((item) => ({
+      value: `secret:${item.value}`,
+      label: (
+        <span className="flex items-center gap-x-1.5">
+          {item.value ===
+          DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED
+            ? t("common.password")
+            : item.label}
+          {item.value !==
+            DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED &&
+            !hasExternalSecrets &&
+            externalSecretPlan && <Badge>{t(externalSecretPlan)}</Badge>}
+        </span>
+      ),
+    }));
 
   const authenticationOptions = supportedAuthenticationTypes.flatMap((item) =>
     item.value === DataSource_AuthenticationType.PASSWORD

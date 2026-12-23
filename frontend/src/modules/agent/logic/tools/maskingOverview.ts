@@ -63,7 +63,8 @@ export interface MaskingOverviewArgs {
   semanticTypeId?: string;
 }
 
-function summarizeAlgorithm(algorithm?: Algorithm) {
+// Never exposes an MD5 salt; reports only whether one is configured.
+export function summarizeAlgorithm(algorithm?: Algorithm) {
   switch (algorithm?.mask?.case) {
     case "fullMask":
       return {
@@ -87,6 +88,10 @@ function summarizeAlgorithm(algorithm?: Algorithm) {
       return {
         kind: "md5-mask",
         saltConfigured: Boolean(algorithm.mask.value.salt),
+      };
+    case "sha256Mask":
+      return {
+        kind: "sha256-mask",
       };
     case "innerOuterMask":
       return {
@@ -153,6 +158,9 @@ function summarizeMaskingPolicy(policy: Awaited<ReturnType<typeof getPolicy>>) {
     enforced: policy.enforce,
     inheritsFromParent: policy.inheritFromParent,
     rules: rules.slice(0, MAX_POLICY_ITEMS).map((rule) => ({
+      ...(rule.algorithm?.mask?.case
+        ? { algorithm: summarizeAlgorithm(rule.algorithm) }
+        : {}),
       semanticType: boundedText(rule.semanticType),
       condition: boundedText(rule.condition?.expression ?? ""),
     })),
@@ -202,7 +210,7 @@ function summarizeSemanticTypeAlgorithm(id: string, algorithm?: Algorithm) {
       },
     };
   }
-  return summarizeAlgorithm(algorithm);
+  return algorithm?.mask?.case ? summarizeAlgorithm(algorithm) : undefined;
 }
 
 function summarizeSemanticTypes(
@@ -225,12 +233,15 @@ function summarizeSemanticTypes(
           requestedTypeId: semanticTypeId,
           requestedTypeFound: selected.length > 0,
         }),
-    types: selected.map((type) => ({
-      id: boundedText(type.id),
-      title: boundedText(type.title),
-      description: boundedText(type.description),
-      algorithm: summarizeSemanticTypeAlgorithm(type.id, type.algorithm),
-    })),
+    types: selected.map((type) => {
+      const algorithm = summarizeSemanticTypeAlgorithm(type.id, type.algorithm);
+      return {
+        id: boundedText(type.id),
+        title: boundedText(type.title),
+        description: boundedText(type.description),
+        ...(algorithm ? { algorithm } : {}),
+      };
+    }),
     totalTypes: types.length,
     truncated: semanticTypeId === undefined && types.length > MAX_POLICY_ITEMS,
   };

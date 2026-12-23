@@ -1,18 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { Plus, ShieldCheck } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { PermissionGuard } from "@/components/PermissionGuard";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FeatureModal } from "@/components/ui/feature-modal";
 import { Input } from "@/components/ui/input";
 import { useDatabaseCatalog } from "@/hooks/useDatabaseCatalog";
@@ -34,7 +29,6 @@ import type {
   ColumnCatalog,
   DatabaseCatalog,
   ObjectSchema,
-  TableCatalog,
 } from "@/types/proto-es/v1/database_catalog_service_pb";
 import { ObjectSchema_Type } from "@/types/proto-es/v1/database_catalog_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
@@ -145,18 +139,6 @@ const flattenSensitiveColumnList = (catalog?: DatabaseCatalog): MaskData[] => {
           }))
         );
       }
-
-      if (table.classification) {
-        result.push({
-          schema: schema.name,
-          table: table.name,
-          column: "",
-          semanticTypeId: "",
-          disableSemanticType: true,
-          classificationId: table.classification,
-          target: table,
-        });
-      }
     }
   }
 
@@ -171,7 +153,7 @@ const hasSemanticType = (
 
 const hasClassificationType = (
   target: MaskDataTarget
-): target is ColumnCatalog | TableCatalog => {
+): target is ColumnCatalog => {
   return "classification" in target;
 };
 
@@ -212,15 +194,22 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
 
   const [searchText, setSearchText] = useState("");
   const [checkedColumnList, setCheckedColumnList] = useState<MaskData[]>([]);
-  const [pendingFeatureAction, setPendingFeatureAction] = useState<
-    "mark-sensitive-data" | "grant-access"
-  >();
+  const [showFeatureModal, setShowFeatureModal] = useState(false);
   const [showMarkSensitiveDataSheet, setShowMarkSensitiveDataSheet] =
     useState(false);
   const [showGrantAccessDialog, setShowGrantAccessDialog] = useState(false);
   const [pendingDeleteItem, setPendingDeleteItem] = useState<MaskData | null>(
     null
   );
+  const [deleteAnchor, setDeleteAnchor] = useState<HTMLElement | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [catalogRemoved, setCatalogRemoved] = useState(false);
+  const deletionRef = useRef<{
+    databaseName: string;
+    item: MaskData;
+    catalogApplied: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const store = useAppStore.getState();
@@ -237,10 +226,13 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
   useEffect(() => {
     setSearchText("");
     setCheckedColumnList([]);
-    setPendingFeatureAction(undefined);
+    setShowFeatureModal(false);
     setShowMarkSensitiveDataSheet(false);
     setShowGrantAccessDialog(false);
     setPendingDeleteItem(null);
+    setDeleteOpen(false);
+    setCatalogRemoved(false);
+    deletionRef.current = null;
   }, [database.name]);
 
   const classificationOptions = useMemo(
@@ -304,40 +296,61 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
         })
     );
 
-    policy.policy = {
-      case: "maskingExemptionPolicy",
-      value: create(MaskingExemptionPolicySchema, {
-        exemptions,
-      }),
-    };
-
     await useAppStore.getState().upsertPolicy({
       parentPath: database.project,
-      policy,
+      policy: {
+        ...policy,
+        policy: {
+          case: "maskingExemptionPolicy",
+          value: create(MaskingExemptionPolicySchema, { exemptions }),
+        },
+      },
     });
   };
 
-  const handleDelete = async (item: MaskData) => {
+  const handleDelete = async (
+    deletion: NonNullable<typeof deletionRef.current>
+  ) => {
+    const { item } = deletion;
+    if (!deletion.catalogApplied) {
+      const previousSemanticType = item.semanticTypeId;
+      const previousClassification = item.classificationId;
+      if (hasSemanticType(item.target)) {
+        item.target.semanticType = "";
+        item.semanticTypeId = "";
+      }
+      if (hasClassificationType(item.target)) {
+        item.target.classification = "";
+        item.classificationId = "";
+      }
+      try {
+        await useAppStore.getState().updateDatabaseCatalog(catalog);
+      } catch (error) {
+        if (hasSemanticType(item.target)) {
+          item.target.semanticType = previousSemanticType;
+          item.semanticTypeId = previousSemanticType;
+        }
+        if (hasClassificationType(item.target)) {
+          item.target.classification = previousClassification;
+          item.classificationId = previousClassification;
+        }
+        throw error;
+      }
+      deletion.catalogApplied = true;
+      setCatalogRemoved(true);
+      setDeleteAnchor(searchRef.current);
+    }
+    await removeMaskingExceptions(item);
     setCheckedColumnList((current) =>
       current.filter(
         (selectedColumn) => itemKey(selectedColumn) !== itemKey(item)
       )
     );
-    if (hasSemanticType(item.target)) {
-      item.target.semanticType = "";
-      item.semanticTypeId = "";
-    }
-    if (hasClassificationType(item.target)) {
-      item.target.classification = "";
-      item.classificationId = "";
-    }
-    await useAppStore.getState().updateDatabaseCatalog(catalog);
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",
       title: t("common.removed"),
     });
-    await removeMaskingExceptions(item);
   };
 
   const handleSemanticTypeChange = async (
@@ -376,7 +389,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
 
   const handleGrantAccessClick = () => {
     if (!hasSensitiveDataFeature) {
-      setPendingFeatureAction("grant-access");
+      setShowFeatureModal(true);
       return;
     }
     setShowGrantAccessDialog(true);
@@ -384,7 +397,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
 
   const handleMarkSensitiveDataClick = () => {
     if (!hasSensitiveDataFeature) {
-      setPendingFeatureAction("mark-sensitive-data");
+      setShowFeatureModal(true);
       return;
     }
     setShowMarkSensitiveDataSheet(true);
@@ -395,23 +408,19 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
     setCheckedColumnList([]);
   };
 
-  const handleFeatureUnlocked = () => {
-    const action = pendingFeatureAction;
-    setPendingFeatureAction(undefined);
-    if (action === "mark-sensitive-data") {
-      setShowMarkSensitiveDataSheet(true);
-    } else if (action === "grant-access") {
-      setShowGrantAccessDialog(true);
-    }
-  };
-
   const handleDeleteConfirmed = async () => {
-    if (!pendingDeleteItem) {
-      return;
-    }
-    const item = pendingDeleteItem;
+    const deletion = deletionRef.current;
+    if (
+      !deletion ||
+      deletion.databaseName !== database.name ||
+      !hasUpdateCatalogPermission
+    )
+      return false;
+    await handleDelete(deletion);
     setPendingDeleteItem(null);
-    await handleDelete(item);
+    setCatalogRemoved(false);
+    setDeleteOpen(false);
+    deletionRef.current = null;
   };
 
   return (
@@ -424,6 +433,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
           <Input
+            ref={searchRef}
             value={searchText}
             onChange={(event) => setSearchText(event.target.value)}
             placeholder={t("common.search")}
@@ -447,7 +457,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
                   feature={PlanFeature.FEATURE_DATA_MASKING}
                   instance={instance}
                   clickable={false}
-                  className="inline-flex text-accent-text"
+                  className="inline-flex text-inherit"
                 />
               )}
               {t("settings.sensitive-data.mark-sensitive-data")}
@@ -488,30 +498,65 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
         </div>
       </div>
 
+      {catalogRemoved && !deleteOpen && (
+        <Alert
+          variant="warning"
+          description={t("settings.sensitive-data.catalog-cleanup-pending", {
+            target: pendingDeleteItem
+              ? [
+                  pendingDeleteItem.schema,
+                  pendingDeleteItem.table,
+                  pendingDeleteItem.column,
+                ]
+                  .filter(Boolean)
+                  .join(".")
+              : "",
+          })}
+          actions={
+            <AlertActions>
+              <AlertRetryButton onClick={() => setDeleteOpen(true)}>
+                {t("common.retry")}
+              </AlertRetryButton>
+            </AlertActions>
+          }
+        />
+      )}
+
       <SensitiveColumnTable
         database={database}
         columnList={filteredColumnList}
         checkedColumnList={checkedColumnList}
         showSelection={!isMaskingForNoSQL}
         canEdit={hasUpdateCatalogPermission && hasSensitiveDataFeature}
-        showOperation={hasUpdateCatalogPermission && hasSensitiveDataFeature}
+        showOperation={
+          hasUpdateCatalogPermission &&
+          hasSensitiveDataFeature &&
+          !catalogRemoved
+        }
         classificationOptions={classificationOptions}
         onCheckedColumnListChange={(columnList) =>
           setCheckedColumnList(columnList)
         }
         onSemanticTypeChange={handleSemanticTypeChange}
         onClassificationChange={handleClassificationChange}
-        onDelete={(item) => setPendingDeleteItem(item)}
+        onDelete={(item, anchor) => {
+          deletionRef.current = {
+            databaseName: database.name,
+            item: { ...item },
+            catalogApplied: false,
+          };
+          setDeleteAnchor(anchor);
+          setPendingDeleteItem({ ...item });
+          setCatalogRemoved(false);
+          setDeleteOpen(true);
+        }}
       />
 
       <FeatureModal
-        open={!!pendingFeatureAction}
+        open={showFeatureModal}
         feature={PlanFeature.FEATURE_DATA_MASKING}
         instance={instance}
-        onOpenChange={(open) => {
-          if (!open) setPendingFeatureAction(undefined);
-        }}
-        onFeatureUnlocked={handleFeatureUnlocked}
+        onOpenChange={setShowFeatureModal}
       />
 
       <MarkSensitiveDataSheet
@@ -529,47 +574,48 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
         onDismiss={closeGrantAccessDialog}
       />
 
-      <AlertDialog
-        open={pendingDeleteItem !== null}
+      <ConfirmationPopover
+        failureTitle={t("common.failed")}
+        anchor={deleteAnchor}
+        open={deleteOpen}
         onOpenChange={(open) => {
           if (!open) {
-            setPendingDeleteItem(null);
+            setDeleteOpen(false);
+            if (!deletionRef.current?.catalogApplied) {
+              setPendingDeleteItem(null);
+              deletionRef.current = null;
+            }
           }
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogTitle>{t("common.warning")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("settings.sensitive-data.remove-sensitive-column-tips")}
-          </AlertDialogDescription>
-          <div className="mt-4 flex flex-col gap-2 text-sm text-main">
-            {pendingDeleteItem ? (
-              <div className="rounded-xs border border-control-border px-3 py-2">
-                {pendingDeleteItem.schema
-                  ? `${pendingDeleteItem.schema}.${pendingDeleteItem.table}`
-                  : pendingDeleteItem.table}
-                {pendingDeleteItem.column ? `.${pendingDeleteItem.column}` : ""}
-              </div>
-            ) : null}
-          </div>
-          <AlertDialogFooter>
-            <Button
-              type="button"
-              appearance="outline"
-              onClick={() => setPendingDeleteItem(null)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => void handleDeleteConfirmed()}
-            >
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={t("settings.sensitive-data.remove-sensitive-column-tips")}
+        description={
+          catalogRemoved
+            ? t("settings.sensitive-data.catalog-cleanup-pending", {
+                target: pendingDeleteItem
+                  ? [
+                      pendingDeleteItem.schema,
+                      pendingDeleteItem.table,
+                      pendingDeleteItem.column,
+                    ]
+                      .filter(Boolean)
+                      .join(".")
+                  : "",
+              })
+            : t("settings.sensitive-data.remove-sensitive-column-scope", {
+                target: pendingDeleteItem
+                  ? [
+                      pendingDeleteItem.schema,
+                      pendingDeleteItem.table,
+                      pendingDeleteItem.column,
+                    ]
+                      .filter(Boolean)
+                      .join(".")
+                  : "",
+              })
+        }
+        confirmLabel={t(catalogRemoved ? "common.retry" : "common.delete")}
+        onConfirm={handleDeleteConfirmed}
+      />
     </div>
   );
 }

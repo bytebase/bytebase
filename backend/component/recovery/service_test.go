@@ -795,14 +795,12 @@ func TestRecoveryReturnsItsResultWhenAStepAfterTheSaveFails(t *testing.T) {
 	}
 }
 
-// The service's store has its caches on and has already cached the IAM
-// policy, so it misses a role that another server grants afterwards. Adding a
-// role must keep that grant, which needs the policy read inside the write's
-// lock rather than from the cache.
+// Adding a role must keep a role that another server granted meanwhile, which
+// needs the policy read inside the write's lock.
 func TestAddUserToWorkspaceKeepsARoleAnotherServerGranted(t *testing.T) {
 	ctx := context.Background()
-	_, stores, dsn := testcontainer.NewMetadataDBWithCache(t, true)
-	server, err := store.New(ctx, dsn, false)
+	_, stores, dsn := testcontainer.NewMetadataDB(t)
+	server, err := store.New(ctx, dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, server.Close()) })
 	service := recovery.NewService(stores)
@@ -889,10 +887,13 @@ func createRecoveryUser(ctx context.Context, t *testing.T, stores *store.Store, 
 		Profile:      profile,
 	})
 	require.NoError(t, err)
-	if deleted || mfa != nil {
-		_, err = stores.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: &deleted, MFAConfig: mfa})
-		require.NoError(t, err)
+	patch := &store.UpdateUserMessage{MFAConfig: mfa}
+	if deleted {
+		_, err = stores.DeactivateUser(ctx, user, patch, false)
+	} else {
+		_, err = stores.UpdateUser(ctx, user, patch)
 	}
+	require.NoError(t, err)
 }
 
 func setWorkspaceIAMPolicy(ctx context.Context, t *testing.T, stores *store.Store, workspaceID string, policy *storepb.IamPolicy) {

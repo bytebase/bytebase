@@ -1,7 +1,11 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));
-vi.mock("@connectrpc/connect", () => ({ createClient: () => mocks }));
+vi.mock("@connectrpc/connect", async (original) => ({
+  ...(await original<typeof import("@connectrpc/connect")>()),
+  createClient: () => mocks,
+}));
 vi.mock("@connectrpc/connect-web", () => ({ createConnectTransport: vi.fn() }));
 
 function connect() {
@@ -24,6 +28,18 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers());
 
 describe("shared refresh worker", () => {
+  test("forwards the refresh status and unprefixed message", async () => {
+    mocks.refresh.mockRejectedValueOnce(
+      new ConnectError("policy unavailable", Code.Unavailable)
+    );
+    const port = connect();
+    await port.onmessage!();
+    expect(port.postMessage).toHaveBeenLastCalledWith({
+      error: "policy unavailable",
+      code: Code.Unavailable,
+    });
+  });
+
   test("lets a slow rotation finish without a client deadline", async () => {
     vi.useFakeTimers();
     const response = Promise.withResolvers<void>();

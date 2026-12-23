@@ -17,10 +17,7 @@ import {
 } from "@/lib/productIntro";
 import { getColumnDefaultValuePlaceholder } from "@/modules/schema-editor/core/columnDefaultValue";
 import { useAppStore } from "@/stores/app";
-import {
-  getColumnCatalog,
-  getTableCatalog,
-} from "@/stores/app/databaseCatalog";
+import { getColumnCatalog } from "@/stores/app/databaseCatalog";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type {
   Database,
@@ -154,9 +151,6 @@ export function DatabaseObjectExplorer({
   const selectedTable = tableList.find(
     (table) => table.name === selectedTableName
   );
-  const selectedTableCatalog = selectedTable
-    ? getTableCatalog(catalog, selectedSchemaName, selectedTable.name)
-    : undefined;
   const showSemanticTypeColumn =
     hasSensitiveDataFeature &&
     [
@@ -176,7 +170,6 @@ export function DatabaseObjectExplorer({
     ? {
         database,
         editable: canUpdateCatalog,
-        classification: selectedTableCatalog?.classification,
         classificationConfig,
         collation: selectedTable.collation,
         columns: selectedTable.columns.map((column) => {
@@ -366,7 +359,7 @@ export function DatabaseObjectExplorer({
       {supportsSchema && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
           <label
-            className="text-lg font-medium text-main"
+            className="text-base font-semibold text-main"
             htmlFor="schema-select"
           >
             {t("common.schema")}
@@ -399,7 +392,7 @@ export function DatabaseObjectExplorer({
             data-product-intro-target={MARK_SENSITIVE_DATA_PRODUCT_INTRO}
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-lg font-medium text-main">
+              <div className="text-base font-semibold text-main">
                 {databaseEngine === Engine.MONGODB
                   ? t("db.collections")
                   : t("db.tables")}
@@ -426,7 +419,9 @@ export function DatabaseObjectExplorer({
           </section>
 
           <section className="flex flex-col gap-4">
-            <div className="text-lg font-medium text-main">{t("db.views")}</div>
+            <div className="text-base font-semibold text-main">
+              {t("db.views")}
+            </div>
             <ObjectSectionTable loading={loading} rows={viewRows} />
           </section>
 
@@ -434,7 +429,7 @@ export function DatabaseObjectExplorer({
             databaseEngine === Engine.HIVE) && (
             <section className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-lg font-medium text-main">
+                <div className="text-base font-semibold text-main">
                   {t("db.external-tables")}
                 </div>
                 <Input
@@ -453,7 +448,7 @@ export function DatabaseObjectExplorer({
 
           {databaseEngine === Engine.POSTGRES && (
             <section className="flex flex-col gap-4">
-              <div className="text-lg font-medium text-main">
+              <div className="text-base font-semibold text-main">
                 {t("db.extensions")}
               </div>
               <ObjectSectionTable loading={loading} rows={extensionRows} />
@@ -463,7 +458,7 @@ export function DatabaseObjectExplorer({
           {(databaseEngine === Engine.POSTGRES ||
             databaseEngine === Engine.MSSQL) && (
             <section className="flex flex-col gap-4">
-              <div className="text-lg font-medium text-main">
+              <div className="text-base font-semibold text-main">
                 {t("db.functions")}
               </div>
               <ObjectSectionTable loading={loading} rows={functionRows} />
@@ -472,7 +467,7 @@ export function DatabaseObjectExplorer({
 
           {instanceV1SupportsSequence(databaseEngine) && (
             <section className="flex flex-col gap-4">
-              <div className="text-lg font-medium text-main">
+              <div className="text-base font-semibold text-main">
                 {t("db.sequences")}
               </div>
               <ObjectSectionTable loading={loading} rows={sequenceRows} />
@@ -482,13 +477,13 @@ export function DatabaseObjectExplorer({
           {databaseEngine === Engine.SNOWFLAKE && (
             <>
               <section className="flex flex-col gap-4">
-                <div className="text-lg font-medium text-main">
+                <div className="text-base font-semibold text-main">
                   {t("db.streams")}
                 </div>
                 <ObjectSectionTable loading={loading} rows={streamRows} />
               </section>
               <section className="flex flex-col gap-4">
-                <div className="text-lg font-medium text-main">
+                <div className="text-base font-semibold text-main">
                   {t("db.tasks")}
                 </div>
                 <ObjectSectionTable loading={loading} rows={taskRows} />
@@ -498,7 +493,7 @@ export function DatabaseObjectExplorer({
 
           {instanceV1SupportsPackage(databaseEngine) && (
             <section className="flex flex-col gap-4">
-              <div className="text-lg font-medium text-main">
+              <div className="text-base font-semibold text-main">
                 {t("db.packages")}
               </div>
               <ObjectSectionTable loading={loading} rows={packageRows} />

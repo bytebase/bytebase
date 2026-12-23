@@ -1,4 +1,10 @@
 // @vitest-environment node
+import {
+  ErrorInfoSchema,
+  RetryInfoSchema,
+} from "@buf/googleapis_googleapis.bufbuild_es/google/rpc/error_details_pb";
+import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { aiServiceClientConnect } from "@/api";
 import {
@@ -17,6 +23,32 @@ import type {
 } from "./types";
 
 const preferenceDefaults = vi.hoisted(() => ({ tokenLimitPerRun: 100_000 }));
+
+const providerFailure = (
+  retryable: boolean,
+  {
+    message = "Provider failed",
+    seconds,
+  }: { message?: string; seconds?: bigint } = {}
+) =>
+  new ConnectError(message, Code.Unknown, undefined, [
+    {
+      desc: ErrorInfoSchema,
+      value: create(ErrorInfoSchema, {
+        domain: "bytebase.com",
+        reason: "AI_PROVIDER_ERROR",
+        metadata: { retryable: String(retryable) },
+      }),
+    },
+    ...(seconds === undefined
+      ? []
+      : [
+          {
+            desc: RetryInfoSchema,
+            value: create(RetryInfoSchema, { retryDelay: { seconds } }),
+          },
+        ]),
+  ]);
 
 vi.mock("../store/preferences", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../store/preferences")>();
@@ -41,6 +73,460 @@ describe("runAgentLoop", () => {
   beforeEach(() => {
     vi.mocked(aiServiceClientConnect.chat).mockReset();
     preferenceDefaults.tokenLimitPerRun = 100_000;
+  });
+
+  test("stops on a structured permanent provider failure without consuming retries", async () => {
+    vi.useFakeTimers();
+    try {
+      const error = providerFailure(false, {
+        message: "Provider quota exhausted",
+      });
+      vi.mocked(aiServiceClientConnect.chat).mockRejectedValue(error);
+      const settled: AgentModelAttempt[] = [];
+      const execute = vi.fn();
+      const reserve = vi.fn(async () => ({
+        kind: "allowed" as const,
+        attemptId: "run:1",
+        ordinal: 1,
+      }));
+      const pending = runAgentLoop([], [], execute, undefined, undefined, {
+        runId: "run",
+        reserveProviderAttempt: reserve,
+        onAttemptSettled: async (attempt) => {
+          settled.push(attempt);
+          return true;
+        },
+      });
+      await vi.runAllTimersAsync();
+      expect(await pending).toMatchObject({ kind: "error", error });
+      expect(reserve).toHaveBeenCalledTimes(1);
+      expect(settled).toEqual([
+        expect.objectContaining({ attemptId: "run:1", outcome: "error" }),
+      ]);
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("waits for the provider's retry delay and reserves each attempt separately", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(aiServiceClientConnect.chat)
+        .mockRejectedValueOnce(providerFailure(true, { seconds: 5n }))
+        .mockResolvedValueOnce({
+          content: "Finished",
+          toolCalls: [],
+          usage: { totalTokens: 9 },
+        } as never);
+      const settled: AgentModelAttempt[] = [];
+      let ordinal = 0;
+      const reserve = vi.fn(async () => ({
+        kind: "allowed" as const,
+        attemptId: `run:${++ordinal}`,
+        ordinal,
+      }));
+      const pending = runAgentLoop([], [], vi.fn(), undefined, undefined, {
+        runId: "run",
+        allowPlainTextCompletion: true,
+        reserveProviderAttempt: reserve,
+        onAttemptSettled: async (attempt) => {
+          settled.push(attempt);
+          return true;
+        },
+      });
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(reserve).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await pending).toMatchObject({
+        kind: "completed",
+        success: true,
+        totalTokensUsed: 9,
+      });
+      expect(
+        settled.map(({ attemptId, outcome }) => [attemptId, outcome])
+      ).toEqual([
+        ["run:1", "error"],
+        ["run:2", "response"],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("uses structured retryability instead of status-like digits in provider prose", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(aiServiceClientConnect.chat)
+        .mockRejectedValueOnce(
+          providerFailure(true, { message: "Request 404001 may be retried" })
+        )
+        .mockResolvedValueOnce({ content: "Finished", toolCalls: [] } as never);
+      const pending = runAgentLoop([], [], vi.fn(), undefined, undefined, {
+        allowPlainTextCompletion: true,
+      });
+      await vi.runAllTimersAsync();
+      expect(await pending).toMatchObject({ kind: "completed", success: true });
+      expect(aiServiceClientConnect.chat).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("does not shorten an excessive provider retry delay", async () => {
+    vi.useFakeTimers();
+    try {
+      const error = providerFailure(true, { seconds: 60n });
+      vi.mocked(aiServiceClientConnect.chat).mockRejectedValue(error);
+      const pending = runAgentLoop([], [], vi.fn());
+      await vi.runAllTimersAsync();
+      expect(await pending).toMatchObject({ kind: "error", error });
+      expect(aiServiceClientConnect.chat).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("Stop cancels a provider retry wait immediately without another attempt", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(aiServiceClientConnect.chat).mockRejectedValue(
+        providerFailure(true, { seconds: 5n })
+      );
+      const controller = new AbortController();
+      let outcome: Awaited<ReturnType<typeof runAgentLoop>> | undefined;
+      const pending = runAgentLoop(
+        [],
+        [],
+        vi.fn(),
+        undefined,
+        controller.signal
+      ).then((result) => {
+        outcome = result;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(outcome).toMatchObject({ kind: "aborted" });
+      expect(aiServiceClientConnect.chat).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+      await pending;
+    } finally {
+      await vi.runAllTimersAsync();
+      vi.useRealTimers();
+    }
+  });
+
+  test("retrying a model response never repeats an already completed tool", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(aiServiceClientConnect.chat)
+        .mockResolvedValueOnce({
+          content: "",
+          toolCalls: [
+            {
+              id: "write",
+              name: "call_api",
+              arguments: '{"operationId":"ProjectService/UpdateProject"}',
+            },
+          ],
+        } as never)
+        .mockRejectedValueOnce(providerFailure(true))
+        .mockResolvedValueOnce({ content: "Finished", toolCalls: [] } as never);
+      const execute = vi.fn<ToolExecutor>(async () => ({
+        kind: "tool_result",
+        result: '{"status":200,"response":{"name":"projects/example"}}',
+      }));
+      const pending = runAgentLoop([], [], execute, undefined, undefined, {
+        allowPlainTextCompletion: true,
+      });
+      await vi.runAllTimersAsync();
+      expect(await pending).toMatchObject({ kind: "completed", success: true });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(aiServiceClientConnect.chat).toHaveBeenCalledTimes(3);
+      expect(
+        vi.mocked(aiServiceClientConnect.chat).mock.calls[2][0].messages
+      ).toEqual(
+        vi.mocked(aiServiceClientConnect.chat).mock.calls[1][0].messages
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("refuses a blocked request before checkpointing or reserving an attempt", async () => {
+    vi.mocked(aiServiceClientConnect.chat).mockResolvedValue({
+      content: "Finished",
+      toolCalls: [],
+    } as never);
+    const onCheckpoint = vi.fn(async () => true);
+    const reserveProviderAttempt = vi.fn(async () => ({
+      kind: "allowed" as const,
+      attemptId: "run:1",
+      ordinal: 1,
+    }));
+    const onAttemptSettled = vi.fn(async () => true);
+    const outcome = await runAgentLoop([], [], vi.fn(), undefined, undefined, {
+      allowPlainTextCompletion: true,
+      getRequestBlockReason: () => "Workspace policy blocks this request.",
+      onCheckpoint,
+      reserveProviderAttempt,
+      onAttemptSettled,
+    });
+    expect(outcome).toMatchObject({
+      kind: "error",
+      totalTokensUsed: 0,
+      error: { message: "Workspace policy blocks this request." },
+    });
+    expect(onCheckpoint).not.toHaveBeenCalled();
+    expect(reserveProviderAttempt).not.toHaveBeenCalled();
+    expect(onAttemptSettled).not.toHaveBeenCalled();
+    expect(aiServiceClientConnect.chat).not.toHaveBeenCalled();
+  });
+
+  test("does not reserve an attempt when the request becomes blocked during checkpointing", async () => {
+    vi.mocked(aiServiceClientConnect.chat).mockResolvedValue({
+      content: "Finished",
+      toolCalls: [],
+    } as never);
+    let reason: string | undefined;
+    const reserveProviderAttempt = vi.fn(async () => ({
+      kind: "allowed" as const,
+      attemptId: "run:1",
+      ordinal: 1,
+    }));
+    const outcome = await runAgentLoop([], [], vi.fn(), undefined, undefined, {
+      allowPlainTextCompletion: true,
+      getRequestBlockReason: () => reason,
+      onCheckpoint: async () => {
+        reason = "Workspace policy changed while saving.";
+        return true;
+      },
+      reserveProviderAttempt,
+    });
+    expect(outcome).toMatchObject({
+      kind: "error",
+      error: { message: "Workspace policy changed while saving." },
+    });
+    expect(reserveProviderAttempt).not.toHaveBeenCalled();
+    expect(aiServiceClientConnect.chat).not.toHaveBeenCalled();
+  });
+
+  test.each(["reservation", "request diagnostics"] as const)(
+    "settles a request blocked during %s with known zero usage and no retry",
+    async (boundary) => {
+      vi.mocked(aiServiceClientConnect.chat).mockResolvedValue({
+        content: "Finished",
+        toolCalls: [],
+        usage: { totalTokens: 9 },
+      } as never);
+      let reason: string | undefined;
+      const settled: AgentModelAttempt[] = [];
+      const onProviderAttempt = vi.fn();
+      const onUsage = vi.fn();
+      const reserveProviderAttempt = vi.fn(async () => {
+        if (boundary === "reservation") reason = "AI requests are disabled.";
+        return { kind: "allowed" as const, attemptId: "run:1", ordinal: 1 };
+      });
+      const outcome = await runAgentLoop(
+        [],
+        [],
+        vi.fn(),
+        {
+          onRequestDiagnostics: () => {
+            if (boundary === "request diagnostics")
+              reason = "AI requests are disabled.";
+          },
+          onProviderAttempt,
+          onUsage,
+        },
+        undefined,
+        {
+          runId: "run",
+          allowPlainTextCompletion: true,
+          getRequestBlockReason: () => reason,
+          reserveProviderAttempt,
+          onAttemptSettled: async (attempt) => {
+            settled.push(attempt);
+            reason = undefined;
+            return true;
+          },
+        }
+      );
+      expect(outcome).toMatchObject({
+        kind: "error",
+        totalTokensUsed: 0,
+        error: { message: "AI requests are disabled." },
+      });
+      expect(settled).toEqual([
+        {
+          attemptId: "run:1",
+          runId: "run",
+          ordinal: 1,
+          outcome: "aborted",
+          usage: {
+            attemptId: "run:1",
+            purpose: "agent",
+            toolNames: [],
+            inputTokens: 0,
+            outputTokens: 0,
+            totalTokens: 0,
+          },
+        },
+      ]);
+      expect(onProviderAttempt).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          attemptId: "run:1",
+          outcome: "aborted",
+          errorCategory: "aborted",
+          usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+        })
+      );
+      expect(onUsage).not.toHaveBeenCalled();
+      expect(reserveProviderAttempt).toHaveBeenCalledTimes(1);
+      expect(aiServiceClientConnect.chat).not.toHaveBeenCalled();
+    }
+  );
+
+  test("checks request policy again before automatically retrying a provider failure", async () => {
+    vi.useFakeTimers();
+    try {
+      let reason: string | undefined;
+      vi.mocked(aiServiceClientConnect.chat).mockImplementation(async () => {
+        reason = "AI requests were disabled after the first attempt.";
+        throw new Error("503 temporary failure");
+      });
+      const settled: AgentModelAttempt[] = [];
+      const reserveProviderAttempt = vi.fn(async () => ({
+        kind: "allowed" as const,
+        attemptId: "run:1",
+        ordinal: 1,
+      }));
+      const run = runAgentLoop([], [], vi.fn(), undefined, undefined, {
+        runId: "run",
+        getRequestBlockReason: () => reason,
+        reserveProviderAttempt,
+        onAttemptSettled: async (attempt) => {
+          settled.push(attempt);
+          return true;
+        },
+      });
+      await vi.runAllTimersAsync();
+      expect(await run).toMatchObject({
+        kind: "error",
+        error: {
+          message: "AI requests were disabled after the first attempt.",
+        },
+      });
+      expect(settled).toEqual([
+        { attemptId: "run:1", runId: "run", ordinal: 1, outcome: "error" },
+      ]);
+      expect(reserveProviderAttempt).toHaveBeenCalledTimes(1);
+      expect(aiServiceClientConnect.chat).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("blocks the next provider request after retaining a completed tool result", async () => {
+    vi.mocked(aiServiceClientConnect.chat)
+      .mockResolvedValueOnce({
+        content: "",
+        toolCalls: [{ id: "lookup", name: "lookup", arguments: "{}" }],
+        usage: { totalTokens: 7 },
+      } as never)
+      .mockResolvedValue({ content: "Finished", toolCalls: [] } as never);
+    let reason: string | undefined;
+    const onToolResult = vi.fn();
+    const reserveProviderAttempt = vi.fn(async () => ({
+      kind: "allowed" as const,
+      attemptId: "run:1",
+      ordinal: 1,
+    }));
+    const outcome = await runAgentLoop(
+      [],
+      [],
+      async () => {
+        reason = "Workspace policy changed while reading.";
+        return { kind: "tool_result", result: "Recorded result" };
+      },
+      { onToolResult },
+      undefined,
+      {
+        allowPlainTextCompletion: true,
+        getRequestBlockReason: () => reason,
+        reserveProviderAttempt,
+        onAttemptSettled: async () => true,
+      }
+    );
+    expect(outcome).toMatchObject({
+      kind: "error",
+      totalTokensUsed: 7,
+      error: { message: "Workspace policy changed while reading." },
+    });
+    expect(onToolResult).toHaveBeenCalledExactlyOnceWith(
+      "lookup",
+      "Recorded result"
+    );
+    expect(reserveProviderAttempt).toHaveBeenCalledTimes(1);
+    expect(aiServiceClientConnect.chat).toHaveBeenCalledTimes(1);
+  });
+
+  test("blocks a finalization request when policy changes after the initial response", async () => {
+    vi.mocked(aiServiceClientConnect.chat).mockResolvedValue({
+      content: "Evidence is ready",
+      toolCalls: [],
+      usage: { totalTokens: 7 },
+    } as never);
+    let reason: string | undefined;
+    const reserveProviderAttempt = vi.fn(async () => ({
+      kind: "allowed" as const,
+      attemptId: "run:1",
+      ordinal: 1,
+    }));
+    const outcome = await runAgentLoop(
+      [],
+      [{ name: "done", description: "Done", parametersSchema: {} }],
+      vi.fn(),
+      undefined,
+      undefined,
+      {
+        getRequestBlockReason: () => reason,
+        onCheckpoint: async (checkpoint) => {
+          if (checkpoint.phase === "finalizing")
+            reason = "Workspace policy changed before finalization.";
+          return true;
+        },
+        reserveProviderAttempt,
+        onAttemptSettled: async () => true,
+      }
+    );
+    expect(outcome).toMatchObject({
+      kind: "error",
+      totalTokensUsed: 7,
+      error: { message: "Workspace policy changed before finalization." },
+    });
+    expect(reserveProviderAttempt).toHaveBeenCalledTimes(1);
+    expect(aiServiceClientConnect.chat).toHaveBeenCalledTimes(1);
+  });
+
+  test("allows provider requests when the live guard has no block reason", async () => {
+    vi.mocked(aiServiceClientConnect.chat).mockResolvedValueOnce({
+      content: "Finished",
+      toolCalls: [],
+      usage: { totalTokens: 7 },
+    } as never);
+    const outcome = await runAgentLoop([], [], vi.fn(), undefined, undefined, {
+      allowPlainTextCompletion: true,
+      getRequestBlockReason: () => undefined,
+    });
+    expect(outcome).toEqual({
+      kind: "completed",
+      text: "Finished",
+      success: true,
+      totalTokensUsed: 7,
+    });
+    expect(aiServiceClientConnect.chat).toHaveBeenCalledTimes(1);
   });
 
   test.each([

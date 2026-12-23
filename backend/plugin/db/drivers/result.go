@@ -1,13 +1,14 @@
 package drivers
 
 import (
-	"context"
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	odriver "github.com/bytebase/omni/driver"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -34,6 +35,7 @@ func instanceMetadata(instance *odriver.Instance) *db.InstanceMetadata {
 		Metadata: &storepb.Instance{
 			MysqlLowerCaseTableNames:   instance.LowerCaseTableNames,
 			CaseSensitiveDatabaseNames: instance.CaseSensitiveDatabaseNames,
+			MysqlForeignKeyChecks:      instance.ForeignKeyChecks,
 			Roles:                      roles,
 		},
 	}
@@ -41,41 +43,28 @@ func instanceMetadata(instance *odriver.Instance) *db.InstanceMetadata {
 
 // queryOptions maps the product's query context onto the contract's options.
 func queryOptions(queryContext db.QueryContext) odriver.QueryOptions {
-	opts := odriver.QueryOptions{
-		Schema:         queryContext.Schema,
+	return odriver.QueryOptions{
+		Schema:         cmp.Or(queryContext.Container, queryContext.Schema),
 		Limit:          queryContext.Limit,
 		Explain:        queryContext.Explain,
+		ExplainFormat:  db.ExplainFormat(queryContext.Option.GetExplainFormat()),
 		MaxResultBytes: queryContext.MaximumSQLResultSize,
 		MaskingEnabled: queryContext.MaskingEnabled,
+		AllNodes:       queryContext.Option.GetRedisRunCommandsOn() == v1pb.QueryOption_ALL_NODES,
 	}
-	// The contract names a format by its enum name, and none as empty.
-	if format := queryContext.Option.GetExplainFormat(); format != v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED {
-		opts.ExplainFormat = format.String()
-	}
-	return opts
 }
 
 // queryResults converts a script's results into the API's.
-func (s spec) queryResults(results []*odriver.Result, maxResultBytes int64) []*v1pb.QueryResult {
+func queryResults(results []*odriver.Result, maxResultBytes int64) []*v1pb.QueryResult {
 	var converted []*v1pb.QueryResult
 	for _, result := range results {
-		converted = append(converted, s.queryResult(result, maxResultBytes))
+		converted = append(converted, queryResult(result, maxResultBytes))
 	}
 	return converted
 }
 
-// firstError is the error of the first result that has one.
-func firstError(results []*odriver.Result) error {
-	for _, result := range results {
-		if result.Err != nil {
-			return result.Err
-		}
-	}
-	return nil
-}
-
 // queryResult converts one statement's result into the API's.
-func (s spec) queryResult(result *odriver.Result, maxResultBytes int64) *v1pb.QueryResult {
+func queryResult(result *odriver.Result, maxResultBytes int64) *v1pb.QueryResult {
 	out := &v1pb.QueryResult{
 		Statement: result.Statement,
 		Latency:   durationpb.New(result.Latency),
@@ -91,18 +80,14 @@ func (s spec) queryResult(result *odriver.Result, maxResultBytes int64) *v1pb.Qu
 	for _, row := range result.Rows {
 		values := make([]*v1pb.RowValue, len(row))
 		for i, value := range row {
-			values[i] = s.rowValue(value)
+			values[i] = RowValue(value)
 		}
 		out.Rows = append(out.Rows, &v1pb.QueryRow{Values: values})
 	}
 	// A statement that returns no columns reports a count instead, which the API
-	// shows as one "Affected Rows" row. The contract leaves the count nil for a
-	// statement the engine states none for, which is not the same as zero.
-	affectedRows := result.AffectedRows
-	if affectedRows == nil && s.fillZeroAffectedRows && result.Err == nil && !result.Truncated {
-		affectedRows = new(int64)
-	}
-	if len(result.Columns) == 0 && affectedRows != nil {
+	// shows as one "Affected Rows" row. The count is nil where the driver cannot
+	// read one, which is not the same as zero.
+	if affectedRows := result.AffectedRows; len(result.Columns) == 0 && affectedRows != nil {
 		out.ColumnNames = []string{"Affected Rows"}
 		out.ColumnTypeNames = []string{"INT"}
 		out.Rows = []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_Int64Value{Int64Value: *affectedRows}}}}}
@@ -129,111 +114,133 @@ func (s spec) queryResult(result *odriver.Result, maxResultBytes int64) *v1pb.Qu
 	} else {
 		out.Error = errorString(result.Err)
 	}
+	var pgErr *pgconn.PgError
+	if errors.As(result.Err, &pgErr) {
+		out.DetailedError = postgresErrorDetail(pgErr)
+	}
 	return out
 }
 
-// rowValue converts one cell, writing a timestamp outside
-// google.protobuf.Timestamp's years as text where the engine has a spelling.
-func (s spec) rowValue(value odriver.Value) *v1pb.RowValue {
-	if s.formatTimestamp != nil &&
-		(value.Kind == odriver.Timestamp || value.Kind == odriver.TimestampTZ) &&
-		timestamppb.New(value.Time).CheckValid() != nil {
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: s.formatTimestamp(value.Time, value.Kind == odriver.TimestampTZ)}}
+func postgresErrorDetail(pgErr *pgconn.PgError) *v1pb.QueryResult_PostgresError_ {
+	return &v1pb.QueryResult_PostgresError_{
+		PostgresError: &v1pb.QueryResult_PostgresError{
+			Severity:         pgErr.Severity,
+			Code:             pgErr.Code,
+			Message:          pgErr.Message,
+			Detail:           pgErr.Detail,
+			Hint:             pgErr.Hint,
+			Position:         pgErr.Position,
+			InternalPosition: pgErr.InternalPosition,
+			InternalQuery:    pgErr.InternalQuery,
+			Where:            pgErr.Where,
+			SchemaName:       pgErr.SchemaName,
+			TableName:        pgErr.TableName,
+			ColumnName:       pgErr.ColumnName,
+			DataTypeName:     pgErr.DataTypeName,
+			ConstraintName:   pgErr.ConstraintName,
+			File:             pgErr.File,
+			Line:             pgErr.Line,
+			Routine:          pgErr.Routine,
+		},
 	}
-	return rowValue(value)
 }
 
-// rowValue converts one cell of a contract result into the API's RowValue.
-func rowValue(value odriver.Value) *v1pb.RowValue {
+// RowValue converts one cell of a contract result into the API's RowValue.
+func RowValue(value odriver.Value) *v1pb.RowValue {
+	if value.Kind == odriver.Null {
+		return nullRowValue
+	}
+	var rv v1pb.RowValue
+	SetRowValue(&rv, value)
+	return &rv
+}
+
+// SetRowValue populates dst from one cell of a contract result, reusing scalar
+// oneof wrappers already stored in dst when their kind matches. Callers must
+// not pass the shared nullRowValue as dst.
+func SetRowValue(dst *v1pb.RowValue, value odriver.Value) {
 	switch value.Kind {
 	case odriver.Bool:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_BoolValue{BoolValue: value.Bool}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_BoolValue); ok {
+			v.BoolValue = value.Bool
+		} else {
+			dst.Kind = &v1pb.RowValue_BoolValue{BoolValue: value.Bool}
+		}
 	case odriver.Bytes:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_BytesValue{BytesValue: value.Bytes}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_BytesValue); ok {
+			v.BytesValue = value.Bytes
+		} else {
+			dst.Kind = &v1pb.RowValue_BytesValue{BytesValue: value.Bytes}
+		}
 	case odriver.Float32:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_FloatValue{FloatValue: float32(value.Float64)}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_FloatValue); ok {
+			v.FloatValue = float32(value.Float64)
+		} else {
+			dst.Kind = &v1pb.RowValue_FloatValue{FloatValue: float32(value.Float64)}
+		}
 	case odriver.Float64:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_DoubleValue{DoubleValue: value.Float64}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_DoubleValue); ok {
+			v.DoubleValue = value.Float64
+		} else {
+			dst.Kind = &v1pb.RowValue_DoubleValue{DoubleValue: value.Float64}
+		}
 	case odriver.Int32:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_Int32Value{Int32Value: int32(value.Int64)}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_Int32Value); ok {
+			v.Int32Value = int32(value.Int64)
+		} else {
+			dst.Kind = &v1pb.RowValue_Int32Value{Int32Value: int32(value.Int64)}
+		}
 	case odriver.Int64:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_Int64Value{Int64Value: value.Int64}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_Int64Value); ok {
+			v.Int64Value = value.Int64
+		} else {
+			dst.Kind = &v1pb.RowValue_Int64Value{Int64Value: value.Int64}
+		}
 	case odriver.Uint32:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_Uint32Value{Uint32Value: uint32(value.Uint64)}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_Uint32Value); ok {
+			v.Uint32Value = uint32(value.Uint64)
+		} else {
+			dst.Kind = &v1pb.RowValue_Uint32Value{Uint32Value: uint32(value.Uint64)}
+		}
 	case odriver.Uint64:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_Uint64Value{Uint64Value: value.Uint64}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_Uint64Value); ok {
+			v.Uint64Value = value.Uint64
+		} else {
+			dst.Kind = &v1pb.RowValue_Uint64Value{Uint64Value: value.Uint64}
+		}
 	case odriver.String:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: value.String}}
+		if v, ok := dst.Kind.(*v1pb.RowValue_StringValue); ok {
+			v.StringValue = value.String
+		} else {
+			dst.Kind = &v1pb.RowValue_StringValue{StringValue: value.String}
+		}
 	case odriver.Structured:
 		structured, err := structpb.NewValue(value.Structured)
 		if err != nil {
 			// A value the JSON model cannot hold is reported rather than dropped.
-			return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: fmt.Sprintf("%v", value.Structured)}}
+			dst.Kind = &v1pb.RowValue_StringValue{StringValue: fmt.Sprintf("%v", value.Structured)}
+			return
 		}
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_ValueValue{ValueValue: structured}}
+		dst.Kind = &v1pb.RowValue_ValueValue{ValueValue: structured}
 	case odriver.Timestamp:
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampValue{TimestampValue: &v1pb.RowValue_Timestamp{
+		dst.Kind = &v1pb.RowValue_TimestampValue{TimestampValue: &v1pb.RowValue_Timestamp{
 			GoogleTimestamp: timestamppb.New(value.Time),
 			Accuracy:        value.Precision,
-		}}}
+		}}
 	case odriver.TimestampTZ:
 		zone, offset := value.Time.Zone()
-		return &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampTzValue{TimestampTzValue: &v1pb.RowValue_TimestampTZ{
+		dst.Kind = &v1pb.RowValue_TimestampTzValue{TimestampTzValue: &v1pb.RowValue_TimestampTZ{
 			GoogleTimestamp: timestamppb.New(value.Time),
 			Zone:            zone,
 			Offset:          int32(offset),
 			Accuracy:        value.Precision,
-		}}}
+		}}
 	default:
-		return nullRowValue
+		dst.Kind = nullRowValueKind
 	}
 }
 
-var nullRowValue = &v1pb.RowValue{Kind: &v1pb.RowValue_NullValue{NullValue: structpb.NullValue_NULL_VALUE}}
-
-// taskRunSessionReader makes a driver whose engine reports session activity a
-// db.TaskRunSessionReader.
-type taskRunSessionReader struct{ odriver.ActivityReader }
-
-func (r taskRunSessionReader) TaskRunSession(ctx context.Context, applicationName string) (*v1pb.TaskRunSession, error) {
-	activity, err := r.Activity(ctx, applicationName)
-	if err != nil {
-		return nil, err
-	}
-	postgres := &v1pb.TaskRunSession_Postgres{}
-	if activity.Session != nil {
-		postgres.Session = backendSession(activity.Session)
-	}
-	for _, session := range activity.BlockedSessions {
-		postgres.BlockedSessions = append(postgres.BlockedSessions, backendSession(session))
-	}
-	for _, session := range activity.BlockingSessions {
-		postgres.BlockingSessions = append(postgres.BlockingSessions, backendSession(session))
-	}
-	return &v1pb.TaskRunSession{Session: &v1pb.TaskRunSession_Postgres_{Postgres: postgres}}, nil
-}
-
-func backendSession(session *odriver.BackendSession) *v1pb.TaskRunSession_Postgres_Session {
-	timestamp := func(t *time.Time) *timestamppb.Timestamp {
-		if t == nil {
-			return nil
-		}
-		return timestamppb.New(*t)
-	}
-	return &v1pb.TaskRunSession_Postgres_Session{
-		Pid:             session.PID,
-		BlockedByPids:   session.BlockedByPIDs,
-		Query:           session.Query,
-		State:           session.State,
-		WaitEventType:   session.WaitEventType,
-		WaitEvent:       session.WaitEvent,
-		Datname:         session.Database,
-		Usename:         session.User,
-		ApplicationName: session.ApplicationName,
-		ClientAddr:      session.ClientAddr,
-		ClientPort:      session.ClientPort,
-		BackendStart:    timestamp(session.BackendStart),
-		XactStart:       timestamp(session.XactStart),
-		QueryStart:      timestamp(session.QueryStart),
-	}
-}
+var (
+	nullRowValueKind = &v1pb.RowValue_NullValue{NullValue: structpb.NullValue_NULL_VALUE}
+	nullRowValue     = &v1pb.RowValue{Kind: nullRowValueKind}
+)

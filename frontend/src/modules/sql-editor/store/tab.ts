@@ -26,6 +26,7 @@ import {
   storageKeySqlEditorTabs,
   workspaceCacheScope,
 } from "@/utils";
+import { normalizeBatchQueryContext } from "@/utils/sqlEditor";
 import {
   getSQLEditorEditorState,
   subscribeSQLEditorEditorState,
@@ -49,6 +50,7 @@ export type PersistentTab = Pick<
   (typeof PERSISTENT_TAB_FIELDS)[number]
 > & {
   connection?: SQLEditorTab["connection"];
+  batchPrimaryDatabase?: string;
   dataExplorer?: Pick<NonNullable<SQLEditorTab["dataExplorer"]>, "filter">;
 };
 
@@ -151,6 +153,9 @@ const normalizePersistedTab = (
             : "",
       },
     };
+  }
+  if (rest.batchQueryContext) {
+    rest.batchQueryContext = normalizeBatchQueryContext(rest.batchQueryContext);
   }
   return { ...rest, savedQuery, mode };
 };
@@ -331,7 +336,7 @@ export const useSQLEditorTabsStore: UseBoundStore<
         const tab = s.tabsById.get(id);
         if (!tab) return;
         Object.assign(tab, payload);
-        upsertOpenTabDraft(s, tab, false);
+        upsertOpenTabDraft(s, tab, false, payload);
         if (changesInput) s.localRevision += 1;
       });
       persistOpenTabs(get().openTmpTabList);
@@ -434,6 +439,9 @@ export const useSQLEditorTabsStore: UseBoundStore<
 
     async initProject(project, isCurrent) {
       if (isCurrent && !isCurrent()) return;
+      // The editor-state subscriber must not hydrate this project again later:
+      // that would drop tabs opened since.
+      _lastInitializedProject = project;
       // Dedupe concurrent inits for the same project. During bootstrap
       // the editor-state subscriber fires a fire-and-forget initProject
       // while SQLEditorRouteShell separately awaits initProject and then
@@ -577,9 +585,28 @@ const hydrateProjectTabs = async (
     const connection = await extractSavedQueryConnection(savedQuery);
     if (!isCurrent()) return;
 
+    // Explicit selections start with the primary database. Group-only batches
+    // need a separate record of the connection they were saved against.
+    const batch = persisted.batchQueryContext;
+    const primary = batch?.databases?.[0] ?? persisted.batchPrimaryDatabase;
+    const hasTargets =
+      batch?.databases?.length || batch?.databaseGroups?.length;
+    if (
+      hasTargets &&
+      (!primary || primary !== (connection.database || savedQuery.database))
+    ) {
+      persisted.batchQueryContext = { databases: [] };
+      delete persisted.batchPrimaryDatabase;
+    }
+    const { batchPrimaryDatabase: _primary, ...restored } = persisted;
+    // A failed lookup doesn't mean the worksheet changed databases. Keep
+    // matching targets in storage, but not on the disconnected tab.
+    if (hasTargets && !connection.database) {
+      restored.batchQueryContext = { databases: [] };
+    }
     const fullTab: SQLEditorTab = {
       ...defaultSQLEditorTab(),
-      ...omitBy(persisted, isUndefined),
+      ...omitBy(restored, isUndefined),
       connection,
       savedQuery: savedQuery.name,
       title: savedQuery.title,
@@ -644,7 +671,8 @@ const locateDatabaseQueryContext = (
 const upsertOpenTabDraft = (
   state: { openTmpTabList: PersistentTab[]; currentTabId: string },
   tab: SQLEditorTab,
-  beside: boolean
+  beside: boolean,
+  update?: Partial<SQLEditorTab>
 ) => {
   const persistent = pick(tab, ...PERSISTENT_TAB_FIELDS) as PersistentTab;
   if (tab.mode === "DATA_EXPLORER") {
@@ -652,9 +680,27 @@ const upsertOpenTabDraft = (
     persistent.dataExplorer = {
       filter: tab.dataExplorer?.filter ?? "",
     };
+  } else if (
+    !tab.batchQueryContext.databases?.length &&
+    tab.batchQueryContext.databaseGroups?.length
+  ) {
+    persistent.batchPrimaryDatabase = tab.connection.database;
   }
   const position = state.openTmpTabList.findIndex((item) => item.id === tab.id);
   if (position >= 0) {
+    // Unrelated tab updates must not overwrite a batch awaiting resolution.
+    if (
+      update &&
+      tab.savedQuery &&
+      !tab.connection.database &&
+      update.savedQuery === undefined &&
+      !update.connection &&
+      !update.batchQueryContext
+    ) {
+      const previous = state.openTmpTabList[position];
+      persistent.batchQueryContext = previous.batchQueryContext;
+      persistent.batchPrimaryDatabase = previous.batchPrimaryDatabase;
+    }
     state.openTmpTabList[position] = persistent;
     return;
   }

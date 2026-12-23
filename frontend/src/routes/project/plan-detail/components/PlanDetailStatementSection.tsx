@@ -25,15 +25,15 @@ import {
   type MonacoModule,
   ReadonlyMonaco,
 } from "@/components/monaco";
-import { Alert } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useReactiveRoute } from "@/hooks/useReactiveRoute";
@@ -43,7 +43,10 @@ import {
   type AgentPlanDraftEventDetail,
   appendAgentPlanDraftSQL,
 } from "@/lib/plan/agentDraftHandoff";
-import { expandSpecTargets } from "@/lib/plan/check";
+import {
+  expandSpecTargets,
+  transformReleaseCheckResultsToPlanCheckRuns,
+} from "@/lib/plan/check";
 import { cn } from "@/lib/utils";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import { openAgentWithPrompt } from "@/modules/agent/logic/instanceConnectionHelp";
@@ -83,7 +86,6 @@ import {
 } from "@/utils/v1/sheet";
 import { useRegisterPlanSqlFixEditor } from "../hooks/usePlanSqlFixTarget";
 import { usePlanStatementDomOwner } from "../hooks/usePlanStatementDomOwner";
-import { useChecksInReview } from "../hooks/useSqlReviewV2";
 import { usePlanDetailStore } from "../shared/stores/usePlanDetailStore";
 import { usePlanDetailContext } from "../shell/PlanDetailContext";
 import { affectedRowsSummary } from "../utils/affectedRows";
@@ -181,6 +183,7 @@ export function PlanDetailStatementSection({
     () => seedSheetStatement(sheetName, getLocalSheetByName).statement
   );
   const [draftStatement, setDraftStatement] = useState("");
+  const [pendingUpload, setPendingUpload] = useState<string>();
   const [inlineChecks, setInlineChecks] = useState<{
     content?: Uint8Array;
     results?: CheckReleaseResponse_CheckResult[];
@@ -265,13 +268,6 @@ export function PlanDetailStatementSection({
     () => getSQLAdviceMarkers(planCheckRuns),
     [planCheckRuns]
   );
-  // Where the checks are reviewers the statement report is not one; its
-  // estimate sits under the SQL it describes.
-  const checksInReview = useChecksInReview();
-  const affectedRows = useMemo(
-    () => (checksInReview ? affectedRowsSummary(planCheckRuns) : undefined),
-    [checksInReview, planCheckRuns]
-  );
 
   useEffect(() => {
     if (!isEditing) {
@@ -298,6 +294,10 @@ export function PlanDetailStatementSection({
       setDraftStatement("");
     }
   }, [page.isCreating, isPendingDraft, spec.id]);
+
+  useEffect(() => {
+    setPendingUpload(undefined);
+  }, [page.pageKey, spec.id]);
 
   useEffect(() => {
     let canceled = false;
@@ -546,6 +546,7 @@ export function PlanDetailStatementSection({
     isSameStatementContent(inlineChecks.content, inlineContent)
       ? inlineChecks
       : undefined;
+  const inlineCheckResults = currentInlineChecks?.results;
 
   const updateLocalStatement = useCallback(
     (nextStatement: string) => {
@@ -657,6 +658,21 @@ export function PlanDetailStatementSection({
   // An active edit session (not whole-plan creation) shows Save/Cancel.
   const isInlineEditing =
     isEditing && (!page.isCreating || Boolean(draftOrigin.current));
+  // The estimate sits under the SQL it describes: the saved SQL's from the
+  // plan check run (or, before creation, the draft run the caller passes),
+  // unsaved SQL's from the unsaved SQL checks of the content on screen.
+  const estimatesUnsavedSql = isInlineEditing && !page.isCreating;
+  const affectedRows = useMemo(
+    () =>
+      estimatesUnsavedSql
+        ? affectedRowsSummary(
+            transformReleaseCheckResultsToPlanCheckRuns(
+              inlineCheckResults ?? []
+            )
+          )
+        : affectedRowsSummary(planCheckRuns),
+    [estimatesUnsavedSql, inlineCheckResults, planCheckRuns]
+  );
   // Hide Upload/Schema editor only when editing an already-persisted statement;
   // a new pending-draft spec still needs them to author its first statement.
   const isEditingExistingStatement = isInlineEditing && !isPendingDraft;
@@ -710,8 +726,8 @@ export function PlanDetailStatementSection({
     }
     const nextStatement = await file.text();
     if (isSheetOversize && statement.trim() !== "") {
-      const confirmed = window.confirm(t("issue.overwrite-current-statement"));
-      if (!confirmed) return;
+      setPendingUpload(nextStatement);
+      return;
     }
     if (page.isCreating) {
       updateLocalStatement(nextStatement);
@@ -907,8 +923,12 @@ export function PlanDetailStatementSection({
   const threadsEnabled = Boolean(
     issue && !page.isCreating && !isPendingDraft && sheetSha256
   );
+  // After creation, an edit hides the run's estimate, which describes the
+  // saved SQL; the unsaved SQL checks' estimate takes its place.
   const showsAffectedRows =
-    Boolean(affectedRows) && !nativeEditing && Boolean(statement.trim());
+    Boolean(affectedRows) &&
+    (estimatesUnsavedSql || page.isCreating || !nativeEditing) &&
+    Boolean(displayedStatement.trim());
 
   if (isValidReleaseName(releaseName) && !localMode) {
     return (
@@ -1004,26 +1024,27 @@ export function PlanDetailStatementSection({
         <Alert
           variant="warning"
           description={
-            <div className="flex items-center justify-between gap-x-4">
-              <span>
-                {isEditing
-                  ? t("issue.statement-exceeds-preview-limit")
-                  : t("issue.statement-from-sheet-warning")}
-              </span>
-              {!isEditing && sheetName && (
+            isEditing
+              ? t("issue.statement-exceeds-preview-limit")
+              : t("issue.statement-from-sheet-warning")
+          }
+          actions={
+            !isEditing && sheetName ? (
+              <AlertActions>
                 <Button
                   disabled={isDownloading}
                   onClick={() => void downloadSheet()}
-                  size="xs"
+                  size="sm"
                   appearance="outline"
+                  className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
                 >
                   {isDownloading && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="size-3.5 animate-spin" />
                   )}
                   {t("common.download")}
                 </Button>
-              )}
-            </div>
+              </AlertActions>
+            ) : undefined
           }
         />
       )}
@@ -1104,6 +1125,7 @@ export function PlanDetailStatementSection({
                       )
                   : undefined
               }
+              draft={estimatesUnsavedSql || page.isCreating}
               summary={affectedRows}
             />
           )}
@@ -1162,20 +1184,49 @@ export function PlanDetailStatementSection({
           onInsert={handleSchemaEditorInsert}
         />
       )}
-      <AlertDialog
+      <Dialog
+        open={pendingUpload !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setPendingUpload(undefined);
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogTitle>{t("issue.overwrite-current-statement")}</DialogTitle>
+          <DialogFooter>
+            <Button
+              appearance="secondary"
+              onClick={() => setPendingUpload(undefined)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              onClick={() => {
+                if (pendingUpload === undefined) return;
+                if (page.isCreating) updateLocalStatement(pendingUpload);
+                else {
+                  setDraftStatement(pendingUpload);
+                  setIsEditing(true);
+                }
+                setPendingUpload(undefined);
+              }}
+            >
+              {t("agent.plan-draft.replace-sql")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
         open={Boolean(pendingAgentDraft)}
         onOpenChange={(open) => {
           if (!open) setPendingAgentDraft(undefined);
         }}
       >
-        <AlertDialogContent layer="agent">
-          <AlertDialogTitle>
-            {t("agent.plan-draft.existing-sql-title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
+        <DialogContent layer="agent" className="max-w-lg">
+          <DialogTitle>{t("agent.plan-draft.existing-sql-title")}</DialogTitle>
+          <DialogDescription>
             {t("agent.plan-draft.existing-sql-description")}
-          </AlertDialogDescription>
-          <AlertDialogFooter className="flex-wrap gap-y-2">
+          </DialogDescription>
+          <DialogFooter className="flex-wrap gap-y-2">
             <Button
               appearance="secondary"
               onClick={() => setPendingAgentDraft(undefined)}
@@ -1202,9 +1253,9 @@ export function PlanDetailStatementSection({
             >
               {t("agent.plan-draft.replace-sql")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -22,7 +22,7 @@ const weekdayClass: Record<CalendarSize, string> = {
 };
 
 const selectedDayClass =
-  "[&>button]:bg-accent [&>button]:text-accent-text [&>button]:hover:bg-accent-hover [&>button]:hover:text-accent-text";
+  "[&>button]:bg-accent [&>button]:text-accent-text [&>button]:hover:bg-accent-hover [&>button]:hover:text-accent-hover-text";
 
 const isSameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() &&

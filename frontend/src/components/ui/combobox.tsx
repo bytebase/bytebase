@@ -356,8 +356,8 @@ export function Combobox(props: ComboboxProps) {
             className={cn(
               "size-4 rounded-xs border flex items-center justify-center shrink-0",
               isSelected
-                ? "bg-accent border-accent text-accent-text"
-                : "border-control-border"
+                ? "bg-indicator border-indicator text-indicator-text"
+                : "border-control-outline"
             )}
           >
             {isSelected && <Check className="size-3" />}
@@ -433,7 +433,7 @@ export function Combobox(props: ComboboxProps) {
                 {group.label && (
                   <div
                     role="presentation"
-                    className="px-3 py-1.5 text-xs font-medium text-control-light uppercase tracking-wide bg-control-bg"
+                    className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg"
                   >
                     {group.label}
                   </div>
@@ -471,11 +471,11 @@ export function Combobox(props: ComboboxProps) {
           // wrap below a too-narrow label on a narrow container, which
           // looks broken. Keep the trigger on a single line in that case
           // and let the label truncate inside `renderTrigger`.
-          "flex items-center gap-1 w-full rounded-xs border border-control-border bg-background py-1 cursor-pointer",
+          "flex items-center gap-1 w-full rounded-xs border border-control-outline bg-background py-1 cursor-pointer",
           triggerStylexProps.className,
           multiple && "flex-wrap",
           disabled && "opacity-50 cursor-not-allowed",
-          open && "border-accent"
+          open && "border-indicator"
         )}
         style={triggerStylexProps.style}
         onClick={() => {

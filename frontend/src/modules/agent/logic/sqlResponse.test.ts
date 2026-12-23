@@ -8,10 +8,15 @@ import { useAgentStore } from "../store/agent";
 import { agentApiExecutionEvidence } from "./apiExecution";
 import type { AgentSqlEditorSnapshot } from "./sqlEditorContext";
 import {
+  applyAgentSqlAction,
+  applyAgentSqlReview,
   bindAgentCompletedQueryActions,
   bindAgentSqlBlockActions,
+  canBeginAgentSqlResponseAction,
   extractAgentSqlBlocks,
   getCurrentAgentSqlActionSource,
+  inspectAgentSqlReview,
+  isAgentSqlExecutionSource,
 } from "./sqlResponse";
 import type { AgentMessage } from "./types";
 
@@ -120,6 +125,97 @@ const assistant: AgentMessage = {
     actions: [{ kind: "sql-editor-block", blockIndex: 1 }],
   },
 };
+
+test("execution proposals require reviewed replacement and reject changed responses or targets", () => {
+  const recorded: AgentSqlEditorSnapshot = {
+    ...snapshot,
+    attachment: {
+      kind: "query-error",
+      sql: "SELECT old_column;",
+      statement: "SELECT old_column;",
+      execution: { id: "execution-1", resultIndex: 0, resultCount: 1 },
+      error: { message: "missing column", truncated: false },
+    },
+  };
+  const request = { ...user, metadata: { sqlEditor: recorded } };
+  const answer = {
+    ...assistant,
+    content: "```sql\nSELECT new_column;\n```",
+    metadata: {
+      ...assistant.metadata,
+      sqlEditor: recorded,
+      actions: [{ kind: "sql-editor-block" as const, blockIndex: 0 }],
+    },
+  };
+  let messages = [request, answer];
+  const source = bindAgentSqlBlockActions(answer, messages)[0];
+  expect(source).toBeDefined();
+  const slot = document.createElement("div");
+  document.body.appendChild(slot);
+  const inspect = vi.fn(() => ({ status: "ready" as "ready" | "stale" }));
+  const applySql = vi.fn(() => ({ status: "applied" as const }));
+  const original = useAgentStore.getState();
+  const spy = vi.spyOn(useAgentStore, "getState").mockReturnValue({
+    ...original,
+    workspaceName: "workspaces/sample",
+    currentChatId: "chat",
+    getChat: () => ({
+      id: "chat",
+      title: "Query",
+      context: "projects/sample",
+      workspaceName: "workspaces/sample",
+      status: "idle",
+      createdTs: 1,
+      updatedTs: 2,
+      archived: false,
+      totalTokensUsed: 0,
+    }),
+    getMessages: () => messages,
+    remoteBusyChatIds: {},
+    abortControllersByChatId: {},
+    queuedUserMessagesByChatId: {},
+    queuedUserMessageInFlightByChatId: {},
+    followUpQueuesByChatId: {},
+    sqlEditorHost: () => ({
+      id: "host",
+      slot,
+      mainColumn: slot,
+      resizer: slot,
+      paneRatio: 0.3,
+      captureContext: () => ({ kind: "ready", snapshot: recorded }),
+      inspect,
+      applySql,
+    }),
+  });
+  try {
+    expect(isAgentSqlExecutionSource(source)).toBe(true);
+    expect(inspectAgentSqlReview(source)).toEqual({ status: "ready" });
+    expect(applySql).not.toHaveBeenCalled();
+    expect(applyAgentSqlAction(source, "insert")).toBe(false);
+    expect(applyAgentSqlAction(source, "replace-selection")).toBe(false);
+    expect(canBeginAgentSqlResponseAction(source)).toBe(false);
+    expect(applyAgentSqlReview(source)).toBe(true);
+    expect(applySql).toHaveBeenCalledWith({
+      target: recorded.editorTarget,
+      sql: "SELECT new_column;",
+      mode: "replace-statement",
+      originalSql: "SELECT old_column;",
+    });
+    inspect.mockReturnValue({ status: "stale" });
+    expect(applyAgentSqlReview(source)).toBe(false);
+    inspect.mockReturnValue({ status: "ready" });
+    messages = [
+      request,
+      { ...answer, content: "```sql\nSELECT other_column;\n```" },
+    ];
+    expect(inspectAgentSqlReview(source)).toEqual({ status: "stale" });
+    expect(applyAgentSqlReview(source)).toBe(false);
+    expect(applySql).toHaveBeenCalledOnce();
+  } finally {
+    spy.mockRestore();
+    slot.remove();
+  }
+});
 
 describe("bindAgentSqlBlockActions", () => {
   test("binds only the marked fence to the answer, not the chat's later context", () => {

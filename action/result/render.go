@@ -734,7 +734,9 @@ func commandLines(commands []*Command, commandCount int, total *int64) []string 
 	}
 	var lines []string
 	var listed int64
+	unlisted := max(commandCount, len(commands))
 	for _, command := range shown {
+		unlisted -= command.statementCount()
 		line := fmt.Sprintf("%*s  %s", width, rowsText(command.AffectedRows), command.label)
 		if command.CommitUnknown {
 			line += "  (commit outcome unknown)"
@@ -750,7 +752,6 @@ func commandLines(commands []*Command, commandCount int, total *int64) []string 
 	}
 	if total != nil {
 		if rest := *total - listed; rest > 0 {
-			unlisted := max(commandCount, len(commands)) - len(shown)
 			lines = append(lines, fmt.Sprintf("and %s in %s", rowsText(&rest), more(unlisted, "statement")))
 		}
 	}

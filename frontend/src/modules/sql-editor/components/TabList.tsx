@@ -20,14 +20,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import scrollIntoView from "scroll-into-view-if-needed";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { tabListEvents } from "@/modules/sql-editor/model/TabList/events";
@@ -49,6 +43,7 @@ type CloseTabAction =
 
 type PendingClose = {
   tab: SQLEditorTab;
+  anchor: HTMLElement | null;
   resolve: (confirmed: boolean) => void;
 };
 
@@ -82,6 +77,17 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
     moreRight: false,
   });
   const [pendingClose, setPendingClose] = useState<PendingClose | null>(null);
+  const pendingCloseRef = useRef<PendingClose | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      pendingCloseRef.current?.resolve(false);
+      pendingCloseRef.current = null;
+    };
+  }, []);
 
   const recalculateScrollState = useCallback(() => {
     contextMenuRef.current?.hide();
@@ -139,20 +145,36 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
   const confirmCloseUnsaved = useCallback(
     (tab: SQLEditorTab) =>
       new Promise<boolean>((resolve) => {
-        setPendingClose({ tab, resolve });
+        pendingCloseRef.current?.resolve(false);
+        const row = Array.from(
+          scrollRef.current?.querySelectorAll<HTMLElement>("[data-tab-id]") ??
+            []
+        ).find((element) => element.dataset.tabId === tab.id);
+        const next = {
+          tab,
+          resolve,
+          anchor:
+            row?.querySelector<HTMLElement>("[data-tab-close]") ??
+            row?.querySelector<HTMLElement>("button") ??
+            row ??
+            null,
+        };
+        pendingCloseRef.current = next;
+        setPendingClose(next);
       }),
     []
   );
 
   const removeTab = useCallback(
     async (tab: SQLEditorTab, focusWhenConfirm = false) => {
+      if (!mountedRef.current) return false;
       const tabsState = getSQLEditorTabsState();
       if (tab.mode === "SAVED_QUERY" && tab.status !== "CLEAN") {
         if (focusWhenConfirm) {
           tabsState.setCurrentTabId(tab.id);
         }
         const confirmed = await confirmCloseUnsaved(tab);
-        if (!confirmed) return false;
+        if (!confirmed || !mountedRef.current) return false;
       }
       tabsState.closeTab(tab.id);
       requestAnimationFrame(recalculateScrollState);
@@ -343,58 +365,28 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
 
       <TabContextMenu ref={contextMenuRef} />
 
-      <AlertDialog
+      <ConfirmationPopover
+        key={pendingClose?.tab.id ?? "closed"}
         open={pendingClose !== null}
-        // The user MUST click Cancel or "Close tab". Cancel Base UI's close
-        // when the reason is Esc / outside-click so the dialog stays open
-        // and forces an explicit choice.
-        onOpenChange={(
-          open: boolean,
-          eventDetails?: { reason?: string; cancel?: () => void }
-        ) => {
-          if (
-            !open &&
-            (eventDetails?.reason === "escape-key" ||
-              eventDetails?.reason === "outside-press")
-          ) {
-            eventDetails.cancel?.();
-            return;
-          }
+        anchor={pendingClose?.anchor}
+        title={t("sql-editor.hint-tips.confirm-to-close-unsaved-sheet.title")}
+        description={t(
+          "sql-editor.hint-tips.confirm-to-close-unsaved-sheet.content"
+        )}
+        confirmLabel={t("sql-editor.close-sheet")}
+        onOpenChange={(open) => {
           if (!open && pendingClose) {
             pendingClose.resolve(false);
+            pendingCloseRef.current = null;
             setPendingClose(null);
           }
         }}
-      >
-        <AlertDialogContent className="max-w-md p-6">
-          <AlertDialogTitle>
-            {t("sql-editor.hint-tips.confirm-to-close-unsaved-sheet.title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("sql-editor.hint-tips.confirm-to-close-unsaved-sheet.content")}
-          </AlertDialogDescription>
-          <AlertDialogFooter className="mt-4 flex justify-end gap-x-2">
-            <Button
-              appearance="outline"
-              onClick={() => {
-                pendingClose?.resolve(false);
-                setPendingClose(null);
-              }}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="default"
-              onClick={() => {
-                pendingClose?.resolve(true);
-                setPendingClose(null);
-              }}
-            >
-              {t("sql-editor.close-sheet")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        onConfirm={() => {
+          pendingClose?.resolve(true);
+          pendingCloseRef.current = null;
+          setPendingClose(null);
+        }}
+      />
     </div>
   );
 }

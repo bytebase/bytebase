@@ -37,10 +37,10 @@ func TestCombinedExecutorLeavesSQLReviewToV2(t *testing.T) {
 		require.NoError(t, err)
 	}
 	coversPostgres := func(engine storepb.Engine) bool { return engine == storepb.Engine_POSTGRES }
-	withV2 := NewCombinedExecutor(s, nil, nil, coversPostgres, false)
-	withoutV2 := NewCombinedExecutor(s, nil, nil, nil, false)
+	withV2 := NewCombinedExecutor(s, nil, coversPostgres, false)
+	withoutV2 := NewCombinedExecutor(s, nil, nil, false)
 	target := func(instanceID string) *CheckTarget {
-		return &CheckTarget{Target: "instances/" + instanceID + "/databases/app"}
+		return &CheckTarget{ProjectID: "project-a", Target: "instances/" + instanceID + "/databases/app"}
 	}
 	advise := storepb.PlanCheckType_PLAN_CHECK_TYPE_STATEMENT_ADVISE
 
@@ -56,6 +56,45 @@ func TestCombinedExecutorLeavesSQLReviewToV2(t *testing.T) {
 	results, err := withV2.RunForTarget(ctx, pg)
 	require.NoError(t, err)
 	require.Empty(t, results)
+}
+
+func TestCombinedExecutorSkipsDatabaseMovedToAnotherProject(t *testing.T) {
+	ctx := context.Background()
+	s := setupPlancheckStore(ctx, t)
+	_, err := s.CreateInstance(ctx, &store.InstanceMessage{
+		ResourceID: "mysql",
+		Workspace:  "default",
+		Metadata: &storepb.Instance{
+			Engine:      storepb.Engine_MYSQL,
+			DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
+		},
+	})
+	require.NoError(t, err)
+	_, err = s.UpsertDatabase(ctx, &store.DatabaseMessage{
+		ProjectID:    "project-b",
+		InstanceID:   "mysql",
+		DatabaseName: "app",
+		Metadata:     &storepb.DatabaseMetadata{},
+	})
+	require.NoError(t, err)
+	targets, err := DeriveCheckTargets(ctx, s, &store.ProjectMessage{ResourceID: "project-a"}, &store.PlanMessage{
+		ProjectID: "project-a",
+		Config: &storepb.PlanConfig{Specs: []*storepb.PlanConfig_Spec{{
+			Id: "spec",
+			Config: &storepb.PlanConfig_Spec_ChangeDatabaseConfig{ChangeDatabaseConfig: &storepb.PlanConfig_ChangeDatabaseConfig{
+				Targets: []string{"instances/mysql/databases/app"},
+			}},
+		}}},
+	}, nil)
+	require.NoError(t, err)
+	require.Len(t, targets, 1)
+
+	targets[0].Types = []storepb.PlanCheckType{storepb.PlanCheckType_PLAN_CHECK_TYPE_GHOST_SYNC}
+	results, err := NewCombinedExecutor(s, nil, nil, false).RunForTarget(ctx, targets[0])
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Equal(t, storepb.Advice_ERROR, results[0].Status)
+	require.Equal(t, `database "app" not found in project "project-a"`, results[0].Content)
 }
 
 func TestCombinedExecutorHandsSQLReviewToV1WhereEveryRuleIsOff(t *testing.T) {
@@ -91,9 +130,9 @@ func TestCombinedExecutorHandsSQLReviewToV1WhereEveryRuleIsOff(t *testing.T) {
 		require.NoError(t, err)
 	}
 	coversAll := func(storepb.Engine) bool { return true }
-	executor := NewCombinedExecutor(s, nil, nil, coversAll, true)
-	withoutFallback := NewCombinedExecutor(s, nil, nil, coversAll, false)
-	target := &CheckTarget{Target: "instances/pg/databases/app"}
+	executor := NewCombinedExecutor(s, nil, coversAll, true)
+	withoutFallback := NewCombinedExecutor(s, nil, coversAll, false)
+	target := &CheckTarget{ProjectID: "project-a", Target: "instances/pg/databases/app"}
 	advise := storepb.PlanCheckType_PLAN_CHECK_TYPE_STATEMENT_ADVISE
 
 	setRules(storepb.Policy_WORKSPACE, common.FormatWorkspace("default"))

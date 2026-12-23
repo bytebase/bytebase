@@ -22,7 +22,9 @@ afterEach(() => {
 describe("PlanCopyButton", () => {
   test("names what it copies until it is used", () => {
     render(<PlanCopyButton content="SELECT 1" label="Copy query" />);
-    expect(button()).toHaveTextContent("Copy query");
+    expect(button()).toHaveAccessibleName("Copy query");
+    expect(button()).toHaveClass("h-7", "text-xs", "leading-4", "gap-1.5");
+    expect(button().querySelector("svg")).toHaveAttribute("width", "14");
   });
 
   test("puts the content on the clipboard and says so", async () => {
@@ -31,17 +33,17 @@ describe("PlanCopyButton", () => {
     fireEvent.click(button());
 
     expect(writeText).toHaveBeenCalledWith("SELECT 1");
-    await waitFor(() => expect(button()).toHaveTextContent("Copied"));
+    await waitFor(() => expect(button()).toHaveAccessibleName("Copied"));
   });
 
   test("goes back to offering the copy after the confirmation", async () => {
     render(<PlanCopyButton content="SELECT 1" label="Copy query" />);
 
     fireEvent.click(button());
-    await waitFor(() => expect(button()).toHaveTextContent("Copied"));
+    await waitFor(() => expect(button()).toHaveAccessibleName("Copied"));
 
     vi.advanceTimersByTime(2000);
-    await waitFor(() => expect(button()).toHaveTextContent("Copy query"));
+    await waitFor(() => expect(button()).toHaveAccessibleName("Copy query"));
   });
 
   test("reports a clipboard the browser refused rather than lying", async () => {
@@ -56,7 +58,7 @@ describe("PlanCopyButton", () => {
 
     fireEvent.click(button());
 
-    await waitFor(() => expect(button()).toHaveTextContent("Copy failed"));
+    await waitFor(() => expect(button()).toHaveAccessibleName("Copy failed"));
   });
 
   test("announces the outcome to a reader looking elsewhere", async () => {

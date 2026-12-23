@@ -94,6 +94,30 @@ func (s *Store) GetTaskByID(ctx context.Context, projectID string, id int64) (*T
 	return tasks[0], nil
 }
 
+// IsPlanComplete reports whether every task of the plan is done or skipped.
+func (s *Store) IsPlanComplete(ctx context.Context, projectID string, planID int64) (bool, error) {
+	var complete bool
+	if err := s.GetDB().QueryRowContext(ctx, `
+		SELECT NOT EXISTS (
+			SELECT 1
+			FROM task
+			LEFT JOIN LATERAL (
+				SELECT status
+				FROM task_run
+				WHERE task_run.project = task.project AND task_run.task_id = task.id
+				ORDER BY task_run.id DESC
+				LIMIT 1
+			) AS latest_task_run ON TRUE
+			WHERE task.project = $1 AND task.plan_id = $2
+				AND latest_task_run.status IS DISTINCT FROM $3
+				AND (task.payload->>'skipped')::BOOLEAN IS NOT TRUE
+		)
+	`, projectID, planID, storepb.TaskRun_DONE.String()).Scan(&complete); err != nil {
+		return false, errors.Wrapf(err, "failed to check whether plan %d is complete", planID)
+	}
+	return complete, nil
+}
+
 // createTasksTx creates tasks in a transaction.
 func (*Store) createTasksTx(ctx context.Context, txn *sql.Tx, creates ...*TaskMessage) ([]*TaskMessage, error) {
 	if len(creates) == 0 {

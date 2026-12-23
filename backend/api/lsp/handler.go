@@ -46,10 +46,16 @@ const (
 	LSPCustomMethodSQLStatementRanges Method = "$/textDocument/statementRanges"
 )
 
-func newHandler(s *store.Store, iamManager *iam.Manager, tokenExpiry time.Time) jsonrpc2.Handler {
+// userCheckInterval bounds how long a connection outlives its user. The editor
+// sends a request on nearly every keystroke, too often to check each one.
+const userCheckInterval = time.Minute
+
+func newHandler(s *store.Store, iamManager *iam.Manager, tokenExpiry time.Time, checkUser func(context.Context) error) jsonrpc2.Handler {
 	handler := &Handler{
 		store:                s,
 		tokenExpiry:          tokenExpiry,
+		checkUser:            checkUser,
+		lastUserCheck:        time.Now(),
 		iamManager:           iamManager,
 		diagnosticsDebouncer: diagnosticsDebouncer{timers: map[lsp.DocumentURI]*time.Timer{}},
 	}
@@ -77,8 +83,10 @@ type Handler struct {
 	store    *store.Store
 
 	// Auth-related fields
-	tokenExpiry time.Time
-	iamManager  *iam.Manager
+	tokenExpiry   time.Time
+	checkUser     func(context.Context) error
+	lastUserCheck time.Time
+	iamManager    *iam.Manager
 
 	shutDown bool
 	cancelF  sync.Map // map[jsonrpc2.ID]context.CancelFunc
@@ -213,11 +221,23 @@ func (h *Handler) checkReady() error {
 	return nil
 }
 
-func (h *Handler) checkTokenExpiry() error {
-	if !h.tokenExpiry.IsZero() && time.Now().After(h.tokenExpiry) {
+// checkSession checks the token expiry on every request, and the user once per
+// userCheckInterval.
+func (h *Handler) checkSession(ctx context.Context) error {
+	now := time.Now()
+	if !h.tokenExpiry.IsZero() && now.After(h.tokenExpiry) {
 		return errors.New("access token expired, please reconnect")
 	}
-	return nil
+	h.mu.Lock()
+	due := now.Sub(h.lastUserCheck) >= userCheckInterval
+	if due {
+		h.lastUserCheck = now
+	}
+	h.mu.Unlock()
+	if !due {
+		return nil
+	}
+	return h.checkUser(ctx)
 }
 
 func (h *Handler) checkMetadataPermissions(ctx context.Context, metadata SetMetadataCommandArguments) error {
@@ -294,8 +314,7 @@ func (h *Handler) handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 		}
 	}()
 
-	// Check token expiry before processing any request
-	if err := h.checkTokenExpiry(); err != nil {
+	if err := h.checkSession(ctx); err != nil {
 		conn.Close()
 		return nil, err
 	}

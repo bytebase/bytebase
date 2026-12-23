@@ -1,6 +1,15 @@
+import { create } from "@bufbuild/protobuf";
 import { Archive, Check, EllipsisVertical, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
+import { projectServiceClientConnect } from "@/api";
 import { router, useCurrentRoute } from "@/app/router";
 import { PROJECT_V1_ROUTE_DETAIL } from "@/app/router/handles";
 import {
@@ -20,6 +29,7 @@ import {
   type SelectionAction,
   SelectionActionBar,
 } from "@/components/SelectionActionBar";
+import { Alert } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -27,6 +37,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -61,13 +78,18 @@ import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { getProjectName } from "@/stores/modules/v1/common";
+import { isDefaultProject } from "@/types";
 import { State } from "@/types/proto-es/v1/common_pb";
-import type { Project } from "@/types/proto-es/v1/project_service_pb";
+import {
+  GetProjectRequestSchema,
+  type Project,
+} from "@/types/proto-es/v1/project_service_pb";
 import {
   extractProjectResourceName,
   hasProjectPermissionV2,
   hasWorkspacePermissionV2,
 } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 
 const parseProjectSearch = createAdvancedSearchParser(["state", "label"]);
 
@@ -76,6 +98,20 @@ function projectHomeRoute(project: Project) {
     name: PROJECT_V1_ROUTE_DETAIL,
     params: { projectId: getProjectName(project.name) },
   };
+}
+
+const isPurgeableProject = (project: Project) =>
+  project.state === State.DELETED && !isDefaultProject(project.name);
+
+function getPurgeableProjects(names: Iterable<string>) {
+  const store = useAppStore.getState();
+  const projects: Project[] = [];
+  for (const name of names) {
+    const project = store.getProjectByName(name);
+    if (project?.name !== name || !isPurgeableProject(project)) return;
+    projects.push(project);
+  }
+  return projects.length ? projects : undefined;
 }
 
 // ============================================================
@@ -88,6 +124,7 @@ function ConfirmDialog({
   title,
   description,
   okText,
+  failureTitle,
   onOk,
   onCancel,
   children,
@@ -95,44 +132,85 @@ function ConfirmDialog({
   open: boolean;
   variant: "warning" | "error";
   title: string;
-  description: string;
+  description: ReactNode;
   okText: string;
-  onOk: () => void;
+  failureTitle: string;
+  onOk: () => Promise<void | boolean>;
   onCancel: () => void;
   children?: React.ReactNode;
 }) {
   const { t } = useTranslation();
+  const pendingRef = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<{ title?: string; message: string }>();
+  useEffect(() => {
+    if (open) setFailure(undefined);
+  }, [open]);
 
   if (!open) return null;
 
-  const borderColor = variant === "error" ? "border-error" : "border-warning";
-  const okClassName =
-    variant === "warning"
-      ? "bg-warning text-accent-text hover:bg-warning-hover"
-      : undefined;
+  const Root = variant === "error" ? AlertDialog : Dialog;
+  const Content = variant === "error" ? AlertDialogContent : DialogContent;
+  const Title = variant === "error" ? AlertDialogTitle : DialogTitle;
+  const Description =
+    variant === "error" ? AlertDialogDescription : DialogDescription;
+  const confirm = async () => {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    setPending(true);
+    setFailure(undefined);
+    try {
+      if ((await onOk()) === false) setFailure({ message: t("common.failed") });
+    } catch (error) {
+      const detail = getErrorDetail(error);
+      setFailure(
+        detail
+          ? { title: failureTitle, message: detail }
+          : { message: failureTitle }
+      );
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
+    }
+  };
 
   return (
-    <AlertDialog open onOpenChange={(nextOpen) => !nextOpen && onCancel()}>
-      <AlertDialogContent className={cn("max-w-lg border-t-4", borderColor)}>
-        <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription className="mt-2">
+    <Root
+      open
+      onOpenChange={(nextOpen) =>
+        !nextOpen && !pendingRef.current && onCancel()
+      }
+    >
+      <Content className="max-w-lg">
+        <Title>{title}</Title>
+        <Description render={<div />} className="mt-2">
           {description}
-        </AlertDialogDescription>
+        </Description>
         {children && <div className="mt-4">{children}</div>}
-        <div className="mt-6 flex justify-end gap-x-2">
-          <Button appearance="outline" onClick={onCancel}>
+        {failure && (
+          <Alert
+            variant="error"
+            className="mt-4"
+            title={failure.title}
+            description={failure.message}
+          />
+        )}
+        <div
+          className={cn("flex justify-end gap-x-2", failure ? "mt-4" : "mt-6")}
+        >
+          <Button appearance="outline" disabled={pending} onClick={onCancel}>
             {t("common.cancel")}
           </Button>
           <Button
             variant={variant === "error" ? "destructive" : "default"}
-            className={okClassName}
-            onClick={onOk}
+            disabled={pending}
+            onClick={() => void confirm()}
           >
             {okText}
           </Button>
         </div>
-      </AlertDialogContent>
-    </AlertDialog>
+      </Content>
+    </Root>
   );
 }
 
@@ -172,20 +250,13 @@ function ProjectActionDropdown({
   onAction: () => void;
 }) {
   const { t } = useTranslation();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
 
   const canDelete = hasProjectPermissionV2(project, "bb.projects.delete");
   const canUndelete = hasProjectPermissionV2(project, "bb.projects.undelete");
 
   const handleArchive = useCallback(async () => {
-    if (
-      !window.confirm(
-        t("project.settings.confirm-archive-project", {
-          name: project.title,
-        })
-      )
-    ) {
-      return;
-    }
     await useAppStore.getState().archiveProject(project);
     pushNotification({
       module: "bytebase",
@@ -210,37 +281,52 @@ function ProjectActionDropdown({
   const isActive = project.state === State.ACTIVE;
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        className="p-1 rounded-xs hover:bg-control-bg outline-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <EllipsisVertical className="h-4 w-4" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent>
-        {isActive && canDelete && (
-          <DropdownMenuItem
-            onClick={(e) => {
-              e.stopPropagation();
-              handleArchive();
-            }}
-          >
-            <Archive className="h-4 w-4" />
-            {t("common.archive")}
-          </DropdownMenuItem>
-        )}
-        {!isActive && canUndelete && (
-          <DropdownMenuItem
-            onClick={(e) => {
-              e.stopPropagation();
-              handleRestore();
-            }}
-          >
-            {t("common.restore")}
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          ref={triggerRef}
+          className="p-1 rounded-xs hover:bg-control-bg outline-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <EllipsisVertical className="h-4 w-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          {isActive && canDelete && (
+            <DropdownMenuItem
+              onClick={(e) => {
+                e.stopPropagation();
+                setArchiveOpen(true);
+              }}
+            >
+              <Archive className="h-4 w-4" />
+              {t("common.archive")}
+            </DropdownMenuItem>
+          )}
+          {!isActive && canUndelete && (
+            <DropdownMenuItem
+              onClick={(e) => {
+                e.stopPropagation();
+                handleRestore();
+              }}
+            >
+              {t("common.restore")}
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConfirmationPopover
+        open={archiveOpen}
+        onOpenChange={setArchiveOpen}
+        anchor={triggerRef}
+        finalFocus={triggerRef}
+        title={t("project.settings.confirm-archive-project", {
+          name: project.title,
+        })}
+        confirmLabel={t("common.archive")}
+        failureTitle={t("common.failed")}
+        onConfirm={handleArchive}
+      />
+    </>
   );
 }
 
@@ -457,8 +543,9 @@ export function ProjectsPage() {
 
   // Batch confirm dialog state + handlers (lifted from old BatchOperationsBar)
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
-  const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<Project[]>();
+  const [restoring, setRestoring] = useState(false);
+  const restoringRef = useRef(false);
 
   const hasActiveProjects = selectedProjectList.some(
     (p) => p.state === State.ACTIVE
@@ -466,6 +553,10 @@ export function ProjectsPage() {
   const hasArchivedProjects = selectedProjectList.some(
     (p) => p.state === State.DELETED
   );
+  const canPurgeSelection =
+    selectedNames.size > 0 &&
+    selectedNames.size === selectedProjectList.length &&
+    selectedProjectList.every(isPurgeableProject);
 
   const handleBatchArchive = useCallback(async () => {
     try {
@@ -492,50 +583,88 @@ export function ProjectsPage() {
         title: t("project.batch.archive.error"),
         description: err.message,
       });
+      throw error;
     }
   }, [selectedProjectList, t, handleBatchOperation]);
 
   const handleBatchRestore = useCallback(async () => {
+    if (restoringRef.current) return;
+    restoringRef.current = true;
+    setRestoring(true);
     try {
-      const archivedProjects = selectedProjectList.filter(
-        (p) => p.state === State.DELETED
+      const targets = selectedProjectList.filter(
+        (project) => project.state === State.DELETED
       );
-      await Promise.all(
-        archivedProjects.map((project) =>
-          useAppStore.getState().restoreProject(project)
-        )
+      const results = await Promise.allSettled(
+        targets.map(async ({ name }) => {
+          const read = () =>
+            projectServiceClientConnect.getProject(
+              create(GetProjectRequestSchema, { name })
+            );
+          const project = await read();
+          if (project.state === State.ACTIVE) return;
+          if (project.state !== State.DELETED)
+            throw new Error(t("common.failed"));
+          try {
+            await useAppStore.getState().restoreProject(project);
+          } catch (error) {
+            // A lost response can mean the restore already succeeded.
+            if ((await read()).state !== State.ACTIVE) throw error;
+          }
+        })
       );
-      pushNotification({
-        module: "bytebase",
-        style: "SUCCESS",
-        title: t("common.restored"),
+      const failedNames = new Set(
+        targets
+          .filter((_, index) => results[index].status === "rejected")
+          .map((p) => p.name)
+      );
+      setSelectedNames((current) => {
+        const next = new Set(current);
+        for (const { name } of selectedProjectList) {
+          if (!failedNames.has(name)) next.delete(name);
+        }
+        return next;
       });
-      setShowRestoreConfirm(false);
-      handleBatchOperation();
-    } catch (error: unknown) {
-      const err = error as { message?: string };
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("common.restore"),
-        description: err.message,
-      });
+      await fetchProjects(true);
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure?.status === "rejected") {
+        pushNotification({
+          module: "bytebase",
+          style: "CRITICAL",
+          title: t("common.restore"),
+          description: String(failure.reason),
+        });
+      } else {
+        pushNotification({
+          module: "bytebase",
+          style: "SUCCESS",
+          title: t("common.restored"),
+        });
+      }
+    } finally {
+      restoringRef.current = false;
+      setRestoring(false);
     }
-  }, [selectedProjectList, t, handleBatchOperation]);
+  }, [selectedProjectList, t, fetchProjects]);
 
   const handleBatchDelete = useCallback(async () => {
+    if (
+      !deleteTargets?.length ||
+      !hasWorkspacePermissionV2("bb.projects.delete")
+    )
+      return false;
+    const names = deleteTargets.map(({ name }) => name);
+    if (!getPurgeableProjects(names)) return false;
     try {
-      await useAppStore
-        .getState()
-        .batchPurgeProjects(selectedProjectList.map((p) => p.name));
+      await useAppStore.getState().batchPurgeProjects(names);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
         title: t("project.batch.delete.success", {
-          count: selectedProjectList.length,
+          count: names.length,
         }),
       });
-      setShowDeleteConfirm(false);
+      setDeleteTargets(undefined);
       handleBatchOperation();
     } catch (error: unknown) {
       const err = error as { message?: string };
@@ -545,8 +674,9 @@ export function ProjectsPage() {
         title: t("project.batch.delete.error"),
         description: err.message,
       });
+      throw error;
     }
-  }, [selectedProjectList, t, handleBatchOperation]);
+  }, [deleteTargets, t, handleBatchOperation]);
 
   const batchActions: SelectionAction[] = [
     {
@@ -555,18 +685,27 @@ export function ProjectsPage() {
       icon: Archive,
       onClick: () => setShowArchiveConfirm(true),
       hidden: !hasActiveProjects,
+      disabled: restoring,
     },
     {
       key: "restore",
       label: t("common.restore"),
-      onClick: () => setShowRestoreConfirm(true),
+      onClick: () => void handleBatchRestore(),
       hidden: !hasArchivedProjects,
+      disabled: restoring,
     },
     {
       key: "delete",
       label: t("common.delete"),
       icon: Trash2,
-      onClick: () => setShowDeleteConfirm(true),
+      onClick: () => {
+        if (canPurgeSelection)
+          setDeleteTargets(getPurgeableProjects(selectedNames));
+      },
+      disabled: restoring || !canPurgeSelection,
+      disabledReason: !canPurgeSelection
+        ? t("project.batch.delete.archive-first")
+        : undefined,
       tone: "destructive",
     },
   ];
@@ -702,6 +841,7 @@ export function ProjectsPage() {
         })}
         description={t("project.batch.archive.description")}
         okText={t("common.archive")}
+        failureTitle={t("project.batch.archive.error")}
         onOk={handleBatchArchive}
         onCancel={() => setShowArchiveConfirm(false)}
       >
@@ -712,45 +852,30 @@ export function ProjectsPage() {
       </ConfirmDialog>
 
       <ConfirmDialog
-        open={showRestoreConfirm}
-        variant="warning"
-        title={t("common.restore")}
-        description={t("common.restore")}
-        okText={t("common.restore")}
-        onOk={handleBatchRestore}
-        onCancel={() => setShowRestoreConfirm(false)}
-      >
-        <ProjectListPreview
-          projects={selectedProjectList}
-          iconColor="text-success"
-        />
-      </ConfirmDialog>
-
-      <ConfirmDialog
-        open={showDeleteConfirm}
+        open={!!deleteTargets}
         variant="error"
         title={t("project.batch.delete.title", {
-          count: selectedProjectList.length,
+          count: deleteTargets?.length ?? 0,
         })}
-        description={t("project.batch.delete.description")}
-        okText={t("common.delete")}
-        onOk={handleBatchDelete}
-        onCancel={() => setShowDeleteConfirm(false)}
-      >
-        <div className="flex flex-col gap-y-3">
-          <ProjectListPreview
-            projects={selectedProjectList}
-            iconColor="text-error"
-          />
-          <div className="rounded-sm border border-error bg-error/5 p-3">
-            <p className="text-sm font-medium text-error">
-              {t("common.cannot-undo-this-action")}
-            </p>
-            <p className="text-sm text-error/80 mt-1">
-              {t("project.batch.delete.warning")}
-            </p>
+        description={
+          <div className="flex flex-col gap-y-3">
+            <p>{t("project.batch.delete.description")}</p>
+            <ul className="list-disc pl-5 flex flex-col gap-y-1">
+              <li>{t("project.delete-impact.workspace-databases")}</li>
+              <li>{t("project.delete-impact.project-instances")}</li>
+            </ul>
+            <p>{t("project.delete-impact.connected-databases")}</p>
           </div>
-        </div>
+        }
+        okText={t("common.delete")}
+        failureTitle={t("project.batch.delete.error")}
+        onOk={handleBatchDelete}
+        onCancel={() => setDeleteTargets(undefined)}
+      >
+        <ProjectListPreview
+          projects={deleteTargets ?? []}
+          iconColor="text-error"
+        />
       </ConfirmDialog>
     </WorkspacePageLayout>
   );

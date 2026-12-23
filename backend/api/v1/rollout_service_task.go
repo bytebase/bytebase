@@ -5,16 +5,18 @@ import (
 	"log/slog"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/ghost"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -85,10 +87,10 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 		return nil, err
 	}
 	engine := instance.Metadata.GetEngine()
-	if !common.EngineSupportCreateDatabase(engine) {
+	if !engines.Supports(engine, engines.CreateDatabase) {
 		return nil, errors.Errorf("creating database is not supported for engine %v", engine.String())
 	}
-	request := parserbase.CreateDatabaseRequest{
+	request := omnianalysis.CreateDatabaseRequest{
 		Name:                c.Database,
 		CharacterSet:        c.CharacterSet,
 		Collation:           c.Collation,
@@ -97,8 +99,9 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 		Collection:          c.Table,
 		LowerCaseTableNames: int(instance.Metadata.GetMysqlLowerCaseTableNames()),
 	}
-	if err := parserbase.CheckCreateDatabase(engine, request); err != nil {
-		return nil, err
+	creator, ok := parser.Capability[omnianalysis.DatabaseCreator](engine)
+	if !ok {
+		return nil, errors.Errorf("unsupported database type %s", engine)
 	}
 
 	dbEnvironmentID := ""
@@ -119,7 +122,7 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 	}
 	request.ConnectedUser = adminDataSource.GetUsername()
 
-	databaseName, statement, err := parserbase.CreateDatabaseStatement(engine, request)
+	databaseName, statement, err := creator.CreateDatabase(request)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +157,7 @@ func getTaskCreatesFromChangeDatabaseConfig(
 	c *storepb.PlanConfig_ChangeDatabaseConfig,
 	projectID string,
 ) ([]*store.TaskMessage, error) {
-	databases, err := getDatabaseMessagesByTargets(ctx, s, c.Targets)
+	databases, err := getDatabaseMessagesByTargets(ctx, s, projectID, c.Targets)
 	if err != nil {
 		return nil, err
 	}
@@ -382,103 +385,57 @@ func releaseStateOf(versions []string, pending map[string]*store.PendingReleaseV
 	return state
 }
 
-func getDatabaseMessagesByTargets(ctx context.Context, s *store.Store, targets []string) ([]*store.DatabaseMessage, error) {
-	databases := []*store.DatabaseMessage{}
-
+// getDatabaseMessagesByTargets returns the databases targets name in the plan's
+// project. One that has left the project is not found, as a deleted one is.
+func getDatabaseMessagesByTargets(ctx context.Context, s *store.Store, planProjectID string, targets []string) ([]*store.DatabaseMessage, error) {
+	var names []string
 	for _, target := range targets {
-		if targetProjectID, _, err := common.GetProjectIDDatabaseGroupID(target); err == nil {
-			databaseGroup, err := getDatabaseGroupByName(ctx, s, target, v1pb.DatabaseGroupView_DATABASE_GROUP_VIEW_FULL)
-			if err != nil {
-				return nil, errors.Wrapf(err, "failed to get database group %q", target)
-			}
-			for _, matched := range databaseGroup.MatchedDatabases {
-				_, instanceID, databaseName, err := common.GetDatabaseResourceName(matched.Name)
-				if err != nil {
-					return nil, errors.Wrapf(err, "failed to parse %q", matched.Name)
-				}
-				database, err := s.GetDatabase(ctx, &store.FindDatabaseMessage{
-					Workspace:    common.GetWorkspaceIDFromContext(ctx),
-					InstanceID:   &instanceID,
-					DatabaseName: &databaseName,
-				})
-				if err != nil {
-					return nil, errors.Wrapf(err, "failed to get database")
-				}
-				if database == nil {
-					return nil, errors.Errorf("database %q not found", matched.Name)
-				}
-				if database.ProjectID != targetProjectID {
-					return nil, errors.Errorf("database %q does not belong to project %q", matched.Name, targetProjectID)
-				}
-				if database.ResourceName() != matched.Name {
-					return nil, errors.Errorf("database target %q is not canonical for its instance", matched.Name)
-				}
-				databases = append(databases, database)
-			}
-		} else if targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target); err == nil {
-			database, err := s.GetDatabase(ctx, &store.FindDatabaseMessage{
-				Workspace:    common.GetWorkspaceIDFromContext(ctx),
-				InstanceID:   &instanceID,
-				DatabaseName: &databaseName,
-			})
-			if err != nil {
-				return nil, errors.Wrapf(err, "failed to get database")
-			}
-			if database == nil {
-				return nil, errors.Errorf("database %q not found", target)
-			}
-			if targetProjectID != nil && database.ProjectID != *targetProjectID {
-				return nil, errors.Errorf("database %q does not belong to project %q", target, *targetProjectID)
-			}
-			if database.ResourceName() != target {
-				return nil, errors.Errorf("database target %q is not canonical for its instance", target)
-			}
-			databases = append(databases, database)
-		} else {
-			return nil, errors.Errorf("invalid target %q", target)
+		if _, _, err := common.GetProjectIDDatabaseGroupID(target); err != nil {
+			names = append(names, target)
+			continue
+		}
+		databaseGroup, err := getDatabaseGroupByName(ctx, s, target, v1pb.DatabaseGroupView_DATABASE_GROUP_VIEW_FULL)
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to get database group %q", target)
+		}
+		for _, matched := range databaseGroup.MatchedDatabases {
+			names = append(names, matched.Name)
 		}
 	}
-	if err := validateRolloutDatabaseInstances(ctx, s, databases); err != nil {
+
+	found, err := listDatabasesByName(ctx, s, names, false)
+	if err != nil {
 		return nil, err
 	}
-	return databases, nil
-}
-
-func validateRolloutDatabaseInstances(ctx context.Context, s *store.Store, databases []*store.DatabaseMessage) error {
-	instanceIDs := make([]string, 0, len(databases))
-	seen := make(map[string]bool, len(databases))
-	for _, database := range databases {
-		if !seen[database.InstanceID] {
-			seen[database.InstanceID] = true
-			instanceIDs = append(instanceIDs, database.InstanceID)
+	databases := []*store.DatabaseMessage{}
+	for _, name := range names {
+		projectID, instanceID, databaseName, err := common.GetDatabaseResourceName(name)
+		if err != nil {
+			return nil, errors.Errorf("invalid target %q", name)
 		}
-	}
-	if len(instanceIDs) == 0 {
-		return nil
+		database := found[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseName}]
+		if database == nil || database.ProjectID != planProjectID {
+			return nil, errors.Errorf("database %q not found in project %q", name, planProjectID)
+		}
+		if projectID != nil && database.ProjectID != *projectID {
+			return nil, errors.Errorf("database %q does not belong to project %q", name, *projectID)
+		}
+		if database.ResourceName() != name {
+			return nil, errors.Errorf("database target %q is not canonical for its instance", name)
+		}
+		databases = append(databases, database)
 	}
 
-	instances, err := s.ListInstances(ctx, &store.FindInstanceMessage{
-		Workspace:   common.GetWorkspaceIDFromContext(ctx),
-		ResourceIDs: &instanceIDs,
-		ShowDeleted: true,
-	})
+	instances, err := listDatabaseInstances(ctx, s, databases)
 	if err != nil {
-		return errors.Wrap(err, "failed to list rollout target instances")
-	}
-	instanceByID := make(map[string]*store.InstanceMessage, len(instances))
-	for _, instance := range instances {
-		instanceByID[instance.ResourceID] = instance
+		return nil, err
 	}
 	for _, database := range databases {
-		instance := instanceByID[database.InstanceID]
-		if instance == nil {
-			return errors.Errorf("instance %q not found", database.InstanceID)
-		}
-		if instance.Deleted {
-			return errors.Errorf("instance %q has been deleted", database.InstanceID)
+		if instances[database.InstanceID].Deleted {
+			return nil, errors.Errorf("instance %q has been deleted", database.InstanceID)
 		}
 	}
-	return nil
+	return databases, nil
 }
 
 func getSheetContentBySha256(ctx context.Context, s *store.Store, projectID, sha256 string) (string, error) {

@@ -12,16 +12,20 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 	spb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/audit"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
 // confirmDecisionRequestID is the ID a confirmation is filed under, and
@@ -53,10 +57,23 @@ type confirmableWrite interface {
 	confirmedResource() string
 }
 
+// askedWrite is a confirmableWrite checked before the user is asked.
+type askedWrite interface {
+	confirmableWrite
+	// confirmedRequest names every resource the confirmed request will, so the
+	// project limit refuses the two alike.
+	confirmedRequest() proto.Message
+}
+
 // auditedWrite is a write whose audit row names another resource than its
 // confirmation does.
 type auditedWrite interface {
 	auditedResource() string
+}
+
+// licensedWrite is a write whose handler refuses it without a plan feature.
+type licensedWrite interface {
+	requiredFeature() v1pb.PlanFeature
 }
 
 // unaskedWrite is what a tool says when it does not ask the user about its
@@ -69,13 +86,14 @@ type unaskedWrite struct {
 }
 
 // refuseWithoutForm returns the refusal for a client that cannot show the
-// confirmation form, or nil for one that can. While the ceiling refuses the
-// write, another client would not help, so the ceiling is the answer then.
-func (s *Server) refuseWithoutForm(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, unasked unaskedWrite) *mcp.CallToolResult {
+// confirmation form, or nil for one that can. While the license, the ceiling or
+// the project limit refuses the write, another client would not help, so that is
+// the answer then.
+func (s *Server) refuseWithoutForm(ctx context.Context, req *mcp.CallToolRequest, w askedWrite, unasked unaskedWrite) *mcp.CallToolResult {
 	if canShowConfirmation(req) {
 		return nil
 	}
-	if err := s.checkWriteCeiling(ctx, w, unasked); err != nil {
+	if err := s.checkBeforeAsking(ctx, w, unasked); err != nil {
 		return formatToolError(err)
 	}
 	return formatToolError(&toolError{
@@ -85,23 +103,41 @@ func (s *Server) refuseWithoutForm(ctx context.Context, req *mcp.CallToolRequest
 	})
 }
 
-// checkWriteCeiling holds w against the workspace's live ceiling, in the gate's
-// words. It only spares the user a question, since the gate decides the write.
-// No interceptor sees a call refused here, so a policy refusal is streamed as
-// the gate's is.
-func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, unasked unaskedWrite) error {
-	procedure, workspace := w.confirmedProcedure(), getWorkspaceID(ctx)
+// checkBeforeAsking holds w against the license, then the ceiling and the
+// project limit. It only spares the user a question, since the handler, the gate
+// and the limit's interceptor decide the write. The license goes first because
+// the console is subject to it too, so the advice of the other refusals would be
+// wrong without it.
+func (s *Server) checkBeforeAsking(ctx context.Context, w askedWrite, unasked unaskedWrite) error {
+	workspace := getWorkspaceID(ctx)
+	if workspace == "" {
+		return errors.Errorf("cannot check %s against the license and the MCP capability ceiling, so %s: no workspace on the session", w.confirmedProcedure(), unasked.notDone)
+	}
+	if licensed, ok := w.(licensedWrite); ok {
+		if err := s.checkFeature(ctx, workspace, licensed.requiredFeature()); err != nil {
+			code := "LICENSE_REQUIRED"
+			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+				code = "LICENSE_UNAVAILABLE"
+			}
+			return &toolError{Code: code, Message: fmt.Sprintf("%s: %s", unasked.notDone, err)}
+		}
+	}
+	return s.checkWriteCeiling(ctx, w, workspace, unasked)
+}
+
+// checkWriteCeiling holds w against the workspace's live ceiling and the
+// projects it allows, in the words of the gate and the limit's interceptor. No interceptor sees a call refused here, so a policy refusal is
+// streamed as the gate's is.
+func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace string, unasked unaskedWrite) error {
+	procedure := w.confirmedProcedure()
 	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
 	if err != nil {
 		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling, so %s", procedure, unasked.notDone)
 	}
-	if workspace == "" {
-		return errors.Errorf("cannot check %s against the MCP capability ceiling, so %s: no workspace on the session", procedure, unasked.notDone)
-	}
-	settings, readErr := s.store.GetMCPSettingsUncached(ctx, workspace)
+	settings, readErr := s.store.GetMCPSettings(ctx, workspace)
 	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, procedure, class)
 	if refusal == nil {
-		return nil
+		return s.checkWriteProjects(ctx, w, workspace, settings, unasked)
 	}
 	if readErr != nil {
 		slog.Warn("failed to read the MCP capability ceiling before asking the user to confirm",
@@ -113,6 +149,19 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, unas
 	}
 	s.streamRefusedWrite(ctx, w, refusal.Reason)
 	return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
+}
+
+func (s *Server) checkWriteProjects(ctx context.Context, w askedWrite, workspace string, settings *storepb.MCPSetting, unasked unaskedWrite) error {
+	err := s.checkProjectLimit(ctx, workspace, settings, w.confirmedProcedure(), w.confirmedRequest())
+	if err == nil {
+		return nil
+	}
+	var refusal *connect.Error
+	if !errors.As(err, &refusal) || refusal.Code() != connect.CodePermissionDenied {
+		return errors.Wrapf(err, "cannot check %s against the projects MCP may reach, so %s", w.confirmedProcedure(), unasked.notDone)
+	}
+	s.streamRefusedWrite(ctx, w, refusal.Message())
+	return &toolError{Code: "PERMISSION_DENIED", Message: fmt.Sprintf("%s: %s", unasked.notDone, refusal.Message()), Suggestion: unasked.inConsole}
 }
 
 // streamRefusedWrite streams what the gate would for w: one line under the
@@ -206,10 +255,9 @@ func (c confirmChoice) schema() map[string]any {
 // elicitDatabaseChoice. A client on the 2026-07-28 protocol answers and echoes
 // the state itself.
 //
-// It reads the ceiling last, so a call that needs no write, or whose request is
-// refused, keeps its own answer.
-func (s *Server) askToConfirm(ctx context.Context, w confirmableWrite, digest []byte, message string, choice confirmChoice, unasked unaskedWrite) *mcp.CallToolResult {
-	if err := s.checkWriteCeiling(ctx, w, unasked); err != nil {
+// It runs checkBeforeAsking last, so a call that needs no write, or whose request is refused, keeps its own answer.
+func (s *Server) askToConfirm(ctx context.Context, w askedWrite, digest []byte, message string, choice confirmChoice, unasked unaskedWrite) *mcp.CallToolResult {
+	if err := s.checkBeforeAsking(ctx, w, unasked); err != nil {
 		return formatToolError(err)
 	}
 	return s.askWithForm(ctx, w, digest, message, choice.schema())

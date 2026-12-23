@@ -1,5 +1,6 @@
 import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
 import type { ComponentProps } from "react";
+import { typography } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import {
   getLayerRoot,
@@ -48,6 +49,7 @@ function AlertDialogContent({
         className={cn(
           `fixed left-1/2 top-1/2 ${LAYER_SURFACE_CLASS} -translate-x-1/2 -translate-y-1/2`,
           "w-full max-w-md",
+          "max-h-[calc(100dvh-2rem)] overflow-y-auto",
           "rounded-sm bg-background p-6 shadow-lg",
           className
         )}
@@ -67,7 +69,7 @@ function AlertDialogTitle({
   return (
     <BaseAlertDialog.Title
       ref={ref}
-      className={cn("text-lg font-semibold", className)}
+      className={cn(typography.overlayTitle, className)}
       {...props}
     />
   );

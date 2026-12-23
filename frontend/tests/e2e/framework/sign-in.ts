@@ -1,4 +1,8 @@
-import type { Browser, BrowserContext } from "@playwright/test";
+import type {
+  APIRequestContext,
+  Browser,
+  BrowserContext,
+} from "@playwright/test";
 
 // Signs `context` in as a user of the server at `baseURL`.
 //
@@ -15,7 +19,17 @@ export async function loginBrowserContext(
   email: string,
   password: string,
 ): Promise<void> {
-  const resp = await context.request.post(`${baseURL}/v1/auth/login`, {
+  await loginRequestContext(context.request, baseURL, email, password);
+}
+
+// The same, for a context with cookies but no browser.
+export async function loginRequestContext(
+  context: APIRequestContext,
+  baseURL: string,
+  email: string,
+  password: string,
+): Promise<void> {
+  const resp = await context.post(`${baseURL}/v1/auth/login`, {
     data: { email, password, web: true },
     headers: { "Content-Type": "application/json" },
   });

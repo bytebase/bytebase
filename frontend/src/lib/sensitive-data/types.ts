@@ -2,17 +2,15 @@ import type { DatabaseResource } from "@/types";
 import type {
   ColumnCatalog,
   ObjectSchema,
-  TableCatalog,
 } from "@/types/proto-es/v1/database_catalog_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 
-export type MaskDataTarget = TableCatalog | ColumnCatalog | ObjectSchema;
+export type MaskDataTarget = ColumnCatalog | ObjectSchema;
 
 export interface MaskData {
   schema: string;
   table: string;
   column: string;
-  disableSemanticType?: boolean;
   semanticTypeId: string;
   disableClassification?: boolean;
   classificationId: string;

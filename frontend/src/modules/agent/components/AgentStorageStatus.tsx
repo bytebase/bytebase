@@ -1,14 +1,17 @@
-import { RotateCw, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { AgentErrorDetails } from "./AgentErrorDetails";
+import { AgentPrimaryAction } from "./AgentPrimaryAction";
 import {
-  AgentPopover,
-  AgentPopoverContent,
-  AgentPopoverTitle,
-} from "./ui/AgentPopover";
+  AgentDialog,
+  AgentDialogContent,
+  AgentDialogDescription,
+  AgentDialogTitle,
+} from "./ui/AgentDialog";
 
 interface AgentStorageStatusProps {
   pressure?: {
@@ -78,72 +81,77 @@ export function AgentStorageStatus({
     <>
       <Alert
         variant="error"
-        showIcon={false}
-        className="rounded-sm border-0 bg-error/10 px-3 py-2 text-sm shadow-none"
         aria-label={t("agent.storage.title")}
         data-agent-storage-status
+        actions={
+          <AlertActions data-agent-error-actions>
+            {full ? (
+              <Button
+                ref={recoveryRef}
+                size="sm"
+                appearance="outline"
+                className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+                disabled={disabled || pending || !onFreeSpaceAndRetry}
+                aria-busy={pending}
+                aria-haspopup="dialog"
+                aria-expanded={confirmationOpen}
+                onClick={() => {
+                  setFreeFailed(false);
+                  setConfirmationOpen(true);
+                }}
+              >
+                <Trash2
+                  size={agentControlIconSize.compactLabel}
+                  className="shrink-0"
+                  aria-hidden="true"
+                />
+                {t("agent.storage.free-and-retry")}
+              </Button>
+            ) : (
+              <AgentPrimaryAction
+                ref={recoveryRef}
+                actionKind="retry"
+                emphasis="secondary"
+                loading={pending}
+                disabled={disabled}
+                onClick={() => void retrySaving()}
+              >
+                {t("agent.storage.retry")}
+              </AgentPrimaryAction>
+            )}
+          </AlertActions>
+        }
       >
         <p className="min-w-0 break-words" data-agent-storage-header>
           {full ? t("agent.storage.full") : t("agent.storage.save-failed")}
         </p>
-        <AgentErrorDetails
-          error={error}
-          actions={
-            <Button
-              ref={recoveryRef}
-              size="sm"
-              appearance="outline"
-              className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
-              disabled={disabled || pending || (full && !onFreeSpaceAndRetry)}
-              aria-busy={pending}
-              aria-haspopup={full ? "dialog" : undefined}
-              aria-expanded={full ? confirmationOpen : undefined}
-              onClick={() => {
-                if (!full) {
-                  void retrySaving();
-                  return;
-                }
-                setFreeFailed(false);
-                setConfirmationOpen(true);
-              }}
-            >
-              {full ? (
-                <Trash2 size={16} className="shrink-0" aria-hidden="true" />
-              ) : (
-                <RotateCw size={16} className="shrink-0" aria-hidden="true" />
-              )}
-              {full
-                ? t("agent.storage.free-and-retry")
-                : t("agent.storage.retry")}
-            </Button>
-          }
-        />
+        <AgentErrorDetails error={error} />
       </Alert>
-      <AgentPopover
+      <AgentDialog
         open={confirmationOpen}
         onOpenChange={(open) => {
           if (!pendingRef.current) setConfirmationOpen(open);
         }}
       >
-        <AgentPopoverContent
-          anchor={recoveryRef}
+        <AgentDialogContent
           finalFocus={recoveryRef}
-          className="w-64 p-3"
+          className="w-[calc(100vw-2rem)] max-w-lg p-6 2xl:max-w-lg"
           data-agent-storage-confirmation
         >
-          <AgentPopoverTitle className="mb-3 font-normal">
-            {t("agent.storage.free-title")}
-          </AgentPopoverTitle>
+          <AgentDialogTitle>{t("agent.storage.free-title")}</AgentDialogTitle>
+          <AgentDialogDescription className="mt-2 mb-4">
+            {t("agent.storage.free-description")}
+          </AgentDialogDescription>
           {freeFailed && (
-            <p role="status" className="mb-3 text-xs text-error">
+            <Alert variant="error" role="status" className="mb-4">
               {t("agent.storage.free-failed")}
-            </p>
+            </Alert>
           )}
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               appearance="outline"
-              size="sm"
-              className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               disabled={pending}
               onClick={() => setConfirmationOpen(false)}
             >
@@ -151,8 +159,8 @@ export function AgentStorageStatus({
             </Button>
             <Button
               variant="destructive"
-              size="sm"
-              className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               disabled={disabled || pending || !onFreeSpaceAndRetry}
               aria-busy={pending}
               onClick={() => void freeSpaceAndRetry()}
@@ -160,8 +168,8 @@ export function AgentStorageStatus({
               {t("agent.storage.free-and-retry")}
             </Button>
           </div>
-        </AgentPopoverContent>
-      </AgentPopover>
+        </AgentDialogContent>
+      </AgentDialog>
     </>
   );
 }

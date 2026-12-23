@@ -3,7 +3,9 @@ package review
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 
@@ -15,7 +17,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -460,6 +462,51 @@ func TestUnfoldSpecTargetsDirectTargetDoesNotListProjectDatabases(t *testing.T) 
 	require.Equal(t, "app", targets[0].database.DatabaseName)
 }
 
+func TestUnfoldSpecTargetsResolvesEveryTarget(t *testing.T) {
+	ctx := context.Background()
+	s := setupApprovalRunnerStore(ctx, t)
+	_, err := s.GetDB().ExecContext(ctx, `
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-b', 'default', 'Project B');
+		INSERT INTO instance (resource_id, workspace, project) VALUES
+			('prod', 'default', NULL), ('staging', 'default', NULL), ('team', 'default', 'project-a');
+		INSERT INTO db (instance, name, project) VALUES
+			('prod', 'app', 'project-a'), ('staging', 'app', 'project-a'),
+			('team', 'app', 'project-a'), ('prod', 'other', 'project-b');
+	`)
+	require.NoError(t, err)
+
+	const prodApp, stagingApp, teamApp = "instances/prod/databases/app", "instances/staging/databases/app", "projects/project-a/instances/team/databases/app"
+	for _, tc := range []struct {
+		name    string
+		targets []string
+		wantErr string
+	}{
+		{name: "request order, with a duplicate", targets: []string{teamApp, stagingApp, prodApp, stagingApp}},
+		{name: "missing", targets: []string{prodApp, "instances/prod/databases/missing"}, wantErr: `database "instances/prod/databases/missing" not found`},
+		{name: "in another project", targets: []string{"instances/prod/databases/other"}, wantErr: `database "instances/prod/databases/other" not found`},
+		{name: "names another project", targets: []string{"projects/project-b/instances/team/databases/app"}, wantErr: `does not belong to project "project-a"`},
+		{name: "not canonical", targets: []string{"instances/team/databases/app"}, wantErr: "is not canonical for its instance"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			targets, err := unfoldSpecTargets(ctx, s, []*storepb.PlanConfig_Spec{{
+				Config: &storepb.PlanConfig_Spec_ChangeDatabaseConfig{
+					ChangeDatabaseConfig: &storepb.PlanConfig_ChangeDatabaseConfig{Targets: tc.targets},
+				},
+			}}, "project-a", nil, nil)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			var got []string
+			for _, target := range targets {
+				got = append(got, target.database.ResourceName())
+			}
+			require.Equal(t, tc.targets, got)
+		})
+	}
+}
+
 func TestBuildCELVariablesForDatabaseChangeCreatesMissingPlanCheckRun(t *testing.T) {
 	ctx := context.Background()
 	s := setupApprovalRunnerStore(ctx, t)
@@ -603,6 +650,18 @@ func TestFindApprovalTemplateForIssueCompletesAfterRolloutWhenApprovalNotRequire
 	require.Nil(t, got.Payload.GetApproval().GetApprovalTemplate())
 }
 
+func TestApprovalFindingRequiresVerifiedPolicy(t *testing.T) {
+	s := setupApprovalRunnerStore(t.Context(), t)
+	license, err := enterprise.NewLicenseService(common.ReleaseModeDev, s, true, "")
+	require.NoError(t, err)
+	issue := &store.IssueMessage{Type: storepb.Issue_ROLE_GRANT, Payload: &storepb.Issue{}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err = evaluateApprovalTemplateForIssue(ctx, s, license, issue, &store.ProjectMessage{Workspace: "default"}, &storepb.WorkspaceApprovalSetting{})
+	require.ErrorIs(t, err, enterprise.ErrPolicyUnavailable)
+	require.Nil(t, issue.Payload.Approval)
+}
+
 func TestProcessIssueSkipsDraft(t *testing.T) {
 	ctx := context.Background()
 	s := setupApprovalRunnerStore(ctx, t)
@@ -661,6 +720,123 @@ func TestProcessIssueSkipsDraft(t *testing.T) {
 	require.NotNil(t, gotPlan)
 	require.False(t, gotPlan.Config.GetHasRollout())
 	require.Empty(t, b.RolloutCreationChan)
+}
+
+func createIssueAwaitingApprovalFinding(ctx context.Context, t *testing.T, s *store.Store) *store.IssueMessage {
+	t.Helper()
+	_, err := s.UpsertSetting(ctx, &store.SettingMessage{
+		Name:      storepb.SettingName_WORKSPACE_APPROVAL,
+		Workspace: "default",
+		Value:     &storepb.WorkspaceApprovalSetting{},
+	})
+	require.NoError(t, err)
+	plan, err := s.CreatePlan(ctx, &store.PlanMessage{
+		ProjectID: "project-a",
+		Name:      "plan",
+		Config: &storepb.PlanConfig{
+			Specs: []*storepb.PlanConfig_Spec{{
+				Config: &storepb.PlanConfig_Spec_CreateDatabaseConfig{
+					CreateDatabaseConfig: &storepb.PlanConfig_CreateDatabaseConfig{
+						Target:      "instances/prod",
+						Database:    "app",
+						Environment: "prod",
+					},
+				},
+			}},
+		},
+	}, "creator@example.com")
+	require.NoError(t, err)
+	issue, err := s.CreateIssue(ctx, &store.IssueMessage{
+		ProjectID:    "project-a",
+		CreatorEmail: "creator@example.com",
+		Title:        "issue",
+		Type:         storepb.Issue_DATABASE_CHANGE,
+		Payload:      &storepb.Issue{},
+		PlanUID:      &plan.UID,
+	})
+	require.NoError(t, err)
+	return issue
+}
+
+func TestRunnerRecoversLostApprovalCheckEvent(t *testing.T) {
+	ctx := t.Context()
+	s := setupApprovalRunnerStore(ctx, t)
+	issue := createIssueAwaitingApprovalFinding(ctx, t, s)
+	_, err := s.GetDB().ExecContext(ctx, `UPDATE issue SET updated_at = now() - INTERVAL '2 minutes'`)
+	require.NoError(t, err)
+
+	b, err := bus.New()
+	require.NoError(t, err)
+	licenseService, err := enterprise.NewLicenseService(common.ReleaseModeDev, s, false, "")
+	require.NoError(t, err)
+	runner := NewRunner(s, b, nil, licenseService)
+	runner.sweepInterval = 10 * time.Millisecond
+
+	runCtx, stop := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go runner.Run(runCtx, &wg)
+	defer wg.Wait()
+	defer stop()
+
+	select {
+	case ref := <-b.RolloutCreationChan:
+		require.Equal(t, bus.PlanRef{ProjectID: issue.ProjectID, PlanID: *issue.PlanUID}, ref)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the issue is still waiting for its approval finding")
+	}
+	got, err := s.GetIssue(ctx, &store.FindIssueMessage{ProjectIDs: []string{issue.ProjectID}, UID: &issue.UID})
+	require.NoError(t, err)
+	require.True(t, got.Payload.GetApproval().GetApprovalFindingDone())
+}
+
+func TestConcurrentApprovalFindingsNotifyOnce(t *testing.T) {
+	ctx := t.Context()
+	s := setupApprovalRunnerStore(ctx, t)
+	issue := createIssueAwaitingApprovalFinding(ctx, t, s)
+
+	const replicas = 2
+	var evaluated sync.WaitGroup
+	evaluated.Add(replicas)
+	errs := make([]error, replicas)
+	events := make([][]Event, replicas)
+	var wg sync.WaitGroup
+	for i := range replicas {
+		evaluator := &ApprovalEvaluator{
+			workflow: NewWorkflow(s),
+			evaluateApproval: func(_ context.Context, issue *store.IssueMessage, _ *store.ProjectMessage, _ *storepb.WorkspaceApprovalSetting) error {
+				issue.Payload.Approval = &storepb.IssuePayloadApproval{ApprovalFindingDone: true}
+				return nil
+			},
+			beforeCommit: func() {
+				evaluated.Done()
+				evaluated.Wait()
+			},
+		}
+		wg.Go(func() {
+			result, err := evaluator.ApplyApprovalTemplate(ctx, ApplyApprovalTemplateInput{
+				Workspace: "default",
+				ProjectID: issue.ProjectID,
+				IssueUID:  issue.UID,
+			})
+			errs[i] = err
+			if result != nil {
+				events[i] = result.Events
+			}
+		})
+	}
+	wg.Wait()
+
+	winner, loser := 0, 1
+	if errs[winner] != nil {
+		winner, loser = loser, winner
+	}
+	require.NoError(t, errs[winner])
+	require.Equal(t, []Event{ApprovalRequestedEvent{}}, events[winner])
+	var workflowErr *Error
+	require.ErrorAs(t, errs[loser], &workflowErr)
+	require.Equal(t, ErrorConflict, workflowErr.Code)
+	require.Empty(t, events[loser])
 }
 
 func TestApplyApprovalTemplateResolvesProjectInstanceOutsideRequestContext(t *testing.T) {
@@ -1071,7 +1247,7 @@ func setupApprovalDatabaseGroupFixture(ctx context.Context, t *testing.T, s *sto
 }
 
 // TestApprovalTemplateMatchesOnEngineWithoutStatementReport is the BYT-10131
-// regression. BigQuery is outside common.EngineSupportStatementReport, so no
+// regression. BigQuery is outside engines.StatementReport, so no
 // SQL summary report exists and statement.sql_type used to be absent from the
 // activation; cel-go resolved it to an unknown and the rule was dropped as a
 // non-match, so the issue reported "No approval required". Both polarities are
@@ -1223,7 +1399,7 @@ func TestExpandCELVarsDeduplicatesActivations(t *testing.T) {
 }
 
 // OceanBase runs the statement report, so its statement.sql_type comes from the
-// report's StatementTypes that plancheck.SummaryStatementTypes produces
+// report's StatementTypes that parser.GetStatementTypes produces
 // (BYT-10136). Cells cover both rule polarities, fail-closed handling of an
 // unclassified statement, first-matching-rule order on a mixed sheet, and the
 // risk level derived from the same list.
@@ -1275,9 +1451,9 @@ func TestApprovalRuleMatchesOceanBaseSummaryReport(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a := require.New(t)
-			stmts, err := parserbase.ParseStatements(storepb.Engine_OCEANBASE, tt.statement)
+			stmts, err := parser.ParseStatements(storepb.Engine_OCEANBASE, tt.statement)
 			a.NoError(err)
-			statementTypes, err := plancheck.SummaryStatementTypes(storepb.Engine_OCEANBASE, stmts)
+			statementTypes, err := parser.GetStatementTypes(storepb.Engine_OCEANBASE, stmts)
 			a.NoError(err)
 			a.NotEmpty(statementTypes, "the OceanBase summary report must carry statement types")
 
@@ -1326,11 +1502,11 @@ func TestApprovalRuleMatchesMSSQLAliasTarget(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a := require.New(t)
-			stmts, err := parserbase.ParseStatements(storepb.Engine_MSSQL, tt.statement)
+			stmts, err := parser.ParseStatements(storepb.Engine_MSSQL, tt.statement)
 			a.NoError(err)
-			statementTypes, err := plancheck.SummaryStatementTypes(storepb.Engine_MSSQL, stmts)
+			statementTypes, err := parser.GetStatementTypes(storepb.Engine_MSSQL, stmts)
 			a.NoError(err)
-			changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MSSQL, "db", "dbo", nil, stmts, tt.statement)
+			changeSummary, err := parser.ExtractChangedResources(storepb.Engine_MSSQL, "db", "dbo", nil, stmts, tt.statement)
 			a.NoError(err)
 
 			report := &storepb.PlanCheckRunResult_Result_SqlSummaryReport{

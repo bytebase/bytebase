@@ -7,7 +7,28 @@ import {
 } from "@/utils/queryPlanEngines";
 import { QueryPlanView } from "./QueryPlanView";
 
+vi.mock("@/hooks/useMediaQuery", () => ({ useMediaQuery: () => false }));
+
 describe("QueryPlanView", () => {
+  test("forwards separate plan status and actions to the shared viewer toolbar", () => {
+    const planSource = JSON.stringify([{ Plan: { "Node Type": "Result", "Startup Cost": 0, "Total Cost": 0.01, "Plan Rows": 1, "Plan Width": 4 } }]);
+    render(
+      <QueryPlanView
+        engine={Engine.POSTGRES}
+        planSource={planSource}
+        note="Estimated now"
+        actions={<button>Analyze plan</button>}
+      />
+    );
+
+    const status = screen.getByText("Estimated now");
+    const action = screen.getByRole("button", { name: "Analyze plan" });
+    expect(screen.getByTestId("query-plan-view-controls")).toContainElement(status);
+    expect(screen.getByTestId("query-plan-actions")).toContainElement(action);
+    expect(status.closest('[role="tablist"]')).toBeNull();
+    expect(action.closest('[role="tablist"]')).toBeNull();
+  });
+
   test("uses the supplied translations for parse errors", () => {
     const translate = vi.fn((key: string) => `localized:${key}`);
 

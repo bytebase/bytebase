@@ -3,8 +3,10 @@ package v1
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	"connectrpc.com/connect"
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -348,10 +350,11 @@ func convertToTaskType(task *store.TaskMessage) v1pb.Task_Type {
 	}
 }
 
-func convertToTaskRunLog(parent string, logs []*store.TaskRunLog) *v1pb.TaskRunLog {
+func convertToTaskRunLog(parent string, taskRun *store.TaskRunMessage, logs []*store.TaskRunLog) *v1pb.TaskRunLog {
 	return &v1pb.TaskRunLog{
-		Name:    fmt.Sprintf("%s/log", parent),
-		Entries: convertToTaskRunLogEntries(logs),
+		Name:           fmt.Sprintf("%s/log", parent),
+		Entries:        convertToTaskRunLogEntries(logs),
+		CommandsPurged: taskRun.PayloadProto.GetCommandLogPurged(),
 	}
 }
 
@@ -401,9 +404,10 @@ func convertToTaskRunLogEntries(logs []*store.TaskRunLog) []*v1pb.TaskRunLogEntr
 				LogTime:   timestamppb.New(l.T),
 				ReplicaId: l.Payload.ReplicaId,
 				CommandExecute: &v1pb.TaskRunLogEntry_CommandExecute{
-					LogTime:   timestamppb.New(l.T),
-					Range:     convertToRange(l.Payload.CommandExecute.Range),
-					Statement: l.Payload.CommandExecute.Statement,
+					LogTime:           timestamppb.New(l.T),
+					Range:             convertToRange(l.Payload.CommandExecute.Range),
+					Statement:         l.Payload.CommandExecute.Statement,
+					GroupedStatements: l.Payload.CommandExecute.GroupedStatements,
 				},
 			})
 			push(v1pb.TaskRunLogEntry_COMMAND_EXECUTE)
@@ -590,4 +594,43 @@ func convertToTaskReleaseState(state *storepb.Task_ReleaseState) *v1pb.Task_Rele
 		r.DeletedRevisions = append(r.DeletedRevisions, v)
 	}
 	return r
+}
+
+func convertToTaskRunSession(activity *odriver.Activity) *v1pb.TaskRunSession {
+	postgres := &v1pb.TaskRunSession_Postgres{}
+	if activity.Session != nil {
+		postgres.Session = backendSession(activity.Session)
+	}
+	for _, session := range activity.BlockedSessions {
+		postgres.BlockedSessions = append(postgres.BlockedSessions, backendSession(session))
+	}
+	for _, session := range activity.BlockingSessions {
+		postgres.BlockingSessions = append(postgres.BlockingSessions, backendSession(session))
+	}
+	return &v1pb.TaskRunSession{Session: &v1pb.TaskRunSession_Postgres_{Postgres: postgres}}
+}
+
+func backendSession(session *odriver.BackendSession) *v1pb.TaskRunSession_Postgres_Session {
+	timestamp := func(t *time.Time) *timestamppb.Timestamp {
+		if t == nil {
+			return nil
+		}
+		return timestamppb.New(*t)
+	}
+	return &v1pb.TaskRunSession_Postgres_Session{
+		Pid:             session.PID,
+		BlockedByPids:   session.BlockedByPIDs,
+		Query:           session.Query,
+		State:           session.State,
+		WaitEventType:   session.WaitEventType,
+		WaitEvent:       session.WaitEvent,
+		Datname:         session.Database,
+		Usename:         session.User,
+		ApplicationName: session.ApplicationName,
+		ClientAddr:      session.ClientAddr,
+		ClientPort:      session.ClientPort,
+		BackendStart:    timestamp(session.BackendStart),
+		XactStart:       timestamp(session.XactStart),
+		QueryStart:      timestamp(session.QueryStart),
+	}
 }

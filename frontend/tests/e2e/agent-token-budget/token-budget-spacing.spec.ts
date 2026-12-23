@@ -8,6 +8,33 @@ for (const viewport of [
   test.describe(`budget composer spacing ${viewport.name}`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
+    test("a long unsent draft does not hide the pause alert or its actions", async ({
+      budget,
+      provider,
+    }) => {
+      const release = provider.hold(readPage(1100));
+      const draft = Array.from({ length: 60 }, (_, i) => `Draft line ${i + 1}`).join("\n");
+      try {
+        await budget.send("Review this page.");
+        await expect.poll(() => provider.calls).toBe(1);
+        await budget.input.fill(draft);
+        await expect
+          .poll(() => budget.input.evaluate((el) => el.scrollHeight > el.clientHeight))
+          .toBe(true);
+      } finally {
+        release();
+      }
+      await budget.paused();
+      await expect(budget.input).toHaveValue(draft);
+      await expect(budget.region).toBeInViewport({ ratio: 1 });
+      for (const name of ["End run", "Increase limit"]) {
+        const action = budget.region.getByRole("button", { name, exact: true });
+        await expect(action).toBeInViewport({ ratio: 1 });
+        await action.click({ trial: true });
+      }
+      expect(provider.calls).toBe(1);
+    });
+
     for (const state of ["warning", "paused"] as const) {
       test(`${state} band has 12px before composer and no empty-band spacing`, async ({
         budget,

@@ -172,13 +172,30 @@ export function InstanceFormProvider({
     isRequesting: false,
   }));
 
-  const [basicInfo, setBasicInfo] = useState<BasicInfo>(() => {
+  const [basicInfoDraft, setBasicInfo] = useState<BasicInfo>(() => {
     const info = extractBasicInfo(instance);
     if (!instance && parent) {
       info.name = `${parent}/${info.name}`;
     }
     return info;
   });
+  const intervalLocked = useAppStore(
+    (s) =>
+      !!instance &&
+      !s.hasInstanceFeature(
+        PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME,
+        instance
+      )
+  );
+  // Keep the draft through activation reloads, but display and submit only
+  // the persisted interval while the field is locked.
+  const basicInfo = useMemo(
+    () =>
+      instance && intervalLocked
+        ? { ...basicInfoDraft, syncInterval: instance.syncInterval }
+        : basicInfoDraft,
+    [basicInfoDraft, instance, intervalLocked]
+  );
   const [dataSourceEditState, setDataSourceEditState] =
     useState<DataSourceEditState>(() => extractDataSourceEditState(instance));
   const [labelKVList, setLabelKVList] = useState(() =>
@@ -210,6 +227,15 @@ export function InstanceFormProvider({
       state: instance?.state,
     };
     if (previous.name === next.name && previous.state === next.state) {
+      // Activation is saved independently; a license refresh must not turn it
+      // into a pending edit or reset the rest of the form.
+      if (instance) {
+        setBasicInfo((info) =>
+          info.activation === instance.activation
+            ? info
+            : { ...info, activation: instance.activation }
+        );
+      }
       return;
     }
 

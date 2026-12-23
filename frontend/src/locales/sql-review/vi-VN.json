@@ -39,6 +39,7 @@
     "label-project": "Chính sách đánh giá SQL sẽ ảnh hưởng đến tất cả cơ sở dữ liệu thuộc dự án đã chọn. Điều này sẽ thay thế chính sách cấp môi trường của cơ sở dữ liệu.",
     "no-linked-resources": "Không có tài nguyên nào được đính kèm",
     "override-warning": "Các tài nguyên sau đã được liên kết với các chính sách đánh giá SQL khác. Nhấp vào \"{{button}}\" sẽ ghi đè cấu hình.",
+    "overwrite-bindings": "Ghi đè liên kết tài nguyên",
     "self": "Đính kèm vào tài nguyên"
   },
   "category": {
@@ -66,6 +67,7 @@
     "configure-rule": {
       "change-template": "Thay đổi mẫu",
       "confirm-override-description": "Quy tắc của bạn sẽ bị ghi đè",
+      "confirm-override-title": "Thay thế các quy tắc hiện tại?",
       "name": "Định cấu hình quy tắc"
     }
   },
@@ -74,8 +76,8 @@
   "delete-policy-title": "Xóa {{name}}?",
   "description": "Các quy tắc kiểm tra mỗi thay đổi SQL và mỗi truy vấn trong SQL Editor. Một chính sách áp dụng cho các môi trường hoặc dự án mà nó được gắn vào.",
   "disable-description": "Tắt chính sách này sẽ ngừng áp dụng các quy tắc của nó trên các tài nguyên đã đính kèm. Bạn có thể bật lại sau.",
+  "disable-policy-title": "Tắt chính sách đánh giá SQL \"{{name}}\"?",
   "disabled": "Đánh giá SQL bị vô hiệu hóa",
-  "enable-description": "Bật chính sách này sẽ bắt đầu áp dụng các quy tắc của nó trên các tài nguyên đã đính kèm.",
   "enabled-rules": "Quy tắc được bật",
   "finding-code": {
     "dc101": "Xóa một ràng buộc",

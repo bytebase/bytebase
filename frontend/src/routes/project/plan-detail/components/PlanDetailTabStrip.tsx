@@ -64,6 +64,7 @@ export function PlanDetailTabItem({
         appearance="secondary"
         size="md"
         aria-label={accessibleLabel}
+        title={accessibleLabel}
         className={cn(
           "min-w-0 flex-1 justify-start rounded-t-sm text-left hover:bg-transparent focus-visible:ring-inset focus-visible:ring-offset-0",
           action && "pr-0"

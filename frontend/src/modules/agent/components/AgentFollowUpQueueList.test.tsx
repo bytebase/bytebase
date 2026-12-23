@@ -95,6 +95,24 @@ describe("AgentFollowUpQueueList", () => {
     expect(onResume).toHaveBeenCalledTimes(1);
   });
 
+  test("uses compact neutral icon controls for queued message actions", () => {
+    renderQueue({ queue: { messages, paused: true } });
+
+    const resume = screen.getByRole("button", { name: "Resume queue" });
+    const removeButtons = screen.getAllByRole("button", { name: /Remove queued message/ });
+    for (const button of [resume, ...removeButtons]) {
+      expect(button).toHaveClass("h-7", "text-control", "hover:bg-control-bg");
+      expect(button).not.toHaveClass("text-control-light");
+      const icon = button.querySelector("svg");
+      expect(icon).toHaveAttribute("width", "16");
+      expect(icon).toHaveAttribute("height", "16");
+      expect(icon).toHaveAttribute("aria-hidden", "true");
+    }
+    for (const remove of removeButtons) {
+      expect(remove).toHaveClass("hover:text-error", "focus-visible:text-error");
+    }
+  });
+
   test.each([true, false])("disables queue mutations when not allowed (read only: %s)", (disabled) => {
     const { onRemove, onResume } = renderQueue({
       disabled,

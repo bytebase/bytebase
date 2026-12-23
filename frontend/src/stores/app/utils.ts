@@ -33,6 +33,16 @@ export const MAX_RECENT_VISIT = 10;
 
 const ALL_USERS_NAME = `${userNamePrefix}allUsers`;
 
+// Only a license change warrants a retry, not a plain reset or workspace switch.
+export function activationChangedInWorkspace(
+  state: AppStoreState,
+  revision: number
+) {
+  return (
+    state.workspaceRevision <= revision && revision < state.activationRevision
+  );
+}
+
 export function getCurrentUserEmail(get: () => AppStoreState): string {
   return get().currentUser?.email ?? "";
 }

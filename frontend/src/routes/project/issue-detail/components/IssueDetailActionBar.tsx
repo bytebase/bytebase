@@ -553,7 +553,7 @@ function IssueDetailActionButton({
     <Button
       className={cn(
         action.buttonType === "success" &&
-          "bg-success text-accent-text hover:bg-success/90",
+          "bg-success text-accent-text hover:bg-success/90 active:bg-success-hover",
         action.id === "ISSUE_REVIEW" && "gap-x-1.5"
       )}
       disabled={disabled}

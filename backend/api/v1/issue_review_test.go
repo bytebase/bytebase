@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
+	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/review"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
@@ -43,7 +44,7 @@ func TestMapReviewErrorMarksOnlyTheApproverRoleVerdict(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			marked := false
-			ctx := withSetPermissionDenied(context.Background(), func() { marked = true })
+			ctx := common.WithSetPermissionDenied(context.Background(), func() { marked = true })
 
 			err := mapReviewError(ctx, test.err, review.ActionApprove)
 

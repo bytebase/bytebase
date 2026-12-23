@@ -11,7 +11,8 @@ import {
   useInstanceFormContext,
 } from "@/components/instance";
 import type { InfoSection } from "@/components/instance/info-content";
-import { Alert } from "@/components/ui/alert";
+import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormField, ResponsiveFormLayout } from "@/components/ui/form";
 import { RadioGroup } from "@/components/ui/radio-group";
@@ -29,7 +30,7 @@ import { extractGrpcErrorMessage } from "@/utils/connect";
 import { ChoiceCard } from "./ChoiceCard";
 import { NeonImportForm, NeonStepIndicator } from "./NeonImportForm";
 import { NeonWarning } from "./NeonWarning";
-import { remainingInstanceCapacity } from "./neon-import";
+import { neonImportCapacity, neonLimitWarning } from "./neon-import";
 
 const MIN_DOCKED_MAIN_WIDTH = 700;
 const DOCKED_INFO_RAIL_WIDTH = 500;
@@ -59,6 +60,9 @@ export function CreateInstanceView({
     (state) => (state.serverInfo?.sample?.instances.length ?? 0) > 0
   );
   const totalInstanceCount = useAppStore((state) => state.totalInstanceCount());
+  const subscriptionUnavailable = useAppStore((state) =>
+    state.subscriptionUnavailable()
+  );
   const canPrepareSampleProjectInstance =
     sampleAvailable &&
     !sampleProvisioned &&
@@ -66,21 +70,27 @@ export function CreateInstanceView({
     !!parent &&
     isValidProjectName(parent);
 
-  // Check instance limit on mount
+  // Refreshes during a partial import must not dismiss the results or draft.
+  const checkedQuota = useRef(false);
   useEffect(() => {
+    if (subscriptionUnavailable || checkedQuota.current) return;
+    checkedQuota.current = true;
     const store = useAppStore.getState();
-    if (store.instanceCountLimit() <= store.activatedInstanceCount()) {
+    if (store.instanceCountLimit() <= totalInstanceCount) {
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
         title: t("subscription.usage.instance-count.title"),
         description: t("subscription.usage.instance-count.runoutof", {
+          count: totalInstanceCount,
           total: store.instanceCountLimit(),
         }),
       });
       onDismiss();
     }
-  }, [canPrepareSampleProjectInstance, onDismiss, t]);
+  }, [onDismiss, subscriptionUnavailable, t, totalInstanceCount]);
+
+  if (subscriptionUnavailable) return <SubscriptionLoadError />;
 
   return (
     <div className="h-full overflow-hidden">
@@ -126,7 +136,7 @@ function CreateInstanceFormInner({
     basicInfo.engine === Engine.POSTGRES && basicInfo.vendor === Vendor.NEON;
   const showNeonImport = isNeon && method === "discover";
   const hideNeonEntryHeader = showNeonImport && neonStep > 0;
-  const neonCapacity = remainingInstanceCapacity({
+  const neonCapacity = neonImportCapacity({
     instanceCountLimit: useAppStore((state) => state.instanceCountLimit()),
     totalInstanceCount: useAppStore((state) => state.totalInstanceCount()),
     instanceLicenseCount: useAppStore((state) => state.instanceLicenseCount()),
@@ -302,25 +312,28 @@ function CreateInstanceFormInner({
                         "instance.sample-project-instance-description-self-host"
                       )
                 }
-              >
-                <Button
-                  appearance="outline"
-                  size="sm"
-                  className="mt-3 bg-background"
-                  disabled={
-                    isPreparingSampleProjectInstance ||
-                    neonBusy ||
-                    state.isRequesting
-                  }
-                  onClick={handlePrepareSampleProjectInstance}
-                >
-                  {isPreparingSampleProjectInstance
-                    ? t("instance.preparing-sample-instance")
-                    : isSaaSMode
-                      ? t("instance.use-sample-instance")
-                      : t("instance.use-sample-instance-self-host")}
-                </Button>
-              </Alert>
+                actions={
+                  <AlertActions>
+                    <Button
+                      appearance="outline"
+                      size="sm"
+                      className="h-auto min-h-7 min-w-0 max-w-full justify-start bg-background py-1 text-left whitespace-normal wrap-anywhere"
+                      disabled={
+                        isPreparingSampleProjectInstance ||
+                        neonBusy ||
+                        state.isRequesting
+                      }
+                      onClick={handlePrepareSampleProjectInstance}
+                    >
+                      {isPreparingSampleProjectInstance
+                        ? t("instance.preparing-sample-instance")
+                        : isSaaSMode
+                          ? t("instance.use-sample-instance")
+                          : t("instance.use-sample-instance-self-host")}
+                    </Button>
+                  </AlertActions>
+                }
+              />
             )}
             <div
               hidden={hideNeonEntryHeader}
@@ -354,10 +367,9 @@ function CreateInstanceFormInner({
                       />
                     </RadioGroup>
                   </FormField>
-                  {neonCapacity === 0 && (
+                  {neonCapacity.remaining === 0 && (
                     <NeonWarning
-                      title={t("instance.neon.limit-reached.title")}
-                      description={t("instance.neon.limit-reached.body")}
+                      {...neonLimitWarning(t, neonCapacity.activationLimited)}
                     />
                   )}
                 </>

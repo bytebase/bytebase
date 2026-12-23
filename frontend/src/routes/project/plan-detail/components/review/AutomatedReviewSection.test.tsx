@@ -27,6 +27,7 @@ import {
   type PlanCheckRun,
   type PlanCheckRun_Result,
   PlanCheckRun_Result_Type,
+  PlanCheckRun_ResultSchema,
   PlanCheckRun_Status,
   PlanCheckRunSchema,
   PlanSchema,
@@ -37,6 +38,7 @@ import { Advice_Level } from "@/types/proto-es/v1/sql_service_pb";
 import {
   type AutomatedReviewRow,
   emptyFindings,
+  planCheckRow,
   type ReviewerFindings,
 } from "../../utils/planGates";
 
@@ -310,7 +312,7 @@ beforeEach(() => {
   mocks.issuePlan = mocks.planName;
   mocks.issueName = "projects/p/issues/1";
   mocks.planCheckRuns = [];
-  mocks.serverInfo = undefined;
+  mocks.serverInfo = { aiEnabled: true, aiSqlReviewEnabled: false };
   mocks.editing = false;
   mocks.ciSamplingSize = 0;
   mocks.targets = ["instances/i/databases/hr_test"];
@@ -433,7 +435,7 @@ describe("AutomatedReviewSection", () => {
       name: "projects/p/plans/42/planCheckRun", status: PlanCheckRun_Status.DONE,
       results: [{ status, title: "Check evidence", content: "Unsafe statement", type: PlanCheckRun_Result_Type.STATEMENT_ADVISE, target: "instances/i/databases/hr_test" }],
     })];
-    renderSection([row("policy", "open", findings({ open: 1, p0: 1 }), { warnings: 1 })]);
+    renderSection([row("policy", "open", findings({ open: 2, p0: 1, p1: 1 }))]);
     expect(screen.queryByRole("button", { name: "agent.diagnostic-help.ask-agent" })).toBeNull();
     // The mocked t drops the priority, so the badge tells the two counts apart.
     const priority = status === Advice_Level.ERROR ? "P0" : "P1";
@@ -461,10 +463,51 @@ describe("AutomatedReviewSection", () => {
     expect(JSON.stringify(snapshot)).toContain(PlanCheckRun_Status[status]);
   });
 
+  const checkRow = (
+    reviewer: "policy" | "ghost",
+    results: [Advice_Level, string, number?][]
+  ) =>
+    planCheckRow(reviewer, [
+      create(PlanCheckRunSchema, {
+        status: PlanCheckRun_Status.DONE,
+        results: results.map(([status, target, code]) =>
+          create(PlanCheckRun_ResultSchema, {
+            type:
+              reviewer === "policy"
+                ? PlanCheckRun_Result_Type.STATEMENT_ADVISE
+                : PlanCheckRun_Result_Type.GHOST_SYNC,
+            status,
+            target,
+            code,
+          })
+        ),
+      }),
+    ]) as AutomatedReviewRow;
+  const DB = "instances/i/databases/hr_test";
+  const MONGO = "instances/i/databases/hr_docs";
+  test.each([
+    ["review P0 and P1", () => row("review", "open", findings({ open: 2, p0: 1, p1: 1 })), "text-error", ["P0", "P1"]],
+    ["review P1 only", () => row("review", "open", findings({ open: 1, p1: 1 })), "text-warning", ["P1"]],
+    ["review clean", () => row("review", "passed"), "text-success", ["plan.automated-review.no-findings"]],
+    ["rule-based P0 and P1", () => checkRow("policy", [[Advice_Level.ERROR, DB], [Advice_Level.WARNING, DB]]), "text-error", ["P0", "P1"]],
+    ["rule-based P1 only", () => checkRow("policy", [[Advice_Level.WARNING, DB]]), "text-warning", ["P1"]],
+    ["rule-based clean", () => checkRow("policy", [[Advice_Level.SUCCESS, DB]]), "text-success", ["plan.automated-review.no-findings"]],
+    ["rule-based, no database reviewed", () => checkRow("policy", [[Advice_Level.SUCCESS, MONGO, 3]]), "lucide-circle-slash", ["plan.automated-review.unavailable-for"]],
+    ["gh-ost failed on two databases", () => checkRow("ghost", [[Advice_Level.ERROR, DB], [Advice_Level.ERROR, MONGO]]), "text-error", ["P0"]],
+    ["gh-ost succeeded", () => checkRow("ghost", [[Advice_Level.SUCCESS, DB]]), "text-success", ["plan.automated-review.ghost-passed"]],
+  ] as const)("%s: icon and text say what it found", (_, build, icon, texts) => {
+    const built = build();
+    renderSection([built]);
+    const line = screen.getByTestId(`automated-review-${built.reviewer}`);
+    expect(line.querySelector("svg")?.getAttribute("class")).toContain(icon);
+    for (const text of texts) expect(line).toHaveTextContent(text);
+    expect(line).not.toHaveTextContent(/passed-on|common\.success/);
+  });
+
   test("puts the review on one line with its open findings by priority", () => {
     renderSection([
       row("review", "open", findings({ open: 3, p0: 1, p1: 2 })),
-      row("policy", "passed", undefined, { targets: 2 }),
+      row("policy", "passed"),
     ]);
     const review = screen.getByTestId("automated-review-review");
     expect(review.textContent).toContain("sql-review.reviewer");
@@ -479,7 +522,11 @@ describe("AutomatedReviewSection", () => {
     expect(within(p1).getByText("P1").textContent).toBe("P1");
     expect(within(p1).getByText("2")).toBeDefined();
     expect(review.textContent).not.toContain("P2");
-    expect(screen.getByText("plan.automated-review.passed-on:2")).toBeDefined();
+    expect(
+      within(screen.getByTestId("automated-review-policy")).getByText(
+        "plan.automated-review.no-findings"
+      )
+    ).toBeDefined();
   });
 
   test("a review that never ran says so, and a running one reads as reviewing", () => {
@@ -502,7 +549,6 @@ describe("AutomatedReviewSection", () => {
         time: timestampFromMs(1_000_000),
       }),
       row("policy", "passed", undefined, {
-        targets: 1,
         time: timestampFromMs(1_008_000),
       }),
     ]);
@@ -736,7 +782,7 @@ describe("AutomatedReviewSection", () => {
     expect((run as HTMLButtonElement).disabled).toBe(true);
   });
 
-  test("a finished review that includes the AI review offers Rerun behind a confirmation", async () => {
+  test("a finished AI review reruns directly without a blanket cost confirmation", async () => {
     mocks.serverInfo = AI_ON;
     mocks.review = {
       loadFailed: false,
@@ -744,20 +790,11 @@ describe("AutomatedReviewSection", () => {
       run: reviewRun(ReviewRun_State.SUCCEEDED),
     };
     renderSection([row("review", "passed")]);
-    fireEvent.click(
-      screen.getByRole("button", { name: /plan.automated-review.rerun/ })
-    );
-    expect(mocks.runReview).not.toHaveBeenCalled();
-    expect(
-      screen.getByText("plan.automated-review.run-again-title")
-    ).toBeDefined();
-    const confirm = screen
-      .getAllByRole("button", { name: "plan.automated-review.rerun" })
-      .at(-1);
     await act(async () => {
-      fireEvent.click(confirm!);
+      fireEvent.click(screen.getByRole("button", { name: /plan.automated-review.rerun/ }));
     });
     expect(mocks.runReview).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   test("offers Retry when the run could not be read", async () => {
@@ -783,9 +820,7 @@ describe("AutomatedReviewSection", () => {
         state={{
           rows: [
             row("review", "open", findings({ open: 1, p1: 1 })),
-            row("policy", "open", findings({ open: 1, p0: 1 }), {
-              warnings: 14,
-            }),
+            row("policy", "open", findings({ open: 15, p0: 1, p1: 14 })),
           ],
         }}
       />
@@ -824,7 +859,7 @@ describe("AutomatedReviewSection", () => {
     );
   });
 
-  test("Re-run all asks first when the review makes model calls", async () => {
+  test("Re-run all starts directly even when the review makes model calls", async () => {
     mocks.serverInfo = AI_ON;
     mocks.review = {
       loadFailed: false,
@@ -833,13 +868,6 @@ describe("AutomatedReviewSection", () => {
     };
     renderSection([row("review", "passed")]);
     await rerunAll();
-    expect(mocks.runChecks).not.toHaveBeenCalled();
-    expect(mocks.runReview).not.toHaveBeenCalled();
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: "plan.automated-review.rerun-all" })
-      );
-    });
     expect(mocks.runChecks).toHaveBeenCalledOnce();
     expect(mocks.runReview).toHaveBeenCalledOnce();
   });
@@ -863,7 +891,7 @@ describe("AutomatedReviewSection", () => {
     };
     renderSection([
       row("review", "off", undefined, { holdsRollout: false }),
-      row("policy", "passed", undefined, { targets: 1 }),
+      row("policy", "passed"),
     ]);
     await rerunAll();
     expect(mocks.runChecks).toHaveBeenCalledTimes(2);
@@ -871,7 +899,7 @@ describe("AutomatedReviewSection", () => {
   });
 
   test("a plan check row reruns the checks", async () => {
-    renderSection([row("policy", "passed", undefined, { targets: 1 })]);
+    renderSection([row("policy", "passed")]);
     await act(async () => {
       fireEvent.click(
         screen.getByRole("button", { name: /plan.automated-review.rerun/ })
@@ -882,10 +910,7 @@ describe("AutomatedReviewSection", () => {
 
   test("a plan check's counts read as the review's priorities and open the check details", () => {
     renderSection([
-      row("policy", "open", findings({ open: 1, p0: 1 }), {
-        targets: 1,
-        warnings: 14,
-      }),
+      row("policy", "open", findings({ open: 15, p0: 1, p1: 14 })),
     ]);
     const policy = screen.getByTestId("automated-review-policy");
     expect(policy).toHaveTextContent("P01");
@@ -915,7 +940,7 @@ describe("AutomatedReviewSection", () => {
     };
     renderSection([
       row("review", "open", findings({ open: 1, p1: 1 })),
-      row("policy", "open", findings({ open: 1, p0: 1 }), { targets: 1 }),
+      row("policy", "open", findings({ open: 1, p0: 1 })),
     ]);
     for (const reviewer of ["review", "policy"]) {
       const buttons = within(

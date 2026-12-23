@@ -8,6 +8,15 @@ let monacoModule: typeof MonacoType | undefined;
 const monacoLoadDefer = defer<typeof MonacoType>();
 const monacoEditorReadyDefer = defer<void>();
 
+const editorFont = () => ({
+  fontFamily:
+    getComputedStyle(document.documentElement)
+      .getPropertyValue("--font-mono")
+      .trim() || "monospace",
+  fontSize: 14,
+  lineHeight: 24,
+});
+
 const state = {
   themeInitialized: false,
   registeredThemes: new Set<string>(["vs", "vs-dark", "hc-black", "hc-light"]),
@@ -58,6 +67,14 @@ export const loadMonacoEditor = async (): Promise<typeof MonacoType> => {
   }
 
   monacoModule = await import("monaco-editor");
+  // Monaco caches the fallback glyph widths when an editor opens on a cold load.
+  const { fontSize, fontFamily } = editorFont();
+  void document.fonts?.load(`${fontSize}px ${fontFamily}`).then(
+    () => monacoModule?.editor.remeasureFonts(),
+    () => {
+      // Keep the measured system fallback when the font cannot be loaded.
+    }
+  );
   // Monaco binds Cmd/Ctrl+L to `expandLineSelection` and preventDefault()s it,
   // stealing the browser's address-bar shortcut while the editor is focused.
   // Unbind the chord (the "-" prefix removes the binding) so the keypress falls
@@ -172,8 +189,7 @@ export const defaultEditorOptions =
       },
       wordWrap: "on",
       fixedOverflowWidgets: true,
-      fontSize: 14,
-      lineHeight: 24,
+      ...editorFont(),
       scrollBeyondLastLine: false,
       suggestFontSize: 12,
       padding: {
@@ -212,8 +228,7 @@ export const defaultDiffEditorOptions =
       },
       wordWrap: "off",
       fixedOverflowWidgets: true,
-      fontSize: 14,
-      lineHeight: 24,
+      ...editorFont(),
       scrollBeyondLastLine: false,
       padding: {
         top: 8,

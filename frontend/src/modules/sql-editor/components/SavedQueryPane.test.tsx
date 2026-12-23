@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   useSheetContext: vi.fn(),
   useSheetContextByView: vi.fn(),
   project: "projects/proj1",
+  handleMultiDelete: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -244,7 +245,7 @@ vi.mock("./SheetTree", () => ({
     // Expose the imperative handle on the ref so SavedQueryPane can call it
     if (ref && typeof ref === "object") {
       (ref as { current: unknown }).current = {
-        handleMultiDelete: vi.fn().mockResolvedValue(undefined),
+        handleMultiDelete: mocks.handleMultiDelete,
       };
     }
     return (
@@ -471,7 +472,7 @@ describe("SavedQueryPane", () => {
     unmount();
   });
 
-  test("4. Multi-select toolbar appears when a SheetTree enters multi-select", () => {
+  test("4. Multi-select toolbar appears when a SheetTree enters multi-select", async () => {
     setupDefaultMocks();
     const { container, render, unmount } = renderIntoContainer(
       <SavedQueryPane />
@@ -505,6 +506,11 @@ describe("SavedQueryPane", () => {
     );
     expect(toolbarButtons).not.toContain("sheet.move-saved-queries");
     expect(toolbarButtons).not.toContain("common.n-selected");
+
+    act(() => container.querySelector<HTMLElement>("[data-testid='sheet-tree-my-check-ws']")?.click());
+    const deleteButton = Array.from(container.querySelectorAll<HTMLButtonElement>("[data-testid='button']")).find((button) => button.textContent === "common.delete")!;
+    await act(async () => deleteButton.click());
+    expect(mocks.handleMultiDelete).toHaveBeenLastCalledWith(expect.any(Array), deleteButton);
 
     unmount();
   });

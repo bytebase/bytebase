@@ -52,7 +52,6 @@
   
 - [store/database.proto](#store_database-proto)
     - [ColumnCatalog](#bytebase-store-ColumnCatalog)
-    - [ColumnCatalog.LabelsEntry](#bytebase-store-ColumnCatalog-LabelsEntry)
     - [DatabaseConfig](#bytebase-store-DatabaseConfig)
     - [DatabaseMetadata](#bytebase-store-DatabaseMetadata)
     - [DatabaseMetadata.LabelsEntry](#bytebase-store-DatabaseMetadata-LabelsEntry)
@@ -156,6 +155,59 @@
   
     - [PlanCheckType](#bytebase-store-PlanCheckType)
   
+- [store/setting.proto](#store_setting-proto)
+    - [AISetting](#bytebase-store-AISetting)
+    - [Algorithm](#bytebase-store-Algorithm)
+    - [Algorithm.FullMask](#bytebase-store-Algorithm-FullMask)
+    - [Algorithm.InnerOuterMask](#bytebase-store-Algorithm-InnerOuterMask)
+    - [Algorithm.MD5Mask](#bytebase-store-Algorithm-MD5Mask)
+    - [Algorithm.RangeMask](#bytebase-store-Algorithm-RangeMask)
+    - [Algorithm.RangeMask.Slice](#bytebase-store-Algorithm-RangeMask-Slice)
+    - [Algorithm.SHA256Mask](#bytebase-store-Algorithm-SHA256Mask)
+    - [AppIMSetting](#bytebase-store-AppIMSetting)
+    - [AppIMSetting.DingTalk](#bytebase-store-AppIMSetting-DingTalk)
+    - [AppIMSetting.Feishu](#bytebase-store-AppIMSetting-Feishu)
+    - [AppIMSetting.IMSetting](#bytebase-store-AppIMSetting-IMSetting)
+    - [AppIMSetting.Lark](#bytebase-store-AppIMSetting-Lark)
+    - [AppIMSetting.Slack](#bytebase-store-AppIMSetting-Slack)
+    - [AppIMSetting.Teams](#bytebase-store-AppIMSetting-Teams)
+    - [AppIMSetting.Wecom](#bytebase-store-AppIMSetting-Wecom)
+    - [DataClassificationSetting](#bytebase-store-DataClassificationSetting)
+    - [DataClassificationSetting.DataClassificationConfig](#bytebase-store-DataClassificationSetting-DataClassificationConfig)
+    - [DataClassificationSetting.DataClassificationConfig.ClassificationEntry](#bytebase-store-DataClassificationSetting-DataClassificationConfig-ClassificationEntry)
+    - [DataClassificationSetting.DataClassificationConfig.DataClassification](#bytebase-store-DataClassificationSetting-DataClassificationConfig-DataClassification)
+    - [DataClassificationSetting.DataClassificationConfig.Level](#bytebase-store-DataClassificationSetting-DataClassificationConfig-Level)
+    - [EmailSetting](#bytebase-store-EmailSetting)
+    - [EmailSetting.SMTPConfig](#bytebase-store-EmailSetting-SMTPConfig)
+    - [EnvironmentSetting](#bytebase-store-EnvironmentSetting)
+    - [EnvironmentSetting.Environment](#bytebase-store-EnvironmentSetting-Environment)
+    - [EnvironmentSetting.Environment.TagsEntry](#bytebase-store-EnvironmentSetting-Environment-TagsEntry)
+    - [ExportSetting](#bytebase-store-ExportSetting)
+    - [MCPSetting](#bytebase-store-MCPSetting)
+    - [MCPSetting.ProjectLimit](#bytebase-store-MCPSetting-ProjectLimit)
+    - [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting)
+    - [SQLEditorThemeSetting.TokensEntry](#bytebase-store-SQLEditorThemeSetting-TokensEntry)
+    - [SemanticTypeSetting](#bytebase-store-SemanticTypeSetting)
+    - [SemanticTypeSetting.SemanticType](#bytebase-store-SemanticTypeSetting-SemanticType)
+    - [SharePointSetting](#bytebase-store-SharePointSetting)
+    - [SystemSetting](#bytebase-store-SystemSetting)
+    - [WorkspaceApprovalSetting](#bytebase-store-WorkspaceApprovalSetting)
+    - [WorkspaceApprovalSetting.Rule](#bytebase-store-WorkspaceApprovalSetting-Rule)
+    - [WorkspaceProfileSetting](#bytebase-store-WorkspaceProfileSetting)
+    - [WorkspaceProfileSetting.Announcement](#bytebase-store-WorkspaceProfileSetting-Announcement)
+    - [WorkspaceProfileSetting.Announcement.AnnouncementTheme](#bytebase-store-WorkspaceProfileSetting-Announcement-AnnouncementTheme)
+    - [WorkspaceProfileSetting.PasswordRestriction](#bytebase-store-WorkspaceProfileSetting-PasswordRestriction)
+  
+    - [AISetting.Provider](#bytebase-store-AISetting-Provider)
+    - [Algorithm.InnerOuterMask.MaskType](#bytebase-store-Algorithm-InnerOuterMask-MaskType)
+    - [EmailSetting.SMTPConfig.Authentication](#bytebase-store-EmailSetting-SMTPConfig-Authentication)
+    - [EmailSetting.SMTPConfig.Encryption](#bytebase-store-EmailSetting-SMTPConfig-Encryption)
+    - [EmailSetting.Type](#bytebase-store-EmailSetting-Type)
+    - [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability)
+    - [SettingName](#bytebase-store-SettingName)
+    - [WorkspaceApprovalSetting.Rule.Source](#bytebase-store-WorkspaceApprovalSetting-Rule-Source)
+    - [WorkspaceProfileSetting.DatabaseChangeMode](#bytebase-store-WorkspaceProfileSetting-DatabaseChangeMode)
+  
 - [store/policy.proto](#store_policy-proto)
     - [Binding](#bytebase-store-Binding)
     - [IamPolicy](#bytebase-store-IamPolicy)
@@ -236,57 +288,6 @@
 - [store/server_config.proto](#store_server_config-proto)
     - [ServerConfigPayload](#bytebase-store-ServerConfigPayload)
   
-- [store/setting.proto](#store_setting-proto)
-    - [AISetting](#bytebase-store-AISetting)
-    - [Algorithm](#bytebase-store-Algorithm)
-    - [Algorithm.FullMask](#bytebase-store-Algorithm-FullMask)
-    - [Algorithm.InnerOuterMask](#bytebase-store-Algorithm-InnerOuterMask)
-    - [Algorithm.MD5Mask](#bytebase-store-Algorithm-MD5Mask)
-    - [Algorithm.RangeMask](#bytebase-store-Algorithm-RangeMask)
-    - [Algorithm.RangeMask.Slice](#bytebase-store-Algorithm-RangeMask-Slice)
-    - [AppIMSetting](#bytebase-store-AppIMSetting)
-    - [AppIMSetting.DingTalk](#bytebase-store-AppIMSetting-DingTalk)
-    - [AppIMSetting.Feishu](#bytebase-store-AppIMSetting-Feishu)
-    - [AppIMSetting.IMSetting](#bytebase-store-AppIMSetting-IMSetting)
-    - [AppIMSetting.Lark](#bytebase-store-AppIMSetting-Lark)
-    - [AppIMSetting.Slack](#bytebase-store-AppIMSetting-Slack)
-    - [AppIMSetting.Teams](#bytebase-store-AppIMSetting-Teams)
-    - [AppIMSetting.Wecom](#bytebase-store-AppIMSetting-Wecom)
-    - [DataClassificationSetting](#bytebase-store-DataClassificationSetting)
-    - [DataClassificationSetting.DataClassificationConfig](#bytebase-store-DataClassificationSetting-DataClassificationConfig)
-    - [DataClassificationSetting.DataClassificationConfig.ClassificationEntry](#bytebase-store-DataClassificationSetting-DataClassificationConfig-ClassificationEntry)
-    - [DataClassificationSetting.DataClassificationConfig.DataClassification](#bytebase-store-DataClassificationSetting-DataClassificationConfig-DataClassification)
-    - [DataClassificationSetting.DataClassificationConfig.Level](#bytebase-store-DataClassificationSetting-DataClassificationConfig-Level)
-    - [EmailSetting](#bytebase-store-EmailSetting)
-    - [EmailSetting.SMTPConfig](#bytebase-store-EmailSetting-SMTPConfig)
-    - [EnvironmentSetting](#bytebase-store-EnvironmentSetting)
-    - [EnvironmentSetting.Environment](#bytebase-store-EnvironmentSetting-Environment)
-    - [EnvironmentSetting.Environment.TagsEntry](#bytebase-store-EnvironmentSetting-Environment-TagsEntry)
-    - [ExportSetting](#bytebase-store-ExportSetting)
-    - [MCPSetting](#bytebase-store-MCPSetting)
-    - [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting)
-    - [SQLEditorThemeSetting.TokensEntry](#bytebase-store-SQLEditorThemeSetting-TokensEntry)
-    - [SemanticTypeSetting](#bytebase-store-SemanticTypeSetting)
-    - [SemanticTypeSetting.SemanticType](#bytebase-store-SemanticTypeSetting-SemanticType)
-    - [SharePointSetting](#bytebase-store-SharePointSetting)
-    - [SystemSetting](#bytebase-store-SystemSetting)
-    - [WorkspaceApprovalSetting](#bytebase-store-WorkspaceApprovalSetting)
-    - [WorkspaceApprovalSetting.Rule](#bytebase-store-WorkspaceApprovalSetting-Rule)
-    - [WorkspaceProfileSetting](#bytebase-store-WorkspaceProfileSetting)
-    - [WorkspaceProfileSetting.Announcement](#bytebase-store-WorkspaceProfileSetting-Announcement)
-    - [WorkspaceProfileSetting.Announcement.AnnouncementTheme](#bytebase-store-WorkspaceProfileSetting-Announcement-AnnouncementTheme)
-    - [WorkspaceProfileSetting.PasswordRestriction](#bytebase-store-WorkspaceProfileSetting-PasswordRestriction)
-  
-    - [AISetting.Provider](#bytebase-store-AISetting-Provider)
-    - [Algorithm.InnerOuterMask.MaskType](#bytebase-store-Algorithm-InnerOuterMask-MaskType)
-    - [EmailSetting.SMTPConfig.Authentication](#bytebase-store-EmailSetting-SMTPConfig-Authentication)
-    - [EmailSetting.SMTPConfig.Encryption](#bytebase-store-EmailSetting-SMTPConfig-Encryption)
-    - [EmailSetting.Type](#bytebase-store-EmailSetting-Type)
-    - [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability)
-    - [SettingName](#bytebase-store-SettingName)
-    - [WorkspaceApprovalSetting.Rule.Source](#bytebase-store-WorkspaceApprovalSetting-Rule-Source)
-    - [WorkspaceProfileSetting.DatabaseChangeMode](#bytebase-store-WorkspaceProfileSetting-DatabaseChangeMode)
-  
 - [store/signal.proto](#store_signal-proto)
     - [Signal](#bytebase-store-Signal)
   
@@ -294,6 +295,7 @@
   
 - [store/subscription.proto](#store_subscription-proto)
     - [SubscriptionPayload](#bytebase-store-SubscriptionPayload)
+    - [SubscriptionPayload.CloudOrder](#bytebase-store-SubscriptionPayload-CloudOrder)
   
     - [SubscriptionPayload.BillingInterval](#bytebase-store-SubscriptionPayload-BillingInterval)
     - [SubscriptionPayload.Plan](#bytebase-store-SubscriptionPayload-Plan)
@@ -353,6 +355,8 @@
   
 - [store/workspace.proto](#store_workspace-proto)
     - [WorkspacePayload](#bytebase-store-WorkspacePayload)
+  
+    - [WorkspacePayload.PricingVersion](#bytebase-store-WorkspacePayload-PricingVersion)
   
 - [Scalar Value Types](#scalar-value-types)
 
@@ -1032,25 +1036,8 @@ It also reads last_attempt_at differently: for this kind the column is the windo
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name of the column. |
 | semantic_type | [string](#string) |  |  |
-| labels | [ColumnCatalog.LabelsEntry](#bytebase-store-ColumnCatalog-LabelsEntry) | repeated | The user labels for a column. |
 | classification | [string](#string) |  |  |
 | object_schema | [ObjectSchema](#bytebase-store-ObjectSchema) | optional |  |
-
-
-
-
-
-
-<a name="bytebase-store-ColumnCatalog-LabelsEntry"></a>
-
-### ColumnCatalog.LabelsEntry
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| key | [string](#string) |  |  |
-| value | [string](#string) |  |  |
 
 
 
@@ -1217,7 +1204,6 @@ InstanceRoleMetadata is the message for instance role.
 | name | [string](#string) |  | The name of the table. |
 | columns | [ColumnCatalog](#bytebase-store-ColumnCatalog) | repeated | The column_configs is the ordered list of configs for columns in a table. |
 | object_schema | [ObjectSchema](#bytebase-store-ObjectSchema) | optional |  |
-| classification | [string](#string) |  |  |
 
 
 
@@ -1740,6 +1726,7 @@ Instance is the proto for instances.
 | labels | [Instance.LabelsEntry](#bytebase-store-Instance-LabelsEntry) | repeated | Labels are key-value pairs that can be attached to the instance. For example, { &#34;org_group&#34;: &#34;infrastructure&#34;, &#34;environment&#34;: &#34;production&#34; } |
 | vendor | [Vendor](#bytebase-store-Vendor) |  |  |
 | case_sensitive_database_names | [bool](#bool) |  | Whether the server compares database names as written, as SQL Server does under a case-sensitive server collation. |
+| mysql_foreign_key_checks | [bool](#bool) | optional | The MySQL family&#39;s foreign_key_checks as the admin data source&#39;s connection reads it at sync. Unset for other engines and before the instance&#39;s next sync. |
 
 
 
@@ -2605,6 +2592,868 @@ grant can gain fields without a schema migration.
 
 
 
+<a name="store_setting-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/setting.proto
+
+
+
+<a name="bytebase-store-AISetting"></a>
+
+### AISetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| enabled | [bool](#bool) |  |  |
+| provider | [AISetting.Provider](#bytebase-store-AISetting-Provider) |  |  |
+| endpoint | [string](#string) |  |  |
+| api_key | [string](#string) |  |  |
+| model | [string](#string) |  |  |
+| version | [string](#string) |  |  |
+| sql_review_enabled | [bool](#bool) |  | Whether the AI SQL review may run. It is a consent of its own beside `enabled`, because a review sends the statements of a change to the provider and can send the schema of its target databases. |
+
+
+
+
+
+
+<a name="bytebase-store-Algorithm"></a>
+
+### Algorithm
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| full_mask | [Algorithm.FullMask](#bytebase-store-Algorithm-FullMask) |  |  |
+| range_mask | [Algorithm.RangeMask](#bytebase-store-Algorithm-RangeMask) |  |  |
+| md5_mask | [Algorithm.MD5Mask](#bytebase-store-Algorithm-MD5Mask) |  |  |
+| inner_outer_mask | [Algorithm.InnerOuterMask](#bytebase-store-Algorithm-InnerOuterMask) |  |  |
+| sha256_mask | [Algorithm.SHA256Mask](#bytebase-store-Algorithm-SHA256Mask) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-Algorithm-FullMask"></a>
+
+### Algorithm.FullMask
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| substitution | [string](#string) |  | substitution is the string used to replace the original value, the max length of the string is 16 bytes. |
+
+
+
+
+
+
+<a name="bytebase-store-Algorithm-InnerOuterMask"></a>
+
+### Algorithm.InnerOuterMask
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| prefix_len | [int32](#int32) |  |  |
+| suffix_len | [int32](#int32) |  |  |
+| type | [Algorithm.InnerOuterMask.MaskType](#bytebase-store-Algorithm-InnerOuterMask-MaskType) |  |  |
+| substitution | [string](#string) |  | substitution is the string used to replace the masked portion, the max length of the string is 16 bytes. |
+
+
+
+
+
+
+<a name="bytebase-store-Algorithm-MD5Mask"></a>
+
+### Algorithm.MD5Mask
+Deprecated for new rules; retained for backward compatibility.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| salt | [string](#string) |  | salt is the salt value to generate a different hash that with the word alone. |
+
+
+
+
+
+
+<a name="bytebase-store-Algorithm-RangeMask"></a>
+
+### Algorithm.RangeMask
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| slices | [Algorithm.RangeMask.Slice](#bytebase-store-Algorithm-RangeMask-Slice) | repeated | We store it as a repeated field to face the fact that the original value may have multiple parts should be masked. But frontend can be started with a single rule easily. |
+
+
+
+
+
+
+<a name="bytebase-store-Algorithm-RangeMask-Slice"></a>
+
+### Algorithm.RangeMask.Slice
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| start | [int32](#int32) |  | start is the start character index (0-based) of the original value, should be less than end. Uses character indices (not byte offsets) for display-oriented masking. Example: For &#34;你好world&#34;, character index 2 refers to &#39;w&#39; (the 3rd character). |
+| end | [int32](#int32) |  | end is the end character index (exclusive) of the original value. Uses character indices (not byte offsets) for display-oriented masking. |
+| substitution | [string](#string) |  | OriginalValue[start:end) would be replaced with substitution. |
+
+
+
+
+
+
+<a name="bytebase-store-Algorithm-SHA256Mask"></a>
+
+### Algorithm.SHA256Mask
+Replaces values with their lowercase hex-encoded SHA-256 digest using a
+cryptographically random salt generated once per query execution.
+
+
+
+
+
+
+<a name="bytebase-store-AppIMSetting"></a>
+
+### AppIMSetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| settings | [AppIMSetting.IMSetting](#bytebase-store-AppIMSetting-IMSetting) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-AppIMSetting-DingTalk"></a>
+
+### AppIMSetting.DingTalk
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| client_id | [string](#string) |  |  |
+| client_secret | [string](#string) |  |  |
+| robot_code | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-AppIMSetting-Feishu"></a>
+
+### AppIMSetting.Feishu
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| app_id | [string](#string) |  |  |
+| app_secret | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-AppIMSetting-IMSetting"></a>
+
+### AppIMSetting.IMSetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| type | [WebhookType](#bytebase-store-WebhookType) |  |  |
+| slack | [AppIMSetting.Slack](#bytebase-store-AppIMSetting-Slack) |  |  |
+| feishu | [AppIMSetting.Feishu](#bytebase-store-AppIMSetting-Feishu) |  |  |
+| wecom | [AppIMSetting.Wecom](#bytebase-store-AppIMSetting-Wecom) |  |  |
+| lark | [AppIMSetting.Lark](#bytebase-store-AppIMSetting-Lark) |  |  |
+| dingtalk | [AppIMSetting.DingTalk](#bytebase-store-AppIMSetting-DingTalk) |  |  |
+| teams | [AppIMSetting.Teams](#bytebase-store-AppIMSetting-Teams) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-AppIMSetting-Lark"></a>
+
+### AppIMSetting.Lark
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| app_id | [string](#string) |  |  |
+| app_secret | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-AppIMSetting-Slack"></a>
+
+### AppIMSetting.Slack
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-AppIMSetting-Teams"></a>
+
+### AppIMSetting.Teams
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| tenant_id | [string](#string) |  | Azure AD tenant ID (Directory ID). |
+| client_id | [string](#string) |  | Azure AD application (client) ID. |
+| client_secret | [string](#string) |  | Azure AD client secret. |
+
+
+
+
+
+
+<a name="bytebase-store-AppIMSetting-Wecom"></a>
+
+### AppIMSetting.Wecom
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| corp_id | [string](#string) |  |  |
+| agent_id | [string](#string) |  |  |
+| secret | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-DataClassificationSetting"></a>
+
+### DataClassificationSetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| configs | [DataClassificationSetting.DataClassificationConfig](#bytebase-store-DataClassificationSetting-DataClassificationConfig) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig"></a>
+
+### DataClassificationSetting.DataClassificationConfig
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  | id is the uuid for classification. Each project can chose one classification config. |
+| title | [string](#string) |  |  |
+| levels | [DataClassificationSetting.DataClassificationConfig.Level](#bytebase-store-DataClassificationSetting-DataClassificationConfig-Level) | repeated | levels is user defined level list for classification. |
+| classification | [DataClassificationSetting.DataClassificationConfig.ClassificationEntry](#bytebase-store-DataClassificationSetting-DataClassificationConfig-ClassificationEntry) | repeated | classification is the id - DataClassification map. The id should in [0-9]&#43;-[0-9]&#43;-[0-9]&#43; format. |
+
+
+
+
+
+
+<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig-ClassificationEntry"></a>
+
+### DataClassificationSetting.DataClassificationConfig.ClassificationEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [DataClassificationSetting.DataClassificationConfig.DataClassification](#bytebase-store-DataClassificationSetting-DataClassificationConfig-DataClassification) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig-DataClassification"></a>
+
+### DataClassificationSetting.DataClassificationConfig.DataClassification
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  | id is the classification id in [0-9]&#43;-[0-9]&#43;-[0-9]&#43; format. |
+| title | [string](#string) |  |  |
+| level | [int32](#int32) | optional | The sensitivity level. Maps to Level.level. |
+
+
+
+
+
+
+<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig-Level"></a>
+
+### DataClassificationSetting.DataClassificationConfig.Level
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| title | [string](#string) |  |  |
+| level | [int32](#int32) |  | The numeric level for ordering. Higher = more sensitive. |
+
+
+
+
+
+
+<a name="bytebase-store-EmailSetting"></a>
+
+### EmailSetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| from | [string](#string) |  |  |
+| from_name | [string](#string) |  |  |
+| type | [EmailSetting.Type](#bytebase-store-EmailSetting-Type) |  |  |
+| smtp | [EmailSetting.SMTPConfig](#bytebase-store-EmailSetting-SMTPConfig) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-EmailSetting-SMTPConfig"></a>
+
+### EmailSetting.SMTPConfig
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| host | [string](#string) |  |  |
+| port | [int32](#int32) |  |  |
+| username | [string](#string) |  |  |
+| password | [string](#string) |  |  |
+| encryption | [EmailSetting.SMTPConfig.Encryption](#bytebase-store-EmailSetting-SMTPConfig-Encryption) |  |  |
+| authentication | [EmailSetting.SMTPConfig.Authentication](#bytebase-store-EmailSetting-SMTPConfig-Authentication) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-EnvironmentSetting"></a>
+
+### EnvironmentSetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| environments | [EnvironmentSetting.Environment](#bytebase-store-EnvironmentSetting-Environment) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-EnvironmentSetting-Environment"></a>
+
+### EnvironmentSetting.Environment
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  |  |
+| id | [string](#string) |  | The resource id of the environment. This value should be 4-63 characters, and valid characters are /[a-z][0-9]-/. |
+| title | [string](#string) |  | The display name of the environment. |
+| tags | [EnvironmentSetting.Environment.TagsEntry](#bytebase-store-EnvironmentSetting-Environment-TagsEntry) | repeated |  |
+| color | [google.type.Color](#google-type-Color) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-EnvironmentSetting-Environment-TagsEntry"></a>
+
+### EnvironmentSetting.Environment.TagsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-ExportSetting"></a>
+
+### ExportSetting
+ExportSetting holds each export destination provider&#39;s credentials.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| sharepoint | [SharePointSetting](#bytebase-store-SharePointSetting) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-MCPSetting"></a>
+
+### MCPSetting
+MCPSetting is what an MCP (Model Context Protocol) session may do in this
+workspace. It is its own setting rather than a field of the workspace profile
+because the set grows, and because the /mcp kill switch reads it on every
+request and should not share a row — or a parse failure — with branding and
+sign-in configuration.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The maximum capability available to MCP sessions in this workspace, acting as an admin-set ceiling. Enforced server-side at three points: the /mcp endpoint decides whether a connection is admitted at all, the ceiling gate on the internal MCP chain decides, per request, which method classes are served, and under READ_ONLY the SQL clamp decides, per statement, whether it only reads. Read the mode through store.MCPMode, never directly. |
+| project_limit | [MCPSetting.ProjectLimit](#bytebase-store-MCPSetting-ProjectLimit) |  | Present exactly when capability is PROJECT_LIMITED: MCP may reach only the listed projects. |
+
+
+
+
+
+
+<a name="bytebase-store-MCPSetting-ProjectLimit"></a>
+
+### MCPSetting.ProjectLimit
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The mode: DISABLED, READ_ONLY or READ_WRITE. |
+| projects | [string](#string) | repeated | Project resource IDs. |
+
+
+
+
+
+
+<a name="bytebase-store-SQLEditorThemeSetting"></a>
+
+### SQLEditorThemeSetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  |  |
+| name | [string](#string) |  |  |
+| monaco_base | [string](#string) |  |  |
+| tokens | [SQLEditorThemeSetting.TokensEntry](#bytebase-store-SQLEditorThemeSetting-TokensEntry) | repeated | CSS token colors. |
+
+
+
+
+
+
+<a name="bytebase-store-SQLEditorThemeSetting-TokensEntry"></a>
+
+### SQLEditorThemeSetting.TokensEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [google.type.Color](#google-type-Color) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-SemanticTypeSetting"></a>
+
+### SemanticTypeSetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| types | [SemanticTypeSetting.SemanticType](#bytebase-store-SemanticTypeSetting-SemanticType) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-SemanticTypeSetting-SemanticType"></a>
+
+### SemanticTypeSetting.SemanticType
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  | id is the uuid for semantic type. |
+| title | [string](#string) |  | the title of the semantic type, it should not be empty. |
+| description | [string](#string) |  | the description of the semantic type, it can be empty. |
+| algorithm | [Algorithm](#bytebase-store-Algorithm) |  | Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead. Retained as an optional fallback for backward compatibility. |
+| icon | [string](#string) |  | icon is the icon for semantic type, it can be emoji or base64 encoded image. |
+
+
+
+
+
+
+<a name="bytebase-store-SharePointSetting"></a>
+
+### SharePointSetting
+SharePointSetting is the Microsoft Entra application that uploads exports to
+SharePoint.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| tenant_id | [string](#string) |  |  |
+| client_id | [string](#string) |  |  |
+| client_secret | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-SystemSetting"></a>
+
+### SystemSetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| license | [string](#string) |  | Enterprise license JWT token. |
+
+
+
+
+
+
+<a name="bytebase-store-WorkspaceApprovalSetting"></a>
+
+### WorkspaceApprovalSetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| rules | [WorkspaceApprovalSetting.Rule](#bytebase-store-WorkspaceApprovalSetting-Rule) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-WorkspaceApprovalSetting-Rule"></a>
+
+### WorkspaceApprovalSetting.Rule
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| template | [ApprovalTemplate](#bytebase-store-ApprovalTemplate) |  |  |
+| condition | [google.type.Expr](#google-type-Expr) |  |  |
+| source | [WorkspaceApprovalSetting.Rule.Source](#bytebase-store-WorkspaceApprovalSetting-Rule-Source) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-WorkspaceProfileSetting"></a>
+
+### WorkspaceProfileSetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| external_url | [string](#string) |  | The external URL is used for sso authentication callback. |
+| disallow_signup | [bool](#bool) |  | Disallow self-service signup, users can only be invited by the owner. |
+| require_2fa | [bool](#bool) |  | Require 2FA for all users. |
+| refresh_token_duration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The duration for refresh token. Default is 7 days. |
+| announcement | [WorkspaceProfileSetting.Announcement](#bytebase-store-WorkspaceProfileSetting-Announcement) |  | The setting of custom announcement |
+| maximum_request_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for data access requests. |
+| domains | [string](#string) | repeated | The workspace domain, e.g., bytebase.com. |
+| enforce_identity_domain | [bool](#bool) |  | Only user and group from the domains can be created and login. |
+| database_change_mode | [WorkspaceProfileSetting.DatabaseChangeMode](#bytebase-store-WorkspaceProfileSetting-DatabaseChangeMode) |  | The workspace database change mode. |
+| disallow_password_signin | [bool](#bool) |  | Whether password sign-in is disabled for all end users. |
+| enable_metric_collection | [bool](#bool) |  | Whether to enable metric collection for the workspace. |
+| inactive_session_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The session expiration time if not activity detected for the user. Value &lt;= 0 means no limit. |
+| enable_audit_log_stdout | [bool](#bool) |  | Whether to enable audit logging to stdout in structured JSON format. Requires TEAM or ENTERPRISE license. |
+| watermark | [bool](#bool) |  | Whether to display watermark on pages. Requires ENTERPRISE license. |
+| password_restriction | [WorkspaceProfileSetting.PasswordRestriction](#bytebase-store-WorkspaceProfileSetting-PasswordRestriction) |  | Password restriction settings. |
+| enable_debug | [bool](#bool) |  | Whether debug mode is enabled. |
+| sql_result_size | [int64](#int64) |  | The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center. The default value is 100MB, we will use the default value if the setting not exists, or the limit &lt;= 0. |
+| query_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The query timeout duration for query and export, works for the SQL Editor and Export Center. |
+| allow_email_code_signin | [bool](#bool) |  | Allow signin/signup using email &#43; a 6-digit one-time verification code. Requires the EMAIL setting to be configured on the workspace. |
+| sql_editor_theme_id | [string](#string) |  | Enforced SQL Editor theme id: OPAQUE — a frontend-resolved built-in preset id OR a custom theme&#39;s uuid. Empty ⇒ default light. |
+| sql_editor_custom_theme | [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting) |  | The enforced CUSTOM theme&#39;s full definition — present ONLY when sql_editor_theme_id is a custom uuid. tokens is always complete. |
+| maximum_role_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for request role. Deprecated: use just-in-time access request flows instead. |
+| directory_sync_token_hash | [string](#string) |  | Hex-encoded SHA-256 of the SCIM directory sync token. The plaintext is shown once at rotation and never stored. SHA-256 rather than a slow KDF because the token is 122 bits of crypto/rand, not a human-chosen secret. |
+| task_run_log_retention_days | [int32](#int32) |  | The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and TRANSACTION_CONTROL entries in the logs of DONE, FAILED and CANCELED task runs. 0 keeps them forever. |
+
+
+
+
+
+
+<a name="bytebase-store-WorkspaceProfileSetting-Announcement"></a>
+
+### WorkspaceProfileSetting.Announcement
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| text | [string](#string) |  | The text of the announcement. |
+| link | [string](#string) |  | The optional link, user can follow the link to check extra details |
+| theme | [WorkspaceProfileSetting.Announcement.AnnouncementTheme](#bytebase-store-WorkspaceProfileSetting-Announcement-AnnouncementTheme) |  | Banner colors. Built-in presets (info/warning/critical) are a frontend-only concept that seeds these colors; the store only holds them. |
+
+
+
+
+
+
+<a name="bytebase-store-WorkspaceProfileSetting-Announcement-AnnouncementTheme"></a>
+
+### WorkspaceProfileSetting.Announcement.AnnouncementTheme
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| background | [google.type.Color](#google-type-Color) |  |  |
+| text | [google.type.Color](#google-type-Color) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-WorkspaceProfileSetting-PasswordRestriction"></a>
+
+### WorkspaceProfileSetting.PasswordRestriction
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| min_length | [int32](#int32) |  | min_length is the minimum password length. It must be at least 8. |
+| require_number | [bool](#bool) |  | require_number requires the password to contain at least one number. |
+| require_letter | [bool](#bool) |  | require_letter requires the password to contain at least one letter, either uppercase or lowercase. |
+| require_uppercase_letter | [bool](#bool) |  | require_uppercase_letter requires the password to contain at least one uppercase letter. |
+| require_special_character | [bool](#bool) |  | require_special_character requires the password to contain at least one special character. |
+| require_reset_password_for_first_login | [bool](#bool) |  | require_reset_password_for_first_login requires users to change their password after their first login. |
+| password_rotation | [google.protobuf.Duration](#google-protobuf-Duration) |  | password_rotation requires users to change their password after the duration. |
+
+
+
+
+
+ 
+
+
+<a name="bytebase-store-AISetting-Provider"></a>
+
+### AISetting.Provider
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| PROVIDER_UNSPECIFIED | 0 |  |
+| OPEN_AI | 1 |  |
+| CLAUDE | 2 |  |
+| GEMINI | 3 |  |
+| AZURE_OPENAI | 4 |  |
+
+
+
+<a name="bytebase-store-Algorithm-InnerOuterMask-MaskType"></a>
+
+### Algorithm.InnerOuterMask.MaskType
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| MASK_TYPE_UNSPECIFIED | 0 |  |
+| INNER | 1 |  |
+| OUTER | 2 |  |
+
+
+
+<a name="bytebase-store-EmailSetting-SMTPConfig-Authentication"></a>
+
+### EmailSetting.SMTPConfig.Authentication
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| AUTHENTICATION_UNSPECIFIED | 0 |  |
+| AUTHENTICATION_NONE | 1 |  |
+| PLAIN | 2 |  |
+| LOGIN | 3 |  |
+| CRAM_MD5 | 4 |  |
+
+
+
+<a name="bytebase-store-EmailSetting-SMTPConfig-Encryption"></a>
+
+### EmailSetting.SMTPConfig.Encryption
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| ENCRYPTION_UNSPECIFIED | 0 |  |
+| ENCRYPTION_NONE | 1 |  |
+| STARTTLS | 2 |  |
+| SSL_TLS | 3 |  |
+
+
+
+<a name="bytebase-store-EmailSetting-Type"></a>
+
+### EmailSetting.Type
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| TYPE_UNSPECIFIED | 0 |  |
+| SMTP | 1 |  |
+
+
+
+<a name="bytebase-store-MCPSetting-Capability"></a>
+
+### MCPSetting.Capability
+Capability is the ceiling: a session runs at this level or lower.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| CAPABILITY_UNSPECIFIED | 0 |  |
+| DISABLED | 1 | MCP connections are rejected. |
+| READ_ONLY | 3 | MCP may inspect metadata and run read-only queries. (Enforced from P1b.) |
+| READ_WRITE | 4 | MCP may perform mutations, still bounded by the user&#39;s RBAC. |
+| PROJECT_LIMITED | 5 | Stored in place of the mode when project_limit is set, which then holds the mode. Releases before the limit do not know this value and refuse MCP instead of serving every project. Never a mode the API accepts. |
+
+
+
+<a name="bytebase-store-SettingName"></a>
+
+### SettingName
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| SETTING_NAME_UNSPECIFIED | 0 |  |
+| SYSTEM | 1 |  |
+| WORKSPACE_PROFILE | 2 |  |
+| WORKSPACE_APPROVAL | 3 |  |
+| APP_IM | 4 |  |
+| AI | 5 |  |
+| DATA_CLASSIFICATION | 6 |  |
+| SEMANTIC_TYPES | 7 |  |
+| ENVIRONMENT | 8 |  |
+| EMAIL | 9 |  |
+| MCP | 10 |  |
+| EXPORT | 11 |  |
+
+
+
+<a name="bytebase-store-WorkspaceApprovalSetting-Rule-Source"></a>
+
+### WorkspaceApprovalSetting.Rule.Source
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| SOURCE_UNSPECIFIED | 0 |  |
+| CHANGE_DATABASE | 1 |  |
+| CREATE_DATABASE | 2 |  |
+| EXPORT_DATA | 3 |  |
+| REQUEST_ROLE | 4 |  |
+| REQUEST_ACCESS | 5 |  |
+
+
+
+<a name="bytebase-store-WorkspaceProfileSetting-DatabaseChangeMode"></a>
+
+### WorkspaceProfileSetting.DatabaseChangeMode
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| DATABASE_CHANGE_MODE_UNSPECIFIED | 0 |  |
+| PIPELINE | 1 | A more advanced database change process, including custom approval workflows and other advanced features. Default to this mode. |
+| EDITOR | 2 | A simple database change process in SQL editor. Users can execute SQL directly. |
+
+
+ 
+
+ 
+
+ 
+
+
+
 <a name="store_policy-proto"></a>
 <p align="right"><a href="#top">Top</a></p>
 
@@ -2672,9 +3521,13 @@ MaskingExemptionPolicy is the allowlist of users who can access sensitive data.
 Format: users/{email} or groups/{group email} |
 | condition | [google.type.Expr](#google-type-Expr) |  | The condition that is associated with this exception policy instance. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec If the condition is empty, means the user can access all databases without expiration.
 
-Support variables: resource.instance_id: the instance resource id. Only support &#34;==&#34; operation. resource.database_name: the database name. Only support &#34;==&#34; operation. resource.schema_name: the schema name. Only support &#34;==&#34; operation. resource.table_name: the table name. Only support &#34;==&#34; operation. resource.column_name: the column name. Only support &#34;==&#34; operation. request.time: the expiration. Only support &#34;&lt;&#34; operation in `request.time &lt; timestamp(&#34;{ISO datetime string format}&#34;)` All variables should join with &#34;&amp;&amp;&#34; condition.
+The condition must evaluate to a bool.
 
-For example: resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; request.time &lt; timestamp(&#34;2025-04-30T11:10:39.000Z&#34;) resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; |
+Support variables: resource.instance_id: the instance resource id. resource.database_name: the database name. resource.schema_name: the schema name. resource.table_name: the table name. resource.column_name: the column name. resource.semantic_type: the column semantic type id. resource.classification_level: the classification level (integer). request.time: the request time, compared against a timestamp to set an expiration.
+
+Supported operations: ==, !=: the value equals or not equals the target. in: the value matches one of the targets. &lt;, &lt;=, &gt;, &gt;=: numeric or timestamp comparison (classification_level and request.time). &amp;&amp;, ||, !: combine conditions. String helpers such as startsWith, endsWith, contains, matches, and the CEL strings extension.
+
+For example: resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; request.time &lt; timestamp(&#34;2025-04-30T11:10:39.000Z&#34;) resource.semantic_type in [&#34;bb.email&#34;, &#34;bb.phone&#34;] &amp;&amp; resource.classification_level &gt;= 3 resource.instance_id == &#34;local&#34; &amp;&amp; resource.table_name.startsWith(&#34;user_&#34;) |
 
 
 
@@ -2706,7 +3559,8 @@ For example: resource.instance_id == &#34;local&#34; &amp;&amp; resource.databas
 | ----- | ---- | ----- | ----------- |
 | id | [string](#string) |  | A unique identifier for a node in UUID format. |
 | condition | [google.type.Expr](#google-type-Expr) |  |  |
-| semantic_type | [string](#string) |  |  |
+| semantic_type | [string](#string) |  | **Deprecated.** Deprecated: use algorithm instead. Retained for backward compatibility. |
+| algorithm | [Algorithm](#bytebase-store-Algorithm) |  | The algorithm applied when condition matches. |
 
 
 
@@ -3744,838 +4598,6 @@ All other settings live in per-workspace WORKSPACE_PROFILE.
 
 
 
-<a name="store_setting-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/setting.proto
-
-
-
-<a name="bytebase-store-AISetting"></a>
-
-### AISetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| enabled | [bool](#bool) |  |  |
-| provider | [AISetting.Provider](#bytebase-store-AISetting-Provider) |  |  |
-| endpoint | [string](#string) |  |  |
-| api_key | [string](#string) |  |  |
-| model | [string](#string) |  |  |
-| version | [string](#string) |  |  |
-| sql_review_enabled | [bool](#bool) |  | Whether the AI SQL review may run. It is a consent of its own beside `enabled`, because a review sends the statements of a change to the provider and can send the schema of its target databases. |
-
-
-
-
-
-
-<a name="bytebase-store-Algorithm"></a>
-
-### Algorithm
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| full_mask | [Algorithm.FullMask](#bytebase-store-Algorithm-FullMask) |  |  |
-| range_mask | [Algorithm.RangeMask](#bytebase-store-Algorithm-RangeMask) |  |  |
-| md5_mask | [Algorithm.MD5Mask](#bytebase-store-Algorithm-MD5Mask) |  |  |
-| inner_outer_mask | [Algorithm.InnerOuterMask](#bytebase-store-Algorithm-InnerOuterMask) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-Algorithm-FullMask"></a>
-
-### Algorithm.FullMask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| substitution | [string](#string) |  | substitution is the string used to replace the original value, the max length of the string is 16 bytes. |
-
-
-
-
-
-
-<a name="bytebase-store-Algorithm-InnerOuterMask"></a>
-
-### Algorithm.InnerOuterMask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| prefix_len | [int32](#int32) |  |  |
-| suffix_len | [int32](#int32) |  |  |
-| type | [Algorithm.InnerOuterMask.MaskType](#bytebase-store-Algorithm-InnerOuterMask-MaskType) |  |  |
-| substitution | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-Algorithm-MD5Mask"></a>
-
-### Algorithm.MD5Mask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| salt | [string](#string) |  | salt is the salt value to generate a different hash that with the word alone. |
-
-
-
-
-
-
-<a name="bytebase-store-Algorithm-RangeMask"></a>
-
-### Algorithm.RangeMask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| slices | [Algorithm.RangeMask.Slice](#bytebase-store-Algorithm-RangeMask-Slice) | repeated | We store it as a repeated field to face the fact that the original value may have multiple parts should be masked. But frontend can be started with a single rule easily. |
-
-
-
-
-
-
-<a name="bytebase-store-Algorithm-RangeMask-Slice"></a>
-
-### Algorithm.RangeMask.Slice
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| start | [int32](#int32) |  | start is the start character index (0-based) of the original value, should be less than end. Uses character indices (not byte offsets) for display-oriented masking. Example: For &#34;你好world&#34;, character index 2 refers to &#39;w&#39; (the 3rd character). |
-| end | [int32](#int32) |  | end is the end character index (exclusive) of the original value. Uses character indices (not byte offsets) for display-oriented masking. |
-| substitution | [string](#string) |  | OriginalValue[start:end) would be replaced with substitution. |
-
-
-
-
-
-
-<a name="bytebase-store-AppIMSetting"></a>
-
-### AppIMSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| settings | [AppIMSetting.IMSetting](#bytebase-store-AppIMSetting-IMSetting) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-AppIMSetting-DingTalk"></a>
-
-### AppIMSetting.DingTalk
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| client_id | [string](#string) |  |  |
-| client_secret | [string](#string) |  |  |
-| robot_code | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-AppIMSetting-Feishu"></a>
-
-### AppIMSetting.Feishu
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| app_id | [string](#string) |  |  |
-| app_secret | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-AppIMSetting-IMSetting"></a>
-
-### AppIMSetting.IMSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| type | [WebhookType](#bytebase-store-WebhookType) |  |  |
-| slack | [AppIMSetting.Slack](#bytebase-store-AppIMSetting-Slack) |  |  |
-| feishu | [AppIMSetting.Feishu](#bytebase-store-AppIMSetting-Feishu) |  |  |
-| wecom | [AppIMSetting.Wecom](#bytebase-store-AppIMSetting-Wecom) |  |  |
-| lark | [AppIMSetting.Lark](#bytebase-store-AppIMSetting-Lark) |  |  |
-| dingtalk | [AppIMSetting.DingTalk](#bytebase-store-AppIMSetting-DingTalk) |  |  |
-| teams | [AppIMSetting.Teams](#bytebase-store-AppIMSetting-Teams) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-AppIMSetting-Lark"></a>
-
-### AppIMSetting.Lark
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| app_id | [string](#string) |  |  |
-| app_secret | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-AppIMSetting-Slack"></a>
-
-### AppIMSetting.Slack
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| token | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-AppIMSetting-Teams"></a>
-
-### AppIMSetting.Teams
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| tenant_id | [string](#string) |  | Azure AD tenant ID (Directory ID). |
-| client_id | [string](#string) |  | Azure AD application (client) ID. |
-| client_secret | [string](#string) |  | Azure AD client secret. |
-
-
-
-
-
-
-<a name="bytebase-store-AppIMSetting-Wecom"></a>
-
-### AppIMSetting.Wecom
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| corp_id | [string](#string) |  |  |
-| agent_id | [string](#string) |  |  |
-| secret | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-DataClassificationSetting"></a>
-
-### DataClassificationSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| configs | [DataClassificationSetting.DataClassificationConfig](#bytebase-store-DataClassificationSetting-DataClassificationConfig) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig"></a>
-
-### DataClassificationSetting.DataClassificationConfig
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| id | [string](#string) |  | id is the uuid for classification. Each project can chose one classification config. |
-| title | [string](#string) |  |  |
-| levels | [DataClassificationSetting.DataClassificationConfig.Level](#bytebase-store-DataClassificationSetting-DataClassificationConfig-Level) | repeated | levels is user defined level list for classification. |
-| classification | [DataClassificationSetting.DataClassificationConfig.ClassificationEntry](#bytebase-store-DataClassificationSetting-DataClassificationConfig-ClassificationEntry) | repeated | classification is the id - DataClassification map. The id should in [0-9]&#43;-[0-9]&#43;-[0-9]&#43; format. |
-
-
-
-
-
-
-<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig-ClassificationEntry"></a>
-
-### DataClassificationSetting.DataClassificationConfig.ClassificationEntry
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| key | [string](#string) |  |  |
-| value | [DataClassificationSetting.DataClassificationConfig.DataClassification](#bytebase-store-DataClassificationSetting-DataClassificationConfig-DataClassification) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig-DataClassification"></a>
-
-### DataClassificationSetting.DataClassificationConfig.DataClassification
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| id | [string](#string) |  | id is the classification id in [0-9]&#43;-[0-9]&#43;-[0-9]&#43; format. |
-| title | [string](#string) |  |  |
-| level | [int32](#int32) | optional | The sensitivity level. Maps to Level.level. |
-
-
-
-
-
-
-<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig-Level"></a>
-
-### DataClassificationSetting.DataClassificationConfig.Level
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| title | [string](#string) |  |  |
-| level | [int32](#int32) |  | The numeric level for ordering. Higher = more sensitive. |
-
-
-
-
-
-
-<a name="bytebase-store-EmailSetting"></a>
-
-### EmailSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| from | [string](#string) |  |  |
-| from_name | [string](#string) |  |  |
-| type | [EmailSetting.Type](#bytebase-store-EmailSetting-Type) |  |  |
-| smtp | [EmailSetting.SMTPConfig](#bytebase-store-EmailSetting-SMTPConfig) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-EmailSetting-SMTPConfig"></a>
-
-### EmailSetting.SMTPConfig
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| host | [string](#string) |  |  |
-| port | [int32](#int32) |  |  |
-| username | [string](#string) |  |  |
-| password | [string](#string) |  |  |
-| encryption | [EmailSetting.SMTPConfig.Encryption](#bytebase-store-EmailSetting-SMTPConfig-Encryption) |  |  |
-| authentication | [EmailSetting.SMTPConfig.Authentication](#bytebase-store-EmailSetting-SMTPConfig-Authentication) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-EnvironmentSetting"></a>
-
-### EnvironmentSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| environments | [EnvironmentSetting.Environment](#bytebase-store-EnvironmentSetting-Environment) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-EnvironmentSetting-Environment"></a>
-
-### EnvironmentSetting.Environment
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| name | [string](#string) |  |  |
-| id | [string](#string) |  | The resource id of the environment. This value should be 4-63 characters, and valid characters are /[a-z][0-9]-/. |
-| title | [string](#string) |  | The display name of the environment. |
-| tags | [EnvironmentSetting.Environment.TagsEntry](#bytebase-store-EnvironmentSetting-Environment-TagsEntry) | repeated |  |
-| color | [google.type.Color](#google-type-Color) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-EnvironmentSetting-Environment-TagsEntry"></a>
-
-### EnvironmentSetting.Environment.TagsEntry
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| key | [string](#string) |  |  |
-| value | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-ExportSetting"></a>
-
-### ExportSetting
-ExportSetting holds each export destination provider&#39;s credentials.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| sharepoint | [SharePointSetting](#bytebase-store-SharePointSetting) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-MCPSetting"></a>
-
-### MCPSetting
-MCPSetting is what an MCP (Model Context Protocol) session may do in this
-workspace. It is its own setting rather than a field of the workspace profile
-because the set grows, and because the /mcp kill switch reads it on every
-request and should not share a row — or a parse failure — with branding and
-sign-in configuration.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The maximum capability available to MCP sessions in this workspace, acting as an admin-set ceiling. Enforced server-side at three points: the /mcp endpoint decides whether a connection is admitted at all, the ceiling gate on the internal MCP chain decides, per request, which method classes are served, and under READ_ONLY the SQL clamp decides, per statement, whether it only reads. |
-
-
-
-
-
-
-<a name="bytebase-store-SQLEditorThemeSetting"></a>
-
-### SQLEditorThemeSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| id | [string](#string) |  |  |
-| name | [string](#string) |  |  |
-| monaco_base | [string](#string) |  |  |
-| tokens | [SQLEditorThemeSetting.TokensEntry](#bytebase-store-SQLEditorThemeSetting-TokensEntry) | repeated | CSS token colors. |
-
-
-
-
-
-
-<a name="bytebase-store-SQLEditorThemeSetting-TokensEntry"></a>
-
-### SQLEditorThemeSetting.TokensEntry
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| key | [string](#string) |  |  |
-| value | [google.type.Color](#google-type-Color) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-SemanticTypeSetting"></a>
-
-### SemanticTypeSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| types | [SemanticTypeSetting.SemanticType](#bytebase-store-SemanticTypeSetting-SemanticType) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-SemanticTypeSetting-SemanticType"></a>
-
-### SemanticTypeSetting.SemanticType
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| id | [string](#string) |  | id is the uuid for semantic type. |
-| title | [string](#string) |  | the title of the semantic type, it should not be empty. |
-| description | [string](#string) |  | the description of the semantic type, it can be empty. |
-| algorithm | [Algorithm](#bytebase-store-Algorithm) |  |  |
-| icon | [string](#string) |  | icon is the icon for semantic type, it can be emoji or base64 encoded image. |
-
-
-
-
-
-
-<a name="bytebase-store-SharePointSetting"></a>
-
-### SharePointSetting
-SharePointSetting is the Microsoft Entra application that uploads exports to
-SharePoint.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| tenant_id | [string](#string) |  |  |
-| client_id | [string](#string) |  |  |
-| client_secret | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-SystemSetting"></a>
-
-### SystemSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| license | [string](#string) |  | Enterprise license JWT token. |
-
-
-
-
-
-
-<a name="bytebase-store-WorkspaceApprovalSetting"></a>
-
-### WorkspaceApprovalSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| rules | [WorkspaceApprovalSetting.Rule](#bytebase-store-WorkspaceApprovalSetting-Rule) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-WorkspaceApprovalSetting-Rule"></a>
-
-### WorkspaceApprovalSetting.Rule
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| template | [ApprovalTemplate](#bytebase-store-ApprovalTemplate) |  |  |
-| condition | [google.type.Expr](#google-type-Expr) |  |  |
-| source | [WorkspaceApprovalSetting.Rule.Source](#bytebase-store-WorkspaceApprovalSetting-Rule-Source) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-WorkspaceProfileSetting"></a>
-
-### WorkspaceProfileSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| external_url | [string](#string) |  | The external URL is used for sso authentication callback. |
-| disallow_signup | [bool](#bool) |  | Disallow self-service signup, users can only be invited by the owner. |
-| require_2fa | [bool](#bool) |  | Require 2FA for all users. |
-| refresh_token_duration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The duration for refresh token. Default is 7 days. |
-| announcement | [WorkspaceProfileSetting.Announcement](#bytebase-store-WorkspaceProfileSetting-Announcement) |  | The setting of custom announcement |
-| maximum_request_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for data access requests. |
-| domains | [string](#string) | repeated | The workspace domain, e.g., bytebase.com. |
-| enforce_identity_domain | [bool](#bool) |  | Only user and group from the domains can be created and login. |
-| database_change_mode | [WorkspaceProfileSetting.DatabaseChangeMode](#bytebase-store-WorkspaceProfileSetting-DatabaseChangeMode) |  | The workspace database change mode. |
-| disallow_password_signin | [bool](#bool) |  | Whether password sign-in is disabled for all end users. |
-| enable_metric_collection | [bool](#bool) |  | Whether to enable metric collection for the workspace. |
-| inactive_session_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The session expiration time if not activity detected for the user. Value &lt;= 0 means no limit. |
-| enable_audit_log_stdout | [bool](#bool) |  | Whether to enable audit logging to stdout in structured JSON format. Requires TEAM or ENTERPRISE license. |
-| watermark | [bool](#bool) |  | Whether to display watermark on pages. Requires ENTERPRISE license. |
-| password_restriction | [WorkspaceProfileSetting.PasswordRestriction](#bytebase-store-WorkspaceProfileSetting-PasswordRestriction) |  | Password restriction settings. |
-| access_token_duration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The duration for access token. Default is 1 hour. |
-| enable_debug | [bool](#bool) |  | Whether debug mode is enabled. |
-| sql_result_size | [int64](#int64) |  | The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center. The default value is 100MB, we will use the default value if the setting not exists, or the limit &lt;= 0. |
-| query_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The query timeout duration for query and export, works for the SQL Editor and Export Center. |
-| allow_email_code_signin | [bool](#bool) |  | Allow signin/signup using email &#43; a 6-digit one-time verification code. Requires the EMAIL setting to be configured on the workspace. |
-| sql_editor_theme_id | [string](#string) |  | Enforced SQL Editor theme id: OPAQUE — a frontend-resolved built-in preset id OR a custom theme&#39;s uuid. Empty ⇒ default light. |
-| sql_editor_custom_theme | [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting) |  | The enforced CUSTOM theme&#39;s full definition — present ONLY when sql_editor_theme_id is a custom uuid. tokens is always complete. |
-| maximum_role_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for request role. Deprecated: use just-in-time access request flows instead. |
-| directory_sync_token_hash | [string](#string) |  | Hex-encoded SHA-256 of the SCIM directory sync token. The plaintext is shown once at rotation and never stored. SHA-256 rather than a slow KDF because the token is 122 bits of crypto/rand, not a human-chosen secret. |
-
-
-
-
-
-
-<a name="bytebase-store-WorkspaceProfileSetting-Announcement"></a>
-
-### WorkspaceProfileSetting.Announcement
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| text | [string](#string) |  | The text of the announcement. |
-| link | [string](#string) |  | The optional link, user can follow the link to check extra details |
-| theme | [WorkspaceProfileSetting.Announcement.AnnouncementTheme](#bytebase-store-WorkspaceProfileSetting-Announcement-AnnouncementTheme) |  | Banner colors. Built-in presets (info/warning/critical) are a frontend-only concept that seeds these colors; the store only holds them. |
-
-
-
-
-
-
-<a name="bytebase-store-WorkspaceProfileSetting-Announcement-AnnouncementTheme"></a>
-
-### WorkspaceProfileSetting.Announcement.AnnouncementTheme
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| background | [google.type.Color](#google-type-Color) |  |  |
-| text | [google.type.Color](#google-type-Color) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-WorkspaceProfileSetting-PasswordRestriction"></a>
-
-### WorkspaceProfileSetting.PasswordRestriction
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| min_length | [int32](#int32) |  | min_length is the minimum password length. It must be at least 8. |
-| require_number | [bool](#bool) |  | require_number requires the password to contain at least one number. |
-| require_letter | [bool](#bool) |  | require_letter requires the password to contain at least one letter, either uppercase or lowercase. |
-| require_uppercase_letter | [bool](#bool) |  | require_uppercase_letter requires the password to contain at least one uppercase letter. |
-| require_special_character | [bool](#bool) |  | require_special_character requires the password to contain at least one special character. |
-| require_reset_password_for_first_login | [bool](#bool) |  | require_reset_password_for_first_login requires users to change their password after their first login. |
-| password_rotation | [google.protobuf.Duration](#google-protobuf-Duration) |  | password_rotation requires users to change their password after the duration. |
-
-
-
-
-
- 
-
-
-<a name="bytebase-store-AISetting-Provider"></a>
-
-### AISetting.Provider
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| PROVIDER_UNSPECIFIED | 0 |  |
-| OPEN_AI | 1 |  |
-| CLAUDE | 2 |  |
-| GEMINI | 3 |  |
-| AZURE_OPENAI | 4 |  |
-
-
-
-<a name="bytebase-store-Algorithm-InnerOuterMask-MaskType"></a>
-
-### Algorithm.InnerOuterMask.MaskType
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| MASK_TYPE_UNSPECIFIED | 0 |  |
-| INNER | 1 |  |
-| OUTER | 2 |  |
-
-
-
-<a name="bytebase-store-EmailSetting-SMTPConfig-Authentication"></a>
-
-### EmailSetting.SMTPConfig.Authentication
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| AUTHENTICATION_UNSPECIFIED | 0 |  |
-| AUTHENTICATION_NONE | 1 |  |
-| PLAIN | 2 |  |
-| LOGIN | 3 |  |
-| CRAM_MD5 | 4 |  |
-
-
-
-<a name="bytebase-store-EmailSetting-SMTPConfig-Encryption"></a>
-
-### EmailSetting.SMTPConfig.Encryption
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| ENCRYPTION_UNSPECIFIED | 0 |  |
-| ENCRYPTION_NONE | 1 |  |
-| STARTTLS | 2 |  |
-| SSL_TLS | 3 |  |
-
-
-
-<a name="bytebase-store-EmailSetting-Type"></a>
-
-### EmailSetting.Type
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| TYPE_UNSPECIFIED | 0 |  |
-| SMTP | 1 |  |
-
-
-
-<a name="bytebase-store-MCPSetting-Capability"></a>
-
-### MCPSetting.Capability
-Capability is the ceiling: a session runs at this level or lower.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| CAPABILITY_UNSPECIFIED | 0 |  |
-| DISABLED | 1 | MCP connections are rejected. |
-| READ_ONLY | 3 | MCP may inspect metadata and run read-only queries. (Enforced from P1b.) |
-| READ_WRITE | 4 | MCP may perform mutations, still bounded by the user&#39;s RBAC. |
-
-
-
-<a name="bytebase-store-SettingName"></a>
-
-### SettingName
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| SETTING_NAME_UNSPECIFIED | 0 |  |
-| SYSTEM | 1 |  |
-| WORKSPACE_PROFILE | 2 |  |
-| WORKSPACE_APPROVAL | 3 |  |
-| APP_IM | 4 |  |
-| AI | 5 |  |
-| DATA_CLASSIFICATION | 6 |  |
-| SEMANTIC_TYPES | 7 |  |
-| ENVIRONMENT | 8 |  |
-| EMAIL | 9 |  |
-| MCP | 10 |  |
-| EXPORT | 11 |  |
-
-
-
-<a name="bytebase-store-WorkspaceApprovalSetting-Rule-Source"></a>
-
-### WorkspaceApprovalSetting.Rule.Source
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| SOURCE_UNSPECIFIED | 0 |  |
-| CHANGE_DATABASE | 1 |  |
-| CREATE_DATABASE | 2 |  |
-| EXPORT_DATA | 3 |  |
-| REQUEST_ROLE | 4 |  |
-| REQUEST_ACCESS | 5 |  |
-
-
-
-<a name="bytebase-store-WorkspaceProfileSetting-DatabaseChangeMode"></a>
-
-### WorkspaceProfileSetting.DatabaseChangeMode
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| DATABASE_CHANGE_MODE_UNSPECIFIED | 0 |  |
-| PIPELINE | 1 | A more advanced database change process, including custom approval workflows and other advanced features. Default to this mode. |
-| EDITOR | 2 | A simple database change process in SQL editor. Users can execute SQL directly. |
-
-
- 
-
- 
-
- 
-
-
-
 <a name="store_signal-proto"></a>
 <p align="right"><a href="#top">Top</a></p>
 
@@ -4648,6 +4670,32 @@ Serialized as JSONB in the subscription table&#39;s payload column.
 | instance_count | [int32](#int32) |  |  |
 | stripe_subscription_id | [string](#string) |  | Stripe integration |
 | stripe_customer_id | [string](#string) |  |  |
+| cloud_checkout_id | [string](#string) |  | A Cloud checkout reserves the row before contacting Stripe. Its ID binds retries and payment events to a single checkout, even across replicas. |
+| stripe_checkout_session_id | [string](#string) |  | Only present during checkout. While pending, status is unspecified, seat is the requested total and expires_at is the session deadline. |
+| pending_seat | [int32](#int32) |  | Requested total for an edit, including the allowance. The confirmed seat count stays in seat until payment, or the end of the paid term for a reduction. |
+| cloud_order | [SubscriptionPayload.CloudOrder](#bytebase-store-SubscriptionPayload-CloudOrder) |  |  |
+| previous_cloud_order | [SubscriptionPayload.CloudOrder](#bytebase-store-SubscriptionPayload-CloudOrder) |  | Keep the confirmed order intact until the provider settles a seat edit. |
+| cloud_seat_price | [int64](#int64) |  | Price per additional seat in USD cents per month at the time of purchase. |
+| cloud_cancel_pending | [bool](#bool) |  | Blocks competing edits while cancellation is awaiting a provider response. |
+| cloud_cancel_at_period_end | [bool](#bool) |  | Scheduling cancellation must not erase a seat change if cancellation is reversed. |
+
+
+
+
+
+
+<a name="bytebase-store-SubscriptionPayload-CloudOrder"></a>
+
+### SubscriptionPayload.CloudOrder
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  | Retry key linking an invoice to the checkout or a particular seat edit. |
+| buyer | [string](#string) |  |  |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| effective_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | A pending reduction has no effective time until Stripe accepts the change. |
 
 
 
@@ -4679,6 +4727,7 @@ Serialized as JSONB in the subscription table&#39;s payload column.
 | PLAN_UNSPECIFIED | 0 |  |
 | TEAM | 1 |  |
 | ENTERPRISE | 2 |  |
+| CLOUD | 3 | Paid seat capacity, not a license or a change of feature tier. |
 
 
 
@@ -4866,6 +4915,7 @@ without database schema changes.
 | ----- | ---- | ----- | ----------- |
 | scheduler_info | [SchedulerInfo](#bytebase-store-SchedulerInfo) |  | Scheduler information about why a task is waiting. |
 | skip_prior_backup | [bool](#bool) |  | If true, prior backup is skipped for this task run. |
+| command_log_purged | [bool](#bool) | optional | Whether log retention deleted statement entries from this task run&#39;s log. Unset until retention has processed the task run, false when the log had none. |
 
 
 
@@ -5013,7 +5063,8 @@ Table identifies a database table.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | range | [Range](#bytebase-store-Range) |  | The byte offset range of the executed command in the sheet. Uses byte offsets (not character indices) for efficient slicing of sheet content bytes. Example: For &#34;SELECT 你好;&#34; in a UTF-8 sheet, range [0, 13) represents all 13 bytes. |
-| statement | [string](#string) |  | The statement to be executed. |
+| statement | [string](#string) |  | The full text of the executed statement, with no length limit. Set instead of `range` when Bytebase generated the SQL, as for a declarative release, because no sheet contains it. Empty otherwise. |
+| grouped_statements | [int32](#int32) |  | The number of statements in the range, when several were logged as one group. Unset otherwise. |
 
 
 
@@ -5410,12 +5461,26 @@ WorkspacePayload stores workspace-level metadata.
 | ----- | ---- | ----- | ----------- |
 | title | [string](#string) |  |  |
 | logo | [string](#string) |  |  |
+| pricing_version | [WorkspacePayload.PricingVersion](#bytebase-store-WorkspacePayload-PricingVersion) |  |  |
 
 
 
 
 
  
+
+
+<a name="bytebase-store-WorkspacePayload-PricingVersion"></a>
+
+### WorkspacePayload.PricingVersion
+CLOUD pins the Cloud model. Without a marker, SaaS honors an existing
+signed paid or trial license until it expires.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| PRICING_VERSION_UNSPECIFIED | 0 |  |
+| CLOUD | 1 |  |
+
 
  
 

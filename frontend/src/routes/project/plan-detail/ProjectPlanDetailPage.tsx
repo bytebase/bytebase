@@ -4,15 +4,16 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { MAIN_SCROLL_RESTORATION_ID } from "@/app/router/NavigationScrollRestoration";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useOnKeyChange } from "@/hooks/useOnKeyChange";
+import { getPlanCheckDisplayWithFallback } from "@/lib/plan/check";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { ApprovalStatus, IssueStatus } from "@/types/proto-es/v1/common_pb";
@@ -42,6 +43,7 @@ import { usePlanReviewState } from "./hooks/usePlanReviewState";
 import { PlanSqlFixTargetProvider } from "./hooks/usePlanSqlFixTarget";
 import { PlanReviewProvider } from "./hooks/useSqlReviewV2";
 import { PlanDetailStoreProvider } from "./shared/stores/PlanDetailStoreProvider";
+import { usePlanDetailStore } from "./shared/stores/usePlanDetailStore";
 import { CommentLinkProvider } from "./shell/CommentLinkContext";
 import { planPhaseAnchorId } from "./shell/focusPhase";
 import { usePlanDetailPage } from "./shell/hooks/usePlanDetailPage";
@@ -98,6 +100,9 @@ function ProjectPlanDetailPageInner({
   stageId?: string;
   taskId?: string;
 }) {
+  const leaveConfirmLayer = usePlanDetailStore(
+    (state) => state.pendingLeaveConfirmLayer
+  );
   const { t } = useTranslation();
   const [pageHost, setPageHost] = useState<HTMLDivElement | null>(null);
   // The sticky title row only shows its bottom border once content scrolls
@@ -282,7 +287,7 @@ function ProjectPlanDetailPageInner({
                   </div>
                 )}
 
-                <AlertDialog
+                <Dialog
                   open={page.pendingLeaveConfirm}
                   onOpenChange={(open) => {
                     if (!open) {
@@ -290,11 +295,11 @@ function ProjectPlanDetailPageInner({
                     }
                   }}
                 >
-                  <AlertDialogContent>
-                    <AlertDialogTitle>
+                  <DialogContent className="max-w-lg" layer={leaveConfirmLayer}>
+                    <DialogTitle>
                       {t("common.leave-without-saving")}
-                    </AlertDialogTitle>
-                    <AlertDialogFooter>
+                    </DialogTitle>
+                    <DialogFooter>
                       <Button
                         appearance="outline"
                         onClick={() => page.resolveLeaveConfirm(false)}
@@ -307,9 +312,9 @@ function ProjectPlanDetailPageInner({
                       >
                         {t("common.discard-changes")}
                       </Button>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
               </div>
             </PlanReviewProvider>
           </ReleaseFileViewerProvider>
@@ -519,6 +524,10 @@ function PlanPhaseRail({
         onToggle={() => page.togglePhase("changes")}
         summary={buildChangesSummary(page.plan, t, {
           includeChecks: !reviewState,
+          checks: getPlanCheckDisplayWithFallback(
+            page.planCheckRuns,
+            page.plan.planCheckRunStatusCount
+          ),
           stageTitle,
         })}
       >
@@ -665,7 +674,7 @@ function PhaseSection({
       <div className="min-w-0 flex-1 pb-6">
         {status === "future" ? (
           <div className="py-0.5">
-            <span className="textlabel uppercase text-control-light">
+            <span className="text-xs font-medium uppercase text-control-light">
               {label}
             </span>
             {future ?? (
@@ -676,7 +685,9 @@ function PhaseSection({
           <div className="flex flex-col">
             {expanded ? (
               <div className="flex items-center gap-2 py-0.5">
-                <span className="textlabel uppercase text-main">{label}</span>
+                <span className="text-xs font-medium uppercase text-main">
+                  {label}
+                </span>
                 {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
                 <div className="flex-1" />
                 <span
@@ -689,7 +700,9 @@ function PhaseSection({
             ) : (
               <div className="cursor-pointer py-0.5" onClick={onToggle}>
                 <div className="flex items-center gap-2">
-                  <span className="textlabel uppercase">{label}</span>
+                  <span className="text-xs font-medium text-control uppercase">
+                    {label}
+                  </span>
                   {badge && (
                     <Badge variant={badge.variant}>{badge.label}</Badge>
                   )}

@@ -10,6 +10,8 @@ import { FormField, FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useAppStore } from "@/stores/app";
+import type { Instance } from "@/types/proto-es/v1/instance_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 
 const MIN_SCAN_MINUTES = 30;
@@ -31,16 +33,26 @@ const extractState = (duration: Duration | undefined): ScanIntervalState => {
 };
 
 export function ScanIntervalInput({
+  instance,
   scanInterval,
   allowEdit,
   onScanIntervalChange,
 }: {
+  instance: Instance;
   scanInterval: Duration | undefined;
   allowEdit: boolean;
   onScanIntervalChange: (interval: Duration | undefined) => void;
 }) {
   const { t } = useTranslation();
   const switchId = useId();
+  const canEditInterval = useAppStore(
+    (state) =>
+      allowEdit &&
+      state.hasInstanceFeature(
+        PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME,
+        instance
+      )
+  );
 
   const [mode, setMode] = useState<"DEFAULT" | "CUSTOM">(
     () => extractState(scanInterval).mode
@@ -93,6 +105,7 @@ export function ScanIntervalInput({
           {t("instance.scan-interval.self")}
           <FeatureBadge
             feature={PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME}
+            instance={instance}
           />
           <Tooltip
             content={t("instance.scan-interval.description")}
@@ -116,7 +129,7 @@ export function ScanIntervalInput({
           id={switchId}
           aria-label={t("instance.scan-interval.self")}
           checked={mode === "CUSTOM"}
-          disabled={!allowEdit}
+          disabled={!canEditInterval}
           onCheckedChange={(checked) =>
             handleModeChange(checked ? "CUSTOM" : "DEFAULT")
           }
@@ -133,7 +146,7 @@ export function ScanIntervalInput({
               value={minutes ?? ""}
               className="w-20"
               placeholder={`>= ${MIN_SCAN_MINUTES}`}
-              disabled={!allowEdit}
+              disabled={!canEditInterval}
               onChange={(e) => handleMinuteChange(e.target.value)}
             />
             {!isValid ? (

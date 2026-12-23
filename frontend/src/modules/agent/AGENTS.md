@@ -21,6 +21,22 @@ src/modules/agent/
 
 Keep agent-only UI and state inside this module. Shared application primitives still come from `@/components/ui`, but agent overlays must use the wrappers in `components/ui/` so they mount in the `agent` layer.
 
+## Response actions
+
+Use `AgentPrimaryAction` / `AgentPrimaryActionLink` and a start-aligned
+`AgentActionGroup` for response commands. Caption warnings may have a sibling
+command row; framed alerts keep actions inside through `Alert.actions`, aligned
+with the title and body copy rather than the severity icon. Use the
+compact `sm` command contract (28px minimum) for response, alert, and recovery
+actions. Native form, input, permission, dialog, and popover decisions retain
+their established sizing.
+Each command row has at most one filled action; other commands use neutral,
+transparent outlines (`emphasis="secondary"` on the shared response action).
+Keep compact icon toolbars and table-row help compact. Follow the
+response-action and alert styling
+rules in [`../../../../docs/agents/frontend-ux.md`](../../../../docs/agents/frontend-ux.md);
+dialog, popover, and native form decision footers keep their existing alignment.
+
 ## SQL Editor integration
 
 `RootLayout` owns one `AgentWindow` and its run coordinator. SQL Editor registers an ephemeral host for dock placement, automatic context, and member-clicked native editor actions; it must not own a separate chat runtime. Submitted, queued, and recovered turns retain their normalized SQL snapshots instead of borrowing current editor focus.

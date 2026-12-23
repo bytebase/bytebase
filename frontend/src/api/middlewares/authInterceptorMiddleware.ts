@@ -93,6 +93,9 @@ export const authInterceptor: Interceptor = (next) => async (req) => {
         try {
           await refreshTokens();
         } catch (e) {
+          if (e instanceof ConnectError && e.code === Code.Unavailable) {
+            throw e;
+          }
           if (e instanceof WorkerStartupError) {
             throw new ConnectError(
               "Session refresh temporarily unavailable",

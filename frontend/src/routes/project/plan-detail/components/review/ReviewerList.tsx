@@ -138,7 +138,7 @@ function CandidateRow({ candidate }: { candidate: ApprovalCandidate }) {
       <CopyButton
         content={user.email}
         label={t("plan.review.approval-flow.copy-email", { user: label })}
-        size="sm"
+        size="xs"
         className="shrink-0"
       />
     </div>

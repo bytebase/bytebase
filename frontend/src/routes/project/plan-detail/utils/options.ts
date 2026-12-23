@@ -3,6 +3,7 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import {
   BACKUP_AVAILABLE_ENGINES,
   instanceV1SupportsTransactionMode,
+  isolationLevelsForEngines,
 } from "@/utils/v1/instance";
 
 export const getPlanOptionVisibility = ({
@@ -29,14 +30,15 @@ export const getPlanOptionVisibility = ({
     databases.every(
       (database) => database.instanceResource?.engine === Engine.POSTGRES
     );
-  const showIsolationLevel =
-    hasDatabases &&
-    isSheetBasedDatabaseChange &&
-    databases.every((database) =>
-      [Engine.MYSQL, Engine.MARIADB, Engine.TIDB].includes(
-        database.instanceResource?.engine ?? Engine.ENGINE_UNSPECIFIED
+  const isolationLevels = isSheetBasedDatabaseChange
+    ? isolationLevelsForEngines(
+        databases.map(
+          (database) =>
+            database.instanceResource?.engine ?? Engine.ENGINE_UNSPECIFIED
+        )
       )
-    );
+    : [];
+  const showIsolationLevel = isolationLevels.length > 0;
   const showPreBackup =
     hasDatabases &&
     isChangeDatabaseConfig &&
@@ -56,6 +58,7 @@ export const getPlanOptionVisibility = ({
     );
 
   return {
+    isolationLevels,
     showGhost,
     showInstanceRole,
     showIsolationLevel,

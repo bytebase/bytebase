@@ -187,7 +187,7 @@ func TestReviewResultFingerprints(t *testing.T) {
 	reviewOf := func(unit *reviewUnit, sql string) *review.Result {
 		t.Helper()
 		rules := []review.Rule{review.RequireWhere, review.RequireIsNull}
-		result, err := engineReviews[storepb.Engine_POSTGRES].review(context.Background(), sql, review.Options{Rules: rules}, make([]review.Target, len(unit.Targets)))
+		result, err := reviewers()[storepb.Engine_POSTGRES].Review(context.Background(), sql, review.Options{Rules: rules}, make([]review.Target, len(unit.Targets)))
 		require.NoError(t, err)
 		return result
 	}
@@ -437,7 +437,7 @@ func TestMergedResultFingerprints(t *testing.T) {
 	}
 	resultsOf := func(unit *reviewUnit, sql string) []*storepb.IssueCommentPayload {
 		t.Helper()
-		result, err := engineReviews[storepb.Engine_POSTGRES].review(context.Background(), sql, review.Options{Rules: []review.Rule{review.DisallowDropObject}}, make([]review.Target, len(unit.Targets)))
+		result, err := reviewers()[storepb.Engine_POSTGRES].Review(context.Background(), sql, review.Options{Rules: []review.Rule{review.DisallowDropObject}}, make([]review.Target, len(unit.Targets)))
 		require.NoError(t, err)
 		var out []*storepb.IssueCommentPayload
 		for _, c := range ruleResultComments("p", 101, reviewResults(unit, sql, result)) {
@@ -501,21 +501,6 @@ func TestBackupDatabaseExistsPostgres(t *testing.T) {
 	exists, err = e.backupDatabaseExists(context.Background(), &store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_SNOWFLAKE}}, withArchive)
 	require.NoError(t, err)
 	require.False(t, exists)
-}
-
-func TestSessionUser(t *testing.T) {
-	t.Parallel()
-	pg := &store.InstanceMessage{Metadata: &storepb.Instance{
-		Engine:      storepb.Engine_POSTGRES,
-		DataSources: []*storepb.DataSource{{Type: storepb.DataSourceType_READ_ONLY, Username: "ro"}, {Type: storepb.DataSourceType_ADMIN, Username: "admin"}},
-	}}
-	mysql := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, DataSources: pg.Metadata.DataSources}}
-	plain := &store.ProjectMessage{Setting: &storepb.Project{}}
-	tenant := &store.ProjectMessage{Setting: &storepb.Project{PostgresDatabaseTenantMode: true}}
-
-	require.Equal(t, "admin", sessionUser(plain, pg, "owner"))
-	require.Equal(t, "owner", sessionUser(tenant, pg, "owner"), "tenant mode runs the change as the database owner")
-	require.Empty(t, sessionUser(plain, mysql, "owner"), "only PostgreSQL has ownership checks")
 }
 
 func TestAggregateUnitErrors(t *testing.T) {

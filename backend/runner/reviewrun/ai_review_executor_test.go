@@ -41,7 +41,6 @@ func TestCISampleBoundsBothReviewers(t *testing.T) {
 	stores, issues := setupReviewFixture(ctx, t, 1)
 	model := &findingModel{}
 	executor := &AIReviewExecutor{
-		license:  licenseStub{},
 		store:    stores,
 		newModel: func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return model },
 		slots:    semaphore.NewWeighted(aiReviewServerConcurrency),
@@ -61,12 +60,10 @@ func TestCISampleBoundsBothReviewers(t *testing.T) {
 	require.Equal(t, int32(1), model.summaries.Load())
 
 	var ruleTargets int
-	ruleExecutor := &RuleExecutor{store: stores, reviews: map[storepb.Engine]engineReview{
-		storepb.Engine_POSTGRES: {review: func(_ context.Context, _ string, _ review.Options, targets []review.Target) (*review.Result, error) {
-			ruleTargets = len(targets)
-			return &review.Result{}, nil
-		}},
-	}}
+	ruleExecutor := &RuleExecutor{store: stores, reviewer: postgresReview(func(_ context.Context, _ string, _ review.Options, targets []review.Target) (*review.Result, error) {
+		ruleTargets = len(targets)
+		return &review.Result{}, nil
+	})}
 	_, err := ruleExecutor.review(ctx, "p", issues[0])
 	require.NoError(t, err)
 	require.Equal(t, 2, ruleTargets, "the rule review covers the sample too")
@@ -89,7 +86,6 @@ func TestAIReviewRunsShareTheServerLimit(t *testing.T) {
 	model := &blockingModel{entered: make(chan struct{}, total), release: make(chan struct{})}
 	slots := &observedSlots{Weighted: semaphore.NewWeighted(limit), waiting: make(chan struct{}, total)}
 	executor := &AIReviewExecutor{
-		license:  licenseStub{},
 		store:    stores,
 		newModel: func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return model },
 		slots:    slots,
@@ -135,7 +131,6 @@ func TestAIReviewKeepsTheThreadOfAProblemReportedAgain(t *testing.T) {
 	stores, issues := setupReviewFixture(ctx, t, 1)
 	model := &findingModel{}
 	executor := &AIReviewExecutor{
-		license:  licenseStub{},
 		store:    stores,
 		newModel: func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return model },
 		slots:    semaphore.NewWeighted(aiReviewServerConcurrency),
@@ -383,7 +378,6 @@ func TestAIReviewStatesTheStandardRules(t *testing.T) {
 	} {
 		model := &systemPromptModel{}
 		executor := &AIReviewExecutor{
-			license:          licenseStub{},
 			store:            stores,
 			newModel:         func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return model },
 			slots:            semaphore.NewWeighted(aiReviewServerConcurrency),
@@ -417,7 +411,6 @@ func TestAIReviewStopsWhenSwitchedOffBeforeItPosts(t *testing.T) {
 		_, switchOffErr = stores.UpsertSetting(ctx, &store.SettingMessage{Name: storepb.SettingName_AI, Workspace: "ws", Value: &storepb.AISetting{Enabled: true}})
 	}}
 	executor := &AIReviewExecutor{
-		license:  licenseStub{},
 		store:    stores,
 		newModel: func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return model },
 		slots:    semaphore.NewWeighted(aiReviewServerConcurrency),
@@ -429,24 +422,6 @@ func TestAIReviewStopsWhenSwitchedOffBeforeItPosts(t *testing.T) {
 	require.Empty(t, comments)
 }
 
-func TestAIReviewNeedsTheEnterprisePlan(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	stores, issues := setupReviewFixture(ctx, t, 1)
-	model := &findingModel{}
-	executor := &AIReviewExecutor{
-		store:    stores,
-		license:  withoutEnterprise,
-		newModel: func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return model },
-		slots:    semaphore.NewWeighted(aiReviewServerConcurrency),
-	}
-	comments, err := executor.reviewWith(ctx, "p", issues[0], nil)
-	require.NoError(t, err, "a plan without the AI review is the review switched off")
-	require.Empty(t, comments)
-	require.Zero(t, model.calls.Load())
-	require.ErrorContains(t, executor.checkAISetting(ctx, "ws"), "ENTERPRISE", "a run in flight stops at its next model call")
-}
-
 func TestReviewExecutorSortsTheAIReviewResults(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -454,12 +429,11 @@ func TestReviewExecutorSortsTheAIReviewResults(t *testing.T) {
 	// One database: no merge and no summary, so each finding is a result.
 	setCISamplingSize(ctx, t, stores, 1)
 	executor := &AIReviewExecutor{
-		license:  licenseStub{},
 		store:    stores,
 		newModel: func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return advisoryFirstModel{} },
 		slots:    semaphore.NewWeighted(aiReviewServerConcurrency),
 	}
-	comments, err := NewReviewExecutor(stores, licenseStub{}, nil, executor).RunOnce(ctx, "p", issues[0])
+	comments, err := NewReviewExecutor(stores, nil, executor).RunOnce(ctx, "p", issues[0])
 	require.NoError(t, err)
 	var priorities []storepb.IssueCommentPayload_ReviewMetadata_Priority
 	for _, comment := range comments {
@@ -478,12 +452,11 @@ func TestAIReviewPostsTheMostImportantProblems(t *testing.T) {
 	setCISamplingSize(ctx, t, stores, 2)
 	model := &overLimitModel{}
 	executor := &AIReviewExecutor{
-		license:  licenseStub{},
 		store:    stores,
 		newModel: func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model { return model },
 		slots:    semaphore.NewWeighted(aiReviewServerConcurrency),
 	}
-	comments, err := NewReviewExecutor(stores, licenseStub{}, nil, executor).RunOnce(ctx, "p", issues[0])
+	comments, err := NewReviewExecutor(stores, nil, executor).RunOnce(ctx, "p", issues[0])
 	require.NoError(t, err)
 	require.Len(t, comments, maxAIReviewProblems)
 	require.Equal(t, storepb.IssueCommentPayload_ReviewMetadata_P0, comments[0].Payload.ReviewMetadata.Priority, "the problem reported last posts, since it is P0")
@@ -611,7 +584,7 @@ func send(t *testing.T, ch chan<- struct{}) {
 func TestAIReviewExecutorChecksTheSettingAgain(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	db, stores, _ := testcontainer.NewMetadataDBWithCache(t, true)
+	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO workspace (resource_id) VALUES ('ws');
 		INSERT INTO principal (name, email, password_hash) VALUES ('creator', 'creator@example.com', 'unused');
@@ -653,7 +626,7 @@ func TestAIReviewExecutorChecksTheSettingAgain(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
-	executor := NewAIReviewExecutor(stores, licenseStub{}, ReviewsEngine)
+	executor := NewAIReviewExecutor(stores, ReviewsEngine)
 
 	// Switched off, the run ends with no finding before it reaches the
 	// target, which does not exist in this fixture.
@@ -669,13 +642,10 @@ func TestAIReviewExecutorChecksTheSettingAgain(t *testing.T) {
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "is not enabled")
 
-	// A switch-off written outside this process leaves the cached copy on.
+	// A switch-off written outside this process stops the review too.
 	_, err = db.ExecContext(ctx, `UPDATE setting SET value = '{"enabled": true}' WHERE workspace = 'ws' AND name = 'AI'`)
 	require.NoError(t, err)
-	cached, err := stores.GetAISetting(ctx, "ws")
-	require.NoError(t, err)
-	require.True(t, cached.SqlReviewEnabled)
 	results, err = executor.reviewWith(ctx, "p", issue.UID, nil)
-	require.NoError(t, err, "the run read the switch-off past the cache")
+	require.NoError(t, err)
 	require.Empty(t, results)
 }

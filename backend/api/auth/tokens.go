@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 )
@@ -99,6 +100,29 @@ func GenerateWorkloadIdentityToken(email, workspaceID string, federated common.F
 func GenerateAccessToken(userEmail string, workspaceID string, secret string, tokenDuration time.Duration) (string, error) {
 	expirationTime := time.Now().Add(tokenDuration)
 	return generateToken(userEmail, workspaceID, AccessTokenAudience, expirationTime, []byte(secret))
+}
+
+// AccessTokenExpiry returns when a parsed access token stops being accepted, or an
+// error if it already has. That is never later than AccessTokenDuration after it
+// was issued: tokens issued while the lifetime was configurable can carry an
+// expiry days away.
+func AccessTokenExpiry(claims jwt.Claims) (time.Time, error) {
+	issuedAt, err := claims.GetIssuedAt()
+	if err != nil || issuedAt == nil {
+		return time.Time{}, errors.New("access token has no valid issue time")
+	}
+	expiry := issuedAt.Add(AccessTokenDuration)
+	expiresAt, err := claims.GetExpirationTime()
+	if err != nil {
+		return time.Time{}, errors.New("access token has no valid expiry")
+	}
+	if expiresAt != nil && expiresAt.Before(expiry) {
+		expiry = expiresAt.Time
+	}
+	if !time.Now().Before(expiry) {
+		return time.Time{}, errors.New("access token expired")
+	}
+	return expiry, nil
 }
 
 // GenerateMFATempTokenWithLoginMethod generates a temporary token for MFA with the original login method.

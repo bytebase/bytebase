@@ -1,7 +1,7 @@
 FROM node:26.13.0-slim AS frontend
 ARG GIT_COMMIT
 
-RUN npm i -g pnpm@12.23.0
+RUN npm i -g pnpm@12.29.0
 
 WORKDIR /frontend-build
 
@@ -10,7 +10,7 @@ COPY . .
 RUN pnpm --dir ./frontend i
 RUN pnpm --dir ./frontend release-docker
 
-FROM golang:1.27.4-alpine3.24 AS backend
+FROM golang:1.27.5-alpine3.24 AS backend
 ARG VERSION
 ARG GIT_COMMIT
 

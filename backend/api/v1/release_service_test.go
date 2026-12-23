@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -296,4 +297,29 @@ func TestReleaseVcsSourceRoundTrip(t *testing.T) {
 	// A release from an old action carries only the commit URL.
 	urlOnly := &v1pb.Release_VCSSource{VcsType: v1pb.VCSType_GITLAB, Url: "https://gitlab.example.com/g/app/-/commit/9f8e"}
 	require.True(t, proto.Equal(urlOnly, convertToReleaseVcsSource(convertReleaseVcsSource(urlOnly))))
+}
+
+func TestParseVersion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		a, b string
+		want int
+	}{
+		{"1.0", "2.0", -1},
+		{"1.0", "1.1", -1},
+		{"1.0", "1.0.1", -1},
+		{"1.9", "1.10", -1},
+		{"1.0.0", "1.0.0", 0},
+	} {
+		a, err := parseVersion(tc.a)
+		require.NoError(t, err)
+		b, err := parseVersion(tc.b)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, slices.Compare(a, b), "%s and %s", tc.a, tc.b)
+		require.Equal(t, -tc.want, slices.Compare(b, a), "%s and %s", tc.b, tc.a)
+	}
+	for _, version := range []string{"", "1.", "v1", "1.0-rc1"} {
+		_, err := parseVersion(version)
+		require.Error(t, err, version)
+	}
 }

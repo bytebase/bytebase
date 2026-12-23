@@ -50,6 +50,9 @@ type approvalMock struct {
 	checkingIssues []string
 	// morePending, when set, makes the PENDING search answer with a next page.
 	morePending bool
+	// hiddenPending, when set, makes the PENDING search leave out an issue of a
+	// project kept out of MCP.
+	hiddenPending bool
 	// refuse, when set, is the Connect code the update answers with.
 	refuse  string
 	reads   int
@@ -86,6 +89,9 @@ func (m *approvalMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				names = m.pendingIssues
 				if m.morePending {
 					nextPageToken = "next"
+				}
+				if m.hiddenPending {
+					w.Header().Add(auth.MCPHiddenNameHeader, "projects%2Fpayroll%2Fissues%2F3")
 				}
 			case strings.Contains(request.Filter, `approval_status == "CHECKING"`):
 				names = m.checkingIssues
@@ -2272,9 +2278,12 @@ func TestAdministerWorkspaceKeepsTheIssueLineOutOfTheQuestion(t *testing.T) {
 
 func TestAdministerWorkspaceNamesTheUserIssuesAwaitingApproval(t *testing.T) {
 	for name, tc := range map[string]struct {
-		morePending bool
-		want        string
+		morePending   bool
+		hiddenPending bool
+		want          string
 	}{
+		"an issue in a project kept out of MCP": {hiddenPending: true,
+			want: `Plan edits recheck your "hr#12" and at least 3 more under these rules.`},
 		"every issue read": {want: `Plan edits recheck your "hr#12" and 3 more under these rules.`},
 		"a search with another page": {morePending: true,
 			want: `Plan edits recheck your "hr#12" and at least 3 more under these rules.`},
@@ -2284,6 +2293,7 @@ func TestAdministerWorkspaceNamesTheUserIssuesAwaitingApproval(t *testing.T) {
 				pendingIssues:  []string{"projects/hr/issues/12"},
 				checkingIssues: []string{"projects/finance/issues/7", "projects/marketing-analytics/issues/1234", "projects/ops/issues/5"},
 				morePending:    tc.morePending,
+				hiddenPending:  tc.hiddenPending,
 			}
 			mock.setStored(fallbackRule())
 			user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
@@ -2485,8 +2495,7 @@ func TestRuleFormsKeepWithinTheClientsCut(t *testing.T) {
 		}
 		return markedText(random, most)
 	}
-	types, err := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{semanticType("marked", markedText(random, 400), nil)})
-	require.NoError(t, err)
+	types := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{semanticType("marked", markedText(random, 400), nil)})
 	for range 600 {
 		fallback := fallbackRule()
 		fallback.Template.Title = text(3000)
@@ -2509,7 +2518,7 @@ func TestRuleFormsKeepWithinTheClientsCut(t *testing.T) {
 				added := changeRule(text(most), fmt.Sprintf(`resource.project_id == "new%d%s"`, random.IntN(1<<30), text(most/10)), "roles/projectOwner")
 				added.Template.Description = text(most)
 				requested = append(requested, added)
-				requestedMasks = append(requestedMasks, maskingRule(fmt.Sprintf("n%d", random.IntN(1<<30)), text(most), fmt.Sprintf(`resource.column_name == "new%d%s"`, random.IntN(1<<30), text(most/10)), "marked"))
+				requestedMasks = append(requestedMasks, algMaskingRule(fmt.Sprintf("n%d", random.IntN(1<<30)), text(most), fmt.Sprintf(`resource.column_name == "new%d%s"`, random.IntN(1<<30), text(most/10)), fullMaskAlg("")))
 			default:
 				renamed := proto.CloneOf(requested[at])
 				renamed.Template.Title, renamed.Template.Description = text(3000), text(300)
@@ -2830,6 +2839,7 @@ func TestIssuesLineCountsNamesThatDoNotFit(t *testing.T) {
 	require.Equal(t, "Plan edits recheck your 2 issues awaiting approval under these rules.", issuesLine([]string{shortIssueName(long), "hr#1"}, false))
 	require.Equal(t, `Plan edits recheck your "hr#1" under these rules.`, issuesLine([]string{"hr#1"}, false))
 	require.Empty(t, issuesLine(nil, false))
+	require.Equal(t, "Plan edits recheck your issues awaiting approval under these rules.", issuesLine(nil, true))
 	require.Equal(t, "Plan edits recheck your issues awaiting approval under these rules.", issuesLine([]string{shortIssueName(long), "hr#1"}, true))
 	require.Equal(t, `Plan edits recheck your "hr#1" and more under these rules.`, issuesLine([]string{"hr#1"}, true))
 	// A three-digit count does not fit with its number.

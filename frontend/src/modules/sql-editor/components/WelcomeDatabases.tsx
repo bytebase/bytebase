@@ -8,7 +8,6 @@ import { extractDatabaseResourceName } from "@/utils/v1/database";
 
 export type WelcomeDatabasesProps = {
   databases: Database[];
-  canQuery: boolean;
   onSelectDatabase: (database: Database) => void;
   onBrowse: () => void;
   children?: ReactNode;
@@ -16,7 +15,6 @@ export type WelcomeDatabasesProps = {
 
 export function WelcomeDatabases({
   databases,
-  canQuery,
   onSelectDatabase,
   onBrowse,
   children,
@@ -39,7 +37,6 @@ export function WelcomeDatabases({
           appearance="secondary"
           size="sm"
           aria-label={t("sql-editor.landing.find-database")}
-          disabled={!canQuery}
           onClick={onBrowse}
         >
           {t("sql-editor.landing.find-database")}
@@ -63,7 +60,6 @@ export function WelcomeDatabases({
                   className="h-auto w-full min-w-0 flex-col items-start justify-start gap-1 rounded-none px-1 py-3 text-left"
                   aria-label={database.name}
                   title={database.name}
-                  disabled={!canQuery}
                   onClick={() => onSelectDatabase(database)}
                 >
                   <DatabaseTargetDisplay

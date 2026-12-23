@@ -13,7 +13,28 @@ import (
 const (
 	timestampFormat   = "2006-01-02 15:04:05.000000"
 	timestampTzFormat = time.RFC3339Nano
+	encoderBufSize    = 64 * 1024
 )
+
+// RowEncoder streams one statement's exported result header and rows to an
+// underlying writer in O(1) working memory.
+type RowEncoder interface {
+	WriteHeader(columns []string) error
+	WriteRow(values []*v1pb.RowValue) error
+	Close() error
+}
+
+func encodeQueryResult(enc RowEncoder, result *v1pb.QueryResult) error {
+	if err := enc.WriteHeader(result.ColumnNames); err != nil {
+		return err
+	}
+	for _, row := range result.Rows {
+		if err := enc.WriteRow(row.Values); err != nil {
+			return err
+		}
+	}
+	return enc.Close()
+}
 
 // exportToBytes returns what writer writes for result.
 func exportToBytes(result *v1pb.QueryResult, writer func(io.Writer, *v1pb.QueryResult) error) ([]byte, error) {

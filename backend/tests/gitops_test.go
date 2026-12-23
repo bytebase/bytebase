@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -436,7 +437,7 @@ func TestVCSProviderUserActuatorAndExport(t *testing.T) {
 			UserName:    "alice",
 			DisplayName: "Alice",
 		},
-	}, 90*24*time.Hour, 20)
+	}, store.VCSProviderUserActiveWindow)
 	a.NoError(err)
 	a.True(ok)
 
@@ -485,7 +486,7 @@ func TestVCSProviderUserExportEscapesSpreadsheetFormulas(t *testing.T) {
 			UserName:    "+alice",
 			DisplayName: "-Alice",
 		},
-	}, 90*24*time.Hour, 20)
+	}, store.VCSProviderUserActiveWindow)
 	a.NoError(err)
 	a.True(ok)
 
@@ -693,7 +694,7 @@ func TestGitOpsRolloutGhostDirective(t *testing.T) {
 	a.NoError(err)
 	instance := instanceResp.Msg
 
-	backupDBName := common.BackupDatabaseNameOfEngine(storepb.Engine_MYSQL)
+	backupDBName := engines.BackupDatabaseName(storepb.Engine_MYSQL)
 	err = ctl.createDatabaseByRollout(ctx, project, instance, nil, backupDBName)
 	a.NoError(err)
 	err = ctl.createDatabaseByRollout(ctx, project, instance, nil, databaseName)

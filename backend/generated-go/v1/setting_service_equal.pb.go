@@ -447,6 +447,9 @@ func (x *WorkspaceProfileSetting) Equal(y *WorkspaceProfileSetting) bool {
 	if x.DirectorySyncTokenConfigured != y.DirectorySyncTokenConfigured {
 		return false
 	}
+	if x.TaskRunLogRetentionDays != y.TaskRunLogRetentionDays {
+		return false
+	}
 	return true
 }
 
@@ -459,6 +462,17 @@ func (x *MCPSetting) Equal(y *MCPSetting) bool {
 	}
 	if x.Capability != y.Capability {
 		return false
+	}
+	if x.ProjectScope != y.ProjectScope {
+		return false
+	}
+	if len(x.AllowedProjects) != len(y.AllowedProjects) {
+		return false
+	}
+	for i := 0; i < len(x.AllowedProjects); i++ {
+		if x.AllowedProjects[i] != y.AllowedProjects[i] {
+			return false
+		}
 	}
 	return true
 }
@@ -791,6 +805,16 @@ func (x *Algorithm_InnerOuterMask) Equal(y *Algorithm_InnerOuterMask) bool {
 	return true
 }
 
+func (x *Algorithm_SHA256Mask) Equal(y *Algorithm_SHA256Mask) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	return true
+}
+
 func (x *Algorithm) Equal(y *Algorithm) bool {
 	if x == y {
 		return true
@@ -808,6 +832,9 @@ func (x *Algorithm) Equal(y *Algorithm) bool {
 		return false
 	}
 	if !x.GetInnerOuterMask().Equal(y.GetInnerOuterMask()) {
+		return false
+	}
+	if !x.GetSha256Mask().Equal(y.GetSha256Mask()) {
 		return false
 	}
 	return true

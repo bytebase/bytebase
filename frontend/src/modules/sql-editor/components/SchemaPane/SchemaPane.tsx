@@ -484,6 +484,7 @@ function SchemaPaneInner() {
         ref={contextMenuRef}
         availableActions={availableActions}
         setSchemaViewer={setSchemaViewer}
+        onOpenChange={hover.setMenuOpen}
       />
 
       <Dialog
@@ -500,7 +501,7 @@ function SchemaPaneInner() {
             maxWidth: "calc(100vw - 12rem)",
           }}
         >
-          <DialogTitle className="text-base font-medium flex items-center gap-x-1">
+          <DialogTitle className="flex items-center gap-x-1">
             <DatabaseTitle database={database} />
           </DialogTitle>
           {schemaViewer ? (

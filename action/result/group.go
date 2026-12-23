@@ -180,7 +180,7 @@ func finalAttempt(commands []*Command, count int) ([]*Command, int) {
 	var earlier int
 	for _, command := range commands {
 		if command.EarlierAttempt {
-			earlier++
+			earlier += command.statementCount()
 			continue
 		}
 		final = append(final, command)
@@ -204,6 +204,8 @@ func (s *script) statementCount() int {
 // shownStatement is one statement as a script shows it.
 type shownStatement struct {
 	text string
+	// count is how many statements the text holds.
+	count int
 	// rows are each database's count, nil when the counts do not line up.
 	rows []*int64
 }
@@ -217,20 +219,22 @@ func (u *unit) statements() []shownStatement {
 		for _, run := range u.ran {
 			rows = append(rows, run.sql.rows)
 		}
-		return []shownStatement{{text: first.sql.text, rows: rows}}
+		return []shownStatement{{text: first.sql.text, count: 1, rows: rows}}
 	}
 	if u.textMissing() {
 		return nil
 	}
 	// Counts line up by position only where every database ran the same
 	// number of statements; databases on different engines can split one
-	// file differently.
+	// file differently, and the log groups fast statements by time.
 	aligned := !slices.ContainsFunc(u.ran, func(run unitRun) bool {
-		return run.count != first.count || len(run.commands) != len(first.commands)
+		return run.count != first.count || !slices.EqualFunc(run.commands, first.commands, func(a, b *Command) bool {
+			return a.statementCount() == b.statementCount()
+		})
 	})
 	shown := make([]shownStatement, 0, len(first.commands))
 	for i, command := range first.commands {
-		s := shownStatement{text: strings.TrimSpace(command.Statement)}
+		s := shownStatement{text: strings.TrimSpace(command.Statement), count: command.statementCount()}
 		if aligned {
 			for _, run := range u.ran {
 				s.rows = append(s.rows, standingRows(run.commands[i]))
@@ -308,14 +312,14 @@ func (s *script) sqlLines() ([]string, bool, int) {
 			lines = append(lines, "-- "+u.header)
 		}
 		for _, st := range u.statements() {
-			if shown == shownScriptStatements {
+			if shown >= shownScriptStatements {
 				break
 			}
 			text, c := shorten(withSemicolon(st.text), sqlCut)
 			if len(text) == 0 {
 				continue
 			}
-			shown++
+			shown += st.count
 			cut = cut || c
 			if total := sumAll(st.rows); total != nil && *total > 0 {
 				lines = append(lines, "-- "+rowsAcross(st.rows))

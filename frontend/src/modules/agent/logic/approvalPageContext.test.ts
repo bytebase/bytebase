@@ -4,6 +4,8 @@ import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es
 import {
   type ApprovalRuleEditorSnapshot,
   getApprovalRuleEditorContext,
+  isSavedApprovalRuleTarget,
+  normalizeApprovalReviewerFlow,
   registerApprovalRuleEditor,
 } from "./approvalPageContext";
 
@@ -37,6 +39,56 @@ afterEach(() => {
 });
 
 describe("approvalPageContext", () => {
+  test("accepts only a compact lowercase SHA-256 saved-rule fingerprint", () => {
+    const target = { index: 0, baselineHash: "a".repeat(64) };
+    expect(isSavedApprovalRuleTarget(target)).toBe(true);
+    for (const baselineHash of [
+      "",
+      "a".repeat(63),
+      "a".repeat(65),
+      "A".repeat(64),
+      "g".repeat(64),
+    ]) {
+      expect(isSavedApprovalRuleTarget({ ...target, baselineHash })).toBe(
+        false
+      );
+    }
+    expect(
+      isSavedApprovalRuleTarget({ index: 0, baseline: '{"rules":[]}' })
+    ).toBe(false);
+  });
+
+  test("captures only immutable flow fields without an editor binding", () => {
+    const current = fields();
+    const captured = normalizeApprovalReviewerFlow(current);
+    expect(captured).toEqual({
+      source: current.source,
+      title: current.title,
+      roles: current.roles,
+    });
+    expect(captured?.roles).not.toBe(current.roles);
+    current.roles.push("roles/workspaceDBA");
+    current.title = "Edited later";
+    expect(captured).toEqual({
+      source: Source.CHANGE_DATABASE,
+      title: "Production review",
+      roles: ["roles/projectOwner"],
+    });
+  });
+
+  test.each([
+    null,
+    {},
+    { ...fields(), source: -1 },
+    { ...fields(), title: 17 },
+    { ...fields(), title: "x".repeat(20001) },
+    { ...fields(), roles: [] },
+    { ...fields(), roles: ["invalid"] },
+    { ...fields(), roles: [17] },
+  ])("rejects invalid captured reviewer flow %j", (value) => {
+    expect(normalizeApprovalReviewerFlow(value)).toBeNull();
+  });
+
   test("exposes current local fields as unsaved evidence without sharing mutable values", async () => {
     const current = fields();
     register(() => current);

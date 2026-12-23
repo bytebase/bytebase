@@ -165,8 +165,13 @@ export is the actual write check. SharePoint does not distinguish a missing
 destination from one Bytebase cannot access, so errors report both
 possibilities. A write probe is a later improvement.
 
-The initial release preserves existing export limits and result formats. Changing
-the export destination does not expand export capacity.
+SharePoint delivery preserves existing result formats and enforces the
+workspace and project query data policy's maximum result rows. Because exported
+bytes are streamed to SharePoint rather than returned in the API response,
+SharePoint delivery is not bounded by the SQL Editor's interactive result-size
+setting; when no row limit is configured, an export may read the full result up
+to Bytebase's export spool limits. A spreadsheet export whose rows exceed one
+worksheet's row limit continues onto additional worksheets in the same workbook.
 
 SharePoint delivery uploads the export's statement and result files directly
 instead of a zip, so readers can open each result in the browser without

@@ -13,13 +13,6 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { instanceServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -69,6 +62,7 @@ import {
   type NeonInstanceCheck,
   type NeonRequestFailure,
   type NeonSharedKey,
+  neonImportCapacity,
   remainingInstanceCapacity,
   runImportBatches,
   scheduleMode,
@@ -237,7 +231,8 @@ export function NeonImportForm({
     state.hasFeature(PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME)
   );
   const schedule = scheduleMode(activated, intervalEditable);
-  const capacity = remainingInstanceCapacity(license);
+  const { remaining: capacity, activationLimited } =
+    neonImportCapacity(license);
   const destination = neonDestinationLabel(t, parent, project);
   const instancesHref = parent ? `/${parent}/instances` : "/instances";
 
@@ -730,13 +725,10 @@ export function NeonImportForm({
           (entry) => entry.key === editingKey && entry.state === "failed"
         )?.draft
       : selected.find((draft) => branchKey(draft.branch) === editingKey);
-  const selectedProjects = new Set(
-    selected.map((draft) => draft.branch.projectId)
-  ).size;
   const instances = (count: number) =>
     t("instance.neon.count.instances", { count });
-  const branchCount = (count: number) =>
-    t("instance.neon.count.branches", { count });
+  const neonProjects = (count: number) =>
+    t("instance.neon.count.neon-projects", { count });
 
   const status: NeonDiscoveryStatus = {
     started,
@@ -753,7 +745,7 @@ export function NeonImportForm({
       <h1
         data-step-heading
         tabIndex={-1}
-        className="text-lg font-semibold leading-7 text-balance text-main focus:outline-hidden"
+        className="text-lg font-semibold text-balance text-main focus:outline-hidden"
       >
         {title}
       </h1>
@@ -816,7 +808,7 @@ export function NeonImportForm({
                 {overLimit > 0 &&
                   footerNote(
                     t("instance.neon.select.footer-over", {
-                      branches: branchCount(overLimit),
+                      projects: neonProjects(overLimit),
                     }),
                     "text-error"
                   )}
@@ -980,6 +972,7 @@ export function NeonImportForm({
               status={status}
               failures={failures}
               capacity={capacity}
+              activationLimited={activationLimited}
               onSelect={(keys, on) =>
                 updateDrafts(keys, (row) => ({ ...row, selected: on }))
               }
@@ -1001,6 +994,7 @@ export function NeonImportForm({
               drafts={selected}
               shared={shared}
               capacity={capacity}
+              activationLimited={activationLimited}
               schedule={schedule}
               actionBarContainer={actionBarContainer}
               onSharedChange={(change) =>
@@ -1082,12 +1076,7 @@ export function NeonImportForm({
             <dl className="flex flex-col gap-3 text-sm leading-5 text-control">
               <ConfirmRow term={t("common.instances")}>
                 {t("instance.neon.confirm.instances-value", {
-                  instances: t("instance.neon.count.postgres-instances", {
-                    count: selected.length,
-                  }),
-                  projects: t("instance.neon.count.neon-projects", {
-                    count: selectedProjects,
-                  }),
+                  count: selected.length,
                 })}
               </ConfirmRow>
               <ConfirmRow term={t("instance.neon.sheet.sync")}>
@@ -1128,13 +1117,13 @@ export function NeonImportForm({
         </DialogContent>
       </Dialog>
 
-      <AlertDialog
+      <Dialog
         open={confirm?.kind === "stop"}
         onOpenChange={(open) => !open && setConfirm(undefined)}
       >
-        <AlertDialogContent>
-          <AlertDialogTitle>{t("instance.neon.stop.title")}</AlertDialogTitle>
-          <AlertDialogDescription render={<div />}>
+        <DialogContent className="max-w-lg">
+          <DialogTitle>{t("instance.neon.stop.title")}</DialogTitle>
+          <DialogDescription render={<div />}>
             <ul className="flex list-disc flex-col gap-2 pl-5">
               {(summary?.created ?? 0) > 0 && (
                 <li>
@@ -1158,34 +1147,34 @@ export function NeonImportForm({
                 </li>
               )}
             </ul>
-          </AlertDialogDescription>
-          <AlertDialogFooter>
+          </DialogDescription>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button appearance="outline" onClick={() => setConfirm(undefined)}>
               {t("instance.neon.stop.keep")}
             </Button>
             <Button variant="destructive" onClick={stopImport}>
               {t("instance.neon.import.stop")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-      <AlertDialog
+      <Dialog
         open={confirm?.kind === "close" || confirm?.kind === "leave"}
         onOpenChange={(open) => !open && setConfirm(undefined)}
       >
-        <AlertDialogContent>
-          <AlertDialogTitle>
+        <DialogContent className="max-w-lg">
+          <DialogTitle>
             {confirm?.kind === "close"
               ? t("instance.neon.close.title")
               : t("instance.neon.leave.title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
+          </DialogTitle>
+          <DialogDescription>
             {confirm?.kind === "close"
               ? t("instance.neon.close.body", { count: unresolved })
               : t("instance.neon.leave.body")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
+          </DialogDescription>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button appearance="outline" onClick={() => setConfirm(undefined)}>
               {t("instance.neon.close.stay")}
             </Button>
@@ -1194,29 +1183,29 @@ export function NeonImportForm({
                 ? t("instance.neon.import.close")
                 : t("instance.neon.leave.confirm")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-      <AlertDialog
+      <Dialog
         open={confirm?.kind === "retry-unknown"}
         onOpenChange={(open) => !open && setConfirm(undefined)}
       >
-        <AlertDialogContent>
-          <AlertDialogTitle>
+        <DialogContent className="max-w-lg">
+          <DialogTitle>
             {t("instance.neon.retry-unknown.title", {
               name: retryEntry?.draft.title,
             })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
+          </DialogTitle>
+          <DialogDescription>
             {t("instance.neon.retry-unknown.body", {
               id: retryEntry?.draft.instanceId,
               time: retryEntry?.checkedAt
                 ? formatClock(retryEntry.checkedAt)
                 : "",
             })}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
+          </DialogDescription>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button appearance="outline" onClick={() => setConfirm(undefined)}>
               {t("common.cancel")}
             </Button>
@@ -1227,9 +1216,9 @@ export function NeonImportForm({
             >
               {t("instance.neon.import.unknown.retry")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

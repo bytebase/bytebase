@@ -7,16 +7,8 @@ import (
 
 	omnidriver "github.com/bytebase/omni/driver"
 
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
-
-// SupportsEngine reports whether gh-ost can drive the engine. gh-ost needs MySQL
-// replication, which only MySQL and MariaDB provide; the frontend offers the
-// ghost directive for these engines only.
-func SupportsEngine(engine storepb.Engine) bool {
-	return engine == storepb.Engine_MYSQL || engine == storepb.Engine_MARIADB
-}
 
 // ValidateBinlogAccess returns why gh-ost cannot read the binary log as the
 // driver's account, or "" when it can.

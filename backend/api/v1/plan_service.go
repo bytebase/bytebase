@@ -140,28 +140,15 @@ func getProjectIDsSearchFilter(ctx context.Context, user *store.UserMessage, per
 		return nil, errors.Wrapf(err, "failed to list projects")
 	}
 
-	ok, err := iamManager.CheckPermission(ctx, permission, user, workspaceID)
+	projectIDs := make([]string, 0, len(projects))
+	for _, project := range projects {
+		projectIDs = append(projectIDs, project.ResourceID)
+	}
+	granted, err := iamManager.GetProjectsWithPermission(ctx, permission, user, workspaceID, projectIDs)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to check permission %q", permission)
 	}
-	if ok {
-		projectIDs := make([]string, 0, len(projects))
-		for _, project := range projects {
-			projectIDs = append(projectIDs, project.ResourceID)
-		}
-		return &projectIDs, nil
-	}
-
-	var projectIDs []string
-	for _, project := range projects {
-		ok, err := iamManager.CheckPermission(ctx, permission, user, workspaceID, project.ResourceID)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to check permission %q", permission)
-		}
-		if ok {
-			projectIDs = append(projectIDs, project.ResourceID)
-		}
-	}
+	projectIDs = slices.DeleteFunc(projectIDs, func(projectID string) bool { return !granted[projectID] })
 	return &projectIDs, nil
 }
 
@@ -387,7 +374,7 @@ func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v
 	// signaled, as either can create the rollout: a slot already reset holds
 	// it until the review of the new SQL is done.
 	if planCheckRunsTrigger {
-		startReview(ctx, s.profile, s.store, s.licenseService, s.bus, updateResult.Issue)
+		startReview(ctx, s.profile, s.store, s.bus, updateResult.Issue)
 	}
 
 	if updatedIssue := updateResult.Issue; updateResult.ApprovalReset && updatedIssue != nil {
@@ -716,6 +703,11 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 		databaseGroup = dg
 	}
 
+	databases, err := listDatabasesByName(ctx, s, databaseNames, false)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	projectActive := false
 	for _, name := range databaseNames {
 		targetProjectID, instanceID, dbName, err := common.GetDatabaseResourceName(name)
 		if err != nil {
@@ -724,29 +716,24 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 		if targetProjectID != nil && *targetProjectID != projectID {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database %q (project %q) does not belong to plan project %q", name, *targetProjectID, projectID))
 		}
-		db, err := s.GetDatabase(ctx, &store.FindDatabaseMessage{
-			Workspace:    common.GetWorkspaceIDFromContext(ctx),
-			InstanceID:   &instanceID,
-			DatabaseName: &dbName,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database %q: %v", name, err))
-		}
+		db := databases[store.DatabaseKey{InstanceID: instanceID, DatabaseName: dbName}]
 		if db == nil {
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", name))
 		}
-		instanceName := common.FormatInstance(instanceID)
-		if targetProjectID != nil {
-			instanceName = common.FormatProjectInstance(*targetProjectID, instanceID)
+		if validateInstanceOwner(targetProjectID, instanceID, db.InstanceProjectID) != nil {
+			instanceName := common.FormatInstance(instanceID)
+			if targetProjectID != nil {
+				instanceName = common.FormatProjectInstance(*targetProjectID, instanceID)
+			}
+			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", instanceName))
 		}
-		instance, err := getInstanceMessage(ctx, s, instanceName)
-		if err != nil {
-			return nil, err
+		// A project-scoped target names the plan's own project, so one check covers them all.
+		if targetProjectID != nil && !projectActive {
+			if err := ensureProjectIsActive(ctx, s, projectID); err != nil {
+				return nil, err
+			}
+			projectActive = true
 		}
-		if instance.Deleted {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q has been deleted", instanceName))
-		}
-
 		if db.ProjectID != projectID {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database %q (project %q) does not belong to plan project %q", name, db.ProjectID, projectID))
 		}

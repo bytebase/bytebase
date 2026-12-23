@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	omnidriver "github.com/bytebase/omni/driver"
 	celast "github.com/google/cel-go/common/ast"
 	celoperators "github.com/google/cel-go/common/operators"
 	"github.com/pkg/errors"
+	"github.com/sourcegraph/conc/pool"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
@@ -32,6 +34,7 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/plugin/db/drivers"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -47,6 +50,10 @@ type InstanceService struct {
 	schemaSyncer   *schemasync.Syncer
 	sampleManager  sample.Manager
 }
+
+// batchSyncInstancesConcurrency lets a batch get past several unresponsive hosts
+// while using well under the metadata database pool, which holds at most 50.
+const batchSyncInstancesConcurrency = 20
 
 const (
 	connectionCategoryHeader             = "bytebase-connection-failure-category"
@@ -269,9 +276,9 @@ func (s *InstanceService) ListInstances(ctx context.Context, req *connect.Reques
 	response := &v1pb.ListInstancesResponse{
 		NextPageToken: nextPageToken,
 	}
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
 	for _, instance := range instances {
-		ins := convertToV1Instance(instance, s.licenseService.IsInstanceEffectivelyActivated(ctx, workspaceID, instance))
+		ins := convertToV1Instance(instance, activated(instance))
 		response.Instances = append(response.Instances, ins)
 	}
 	return connect.NewResponse(response), nil
@@ -426,15 +433,8 @@ func (s *InstanceService) createInstanceWithSync(ctx context.Context, req *conne
 		result := s.convertToV1Instance(ctx, instanceMessage)
 		return connect.NewResponse(result), nil
 	}
-	if err := s.instanceCountGuard(ctx); err != nil {
-		return nil, err
-	}
 
-	if err := s.checkActivationLimit(ctx, workspaceID, instanceMessage.Metadata.GetActivation()); err != nil {
-		return nil, err
-	}
-
-	instance, err := s.store.CreateInstance(ctx, instanceMessage, s.instanceLimits(ctx, workspaceID))
+	instance, err := s.store.CreateInstance(ctx, instanceMessage)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("instance ID %q already exists", req.Msg.InstanceId))
@@ -487,13 +487,12 @@ func (s *InstanceService) PrepareSampleProjectInstance(ctx context.Context, req 
 		return nil, sampleProjectInstanceConnectError(err)
 	}
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	if err := s.instanceCountGuard(ctx); err != nil {
-		return nil, err
+	if err := s.store.CheckInstanceCapacity(ctx, workspaceID); err != nil {
+		return nil, instanceWriteError(err)
 	}
 	instance, err := s.sampleManager.PrepareSampleProjectInstance(ctx, sample.PrepareRequest{
 		WorkspaceID: workspaceID,
 		ProjectID:   *projectID,
-		Limits:      s.instanceLimits(ctx, workspaceID),
 	})
 	if err != nil {
 		return nil, sampleProjectInstanceConnectError(err)
@@ -502,9 +501,8 @@ func (s *InstanceService) PrepareSampleProjectInstance(ctx context.Context, req 
 }
 
 func sampleProjectInstanceConnectError(err error) error {
-	var limit *store.InstanceLimitError
-	if errors.As(err, &limit) {
-		return connect.NewError(connect.CodeResourceExhausted, err)
+	if mapped := capacityError(err); mapped != nil {
+		return mapped
 	}
 	switch sample.FailureKindOf(err) {
 	case sample.FailureFailedPrecondition:
@@ -729,23 +727,6 @@ func parseInlinePrivateKey(der []byte) (any, error) {
 	return nil, errors.New("failed to parse private key")
 }
 
-const instanceExceededError = "activation instance count has reached the limit (%v)"
-
-func (s *InstanceService) checkActivationLimit(ctx context.Context, workspaceID string, activating bool) error {
-	if !activating || s.licenseService.IsUnifiedInstanceLicense(ctx, workspaceID) {
-		return nil
-	}
-	activatedInstanceLimit := s.licenseService.GetActivatedInstanceLimit(ctx, workspaceID)
-	count, err := s.store.GetActivatedInstanceCount(ctx, workspaceID)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
-	}
-	if count >= activatedInstanceLimit {
-		return connect.NewError(connect.CodeResourceExhausted, errors.Errorf(instanceExceededError, activatedInstanceLimit))
-	}
-	return nil
-}
-
 func (s *InstanceService) checkDataSource(ctx context.Context, instance *store.InstanceMessage, dataSource *storepb.DataSource) error {
 	if dataSource.GetId() == "" {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("data source id is required"))
@@ -762,14 +743,14 @@ func (s *InstanceService) checkDataSource(ctx context.Context, instance *store.I
 	}
 
 	if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, instance); err != nil {
-		missingFeatureError := connect.NewError(connect.CodePermissionDenied, err)
+		missingFeatureError := featureAccessError(err)
 		if dataSource.GetExternalSecret() != nil {
 			return missingFeatureError
 		}
 		return nil
 	}
 
-	// Validate extra connection parameters for MySQL-compatible engines
+	// Refuse an extra connection parameter the engine's driver would refuse.
 	if err := validateExtraConnectionParameters(instance.Metadata.GetEngine(), dataSource.GetExtraConnectionParameters()); err != nil {
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -909,7 +890,6 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *connect.Reque
 		Workspace:  instance.Workspace,
 		Metadata:   metadata,
 	}
-	updateActivation := false
 	updateSyncInterval := false
 	for _, path := range req.Msg.UpdateMask.Paths {
 		switch path {
@@ -952,9 +932,6 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *connect.Reque
 		case "vendor":
 			patch.Metadata.Vendor = storepb.Vendor(req.Msg.Instance.Vendor)
 		case "activation":
-			if !instance.Metadata.GetActivation() && req.Msg.Instance.Activation {
-				updateActivation = true
-			}
 			patch.Metadata.Activation = req.Msg.Instance.Activation
 		case "sync_interval":
 			updateSyncInterval = true
@@ -981,16 +958,10 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *connect.Reque
 		patchedInstance := *instance
 		patchedInstance.Metadata = patch.Metadata
 		if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_CUSTOM_INSTANCE_SYNC_TIME, &patchedInstance); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied, err)
+			return nil, featureAccessError(err)
 		}
 	}
 
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	if err := s.checkActivationLimit(ctx, workspaceID, updateActivation); err != nil {
-		return nil, err
-	}
-
-	patch.Limits = s.instanceLimits(ctx, workspaceID)
 	ins, err := s.store.UpdateInstance(ctx, patch)
 	if err != nil {
 		return nil, instanceWriteError(err)
@@ -1103,18 +1074,11 @@ func (s *InstanceService) UndeleteInstance(ctx context.Context, req *connect.Req
 	if activeTaskRunCount > 0 {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("instance %s has %d active task run(s); cancel them or wait for them to finish before restoring", instance.ResourceID, activeTaskRunCount))
 	}
-	if err := s.instanceCountGuard(ctx); err != nil {
-		return nil, err
-	}
-	if err := s.checkActivationLimit(ctx, instance.Workspace, instance.Metadata.GetActivation()); err != nil {
-		return nil, err
-	}
 
 	ins, err := s.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
 		Deleted:    &undeletePatch,
-		Limits:     s.instanceLimits(ctx, instance.Workspace),
 	})
 	if err != nil {
 		if common.ErrorCode(err) == common.Conflict {
@@ -1162,7 +1126,8 @@ func (s *InstanceService) SyncInstance(ctx context.Context, req *connect.Request
 	return connect.NewResponse(response), nil
 }
 
-// BatchSyncInstances syncs multiple instances.
+// BatchSyncInstances syncs multiple instances. A failed instance does not stop
+// the others; the returned error names every instance that failed.
 func (s *InstanceService) BatchSyncInstances(ctx context.Context, req *connect.Request[v1pb.BatchSyncInstancesRequest]) (*connect.Response[v1pb.BatchSyncInstancesResponse], error) {
 	names := make([]string, 0, len(req.Msg.Requests))
 	for _, request := range req.Msg.Requests {
@@ -1172,21 +1137,26 @@ func (s *InstanceService) BatchSyncInstances(ctx context.Context, req *connect.R
 	if err != nil {
 		return nil, err
 	}
+
+	wp := pool.New().WithErrors().WithMaxGoroutines(batchSyncInstancesConcurrency)
 	for i, instance := range instances {
-		r := req.Msg.Requests[i]
-
-		updatedInstance, _, newDatabases, err := s.schemaSyncer.SyncInstance(ctx, instance)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to sync instance"))
-		}
-		if r.EnableFullSync {
-			// Sync all databases in the instance asynchronously.
-			s.schemaSyncer.SyncAllDatabases(ctx, updatedInstance)
-		} else {
-			s.schemaSyncer.SyncDatabasesAsync(newDatabases)
-		}
+		wp.Go(func() error {
+			updatedInstance, _, newDatabases, err := s.schemaSyncer.SyncInstance(ctx, instance)
+			if err != nil {
+				return errors.Wrapf(err, "failed to sync %s", names[i])
+			}
+			if req.Msg.Requests[i].EnableFullSync {
+				// Sync all databases in the instance asynchronously.
+				s.schemaSyncer.SyncAllDatabases(ctx, updatedInstance)
+			} else {
+				s.schemaSyncer.SyncDatabasesAsync(newDatabases)
+			}
+			return nil
+		})
 	}
-
+	if err := wp.Wait(); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	return connect.NewResponse(&v1pb.BatchSyncInstancesResponse{}), nil
 }
 
@@ -1274,7 +1244,7 @@ func (s *InstanceService) AddDataSource(ctx context.Context, req *connect.Reques
 	}
 
 	if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 
 	// Test connection.
@@ -1294,7 +1264,6 @@ func (s *InstanceService) AddDataSource(ctx context.Context, req *connect.Reques
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
 		Metadata:   metadata,
-		Limits:     s.instanceLimits(ctx, instance.Workspace),
 	})
 	if err != nil {
 		return nil, instanceWriteError(err)
@@ -1341,7 +1310,7 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *connect.Req
 
 	if dataSource.GetType() == storepb.DataSourceType_READ_ONLY {
 		if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied, err)
+			return nil, featureAccessError(err)
 		}
 	}
 
@@ -1403,7 +1372,6 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *connect.Req
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
 		Metadata:   metadata,
-		Limits:     s.instanceLimits(ctx, instance.Workspace),
 	})
 	if err != nil {
 		return nil, instanceWriteError(err)
@@ -1624,7 +1592,6 @@ func (s *InstanceService) RemoveDataSource(ctx context.Context, req *connect.Req
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
 		Metadata:   metadata,
-		Limits:     s.instanceLimits(ctx, instance.Workspace),
 	})
 	if err != nil {
 		return nil, instanceWriteError(err)
@@ -1674,15 +1641,19 @@ func ensureProjectInstanceIsActive(ctx context.Context, stores *store.Store, ins
 	if instance.ProjectID == nil {
 		return nil
 	}
+	return ensureProjectIsActive(ctx, stores, *instance.ProjectID)
+}
+
+func ensureProjectIsActive(ctx context.Context, stores *store.Store, projectID string) error {
 	project, err := stores.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
-		ResourceID: instance.ProjectID,
+		ResourceID: &projectID,
 	})
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get instance project"))
 	}
 	if project == nil || project.Deleted {
-		return connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", *instance.ProjectID))
+		return connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
 	}
 	return nil
 }
@@ -1732,51 +1703,18 @@ func buildEnvironmentName(environmentID *string) *string {
 	return new(common.FormatEnvironment(*environmentID))
 }
 
-func (s *InstanceService) instanceCountGuard(ctx context.Context) error {
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	instanceLimit := s.licenseService.GetInstanceLimit(ctx, workspaceID)
-
-	count, err := s.store.CountActiveInstances(ctx, workspaceID)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
-	}
-	if count >= instanceLimit {
-		return connect.NewError(connect.CodeResourceExhausted, errors.Errorf("reached the maximum instance count %d", instanceLimit))
-	}
-
-	return nil
-}
-
-// validateExtraConnectionParameters validates extra connection parameters for security risks.
+// validateExtraConnectionParameters refuses a parameter the engine's driver
+// would fail to connect with, such as a security risk.
 func validateExtraConnectionParameters(engine storepb.Engine, params map[string]string) error {
-	// Validate MySQL-compatible engines
-	switch engine {
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB:
-		for key := range params {
-			normalizedKey := strings.ToLower(strings.TrimSpace(key))
-			if normalizedKey == "allowallfiles" {
-				// Disables file allowlist for LOAD DATA LOCAL INFILE and allows all files (might be insecure)
-				return errors.Errorf("connection parameter %q is not allowed for security reasons. This parameter can allow a malicious database server to read arbitrary files from the client", key)
-			}
-		}
-	default:
-		// No validation needed for other engines
+	if validator, ok := drivers.Capability[omnidriver.ParamsValidator](engine); ok {
+		return validator.ValidateParams(params)
 	}
 	return nil
-}
-
-func (s *InstanceService) instanceLimits(ctx context.Context, workspaceID string) *store.InstanceLimits {
-	limits := &store.InstanceLimits{Count: new(s.licenseService.GetInstanceLimit(ctx, workspaceID))}
-	if !s.licenseService.IsUnifiedInstanceLicense(ctx, workspaceID) {
-		limits.Activated = new(s.licenseService.GetActivatedInstanceLimit(ctx, workspaceID))
-	}
-	return limits
 }
 
 func instanceWriteError(err error) error {
-	var limit *store.InstanceLimitError
-	if errors.As(err, &limit) {
-		return connect.NewError(connect.CodeResourceExhausted, err)
+	if mapped := capacityError(err); mapped != nil {
+		return mapped
 	}
 	return connect.NewError(connect.CodeInternal, err)
 }

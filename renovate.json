@@ -38,6 +38,12 @@
       "matchPackageNames": ["/^@codingame//", "/^monaco-editor$/", "/^vscode$/"]
     },
     {
+      "groupName": "go modules",
+      "description": "One monthly PR for every non-major Go module update. The narrower Go groups below override it, since the last matching rule sets the group",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor", "patch", "digest"]
+    },
+    {
       "groupName": "google.golang.org/genproto",
       "matchPackageNames": ["/^google.golang.org/genproto/"]
     },

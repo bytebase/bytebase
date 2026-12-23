@@ -230,6 +230,7 @@
     - [Algorithm.MD5Mask](#bytebase-v1-Algorithm-MD5Mask)
     - [Algorithm.RangeMask](#bytebase-v1-Algorithm-RangeMask)
     - [Algorithm.RangeMask.Slice](#bytebase-v1-Algorithm-RangeMask-Slice)
+    - [Algorithm.SHA256Mask](#bytebase-v1-Algorithm-SHA256Mask)
     - [Announcement](#bytebase-v1-Announcement)
     - [Announcement.AnnouncementTheme](#bytebase-v1-Announcement-AnnouncementTheme)
     - [AppIMSetting](#bytebase-v1-AppIMSetting)
@@ -278,6 +279,7 @@
     - [EmailSetting.SMTPConfig.Encryption](#bytebase-v1-EmailSetting-SMTPConfig-Encryption)
     - [EmailSetting.Type](#bytebase-v1-EmailSetting-Type)
     - [MCPSetting.Capability](#bytebase-v1-MCPSetting-Capability)
+    - [MCPSetting.ProjectScope](#bytebase-v1-MCPSetting-ProjectScope)
     - [Setting.SettingName](#bytebase-v1-Setting-SettingName)
     - [WorkspaceApprovalSetting.Rule.Source](#bytebase-v1-WorkspaceApprovalSetting-Rule-Source)
   
@@ -427,7 +429,6 @@
   
 - [v1/database_catalog_service.proto](#v1_database_catalog_service-proto)
     - [ColumnCatalog](#bytebase-v1-ColumnCatalog)
-    - [ColumnCatalog.LabelsEntry](#bytebase-v1-ColumnCatalog-LabelsEntry)
     - [DatabaseCatalog](#bytebase-v1-DatabaseCatalog)
     - [GetDatabaseCatalogRequest](#bytebase-v1-GetDatabaseCatalogRequest)
     - [ObjectSchema](#bytebase-v1-ObjectSchema)
@@ -577,6 +578,7 @@
     - [ListDatabasesRequest](#bytebase-v1-ListDatabasesRequest)
     - [ListDatabasesResponse](#bytebase-v1-ListDatabasesResponse)
     - [MaterializedViewMetadata](#bytebase-v1-MaterializedViewMetadata)
+    - [NotNullConstraintMetadata](#bytebase-v1-NotNullConstraintMetadata)
     - [PackageBodyMetadata](#bytebase-v1-PackageBodyMetadata)
     - [PackageMetadata](#bytebase-v1-PackageMetadata)
     - [PeriodMetadata](#bytebase-v1-PeriodMetadata)
@@ -628,6 +630,8 @@
     - [GroupMember](#bytebase-v1-GroupMember)
     - [ListGroupsRequest](#bytebase-v1-ListGroupsRequest)
     - [ListGroupsResponse](#bytebase-v1-ListGroupsResponse)
+    - [SearchGroupsRequest](#bytebase-v1-SearchGroupsRequest)
+    - [SearchGroupsResponse](#bytebase-v1-SearchGroupsResponse)
     - [UpdateGroupRequest](#bytebase-v1-UpdateGroupRequest)
   
     - [GroupMember.Role](#bytebase-v1-GroupMember-Role)
@@ -810,26 +814,31 @@
     - [CreatePurchaseRequest](#bytebase-v1-CreatePurchaseRequest)
     - [ExportVCSProviderUsersRequest](#bytebase-v1-ExportVCSProviderUsersRequest)
     - [ExportVCSProviderUsersResponse](#bytebase-v1-ExportVCSProviderUsersResponse)
+    - [FeatureGroup](#bytebase-v1-FeatureGroup)
+    - [FeatureRequirement](#bytebase-v1-FeatureRequirement)
     - [GetPaymentInfoRequest](#bytebase-v1-GetPaymentInfoRequest)
     - [GetSubscriptionRequest](#bytebase-v1-GetSubscriptionRequest)
     - [ListPurchasePlansRequest](#bytebase-v1-ListPurchasePlansRequest)
     - [ListPurchasePlansResponse](#bytebase-v1-ListPurchasePlansResponse)
     - [PaymentInfo](#bytebase-v1-PaymentInfo)
     - [PlanConfig](#bytebase-v1-PlanConfig)
+    - [PlanConfig.FeatureGroupsEntry](#bytebase-v1-PlanConfig-FeatureGroupsEntry)
     - [PlanLimitConfig](#bytebase-v1-PlanLimitConfig)
+    - [PlanOffer](#bytebase-v1-PlanOffer)
     - [PurchaseBillingMethod](#bytebase-v1-PurchaseBillingMethod)
     - [PurchaseDiscount](#bytebase-v1-PurchaseDiscount)
     - [PurchasePlan](#bytebase-v1-PurchasePlan)
     - [PurchasePlanAdditional](#bytebase-v1-PurchasePlanAdditional)
     - [PurchaseResponse](#bytebase-v1-PurchaseResponse)
-    - [StartTrialRequest](#bytebase-v1-StartTrialRequest)
     - [Subscription](#bytebase-v1-Subscription)
+    - [SubscriptionEntitlements](#bytebase-v1-SubscriptionEntitlements)
     - [UpdatePurchaseRequest](#bytebase-v1-UpdatePurchaseRequest)
     - [UploadLicenseRequest](#bytebase-v1-UploadLicenseRequest)
     - [VerifyCheckoutSessionRequest](#bytebase-v1-VerifyCheckoutSessionRequest)
     - [VerifyCheckoutSessionResponse](#bytebase-v1-VerifyCheckoutSessionResponse)
   
     - [BillingInterval](#bytebase-v1-BillingInterval)
+    - [PaymentInfo.Status](#bytebase-v1-PaymentInfo-Status)
     - [PlanFeature](#bytebase-v1-PlanFeature)
     - [PlanType](#bytebase-v1-PlanType)
     - [PurchaseDiscount.Type](#bytebase-v1-PurchaseDiscount-Type)
@@ -1982,6 +1991,7 @@ Information about why a task run is waiting.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | Format: projects/{project}/plans/{plan}/rollout/stages/{stage}/tasks/{task}/taskRuns/{taskRun}/log |
 | entries | [TaskRunLogEntry](#bytebase-v1-TaskRunLogEntry) | repeated | The log entries for this task run. |
+| commands_purged | [bool](#bool) |  | Whether the executed statements were deleted from this log under the workspace&#39;s log retention policy. The entries left do not tell what ran. |
 
 
 
@@ -2024,7 +2034,8 @@ Command execution details.
 | ----- | ---- | ----- | ----------- |
 | log_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the command was logged. |
 | range | [Range](#bytebase-v1-Range) |  | The byte offset range of the executed command in the sheet. Uses byte offsets (not character indices) for efficient slicing of sheet content bytes. Example: For &#34;SELECT 你好;&#34; in a UTF-8 sheet, range [0, 13) represents all 13 bytes. |
-| statement | [string](#string) |  | The executed statement. |
+| statement | [string](#string) |  | The full text of the executed statement, with no length limit. Set instead of `range` when Bytebase generated the SQL, as for a declarative release, because no sheet contains it. Empty otherwise. |
+| grouped_statements | [int32](#int32) |  | The number of statements in the range, when several fast ones were logged as one group. Unset otherwise. |
 | response | [TaskRunLogEntry.CommandExecute.CommandResponse](#bytebase-v1-TaskRunLogEntry-CommandExecute-CommandResponse) |  | The response from executing the command. |
 
 
@@ -2673,7 +2684,7 @@ QueryHistoryService manages query history records of SQL Editor queries and expo
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| semantic_type_id | [string](#string) |  | The semantic type that triggered masking (e.g., &#34;SSN&#34;, &#34;email&#34;, &#34;phone&#34;). |
+| semantic_type_id | [string](#string) |  | The semantic type that triggered masking (e.g., &#34;bb.national_id&#34;, &#34;bb.email&#34;, &#34;bb.phone&#34;). |
 | semantic_type_title | [string](#string) |  | Human-readable semantic type title. |
 | masking_rule_id | [string](#string) |  | The masking rule ID that matched (if applicable). |
 | algorithm | [string](#string) |  | The masking algorithm used. |
@@ -4295,6 +4306,7 @@ IssueService manages issues for tracking database changes and tasks.
 | range_mask | [Algorithm.RangeMask](#bytebase-v1-Algorithm-RangeMask) |  |  |
 | md5_mask | [Algorithm.MD5Mask](#bytebase-v1-Algorithm-MD5Mask) |  |  |
 | inner_outer_mask | [Algorithm.InnerOuterMask](#bytebase-v1-Algorithm-InnerOuterMask) |  |  |
+| sha256_mask | [Algorithm.SHA256Mask](#bytebase-v1-Algorithm-SHA256Mask) |  |  |
 
 
 
@@ -4327,7 +4339,7 @@ IssueService manages issues for tracking database changes and tasks.
 | prefix_len | [int32](#int32) |  |  |
 | suffix_len | [int32](#int32) |  |  |
 | type | [Algorithm.InnerOuterMask.MaskType](#bytebase-v1-Algorithm-InnerOuterMask-MaskType) |  |  |
-| substitution | [string](#string) |  |  |
+| substitution | [string](#string) |  | substitution is the string used to replace the masked portion, the max length of the string is 16 bytes. |
 
 
 
@@ -4337,7 +4349,7 @@ IssueService manages issues for tracking database changes and tasks.
 <a name="bytebase-v1-Algorithm-MD5Mask"></a>
 
 ### Algorithm.MD5Mask
-
+Deprecated for new rules; retained for backward compatibility.
 
 
 | Field | Type | Label | Description |
@@ -4375,6 +4387,17 @@ IssueService manages issues for tracking database changes and tasks.
 | start | [int32](#int32) |  | start is the start character index (0-based) of the original value, should be less than end. Uses character indices (not byte offsets) for display-oriented masking. Example: For &#34;你好world&#34;, character index 2 refers to &#39;w&#39; (the 3rd character). |
 | end | [int32](#int32) |  | end is the end character index (exclusive) of the original value. Uses character indices (not byte offsets) for display-oriented masking. |
 | substitution | [string](#string) |  | substitution is the string used to replace the OriginalValue[start:end). |
+
+
+
+
+
+
+<a name="bytebase-v1-Algorithm-SHA256Mask"></a>
+
+### Algorithm.SHA256Mask
+Replaces values with their lowercase hex-encoded SHA-256 digest using a
+cryptographically random salt generated once per query execution.
 
 
 
@@ -4798,6 +4821,8 @@ workspace.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | capability | [MCPSetting.Capability](#bytebase-v1-MCPSetting-Capability) |  | The maximum capability available to MCP sessions in this workspace, acting as an admin-set ceiling. Enforced server-side at three points: the /mcp endpoint decides whether a connection is admitted at all, the ceiling gate on the internal MCP chain decides, per request, which method classes are served, and under READ_ONLY the SQL clamp decides, per statement, whether it only reads. |
+| project_scope | [MCPSetting.ProjectScope](#bytebase-v1-MCPSetting-ProjectScope) |  | Read as ALL_PROJECTS or SELECTED_PROJECTS, never PROJECT_SCOPE_UNSPECIFIED. Writing PROJECT_SCOPE_UNSPECIFIED is rejected. |
+| allowed_projects | [string](#string) | repeated | The projects MCP may reach under SELECTED_PROJECTS. Format: projects/{project} Saving SELECTED_PROJECTS needs at least one, and every project added must be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out. |
 
 
 
@@ -4864,7 +4889,7 @@ workspace.
 | id | [string](#string) |  | id is the uuid for semantic type. |
 | title | [string](#string) |  | the title of the semantic type, it should not be empty. |
 | description | [string](#string) |  | the description of the semantic type, it can be empty. |
-| algorithm | [Algorithm](#bytebase-v1-Algorithm) |  |  |
+| algorithm | [Algorithm](#bytebase-v1-Algorithm) |  | Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead. Retained as an optional fallback for backward compatibility. |
 | icon | [string](#string) |  | icon is the icon for semantic type, it can be emoji or base64 encoded image. |
 
 
@@ -5046,7 +5071,7 @@ For examples: resource.environment_id == &#34;prod&#34; &amp;&amp; statement.aff
 | enable_audit_log_stdout | [bool](#bool) |  | Whether to enable audit logging to stdout in structured JSON format. Requires TEAM or ENTERPRISE license. |
 | watermark | [bool](#bool) |  | Whether to display watermark on pages. Requires ENTERPRISE license. |
 | password_restriction | [WorkspaceProfileSetting.PasswordRestriction](#bytebase-v1-WorkspaceProfileSetting-PasswordRestriction) |  | Password restriction settings. |
-| access_token_duration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The duration for access token. Default is 1 hour. |
+| access_token_duration | [google.protobuf.Duration](#google-protobuf-Duration) |  | **Deprecated.** Deprecated: access tokens always last 1 hour, and the server ignores this field. |
 | enable_debug | [bool](#bool) |  | Whether debug mode is enabled. |
 | sql_result_size | [int64](#int64) |  | The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center. The default value is 100MB, we will use the default value if the setting not exists, or the limit &lt;= 0. |
 | query_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The query timeout duration for query and export, works for the SQL Editor and Export Center. |
@@ -5055,6 +5080,7 @@ For examples: resource.environment_id == &#34;prod&#34; &amp;&amp; statement.aff
 | sql_editor_custom_theme | [SQLEditorThemeSetting](#bytebase-v1-SQLEditorThemeSetting) |  | The enforced CUSTOM theme&#39;s full definition — present ONLY when sql_editor_theme_id is a custom uuid. tokens is always complete. |
 | maximum_role_expiration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The max expiration duration for request role. Deprecated: use just-in-time access request flows instead. |
 | directory_sync_token_configured | [bool](#bool) |  | Whether a directory sync token has been generated for this workspace. The token itself is never returned; this only lets the UI decide between offering &#34;generate&#34; and &#34;regenerate&#34;. |
+| task_run_log_retention_days | [int32](#int32) |  | The number of days to keep the executed statements in the logs of finished task runs. Older ones are deleted permanently, including those logged before this was set. 0 keeps them forever. |
 
 
 
@@ -5179,6 +5205,19 @@ value.mcp.capability out of the update mask, is rejected.
 | DISABLED | 1 | MCP connections are rejected. |
 | READ_ONLY | 3 | MCP may inspect metadata and run read-only queries. A session opens, and what it may do is decided per method by the capability gate and per statement by the SQL clamp: a request holding a statement that is not a read is refused whole, and where the engine&#39;s driver has one the database session is opened read-only as well. |
 | READ_WRITE | 4 | MCP may perform mutations, still bounded by the user&#39;s RBAC. |
+
+
+
+<a name="bytebase-v1-MCPSetting-ProjectScope"></a>
+
+### MCPSetting.ProjectScope
+Which projects MCP may reach.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| PROJECT_SCOPE_UNSPECIFIED | 0 |  |
+| ALL_PROJECTS | 1 | Every project, including projects created later. |
+| SELECTED_PROJECTS | 2 | Only the projects in allowed_projects. A project created later is excluded until an admin adds it. |
 
 
 
@@ -6444,9 +6483,9 @@ When paginating, all other parameters provided to `ListUsers` must match the cal
 | show_deleted | [bool](#bool) |  | Show deleted users if specified. |
 | filter | [string](#string) |  | Filter is used to filter users returned in the list. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Supported filter: - name: the user name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the user email, support &#34;==&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator. - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
+Supported filter: - name: the user name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the user email, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator. - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
 
-For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) email == &#34;ed@bytebase.com&#34; email.contains(&#34;ed&#34;) state == &#34;DELETED&#34; project == &#34;projects/sample-project&#34; You can combine filter conditions like: name.contains(&#34;ed&#34;) &amp;&amp; project == &#34;projects/sample-project&#34; (name == &#34;ed&#34; || email == &#34;ed@bytebase.com&#34;) &amp;&amp; project == &#34;projects/sample-project&#34; |
+For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) email == &#34;ed@bytebase.com&#34; email in [&#34;ed@bytebase.com&#34;] email.contains(&#34;ed&#34;) state == &#34;DELETED&#34; project == &#34;projects/sample-project&#34; You can combine filter conditions like: name.contains(&#34;ed&#34;) &amp;&amp; project == &#34;projects/sample-project&#34; (name == &#34;ed&#34; || email == &#34;ed@bytebase.com&#34;) &amp;&amp; project == &#34;projects/sample-project&#34; |
 
 
 
@@ -7267,25 +7306,8 @@ Column metadata within a table.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The column name. |
 | semantic_type | [string](#string) |  | The semantic type describing the data purpose. |
-| labels | [ColumnCatalog.LabelsEntry](#bytebase-v1-ColumnCatalog-LabelsEntry) | repeated | User-defined labels for this column. |
 | classification | [string](#string) |  | The data classification level for this column. |
 | object_schema | [ObjectSchema](#bytebase-v1-ObjectSchema) | optional | Object schema for complex column types like JSON. |
-
-
-
-
-
-
-<a name="bytebase-v1-ColumnCatalog-LabelsEntry"></a>
-
-### ColumnCatalog.LabelsEntry
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| key | [string](#string) |  |  |
-| value | [string](#string) |  |  |
 
 
 
@@ -7414,7 +7436,6 @@ Table metadata within a schema.
 | name | [string](#string) |  | The table name. |
 | columns | [TableCatalog.Columns](#bytebase-v1-TableCatalog-Columns) |  | Regular table columns. |
 | object_schema | [ObjectSchema](#bytebase-v1-ObjectSchema) |  | Object schema for JSON/XML columns. |
-| classification | [string](#string) |  | The data classification level for this table. |
 
 
 
@@ -7483,7 +7504,7 @@ DatabaseCatalogService manages database schema metadata and classification.
 | Method Name | Request Type | Response Type | Description |
 | ----------- | ------------ | ------------- | ------------|
 | GetDatabaseCatalog | [GetDatabaseCatalogRequest](#bytebase-v1-GetDatabaseCatalogRequest) | [DatabaseCatalog](#bytebase-v1-DatabaseCatalog) | Gets the catalog metadata for a database. Permissions required: bb.databaseCatalogs.get |
-| UpdateDatabaseCatalog | [UpdateDatabaseCatalogRequest](#bytebase-v1-UpdateDatabaseCatalogRequest) | [DatabaseCatalog](#bytebase-v1-DatabaseCatalog) | Updates catalog metadata such as classifications and labels. Permissions required: bb.databaseCatalogs.update |
+| UpdateDatabaseCatalog | [UpdateDatabaseCatalogRequest](#bytebase-v1-UpdateDatabaseCatalogRequest) | [DatabaseCatalog](#bytebase-v1-DatabaseCatalog) | Updates catalog metadata such as classifications and semantic types. Permissions required: bb.databaseCatalogs.update |
 
  
 
@@ -8739,7 +8760,7 @@ InstanceService manages database instances and their connections.
 | GetInstance | [GetInstanceRequest](#bytebase-v1-GetInstanceRequest) | [Instance](#bytebase-v1-Instance) | Gets a database instance by name. Permissions required: bb.instances.get |
 | ListInstances | [ListInstancesRequest](#bytebase-v1-ListInstancesRequest) | [ListInstancesResponse](#bytebase-v1-ListInstancesResponse) | Lists database instances, optionally within a project. Permissions required: bb.instances.list |
 | CreateInstance | [CreateInstanceRequest](#bytebase-v1-CreateInstanceRequest) | [Instance](#bytebase-v1-Instance) | Creates a new database instance. Permissions required: bb.instances.create |
-| DiscoverNeonBranches | [DiscoverNeonBranchesRequest](#bytebase-v1-DiscoverNeonBranchesRequest) | [DiscoverNeonBranchesResponse](#bytebase-v1-DiscoverNeonBranchesResponse) | Discovers Neon branches without persisting the management API key. Permissions required: bb.instances.create |
+| DiscoverNeonBranches | [DiscoverNeonBranchesRequest](#bytebase-v1-DiscoverNeonBranchesRequest) | [DiscoverNeonBranchesResponse](#bytebase-v1-DiscoverNeonBranchesResponse) | Discovers each Neon project&#39;s default branch without persisting the management API key. Permissions required: bb.instances.create |
 | ImportInstances | [ImportInstancesRequest](#bytebase-v1-ImportInstancesRequest) | [ImportInstancesResponse](#bytebase-v1-ImportInstancesResponse) | Registers instances resolved from a vendor&#39;s control plane. Synchronous; entries succeed or fail independently and successes are not rolled back. Registration does not wait for instance synchronization. Permissions required: bb.instances.create |
 | PrepareSampleProjectInstance | [PrepareSampleProjectInstanceRequest](#bytebase-v1-PrepareSampleProjectInstanceRequest) | [Instance](#bytebase-v1-Instance) | Prepares a Sample Project Instance for a project. Permissions required: bb.instances.create |
 | UpdateInstance | [UpdateInstanceRequest](#bytebase-v1-UpdateInstanceRequest) | [Instance](#bytebase-v1-Instance) | Updates a database instance. Permissions required: bb.instances.update |
@@ -8977,6 +8998,11 @@ This field is populated when syncing from the database. When empty (e.g., when p
 | without_system_versioning | [bool](#bool) |  | Whether the column of a system-versioned table is declared WITHOUT SYSTEM VERSIONING. MariaDB specific field. |
 | sparse | [bool](#bool) |  | Whether the column is SPARSE. SQL Server specific field. |
 | inherited | [bool](#bool) |  | Whether the table has the column only because a table it inherits from does. PostgreSQL specific field. |
+| not_null_constraint_name | [string](#string) |  | The name of the column&#39;s NOT NULL constraint. Empty when the column is nullable or the server catalogs no such constraint. PostgreSQL 18 and later. |
+| not_null_no_inherit | [bool](#bool) |  | Whether the column&#39;s NOT NULL constraint is NO INHERIT. PostgreSQL 18 and later. |
+| not_null_not_validated | [bool](#bool) |  | Whether the column&#39;s NOT NULL constraint is NOT VALID. PostgreSQL 18 and later. |
+| not_null_inherited | [bool](#bool) |  | Whether the table has the column&#39;s NOT NULL constraint only because a table it inherits from does. PostgreSQL 18 and later. |
+| not_null_constraint_comment | [string](#string) |  | The comment on the column&#39;s NOT NULL constraint. PostgreSQL 18 and later. |
 
 
 
@@ -9198,8 +9224,8 @@ DependencyColumn is the metadata for dependency columns.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name of the database or changelog. Format: database: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database} changelog: instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{project}/instances/{instance}/databases/{database}/changelogs/{changelog} |
-| schema | [string](#string) |  | The target schema. |
 | changelog | [string](#string) |  | The resource name of the changelog Format: instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{project}/instances/{instance}/databases/{database}/changelogs/{changelog} |
+| database | [string](#string) |  | The database whose latest synced schema is the target. Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database} |
 
 
 
@@ -9448,6 +9474,7 @@ ForeignKeyMetadata is the metadata for foreign keys.
 | not_for_replication | [bool](#bool) |  | Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field. |
 | deferrable | [bool](#bool) |  | Whether the foreign key is DEFERRABLE. PostgreSQL specific field. |
 | initially_deferred | [bool](#bool) |  | Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field. |
+| period | [bool](#bool) |  | Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18 and later. |
 
 
 
@@ -9739,9 +9766,9 @@ LinkedDatabaseMetadata is the metadata for a database link.
 When paginating, all other parameters provided to `ListDatabases` must match the call that provided the page token. |
 | filter | [string](#string) |  | Filter is used to filter databases returned in the list. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Supported filter: - environment: the environment full name in &#34;environments/{id}&#34; format, support &#34;==&#34; operator. - name: the database name, support &#34;.contains()&#34; operator. - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator. - instance: the instance full name in &#34;instances/{id}&#34; or &#34;projects/{project}/instances/{id}&#34; format, support &#34;==&#34; operator. - engine: the database engine, check Engine enum for values. Support &#34;==&#34;, &#34;in [xx]&#34;, &#34;!(in [xx])&#34; operator. - exclude_unassigned: should be &#34;true&#34; or &#34;false&#34;, will not show unassigned databases if it&#39;s true, support &#34;==&#34; operator. - table: filter by the database table, support &#34;==&#34; and &#34;.contains()&#34; operator. - labels.{key}: the database label, support &#34;==&#34; and &#34;in&#34; operators.
+Supported filter: - environment: the environment full name in &#34;environments/{id}&#34; format, support &#34;==&#34; operator. - name: the database name, support &#34;.contains()&#34; operator; or the full name in &#34;instances/{id}/databases/{name}&#34; or &#34;projects/{project}/instances/{id}/databases/{name}&#34; format, support &#34;in [xx]&#34; operator. - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator. - instance: the instance full name in &#34;instances/{id}&#34; or &#34;projects/{project}/instances/{id}&#34; format, support &#34;==&#34; operator. - engine: the database engine, check Engine enum for values. Support &#34;==&#34;, &#34;in [xx]&#34;, &#34;!(in [xx])&#34; operator. - exclude_unassigned: should be &#34;true&#34; or &#34;false&#34;, will not show unassigned databases if it&#39;s true, support &#34;==&#34; operator. - table: filter by the database table, support &#34;==&#34; and &#34;.contains()&#34; operator. - labels.{key}: the database label, support &#34;==&#34; and &#34;in&#34; operators.
 
-For example: environment == &#34;environments/{environment resource id}&#34; environment == &#34;&#34; (find databases which environment is not set) project == &#34;projects/{project resource id}&#34; instance == &#34;instances/{instance resource id}&#34; instance == &#34;projects/{project resource id}/instances/{instance resource id}&#34; name.contains(&#34;database name&#34;) engine == &#34;MYSQL&#34; engine in [&#34;MYSQL&#34;, &#34;POSTGRES&#34;] !(engine in [&#34;MYSQL&#34;, &#34;POSTGRES&#34;]) exclude_unassigned == true table == &#34;sample&#34; table.contains(&#34;sam&#34;) labels.environment == &#34;production&#34; labels.region == &#34;asia&#34; labels.region in [&#34;asia&#34;, &#34;europe&#34;]
+For example: environment == &#34;environments/{environment resource id}&#34; environment == &#34;&#34; (find databases which environment is not set) project == &#34;projects/{project resource id}&#34; instance == &#34;instances/{instance resource id}&#34; instance == &#34;projects/{project resource id}/instances/{instance resource id}&#34; name.contains(&#34;database name&#34;) name in [&#34;instances/{instance resource id}/databases/{database name}&#34;] engine == &#34;MYSQL&#34; engine in [&#34;MYSQL&#34;, &#34;POSTGRES&#34;] !(engine in [&#34;MYSQL&#34;, &#34;POSTGRES&#34;]) exclude_unassigned == true table == &#34;sample&#34; table.contains(&#34;sam&#34;) labels.environment == &#34;production&#34; labels.region == &#34;asia&#34; labels.region in [&#34;asia&#34;, &#34;europe&#34;]
 
 You can combine filter conditions like: environment == &#34;environments/prod&#34; &amp;&amp; name.contains(&#34;employee&#34;) |
 | show_deleted | [bool](#bool) |  | Show deleted database if specified. |
@@ -9787,6 +9814,26 @@ MaterializedViewMetadata is the metadata for materialized views.
 | tablespace | [string](#string) |  | The tablespace is the tablespace of a materialized view&#39;s container. Oracle specific field. |
 | partitions | [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata) | repeated | The partitions is the list of partitions of a materialized view&#39;s container. Oracle specific field. |
 | storage_parameters | [string](#string) | repeated | The storage_parameters are the materialized view&#39;s storage parameters, as TableMetadata states a table&#39;s. PostgreSQL specific field. |
+
+
+
+
+
+
+<a name="bytebase-v1-NotNullConstraintMetadata"></a>
+
+### NotNullConstraintMetadata
+NotNullConstraintMetadata is a NOT NULL constraint of a PostgreSQL 18 and
+later partition.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| column | [string](#string) |  | The column the constraint holds. |
+| name | [string](#string) |  | The name of the constraint. |
+| no_inherit | [bool](#bool) |  | Whether the constraint is NO INHERIT. |
+| not_validated | [bool](#bool) |  | Whether the constraint is NOT VALID. |
+| comment | [string](#string) |  | The comment on the constraint. |
 
 
 
@@ -10304,6 +10351,7 @@ TablePartitionMetadata is the metadata for table partitions.
 | tablespace | [string](#string) | optional | The tablespace is the tablespace a partition is explicitly assigned to. |
 | storage_parameters | [string](#string) | repeated | The storage_parameters are the partition&#39;s storage parameters, as a table&#39;s. PostgreSQL specific field. |
 | placement_policy | [string](#string) |  | The placement_policy is the name of the partition&#39;s PLACEMENT POLICY, empty when the partition follows its table&#39;s. TiDB specific field. |
+| not_null_constraints | [NotNullConstraintMetadata](#bytebase-v1-NotNullConstraintMetadata) | repeated | The NOT NULL constraints of a partition. On a column the list leaves out, the partition holds its parent&#39;s NOT NULL constraint, if any, under the parent&#39;s name. PostgreSQL 18 and later. |
 
 
 
@@ -10744,9 +10792,9 @@ Request message for listing groups.
 When paginating, all other parameters provided to `ListGroups` must match the call that provided the page token. |
 | filter | [string](#string) |  | Filter is used to filter groups returned in the list. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Supported filter: - title: the group title, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the group email, support &#34;==&#34; and &#34;.contains()&#34; operator. - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
+Supported filter: - name: the group full name in &#34;groups/{email}&#34; or &#34;groups/{id}&#34; format, support &#34;in [xx]&#34; operator. - title: the group title, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the group email, support &#34;==&#34; and &#34;.contains()&#34; operator. - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
 
-For example: title == &#34;dba&#34; email == &#34;dba@bytebase.com&#34; title.contains(&#34;dba&#34;) email.contains(&#34;dba&#34;) project == &#34;projects/sample-project&#34; You can combine filter conditions like: title.contains(&#34;dba&#34;) || email.contains(&#34;dba&#34;) |
+For example: name in [&#34;groups/dba@bytebase.com&#34;, &#34;groups/{id}&#34;] title == &#34;dba&#34; email == &#34;dba@bytebase.com&#34; title.contains(&#34;dba&#34;) email.contains(&#34;dba&#34;) project == &#34;projects/sample-project&#34; You can combine filter conditions like: title.contains(&#34;dba&#34;) || email.contains(&#34;dba&#34;) |
 
 
 
@@ -10757,6 +10805,45 @@ For example: title == &#34;dba&#34; email == &#34;dba@bytebase.com&#34; title.co
 
 ### ListGroupsResponse
 Response message for listing groups.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| groups | [Group](#bytebase-v1-Group) | repeated | The groups from the specified request. |
+| next_page_token | [string](#string) |  | A token, which can be sent as `page_token` to retrieve the next page. If this field is omitted, there are no subsequent pages. |
+
+
+
+
+
+
+<a name="bytebase-v1-SearchGroupsRequest"></a>
+
+### SearchGroupsRequest
+Request message for searching groups.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| page_size | [int32](#int32) |  | The maximum number of groups to return. The service may return fewer than this value. If unspecified, at most 10 groups will be returned. The maximum value is 1000; values above 1000 will be coerced to 1000. |
+| page_token | [string](#string) |  | A page token, received from a previous `SearchGroups` call. Provide this to retrieve the subsequent page.
+
+When paginating, all other parameters provided to `SearchGroups` must match the call that provided the page token. |
+| filter | [string](#string) |  | Filter is used to filter groups returned in the search. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
+
+Supported filter: - name: the group full name in &#34;groups/{email}&#34; or &#34;groups/{id}&#34; format, support &#34;in [xx]&#34; operator. - title: the group title, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the group email, support &#34;==&#34; and &#34;.contains()&#34; operator. - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
+
+For example: name in [&#34;groups/dba@bytebase.com&#34;, &#34;groups/{id}&#34;] title == &#34;dba&#34; email == &#34;dba@bytebase.com&#34; title.contains(&#34;dba&#34;) email.contains(&#34;dba&#34;) project == &#34;projects/sample-project&#34; You can combine filter conditions like: title.contains(&#34;dba&#34;) || email.contains(&#34;dba&#34;) |
+
+
+
+
+
+
+<a name="bytebase-v1-SearchGroupsResponse"></a>
+
+### SearchGroupsResponse
+Response message for searching groups.
 
 
 | Field | Type | Label | Description |
@@ -10817,6 +10904,7 @@ GroupService manages user groups for organizing users and permissions.
 | GetGroup | [GetGroupRequest](#bytebase-v1-GetGroupRequest) | [Group](#bytebase-v1-Group) | Gets a group by name. Group members or users with bb.groups.get permission can get the group. Permissions required: bb.groups.get OR caller is the group member |
 | BatchGetGroups | [BatchGetGroupsRequest](#bytebase-v1-BatchGetGroupsRequest) | [BatchGetGroupsResponse](#bytebase-v1-BatchGetGroupsResponse) | Gets multiple groups in a single request. Group members or users with bb.groups.get permission can get the group. One resource per requested name, in request order. The first name that does not resolve fails the whole call (AIP-231: no partial response). Permissions required: bb.groups.get OR caller is the group member |
 | ListGroups | [ListGroupsRequest](#bytebase-v1-ListGroupsRequest) | [ListGroupsResponse](#bytebase-v1-ListGroupsResponse) | Lists all groups in the workspace. Permissions required: bb.groups.list |
+| SearchGroups | [SearchGroupsRequest](#bytebase-v1-SearchGroupsRequest) | [SearchGroupsResponse](#bytebase-v1-SearchGroupsResponse) | Searches the groups the caller can read: every group with the bb.groups.get permission, otherwise the groups the caller is a member of. A group the caller cannot read is left out, as if it did not exist. Permissions required: bb.groups.get OR caller is the group member |
 | CreateGroup | [CreateGroupRequest](#bytebase-v1-CreateGroupRequest) | [Group](#bytebase-v1-Group) | Creates a new group. Permissions required: bb.groups.create |
 | UpdateGroup | [UpdateGroupRequest](#bytebase-v1-UpdateGroupRequest) | [Group](#bytebase-v1-Group) | Updates a group. Group owners or users with bb.groups.update permission can update. Permissions required: bb.groups.update OR caller is group owner When allow_missing=true, also requires: bb.groups.create |
 | DeleteGroup | [DeleteGroupRequest](#bytebase-v1-DeleteGroupRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Deletes a group. Group owners or users with bb.groups.delete permission can delete. Permissions required: bb.groups.delete OR caller is group owner |
@@ -10937,9 +11025,13 @@ MaskingExemptionPolicy is the allowlist of users who can access sensitive data.
 | members | [string](#string) | repeated | Specifies the principals who are exempt from masking. For users, the member should be: user:{email} For groups, the member should be: group:{email} For service accounts, the member should be: serviceAccount:{email} For workload identities, the member should be: workloadIdentity:{email} |
 | condition | [google.type.Expr](#google-type-Expr) |  | The condition that is associated with this exception policy instance. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec If the condition is empty, means the user can access all databases without expiration.
 
-Support variables: resource.instance_id: the instance resource id. Only support &#34;==&#34; operation. resource.database_name: the database name. Only support &#34;==&#34; operation. resource.schema_name: the schema name. Only support &#34;==&#34; operation. resource.table_name: the table name. Only support &#34;==&#34; operation. resource.column_name: the column name. Only support &#34;==&#34; operation. request.time: the expiration. Only support &#34;&lt;&#34; operation in `request.time &lt; timestamp(&#34;{ISO datetime string format}&#34;)` All variables should join with &#34;&amp;&amp;&#34; condition.
+The condition must evaluate to a bool.
 
-For example: resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; request.time &lt; timestamp(&#34;2025-04-30T11:10:39.000Z&#34;) resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; |
+Support variables: resource.instance_id: the instance resource id. resource.database_name: the database name. resource.schema_name: the schema name. resource.table_name: the table name. resource.column_name: the column name. resource.semantic_type: the column semantic type id. resource.classification_level: the classification level (integer). request.time: the request time, compared against a timestamp to set an expiration.
+
+Supported operations: ==, !=: the value equals or not equals the target. in: the value matches one of the targets. &lt;, &lt;=, &gt;, &gt;=: numeric or timestamp comparison (classification_level and request.time). &amp;&amp;, ||, !: combine conditions. String helpers such as startsWith, endsWith, contains, matches, and the CEL strings extension.
+
+For example: resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; request.time &lt; timestamp(&#34;2025-04-30T11:10:39.000Z&#34;) resource.semantic_type in [&#34;bb.email&#34;, &#34;bb.phone&#34;] &amp;&amp; resource.classification_level &gt;= 3 resource.instance_id == &#34;local&#34; &amp;&amp; resource.table_name.startsWith(&#34;user_&#34;) |
 
 
 
@@ -10972,12 +11064,13 @@ A rule that defines when and how to mask data.
 | id | [string](#string) |  | A unique identifier for the rule in UUID format. |
 | condition | [google.type.Expr](#google-type-Expr) |  | The condition for the masking rule. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Support variables: resource.environment_id: the environment resource id. resource.project_id: the project resource id. resource.instance_id: the instance resource id. resource.database_name: the database name. resource.table_name: the table name. resource.column_name: the column name. resource.classification_level: the classification level (integer).
+Support variables: resource.environment_id: the environment resource id. resource.project_id: the project resource id. resource.instance_id: the instance resource id. resource.database_name: the database name. resource.schema_name: the schema name. resource.table_name: the table name. resource.column_name: the column name. resource.semantic_type: the column semantic type id. resource.classification_level: the classification level (integer).
 
 Each variable support following operations: ==: the value equals the target. !=: the value not equals the target. in: the value matches one of the targets. !(in): the value not matches any of the targets. &lt;, &lt;=, &gt;, &gt;=: numeric comparison (classification_level only).
 
 For example: resource.environment_id == &#34;test&#34; &amp;&amp; resource.project_id == &#34;sample-project&#34; resource.instance_id == &#34;sample-instance&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; resource.table_name in [&#34;table1&#34;, &#34;table2&#34;] resource.environment_id != &#34;test&#34; || !(resource.project_id in [&#34;poject1&#34;, &#34;prject2&#34;]) resource.instance_id == &#34;sample-instance&#34; &amp;&amp; (resource.database_name == &#34;db1&#34; || resource.database_name == &#34;db2&#34;) |
-| semantic_type | [string](#string) |  | The semantic type of data to mask (e.g., &#34;SSN&#34;, &#34;EMAIL&#34;). |
+| semantic_type | [string](#string) |  | **Deprecated.** Deprecated: use algorithm instead. Retained for backward compatibility. |
+| algorithm | [Algorithm](#bytebase-v1-Algorithm) |  | The algorithm applied when condition matches. |
 
 
 
@@ -11482,9 +11575,9 @@ Destinations offered for this project&#39;s exports, at most one per provider.
 | show_deleted | [bool](#bool) |  | Show deleted projects if specified. |
 | filter | [string](#string) |  | Filter the project. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Supported filters: - name: the project name, support &#34;==&#34; and &#34;.contains()&#34; operator. - resource_id: the project id, support &#34;==&#34; and &#34;.contains()&#34; operator. - exclude_default: if not include the default project, should be &#34;true&#34; or &#34;false&#34;, support &#34;==&#34; operator. - state: check the State enum for the values, support &#34;==&#34; operator. - labels.{key}: the project label, support &#34;==&#34; and &#34;in&#34; operators.
+Supported filters: - name: the project name, support &#34;==&#34; and &#34;.contains()&#34; operator. - resource_id: the project id, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator. - exclude_default: if not include the default project, should be &#34;true&#34; or &#34;false&#34;, support &#34;==&#34; operator. - state: check the State enum for the values, support &#34;==&#34; operator. - labels.{key}: the project label, support &#34;==&#34; and &#34;in&#34; operators.
 
-For example: name == &#34;project name&#34; name.contains(&#34;project name&#34;) resource_id == &#34;project id&#34; resource_id.contains(&#34;project id&#34;) exclude_default == true state == &#34;DELETED&#34; labels.environment == &#34;production&#34; labels.tier == &#34;critical&#34; labels.environment in [&#34;staging&#34;, &#34;prod&#34;] You can combine filter conditions like: name == &#34;project name&#34; &amp;&amp; resource_id.contains(&#34;project id&#34;) name.contains(&#34;project name&#34;) || resource_id == &#34;project id&#34; labels.environment == &#34;production&#34; &amp;&amp; labels.tier == &#34;critical&#34; |
+For example: name == &#34;project name&#34; name.contains(&#34;project name&#34;) resource_id == &#34;project id&#34; resource_id in [&#34;project id 1&#34;, &#34;project id 2&#34;] resource_id.contains(&#34;project id&#34;) exclude_default == true state == &#34;DELETED&#34; labels.environment == &#34;production&#34; labels.tier == &#34;critical&#34; labels.environment in [&#34;staging&#34;, &#34;prod&#34;] You can combine filter conditions like: name == &#34;project name&#34; &amp;&amp; resource_id.contains(&#34;project id&#34;) name.contains(&#34;project name&#34;) || resource_id == &#34;project id&#34; labels.environment == &#34;production&#34; &amp;&amp; labels.tier == &#34;critical&#34; |
 | page_size | [int32](#int32) |  | The maximum number of projects to return. The service may return fewer than this value. If unspecified, at most 10 projects will be returned. The maximum value is 1000; values above 1000 will be coerced to 1000. |
 | page_token | [string](#string) |  | A page token, received from a previous `SearchProjects` call. Provide this to retrieve the subsequent page.
 
@@ -13195,9 +13288,9 @@ When paginating, all other parameters provided to `ListServiceAccounts` must mat
 | show_deleted | [bool](#bool) |  | Show deleted service accounts if specified. |
 | filter | [string](#string) |  | Filter is used to filter service accounts returned in the list. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Supported filter: - name: the service account name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the service account email, support &#34;==&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator.
+Supported filter: - name: the service account name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the service account email, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator.
 
-For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) state == &#34;DELETED&#34; email == &#34;ed@service.bytebase.com&#34; email.contains(&#34;ed&#34;) |
+For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) state == &#34;DELETED&#34; email == &#34;ed@service.bytebase.com&#34; email in [&#34;ed@service.bytebase.com&#34;] email.contains(&#34;ed&#34;) |
 
 
 
@@ -13422,6 +13515,7 @@ SheetService manages SQL scripts and saved queries.
 | ----- | ---- | ----- | ----------- |
 | feedback | [string](#string) |  | Reason the customer is canceling. Maps to Stripe&#39;s cancellation_details.feedback. Valid Stripe values: &#34;customer_service&#34;, &#34;low_quality&#34;, &#34;missing_features&#34;, &#34;switched_service&#34;, &#34;too_complex&#34;, &#34;too_expensive&#34;, &#34;unused&#34;, &#34;other&#34;. Required. |
 | comment | [string](#string) |  | Optional free-form comment. Max 500 chars (Stripe limit). |
+| etag | [string](#string) |  | Required for CLOUD. Cancel only the subscription the caller reviewed. |
 
 
 
@@ -13438,7 +13532,7 @@ SheetService manages SQL scripts and saved queries.
 | ----- | ---- | ----- | ----------- |
 | plan | [PlanType](#bytebase-v1-PlanType) |  |  |
 | interval | [BillingInterval](#bytebase-v1-BillingInterval) |  |  |
-| seats | [int32](#int32) |  |  |
+| seats | [int32](#int32) |  | Total seats, including the plan&#39;s free allowance. CLOUD bills only the excess. |
 
 
 
@@ -13464,6 +13558,37 @@ SheetService manages SQL scripts and saved queries.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | content | [bytes](#bytes) |  |  |
+
+
+
+
+
+
+<a name="bytebase-v1-FeatureGroup"></a>
+
+### FeatureGroup
+A set of features that a plan can include by name.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-v1-FeatureRequirement"></a>
+
+### FeatureRequirement
+A display hint, not an access check. Plans need not inherit each other&#39;s features.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| feature | [PlanFeature](#bytebase-v1-PlanFeature) |  |  |
+| minimum_plan | [PlanType](#bytebase-v1-PlanType) |  | First eligible upgrade target that includes this feature. |
 
 
 
@@ -13530,6 +13655,12 @@ SheetService manages SQL scripts and saved queries.
 | invoice_url | [string](#string) |  | Stripe Billing Portal URL for invoice management. |
 | cancel_at_period_end | [bool](#bool) |  | Whether the subscription is scheduled to cancel at the end of the current billing period. |
 | next_period_price | [string](#string) |  | Amount that will be charged at the next renewal, in the smallest currency unit (e.g. cents). Empty when the subscription will not renew (e.g. scheduled to cancel at period end). |
+| status | [PaymentInfo.Status](#bytebase-v1-PaymentInfo-Status) |  |  |
+| seats | [int32](#int32) |  | Effective and requested total seats, including the free allowance. Zero pending seats means there is no outstanding change. |
+| pending_seats | [int32](#int32) |  |  |
+| etag | [string](#string) |  | Pass this revision to UpdatePurchase or CancelPurchase. |
+| effective_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When a scheduled reduction or cancellation will take effect. |
+| renewal_pending | [bool](#bool) |  | The last confirmed Cloud term ended and renewal is not yet confirmed. Seats can remain active during grace, but the term no longer accepts edits. |
 
 
 
@@ -13539,13 +13670,31 @@ SheetService manages SQL scripts and saved queries.
 <a name="bytebase-v1-PlanConfig"></a>
 
 ### PlanConfig
-PlanConfig represents the configuration for all plans loaded from plan.yaml
+Shared catalog loaded from plan.yaml. These are configuration inputs, not
+the resolved entitlements returned for an individual workspace.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| plans | [PlanLimitConfig](#bytebase-v1-PlanLimitConfig) | repeated |  |
-| instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated |  |
+| plans | [PlanLimitConfig](#bytebase-v1-PlanLimitConfig) | repeated | Declaration order controls the order of purchase offers only. |
+| instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Features that can require activation of the target instance. |
+| feature_groups | [PlanConfig.FeatureGroupsEntry](#bytebase-v1-PlanConfig-FeatureGroupsEntry) | repeated | Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups. |
+
+
+
+
+
+
+<a name="bytebase-v1-PlanConfig-FeatureGroupsEntry"></a>
+
+### PlanConfig.FeatureGroupsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [FeatureGroup](#bytebase-v1-FeatureGroup) |  |  |
 
 
 
@@ -13555,15 +13704,39 @@ PlanConfig represents the configuration for all plans loaded from plan.yaml
 <a name="bytebase-v1-PlanLimitConfig"></a>
 
 ### PlanLimitConfig
-PlanLimitConfig represents a single plan&#39;s configuration
+Defaults for one plan before license overrides.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | type | [PlanType](#bytebase-v1-PlanType) |  |  |
-| maximum_instance_count | [int32](#int32) |  |  |
-| maximum_seat_count | [int32](#int32) |  |  |
-| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated |  |
+| maximum_instance_count | [int32](#int32) |  | Default registration limit: a positive instance count or -1 for unlimited. |
+| maximum_seat_count | [int32](#int32) |  | Seat limit: a positive seat count or -1 for unlimited. On CLOUD this caps the purchasable total; the base allowance is offer.free_seat_count. |
+| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Additional grants specific to this plan, such as a support entitlement. |
+| groups | [string](#string) | repeated | Named groups to include. Each feature must occur only once across all referenced groups and the plan-specific features. |
+| audit_log_retention_days | [int32](#int32) |  | Audit log visibility in days. Zero means no access, -1 means unlimited. |
+| requires_instance_activation | [bool](#bool) |  | Whether instance features require assignment when activation capacity is lower than registration capacity. |
+| offer | [PlanOffer](#bytebase-v1-PlanOffer) |  | Omit to exclude the plan from the purchase catalog. An empty offer lists the plan without enabling self-service purchase. |
+| upgrade_targets | [PlanType](#bytebase-v1-PlanType) | repeated | Eligible feature upgrades in preference order, independent of checkout. |
+| activate_all_instances | [bool](#bool) |  | Every registration is active, regardless of the stored activation bit. |
+
+
+
+
+
+
+<a name="bytebase-v1-PlanOffer"></a>
+
+### PlanOffer
+Purchase terms, independent of the features and limits a workspace receives.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| self_service_purchase | [bool](#bool) |  | Whether the plan can be purchased directly through checkout. |
+| free_seat_count | [int32](#int32) |  | Seats deducted from the purchased quantity when calculating the price. This does not increase the workspace&#39;s seat limit. |
+| price_per_seat_per_month | [int32](#int32) |  | Monthly price per billable seat in USD cents, even for annual billing. |
+| intervals | [BillingInterval](#bytebase-v1-BillingInterval) | repeated | Billing intervals offered at checkout. Self-service plans require at least one. |
 
 
 
@@ -13647,18 +13820,8 @@ PlanLimitConfig represents a single plan&#39;s configuration
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| payment_url | [string](#string) |  | If set, redirect to this Stripe Checkout URL. If empty, the update was applied directly using the existing payment method. |
+| payment_url | [string](#string) |  | If set, redirect to this Stripe Checkout URL. An empty URL does not confirm payment. Refresh the subscription to see effective capacity and GetPaymentInfo for any pending change. |
 | session_id | [string](#string) |  | Stripe Checkout Session ID. Used to verify the session after redirect. |
-
-
-
-
-
-
-<a name="bytebase-v1-StartTrialRequest"></a>
-
-### StartTrialRequest
-
 
 
 
@@ -13668,20 +13831,44 @@ PlanLimitConfig represents a single plan&#39;s configuration
 <a name="bytebase-v1-Subscription"></a>
 
 ### Subscription
-
+A workspace&#39;s subscription. Use entitlements for feature checks and limits
+rather than inferring them from the plan or the license claims below.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| plan | [PlanType](#bytebase-v1-PlanType) |  |  |
-| seats | [int32](#int32) |  |  |
-| instances | [int32](#int32) |  |  |
-| active_instances | [int32](#int32) |  |  |
-| expires_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| plan | [PlanType](#bytebase-v1-PlanType) |  | Effective plan after license validation and deployment-specific fallback. |
+| seats | [int32](#int32) |  | Effective total seats on CLOUD, otherwise the licensed seat limit. Zero or negative values use the plan default. |
+| instances | [int32](#int32) |  | Instance registration limit from the license. Only positive values override the plan default. |
+| active_instances | [int32](#int32) |  | Licensed activation limit, not the number of instances currently activated. Zero means no activation slots; a negative value means unlimited. |
+| expires_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | License expiration, retained on fallback to FREE. For Stripe-managed subscriptions, use GetPaymentInfo for the billing period instead. |
 | trialing | [bool](#bool) |  |  |
 | org_name | [string](#string) |  |  |
 | ha | [bool](#bool) |  | Whether high availability (multiple replicas) is enabled. |
-| etag | [string](#string) |  | Etag for optimistic concurrency on purchase updates. Only set in SaaS mode. |
+| entitlements | [SubscriptionEntitlements](#bytebase-v1-SubscriptionEntitlements) |  | Plan defaults with license overrides applied. Older servers may omit this field. A present but empty policy grants no features. |
+
+
+
+
+
+
+<a name="bytebase-v1-SubscriptionEntitlements"></a>
+
+### SubscriptionEntitlements
+Product access for this workspace. It does not grant the caller IAM permissions.
+Each maximum is a capacity, not current usage; -1 means unlimited.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Features included in the subscription, before any per-instance checks. |
+| instance_features | [PlanFeature](#bytebase-v1-PlanFeature) | repeated | Catalog-wide list of features subject to instance activation. Membership here does not grant access: the feature must also appear in features. |
+| maximum_seat_count | [int32](#int32) |  | Maximum number of seat-occupying users in the workspace. |
+| maximum_instance_count | [int32](#int32) |  | Maximum number of instances the workspace can register. |
+| maximum_active_instance_count | [int32](#int32) |  | Maximum number of activated instances. This can be lower than the registration limit when licenses are assigned to individual instances. |
+| audit_log_retention_days | [int32](#int32) |  | How far back audit logs are visible: 0 for no access, -1 for all history. |
+| requirements | [FeatureRequirement](#bytebase-v1-FeatureRequirement) | repeated | Suggested upgrades for features missing from this workspace. A missing entry means there is no upgrade to suggest, not that access was granted. |
+| requires_instance_activation | [bool](#bool) |  | When true, an included instance feature also requires an activated target. False means the plan skips this check or every registrable instance is covered. |
 
 
 
@@ -13698,7 +13885,7 @@ PlanLimitConfig represents a single plan&#39;s configuration
 | ----- | ---- | ----- | ----------- |
 | plan | [PlanType](#bytebase-v1-PlanType) |  |  |
 | interval | [BillingInterval](#bytebase-v1-BillingInterval) |  |  |
-| seats | [int32](#int32) |  |  |
+| seats | [int32](#int32) |  | New total seat count, not a delta. Cancel to return to the included allowance. |
 | etag | [string](#string) |  |  |
 
 
@@ -13763,6 +13950,21 @@ PlanLimitConfig represents a single plan&#39;s configuration
 | BILLING_INTERVAL_UNSPECIFIED | 0 |  |
 | MONTH | 1 |  |
 | YEAR | 2 |  |
+
+
+
+<a name="bytebase-v1-PaymentInfo-Status"></a>
+
+### PaymentInfo.Status
+Cloud billing details are available to subscription managers only.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| STATUS_UNSPECIFIED | 0 |  |
+| CHECKOUT_PENDING | 1 |  |
+| ACTIVE | 2 |  |
+| PAUSED | 3 |  |
+| CANCELED | 4 |  |
 
 
 
@@ -13846,21 +14048,22 @@ PlanFeature represents the available features in Bytebase
 | FEATURE_EMAIL_SUPPORT | 70 |  |
 | FEATURE_DEDICATED_SUPPORT_WITH_SLA | 71 |  |
 | FEATURE_SHAREPOINT_EXPORT | 72 | Upload exports to SharePoint. |
-| FEATURE_AI_SQL_REVIEW | 73 | An AI model reviews the SQL of an issue. |
+| FEATURE_AI_SQL_REVIEW | 73 | Unused: the AI SQL review needs no license. |
 
 
 
 <a name="bytebase-v1-PlanType"></a>
 
 ### PlanType
-
+Identifies a subscription plan. Enum values do not define a feature hierarchy.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |
 | PLAN_TYPE_UNSPECIFIED | 0 | Unspecified plan type. |
 | FREE | 1 | Free plan with basic features and no cost. |
-| TEAM | 2 | Team plan with collaboration features for small to medium teams. |
+| TEAM | 2 | Existing signed Team licenses only. Not available for purchase. |
 | ENTERPRISE | 3 | Enterprise plan with advanced features and dedicated support. |
+| CLOUD | 4 | Cloud seat purchases change capacity only. This plan has no feature upgrades and is not a valid self-hosted license. |
 
 
 
@@ -13901,10 +14104,9 @@ SubscriptionService manages enterprise subscriptions and licensing.
 
 | Method Name | Request Type | Response Type | Description |
 | ----------- | ------------ | ------------- | ------------|
-| GetSubscription | [GetSubscriptionRequest](#bytebase-v1-GetSubscriptionRequest) | [Subscription](#bytebase-v1-Subscription) | GetSubscription returns the current subscription. If there is no license, we will return a free plan subscription without expiration time. If there is expired license, we will return a free plan subscription with the expiration time of the expired license. |
+| GetSubscription | [GetSubscriptionRequest](#bytebase-v1-GetSubscriptionRequest) | [Subscription](#bytebase-v1-Subscription) | Returns the workspace policy. Without an active license, self-hosted workspaces use FREE and Cloud workspaces use the included CLOUD allowance. |
 | ExportVCSProviderUsers | [ExportVCSProviderUsersRequest](#bytebase-v1-ExportVCSProviderUsersRequest) | [ExportVCSProviderUsersResponse](#bytebase-v1-ExportVCSProviderUsersResponse) | Exports active VCS users as CSV. |
 | UploadLicense | [UploadLicenseRequest](#bytebase-v1-UploadLicenseRequest) | [Subscription](#bytebase-v1-Subscription) | Uploads an enterprise license (self-hosted only). |
-| StartTrial | [StartTrialRequest](#bytebase-v1-StartTrialRequest) | [Subscription](#bytebase-v1-Subscription) | StartTrial starts a free trial for an eligible SaaS workspace. |
 | CreatePurchase | [CreatePurchaseRequest](#bytebase-v1-CreatePurchaseRequest) | [PurchaseResponse](#bytebase-v1-PurchaseResponse) | CreatePurchase creates a new subscription purchase (SaaS only). Returns a Stripe Checkout URL for the user to complete payment. |
 | UpdatePurchase | [UpdatePurchaseRequest](#bytebase-v1-UpdatePurchaseRequest) | [PurchaseResponse](#bytebase-v1-PurchaseResponse) | UpdatePurchase updates an existing subscription (SaaS only). May return a Stripe Checkout URL if payment method change is needed. |
 | CancelPurchase | [CancelPurchaseRequest](#bytebase-v1-CancelPurchaseRequest) | [PurchaseResponse](#bytebase-v1-PurchaseResponse) | CancelPurchase cancels an active subscription (SaaS only). |
@@ -13986,9 +14188,9 @@ When paginating, all other parameters provided to `ListWorkloadIdentities` must 
 | show_deleted | [bool](#bool) |  | Show deleted workload identities if specified. |
 | filter | [string](#string) |  | Filter is used to filter workload identities returned in the list. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Supported filter: - name: the workload identity name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the workload identity email, support &#34;==&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator.
+Supported filter: - name: the workload identity name, support &#34;==&#34; and &#34;.contains()&#34; operator. - email: the workload identity email, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator. - state: check State enum for values, support &#34;==&#34; operator.
 
-For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) state == &#34;DELETED&#34; email == &#34;ed@workload.bytebase.com&#34; email.contains(&#34;ed&#34;) |
+For example: name == &#34;ed&#34; name.contains(&#34;ed&#34;) state == &#34;DELETED&#34; email == &#34;ed@workload.bytebase.com&#34; email in [&#34;ed@workload.bytebase.com&#34;] email.contains(&#34;ed&#34;) |
 
 
 

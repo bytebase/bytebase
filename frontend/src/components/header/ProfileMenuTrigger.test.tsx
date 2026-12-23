@@ -1,8 +1,10 @@
-import type { ReactElement } from "react";
+import { within } from "@testing-library/react";
+import type { ComponentProps, ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { WORKSPACE_ROUTE_LANDING } from "@/app/router";
+import { getLayerRoot } from "@/components/ui/layer";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 
 (
@@ -55,7 +57,7 @@ vi.mock("react-i18next", () => ({
         "settings.general.workspace.default-landing-page.go-to-sql-editor":
           "Go to SQL Editor",
         "subscription.plan.free.title": "Free",
-        "subscription.plan.team.title": "Team",
+        "subscription.plan.legacy-team.title": "Team (legacy)",
         "subscription.plan.enterprise.title": "Enterprise",
       })[key] ?? key,
   }),
@@ -84,14 +86,10 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     </div>
   ),
   DropdownMenuItem: ({
-    children,
-    onClick,
     render,
-  }: {
-    children?: ReactElement | string;
-    onClick?: () => void;
-    render?: ReactElement;
-  }) => render ?? <button onClick={onClick}>{children}</button>,
+    ...props
+  }: ComponentProps<"button"> & { render?: ReactElement }) =>
+    render ?? <button type="button" {...props} />,
   DropdownMenuSeparator: () => <div />,
   DropdownMenuSubmenu: ({ children }: { children: ReactElement[] }) => (
     <div>{children}</div>
@@ -219,6 +217,37 @@ beforeEach(async () => {
 });
 
 describe("ProfileMenuTrigger", () => {
+  test.each([null, "Alice", "alice@example.com"])(
+    "shows the profile tooltip only for overflow (truncated line: %s)",
+    async (truncated) => {
+      const { container, render, unmount } = renderIntoContainer(
+        <ProfileMenuTrigger />
+      );
+      render();
+      const menu = within(container);
+      for (const text of ["Alice", "alice@example.com"]) {
+        Object.defineProperties(menu.getByText(text), {
+          clientWidth: { value: 180 },
+          scrollWidth: { value: text === truncated ? 200 : 180 },
+        });
+      }
+      const profile = menu.getByRole("button", { name: /Alice/ });
+      await act(async () => profile.focus());
+
+      const overlay = getLayerRoot("overlay");
+      if (truncated) {
+        const tooltip = overlay.querySelector('[data-side="left"]');
+        expect(tooltip).toHaveTextContent("Alice");
+        expect(tooltip).toHaveTextContent("alice@example.com");
+      } else {
+        expect(overlay).toBeEmptyDOMElement();
+      }
+      act(() => profile.click());
+      expect(mocks.push).toHaveBeenCalledWith({ name: "account" });
+      unmount();
+    }
+  );
+
   test("expands the profile menu content instead of scrolling it", () => {
     const { container, render, unmount } = renderIntoContainer(
       <ProfileMenuTrigger size="medium" link />

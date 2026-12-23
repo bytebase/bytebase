@@ -15,6 +15,7 @@ import {
   CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME,
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
+  CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
 } from "@/utils/cel-attributes";
 import {
@@ -34,6 +35,7 @@ describe("getMaskingExemptionSelectorConfig", () => {
       CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
       CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
       CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
+      CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
       CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
     ]);
     expect([...config.factorOperatorOverrideMap]).toEqual([
@@ -49,7 +51,7 @@ describe("getMaskingExemptionSelectorConfig", () => {
       CEL_ATTRIBUTE_RESOURCE_DATABASE
     )!.length = 0;
     first.factorOperatorOverrideMap.clear();
-    expect(second.factorList).toHaveLength(5);
+    expect(second.factorList).toHaveLength(6);
     expect(
       second.factorOperatorOverrideMap.get(CEL_ATTRIBUTE_RESOURCE_DATABASE)
     ).toEqual(["_==_", "@in"]);
@@ -89,6 +91,17 @@ describe("masking exemption selector capabilities", () => {
     ).toEqual([
       'resource.database == "value"',
       'resource.database in ["value"]',
+    ]);
+    expect(
+      fields.find(
+        (field) => field.name === CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE
+      )?.templates
+    ).toEqual([
+      'resource.semantic_type == "value"',
+      'resource.semantic_type != "value"',
+      'resource.semantic_type in ["value"]',
+      '!(resource.semantic_type in ["value"])',
+      'resource.semantic_type != ""',
     ]);
   });
 });

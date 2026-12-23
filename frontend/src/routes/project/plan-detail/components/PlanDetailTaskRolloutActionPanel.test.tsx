@@ -121,6 +121,17 @@ afterEach(() => {
 });
 
 describe("Skip dialog", () => {
+  test("frames aggregate execution errors without absorbing native decisions", async () => {
+    renderPanel([]);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Task execution errors");
+    expect(alert.querySelector("li")).toHaveTextContent("No data");
+    expect(alert).toHaveClass("px-4", "py-3", "text-sm", "leading-5");
+    expect(alert.querySelectorAll("svg")).toHaveLength(1);
+    expect(confirmButton()).toBeDisabled();
+    expect(confirmButton().closest('[data-slot="alert-footer"]')).toBeNull();
+  });
+
   test.each([
     ["release", releaseTask],
     ["UIOps", sheetTask],
@@ -163,6 +174,20 @@ describe("Skip dialog", () => {
   test("a UIOps task without an issue shows the reason field but does not require it", async () => {
     renderPanel([sheetTask("db1", Task_Status.FAILED)]);
     expect(await screen.findByRole("textbox")).toBeDefined();
+    await waitFor(() => expect(confirmButton()).toHaveProperty("disabled", false));
+  });
+
+  test("submits once and prevents footer dismissal while the request is pending", async () => {
+    let resolve!: () => void;
+    mocks.batchSkipTasks.mockImplementation(() => new Promise<void>((done) => { resolve = done; }));
+    renderPanel([sheetTask("db1", Task_Status.FAILED)]);
+    await waitFor(() => expect(confirmButton()).toHaveProperty("disabled", false));
+    fireEvent.click(confirmButton());
+    fireEvent.click(confirmButton());
+    expect(mocks.batchSkipTasks).toHaveBeenCalledOnce();
+    expect(confirmButton()).toHaveProperty("disabled", true);
+    expect(screen.getByText("Close").closest("button")).toHaveProperty("disabled", true);
+    resolve();
     await waitFor(() => expect(confirmButton()).toHaveProperty("disabled", false));
   });
 });

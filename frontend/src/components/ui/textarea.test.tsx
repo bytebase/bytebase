@@ -22,7 +22,7 @@ describe("Textarea", () => {
     container.remove();
   });
 
-  test("uses an inset error focus ring when invalid", () => {
+  test("keeps keyboard focus separate from the invalid border", () => {
     act(() => {
       root.render(<Textarea aria-invalid="true" />);
     });
@@ -31,8 +31,6 @@ describe("Textarea", () => {
     expect(textarea).not.toBeNull();
     expect(textarea?.className).toContain("aria-invalid:border-error");
     expect(textarea?.className).toContain("aria-invalid:focus:border-error");
-    expect(textarea?.className).toContain("aria-invalid:focus:ring-1");
-    expect(textarea?.className).toContain("aria-invalid:focus:ring-error/30");
-    expect(textarea?.className).toContain("aria-invalid:focus:ring-inset");
+    expect(textarea).toHaveClass("border-control-outline", "focus:ring-2", "focus:ring-accent", "focus:ring-offset-1");
   });
 });

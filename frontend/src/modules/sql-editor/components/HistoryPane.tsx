@@ -13,6 +13,8 @@ import { SQL_EDITOR_QUERY_HISTORY_MODULE } from "@/app/router/handles";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import {
@@ -225,35 +227,45 @@ export function HistoryPane() {
           />
         </div>
         <div className="flex items-center gap-x-1">
-          <Button
-            appearance="secondary"
-            size="xs"
-            className="w-6 p-0 hover:bg-control-bg-hover"
-            data-copy-link-btn
-            onClick={(e) => {
-              e.stopPropagation();
-              void handleCopy(
-                buildHistoryLink(history),
-                t("sql-editor.url-copied-to-clipboard")
-              );
-            }}
-            aria-label={t("sql-editor.copy-history-link")}
+          <Tooltip
+            content={t("sql-editor.copy-history-link")}
+            render={
+              <IconButton
+                icon={Link2}
+                size="xs"
+                className="hover:bg-control-bg-hover"
+                data-copy-link-btn
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleCopy(
+                    buildHistoryLink(history),
+                    t("sql-editor.url-copied-to-clipboard")
+                  );
+                }}
+                aria-label={t("sql-editor.copy-history-link")}
+              />
+            }
           >
-            <Link2 className="size-3.5" />
-          </Button>
-          <Button
-            appearance="secondary"
-            size="xs"
-            className="w-6 p-0 hover:bg-control-bg-hover"
-            data-copy-btn
-            onClick={(e) => {
-              e.stopPropagation();
-              void handleCopy(history.statement, t("common.copied"));
-            }}
-            aria-label={t("common.copy")}
+            {null}
+          </Tooltip>
+          <Tooltip
+            content={t("common.copy-sql")}
+            render={
+              <IconButton
+                icon={Copy}
+                size="xs"
+                className="hover:bg-control-bg-hover"
+                data-copy-btn
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleCopy(history.statement, t("common.copied"));
+                }}
+                aria-label={t("common.copy-sql")}
+              />
+            }
           >
-            <Copy className="size-3.5" />
-          </Button>
+            {null}
+          </Tooltip>
         </div>
       </div>
       <HighlightLabelText
@@ -280,14 +292,14 @@ export function HistoryPane() {
             <div className="w-full flex items-center justify-between px-2 py-1.5 bg-accent/20">
               <div className="flex items-center gap-x-1.5 text-accent">
                 <Link2 className="size-3.5" />
-                <span className="text-xs font-semibold uppercase tracking-wide">
+                <span className="text-xs font-medium uppercase">
                   {t("sql-editor.opened-from-link")}
                 </span>
               </div>
               <Button
                 appearance="secondary"
                 size="xs"
-                className="w-6 p-0 text-accent hover:bg-accent/10 hover:text-accent"
+                className="w-6 p-0 text-accent hover:bg-accent/10 hover:text-main"
                 data-dismiss-linked-history
                 onClick={() => setLinkedQueryHistory(undefined)}
                 aria-label={t("common.close")}
@@ -301,7 +313,7 @@ export function HistoryPane() {
 
         {showLinkedHistory && recentHistories.length > 0 && (
           <div className="w-full flex items-center px-2 py-1.5 bg-control-bg">
-            <span className="text-xs font-semibold uppercase tracking-wide text-control-placeholder">
+            <span className="text-xs font-medium uppercase text-control-placeholder">
               {t("sql-editor.recent")}
             </span>
           </div>

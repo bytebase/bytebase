@@ -82,6 +82,8 @@ export declare type CreatePurchaseRequest = Message<"bytebase.v1.CreatePurchaseR
   interval: BillingInterval;
 
   /**
+   * Total seats, including the plan's free allowance. CLOUD bills only the excess.
+   *
    * @generated from field: int32 seats = 3;
    */
   seats: number;
@@ -99,7 +101,8 @@ export declare const CreatePurchaseRequestSchema: GenMessage<CreatePurchaseReque
 export declare type PurchaseResponse = Message<"bytebase.v1.PurchaseResponse"> & {
   /**
    * If set, redirect to this Stripe Checkout URL.
-   * If empty, the update was applied directly using the existing payment method.
+   * An empty URL does not confirm payment. Refresh the subscription to see
+   * effective capacity and GetPaymentInfo for any pending change.
    *
    * @generated from field: string payment_url = 1;
    */
@@ -174,6 +177,8 @@ export declare type UpdatePurchaseRequest = Message<"bytebase.v1.UpdatePurchaseR
   interval: BillingInterval;
 
   /**
+   * New total seat count, not a delta. Cancel to return to the included allowance.
+   *
    * @generated from field: int32 seats = 3;
    */
   seats: number;
@@ -210,6 +215,13 @@ export declare type CancelPurchaseRequest = Message<"bytebase.v1.CancelPurchaseR
    * @generated from field: string comment = 2;
    */
   comment: string;
+
+  /**
+   * Required for CLOUD. Cancel only the subscription the caller reviewed.
+   *
+   * @generated from field: string etag = 3;
+   */
+  etag: string;
 };
 
 /**
@@ -277,6 +289,46 @@ export declare type PaymentInfo = Message<"bytebase.v1.PaymentInfo"> & {
    * @generated from field: string next_period_price = 7;
    */
   nextPeriodPrice: string;
+
+  /**
+   * @generated from field: bytebase.v1.PaymentInfo.Status status = 8;
+   */
+  status: PaymentInfo_Status;
+
+  /**
+   * Effective and requested total seats, including the free allowance.
+   * Zero pending seats means there is no outstanding change.
+   *
+   * @generated from field: int32 seats = 9;
+   */
+  seats: number;
+
+  /**
+   * @generated from field: int32 pending_seats = 10;
+   */
+  pendingSeats: number;
+
+  /**
+   * Pass this revision to UpdatePurchase or CancelPurchase.
+   *
+   * @generated from field: string etag = 11;
+   */
+  etag: string;
+
+  /**
+   * When a scheduled reduction or cancellation will take effect.
+   *
+   * @generated from field: google.protobuf.Timestamp effective_time = 12;
+   */
+  effectiveTime?: Timestamp | undefined;
+
+  /**
+   * The last confirmed Cloud term ended and renewal is not yet confirmed.
+   * Seats can remain active during grace, but the term no longer accepts edits.
+   *
+   * @generated from field: bool renewal_pending = 13;
+   */
+  renewalPending: boolean;
 };
 
 /**
@@ -284,6 +336,43 @@ export declare type PaymentInfo = Message<"bytebase.v1.PaymentInfo"> & {
  * Use `create(PaymentInfoSchema)` to create a new message.
  */
 export declare const PaymentInfoSchema: GenMessage<PaymentInfo>;
+
+/**
+ * Cloud billing details are available to subscription managers only.
+ *
+ * @generated from enum bytebase.v1.PaymentInfo.Status
+ */
+export enum PaymentInfo_Status {
+  /**
+   * @generated from enum value: STATUS_UNSPECIFIED = 0;
+   */
+  STATUS_UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: CHECKOUT_PENDING = 1;
+   */
+  CHECKOUT_PENDING = 1,
+
+  /**
+   * @generated from enum value: ACTIVE = 2;
+   */
+  ACTIVE = 2,
+
+  /**
+   * @generated from enum value: PAUSED = 3;
+   */
+  PAUSED = 3,
+
+  /**
+   * @generated from enum value: CANCELED = 4;
+   */
+  CANCELED = 4,
+}
+
+/**
+ * Describes the enum bytebase.v1.PaymentInfo.Status.
+ */
+export declare const PaymentInfo_StatusSchema: GenEnum<PaymentInfo_Status>;
 
 /**
  * @generated from message bytebase.v1.PurchasePlan
@@ -477,30 +566,47 @@ export declare type ListPurchasePlansResponse = Message<"bytebase.v1.ListPurchas
 export declare const ListPurchasePlansResponseSchema: GenMessage<ListPurchasePlansResponse>;
 
 /**
+ * A workspace's subscription. Use entitlements for feature checks and limits
+ * rather than inferring them from the plan or the license claims below.
+ *
  * @generated from message bytebase.v1.Subscription
  */
 export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
   /**
+   * Effective plan after license validation and deployment-specific fallback.
+   *
    * @generated from field: bytebase.v1.PlanType plan = 1;
    */
   plan: PlanType;
 
   /**
+   * Effective total seats on CLOUD, otherwise the licensed seat limit.
+   * Zero or negative values use the plan default.
+   *
    * @generated from field: int32 seats = 2;
    */
   seats: number;
 
   /**
+   * Instance registration limit from the license. Only positive values override
+   * the plan default.
+   *
    * @generated from field: int32 instances = 3;
    */
   instances: number;
 
   /**
+   * Licensed activation limit, not the number of instances currently activated.
+   * Zero means no activation slots; a negative value means unlimited.
+   *
    * @generated from field: int32 active_instances = 4;
    */
   activeInstances: number;
 
   /**
+   * License expiration, retained on fallback to FREE. For Stripe-managed
+   * subscriptions, use GetPaymentInfo for the billing period instead.
+   *
    * @generated from field: google.protobuf.Timestamp expires_time = 5;
    */
   expiresTime?: Timestamp | undefined;
@@ -523,11 +629,12 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
   ha: boolean;
 
   /**
-   * Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
+   * Plan defaults with license overrides applied. Older servers may omit this
+   * field. A present but empty policy grants no features.
    *
-   * @generated from field: string etag = 9;
+   * @generated from field: bytebase.v1.SubscriptionEntitlements entitlements = 10;
    */
-  etag: string;
+  entitlements?: SubscriptionEntitlements | undefined;
 };
 
 /**
@@ -537,20 +644,131 @@ export declare type Subscription = Message<"bytebase.v1.Subscription"> & {
 export declare const SubscriptionSchema: GenMessage<Subscription>;
 
 /**
- * PlanConfig represents the configuration for all plans loaded from plan.yaml
+ * Product access for this workspace. It does not grant the caller IAM permissions.
+ * Each maximum is a capacity, not current usage; -1 means unlimited.
+ *
+ * @generated from message bytebase.v1.SubscriptionEntitlements
+ */
+export declare type SubscriptionEntitlements = Message<"bytebase.v1.SubscriptionEntitlements"> & {
+  /**
+   * Features included in the subscription, before any per-instance checks.
+   *
+   * @generated from field: repeated bytebase.v1.PlanFeature features = 1;
+   */
+  features: PlanFeature[];
+
+  /**
+   * Catalog-wide list of features subject to instance activation. Membership
+   * here does not grant access: the feature must also appear in features.
+   *
+   * @generated from field: repeated bytebase.v1.PlanFeature instance_features = 2;
+   */
+  instanceFeatures: PlanFeature[];
+
+  /**
+   * Maximum number of seat-occupying users in the workspace.
+   *
+   * @generated from field: int32 maximum_seat_count = 3;
+   */
+  maximumSeatCount: number;
+
+  /**
+   * Maximum number of instances the workspace can register.
+   *
+   * @generated from field: int32 maximum_instance_count = 4;
+   */
+  maximumInstanceCount: number;
+
+  /**
+   * Maximum number of activated instances. This can be lower than the
+   * registration limit when licenses are assigned to individual instances.
+   *
+   * @generated from field: int32 maximum_active_instance_count = 5;
+   */
+  maximumActiveInstanceCount: number;
+
+  /**
+   * How far back audit logs are visible: 0 for no access, -1 for all history.
+   *
+   * @generated from field: int32 audit_log_retention_days = 6;
+   */
+  auditLogRetentionDays: number;
+
+  /**
+   * Suggested upgrades for features missing from this workspace. A missing
+   * entry means there is no upgrade to suggest, not that access was granted.
+   *
+   * @generated from field: repeated bytebase.v1.FeatureRequirement requirements = 7;
+   */
+  requirements: FeatureRequirement[];
+
+  /**
+   * When true, an included instance feature also requires an activated target.
+   * False means the plan skips this check or every registrable instance is covered.
+   *
+   * @generated from field: bool requires_instance_activation = 8;
+   */
+  requiresInstanceActivation: boolean;
+};
+
+/**
+ * Describes the message bytebase.v1.SubscriptionEntitlements.
+ * Use `create(SubscriptionEntitlementsSchema)` to create a new message.
+ */
+export declare const SubscriptionEntitlementsSchema: GenMessage<SubscriptionEntitlements>;
+
+/**
+ * A display hint, not an access check. Plans need not inherit each other's features.
+ *
+ * @generated from message bytebase.v1.FeatureRequirement
+ */
+export declare type FeatureRequirement = Message<"bytebase.v1.FeatureRequirement"> & {
+  /**
+   * @generated from field: bytebase.v1.PlanFeature feature = 1;
+   */
+  feature: PlanFeature;
+
+  /**
+   * First eligible upgrade target that includes this feature.
+   *
+   * @generated from field: bytebase.v1.PlanType minimum_plan = 2;
+   */
+  minimumPlan: PlanType;
+};
+
+/**
+ * Describes the message bytebase.v1.FeatureRequirement.
+ * Use `create(FeatureRequirementSchema)` to create a new message.
+ */
+export declare const FeatureRequirementSchema: GenMessage<FeatureRequirement>;
+
+/**
+ * Shared catalog loaded from plan.yaml. These are configuration inputs, not
+ * the resolved entitlements returned for an individual workspace.
  *
  * @generated from message bytebase.v1.PlanConfig
  */
 export declare type PlanConfig = Message<"bytebase.v1.PlanConfig"> & {
   /**
+   * Declaration order controls the order of purchase offers only.
+   *
    * @generated from field: repeated bytebase.v1.PlanLimitConfig plans = 1;
    */
   plans: PlanLimitConfig[];
 
   /**
+   * Features that can require activation of the target instance.
+   *
    * @generated from field: repeated bytebase.v1.PlanFeature instance_features = 2;
    */
   instanceFeatures: PlanFeature[];
+
+  /**
+   * Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups.
+   *
+   * @generated from field: map<string, bytebase.v1.FeatureGroup> feature_groups = 3;
+   */
+  featureGroups: { [key: string]: FeatureGroup };
 };
 
 /**
@@ -560,7 +778,25 @@ export declare type PlanConfig = Message<"bytebase.v1.PlanConfig"> & {
 export declare const PlanConfigSchema: GenMessage<PlanConfig>;
 
 /**
- * PlanLimitConfig represents a single plan's configuration
+ * A set of features that a plan can include by name.
+ *
+ * @generated from message bytebase.v1.FeatureGroup
+ */
+export declare type FeatureGroup = Message<"bytebase.v1.FeatureGroup"> & {
+  /**
+   * @generated from field: repeated bytebase.v1.PlanFeature features = 1;
+   */
+  features: PlanFeature[];
+};
+
+/**
+ * Describes the message bytebase.v1.FeatureGroup.
+ * Use `create(FeatureGroupSchema)` to create a new message.
+ */
+export declare const FeatureGroupSchema: GenMessage<FeatureGroup>;
+
+/**
+ * Defaults for one plan before license overrides.
  *
  * @generated from message bytebase.v1.PlanLimitConfig
  */
@@ -571,19 +807,71 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
   type: PlanType;
 
   /**
+   * Default registration limit: a positive instance count or -1 for unlimited.
+   *
    * @generated from field: int32 maximum_instance_count = 2;
    */
   maximumInstanceCount: number;
 
   /**
+   * Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+   * caps the purchasable total; the base allowance is offer.free_seat_count.
+   *
    * @generated from field: int32 maximum_seat_count = 3;
    */
   maximumSeatCount: number;
 
   /**
+   * Additional grants specific to this plan, such as a support entitlement.
+   *
    * @generated from field: repeated bytebase.v1.PlanFeature features = 4;
    */
   features: PlanFeature[];
+
+  /**
+   * Named groups to include. Each feature must occur only once across all
+   * referenced groups and the plan-specific features.
+   *
+   * @generated from field: repeated string groups = 5;
+   */
+  groups: string[];
+
+  /**
+   * Audit log visibility in days. Zero means no access, -1 means unlimited.
+   *
+   * @generated from field: int32 audit_log_retention_days = 6;
+   */
+  auditLogRetentionDays: number;
+
+  /**
+   * Whether instance features require assignment when activation capacity
+   * is lower than registration capacity.
+   *
+   * @generated from field: bool requires_instance_activation = 7;
+   */
+  requiresInstanceActivation: boolean;
+
+  /**
+   * Omit to exclude the plan from the purchase catalog. An empty offer lists
+   * the plan without enabling self-service purchase.
+   *
+   * @generated from field: bytebase.v1.PlanOffer offer = 8;
+   */
+  offer?: PlanOffer | undefined;
+
+  /**
+   * Eligible feature upgrades in preference order, independent of checkout.
+   *
+   * @generated from field: repeated bytebase.v1.PlanType upgrade_targets = 9;
+   */
+  upgradeTargets: PlanType[];
+
+  /**
+   * Every registration is active, regardless of the stored activation bit.
+   *
+   * @generated from field: bool activate_all_instances = 11;
+   */
+  activateAllInstances: boolean;
 };
 
 /**
@@ -593,16 +881,46 @@ export declare type PlanLimitConfig = Message<"bytebase.v1.PlanLimitConfig"> & {
 export declare const PlanLimitConfigSchema: GenMessage<PlanLimitConfig>;
 
 /**
- * @generated from message bytebase.v1.StartTrialRequest
+ * Purchase terms, independent of the features and limits a workspace receives.
+ *
+ * @generated from message bytebase.v1.PlanOffer
  */
-export declare type StartTrialRequest = Message<"bytebase.v1.StartTrialRequest"> & {
+export declare type PlanOffer = Message<"bytebase.v1.PlanOffer"> & {
+  /**
+   * Whether the plan can be purchased directly through checkout.
+   *
+   * @generated from field: bool self_service_purchase = 1;
+   */
+  selfServicePurchase: boolean;
+
+  /**
+   * Seats deducted from the purchased quantity when calculating the price.
+   * This does not increase the workspace's seat limit.
+   *
+   * @generated from field: int32 free_seat_count = 2;
+   */
+  freeSeatCount: number;
+
+  /**
+   * Monthly price per billable seat in USD cents, even for annual billing.
+   *
+   * @generated from field: int32 price_per_seat_per_month = 3;
+   */
+  pricePerSeatPerMonth: number;
+
+  /**
+   * Billing intervals offered at checkout. Self-service plans require at least one.
+   *
+   * @generated from field: repeated bytebase.v1.BillingInterval intervals = 4;
+   */
+  intervals: BillingInterval[];
 };
 
 /**
- * Describes the message bytebase.v1.StartTrialRequest.
- * Use `create(StartTrialRequestSchema)` to create a new message.
+ * Describes the message bytebase.v1.PlanOffer.
+ * Use `create(PlanOfferSchema)` to create a new message.
  */
-export declare const StartTrialRequestSchema: GenMessage<StartTrialRequest>;
+export declare const PlanOfferSchema: GenMessage<PlanOffer>;
 
 /**
  * @generated from enum bytebase.v1.BillingInterval
@@ -630,6 +948,8 @@ export enum BillingInterval {
 export declare const BillingIntervalSchema: GenEnum<BillingInterval>;
 
 /**
+ * Identifies a subscription plan. Enum values do not define a feature hierarchy.
+ *
  * @generated from enum bytebase.v1.PlanType
  */
 export enum PlanType {
@@ -648,7 +968,7 @@ export enum PlanType {
   FREE = 1,
 
   /**
-   * Team plan with collaboration features for small to medium teams.
+   * Existing signed Team licenses only. Not available for purchase.
    *
    * @generated from enum value: TEAM = 2;
    */
@@ -660,6 +980,14 @@ export enum PlanType {
    * @generated from enum value: ENTERPRISE = 3;
    */
   ENTERPRISE = 3,
+
+  /**
+   * Cloud seat purchases change capacity only. This plan has no feature
+   * upgrades and is not a valid self-hosted license.
+   *
+   * @generated from enum value: CLOUD = 4;
+   */
+  CLOUD = 4,
 }
 
 /**
@@ -1050,9 +1378,10 @@ export enum PlanFeature {
   FEATURE_SHAREPOINT_EXPORT = 72,
 
   /**
-   * An AI model reviews the SQL of an issue.
+   * Unused: the AI SQL review needs no license.
    *
-   * @generated from enum value: FEATURE_AI_SQL_REVIEW = 73;
+   * @generated from enum value: FEATURE_AI_SQL_REVIEW = 73 [deprecated = true];
+   * @deprecated
    */
   FEATURE_AI_SQL_REVIEW = 73,
 }
@@ -1069,9 +1398,8 @@ export declare const PlanFeatureSchema: GenEnum<PlanFeature>;
  */
 export declare const SubscriptionService: GenService<{
   /**
-   * GetSubscription returns the current subscription.
-   * If there is no license, we will return a free plan subscription without expiration time.
-   * If there is expired license, we will return a free plan subscription with the expiration time of the expired license.
+   * Returns the workspace policy. Without an active license, self-hosted
+   * workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
    *
    * @generated from rpc bytebase.v1.SubscriptionService.GetSubscription
    */
@@ -1098,16 +1426,6 @@ export declare const SubscriptionService: GenService<{
   uploadLicense: {
     methodKind: "unary";
     input: typeof UploadLicenseRequestSchema;
-    output: typeof SubscriptionSchema;
-  },
-  /**
-   * StartTrial starts a free trial for an eligible SaaS workspace.
-   *
-   * @generated from rpc bytebase.v1.SubscriptionService.StartTrial
-   */
-  startTrial: {
-    methodKind: "unary";
-    input: typeof StartTrialRequestSchema;
     output: typeof SubscriptionSchema;
   },
   /**

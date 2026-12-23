@@ -15,8 +15,6 @@ func TestSchemaAndDataUpdate(t *testing.T) {
 	a := require.New(t)
 	ctl, ctx := startProject(context.Background(), t)
 	database := ctl.createTestDatabase(ctx, t)
-	emptySchema, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{Name: database.Name + "/schema"}))
-	a.NoError(err)
 
 	// Create an issue that updates database schema.
 	ctl.changeDatabase(ctx, t, ctl.project, database, migrationStatement1)
@@ -25,13 +23,6 @@ func TestSchemaAndDataUpdate(t *testing.T) {
 	schema, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{Name: database.Name + "/schema"}))
 	a.NoError(err)
 	a.Equal(wantBookSchema, schema.Msg.Schema)
-	diff, err := ctl.databaseServiceClient.DiffSchema(ctx, connect.NewRequest(&v1pb.DiffSchemaRequest{
-		Name:   database.Name,
-		Target: &v1pb.DiffSchemaRequest_Schema{Schema: emptySchema.Msg.Schema},
-	}))
-	a.NoError(err)
-	a.Contains(diff.Msg.Diff, "DROP")
-	a.Contains(diff.Msg.Diff, "book")
 
 	// Create an issue that updates database data.
 	ctl.changeDatabase(ctx, t, ctl.project, database, dataUpdateStatement)
@@ -53,6 +44,15 @@ func TestSchemaAndDataUpdate(t *testing.T) {
 	a.Equal(wantBookSchema, changelogs[1].Schema)
 	// Third changelog should be the baseline
 	a.Equal(v1pb.Changelog_DONE, changelogs[2].Status)
+
+	// Roll the schema back to the baseline, which predates the book table.
+	diff, err := ctl.databaseServiceClient.DiffSchema(ctx, connect.NewRequest(&v1pb.DiffSchemaRequest{
+		Name:   database.Name,
+		Target: &v1pb.DiffSchemaRequest_Changelog{Changelog: changelogs[2].Name},
+	}))
+	a.NoError(err)
+	a.Contains(diff.Msg.Diff, "DROP")
+	a.Contains(diff.Msg.Diff, "book")
 
 	getResp, err := ctl.changelogServiceClient.GetChangelog(ctx, connect.NewRequest(&v1pb.GetChangelogRequest{
 		Name: changelogs[0].Name,

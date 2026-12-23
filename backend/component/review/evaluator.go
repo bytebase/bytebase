@@ -7,7 +7,9 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"time"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/google/cel-go/cel"
 	celtypes "github.com/google/cel-go/common/types"
 	"github.com/pkg/errors"
@@ -20,10 +22,22 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
+)
+
+const (
+	approvalSweepInterval = 5 * time.Minute
+	// approvalSweepWindow bounds the sweep to recently active issues, so that it
+	// stops retrying a finding that always fails and never starts the rollout of
+	// a long-abandoned issue.
+	approvalSweepWindow = 24 * time.Hour
+	// approvalSweepGrace leaves a just changed issue to the request or event
+	// that is still handling it: acting first could create the rollout before
+	// the request starts the AI review, which would then be skipped.
+	approvalSweepGrace = time.Minute
 )
 
 // Runner is the runner for finding approval templates for issues.
@@ -32,6 +46,7 @@ type Runner struct {
 	bus            *bus.Bus
 	webhookManager *webhook.Manager
 	licenseService *enterprise.LicenseService
+	sweepInterval  time.Duration
 }
 
 // NewRunner creates a new runner.
@@ -41,13 +56,17 @@ func NewRunner(store *store.Store, bus *bus.Bus, webhookManager *webhook.Manager
 		bus:            bus,
 		webhookManager: webhookManager,
 		licenseService: licenseService,
+		sweepInterval:  approvalSweepInterval,
 	}
 }
 
-// Run runs the runner.
+// Run finds approval templates as events arrive. Events live in memory, so a
+// periodic sweep picks up the issues whose event was dropped or lost.
 func (r *Runner) Run(ctx context.Context, wg *sync.WaitGroup) {
 	defer wg.Done()
-	slog.Debug("Approval runner started (event-driven)")
+	ticker := time.NewTicker(r.sweepInterval)
+	defer ticker.Stop()
+	slog.Debug("Approval runner started", slog.Duration("sweepInterval", r.sweepInterval))
 
 	for {
 		select {
@@ -57,9 +76,29 @@ func (r *Runner) Run(ctx context.Context, wg *sync.WaitGroup) {
 				continue
 			}
 			r.processIssue(ctx, ref)
+		case <-ticker.C:
+			if err := r.licenseService.CheckReplicaLimit(ctx); err != nil {
+				slog.Debug("Approval sweep skipped due to HA license restriction", log.BBError(err))
+				continue
+			}
+			r.sweep(ctx)
 		case <-ctx.Done():
 			return
 		}
+	}
+}
+
+// sweep is safe to run on several replicas at once: only the one that commits
+// the approval finding notifies the approvers.
+func (r *Runner) sweep(ctx context.Context) {
+	now := time.Now()
+	refs, err := r.store.ListIssuesAwaitingApprovalFinding(ctx, now.Add(-approvalSweepWindow), now.Add(-approvalSweepGrace))
+	if err != nil {
+		slog.Error("failed to list issues awaiting approval finding", log.BBError(err))
+		return
+	}
+	for _, ref := range refs {
+		r.processIssue(ctx, bus.IssueRef{ProjectID: ref.ProjectID, UID: ref.UID})
 	}
 }
 
@@ -460,30 +499,6 @@ func unfoldSpecTargets(ctx context.Context, stores *store.Store, specs []*storep
 		}
 		return nil
 	}
-	getDatabase := func(target string) (*store.DatabaseMessage, error) {
-		targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to parse database target %q", target)
-		}
-		if targetProjectID != nil && *targetProjectID != projectID {
-			return nil, errors.Errorf("database target %q does not belong to project %q", target, projectID)
-		}
-		databases, err := stores.ListDatabases(ctx, &store.FindDatabaseMessage{
-			ProjectID:    &projectID,
-			InstanceID:   &instanceID,
-			DatabaseName: &databaseName,
-		})
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to get database %q", target)
-		}
-		if len(databases) == 0 {
-			return nil, errors.Errorf("database %q not found", target)
-		}
-		if databases[0].ResourceName() != target {
-			return nil, errors.Errorf("database target %q is not canonical for its instance", target)
-		}
-		return databases[0], nil
-	}
 
 	var targets []specTarget
 	appendTargets := func(dbTargets []string, sheetSha256 string) error {
@@ -499,10 +514,32 @@ func unfoldSpecTargets(ctx context.Context, stores *store.Store, specs []*storep
 		if err != nil {
 			return err
 		}
+		keys := make([]store.DatabaseKey, 0, len(unfolded))
 		for _, target := range unfolded {
-			db, err := getDatabase(target)
+			targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target)
 			if err != nil {
-				return err
+				return errors.Wrapf(err, "failed to parse database target %q", target)
+			}
+			if targetProjectID != nil && *targetProjectID != projectID {
+				return errors.Errorf("database target %q does not belong to project %q", target, projectID)
+			}
+			keys = append(keys, store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseName})
+		}
+		databases, err := stores.ListDatabases(ctx, &store.FindDatabaseMessage{ProjectID: &projectID, Keys: &keys})
+		if err != nil {
+			return errors.Wrap(err, "failed to list target databases")
+		}
+		databaseByKey := make(map[store.DatabaseKey]*store.DatabaseMessage, len(databases))
+		for _, database := range databases {
+			databaseByKey[store.DatabaseKey{InstanceID: database.InstanceID, DatabaseName: database.DatabaseName}] = database
+		}
+		for i, target := range unfolded {
+			db := databaseByKey[keys[i]]
+			if db == nil {
+				return errors.Errorf("database %q not found", target)
+			}
+			if db.ResourceName() != target {
+				return errors.Errorf("database target %q is not canonical for its instance", target)
 			}
 			targets = append(targets, specTarget{
 				database:    db,
@@ -713,9 +750,10 @@ func buildCELVariablesForDatabaseChange(ctx context.Context, stores *store.Store
 	statementTypeCache := map[statementTypeKey][]storepb.StatementType{}
 
 	var celVarsList []map[string]any
+	statements := map[string]string{"": ""}
 	for _, target := range targets {
-		taskStatement := ""
-		if target.sheetSha256 != "" {
+		taskStatement, ok := statements[target.sheetSha256]
+		if !ok {
 			sheet, err := stores.GetSheetFull(ctx, target.sheetSha256)
 			if err != nil {
 				return nil, approvalInputVersion, true, errors.Wrapf(err, "failed to get statement in sheet %v", target.sheetSha256)
@@ -724,6 +762,7 @@ func buildCELVariablesForDatabaseChange(ctx context.Context, stores *store.Store
 				return nil, approvalInputVersion, true, errors.Errorf("sheet %v not found", target.sheetSha256)
 			}
 			taskStatement = sheet.Statement
+			statements[target.sheetSha256] = taskStatement
 		}
 
 		environmentID := ""
@@ -996,7 +1035,7 @@ func buildCELVariablesForAccessGrantPayload(ctx context.Context, stores *store.S
 		// failure (parser error, unsupported engine, empty query) we
 		// emit one vars map without schema/table — rules keyed on
 		// db_engine / database_name / env still get to evaluate.
-		var resources []parserbase.SchemaResource
+		var resources []omnianalysis.ColumnResource
 		if statement != "" {
 			resources, err = export.GetResources(ctx, stores, instance, database.DatabaseName, statement)
 			if err != nil {
@@ -1143,14 +1182,7 @@ func statementTypesFromParser(engine storepb.Engine, statement string) []storepb
 	if statement == "" || len(statement) > common.MaxSheetCheckSize {
 		return nil
 	}
-	stmts, err := parserbase.ParseStatements(engine, statement)
-	if err != nil {
-		return nil
-	}
-	if len(stmts) == 0 {
-		return nil
-	}
-	statementTypes, err := parserbase.GetStatementTypes(engine, stmts)
+	statementTypes, err := parser.StatementTypes(engine, statement)
 	if err != nil {
 		return nil
 	}

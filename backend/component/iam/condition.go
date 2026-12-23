@@ -22,7 +22,7 @@ func conditionScopesResources(expression string) (bool, error) {
 	if expression == "" {
 		return false, nil
 	}
-	e, err := cel.NewEnv(common.IAMPolicyConditionCELAttributes...)
+	e, err := common.IAMConditionCELEnv()
 	if err != nil {
 		return false, errors.Wrapf(err, "failed to new cel env")
 	}

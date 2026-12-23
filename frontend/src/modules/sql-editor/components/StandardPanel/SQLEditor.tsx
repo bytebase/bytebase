@@ -43,7 +43,11 @@ import { monacoThemeName } from "../theme/derive";
 import { useActiveSQLEditorTheme } from "../theme/useActiveSQLEditorTheme";
 import { computeAppendedSelection } from "./appendSelection";
 import { SqlEditorTargetRegistrationContext } from "./sqlEditorAgentTarget";
-import { activeSQLEditorRef, activeStatementRef } from "./state";
+import {
+  activeSQLEditorRef,
+  activeStatementRef,
+  registerSQLEditorFocusTarget,
+} from "./state";
 import { UploadFileButton } from "./UploadFileButton";
 
 const AI_ACTIONS: readonly ChatAction[] = [
@@ -217,7 +221,14 @@ export function SQLEditor({ onExecute }: SQLEditorProps) {
   // ----- onReady: register Monaco actions + commands -----
   const registerNativeTarget = useContext(SqlEditorTargetRegistrationContext);
   const unregisterNativeTargetRef = useRef<(() => void) | undefined>(undefined);
-  useLayoutEffect(() => () => unregisterNativeTargetRef.current?.(), []);
+  const unregisterFocusTargetRef = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(
+    () => () => {
+      unregisterNativeTargetRef.current?.();
+      unregisterFocusTargetRef.current?.();
+    },
+    []
+  );
   const handleReady = useCallback(
     (m: MonacoModule, editor: IStandaloneCodeEditor) => {
       monacoRef.current = m;
@@ -225,6 +236,10 @@ export function SQLEditor({ onExecute }: SQLEditorProps) {
       setMonacoState(m);
       setEditorState(editor);
       activeSQLEditorRef.value = editor;
+      unregisterFocusTargetRef.current?.();
+      unregisterFocusTargetRef.current = tabId
+        ? registerSQLEditorFocusTarget(tabId, editor)
+        : undefined;
       unregisterNativeTargetRef.current?.();
       unregisterNativeTargetRef.current =
         tabId && registerNativeTarget
@@ -366,8 +381,10 @@ export function SQLEditor({ onExecute }: SQLEditorProps) {
   // Clear the global refs on unmount.
   useEffect(() => {
     return () => {
-      activeSQLEditorRef.value = undefined;
-      activeStatementRef.value = "";
+      if (activeSQLEditorRef.value === editorRef.current) {
+        activeSQLEditorRef.value = undefined;
+        activeStatementRef.value = "";
+      }
     };
   }, []);
 

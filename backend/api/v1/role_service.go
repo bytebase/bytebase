@@ -11,7 +11,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
-	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -23,15 +22,13 @@ import (
 type RoleService struct {
 	v1connect.UnimplementedRoleServiceHandler
 	store          *store.Store
-	iamManager     *iam.Manager
 	licenseService *enterprise.LicenseService
 }
 
 // NewRoleService returns a new instance of the role service.
-func NewRoleService(store *store.Store, iamManager *iam.Manager, licenseService *enterprise.LicenseService) *RoleService {
+func NewRoleService(store *store.Store, licenseService *enterprise.LicenseService) *RoleService {
 	return &RoleService{
 		store:          store,
-		iamManager:     iamManager,
 		licenseService: licenseService,
 	}
 }
@@ -75,7 +72,7 @@ func (*RoleService) getBuildinRole(roleID string) *store.RoleMessage {
 func (s *RoleService) CreateRole(ctx context.Context, req *connect.Request[v1pb.CreateRoleRequest]) (*connect.Response[v1pb.Role], error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_CUSTOM_ROLES); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 
 	if predefinedRole := s.getBuildinRole(req.Msg.RoleId); predefinedRole != nil {
@@ -113,9 +110,6 @@ func (s *RoleService) CreateRole(ctx context.Context, req *connect.Request[v1pb.
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create role"))
 	}
-	if err := s.iamManager.ReloadCache(ctx); err != nil {
-		return nil, err
-	}
 	return connect.NewResponse(convertToRole(roleMessage)), nil
 }
 
@@ -123,7 +117,7 @@ func (s *RoleService) CreateRole(ctx context.Context, req *connect.Request[v1pb.
 func (s *RoleService) UpdateRole(ctx context.Context, req *connect.Request[v1pb.UpdateRoleRequest]) (*connect.Response[v1pb.Role], error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_CUSTOM_ROLES); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 	if req.Msg.UpdateMask == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("update_mask must be set"))
@@ -182,9 +176,6 @@ func (s *RoleService) UpdateRole(ctx context.Context, req *connect.Request[v1pb.
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update role"))
 	}
-	if err := s.iamManager.ReloadCache(ctx); err != nil {
-		return nil, err
-	}
 	return connect.NewResponse(convertToRole(roleMessage)), nil
 }
 
@@ -228,9 +219,6 @@ func (s *RoleService) DeleteRole(ctx context.Context, req *connect.Request[v1pb.
 
 	if err := s.store.DeleteRole(ctx, workspaceID, roleID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete role"))
-	}
-	if err := s.iamManager.ReloadCache(ctx); err != nil {
-		return nil, err
 	}
 	return connect.NewResponse(&emptypb.Empty{}), nil
 }

@@ -429,9 +429,7 @@ beforeEach(async () => {
     classification: "",
   });
   mocks.getTableCatalog.mockReset();
-  mocks.getTableCatalog.mockReturnValue({
-    classification: "",
-  });
+  mocks.getTableCatalog.mockReturnValue({});
   mocks.getOrFetchSettingByName.mockReset();
   mocks.getSettingByName.mockReset();
   mocks.getSettingByName.mockReturnValue(undefined);
@@ -503,7 +501,6 @@ describe("DatabaseOverviewPanel", () => {
       expect.arrayContaining([
         "common.schema",
         "common.name",
-        "database.classification.self",
         "database.partitioned",
         "database.row-count-est",
         "database.data-size",
@@ -511,6 +508,7 @@ describe("DatabaseOverviewPanel", () => {
         "common.comment",
       ])
     );
+    expect(tableHeaderText).not.toContain("database.classification.self");
     expect(tableHeaderText).not.toContain("common.definition");
 
     unmount();

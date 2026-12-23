@@ -2,12 +2,13 @@ package v1
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -16,14 +17,13 @@ import (
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/iam"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/component/review"
 	"github.com/bytebase/bytebase/backend/component/webhook"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -317,6 +317,10 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *connect.Request
 		}
 	}
 
+	if err := refuseRolloutTasksOutsideMCPProjects(ctx, s.store, tasks); err != nil {
+		return nil, err
+	}
+
 	attachReleaseStates(ctx, s.store, s.store, tasks)
 
 	if err := CreateRolloutAndPendingTasks(ctx, s.store, user.Email, plan, issue, project, tasks); err != nil {
@@ -517,6 +521,7 @@ func CreateRolloutAndPendingTasks(
 
 	// Check if we should auto-rollout
 	envPolicies := make(map[string]*storepb.RolloutPolicy)
+	var taskRuns []*store.TaskRunMessage
 	for _, task := range tasks {
 		// Skip if environment is empty (should not happen for rollout tasks usually)
 		if task.Environment == "" {
@@ -550,16 +555,15 @@ func CreateRolloutAndPendingTasks(
 		}
 
 		if policy.Automatic {
-			create := &store.TaskRunMessage{
+			taskRuns = append(taskRuns, &store.TaskRunMessage{
 				TaskUID:   task.ID,
 				ProjectID: task.ProjectID,
-			}
-
-			// System-generated task run for auto-rollout
-			if err := s.CreatePendingTaskRuns(ctx, "", create); err != nil {
-				return errors.Wrapf(err, "failed to create pending task runs for task %d", task.ID)
-			}
+			})
 		}
+	}
+	// System-generated task runs for auto-rollout.
+	if err := s.CreatePendingTaskRuns(ctx, "", taskRuns...); err != nil {
+		return errors.Wrap(err, "failed to create pending task runs")
 	}
 	return nil
 }
@@ -619,6 +623,13 @@ func (s *RolloutService) GetTaskRunLog(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan %d not found in project %s", planID, projectID))
 	}
 
+	// The entries are read before the task run's purged mark. In the other order, a
+	// purge in between would return a log without statements and without the mark.
+	logs, err := s.store.ListTaskRunLogs(ctx, projectID, taskRunUID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to list task run logs"))
+	}
+
 	taskRun, err := s.store.GetTaskRunV1(ctx, &store.FindTaskRunMessage{
 		Workspace: common.GetWorkspaceIDFromContext(ctx),
 		ProjectID: projectID,
@@ -631,12 +642,7 @@ func (s *RolloutService) GetTaskRunLog(ctx context.Context, req *connect.Request
 	if taskRun == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("task run %d not found in plan %d", taskRunUID, planID))
 	}
-
-	logs, err := s.store.ListTaskRunLogs(ctx, projectID, taskRunUID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to list task run logs"))
-	}
-	return connect.NewResponse(convertToTaskRunLog(request.Parent, logs)), nil
+	return connect.NewResponse(convertToTaskRunLog(request.Parent, taskRun, logs)), nil
 }
 
 func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *connect.Request[v1pb.GetTaskRunSessionRequest]) (*connect.Response[v1pb.TaskRunSession], error) {
@@ -678,16 +684,15 @@ func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *connect.Req
 	}
 	defer driver.Close(ctx)
 
-	appName := fmt.Sprintf("bytebase-taskrun-%d", taskRunUID)
-	reader, ok := db.As[db.TaskRunSessionReader](driver)
+	reader, ok := db.As[odriver.ActivityReader](driver)
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get session: session monitoring is only supported for PostgreSQL and CockroachDB"))
 	}
-	session, err := reader.TaskRunSession(ctx, appName)
+	activity, err := reader.Activity(ctx, db.TaskRunApplicationName(taskRunUID))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get session"))
 	}
-
+	session := convertToTaskRunSession(activity)
 	session.Name = request.Parent + "/session"
 
 	return connect.NewResponse(session), nil
@@ -1094,20 +1099,29 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.R
 		}
 	}
 
-	for _, taskRun := range taskRuns {
-		if taskRun.Status == storepb.TaskRun_RUNNING {
-			if cancelFunc, ok := s.bus.RunningTaskRunsCancelFunc.Load(bus.TaskRunRef{ProjectID: projectID, ID: taskRun.ID}); ok {
-				cancelFunc.(context.CancelFunc)()
-			}
-			// Broadcast cancel signal to all replicas for HA.
-			if err := s.store.SendSignal(ctx, storepb.Signal_CANCEL_TASK_RUN, projectID, taskRun.ID, nil); err != nil {
-				slog.Warn("failed to send cancel signal", log.BBError(err))
-			}
-		}
-	}
-
 	if err := s.store.BatchCancelTaskRuns(ctx, projectID, taskRunIDs); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to batch patch task run status to canceled"))
+	}
+
+	// List again after the update: whatever is still RUNNING has started, possibly
+	// since the first listing, and only its replica can cancel it.
+	startedTaskRuns, err := s.store.ListTaskRuns(ctx, &store.FindTaskRunMessage{
+		Workspace: common.GetWorkspaceIDFromContext(ctx),
+		ProjectID: projectID,
+		UIDs:      &taskRunIDs,
+		Status:    new([]storepb.TaskRun_Status{storepb.TaskRun_RUNNING}),
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list started task runs"))
+	}
+	for _, taskRun := range startedTaskRuns {
+		if cancelFunc, ok := s.bus.RunningTaskRunsCancelFunc.Load(bus.TaskRunRef{ProjectID: projectID, ID: taskRun.ID}); ok {
+			cancelFunc.(context.CancelFunc)()
+		}
+		// Broadcast cancel signal to all replicas for HA.
+		if err := s.store.SendSignal(ctx, storepb.Signal_CANCEL_TASK_RUN, projectID, taskRun.ID, nil); err != nil {
+			slog.Warn("failed to send cancel signal", log.BBError(err))
+		}
 	}
 
 	// Note: Don't signal plan completion - canceling is interrupting execution, not completing the plan
@@ -1209,7 +1223,7 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 
 	var results []string
 	for _, item := range backupDetail.Items {
-		restore, err := parserbase.GenerateRestoreSQL(ctx, instance.Metadata.GetEngine(), parsercontext.Catalog(s.store, instance), store.IsObjectCaseSensitive(instance), statements, item)
+		restore, err := generateRestoreSQL(ctx, instance.Metadata.GetEngine(), parser.Catalog(s.store, instance), store.IsObjectCaseSensitive(instance), statements, item)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate restore sql"))
 		}
@@ -1219,6 +1233,53 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 	return connect.NewResponse(&v1pb.PreviewTaskRunRollbackResponse{
 		Statement: strings.Join(results, "\n"),
 	}), nil
+}
+
+// generateRestoreSQL returns the SQL that restores the rows of a prior backup of script.
+func generateRestoreSQL(ctx context.Context, engine storepb.Engine, catalog omnianalysis.Catalog, caseSensitive bool, script string, backupItem *storepb.PriorBackupDetail_Item) (string, error) {
+	generator, ok := parser.Capability[omnianalysis.BackupGenerator](engine)
+	if !ok {
+		return "", errors.Errorf("engine %s is not supported", engine)
+	}
+	sourceDatabase, backupDatabase, err := backupItemDatabases(backupItem)
+	if err != nil {
+		return "", err
+	}
+	return generator.RestoreSQL(ctx, omnianalysis.RestoreRequest{
+		Script:         script,
+		SourceDatabase: sourceDatabase,
+		SourceSchema:   backupItem.SourceTable.Schema,
+		SourceTable:    backupItem.SourceTable.Table,
+		BackupDatabase: backupDatabase,
+		BackupSchema:   backupItem.TargetTable.Schema,
+		BackupTable:    backupItem.TargetTable.Table,
+		Start:          omnianalysis.Position{Line: int(backupItem.StartPosition.GetLine()), Column: int(backupItem.StartPosition.GetColumn())},
+		End:            omnianalysis.Position{Line: int(backupItem.EndPosition.GetLine()), Column: int(backupItem.EndPosition.GetColumn())},
+		CaseSensitive:  caseSensitive,
+		Catalog:        catalog,
+	})
+}
+
+// backupItemDatabases returns the IDs of a backup item's source and backup databases.
+func backupItemDatabases(backupItem *storepb.PriorBackupDetail_Item) (string, string, error) {
+	if backupItem == nil {
+		return "", "", errors.New("backup item is nil")
+	}
+	if backupItem.SourceTable == nil {
+		return "", "", errors.New("backup item source table is nil")
+	}
+	if backupItem.TargetTable == nil {
+		return "", "", errors.New("backup item target table is nil")
+	}
+	_, _, source, err := common.GetDatabaseResourceName(backupItem.SourceTable.Database)
+	if err != nil {
+		return "", "", errors.Wrapf(err, "failed to get source database ID for %s", backupItem.SourceTable.Database)
+	}
+	_, _, backup, err := common.GetDatabaseResourceName(backupItem.TargetTable.Database)
+	if err != nil {
+		return "", "", errors.Wrapf(err, "failed to get target database ID for %s", backupItem.TargetTable.Database)
+	}
+	return source, backup, nil
 }
 
 func isChangeDatabasePlan(specs []*storepb.PlanConfig_Spec) bool {
@@ -1307,11 +1368,7 @@ func (s *RolloutService) canUserRunEnvironmentTasks(ctx context.Context, user *s
 	if err != nil {
 		return false, common.Wrapf(err, common.Internal, "failed to get workspace IAM policy")
 	}
-	roles := utils.GetUserFormattedRolesMap(ctx, s.store, common.GetWorkspaceIDFromContext(ctx), user, policy.Policy)
-	workspaceRoles := utils.GetUserFormattedRolesMap(ctx, s.store, common.GetWorkspaceIDFromContext(ctx), user, workspacePolicy.Policy)
-	for k := range workspaceRoles {
-		roles[k] = true
-	}
+	roles := utils.GetUserFormattedRolesMap(ctx, s.store, common.GetWorkspaceIDFromContext(ctx), user, policy.Policy, workspacePolicy.Policy)
 
 	for _, role := range p.Roles {
 		if roles[role] {

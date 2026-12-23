@@ -9,7 +9,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/aireview"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
@@ -28,7 +27,6 @@ import (
 // more call for each other merged problem it posts writes its comment.
 type AIReviewExecutor struct {
 	store    *store.Store
-	license  LicenseChecker
 	newModel func(*storepb.AISetting, ...aireview.ModelOption) aireview.Model
 	// slots bounds the reviews in flight across every run of the executor.
 	slots reviewSlots
@@ -40,10 +38,9 @@ type AIReviewExecutor struct {
 
 // NewAIReviewExecutor creates the AI review executor. The server creates one,
 // so aiReviewServerConcurrency bounds the reviews of every run on the server.
-func NewAIReviewExecutor(s *store.Store, license LicenseChecker, ruleReviewCovers func(storepb.Engine) bool) *AIReviewExecutor {
+func NewAIReviewExecutor(s *store.Store, ruleReviewCovers func(storepb.Engine) bool) *AIReviewExecutor {
 	return &AIReviewExecutor{
 		store:            s,
-		license:          license,
 		newModel:         aireview.NewModel,
 		slots:            semaphore.NewWeighted(aiReviewServerConcurrency),
 		ruleReviewCovers: ruleReviewCovers,
@@ -63,16 +60,13 @@ func (e *AIReviewExecutor) reviewWith(ctx context.Context, projectID string, iss
 		return nil, err
 	}
 	// The review skips an AI review that is off, but the switch can change
-	// before this read. Switched off, or on a plan without it, the AI review
-	// reaches no provider and reports no finding, so the rules' results post
-	// as they are.
-	aiSetting, err := e.store.GetAISettingUncached(ctx, project.Workspace)
+	// before this read. Switched off, the AI review reaches no provider and
+	// reports no finding, so the rules' results post as they are.
+	aiSetting, err := e.store.GetAISetting(ctx, project.Workspace)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get AI setting")
 	}
-	allowed := aireview.CheckSetting(aiSetting) == nil &&
-		e.license.IsFeatureEnabled(ctx, project.Workspace, v1pb.PlanFeature_FEATURE_AI_SQL_REVIEW) == nil
-	if !allowed {
+	if aiOn := aireview.CheckSetting(aiSetting) == nil; !aiOn {
 		return ruleResultComments(projectID, issueUID, rules), nil
 	}
 	policy, err := e.store.GetEffectiveReviewAIPolicy(ctx, project.Workspace, projectID)
@@ -282,19 +276,14 @@ func (e *AIReviewExecutor) reviewWith(ctx context.Context, projectID string, iss
 	return append(aiReviewComments(projectID, issueUID, problems), ruleResultComments(projectID, issueUID, rules)...), nil
 }
 
-// checkAISetting reports why the workspace AI setting or the workspace's plan
-// does not allow the review, if they do not. It reads past the setting cache,
-// which only this process's writes refresh, so a switch-off written anywhere
-// else stops the review too.
+// checkAISetting reports why the workspace AI setting does not allow the
+// review, if it does not.
 func (e *AIReviewExecutor) checkAISetting(ctx context.Context, workspace string) error {
-	setting, err := e.store.GetAISettingUncached(ctx, workspace)
+	setting, err := e.store.GetAISetting(ctx, workspace)
 	if err != nil {
 		return errors.Wrapf(err, "failed to get AI setting")
 	}
-	if err := aireview.CheckSetting(setting); err != nil {
-		return err
-	}
-	return e.license.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_AI_SQL_REVIEW)
+	return aireview.CheckSetting(setting)
 }
 
 // earlierResults returns, for each sheet with findings, the results earlier
@@ -389,7 +378,7 @@ func (e *AIReviewExecutor) sheetStatement(ctx context.Context, sheets map[string
 // request's prompt, and the database's engine. A database whose schema is not
 // synced cannot be reviewed.
 func (e *AIReviewExecutor) resolveAIReviewTarget(ctx context.Context, checkTarget *plancheck.CheckTarget, rulePolicy *storepb.ReviewRulePolicy, request *aireview.Request) (aireview.Tools, storepb.Engine, error) {
-	instance, database, err := plancheck.ResolveDatabaseTarget(ctx, e.store, checkTarget.Target)
+	instance, database, err := plancheck.ResolveDatabaseTarget(ctx, e.store, checkTarget.ProjectID, checkTarget.Target)
 	if err != nil {
 		return nil, storepb.Engine_ENGINE_UNSPECIFIED, err
 	}

@@ -23,7 +23,7 @@ export function ExecutingHintModal() {
     <Dialog open={show} onOpenChange={(next) => !next && handleClose()}>
       <DialogContent className="w-auto max-w-none p-6">
         <DialogTitle>{t("common.action-required")}</DialogTitle>
-        <div className="mt-3">
+        <div className="mt-4">
           <ExecuteHint database={database} onClose={handleClose} />
         </div>
       </DialogContent>

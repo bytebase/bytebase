@@ -111,8 +111,8 @@ function SelectionCheckbox({ selected }: { selected: boolean }) {
       className={cn(
         "size-4 rounded-xs border flex items-center justify-center shrink-0",
         selected
-          ? "bg-accent border-accent text-accent-text"
-          : "border-control-border"
+          ? "bg-indicator border-indicator text-indicator-text"
+          : "border-control-outline"
       )}
     >
       {selected && <Check className="h-3 w-3" />}
@@ -544,9 +544,9 @@ export function AccountMultiSelect({
           render={
             <div
               className={cn(
-                "flex flex-wrap items-center gap-1 min-h-[2.25rem] w-full rounded-xs border border-control-border bg-transparent px-2 py-1 text-sm cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
+                "flex flex-wrap items-center gap-1 min-h-[2.25rem] w-full rounded-xs border border-control-outline bg-transparent px-2 py-1 text-sm cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
                 disabled && "opacity-50 cursor-not-allowed",
-                open && "border-accent"
+                open && "border-indicator"
               )}
             />
           }
@@ -624,7 +624,7 @@ export function AccountMultiSelect({
             {/* Users */}
             {visibleUsers.length > 0 && (
               <div>
-                <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase tracking-wide bg-control-bg border-b">
+                <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg border-b">
                   {t("common.users")}
                 </div>
                 {visibleUsers.map((user) => {
@@ -681,7 +681,7 @@ export function AccountMultiSelect({
             {/* Groups */}
             {visibleGroups.length > 0 && (
               <div>
-                <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase tracking-wide bg-control-bg border-b">
+                <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg border-b">
                   {t("common.groups")}
                 </div>
                 {visibleGroups.map((group) => {
@@ -739,7 +739,7 @@ export function AccountMultiSelect({
             {(visibleSpecialAccountMatch?.type ===
               AccountType.SERVICE_ACCOUNT ||
               visibleServiceAccounts.length > 0) && (
-              <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase tracking-wide bg-control-bg border-b">
+              <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg border-b">
                 {t("settings.members.service-accounts")}
               </div>
             )}
@@ -768,7 +768,7 @@ export function AccountMultiSelect({
             {(visibleSpecialAccountMatch?.type ===
               AccountType.WORKLOAD_IDENTITY ||
               visibleWorkloadIdentities.length > 0) && (
-              <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase tracking-wide bg-control-bg border-b">
+              <div className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg border-b">
                 {t("settings.members.workload-identities")}
               </div>
             )}

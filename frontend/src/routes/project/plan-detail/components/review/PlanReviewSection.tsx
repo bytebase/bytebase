@@ -53,7 +53,7 @@ export function PlanReviewSection() {
     return (
       <div className="flex flex-col">
         <div className="flex flex-col gap-y-1 px-4 pt-3">
-          <h3 className="text-base font-medium text-main">
+          <h3 className="text-base font-semibold text-main">
             {t("issue.approval-flow.self")}
           </h3>
           <p className="text-sm text-control-light">

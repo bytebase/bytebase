@@ -1034,7 +1034,7 @@ paths:
         - bytebase.v1.DatabaseCatalogService
       summary: UpdateDatabaseCatalog
       description: |-
-        Updates catalog metadata such as classifications and labels.
+        Updates catalog metadata such as classifications and semantic types.
          Permissions required: bb.databaseCatalogs.update
       operationId: bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog
       parameters:
@@ -2061,6 +2061,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.ListGroupsResponse'
+  /bytebase.v1.GroupService/SearchGroups:
+    post:
+      tags:
+        - bytebase.v1.GroupService
+      summary: SearchGroups
+      description: |-
+        Searches the groups the caller can read: every group with the bb.groups.get
+         permission, otherwise the groups the caller is a member of. A group the
+         caller cannot read is left out, as if it did not exist.
+         Permissions required: bb.groups.get OR caller is the group member
+      operationId: bytebase.v1.GroupService.SearchGroups
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/bytebase.v1.SearchGroupsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/bytebase.v1.SearchGroupsResponse'
   /bytebase.v1.GroupService/UpdateGroup:
     post:
       tags:
@@ -2610,7 +2653,7 @@ paths:
         - bytebase.v1.InstanceService
       summary: DiscoverNeonBranches
       description: |-
-        Discovers Neon branches without persisting the management API key.
+        Discovers each Neon project's default branch without persisting the management API key.
          Permissions required: bb.instances.create
       operationId: bytebase.v1.InstanceService.DiscoverNeonBranches
       parameters:
@@ -7715,9 +7758,8 @@ paths:
         - bytebase.v1.SubscriptionService
       summary: GetSubscription
       description: |-
-        GetSubscription returns the current subscription.
-         If there is no license, we will return a free plan subscription without expiration time.
-         If there is expired license, we will return a free plan subscription with the expiration time of the expired license.
+        Returns the workspace policy. Without an active license, self-hosted
+         workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
       operationId: bytebase.v1.SubscriptionService.GetSubscription
       parameters:
         - name: Connect-Protocol-Version
@@ -7790,45 +7832,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.ListPurchasePlansResponse'
-  /bytebase.v1.SubscriptionService/StartTrial:
-    post:
-      tags:
-        - bytebase.v1.SubscriptionService
-      summary: StartTrial
-      description: StartTrial starts a free trial for an eligible SaaS workspace.
-      operationId: bytebase.v1.SubscriptionService.StartTrial
-      parameters:
-        - name: Connect-Protocol-Version
-          in: header
-          description: Define the version of the Connect protocol
-          schema:
-            $ref: '#/components/schemas/connect-protocol-version'
-          example: 1
-        - name: Connect-Timeout-Ms
-          in: header
-          description: Define the timeout, in ms
-          schema:
-            $ref: '#/components/schemas/connect-timeout-header'
-          example: 1000
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/bytebase.v1.StartTrialRequest'
-        required: true
-      responses:
-        default:
-          description: Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/connect.error'
-        "200":
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/bytebase.v1.Subscription'
   /bytebase.v1.SubscriptionService/UpdatePurchase:
     post:
       tags:
@@ -9878,6 +9881,13 @@ components:
                 - $ref: '#/components/schemas/bytebase.v1.Algorithm.RangeMask'
               title: range_mask
           title: range_mask
+        - type: object
+          properties:
+            sha256Mask:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.Algorithm.SHA256Mask'
+              title: sha256_mask
+          title: sha256_mask
       unevaluatedProperties: false
       not:
         allOf:
@@ -9890,6 +9900,8 @@ components:
                   - md5Mask
               - required:
                   - rangeMask
+              - required:
+                  - sha256Mask
           - not:
               oneOf:
                 - required:
@@ -9900,6 +9912,8 @@ components:
                     - md5Mask
                 - required:
                     - rangeMask
+                - required:
+                    - sha256Mask
       title: Algorithm
     bytebase.v1.Algorithm.FullMask:
       type: object
@@ -9930,6 +9944,9 @@ components:
         substitution:
           type: string
           title: substitution
+          description: |-
+            substitution is the string used to replace the masked portion, the
+             max length of the string is 16 bytes.
       title: InnerOuterMask
       additionalProperties: false
     bytebase.v1.Algorithm.InnerOuterMask.MaskType:
@@ -9948,6 +9965,7 @@ components:
           description: salt is the salt value to generate a different hash that with the word alone.
       title: MD5Mask
       additionalProperties: false
+      description: Deprecated for new rules; retained for backward compatibility.
     bytebase.v1.Algorithm.RangeMask:
       type: object
       properties:
@@ -9985,6 +10003,13 @@ components:
           description: substitution is the string used to replace the OriginalValue[start:end).
       title: Slice
       additionalProperties: false
+    bytebase.v1.Algorithm.SHA256Mask:
+      type: object
+      title: SHA256Mask
+      additionalProperties: false
+      description: |-
+        Replaces values with their lowercase hex-encoded SHA-256 digest using a
+         cryptographically random salt generated once per query execution.
     bytebase.v1.Announcement:
       type: object
       properties:
@@ -11095,6 +11120,10 @@ components:
           type: string
           title: comment
           description: Optional free-form comment. Max 500 chars (Stripe limit).
+        etag:
+          type: string
+          title: etag
+          description: Required for CLOUD. Cancel only the subscription the caller reviewed.
       title: CancelPurchaseRequest
       additionalProperties: false
     bytebase.v1.ChangePasswordRequest:
@@ -11370,13 +11399,6 @@ components:
           type: string
           title: semantic_type
           description: The semantic type describing the data purpose.
-        labels:
-          type: object
-          title: labels
-          additionalProperties:
-            type: string
-            title: value
-          description: User-defined labels for this column.
         classification:
           type: string
           title: classification
@@ -11591,6 +11613,34 @@ components:
           description: |-
             Whether the table has the column only because a table it inherits from
              does. PostgreSQL specific field.
+        notNullConstraintName:
+          type: string
+          title: not_null_constraint_name
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+        notNullNoInherit:
+          type: boolean
+          title: not_null_no_inherit
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+        notNullNotValidated:
+          type: boolean
+          title: not_null_not_validated
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+        notNullInherited:
+          type: boolean
+          title: not_null_inherited
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+        notNullConstraintComment:
+          type: string
+          title: not_null_constraint_comment
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
       title: ColumnMetadata
       additionalProperties: false
       description: ColumnMetadata is the metadata for columns.
@@ -11928,6 +11978,7 @@ components:
           type: integer
           title: seats
           format: int32
+          description: Total seats, including the plan's free allowance. CLOUD bills only the excess.
       title: CreatePurchaseRequest
       additionalProperties: false
     bytebase.v1.CreateReleaseRequest:
@@ -13422,11 +13473,13 @@ components:
           title: changelog
         - type: object
           properties:
-            schema:
+            database:
               type: string
-              title: schema
-              description: The target schema.
-          title: schema
+              title: database
+              description: |-
+                The database whose latest synced schema is the target.
+                 Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+          title: database
       unevaluatedProperties: false
       not:
         allOf:
@@ -13434,13 +13487,13 @@ components:
               - required:
                   - changelog
               - required:
-                  - schema
+                  - database
           - not:
               oneOf:
                 - required:
                     - changelog
                 - required:
-                    - schema
+                    - database
       properties:
         name:
           type: string
@@ -14283,6 +14336,32 @@ components:
           description: The comment is the comment of a foreign table.
       title: ExternalTableMetadata
       additionalProperties: false
+    bytebase.v1.FeatureGroup:
+      type: object
+      properties:
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: features
+      title: FeatureGroup
+      additionalProperties: false
+      description: A set of features that a plan can include by name.
+    bytebase.v1.FeatureRequirement:
+      type: object
+      properties:
+        feature:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: feature
+        minimumPlan:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanType'
+          title: minimum_plan
+          description: First eligible upgrade target that includes this feature.
+      title: FeatureRequirement
+      additionalProperties: false
+      description: A display hint, not an access check. Plans need not inherit each other's features.
     bytebase.v1.FederatedIdentity:
       type: object
       properties:
@@ -14426,6 +14505,12 @@ components:
           type: boolean
           title: initially_deferred
           description: Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
+        period:
+          type: boolean
+          title: period
+          description: |-
+            Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
+             and later.
       title: ForeignKeyMetadata
       additionalProperties: false
       description: ForeignKeyMetadata is the metadata for foreign keys.
@@ -16730,7 +16815,7 @@ components:
 
              Supported filter:
              - environment: the environment full name in "environments/{id}" format, support "==" operator.
-             - name: the database name, support ".contains()" operator.
+             - name: the database name, support ".contains()" operator; or the full name in "instances/{id}/databases/{name}" or "projects/{project}/instances/{id}/databases/{name}" format, support "in [xx]" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
              - instance: the instance full name in "instances/{id}" or "projects/{project}/instances/{id}" format, support "==" operator.
              - engine: the database engine, check Engine enum for values. Support "==", "in [xx]", "!(in [xx])" operator.
@@ -16745,6 +16830,7 @@ components:
              instance == "instances/{instance resource id}"
              instance == "projects/{project resource id}/instances/{instance resource id}"
              name.contains("database name")
+             name in ["instances/{instance resource id}/databases/{database name}"]
              engine == "MYSQL"
              engine in ["MYSQL", "POSTGRES"]
              !(engine in ["MYSQL", "POSTGRES"])
@@ -16821,11 +16907,13 @@ components:
              The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
              Supported filter:
+             - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
              - title: the group title, support "==" and ".contains()" operator.
              - email: the group email, support "==" and ".contains()" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
 
              For example:
+             name in ["groups/dba@bytebase.com", "groups/{id}"]
              title == "dba"
              email == "dba@bytebase.com"
              title.contains("dba")
@@ -17786,7 +17874,7 @@ components:
 
              Supported filter:
              - name: the service account name, support "==" and ".contains()" operator.
-             - email: the service account email, support "==" and ".contains()" operator.
+             - email: the service account email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -17794,6 +17882,7 @@ components:
              name.contains("ed")
              state == "DELETED"
              email == "ed@service.bytebase.com"
+             email in ["ed@service.bytebase.com"]
              email.contains("ed")
       title: ListServiceAccountsRequest
       additionalProperties: false
@@ -17914,7 +18003,7 @@ components:
 
              Supported filter:
              - name: the user name, support "==" and ".contains()" operator.
-             - email: the user email, support "==" and ".contains()" operator.
+             - email: the user email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
 
@@ -17922,6 +18011,7 @@ components:
              name == "ed"
              name.contains("ed")
              email == "ed@bytebase.com"
+             email in ["ed@bytebase.com"]
              email.contains("ed")
              state == "DELETED"
              project == "projects/sample-project"
@@ -17987,7 +18077,7 @@ components:
 
              Supported filter:
              - name: the workload identity name, support "==" and ".contains()" operator.
-             - email: the workload identity email, support "==" and ".contains()" operator.
+             - email: the workload identity email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -17995,6 +18085,7 @@ components:
              name.contains("ed")
              state == "DELETED"
              email == "ed@workload.bytebase.com"
+             email in ["ed@workload.bytebase.com"]
              email.contains("ed")
       title: ListWorkloadIdentitiesRequest
       additionalProperties: false
@@ -18284,6 +18375,23 @@ components:
              on the internal MCP chain decides, per request, which method classes are
              served, and under READ_ONLY the SQL clamp decides, per statement, whether
              it only reads.
+        projectScope:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.MCPSetting.ProjectScope'
+          title: project_scope
+          description: |-
+            Read as ALL_PROJECTS or SELECTED_PROJECTS, never PROJECT_SCOPE_UNSPECIFIED.
+             Writing PROJECT_SCOPE_UNSPECIFIED is rejected.
+        allowedProjects:
+          type: array
+          items:
+            type: string
+          title: allowed_projects
+          description: |-
+            The projects MCP may reach under SELECTED_PROJECTS.
+             Format: projects/{project}
+             Saving SELECTED_PROJECTS needs at least one, and every project added must
+             be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out.
       title: MCPSetting
       additionalProperties: false
       description: |-
@@ -18301,6 +18409,14 @@ components:
         Capability is the ceiling: a session runs at this level or lower.
          Writing CAPABILITY_UNSPECIFIED, explicitly or by leaving
          value.mcp.capability out of the update mask, is rejected.
+    bytebase.v1.MCPSetting.ProjectScope:
+      type: string
+      title: ProjectScope
+      enum:
+        - PROJECT_SCOPE_UNSPECIFIED
+        - ALL_PROJECTS
+        - SELECTED_PROJECTS
+      description: Which projects MCP may reach.
     bytebase.v1.MaskingExemptionPolicy:
       type: object
       properties:
@@ -18335,18 +18451,29 @@ components:
              The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
              If the condition is empty, means the user can access all databases without expiration.
 
+             The condition must evaluate to a bool.
+
              Support variables:
-             resource.instance_id: the instance resource id. Only support "==" operation.
-             resource.database_name: the database name. Only support "==" operation.
-             resource.schema_name: the schema name. Only support "==" operation.
-             resource.table_name: the table name. Only support "==" operation.
-             resource.column_name: the column name. Only support "==" operation.
-             request.time: the expiration. Only support "<" operation in `request.time < timestamp("{ISO datetime string format}")`
-             All variables should join with "&&" condition.
+             resource.instance_id: the instance resource id.
+             resource.database_name: the database name.
+             resource.schema_name: the schema name.
+             resource.table_name: the table name.
+             resource.column_name: the column name.
+             resource.semantic_type: the column semantic type id.
+             resource.classification_level: the classification level (integer).
+             request.time: the request time, compared against a timestamp to set an expiration.
+
+             Supported operations:
+             ==, !=: the value equals or not equals the target.
+             in: the value matches one of the targets.
+             <, <=, >, >=: numeric or timestamp comparison (classification_level and request.time).
+             &&, ||, !: combine conditions.
+             String helpers such as startsWith, endsWith, contains, matches, and the CEL strings extension.
 
              For example:
              resource.instance_id == "local" && resource.database_name == "employee" && request.time < timestamp("2025-04-30T11:10:39.000Z")
-             resource.instance_id == "local" && resource.database_name == "employee"
+             resource.semantic_type in ["bb.email", "bb.phone"] && resource.classification_level >= 3
+             resource.instance_id == "local" && resource.table_name.startsWith("user_")
       title: Exemption
       additionalProperties: false
     bytebase.v1.MaskingReason:
@@ -18355,7 +18482,7 @@ components:
         semanticTypeId:
           type: string
           title: semantic_type_id
-          description: The semantic type that triggered masking (e.g., "SSN", "email", "phone").
+          description: The semantic type that triggered masking (e.g., "bb.national_id", "bb.email", "bb.phone").
         semanticTypeTitle:
           type: string
           title: semantic_type_title
@@ -18415,8 +18542,10 @@ components:
              resource.project_id: the project resource id.
              resource.instance_id: the instance resource id.
              resource.database_name: the database name.
+             resource.schema_name: the schema name.
              resource.table_name: the table name.
              resource.column_name: the column name.
+             resource.semantic_type: the column semantic type id.
              resource.classification_level: the classification level (integer).
 
              Each variable support following operations:
@@ -18434,7 +18563,13 @@ components:
         semanticType:
           type: string
           title: semantic_type
-          description: The semantic type of data to mask (e.g., "SSN", "EMAIL").
+          description: 'Deprecated: use algorithm instead. Retained for backward compatibility.'
+          deprecated: true
+        algorithm:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.Algorithm'
+          title: algorithm
+          description: The algorithm applied when condition matches.
       title: MaskingRule
       additionalProperties: false
       description: A rule that defines when and how to mask data.
@@ -18623,6 +18758,34 @@ components:
           title: status
       title: NeonProjectDiscoveryFailure
       additionalProperties: false
+    bytebase.v1.NotNullConstraintMetadata:
+      type: object
+      properties:
+        column:
+          type: string
+          title: column
+          description: The column the constraint holds.
+        name:
+          type: string
+          title: name
+          description: The name of the constraint.
+        noInherit:
+          type: boolean
+          title: no_inherit
+          description: Whether the constraint is NO INHERIT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: Whether the constraint is NOT VALID.
+        comment:
+          type: string
+          title: comment
+          description: The comment on the constraint.
+      title: NotNullConstraintMetadata
+      additionalProperties: false
+      description: |-
+        NotNullConstraintMetadata is a NOT NULL constraint of a PostgreSQL 18 and
+         later partition.
     bytebase.v1.OAuth2AuthStyle:
       type: string
       title: OAuth2AuthStyle
@@ -18929,8 +19092,49 @@ components:
           description: |-
             Amount that will be charged at the next renewal, in the smallest currency unit (e.g. cents).
              Empty when the subscription will not renew (e.g. scheduled to cancel at period end).
+        status:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PaymentInfo.Status'
+          title: status
+        seats:
+          type: integer
+          title: seats
+          format: int32
+          description: |-
+            Effective and requested total seats, including the free allowance.
+             Zero pending seats means there is no outstanding change.
+        pendingSeats:
+          type: integer
+          title: pending_seats
+          format: int32
+        etag:
+          type: string
+          title: etag
+          description: Pass this revision to UpdatePurchase or CancelPurchase.
+        effectiveTime:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
+          title: effective_time
+          description: When a scheduled reduction or cancellation will take effect.
+        renewalPending:
+          type: boolean
+          title: renewal_pending
+          description: |-
+            The last confirmed Cloud term ended and renewal is not yet confirmed.
+             Seats can remain active during grace, but the term no longer accepts edits.
+          readOnly: true
       title: PaymentInfo
       additionalProperties: false
+    bytebase.v1.PaymentInfo.Status:
+      type: string
+      title: Status
+      enum:
+        - STATUS_UNSPECIFIED
+        - CHECKOUT_PENDING
+        - ACTIVE
+        - PAUSED
+        - CANCELED
+      description: Cloud billing details are available to subscription managers only.
     bytebase.v1.PeriodMetadata:
       type: object
       properties:
@@ -19372,14 +19576,26 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanLimitConfig'
           title: plans
+          description: Declaration order controls the order of purchase offers only.
         instanceFeatures:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanFeature'
           title: instance_features
+          description: Features that can require activation of the target instance.
+        featureGroups:
+          type: object
+          title: feature_groups
+          additionalProperties:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.FeatureGroup'
+            title: value
+          description: Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups.
       title: PlanConfig
       additionalProperties: false
-      description: PlanConfig represents the configuration for all plans loaded from plan.yaml
+      description: |-
+        Shared catalog loaded from plan.yaml. These are configuration inputs, not
+         the resolved entitlements returned for an individual workspace.
     bytebase.v1.PlanFeature:
       type: string
       title: PlanFeature
@@ -19470,18 +19686,87 @@ components:
           type: integer
           title: maximum_instance_count
           format: int32
+          description: 'Default registration limit: a positive instance count or -1 for unlimited.'
         maximumSeatCount:
           type: integer
           title: maximum_seat_count
           format: int32
+          description: |-
+            Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+             caps the purchasable total; the base allowance is offer.free_seat_count.
         features:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanFeature'
           title: features
+          description: Additional grants specific to this plan, such as a support entitlement.
+        groups:
+          type: array
+          items:
+            type: string
+          title: groups
+          description: |-
+            Named groups to include. Each feature must occur only once across all
+             referenced groups and the plan-specific features.
+        auditLogRetentionDays:
+          type: integer
+          title: audit_log_retention_days
+          format: int32
+          description: Audit log visibility in days. Zero means no access, -1 means unlimited.
+        requiresInstanceActivation:
+          type: boolean
+          title: requires_instance_activation
+          description: |-
+            Whether instance features require assignment when activation capacity
+             is lower than registration capacity.
+        offer:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanOffer'
+          title: offer
+          description: |-
+            Omit to exclude the plan from the purchase catalog. An empty offer lists
+             the plan without enabling self-service purchase.
+        upgradeTargets:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanType'
+          title: upgrade_targets
+          description: Eligible feature upgrades in preference order, independent of checkout.
+        activateAllInstances:
+          type: boolean
+          title: activate_all_instances
+          description: Every registration is active, regardless of the stored activation bit.
       title: PlanLimitConfig
       additionalProperties: false
-      description: PlanLimitConfig represents a single plan's configuration
+      description: Defaults for one plan before license overrides.
+    bytebase.v1.PlanOffer:
+      type: object
+      properties:
+        selfServicePurchase:
+          type: boolean
+          title: self_service_purchase
+          description: Whether the plan can be purchased directly through checkout.
+        freeSeatCount:
+          type: integer
+          title: free_seat_count
+          format: int32
+          description: |-
+            Seats deducted from the purchased quantity when calculating the price.
+             This does not increase the workspace's seat limit.
+        pricePerSeatPerMonth:
+          type: integer
+          title: price_per_seat_per_month
+          format: int32
+          description: Monthly price per billable seat in USD cents, even for annual billing.
+        intervals:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.BillingInterval'
+          title: intervals
+          description: Billing intervals offered at checkout. Self-service plans require at least one.
+      title: PlanOffer
+      additionalProperties: false
+      description: Purchase terms, independent of the features and limits a workspace receives.
     bytebase.v1.PlanType:
       type: string
       title: PlanType
@@ -19490,6 +19775,8 @@ components:
         - FREE
         - TEAM
         - ENTERPRISE
+        - CLOUD
+      description: Identifies a subscription plan. Enum values do not define a feature hierarchy.
     bytebase.v1.Policy:
       type: object
       anyOf:
@@ -20011,7 +20298,8 @@ components:
           title: payment_url
           description: |-
             If set, redirect to this Stripe Checkout URL.
-             If empty, the update was applied directly using the existing payment method.
+             An empty URL does not confirm payment. Refresh the subscription to see
+             effective capacity and GetPaymentInfo for any pending change.
         sessionId:
           type: string
           title: session_id
@@ -22405,6 +22693,70 @@ components:
              If this field is omitted, there are no subsequent pages.
       title: SearchDatabasesResponse
       additionalProperties: false
+    bytebase.v1.SearchGroupsRequest:
+      type: object
+      properties:
+        pageSize:
+          type: integer
+          title: page_size
+          format: int32
+          description: |-
+            The maximum number of groups to return. The service may return fewer than
+             this value.
+             If unspecified, at most 10 groups will be returned.
+             The maximum value is 1000; values above 1000 will be coerced to 1000.
+        pageToken:
+          type: string
+          title: page_token
+          description: |-
+            A page token, received from a previous `SearchGroups` call.
+             Provide this to retrieve the subsequent page.
+
+             When paginating, all other parameters provided to `SearchGroups` must match
+             the call that provided the page token.
+        filter:
+          type: string
+          title: filter
+          description: |-
+            Filter is used to filter groups returned in the search.
+             The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
+
+             Supported filter:
+             - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
+             - title: the group title, support "==" and ".contains()" operator.
+             - email: the group email, support "==" and ".contains()" operator.
+             - project: the project full name in "projects/{id}" format, support "==" operator.
+
+             For example:
+             name in ["groups/dba@bytebase.com", "groups/{id}"]
+             title == "dba"
+             email == "dba@bytebase.com"
+             title.contains("dba")
+             email.contains("dba")
+             project == "projects/sample-project"
+             You can combine filter conditions like:
+             title.contains("dba") || email.contains("dba")
+      title: SearchGroupsRequest
+      additionalProperties: false
+      description: Request message for searching groups.
+    bytebase.v1.SearchGroupsResponse:
+      type: object
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.Group'
+          title: groups
+          description: The groups from the specified request.
+        nextPageToken:
+          type: string
+          title: next_page_token
+          description: |-
+            A token, which can be sent as `page_token` to retrieve the next page.
+             If this field is omitted, there are no subsequent pages.
+      title: SearchGroupsResponse
+      additionalProperties: false
+      description: Response message for searching groups.
     bytebase.v1.SearchIssuesRequest:
       type: object
       properties:
@@ -22542,7 +22894,7 @@ components:
 
              Supported filters:
              - name: the project name, support "==" and ".contains()" operator.
-             - resource_id: the project id, support "==" and ".contains()" operator.
+             - resource_id: the project id, support "==", "in [xx]" and ".contains()" operator.
              - exclude_default: if not include the default project, should be "true" or "false", support "==" operator.
              - state: check the State enum for the values, support "==" operator.
              - labels.{key}: the project label, support "==" and "in" operators.
@@ -22551,6 +22903,7 @@ components:
              name == "project name"
              name.contains("project name")
              resource_id == "project id"
+             resource_id in ["project id 1", "project id 2"]
              resource_id.contains("project id")
              exclude_default == true
              state == "DELETED"
@@ -22807,6 +23160,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.Algorithm'
           title: algorithm
+          description: |-
+            Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead.
+             Retained as an optional fallback for backward compatibility.
         icon:
           type: string
           title: icon
@@ -23371,10 +23727,6 @@ components:
              pending one rather than promoting something this caller never saw.
       title: StartMFAEnrollmentResponse
       additionalProperties: false
-    bytebase.v1.StartTrialRequest:
-      type: object
-      title: StartTrialRequest
-      additionalProperties: false
     bytebase.v1.State:
       type: string
       title: State
@@ -23578,26 +23930,39 @@ components:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PlanType'
           title: plan
+          description: Effective plan after license validation and deployment-specific fallback.
           readOnly: true
         seats:
           type: integer
           title: seats
           format: int32
+          description: |-
+            Effective total seats on CLOUD, otherwise the licensed seat limit.
+             Zero or negative values use the plan default.
           readOnly: true
         instances:
           type: integer
           title: instances
           format: int32
+          description: |-
+            Instance registration limit from the license. Only positive values override
+             the plan default.
           readOnly: true
         activeInstances:
           type: integer
           title: active_instances
           format: int32
+          description: |-
+            Licensed activation limit, not the number of instances currently activated.
+             Zero means no activation slots; a negative value means unlimited.
           readOnly: true
         expiresTime:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: expires_time
+          description: |-
+            License expiration, retained on fallback to FREE. For Stripe-managed
+             subscriptions, use GetPaymentInfo for the billing period instead.
           readOnly: true
         trialing:
           type: boolean
@@ -23612,13 +23977,77 @@ components:
           title: ha
           description: Whether high availability (multiple replicas) is enabled.
           readOnly: true
-        etag:
-          type: string
-          title: etag
-          description: Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
+        entitlements:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.SubscriptionEntitlements'
+          title: entitlements
+          description: |-
+            Plan defaults with license overrides applied. Older servers may omit this
+             field. A present but empty policy grants no features.
           readOnly: true
       title: Subscription
       additionalProperties: false
+      description: |-
+        A workspace's subscription. Use entitlements for feature checks and limits
+         rather than inferring them from the plan or the license claims below.
+    bytebase.v1.SubscriptionEntitlements:
+      type: object
+      properties:
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: features
+          description: Features included in the subscription, before any per-instance checks.
+        instanceFeatures:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: instance_features
+          description: |-
+            Catalog-wide list of features subject to instance activation. Membership
+             here does not grant access: the feature must also appear in features.
+        maximumSeatCount:
+          type: integer
+          title: maximum_seat_count
+          format: int32
+          description: Maximum number of seat-occupying users in the workspace.
+        maximumInstanceCount:
+          type: integer
+          title: maximum_instance_count
+          format: int32
+          description: Maximum number of instances the workspace can register.
+        maximumActiveInstanceCount:
+          type: integer
+          title: maximum_active_instance_count
+          format: int32
+          description: |-
+            Maximum number of activated instances. This can be lower than the
+             registration limit when licenses are assigned to individual instances.
+        auditLogRetentionDays:
+          type: integer
+          title: audit_log_retention_days
+          format: int32
+          description: 'How far back audit logs are visible: 0 for no access, -1 for all history.'
+        requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.FeatureRequirement'
+          title: requirements
+          description: |-
+            Suggested upgrades for features missing from this workspace. A missing
+             entry means there is no upgrade to suggest, not that access was granted.
+        requiresInstanceActivation:
+          type: boolean
+          title: requires_instance_activation
+          description: |-
+            When true, an included instance feature also requires an activated target.
+             False means the plan skips this check or every registrable instance is covered.
+      title: SubscriptionEntitlements
+      additionalProperties: false
+      description: |-
+        Product access for this workspace. It does not grant the caller IAM permissions.
+         Each maximum is a capacity, not current usage; -1 means unlimited.
     bytebase.v1.SwitchWorkspaceRequest:
       type: object
       properties:
@@ -23831,10 +24260,6 @@ components:
           type: string
           title: name
           description: The table name.
-        classification:
-          type: string
-          title: classification
-          description: The data classification level for this table.
       title: TableCatalog
       description: Table metadata within a schema.
     bytebase.v1.TableCatalog.Columns:
@@ -24247,6 +24672,15 @@ components:
           description: |-
             The placement_policy is the name of the partition's PLACEMENT POLICY,
              empty when the partition follows its table's. TiDB specific field.
+        notNullConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.NotNullConstraintMetadata'
+          title: not_null_constraints
+          description: |-
+            The NOT NULL constraints of a partition. On a column the list leaves out,
+             the partition holds its parent's NOT NULL constraint, if any, under the
+             parent's name. PostgreSQL 18 and later.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.
@@ -24690,6 +25124,13 @@ components:
             $ref: '#/components/schemas/bytebase.v1.TaskRunLogEntry'
           title: entries
           description: The log entries for this task run.
+        commandsPurged:
+          type: boolean
+          title: commands_purged
+          description: |-
+            Whether the executed statements were deleted from this log under the
+             workspace's log retention policy. The entries left do not tell what ran.
+          readOnly: true
       title: TaskRunLog
       additionalProperties: false
     bytebase.v1.TaskRunLogEntry:
@@ -24775,7 +25216,17 @@ components:
         statement:
           type: string
           title: statement
-          description: The executed statement.
+          description: |-
+            The full text of the executed statement, with no length limit. Set instead
+             of `range` when Bytebase generated the SQL, as for a declarative release,
+             because no sheet contains it. Empty otherwise.
+        groupedStatements:
+          type: integer
+          title: grouped_statements
+          format: int32
+          description: |-
+            The number of statements in the range, when several fast ones were logged
+             as one group. Unset otherwise.
         response:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.TaskRunLogEntry.CommandExecute.CommandResponse'
@@ -25822,6 +26273,7 @@ components:
           type: integer
           title: seats
           format: int32
+          description: New total seat count, not a delta. Cancel to return to the included allowance.
         etag:
           type: string
           title: etag
@@ -26681,7 +27133,8 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Duration'
           title: access_token_duration
-          description: The duration for access token. Default is 1 hour.
+          description: 'Deprecated: access tokens always last 1 hour, and the server ignores this field.'
+          deprecated: true
         enableDebug:
           type: boolean
           title: enable_debug
@@ -26732,6 +27185,14 @@ components:
              The token itself is never returned; this only lets the UI decide between
              offering "generate" and "regenerate".
           readOnly: true
+        taskRunLogRetentionDays:
+          type: integer
+          title: task_run_log_retention_days
+          format: int32
+          description: |-
+            The number of days to keep the executed statements in the logs of
+             finished task runs. Older ones are deleted permanently, including those
+             logged before this was set. 0 keeps them forever.
       title: WorkspaceProfileSetting
       additionalProperties: false
     bytebase.v1.WorkspaceProfileSetting.PasswordRestriction:
@@ -27426,10 +27887,15 @@ components:
       enum:
         - NULL_VALUE
       description: |-
-        `NullValue` is a singleton enumeration to represent the null value for the
-         `Value` type union.
+        Represents a JSON `null`.
 
-         The JSON representation for `NullValue` is JSON `null`.
+         `NullValue` is a sentinel, using an enum with only one value to represent
+         the null value for the `Value` type union.
+
+         A field of type `NullValue` with any value other than `0` is considered
+         invalid. Most ProtoJSON serializers will emit a `Value` with a `null_value`
+         set as a JSON `null` regardless of the integer value, and so will round trip
+         to a `0` value.
     google.protobuf.Struct:
       type: object
       additionalProperties:

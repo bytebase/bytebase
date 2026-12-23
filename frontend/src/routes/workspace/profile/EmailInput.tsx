@@ -9,6 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAppStore } from "@/stores/app";
+import { useEnforceIdentityDomain } from "../identityFeatures";
 
 // WHATWG HTML spec email validation (lowercase only).
 const emailRegex =
@@ -35,9 +36,7 @@ export function EmailInput({
 }: EmailInputProps) {
   const { t } = useTranslation();
 
-  const enforceIdentityDomain = useAppStore(
-    (s) => s.getWorkspaceProfile().enforceIdentityDomain
-  );
+  const enforceIdentityDomain = useEnforceIdentityDomain();
   const workspaceDomains = useAppStore((s) => s.getWorkspaceProfile().domains);
 
   const enforceDomain = enforceIdentityDomain || showDomain;

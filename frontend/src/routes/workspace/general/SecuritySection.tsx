@@ -29,6 +29,7 @@ import {
 } from "@/lib/productIntro";
 import { useAppStore } from "@/stores/app";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
+import { useIdentityFeatureVisible } from "../identityFeatures";
 import type { SectionHandle } from "./useSettingSection";
 
 const DEFAULT_EXPIRATION_DAYS = 90;
@@ -82,6 +83,9 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
 
     const hasWatermarkFeature = usePlanFeature(PlanFeature.FEATURE_WATERMARK);
     const hasDomainRestrictionFeature = usePlanFeature(
+      PlanFeature.FEATURE_USER_EMAIL_DOMAIN_RESTRICTION
+    );
+    const showDomainRestriction = useIdentityFeatureVisible(
       PlanFeature.FEATURE_USER_EMAIL_DOMAIN_RESTRICTION
     );
     const [canEdit] = usePermissionCheck(["bb.settings.setWorkspaceProfile"]);
@@ -187,7 +191,10 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
         currentValidDomains.length === 0 ? false : state.enableRestriction;
 
       const domainUpdatePaths: string[] = [];
-      if (init.enableRestriction !== effectiveRestriction) {
+      if (
+        init.enableRestriction !== effectiveRestriction &&
+        (!effectiveRestriction || showDomainRestriction)
+      ) {
         domainUpdatePaths.push(
           "value.workspace_profile.enforce_identity_domain"
         );
@@ -208,7 +215,7 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
       }
 
       await useAppStore.getState().loadWorkspaceProfile(true);
-    }, [state, domainInput, getInitialState]);
+    }, [state, domainInput, getInitialState, showDomainRestriction]);
 
     useImperativeHandle(ref, () => ({ isDirty, revert, update }));
 
@@ -423,8 +430,7 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
                   ))}
                 </div>
 
-                {/* Enforce restriction toggle */}
-                <div className="w-full flex flex-row justify-between items-center">
+                {showDomainRestriction && (
                   <FormField
                     title={
                       <div className="flex items-start gap-x-2">
@@ -473,7 +479,7 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
                       </div>
                     }
                   />
-                </div>
+                )}
               </div>
             </FormField>
           </FormFieldGroup>

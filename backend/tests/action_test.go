@@ -225,8 +225,8 @@ func (ctl *controller) createAllDatabasesGroup(ctx context.Context, t *testing.T
 	return group.Msg
 }
 
-// createTestMySQLDatabase creates a test MySQL database instance and database
-func (ctl *controller) createTestMySQLDatabase(ctx context.Context, t *testing.T) (*v1pb.Database, *Container) {
+// createTestMySQLDatabase creates a MySQL instance and a database on it.
+func (ctl *controller) createTestMySQLDatabase(ctx context.Context, t *testing.T) *v1pb.Database {
 	a := require.New(t)
 
 	// Get MySQL container
@@ -263,7 +263,7 @@ func (ctl *controller) createTestMySQLDatabase(ctx context.Context, t *testing.T
 	}))
 	a.NoError(err)
 
-	return databaseResp.Msg, mysqlContainer
+	return databaseResp.Msg
 }
 
 func TestActionRolloutCommand_MultipleFiles(t *testing.T) {

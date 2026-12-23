@@ -147,6 +147,64 @@ beforeEach(async () => {
 });
 
 describe("ProjectSidebar", () => {
+  test("uses the same typography and color for top-level routes and groups", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <ProjectSidebar />
+    );
+    render();
+
+    for (const label of [
+      "Home",
+      "Issues",
+      "CI/CD",
+      "Database",
+      "Data Access",
+      "Manage",
+      "Settings",
+    ]) {
+      const item = Array.from(container.querySelectorAll("a, button")).find(
+        (element) => element.textContent?.trim() === label
+      );
+
+      expect(item, label).toBeTruthy();
+      for (const className of [
+        "text-main",
+        "text-sm",
+        "leading-5",
+        item?.getAttribute("aria-current") === "page" ? "font-medium" : "font-normal",
+        "hover:bg-link-hover",
+      ]) {
+        expect(item?.classList.contains(className), label).toBe(true);
+      }
+      for (const className of ["outline-item", "text-control", "text-inherit"]) {
+        expect(item?.classList.contains(className), label).toBe(false);
+      }
+    }
+
+    unmount();
+  });
+
+  test("emphasizes only the current child without changing its secondary color", () => {
+    mocks.currentRoute.name = "workspace.project.plan";
+    const { container, render, unmount } = renderIntoContainer(
+      <ProjectSidebar />
+    );
+    render();
+
+    const childLinks = Array.from(container.querySelectorAll("a")).filter(
+      (link) => !["Home", "Issues", "Settings"].includes(link.textContent!.trim())
+    );
+    expect(childLinks.length).toBeGreaterThan(0);
+    expect(container.querySelector('a[aria-current="page"]')).toHaveClass("font-medium");
+    for (const link of childLinks) {
+      expect(link).toHaveClass("text-control", link.getAttribute("aria-current") === "page" ? "font-medium" : "font-normal");
+      expect(link.classList.contains("text-inherit")).toBe(false);
+      expect(link.title).toBe(link.textContent);
+    }
+
+    unmount();
+  });
+
   test("uses focusable buttons with expanded state for project navigation groups", () => {
     const view = renderIntoContainer(<ProjectSidebar />);
     view.render();

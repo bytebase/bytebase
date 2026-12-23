@@ -1,5 +1,6 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import type { ComponentProps } from "react";
+import { typography } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import {
   getLayerRoot,
@@ -36,13 +37,14 @@ function DialogOverlay({
 function DialogContent({
   className,
   children,
+  layer = "overlay",
   ref,
   ...props
-}: ComponentProps<typeof BaseDialog.Popup>) {
-  usePreserveHigherLayerAccess("overlay");
+}: ComponentProps<typeof BaseDialog.Popup> & { layer?: "overlay" | "agent" }) {
+  usePreserveHigherLayerAccess(layer);
 
   return (
-    <BaseDialog.Portal container={getLayerRoot("overlay")}>
+    <BaseDialog.Portal container={getLayerRoot(layer)}>
       <DialogOverlay />
       <BaseDialog.Popup
         ref={ref}
@@ -74,7 +76,7 @@ function DialogTitle({
   return (
     <BaseDialog.Title
       ref={ref}
-      className={cn("text-lg font-semibold", className)}
+      className={cn(typography.overlayTitle, className)}
       {...props}
     />
   );
@@ -98,11 +100,21 @@ function DialogDescription({
 // ---- Close ----
 const DialogClose = BaseDialog.Close;
 
+function DialogFooter({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      className={cn("mt-4 flex flex-wrap justify-end gap-2", className)}
+      {...props}
+    />
+  );
+}
+
 export {
   Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogOverlay,
   DialogTitle,
   DialogTrigger,

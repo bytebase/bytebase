@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HumanizeTs } from "@/components/HumanizeTs";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getTimeForPbTimestampProtoEs } from "@/types";
@@ -48,7 +49,7 @@ export function ReleaseInfoCard({
   return (
     <div className={cn("flex flex-col gap-y-2", className)}>
       <div className="flex items-center justify-between gap-x-2">
-        <div className="flex items-center gap-x-1 text-base font-medium">
+        <div className="flex items-center gap-x-1 text-sm font-medium">
           <Package className="h-4 w-4" />
           <span className={cn(isDeleted && "text-control-light line-through")}>
             {releaseTitle}
@@ -74,11 +75,7 @@ function LoadingBlock() {
 
 function NotFoundBlock() {
   const { t } = useTranslation();
-  return (
-    <div className="rounded-sm border border-error/30 bg-error/5 px-4 py-3 text-sm text-error">
-      {t("release.not-found")}
-    </div>
-  );
+  return <Alert variant="error">{t("release.not-found")}</Alert>;
 }
 
 function ReleaseBlock({ release }: Readonly<{ release: Release }>) {

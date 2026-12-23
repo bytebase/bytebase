@@ -71,5 +71,8 @@ func (x *TaskRunPayload) Equal(y *TaskRunPayload) bool {
 	if x.SkipPriorBackup != y.SkipPriorBackup {
 		return false
 	}
+	if p, q := x.CommandLogPurged, y.CommandLogPurged; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
+		return false
+	}
 	return true
 }

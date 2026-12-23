@@ -108,27 +108,26 @@ export function EditorAction({ onExecute }: Props) {
 
   const allowSave = (() => {
     if (!showSheetsFeature || !currentTab) return false;
-    if (tabSavedQuery) {
-      if (!canWriteSheet) return false;
-      const sheet = useAppStore.getState().getSavedQueryByName(tabSavedQuery);
-      if (sheet && sheet.database !== currentTab.connection.database) {
-        return true;
-      }
-    } else if (!canCreateSavedQueryInProject(project)) {
-      // Saving a tab that has no saved query behind it creates one.
-      return false;
+    if (!tabSavedQuery) {
+      // A local copy stays clean to avoid autosave, but can be saved explicitly.
+      return (
+        canCreateSavedQueryInProject(project) &&
+        (tabStatus !== "CLEAN" || tabStatement.trim() !== "")
+      );
     }
-    // Only disable when status is CLEAN (nothing to save).
-    // SAVING is allowed — manual save will abort auto-save and proceed.
-    return tabStatus !== "CLEAN";
+    if (!canWriteSheet) return false;
+    const sheet = useAppStore.getState().getSavedQueryByName(tabSavedQuery);
+    return (
+      tabStatus !== "CLEAN" ||
+      (!!sheet && sheet.database !== currentTab.connection.database)
+    );
   })();
 
   const allowShare = (() => {
     if (!currentTab) return false;
     if (tabStatus !== "CLEAN") return false;
     if (isEmptyStatement || isDisconnected) return false;
-    if (tabSavedQuery && !canWriteSheet) return false;
-    return true;
+    return canWriteSheet;
   })();
 
   const showQueryContextSettingPopover =

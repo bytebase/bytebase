@@ -14,6 +14,7 @@ import {
   isEqualityExpr,
   isListMembershipExpr,
   isNumberFactor,
+  isPresenceExpr,
   isRawStringExpr,
   isStringExpr,
   isStringFactor,
@@ -43,8 +44,11 @@ const validateNumberArray = (array: unknown) => {
 
 export const validateSimpleExpr = (expr: SimpleExpr): boolean => {
   const validateCondition = (condition: ConditionExpr): boolean => {
+    if (isPresenceExpr(condition)) {
+      return condition.args.length >= 1 && isStringFactor(condition.args[0]);
+    }
     if (condition.args.length !== 2) {
-      // All condition expressions' args need to be [factor, value(s)] format.
+      // All other condition expressions' args need to be [factor, value(s)] format.
       return false;
     }
     if (isEqualityExpr(condition)) {

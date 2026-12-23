@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { AlertActions } from "@/components/ui/alert";
 import { useAppStore } from "@/stores/app";
 import { SettingSchema } from "@/types/proto-es/v1/setting_service_pb";
 import { useAgentStore } from "../store/agent";
@@ -59,6 +60,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("AgentDiagnosticHelpButton", () => {
+  test("uses a compact wrapping diagnostic command when an alert owns its footer", () => {
+    render(<AlertActions><AgentDiagnosticHelpButton context={context} /></AlertActions>);
+    const help = screen.getByRole("button", { name: "Ask Agent" });
+    expect(help).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+    expect(help).not.toHaveClass("h-7", "min-h-9", "text-sm", "whitespace-nowrap");
+    expect(help.querySelector("span")).not.toHaveClass("truncate");
+    fireEvent.click(help);
+    const store = useAgentStore.getState();
+    expect(store.chats).toHaveLength(1);
+    expect(store.queuedUserMessagesByChatId[store.chats[0].id]?.runMode).toBe("read-only");
+  });
+
   test("does no work on render and queues exactly one bound diagnostic on click", () => {
     render(<AgentDiagnosticHelpButton context={context} />);
     expect(useAgentStore.getState().chats).toEqual([]);
@@ -101,23 +114,35 @@ describe("AgentDiagnosticHelpButton", () => {
     expect(screen.getByRole("button", { name: "Ask Agent" })).toBeVisible();
   });
 
-  test("hides help when the cached AI setting is disabled", () => {
+  test("uses public AI readiness even when a cached private setting is disabled", () => {
     const disabled = create(SettingSchema, {
       name: "settings/AI",
       value: { value: { case: "ai", value: { enabled: false } } },
     });
     useAppStore.setState({ settingsByName: { [disabled.name]: disabled } });
     render(<AgentDiagnosticHelpButton context={context} />);
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Ask Agent" })).toBeVisible();
     act(() => useAppStore.setState({ settingsByName: {} }));
     expect(screen.getByRole("button", { name: "Ask Agent" })).toBeVisible();
     expect(mocks.fetchConfiguration).not.toHaveBeenCalled();
   });
 
-  test("keeps help available when AI metadata has not loaded", () => {
+  test("waits for public AI readiness without reading private settings", () => {
     useAppStore.setState({ serverInfo: undefined, settingsByName: {} });
     render(<AgentDiagnosticHelpButton context={context} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    act(() => useAppStore.setState({
+      serverInfo: { ...useAppStore.getInitialState().serverInfo!, aiEnabled: true },
+    }));
     expect(screen.getByRole("button", { name: "Ask Agent" })).toBeVisible();
+    expect(mocks.fetchConfiguration).not.toHaveBeenCalled();
+  });
+
+  test("offers diagnostic help without workspace settings permissions", () => {
+    useAppStore.setState({ hasWorkspacePermission: () => false });
+    render(<AgentDiagnosticHelpButton context={context} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ask Agent" }));
+    expect(useAgentStore.getState().visible).toBe(true);
     expect(mocks.fetchConfiguration).not.toHaveBeenCalled();
   });
 

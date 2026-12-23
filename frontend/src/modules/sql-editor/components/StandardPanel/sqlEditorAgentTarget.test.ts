@@ -144,6 +144,65 @@ function setup(value = "x\r\nSELECT 1;") {
   return { model, editor, adapter, undoStops, nativeEditor };
 }
 
+test("reviewed replacement changes only the matching document and preserves its whitespace and undo", () => {
+  const { adapter, model, undoStops } = setup("  SELECT 1;\r\n");
+  const target = adapter.capture(source)!;
+  expect(
+    adapter.applySql(source, {
+      target,
+      mode: "replace-statement",
+      originalSql: "SELECT 1;",
+      sql: "SELECT 2;",
+    })
+  ).toEqual({ status: "applied" });
+  expect(model.getValue()).toBe("  SELECT 2;\r\n");
+  expect(undoStops).toEqual(["  SELECT 1;\r\n", "  SELECT 2;\r\n"]);
+  expect(
+    adapter.applySql(source, {
+      target,
+      mode: "replace-statement",
+      originalSql: "SELECT 1;",
+      sql: "SELECT 3;",
+    })
+  ).toEqual({ status: "stale" });
+});
+
+test("reviewed replacement preserves other statements when the execution is the captured selection", () => {
+  const { adapter, editor, model } = setup(
+    "SELECT 0;\r\nSELECT 1;\r\nSELECT 9;"
+  );
+  editor.setSelection({
+    selectionStartLineNumber: 2,
+    selectionStartColumn: 1,
+    positionLineNumber: 2,
+    positionColumn: 10,
+  });
+  const target = adapter.capture(source)!;
+  expect(
+    adapter.applySql(source, {
+      target,
+      mode: "replace-statement",
+      originalSql: "SELECT 1;",
+      sql: "SELECT 2;",
+    })
+  ).toEqual({ status: "applied" });
+  expect(model.getValue()).toBe("SELECT 0;\r\nSELECT 2;\r\nSELECT 9;");
+});
+
+test("reviewed replacement cannot search for an unselected statement or accept a mismatched original", () => {
+  const { adapter, model } = setup("SELECT 0;\r\nSELECT 1;");
+  const target = adapter.capture(source)!;
+  expect(
+    adapter.applySql(source, {
+      target,
+      mode: "replace-statement",
+      originalSql: "SELECT 1;",
+      sql: "SELECT 2;",
+    })
+  ).toEqual({ status: "unavailable" });
+  expect(model.getValue()).toBe("SELECT 0;\r\nSELECT 1;");
+});
+
 test("inserts at the captured UTF-16 caret without replacing the selected text, normalizes EOL, and bounds undo", () => {
   const { adapter, editor, model, undoStops } = setup("x\r\n-- \u{1f680} next");
   editor.setSelection({

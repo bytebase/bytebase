@@ -82,6 +82,13 @@ const context = {
 const project = "projects/example";
 const database = "instances/primary/databases/app.v2";
 const expression = 'resource.column_name == "email"';
+const legacyEmailType = {
+  id: "example.email",
+  title: "Email",
+  algorithm: {
+    mask: { case: "fullMask" as const, value: { substitution: "***" } },
+  },
+};
 const input: MaskingRuleDraft = {
   title: "Mask email",
   condition: expression,
@@ -203,7 +210,7 @@ beforeEach(() => {
       value: {
         value: {
           case: "semanticType",
-          value: { types: [{ id: "example.email", title: "Email" }] },
+          value: { types: [legacyEmailType] },
         },
       },
     })
@@ -500,13 +507,89 @@ describe("masking rule drafts", () => {
     }
   );
 
-  it("rejects a schema-specific predicate that the global rule selector cannot preserve", async () => {
-    const condition = 'resource.schema_name == "public"';
-    expressions.set(condition, equals("resource.schema_name", "public"));
+  it("preserves schema_name and semantic_type predicates", async () => {
+    const condition =
+      'resource.schema_name == "public" && resource.semantic_type == "bb.email"';
+    expressions.set(
+      condition,
+      call("_&&_", [
+        equals("resource.schema_name", "public"),
+        equals("resource.semantic_type", "bb.email"),
+      ])
+    );
 
+    const { draft } = await prepareMaskingRuleDraft(
+      {
+        title: "Mask public emails",
+        condition,
+        algorithm: {
+          kind: "sha256-mask",
+        },
+        scope: { kind: "workspace" },
+      },
+      context
+    );
+
+    expect(draft.algorithm?.mask.case).toBe("sha256Mask");
+    expect(draft.semanticType).toBeUndefined();
+    expect(await parseMaskingRuleDraftCondition(draft.condition)).toEqual({
+      type: "ConditionGroup",
+      operator: "_&&_",
+      args: [
+        {
+          type: "Condition",
+          operator: "_==_",
+          args: ["resource.schema_name", "public"],
+        },
+        {
+          type: "Condition",
+          operator: "_==_",
+          args: ["resource.semantic_type", "bb.email"],
+        },
+      ],
+    });
+  });
+
+  it("rejects md5-mask for new rule drafts and guards classification_level <= K with > 0", async () => {
     await expect(
-      prepareMaskingRuleDraft({ ...input, condition }, context)
-    ).rejects.toThrow(/selector/i);
+      prepareMaskingRuleDraft(
+        {
+          title: "Legacy md5",
+          condition: expression,
+          algorithm: { kind: "md5-mask" },
+          scope: { kind: "workspace" },
+        },
+        context
+      )
+    ).rejects.toThrow(/algorithm|md5/i);
+
+    const upperBound = "resource.classification_level <= 2";
+    expressions.set(
+      upperBound,
+      call("_<=_", [ident("resource.classification_level"), integer(2n)])
+    );
+    const { draft } = await prepareMaskingRuleDraft(
+      {
+        title: "Mask up to level 2",
+        condition: upperBound,
+        algorithm: { kind: "full-mask", substitution: "******" },
+        scope: { kind: "workspace" },
+      },
+      context
+    );
+
+    const deparsedAst = expressions.get(draft.condition);
+    expect(deparsedAst?.exprKind.case).toBe("callExpr");
+    if (deparsedAst?.exprKind.case === "callExpr") {
+      expect(deparsedAst.exprKind.value.function).toBe("_&&_");
+      const [first, second] = deparsedAst.exprKind.value.args;
+      expect(
+        first.exprKind.case === "callExpr" && first.exprKind.value.function
+      ).toBe("_>_");
+      expect(
+        second.exprKind.case === "callExpr" && second.exprKind.value.function
+      ).toBe("_<=_");
+    }
   });
 
   it("prepares a built-in rule before the semantic types setting exists", async () => {
@@ -538,10 +621,16 @@ describe("masking rule drafts", () => {
         rules: [
           { ...input, semanticType: "bb.default" },
           {
-            ...input,
             title: "Partially mask name",
             condition: nameCondition,
-            semanticType: "bb.default-partial",
+            algorithm: {
+              kind: "inner-outer-mask",
+              type: "inner",
+              prefixLen: 1,
+              suffixLen: 1,
+              substitution: "*",
+            },
+            scope: { kind: "workspace" },
           },
         ],
       },
@@ -550,8 +639,9 @@ describe("masking rule drafts", () => {
 
     expect(drafts.map((draft) => draft.semanticType)).toEqual([
       "bb.default",
-      "bb.default-partial",
+      undefined,
     ]);
+    expect(drafts[1].algorithm?.mask.case).toBe("innerOuterMask");
     expect(getMaskingRuleDrafts(draftId, context)).toEqual(drafts);
     expect(
       await parseMaskingRuleDraftCondition(drafts[0].condition)
@@ -917,6 +1007,63 @@ describe("masking rule drafts", () => {
     ).rejects.toThrow(/semantic type/i);
   });
 
+  it.each(["bb.email", "bb.sensitive", "bb.default-partial", "example.tag"])(
+    "rejects a %s draft whose semantic type supplies no masking algorithm",
+    async (semanticType) => {
+      mocks.getSetting.mockResolvedValue(
+        create(SettingSchema, {
+          value: {
+            value: {
+              case: "semanticType",
+              value: { types: [{ id: "example.tag", title: "Tag" }] },
+            },
+          },
+        })
+      );
+      const proposal = { ...input, semanticType };
+
+      await expect(prepareMaskingRuleDraft(proposal, context)).rejects.toThrow(
+        /no masking algorithm/i
+      );
+      await expect(
+        prepareMaskingRuleDrafts(
+          { rules: [proposal, { ...input, semanticType: "bb.default" }] },
+          context
+        )
+      ).rejects.toThrow(/no masking algorithm/i);
+      await expect(
+        validateMaskingRuleDraft(proposal, context, { purpose: "review" })
+      ).resolves.toMatchObject({ semanticType });
+    }
+  );
+
+  it("prepares an algorithm draft without semantic type read evidence", async () => {
+    const setup = allowedSetup();
+    setup.steps[0].readAccess = {
+      ...setup.steps[0].readAccess,
+      status: "denied",
+      requiredPermissions: ["bb.settings.get"],
+      missingPermissions: ["bb.settings.get"],
+    };
+    mocks.getMaskingSetup.mockResolvedValue(setup);
+
+    const { draft } = await prepareMaskingRuleDraft(
+      {
+        title: "Hash email",
+        condition: expression,
+        algorithm: { kind: "sha256-mask" },
+        scope: { kind: "workspace" },
+      },
+      context
+    );
+
+    expect(draft.algorithm?.mask.case).toBe("sha256Mask");
+    expect(mocks.getSetting).not.toHaveBeenCalled();
+    await expect(prepareMaskingRuleDraft(input, context)).rejects.toThrow(
+      "Required permissions: bb.settings.get"
+    );
+  });
+
   it.each(["denied", "unknown"] as const)(
     "identifies %s create permission when the masking policy does not exist",
     async (status) => {
@@ -1150,7 +1297,7 @@ describe("masking rule drafts", () => {
     expect(getMaskingRuleDraft(draftId, context)).toBeUndefined();
     await expect(
       revalidateMaskingRuleDraft(draftId, context)
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
   });
 
   it("consumes only the matching draft", async () => {
@@ -1297,7 +1444,7 @@ describe("masking rule drafts", () => {
           value: {
             value: {
               case: "semanticType",
-              value: { types: [{ id: "example.email", title: "Email" }] },
+              value: { types: [legacyEmailType] },
             },
           },
         });
@@ -1346,7 +1493,7 @@ describe("masking rule drafts", () => {
         value: {
           value: {
             case: "semanticType",
-            value: { types: [{ id: "example.email" }] },
+            value: { types: [legacyEmailType] },
           },
         },
       });

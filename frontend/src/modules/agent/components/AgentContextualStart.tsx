@@ -14,6 +14,7 @@ import {
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { projectNamePrefix } from "@/lib/resourceName";
 import type { AgentPageResource } from "../logic/chatContext";
 import { isAgentSendShortcut } from "../logic/sendShortcut";
@@ -307,7 +308,7 @@ export function AgentContextualStart({
             <Icon className="size-4 shrink-0" aria-hidden="true" />
             <span className="min-w-0 truncate">{title}</span>
           </div>
-          <h2 className="mt-3 text-xl font-semibold text-main">{heading}</h2>
+          <h2 className="mt-3 text-base font-semibold text-main">{heading}</h2>
           {showAIConfigurationRecovery && (
             <div className="mt-4">
               <AgentAIConfigurationRecovery />
@@ -351,7 +352,7 @@ export function AgentContextualStart({
                   <Button
                     appearance="secondary"
                     size="sm"
-                    className="h-auto w-full min-w-0 justify-between rounded-xs py-1.5 text-left whitespace-normal hover:text-accent"
+                    className="h-auto min-h-7 w-full min-w-0 justify-between gap-1.5 rounded-xs py-1 text-left whitespace-normal wrap-anywhere hover:text-accent"
                     disabled={
                       !canStart || contextPending || loading || !reference
                     }
@@ -361,7 +362,8 @@ export function AgentContextualStart({
                     <span className="min-w-0 flex-1 break-words">
                       {loading ? (
                         <LoaderCircle
-                          className="size-4 animate-spin"
+                          size={agentControlIconSize.compactLabel}
+                          className="animate-spin"
                           aria-label={t("common.loading")}
                         />
                       ) : (
@@ -369,7 +371,8 @@ export function AgentContextualStart({
                       )}
                     </span>
                     <ArrowUpRight
-                      className="size-4 shrink-0"
+                      size={agentControlIconSize.compactLabel}
+                      className="shrink-0"
                       aria-hidden="true"
                     />
                   </Button>
@@ -379,7 +382,7 @@ export function AgentContextualStart({
                     key={source ? text : (starter ?? text)}
                     appearance="secondary"
                     size="sm"
-                    className="h-auto w-full min-w-0 justify-between rounded-xs py-1.5 text-left whitespace-normal hover:text-accent"
+                    className="h-auto min-h-7 w-full min-w-0 justify-between gap-1.5 rounded-xs py-1 text-left whitespace-normal wrap-anywhere hover:text-accent"
                     disabled={
                       !canStart ||
                       contextPending ||
@@ -411,7 +414,8 @@ export function AgentContextualStart({
                   >
                     <span className="min-w-0 flex-1 break-words">{text}</span>
                     <ArrowUpRight
-                      className="size-4 shrink-0"
+                      size={agentControlIconSize.compactLabel}
+                      className="shrink-0"
                       aria-hidden="true"
                     />
                   </Button>
@@ -433,7 +437,7 @@ export function AgentContextualStart({
             <Button
               appearance="solid"
               size="sm"
-              className="mt-4"
+              className="mt-4 h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
               onClick={onContinue}
               disabled={contextPending}
               data-agent-contextual-continue

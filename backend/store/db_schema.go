@@ -11,7 +11,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
 
@@ -27,12 +26,14 @@ type FindDBSchemaMessage struct {
 }
 
 // GetDBSchema gets the schema for a database.
-func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*model.DatabaseMetadata, error) {
+func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*DatabaseMetadata, error) {
 	q := qb.Q().Space(`
 		SELECT
 			db_schema.metadata,
 			db_schema.raw_dump,
-			db_schema.config
+			db_schema.config,
+			instance.workspace,
+			db_schema.xmin::text
 		FROM db_schema
 		JOIN instance ON instance.resource_id = db_schema.instance
 		WHERE db_schema.instance = ? AND db_schema.db_name = ?`, find.InstanceID, find.DatabaseName)
@@ -46,10 +47,13 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*mo
 	}
 
 	var metadata, schema, config []byte
+	var workspace, version string
 	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
 		&metadata,
 		&schema,
 		&config,
+		&workspace,
+		&version,
 	); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -57,21 +61,37 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*mo
 		return nil, err
 	}
 
-	dbMetadata, err := s.convertMetadataAndConfig(ctx, metadata, schema, config, find.Workspace, find.InstanceID)
+	dbMetadata, err := s.convertMetadataAndConfig(ctx, metadata, schema, config, workspace, find.InstanceID)
 	if err != nil {
 		return nil, err
 	}
+	dbMetadata.version = version
 
 	s.dbSchemaCache.Add(getDBSchemaCacheKey(find.InstanceID, find.DatabaseName), dbMetadata)
 
 	return dbMetadata, nil
 }
 
-// GetDBSchemaSnapshot gets the schema for a database with cache.
-func (s *Store) GetDBSchemaSnapshot(ctx context.Context, workspaceID string, instanceID, databaseName string) (*model.DatabaseMetadata, error) {
+// GetDBSchemaSnapshot is GetDBSchema without parsing a schema this process has
+// already parsed. It asks the database whether the row is still the parsed one,
+// so a write by any replica shows at once.
+func (s *Store) GetDBSchemaSnapshot(ctx context.Context, workspaceID string, instanceID, databaseName string) (*DatabaseMetadata, error) {
 	cacheKey := getDBSchemaCacheKey(instanceID, databaseName)
 	if v, ok := s.dbSchemaCache.Get(cacheKey); ok {
-		return v, nil
+		// Every write gives the row a new xmin.
+		var current bool
+		if err := s.GetDB().QueryRowContext(ctx, `
+			SELECT EXISTS (
+				SELECT 1
+				FROM db_schema
+				JOIN instance ON instance.resource_id = db_schema.instance
+				WHERE db_schema.instance = $1 AND db_schema.db_name = $2 AND instance.workspace = $3 AND db_schema.xmin::text = $4
+			)`, instanceID, databaseName, workspaceID, v.version).Scan(&current); err != nil {
+			return nil, errors.Wrap(err, "failed to check the database schema version")
+		}
+		if current {
+			return v, nil
+		}
 	}
 	return s.GetDBSchema(ctx, &FindDBSchemaMessage{Workspace: workspaceID, InstanceID: instanceID, DatabaseName: databaseName})
 }
@@ -175,8 +195,6 @@ func (s *Store) UpsertDBSchema(
 		return false, err
 	}
 
-	s.dbSchemaCache.Remove(getDBSchemaCacheKey(instanceID, databaseName))
-
 	return stored, nil
 }
 
@@ -212,12 +230,10 @@ func (s *Store) UpdateDBSchema(ctx context.Context, instanceID, databaseName str
 		return err
 	}
 
-	s.dbSchemaCache.Remove(getDBSchemaCacheKey(instanceID, databaseName))
-
 	return nil
 }
 
-func (s *Store) convertMetadataAndConfig(ctx context.Context, metadata, schema, config []byte, workspaceID string, instanceID string) (*model.DatabaseMetadata, error) {
+func (s *Store) convertMetadataAndConfig(ctx context.Context, metadata, schema, config []byte, workspaceID string, instanceID string) (*DatabaseMetadata, error) {
 	var databaseSchema metadatapb.DatabaseSchemaMetadata
 	var databaseConfig storepb.DatabaseConfig
 	if err := common.ProtojsonUnmarshaler.Unmarshal(metadata, &databaseSchema); err != nil {
@@ -230,7 +246,7 @@ func (s *Store) convertMetadataAndConfig(ctx context.Context, metadata, schema, 
 	if err != nil {
 		return nil, err
 	}
-	dbMetadata := model.NewDatabaseMetadata(&databaseSchema, schema, &databaseConfig, instance.Metadata.GetEngine(), IsObjectCaseSensitive(instance))
+	dbMetadata := NewDatabaseMetadata(&databaseSchema, schema, &databaseConfig, instance.Metadata.GetEngine(), IsObjectCaseSensitive(instance))
 	dbMetadata.SetDatabaseNameCaseSensitive(IsDatabaseNameCaseSensitive(instance))
 	return dbMetadata, nil
 }

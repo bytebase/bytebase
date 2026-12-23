@@ -3,7 +3,6 @@ import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
-import { FeatureAttention } from "@/components/FeatureAttention";
 import { RouterLink } from "@/components/RouterLink";
 import {
   type ReviewAIPolicyDraft,
@@ -11,13 +10,13 @@ import {
   useReviewAIPolicyDraft,
 } from "@/components/sql-review/ReviewAIPolicyField";
 import { SwitchRow } from "@/components/sql-review/SwitchRow";
-import { Alert } from "@/components/ui/alert";
-import { FormFieldGroup, FormSection } from "@/components/ui/form";
 import {
-  usePlanFeature,
-  useServerState,
-  useWorkspaceResourceName,
-} from "@/hooks/useAppState";
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
+import { FormFieldGroup, FormSection } from "@/components/ui/form";
+import { useServerState, useWorkspaceResourceName } from "@/hooks/useAppState";
 import {
   AI_ASSISTANT_PRODUCT_INTRO,
   PRODUCT_INTRO_QUERY_KEY,
@@ -29,7 +28,6 @@ import {
   Setting_SettingName,
   SettingValueSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
 
 export interface WorkspaceAIReview {
@@ -128,10 +126,7 @@ export function SQLReviewAIReviewSection({
 }) {
   const { t } = useTranslation();
   const { isSaaSMode } = useServerState();
-  // The AI review is an Enterprise feature: without it the review is off,
-  // whatever the switch says.
-  const licensed = usePlanFeature(PlanFeature.FEATURE_AI_SQL_REVIEW);
-  const reviewOn = licensed && aiReview.aiEnabled && aiReview.enabled;
+  const reviewOn = aiReview.aiEnabled && aiReview.enabled;
   // AI is turned on in the general settings, whose AI section shows its
   // controls only to a user who can open that page and read the AI setting.
   const canTurnOnAI =
@@ -151,33 +146,27 @@ export function SQLReviewAIReviewSection({
           : t("sql-review.ai-review.comments-description")
       }
     >
-      {!licensed && (
-        <FeatureAttention feature={PlanFeature.FEATURE_AI_SQL_REVIEW} compact />
-      )}
-      {licensed && !aiReview.aiEnabled && (
+      {!aiReview.aiEnabled && (
         <Alert
           variant="warning"
-          description={
-            <>
-              {t("sql-review.ai-review.ai-off")}
-              {canTurnOnAI && (
-                <>
-                  {" "}
-                  <RouterLink
-                    to={{
-                      name: SETTING_ROUTE_WORKSPACE_GENERAL,
-                      hash: "#ai-assistant",
-                      query: {
-                        [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
-                      },
-                    }}
-                    className="text-accent hover:underline"
-                  >
-                    {t("sql-review.ai-review.turn-on-ai")}
-                  </RouterLink>
-                </>
-              )}
-            </>
+          description={t("sql-review.ai-review.ai-off")}
+          actions={
+            canTurnOnAI ? (
+              <AlertActions>
+                <RouterLink
+                  to={{
+                    name: SETTING_ROUTE_WORKSPACE_GENERAL,
+                    hash: "#ai-assistant",
+                    query: {
+                      [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
+                    },
+                  }}
+                  className={alertActionLinkClassName()}
+                >
+                  {t("sql-review.ai-review.turn-on-ai")}
+                </RouterLink>
+              </AlertActions>
+            ) : undefined
           }
         />
       )}
@@ -189,7 +178,7 @@ export function SQLReviewAIReviewSection({
           checked={reviewOn}
           onCheckedChange={aiReview.setEnabled}
           disabled={aiReview.saving}
-          readOnly={!licensed || !aiReview.canEdit}
+          readOnly={!aiReview.canEdit}
         />
         {reviewOn && (
           <ReviewAIPolicyField

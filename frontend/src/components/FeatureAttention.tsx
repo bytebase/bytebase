@@ -1,27 +1,22 @@
-import { Code, ConnectError } from "@connectrpc/connect";
-import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { useServerState, useSubscriptionState } from "@/hooks/useAppState";
-import { cn } from "@/lib/utils";
+import { useServerState } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
-import { ENTERPRISE_INQUIRE_LINK, instanceLimitFeature } from "@/types";
+import { ENTERPRISE_INQUIRE_LINK } from "@/types";
+import { planTitleKey } from "@/types/plan";
 import type {
   Instance,
   InstanceResource,
 } from "@/types/proto-es/v1/instance_service_pb";
-import {
-  PlanFeature,
-  PlanType,
-} from "@/types/proto-es/v1/subscription_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { autoSubscriptionRoute, hasWorkspacePermissionV2 } from "@/utils";
 import { InstanceAssignmentSheet } from "./InstanceAssignmentSheet";
+import { SubscriptionLoadError } from "./SubscriptionLoadError";
 
-// `compact` is one row for a section that already names and describes the
-// feature: what the plan requires, and a short action.
+// Compact notices omit the feature description when the section already names it.
 export function FeatureAttention({
   feature,
   description: descriptionProp,
@@ -34,16 +29,22 @@ export function FeatureAttention({
   compact?: boolean;
 }) {
   const { t } = useTranslation();
-  const { canStartTrial, isTrialing, startTrial, trialingDays } =
-    useSubscriptionState();
-  const { totalInstanceCount, activatedInstanceCount } = useServerState();
+  const { totalInstanceCount, activatedInstanceCount, isSaaSMode } =
+    useServerState();
   const [showInstanceAssignment, setShowInstanceAssignment] = useState(false);
-  const [startingTrial, setStartingTrial] = useState(false);
-  const [trialRejected, setTrialRejected] = useState(false);
 
-  const hasFeature = useAppStore((state) => state.hasInstanceFeature(feature));
-  const instanceMissingLicense = useAppStore((state) =>
-    state.instanceMissingLicense(feature, instance)
+  const subscriptionUnavailable = useAppStore((state) =>
+    state.subscriptionUnavailable()
+  );
+  const hasFeature = useAppStore((state) => state.hasFeature(feature));
+  // Without an explicit instance, show a notice if any assignment is missing.
+  const target =
+    instance ??
+    (totalInstanceCount > activatedInstanceCount
+      ? { activation: false }
+      : undefined);
+  const needsAssignment = useAppStore((state) =>
+    state.instanceMissingLicense(feature, target)
   );
   const hasUnifiedInstanceLicense = useAppStore((state) =>
     state.hasUnifiedInstanceLicense()
@@ -51,74 +52,34 @@ export function FeatureAttention({
   const requiredPlan = useAppStore((state) =>
     state.getMinimumRequiredPlan(feature)
   );
-  const featureIncludedInPlan = useAppStore((state) =>
-    state.hasFeature(feature)
-  );
-  const existInstanceWithoutLicense =
-    !hasUnifiedInstanceLicense &&
-    totalInstanceCount > activatedInstanceCount &&
-    instanceLimitFeature.has(feature);
+  if (subscriptionUnavailable) return <SubscriptionLoadError />;
 
-  const show =
-    !hasFeature ||
-    instanceMissingLicense ||
-    (!instance && existInstanceWithoutLicense);
-  if (!show) return null;
-
-  const isWarning = !hasFeature;
-  const featureKey = PlanFeature[feature].split(".").join("-");
-
-  const title = t(`dynamic.subscription.features.${featureKey}.title`);
-
-  const featureDesc =
-    descriptionProp || t(`dynamic.subscription.features.${featureKey}.desc`);
-
-  // What the plan or the instance license lacks, without the feature's own
-  // description.
   let requirementText: string;
-  if (!hasFeature) {
-    const startTrial = isTrialing
-      ? ""
-      : t("subscription.trial-for-days", {
-          days: trialingDays,
-        });
-    requirementText =
-      requiredPlan === PlanType.FREE && featureIncludedInPlan
-        ? startTrial
-        : t("subscription.required-plan-with-trial", {
-            requiredPlan: t(
-              `subscription.plan.${PlanType[requiredPlan].toLowerCase()}.title`
-            ),
-            startTrial,
-          });
-  } else {
+  if (hasFeature) {
+    if (!needsAssignment) return null;
     requirementText = t(
       "subscription.instance-assignment.missing-license-attention"
     );
+  } else {
+    const titleKey = planTitleKey(requiredPlan);
+    if (!titleKey) return null;
+    requirementText = t("subscription.require-subscription", {
+      requiredPlan: t(titleKey),
+    });
   }
+
+  const featureKey = PlanFeature[feature].split(".").join("-");
+  const title = t(`dynamic.subscription.features.${featureKey}.title`);
+  const featureDesc =
+    descriptionProp || t(`dynamic.subscription.features.${featureKey}.desc`);
   const descriptionText = `${featureDesc}\n${requirementText}`;
 
-  const canManageSettings = hasWorkspacePermissionV2("bb.settings.set");
-  const canManageSubscription = hasWorkspacePermissionV2(
-    "bb.subscription.manage"
-  );
-  const canOfferTrial = canStartTrial && !trialRejected;
-  const hasPermission = canOfferTrial
-    ? canManageSubscription
-    : canManageSettings || (trialRejected && canManageSubscription);
-
   let actionText = "";
-  if (hasPermission) {
+  if (hasWorkspacePermissionV2("bb.settings.set")) {
     if (!hasFeature) {
-      actionText = canOfferTrial
-        ? t("subscription.plan.try")
-        : trialRejected
-          ? t("common.learn-more")
-          : compact
-            ? t("subscription.try-for-free")
-            : t("subscription.request-n-days-trial", {
-                days: trialingDays,
-              });
+      actionText = isSaaSMode
+        ? t("common.learn-more")
+        : t("subscription.contact-us");
     } else if (
       !hasUnifiedInstanceLicense &&
       hasWorkspacePermissionV2("bb.instances.update")
@@ -127,51 +88,23 @@ export function FeatureAttention({
     }
   }
 
-  const onAction = async () => {
-    if (!hasFeature) {
-      if (canOfferTrial) {
-        setStartingTrial(true);
-        try {
-          await startTrial();
-        } catch (error) {
-          if (ConnectError.from(error).code === Code.FailedPrecondition) {
-            setTrialRejected(true);
-          }
-        } finally {
-          setStartingTrial(false);
-        }
-        return;
-      }
-      if (trialRejected) {
-        void router.push(autoSubscriptionRoute());
-        return;
-      }
-      window.open(ENTERPRISE_INQUIRE_LINK, "_blank");
-      return;
-    }
-    if (instanceMissingLicense || existInstanceWithoutLicense) {
+  const onAction = () => {
+    if (hasFeature) {
       setShowInstanceAssignment(true);
-      return;
+    } else if (isSaaSMode) {
+      void router.push(autoSubscriptionRoute());
+    } else {
+      window.open(ENTERPRISE_INQUIRE_LINK, "_blank");
     }
-    router.push(autoSubscriptionRoute());
   };
 
   const actionButton = actionText && (
     <Button
       appearance={compact ? "outline" : "solid"}
       size="sm"
-      className={cn(
-        "shrink-0",
-        compact
-          ? "whitespace-nowrap"
-          : "h-auto max-w-full whitespace-normal py-1.5"
-      )}
-      disabled={startingTrial}
-      onClick={() => void onAction()}
+      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+      onClick={onAction}
     >
-      {startingTrial && (
-        <LoaderCircle className="size-4 shrink-0 animate-spin" />
-      )}
       {actionText}
     </Button>
   );
@@ -179,28 +112,31 @@ export function FeatureAttention({
   return (
     <>
       {compact ? (
-        // An upsell is not a warning: the info tone, with the body in the
-        // normal text color so the sentence reads first.
-        <Alert variant="info" className="items-center rounded-sm shadow-none">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <p className="min-w-0 flex-1 text-control">{requirementText}</p>
-            {actionButton}
-          </div>
+        <Alert
+          variant="info"
+          actions={
+            actionButton ? (
+              <AlertActions>{actionButton}</AlertActions>
+            ) : undefined
+          }
+        >
+          <p className="min-w-0">{requirementText}</p>
         </Alert>
       ) : (
         <Alert
-          variant={isWarning ? "warning" : "info"}
+          variant={hasFeature ? "info" : "warning"}
           title={title}
           description={
             <span className="block max-w-prose whitespace-pre-line">
               {descriptionText}
             </span>
           }
-        >
-          {actionButton && (
-            <div className="mt-3 flex justify-start">{actionButton}</div>
-          )}
-        </Alert>
+          actions={
+            actionButton ? (
+              <AlertActions>{actionButton}</AlertActions>
+            ) : undefined
+          }
+        />
       )}
       {!hasUnifiedInstanceLicense && (
         <InstanceAssignmentSheet

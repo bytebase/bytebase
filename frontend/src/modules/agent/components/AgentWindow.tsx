@@ -18,7 +18,6 @@ import {
   Minus,
   Pencil,
   Plus,
-  RefreshCw,
   Settings,
   Trash2,
   Undo2,
@@ -47,17 +46,21 @@ import {
 } from "react-resizable-panels";
 import { issueServiceClientConnect, planServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import {
   getLayerRoot,
   usePreserveHigherLayerAccess,
 } from "@/components/ui/layer";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import {
   getProjectName,
   projectNamePrefix,
@@ -69,9 +72,7 @@ import { State } from "@/types/proto-es/v1/common_pb";
 import { GetIssueRequestSchema } from "@/types/proto-es/v1/issue_service_pb";
 import { GetPlanRequestSchema } from "@/types/proto-es/v1/plan_service_pb";
 import { ProjectSchema } from "@/types/proto-es/v1/project_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { extractDatabaseResourceName } from "@/utils/v1/database";
-import { getAgentAIConfigurationEnabled } from "../logic/aiConfiguration";
 import { captureAgentPageSnapshot } from "../logic/capturePage";
 import { chatNeedsAttention } from "../logic/chatAttention";
 import {
@@ -301,7 +302,6 @@ export function AgentWindow() {
     }
   }, [chatProtectionReady, conversationIdentity]);
   const openingBehavior = useAgentStore((s) => s.preferences.openingBehavior);
-  const getOrFetchSettingByName = useAppStore((s) => s.getOrFetchSettingByName);
   const aiEnabled = useAppStore((s) => s.serverInfo?.aiEnabled);
   const batchFetchProjects = useAppStore((s) => s.batchFetchProjects);
   const projectsByName = useAppStore((s) => s.projectsByName);
@@ -659,6 +659,7 @@ export function AgentWindow() {
   const [pendingDeleteChatId, setPendingDeleteChatId] = useState<string | null>(
     null
   );
+  const deleteChatAnchorRef = useRef<HTMLElement | null>(null);
   const [renamingTitle, setRenamingTitle] = useState("");
 
   useEffect(() => {
@@ -1639,14 +1640,17 @@ export function AgentWindow() {
 
   const deleteChat = useCallback(
     (chatId: string) => {
+      if (!useAgentStore.getState().syncState()) return false;
       const store = useAgentStore.getState();
       const chat = store.chats.find((c) => c.id === chatId);
-      if (!matchesHistoryScope(chat)) return;
+      if (!matchesHistoryScope(chat) || !chat.archived) return false;
       const wasCurrentChat = store.currentChatId === chat.id;
       store.deleteChat(chat.id);
+      if (useAgentStore.getState().getChat(chat.id)) return false;
       if (wasCurrentChat) {
         ensureCurrentChatMatchesDisplayedMode({ allowCreateWhenEmpty: false });
       }
+      return true;
     },
     [ensureCurrentChatMatchesDisplayedMode, matchesHistoryScope]
   );
@@ -2309,30 +2313,11 @@ export function AgentWindow() {
   ]);
 
   useEffect(() => {
-    if (!visible || !currentChatId) return;
-    const markAIConfigurationRequired = () => {
-      useAgentStore.getState().setChatStatus(currentChatId, "error", {
-        requiresAIConfiguration: true,
-      });
-    };
-    if (aiEnabled === false) {
-      markAIConfigurationRequired();
-      return;
-    }
-
-    let cancelled = false;
-    void getOrFetchSettingByName(Setting_SettingName.AI, true).then(
-      (setting) => {
-        if (!cancelled && getAgentAIConfigurationEnabled(setting) === false) {
-          markAIConfigurationRequired();
-        }
-      }
-    );
-
-    return () => {
-      cancelled = true;
-    };
-  }, [aiEnabled, currentChatId, getOrFetchSettingByName, visible]);
+    if (!visible || !currentChatId || aiEnabled !== false) return;
+    useAgentStore.getState().setChatStatus(currentChatId, "error", {
+      requiresAIConfiguration: true,
+    });
+  }, [aiEnabled, currentChatId, visible]);
 
   const openMobileChatList = useCallback(() => {
     setShowArchivedOnly(false);
@@ -2462,9 +2447,10 @@ export function AgentWindow() {
             />
             <div className="flex shrink-0 items-center gap-x-1">
               <AgentTooltip content={t("common.save")}>
-                <Button
+                <IconButton
+                  icon={Check}
                   appearance="secondary"
-                  size="xs"
+                  size="sm"
                   aria-label={t("common.save")}
                   data-agent-save-chat-title
                   disabled={
@@ -2472,20 +2458,17 @@ export function AgentWindow() {
                     renamingTitle.trim() === getEditableChatTitle(chat)
                   }
                   onClick={() => commitRenameChat()}
-                >
-                  <Check className="size-3.5" aria-hidden="true" />
-                </Button>
+                />
               </AgentTooltip>
               <AgentTooltip content={t("common.cancel")}>
-                <Button
+                <IconButton
+                  icon={X}
                   appearance="secondary"
-                  size="xs"
+                  size="sm"
                   aria-label={t("common.cancel")}
                   data-agent-cancel-chat-title
                   onClick={() => cancelRenameChat(true)}
-                >
-                  <X className="size-3.5" aria-hidden="true" />
-                </Button>
+                />
               </AgentTooltip>
             </div>
           </>
@@ -2553,7 +2536,11 @@ export function AgentWindow() {
               onRename={() => beginRenameChat(chat.id)}
               onArchive={() => archiveChat(chat.id)}
               onRestore={() => unarchiveChat(chat.id)}
-              onDelete={() => setPendingDeleteChatId(chat.id)}
+              onDelete={(anchor) => {
+                deleteChatAnchorRef.current = anchor;
+                setPendingDeleteChatId(chat.id);
+              }}
+              deleting={pendingDeleteChatId === chat.id}
             />
           </>
         )}
@@ -2630,7 +2617,13 @@ export function AgentWindow() {
           >
             <AgentChat
               onOpenAccessGrantDraft={openAccessGrantDraft}
-              className="min-h-0 flex-1"
+              className={cn(
+                "min-h-0 flex-1",
+                // Keep the inset above alerts outside the scrollable composer.
+                !currentChat?.legacySqlImport &&
+                  !currentChat?.archived &&
+                  "mb-3 border-b"
+              )}
               context={conversationContext}
               contextLabel={
                 conversationContext
@@ -2661,7 +2654,12 @@ export function AgentWindow() {
                 <span className="text-sm text-control-light">
                   {t("common.read-only")}
                 </span>
-                <Button appearance="secondary" size="sm" onClick={createChat}>
+                <Button
+                  appearance="outline"
+                  size="sm"
+                  className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+                  onClick={createChat}
+                >
                   {t("agent.new-chat")}
                 </Button>
               </div>
@@ -2671,11 +2669,16 @@ export function AgentWindow() {
                   {t("agent.chat-archived-notice")}
                 </p>
                 <Button
-                  appearance="secondary"
+                  appearance="outline"
                   size="sm"
+                  className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
                   onClick={restoreCurrentChat}
                 >
-                  <Undo2 className="size-4" aria-hidden="true" />
+                  <Undo2
+                    size={agentControlIconSize.compactLabel}
+                    className="shrink-0"
+                    aria-hidden="true"
+                  />
                   {t("agent.unarchive-chat")}
                 </Button>
               </div>
@@ -2699,16 +2702,14 @@ export function AgentWindow() {
       <AgentTooltip content={t("agent.storage.retention-info")}>
         <AgentPopoverTrigger
           render={
-            <Button
+            <IconButton
               appearance="secondary"
-              size="xs"
+              size="sm"
+              icon={Info}
               data-agent-window-action
-              className="shrink-0 text-control-light hover:bg-control-bg-hover"
               aria-label={t("agent.storage.retention-info")}
               onClick={(event) => event.stopPropagation()}
-            >
-              <Info className="size-3.5" aria-hidden="true" />
-            </Button>
+            />
           }
         />
       </AgentTooltip>
@@ -2734,14 +2735,13 @@ export function AgentWindow() {
       aria-label={t("agent.chat-list-label")}
     >
       <AgentTooltip content={t("agent.chat-list-label")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
+          size="sm"
+          icon={MessageSquare}
           className={cn(
-            "hover:bg-control-bg-hover",
-            (isCompactWindow ? compactPanel === "chats" : !showArchivedOnly)
-              ? "bg-accent/10 text-accent"
-              : "text-control-light"
+            (isCompactWindow ? compactPanel === "chats" : !showArchivedOnly) &&
+              "bg-accent/10 text-accent"
           )}
           aria-label={t("agent.chat-list-label")}
           aria-current={
@@ -2758,30 +2758,26 @@ export function AgentWindow() {
               setCompactPanel(null);
             }
           }}
-        >
-          <MessageSquare className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
       <AgentTooltip content={t("agent.new-chat")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
-          className="text-control-light hover:bg-control-bg-hover"
+          size="sm"
+          icon={Plus}
           aria-label={t("agent.new-chat")}
           onClick={createChat}
-        >
-          <Plus className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
       <AgentTooltip content={t("agent.archived-only-chats")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
+          size="sm"
+          icon={Archive}
           className={cn(
-            "hover:bg-control-bg-hover",
-            (isCompactWindow ? compactPanel === "archived" : showArchivedOnly)
-              ? "bg-accent/10 text-accent"
-              : "text-control-light"
+            (isCompactWindow
+              ? compactPanel === "archived"
+              : showArchivedOnly) && "bg-accent/10 text-accent"
           )}
           aria-label={t("agent.archived-only-chats")}
           aria-current={
@@ -2798,9 +2794,7 @@ export function AgentWindow() {
               setCompactPanel(null);
             }
           }}
-        >
-          <Archive className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
     </nav>
   );
@@ -2828,25 +2822,40 @@ export function AgentWindow() {
           if (!open) useAgentStore.getState().toggle();
         }}
       >
-        <AgentDialogContent className="flex max-w-md flex-col gap-4 p-6">
-          <div className="flex flex-col gap-2">
-            <AgentDialogTitle>
-              {t("agent.storage.load-unavailable")}
-            </AgentDialogTitle>
-            <AgentDialogDescription>
+        <AgentDialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md flex-col gap-4 p-6">
+          <AgentDialogTitle>
+            {t("agent.storage.load-unavailable")}
+          </AgentDialogTitle>
+          <Alert
+            variant="error"
+            actions={
+              <AlertActions>
+                <AlertRetryButton
+                  onClick={() =>
+                    setInitializationAttempt((attempt) => attempt + 1)
+                  }
+                >
+                  {t("agent.storage.retry-loading")}
+                </AlertRetryButton>
+              </AlertActions>
+            }
+          >
+            <AgentDialogDescription className="text-inherit">
               {t("agent.storage.load-unavailable-description")}
             </AgentDialogDescription>
-          </div>
+          </Alert>
           <div className="flex flex-wrap justify-end gap-2">
             <AgentDialogClose
-              render={<Button appearance="outline">{t("common.close")}</Button>}
+              render={
+                <Button
+                  appearance="outline"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                >
+                  {t("common.close")}
+                </Button>
+              }
             />
-            <Button
-              onClick={() => setInitializationAttempt((attempt) => attempt + 1)}
-            >
-              <RefreshCw aria-hidden="true" />
-              {t("agent.storage.retry-loading")}
-            </Button>
           </div>
         </AgentDialogContent>
       </AgentDialog>
@@ -2921,44 +2930,33 @@ export function AgentWindow() {
       presentation={presentation}
       style={windowStyle}
     >
-      <AgentDialog
+      <ConfirmationPopover
+        key={pendingDeleteChatId ?? "no-delete"}
         open={pendingDeleteChatId !== null}
+        layer="agent"
+        anchor={deleteChatAnchorRef}
+        title={t("agent.delete-chat-title", {
+          title:
+            useAgentStore.getState().getChat(pendingDeleteChatId ?? "")
+              ?.title ?? "",
+        })}
+        confirmLabel={t("common.delete")}
+        onConfirm={() => {
+          if (!pendingDeleteChatId) return false;
+          return deleteChat(pendingDeleteChatId);
+        }}
         onOpenChange={(open) => {
           if (!open) setPendingDeleteChatId(null);
         }}
       >
-        <AgentDialogContent className="max-w-sm p-6">
-          <AgentDialogTitle className="sr-only">
-            {t("common.confirm")}
-          </AgentDialogTitle>
-          <AgentDialogDescription>
-            {t("agent.delete-chat-confirmation")}
-            {!!archivedChats.find((chat) => chat.id === pendingDeleteChatId)
-              ?.apiAttempts?.length && (
-              <> {t("agent.api-recovery.delete-warning")}</>
-            )}
-          </AgentDialogDescription>
-          <AgentActionGroup className="mt-6">
-            <AgentDialogClose
-              render={
-                <Button appearance="outline" type="button">
-                  {t("common.cancel")}
-                </Button>
-              }
-            />
-            <AgentDialogClose
-              render={
-                <Button type="button" variant="destructive">
-                  {t("common.confirm")}
-                </Button>
-              }
-              onClick={() => {
-                if (pendingDeleteChatId) deleteChat(pendingDeleteChatId);
-              }}
-            />
-          </AgentActionGroup>
-        </AgentDialogContent>
-      </AgentDialog>
+        <div data-agent-delete-chat-confirmation>
+          {t("agent.delete-chat-confirmation")}
+          {!!archivedChats.find((chat) => chat.id === pendingDeleteChatId)
+            ?.apiAttempts?.length && (
+            <> {t("agent.api-recovery.delete-warning")}</>
+          )}
+        </div>
+      </ConfirmationPopover>
       <BaseDialog.Root
         open={isCompactDrawerOpen}
         modal="trap-focus"
@@ -2982,59 +2980,56 @@ export function AgentWindow() {
             <div className="flex min-w-0 items-center gap-x-2">
               {preferencesOpen && (
                 <AgentTooltip content={t("agent.preferences.back")}>
-                  <Button
+                  <IconButton
                     appearance="secondary"
-                    size="xs"
+                    size="sm"
+                    icon={ChevronLeft}
                     data-agent-window-action
-                    className="text-control-light hover:bg-control-bg-hover pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                    className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                     aria-label={t("agent.preferences.back")}
                     onClick={(event) => {
                       event.stopPropagation();
                       preferencesReturnFocusRef.current = true;
                       setPreferencesOpen(false);
                     }}
-                  >
-                    <ChevronLeft className="size-3.5" aria-hidden="true" />
-                  </Button>
+                  />
                 </AgentTooltip>
               )}
               {!preferencesOpen &&
                 isMobileWindow &&
                 mobileScreen === "conversation" && (
                   <AgentTooltip content={t("agent.chat-list-label")}>
-                    <Button
+                    <IconButton
                       appearance="secondary"
-                      size="xs"
+                      size="sm"
+                      icon={Menu}
                       data-agent-window-action
-                      className="-ml-1 text-control-light hover:bg-control-bg-hover"
                       aria-label={t("agent.chat-list-label")}
                       onClick={(event) => {
                         event.stopPropagation();
                         returnToMobileChatList();
                       }}
-                    >
-                      <Menu className="size-4" aria-hidden="true" />
-                    </Button>
+                    />
                   </AgentTooltip>
                 )}
               {!preferencesOpen &&
                 isMobileWindow &&
                 mobileScreen === "archived" && (
-                  <Button
-                    appearance="secondary"
-                    size="xs"
-                    data-agent-window-action
-                    className="-ml-1 text-control-light hover:bg-control-bg-hover"
-                    aria-label={t("agent.chat-list-label")}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openMobileChatList();
-                    }}
-                  >
-                    <ChevronLeft className="size-4" aria-hidden="true" />
-                  </Button>
+                  <AgentTooltip content={t("agent.chat-list-label")}>
+                    <IconButton
+                      appearance="secondary"
+                      size="sm"
+                      icon={ChevronLeft}
+                      data-agent-window-action
+                      aria-label={t("agent.chat-list-label")}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openMobileChatList();
+                      }}
+                    />
+                  </AgentTooltip>
                 )}
-              <h2 className="truncate text-sm font-medium">
+              <h2 className="truncate text-sm font-semibold">
                 {!preferencesOpen && isMobileWindow && mobileScreen === "chats"
                   ? t("agent.chat-list-label")
                   : !preferencesOpen &&
@@ -3048,53 +3043,47 @@ export function AgentWindow() {
                 mobileScreen !== "conversation" &&
                 renderHistoryRetentionInfo()}
             </div>
-            <div className="flex shrink-0 items-center gap-x-1">
+            <div className="flex shrink-0 items-center gap-x-2">
               {!preferencesOpen &&
                 isMobileWindow &&
                 mobileScreen === "chats" && (
                   <>
                     <AgentTooltip content={t("agent.archived-only-chats")}>
-                      <Button
+                      <IconButton
                         appearance="secondary"
-                        size="xs"
+                        size="sm"
+                        icon={Archive}
                         data-agent-window-action
-                        className="text-control-light hover:bg-control-bg-hover"
                         aria-label={t("agent.archived-only-chats")}
                         onClick={(event) => {
                           event.stopPropagation();
                           openMobileArchivedChats();
                         }}
-                      >
-                        <Archive className="size-3.5" aria-hidden="true" />
-                      </Button>
+                      />
                     </AgentTooltip>
                     <AgentTooltip content={t("agent.new-chat")}>
-                      <Button
+                      <IconButton
                         appearance="secondary"
-                        size="xs"
+                        size="sm"
+                        icon={Plus}
                         data-agent-window-action
-                        className="text-control-light hover:bg-control-bg-hover"
                         aria-label={t("agent.new-chat")}
                         onClick={(event) => {
                           event.stopPropagation();
                           createMobileChat();
                         }}
-                      >
-                        <Plus className="size-3.5" aria-hidden="true" />
-                      </Button>
+                      />
                     </AgentTooltip>
                   </>
                 )}
               <AgentTooltip content={t("agent.preferences.title")}>
-                <Button
+                <IconButton
                   ref={preferencesTriggerRef}
                   appearance="secondary"
-                  size="xs"
+                  size="sm"
+                  icon={Settings}
                   data-agent-window-action
-                  className={cn(
-                    "text-control-placeholder hover:bg-control-bg-hover hover:text-control-light",
-                    preferencesOpen && "hidden"
-                  )}
+                  className={cn(preferencesOpen && "hidden")}
                   hidden={preferencesOpen}
                   aria-label={t("agent.preferences.title")}
                   aria-pressed={preferencesOpen}
@@ -3103,45 +3092,41 @@ export function AgentWindow() {
                     setCompactPanel(null);
                     setPreferencesOpen((open) => !open);
                   }}
-                >
-                  <Settings className="size-3.5" aria-hidden="true" />
-                </Button>
+                />
               </AgentTooltip>
-              <Button
+              <IconButton
                 appearance="secondary"
-                size="xs"
+                size="sm"
+                icon={Minus}
                 data-agent-window-action
                 className={cn(
-                  "flex items-center justify-center rounded-xs text-control-placeholder hover:bg-control-bg-hover hover:text-control-light",
                   preferencesOpen &&
                     "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
                   preferencesOpen && isMobileWindow && "pointer-coarse:hidden"
                 )}
+                aria-label={t("agent.minimize")}
                 title={t("agent.minimize")}
                 onClick={(e) => {
                   e.stopPropagation();
                   useAgentStore.getState().minimize();
                 }}
-              >
-                <Minus className="size-3.5" aria-hidden="true" />
-              </Button>
-              <Button
+              />
+              <IconButton
                 appearance="secondary"
-                size="xs"
+                size="sm"
+                icon={X}
                 data-agent-window-action
                 className={cn(
-                  "flex items-center justify-center rounded-xs text-control-placeholder hover:bg-control-bg-hover hover:text-control-light",
                   preferencesOpen &&
                     "pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 )}
+                aria-label={t("agent.close")}
                 title={t("agent.close")}
                 onClick={(e) => {
                   e.stopPropagation();
                   useAgentStore.getState().toggle();
                 }}
-              >
-                <X className="size-3.5" aria-hidden="true" />
-              </Button>
+              />
             </div>
           </div>
 
@@ -3217,16 +3202,15 @@ export function AgentWindow() {
                             <AgentTooltip
                               content={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
                             >
-                              <Button
+                              <IconButton
+                                icon={Plus}
                                 appearance="secondary"
-                                size="xs"
+                                size="sm"
                                 className="mr-2 shrink-0 text-control-light hover:bg-control/25"
                                 aria-label={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
                                 data-agent-new-chat-for-context={group.context}
                                 onClick={() => createMobileChat(group.context)}
-                              >
-                                <Plus className="size-3.5" aria-hidden="true" />
-                              </Button>
+                              />
                             </AgentTooltip>
                           )}
                         </div>
@@ -3309,7 +3293,7 @@ export function AgentWindow() {
                           <div className="border-b border-block-border px-3 py-3">
                             <div className="flex items-center justify-between gap-x-2">
                               <div className="flex min-w-0 items-center gap-x-1">
-                                <h2 className="truncate text-xs font-semibold uppercase text-control-light">
+                                <h2 className="truncate text-xs font-medium uppercase text-control-light">
                                   {showArchivedOnly
                                     ? t("agent.archived-only-chats")
                                     : t("agent.chat-list-label")}
@@ -3319,35 +3303,29 @@ export function AgentWindow() {
                               {isCompactWindow ? (
                                 <AgentDialogClose
                                   render={
-                                    <Button
+                                    <IconButton
                                       appearance="secondary"
-                                      size="xs"
-                                      className="shrink-0 text-control-light hover:bg-control-bg-hover"
+                                      size="sm"
+                                      icon={X}
                                       aria-label={t("agent.close")}
-                                    >
-                                      &#10005;
-                                    </Button>
+                                      title={t("agent.close")}
+                                    />
                                   }
                                 />
                               ) : (
                                 <div
-                                  className="flex shrink-0 items-center gap-x-1"
+                                  className="flex shrink-0 items-center gap-x-2"
                                   data-agent-chat-sidebar-actions
                                 >
                                   {!showArchivedOnly && (
                                     <AgentTooltip content={t("agent.new-chat")}>
-                                      <Button
+                                      <IconButton
                                         appearance="secondary"
-                                        size="xs"
-                                        className="px-1 text-control-light hover:bg-control-bg-hover"
+                                        size="sm"
+                                        icon={Plus}
                                         aria-label={t("agent.new-chat")}
                                         onClick={createChat}
-                                      >
-                                        <Plus
-                                          className="size-3.5"
-                                          aria-hidden="true"
-                                        />
-                                      </Button>
+                                      />
                                     </AgentTooltip>
                                   )}
                                   <ChatListMenu
@@ -3441,9 +3419,10 @@ export function AgentWindow() {
                                         <AgentTooltip
                                           content={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
                                         >
-                                          <Button
+                                          <IconButton
+                                            icon={Plus}
                                             appearance="secondary"
-                                            size="xs"
+                                            size="sm"
                                             className="mr-2 shrink-0 text-control-light hover:bg-control/25"
                                             aria-label={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
                                             data-agent-new-chat-for-context={
@@ -3454,12 +3433,7 @@ export function AgentWindow() {
                                                 group.context!
                                               )
                                             }
-                                          >
-                                            <Plus
-                                              className="size-3.5"
-                                              aria-hidden="true"
-                                            />
-                                          </Button>
+                                          />
                                         </AgentTooltip>
                                       )}
                                     </div>
@@ -3624,12 +3598,16 @@ function ChatListMenu({
         <AgentTooltip content={t("common.more")}>
           <AgentDropdownMenuTrigger
             ref={triggerRef}
-            className="inline-flex size-6 items-center justify-center rounded-xs text-control-light outline-hidden hover:bg-control-bg-hover focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50"
-            aria-label={t("common.more")}
+            render={
+              <IconButton
+                size="sm"
+                appearance="secondary"
+                icon={EllipsisVertical}
+                aria-label={t("common.more")}
+              />
+            }
             onClick={(event) => event.stopPropagation()}
-          >
-            <EllipsisVertical className="size-3.5" aria-hidden="true" />
-          </AgentDropdownMenuTrigger>
+          />
         </AgentTooltip>
         <AgentDropdownMenuContent
           finalFocus={() =>
@@ -3694,16 +3672,23 @@ function ChatListMenu({
               <> {t("agent.api-recovery.delete-warning")}</>
             )}
           </AgentPopoverTitle>
+          {!archived && (
+            <p className="mb-3 text-sm text-control-light wrap-anywhere">
+              {t("agent.archive-chat-consequences")}
+            </p>
+          )}
           <AgentActionGroup>
             <Button
               appearance="outline"
-              size="sm"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               onClick={() => setPendingAction(null)}
             >
               {t("common.cancel")}
             </Button>
             <Button
-              size="sm"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               variant="destructive"
               disabled={disabled}
               onClick={() => {
@@ -3728,13 +3713,15 @@ function ChatRowMenu({
   onArchive,
   onRestore,
   onDelete,
+  deleting,
 }: Readonly<{
   title: string;
   archived: boolean;
   onRename: () => void;
   onArchive: () => void;
   onRestore: () => void;
-  onDelete: () => void;
+  onDelete: (anchor: HTMLElement | null) => void;
+  deleting: boolean;
 }>) {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -3755,12 +3742,13 @@ function ChatRowMenu({
           <AgentDropdownMenuTrigger
             ref={triggerRef}
             render={
-              <Button
+              <IconButton
+                icon={Ellipsis}
                 appearance="secondary"
-                size="xs"
+                size="sm"
                 className={cn(
                   "pointer-events-none shrink-0 text-control-light opacity-0 transition-opacity group-hover/agent-chat:pointer-events-auto group-hover/agent-chat:opacity-100 group-has-[:focus-visible]/agent-chat:pointer-events-auto group-has-[:focus-visible]/agent-chat:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
-                  (menuOpen || archiveOpen) &&
+                  (menuOpen || archiveOpen || deleting) &&
                     "pointer-events-auto bg-control-bg-hover opacity-100"
                 )}
                 aria-label={`${t("common.more")}: ${title}`}
@@ -3769,9 +3757,7 @@ function ChatRowMenu({
                 onClick={(event) => event.stopPropagation()}
               />
             }
-          >
-            <Ellipsis className="size-3.5" aria-hidden="true" />
-          </AgentDropdownMenuTrigger>
+          />
         </AgentTooltip>
         <AgentDropdownMenuContent
           finalFocus={() =>
@@ -3807,7 +3793,7 @@ function ChatRowMenu({
                 onClick={(event) => {
                   event.stopPropagation();
                   skipMenuFinalFocusRef.current = true;
-                  onDelete();
+                  onDelete(triggerRef.current);
                 }}
               >
                 <Trash2 className="size-4" aria-hidden="true" />
@@ -3844,16 +3830,21 @@ function ChatRowMenu({
           <AgentPopoverTitle className="mb-3 font-normal">
             {t("agent.archive-chat-confirmation")}
           </AgentPopoverTitle>
+          <p className="mb-3 text-sm text-control-light wrap-anywhere">
+            {t("agent.archive-chat-consequences")}
+          </p>
           <AgentActionGroup>
             <Button
               appearance="outline"
-              size="sm"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               onClick={() => setArchiveOpen(false)}
             >
               {t("common.cancel")}
             </Button>
             <Button
-              size="sm"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               variant="destructive"
               onClick={() => {
                 setArchiveOpen(false);

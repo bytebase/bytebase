@@ -182,3 +182,23 @@ test("does not show an empty description trigger", () => {
   expect(screen.getByText("Custom")).toBeInTheDocument();
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });
+
+test("keeps legacy ids selectable when passed in preserveLegacyIds", async () => {
+  render(
+    <SemanticTypeSelect
+      value="EMAIL"
+      preserveLegacyIds={["bb.default"]}
+      onValueChange={vi.fn()}
+      aria-label="Semantic type"
+    />
+  );
+
+  fireEvent.click(screen.getByLabelText("Semantic type"));
+
+  expect(
+    await screen.findByRole("option", { name: /Default/ })
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("option", { name: /Default Partial/ })
+  ).not.toBeInTheDocument();
+});

@@ -36,7 +36,7 @@ func TestNewMigrationContextUsesContextAttrs(t *testing.T) {
 		slog.Int64("task_run_id", 9213),
 	)
 
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:               "127.0.0.1",
 		Port:               "3306",
@@ -57,7 +57,7 @@ func TestNewMigrationContextUsesContextAttrs(t *testing.T) {
 
 func TestNewMigrationContextTrimsTrailingSemicolon(t *testing.T) {
 	ctx := context.Background()
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:               "127.0.0.1",
 		Port:               "3306",
@@ -97,9 +97,15 @@ func TestNewMigrationContextTrimsTrailingSemicolon(t *testing.T) {
 	}
 }
 
+func TestNewMigrationContextRejectsUnresolvedSecret(t *testing.T) {
+	source := &storepb.DataSource{ExternalSecret: &storepb.DataSourceExternalSecret{}}
+	_, _, err := NewMigrationContext(t.Context(), 1, &store.DatabaseMessage{}, source, "t", "_suffix", "ALTER TABLE t ADD COLUMN c INT", false, nil, 0)
+	require.ErrorContains(t, err, "requires a resolved data source")
+}
+
 func TestNewMigrationContextSkipMetadataLockCheck(t *testing.T) {
 	ctx := context.Background()
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:               "127.0.0.1",
 		Port:               "3306",
@@ -138,7 +144,7 @@ func TestNewMigrationContextWritesTLSMaterialToTempFiles(t *testing.T) {
 	certPEM, keyPEM := generateSelfSignedPEM(t)
 
 	ctx := context.Background()
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:                 "127.0.0.1",
 		Port:                 "3306",
@@ -171,7 +177,7 @@ func TestNewMigrationContextRespectsVerifyTlsCertificate(t *testing.T) {
 	certPEM, keyPEM := generateSelfSignedPEM(t)
 
 	ctx := context.Background()
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:                 "127.0.0.1",
 		Port:                 "3306",
@@ -192,7 +198,7 @@ func TestNewMigrationContextRespectsVerifyTlsCertificate(t *testing.T) {
 func TestNewMigrationContextUsesSSHNetworkDialersAndCleanup(t *testing.T) {
 	originalGetSSHDialer := getSSHDialer
 	fakeDialer := &fakeSSHDialer{}
-	getSSHDialer = func(_ *storepb.DataSource) (sshDialer, error) {
+	getSSHDialer = func(context.Context, *storepb.DataSource) (sshDialer, error) {
 		return fakeDialer, nil
 	}
 	t.Cleanup(func() {
@@ -200,7 +206,7 @@ func TestNewMigrationContextUsesSSHNetworkDialersAndCleanup(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:               "172.29.0.10",
 		Port:               "3306",
@@ -310,4 +316,28 @@ func (d *fakeSSHDialer) DialContext(ctx context.Context, network, address string
 func (d *fakeSSHDialer) Close() error {
 	d.closeCount++
 	return nil
+}
+
+func TestGetTableNameFromStatement(t *testing.T) {
+	testCases := []struct {
+		statement, table string
+	}{
+		{statement: "ALTER TABLE\n  t\n  ADD COLUMN c INT,\n\tADD COLUMN d INT", table: "t"},
+		{statement: "ALTER TABLE `db`.`my  t`\nADD `c  1` INT", table: "my  t"},
+		{statement: "ALTER TABLE t ADD a INT -- note\n, ADD b INT", table: "t"},
+	}
+	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_MARIADB} {
+		for _, tc := range testCases {
+			table, err := GetTableNameFromStatement(engine, tc.statement)
+			require.NoError(t, err)
+			require.Equal(t, tc.table, table)
+		}
+	}
+
+	_, err := GetTableNameFromStatement(storepb.Engine_MARIADB, "ALTER TABLE t ADD c VARCHAR(9) DEFAULT 'a\nb'")
+	require.EqualError(t, err, "gh-ost cannot run a statement whose quoted value 'a\nb' spans lines")
+}
+
+func TestBackquote(t *testing.T) {
+	require.Equal(t, "`_a``b_gho`", backquote("_a`b_gho"))
 }

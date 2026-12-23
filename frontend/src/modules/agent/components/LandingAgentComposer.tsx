@@ -6,7 +6,6 @@ import {
   SQL_EDITOR_HOME_MODULE,
   SQL_EDITOR_PROJECT_MODULE,
 } from "@/app/router/handles";
-import { Button } from "@/components/ui/button";
 import { projectNamePrefix } from "@/lib/resourceName";
 import { cn } from "@/lib/utils";
 import { isSqlEditorWorkspaceLandingRoute } from "@/modules/sql-editor/model/landing";
@@ -25,6 +24,7 @@ import {
 import type { AgentChatSnapshot, AgentDraft } from "../logic/types";
 import { useAgentStore } from "../store/agent";
 import { AgentComposer } from "./AgentComposer";
+import { AgentComposerAction } from "./AgentComposerAction";
 import { AgentMentionTextarea } from "./AgentMentionTextarea";
 import { AgentResourcePicker } from "./AgentResourcePicker";
 import { LandingStarterSelector } from "./LandingStarterSelector";
@@ -242,21 +242,20 @@ export function LandingAgentComposer({
           )
         }
         footer={
-          <span className="min-w-0 max-w-full truncate">
-            {t("agent.context")}: {contextTitle}
+          <span className="min-w-0 max-w-full truncate" title={contextTitle}>
+            {contextTitle}
           </span>
         }
         action={
-          <Button
+          <AgentComposerAction
+            icon={Send}
             type="submit"
-            size="sm"
             disabled={
               !prompt.trim() || hasUnboundMention || hasInvalidReferences
             }
           >
-            <Send className="size-4" />
             {t("agent.send")}
-          </Button>
+          </AgentComposerAction>
         }
       >
         <AgentMentionTextarea

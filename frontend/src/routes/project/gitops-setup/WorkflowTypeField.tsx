@@ -1,6 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Engine } from "@/types/proto-es/v1/common_pb";
@@ -10,9 +11,8 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 // holds the whole schema, and Bytebase generates the DDL.
 export type WorkflowType = "migration" | "state";
 
-// The engines state-based works on. The schema export (EngineSupportSDLExport
-// on the server) and the deploy (the engines that register an SDL diff) cover
-// the same three.
+// The engines state-based works on: the server offers the schema export and
+// the deploy for the engines omni has an SDL migrator for, the same three.
 const STATE_BASED_ENGINES = new Set([
   Engine.POSTGRES,
   Engine.COCKROACHDB,
@@ -76,6 +76,27 @@ export function WorkflowTypeField({
           <Alert
             variant="info"
             title={t("gitops.setup.workflow-type.limits-title")}
+            actions={
+              <AlertActions>
+                <a
+                  href={STATE_BASED_LIMITS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={buttonVariants({
+                    appearance: "outline",
+                    size: "sm",
+                    className:
+                      "h-auto min-h-7 min-w-0 max-w-full justify-start bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover",
+                  })}
+                >
+                  {t("gitops.setup.workflow-type.limits-link")}
+                  <ExternalLink
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0"
+                  />
+                </a>
+              </AlertActions>
+            }
           >
             <ul className="mt-1 list-disc pl-5 text-sm">
               <li>
@@ -97,15 +118,6 @@ export function WorkflowTypeField({
                 />
               </li>
             </ul>
-            <a
-              href={STATE_BASED_LIMITS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-1 inline-flex items-center gap-x-1 text-sm font-medium text-accent hover:underline"
-            >
-              {t("gitops.setup.workflow-type.limits-link")}
-              <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
-            </a>
           </Alert>
         )}
       </div>

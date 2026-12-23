@@ -25,10 +25,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { usePlanFeature, useServerState } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
-import {
-  defaultAccessTokenDurationInHours,
-  defaultRefreshTokenDurationInHours,
-} from "@/types";
+import { defaultRefreshTokenDurationInHours } from "@/types";
 import type {
   WorkspaceProfileSetting,
   WorkspaceProfileSetting_PasswordRestriction,
@@ -54,8 +51,6 @@ interface TokenState {
   // `null` represents an empty input while the user is typing; coerced to
   // sensible defaults (1 for durations, -1 for inactiveTimeout = "no limit")
   // on save and dirty comparison.
-  accessTokenDuration: number | null;
-  accessTokenTimeFormat: "MINUTES" | "HOURS";
   refreshTokenDuration: number | null;
   refreshTokenTimeFormat: "HOURS" | "DAYS";
   inactiveTimeout: number | null;
@@ -73,10 +68,6 @@ function normalizeTokenState(state: TokenState): TokenState {
     Math.floor(v ?? fallback);
   return {
     ...state,
-    accessTokenDuration: floorOr(
-      state.accessTokenDuration,
-      EMPTY_TOKEN_DURATION_DEFAULT
-    ),
     refreshTokenDuration: floorOr(
       state.refreshTokenDuration,
       EMPTY_TOKEN_DURATION_DEFAULT
@@ -173,26 +164,10 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
     const getInitialTokenState = useCallback((): TokenState => {
       const profile = useAppStore.getState().getWorkspaceProfile();
       const state: TokenState = {
-        accessTokenDuration: defaultAccessTokenDurationInHours,
-        accessTokenTimeFormat: "HOURS",
         refreshTokenDuration: defaultRefreshTokenDurationInHours / 24,
         refreshTokenTimeFormat: "DAYS",
         inactiveTimeout: -1,
       };
-
-      const accessTokenSeconds = profile.accessTokenDuration?.seconds
-        ? Number(profile.accessTokenDuration.seconds)
-        : undefined;
-      if (accessTokenSeconds && accessTokenSeconds > 0) {
-        if (accessTokenSeconds < 60 * 60) {
-          state.accessTokenDuration = Math.floor(accessTokenSeconds / 60) || 1;
-          state.accessTokenTimeFormat = "MINUTES";
-        } else {
-          state.accessTokenDuration =
-            Math.floor(accessTokenSeconds / (60 * 60)) || 1;
-          state.accessTokenTimeFormat = "HOURS";
-        }
-      }
 
       const refreshTokenSeconds = profile.refreshTokenDuration?.seconds
         ? Number(profile.refreshTokenDuration.seconds)
@@ -222,20 +197,6 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
 
     const [tokenState, setTokenState] =
       useState<TokenState>(getInitialTokenState);
-
-    // Clamp access token when switching to MINUTES
-    const prevAccessFormat = useRef(tokenState.accessTokenTimeFormat);
-    useEffect(() => {
-      if (
-        prevAccessFormat.current !== tokenState.accessTokenTimeFormat &&
-        tokenState.accessTokenTimeFormat === "MINUTES" &&
-        tokenState.accessTokenDuration !== null &&
-        tokenState.accessTokenDuration > 59
-      ) {
-        setTokenState((s) => ({ ...s, accessTokenDuration: 59 }));
-      }
-      prevAccessFormat.current = tokenState.accessTokenTimeFormat;
-    }, [tokenState.accessTokenTimeFormat, tokenState.accessTokenDuration]);
 
     // Clamp refresh token when switching to HOURS
     const prevRefreshFormat = useRef(tokenState.refreshTokenTimeFormat);
@@ -284,24 +245,8 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
       // shape matches what isDirty compared against.
       const initToken = getInitialTokenState();
       const resolvedToken = normalizeTokenState(tokenState);
-      const accessTokenDuration = resolvedToken.accessTokenDuration as number;
       const refreshTokenDuration = resolvedToken.refreshTokenDuration as number;
       const inactiveTimeout = resolvedToken.inactiveTimeout as number;
-
-      if (
-        initToken.accessTokenDuration !== accessTokenDuration ||
-        initToken.accessTokenTimeFormat !== tokenState.accessTokenTimeFormat
-      ) {
-        const seconds =
-          tokenState.accessTokenTimeFormat === "MINUTES"
-            ? accessTokenDuration * 60
-            : accessTokenDuration * 60 * 60;
-        payload.accessTokenDuration = create(DurationSchema, {
-          seconds: BigInt(seconds),
-          nanos: 0,
-        });
-        updateMaskPaths.push("value.workspace_profile.access_token_duration");
-      }
 
       if (
         initToken.refreshTokenDuration !== refreshTokenDuration ||
@@ -461,8 +406,8 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                 </span>
               }
             >
-              <div className="flex flex-col gap-y-3">
-                <div className="flex items-center">
+              <div className="flex flex-col gap-y-3 wrap-anywhere">
+                <div className="flex flex-wrap items-center gap-y-2">
                   <Input
                     type="number"
                     className="w-24 mr-2"
@@ -578,7 +523,7 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                       }
                     }}
                   />
-                  <span className="flex items-center gap-x-2">
+                  <span className="flex flex-wrap items-center gap-2">
                     {
                       t(
                         "settings.general.workspace.password-restriction.password-rotation"
@@ -736,63 +681,6 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
             <hr className="my-1" />
 
             {/* Sub-section 5: Token Duration */}
-            {/* Access Token Duration */}
-            <FormField
-              title={
-                <span className="flex flex-row justify-start items-center gap-x-2">
-                  {t("settings.general.workspace.access-token-duration.self")}
-                  <FeatureBadge
-                    feature={PlanFeature.FEATURE_TOKEN_DURATION_CONTROL}
-                  />
-                </span>
-              }
-              description={t(
-                "settings.general.workspace.access-token-duration.description"
-              )}
-            >
-              <div className="flex flex-row justify-start items-center gap-x-4">
-                <NumberInput
-                  className="w-24"
-                  value={tokenState.accessTokenDuration}
-                  min={1}
-                  max={tokenState.accessTokenTimeFormat === "MINUTES" ? 59 : 23}
-                  step={1}
-                  disabled={disabled || !hasSecureTokenFeature}
-                  onValueChange={(v) =>
-                    setTokenState((s) => ({ ...s, accessTokenDuration: v }))
-                  }
-                />
-                <RadioGroup
-                  className="gap-x-4"
-                  value={tokenState.accessTokenTimeFormat}
-                  onValueChange={(value) =>
-                    setTokenState((s) => ({
-                      ...s,
-                      accessTokenTimeFormat:
-                        value as TokenState["accessTokenTimeFormat"],
-                    }))
-                  }
-                >
-                  <RadioGroupItem
-                    value="MINUTES"
-                    disabled={disabled || !hasSecureTokenFeature}
-                  >
-                    {t(
-                      "settings.general.workspace.access-token-duration.minutes"
-                    )}
-                  </RadioGroupItem>
-                  <RadioGroupItem
-                    value="HOURS"
-                    disabled={disabled || !hasSecureTokenFeature}
-                  >
-                    {t(
-                      "settings.general.workspace.access-token-duration.hours"
-                    )}
-                  </RadioGroupItem>
-                </RadioGroup>
-              </div>
-            </FormField>
-
             {/* Refresh Token Duration */}
             <FormField
               title={

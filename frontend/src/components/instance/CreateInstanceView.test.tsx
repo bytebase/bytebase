@@ -23,7 +23,10 @@ const mocks = vi.hoisted(() => ({
   sampleInstances: [] as { instance: string }[],
   totalInstanceCount: 0,
   instanceCountLimit: 10,
+  subscriptionUnavailable: false,
+  loadSubscription: vi.fn(),
   activatedInstanceCount: 0,
+  instanceLicenseCount: undefined as number | undefined,
   providerProps: undefined as Record<string, unknown> | undefined,
   instanceFormContext: {
     basicInfo: { engine: 0, vendor: 0 },
@@ -115,8 +118,10 @@ vi.mock("@/stores/app", () => ({
           },
         },
         totalInstanceCount: () => mocks.totalInstanceCount,
+        subscriptionUnavailable: () => mocks.subscriptionUnavailable,
+        loadSubscription: mocks.loadSubscription,
         instanceCountLimit: () => mocks.instanceCountLimit,
-        instanceLicenseCount: () => mocks.instanceCountLimit,
+        instanceLicenseCount: () => mocks.instanceLicenseCount ?? mocks.instanceCountLimit,
         activatedInstanceCount: () => mocks.activatedInstanceCount,
         prepareSampleProjectInstance: mocks.prepareSampleProjectInstance,
       }),
@@ -231,7 +236,9 @@ beforeEach(async () => {
   mocks.sampleInstances = [];
   mocks.totalInstanceCount = 0;
   mocks.instanceCountLimit = 10;
+  mocks.subscriptionUnavailable = false;
   mocks.activatedInstanceCount = 0;
+  mocks.instanceLicenseCount = undefined;
   mocks.prepareSampleProjectInstance.mockResolvedValue({
     name: "projects/demo/instances/sample",
   });
@@ -426,10 +433,31 @@ describe("CreateInstanceView", () => {
     });
   });
 
-  test("dismisses SaaS sample creation when the instance quota is reached", () => {
+  test("retries an unknown quota without dismissing the create page", () => {
+    mocks.subscriptionUnavailable = true;
+    mocks.instanceCountLimit = 0;
+    const view = render(<CreateInstanceView {...props} />);
+    expect(mocks.onDismiss).not.toHaveBeenCalled();
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(view.getByRole("alert")).toHaveTextContent(
+      "subscription.load-failed"
+    );
+    expect(view.queryByRole("button", { name: "Create" })).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "common.retry" }));
+    expect(mocks.loadSubscription).toHaveBeenCalledOnce();
+
+    mocks.subscriptionUnavailable = false;
+    mocks.instanceCountLimit = 10;
+    view.rerender(<CreateInstanceView {...props} />);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.getByRole("button", { name: "Create" })).toBeEnabled();
+    cleanup();
+  });
+
+  test("counts unassigned instances toward the registration limit on entry", () => {
     mocks.isSaaSMode = true;
     mocks.instanceCountLimit = 1;
-    mocks.activatedInstanceCount = 1;
+    mocks.totalInstanceCount = 1;
     const container = document.createElement("div");
     const root = createRoot(container);
 
@@ -456,6 +484,17 @@ describe("CreateInstanceView", () => {
     });
   });
 
+  test("keeps the form open when an import fills the last slot", () => {
+    const props = { onCreated: mocks.onCreated, onDismiss: mocks.onDismiss };
+    const view = render(<CreateInstanceView {...props} />);
+    mocks.totalInstanceCount = mocks.instanceCountLimit;
+    view.rerender(
+      <CreateInstanceView {...props} onDismiss={() => mocks.onDismiss()} />
+    );
+    expect(mocks.onDismiss).not.toHaveBeenCalled();
+    cleanup();
+  });
+
   test("prepares the sample instance and follows the existing created flow", async () => {
     mocks.isSaaSMode = true;
     const instance = { name: "projects/demo/instances/sample" };
@@ -476,6 +515,9 @@ describe("CreateInstanceView", () => {
     const button = [...container.querySelectorAll("button")].find((element) =>
       element.textContent?.includes("Use sample instance")
     ) as HTMLButtonElement;
+    expect(button.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(button.closest('[data-slot="alert-actions"]')).not.toBeNull();
+    expect(button).toHaveClass("min-h-7", "whitespace-normal");
     await act(async () => {
       button.click();
     });
@@ -834,6 +876,19 @@ test("opens each wizard step at its top", () => {
   scroller.scrollTop = 480;
   fireEvent.click(view.getByText("mock back to connect"));
   expect(scroller.scrollTop).toBe(0);
+  cleanup();
+});
+
+test("explains exhausted activation licenses separately from total Neon capacity", () => {
+  neon();
+  mocks.instanceCountLimit = 50;
+  mocks.totalInstanceCount = 20;
+  mocks.instanceLicenseCount = 10;
+  mocks.activatedInstanceCount = 10;
+  const view = render(<CreateInstanceView {...props} />);
+  expect(view.getByText("subscription.usage.activation-limit")).toBeVisible();
+  expect(view.getByText("subscription.usage.free-activations")).toBeVisible();
+  expect(view.queryByText("instance.neon.limit-reached.body")).toBeNull();
   cleanup();
 });
 

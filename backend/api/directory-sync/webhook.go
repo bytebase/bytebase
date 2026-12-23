@@ -15,12 +15,14 @@ import (
 
 	"github.com/pkg/errors"
 	"golang.org/x/crypto/bcrypt"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/labstack/echo/v5"
 
 	v1api "github.com/bytebase/bytebase/backend/api/v1"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -45,16 +47,34 @@ func detectSCIMSource(c *echo.Context) string {
 // scimAuthMiddleware validates authentication and license for all SCIM endpoints.
 func (s *Service) scimAuthMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
+		// SCIM manages principals, which are not scoped to a workspace in SaaS mode.
+		if s.profile.SaaS {
+			return c.String(http.StatusForbidden, "directory sync is not available in SaaS mode")
+		}
 		ctx := c.Request().Context()
 		if err := s.validRequestURL(ctx, c); err != nil {
 			return c.String(http.StatusUnauthorized, err.Error())
 		}
 		workspaceID := c.Param("workspaceID")
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC); err != nil {
+			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+				return c.String(http.StatusServiceUnavailable, enterprise.ErrPolicyUnavailable.Error())
+			}
 			return c.String(http.StatusForbidden, err.Error())
 		}
 		return next(c)
 	}
+}
+
+func scimMembershipError(c *echo.Context, err error) error {
+	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+		return c.String(http.StatusServiceUnavailable, enterprise.ErrPolicyUnavailable.Error())
+	}
+	var capacity *store.CapacityError
+	if errors.As(err, &capacity) {
+		return c.String(http.StatusConflict, "membership change would exceed workspace seat capacity")
+	}
+	return c.String(http.StatusInternalServerError, err.Error())
 }
 
 // https://developer.xurrent.com/v1/scim/service_provider_config/
@@ -149,13 +169,13 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 				},
 			})
 			if err != nil {
-				return c.String(http.StatusInternalServerError, fmt.Sprintf(`failed to create user "%s", error %v`, scimUser.UserName, err))
+				return scimMembershipError(c, errors.Wrapf(err, `failed to create user "%s"`, scimUser.UserName))
 			}
 			user = newUser
 		} else {
 			updatedUser, err := s.updateUserFromSCIM(ctx, user, &scimUser, source)
 			if err != nil {
-				return c.String(http.StatusInternalServerError, fmt.Sprintf(`failed to update user "%s", error %v`, user.Email, err))
+				return updateUserError(c, err)
 			}
 			user = updatedUser
 		}
@@ -267,9 +287,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 			})
 		}
 
-		if _, err := s.store.UpdateUser(ctx, user, &store.UpdateUserMessage{
-			Delete: new(true),
-		}); err != nil {
+		if _, err := s.updateUser(ctx, user, &store.UpdateUserMessage{}, new(false)); err != nil {
 			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to delete user, error %v", err))
 		}
 
@@ -306,7 +324,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 
 		updatedUser, err := s.updateUserFromSCIM(ctx, user, &scimUser, source)
 		if err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf(`failed to update user "%s", error %v`, user.Email, err))
+			return updateUserError(c, err)
 		}
 
 		return c.JSON(http.StatusOK, convertToSCIMUser(updatedUser))
@@ -341,11 +359,13 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		}
 
 		updateUser := &store.UpdateUserMessage{
-			Profile: user.Profile,
+			Profile: proto.CloneOf(user.Profile),
 		}
 		if user.Profile.Source != source {
 			updateUser.Profile.Source = source
 		}
+		newEmail := user.Email
+		var active *bool
 		for _, op := range patch.Operations {
 			// SCIM PATCH operations are case-insensitive per RFC 7644.
 			// Azure uses PascalCase (Add/Replace), Okta uses lowercase (add/replace).
@@ -378,14 +398,14 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 					slog.Warn("skipping userName with non-ASCII email", slog.String("operation", op.OP), slog.String("value", email))
 					continue
 				}
-				updateUser.Email = &normalizedEmail
+				newEmail = normalizedEmail
 			case "active":
-				active, ok := parseBoolValue(op.Value)
+				v, ok := parseBoolValue(op.Value)
 				if !ok {
 					slog.Warn("unsupport value, expect bool or string", slog.String("operation", op.OP), slog.String("path", op.Path), slog.Any("value", op.Value))
 					continue
 				}
-				updateUser.Delete = new(!active)
+				active = &v
 			case "":
 				// Empty path with replace operation - Okta sends full resource attributes.
 				// Per RFC 7644 Section 3.5.2.3: If path is omitted, the value must be a complex
@@ -404,11 +424,11 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 					if !common.IsValidEmail(normalizedEmail) {
 						slog.Warn("skipping userName with non-ASCII email", slog.String("operation", op.OP), slog.String("value", userName))
 					} else {
-						updateUser.Email = &normalizedEmail
+						newEmail = normalizedEmail
 					}
 				}
-				if active, ok := parseBoolValue(valueMap["active"]); ok {
-					updateUser.Delete = new(!active)
+				if v, ok := parseBoolValue(valueMap["active"]); ok {
+					active = &v
 				}
 				// Handle nested name object (name.givenName, name.familyName)
 				if nameObj, ok := valueMap["name"].(map[string]any); ok {
@@ -430,9 +450,15 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 			}
 		}
 
-		updatedUser, err := s.store.UpdateUser(ctx, user, updateUser)
+		updatedUser, err := s.updateUser(ctx, user, updateUser, active)
 		if err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to update user, error %v", err))
+			return updateUserError(c, err)
+		}
+		if newEmail != updatedUser.Email {
+			updatedUser, err = s.store.UpdateUserEmail(ctx, updatedUser, newEmail)
+			if err != nil {
+				return updateUserError(c, err)
+			}
 		}
 
 		return c.JSON(http.StatusOK, convertToSCIMUser(updatedUser))
@@ -457,14 +483,9 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		// SCIM sync group process:
 		// - Azure: POST group without members, then PATCH to add members
 		// - Okta: May POST group with members directly
-		var members []*storepb.GroupMember
-		for _, scimMember := range scimGroup.Members {
-			member, err := s.getGroupMember(ctx, scimMember)
-			if err != nil {
-				slog.Error("failed to get scim group member", slog.Any("member", scimMember), log.BBError(err))
-				continue
-			}
-			members = append(members, member)
+		members, err := s.getGroupMembers(ctx, scimGroup.Members)
+		if err != nil {
+			return c.String(http.StatusInternalServerError, err.Error())
 		}
 
 		group, err := s.store.GetGroupByName(ctx, c.Param("workspaceID"), common.FormatGroupEmail(scimGroup.ExternalID))
@@ -488,7 +509,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 				},
 			})
 			if err != nil {
-				return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to create group, error %v", err))
+				return scimMembershipError(c, errors.Wrap(err, "failed to create group"))
 			}
 			return c.JSON(http.StatusCreated, convertToSCIMGroup(newGroup))
 		}
@@ -510,7 +531,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		}
 		updatedGroup, err := s.store.UpdateGroup(ctx, patch)
 		if err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to update group, error %v", err))
+			return scimMembershipError(c, errors.Wrap(err, "failed to update group"))
 		}
 		return c.JSON(http.StatusCreated, convertToSCIMGroup(updatedGroup))
 	})
@@ -609,11 +630,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		}
 
 		if err := s.store.DeleteGroup(ctx, group.Workspace, group.ID); err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to delete group, error %v", err))
-		}
-
-		if err := s.iamManager.ReloadCache(ctx); err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to reload iam cache, error %v", err))
+			return scimMembershipError(c, errors.Wrap(err, "failed to delete group"))
 		}
 
 		return c.JSON(http.StatusNoContent, "")
@@ -651,11 +668,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 
 		updatedGroup, err := s.updateGroupFromSCIM(ctx, group, &scimGroup, source)
 		if err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to update group, error %v", err))
-		}
-
-		if err := s.iamManager.ReloadCache(ctx); err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to reload iam cache, error %v", err))
+			return scimMembershipError(c, errors.Wrap(err, "failed to update group"))
 		}
 
 		return c.JSON(http.StatusOK, convertToSCIMGroup(updatedGroup))
@@ -689,10 +702,20 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 			return c.String(http.StatusBadRequest, fmt.Sprintf("failed to unmarshal body, error %v", err))
 		}
 
+		var memberValues []any
+		for _, op := range patch.Operations {
+			op.normalizeMemberRemoval()
+			memberValues = append(memberValues, op.memberValues()...)
+		}
+		users, err := s.getMemberUsers(ctx, memberValues)
+		if err != nil {
+			return c.String(http.StatusInternalServerError, err.Error())
+		}
+
 		updateGroup := &store.UpdateGroupMessage{
 			ID:        group.ID,
 			Workspace: group.Workspace,
-			Payload:   group.Payload,
+			Payload:   proto.CloneOf(group.Payload),
 		}
 		if group.Payload.Source != source {
 			updateGroup.Payload.Source = source
@@ -715,7 +738,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 				}
 
 				for _, value := range values {
-					member, err := s.getGroupMember(ctx, value)
+					member, err := getGroupMember(users, value, opLower == "remove")
 					if err != nil {
 						slog.Error("failed to get scim group member", slog.Any("value", value), log.BBError(err))
 						continue
@@ -798,15 +821,10 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 				if displayName, ok := valueMap["displayName"].(string); ok {
 					updateGroup.Title = &displayName
 				}
-				// Handle members array in the value object
 				if members, ok := valueMap["members"].([]any); ok {
-					updateGroup.Payload = group.Payload
-					updateGroup.Payload.Source = source
-					// Clear existing members for full replacement
-					updateGroup.Payload.Members = []*storepb.GroupMember{}
-
+					updateGroup.Payload.Members = nil
 					for _, memberValue := range members {
-						member, err := s.getGroupMember(ctx, memberValue)
+						member, err := getGroupMember(users, memberValue, false)
 						if err != nil {
 							slog.Error("failed to get scim group member", slog.Any("value", memberValue), log.BBError(err))
 							continue
@@ -822,11 +840,7 @@ func (s *Service) RegisterDirectorySyncRoutes(g *echo.Group) {
 		updatedGroup, err := s.store.UpdateGroup(ctx, updateGroup)
 		if err != nil {
 			slog.Error("failed to update group", log.BBError(err), slog.String("group", updateGroup.ID))
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to update group, error %v", err))
-		}
-		// Reload IAM cache to make sure the group members are updated.
-		if err := s.iamManager.ReloadCache(ctx); err != nil {
-			return c.String(http.StatusInternalServerError, fmt.Sprintf("failed to reload iam cache, error %v", err))
+			return scimMembershipError(c, errors.Wrap(err, "failed to update group"))
 		}
 
 		return c.JSON(http.StatusOK, convertToSCIMGroup(updatedGroup))
@@ -897,32 +911,113 @@ func decodeGroupIdentifier(groupID string) (string, error) {
 	return identifier, nil
 }
 
-func (s *Service) getGroupMember(ctx context.Context, memberValue any) (*storepb.GroupMember, error) {
+// getGroupMembers converts the members of a pushed group, logging and skipping
+// the ones that are malformed or have no active user.
+func (s *Service) getGroupMembers(ctx context.Context, scimMembers []*SCIMMember) ([]*storepb.GroupMember, error) {
+	var memberValues []any
+	for _, scimMember := range scimMembers {
+		memberValues = append(memberValues, scimMember)
+	}
+	users, err := s.getMemberUsers(ctx, memberValues)
+	if err != nil {
+		return nil, err
+	}
+	var members []*storepb.GroupMember
+	for _, scimMember := range scimMembers {
+		member, err := getGroupMember(users, scimMember, false)
+		if err != nil {
+			slog.Error("failed to get scim group member", slog.Any("member", scimMember), log.BBError(err))
+			continue
+		}
+		members = append(members, member)
+	}
+	return members, nil
+}
+
+// getMemberUsers reads the users that memberValues refer to, keyed by user ID.
+// It ignores malformed values, which getGroupMember reports.
+func (s *Service) getMemberUsers(ctx context.Context, memberValues []any) (map[int]*store.UserMessage, error) {
+	var uids []int
+	for _, memberValue := range memberValues {
+		if uid, err := parseMemberUID(memberValue); err == nil {
+			uids = append(uids, uid)
+		}
+	}
+	users, err := s.store.BatchGetUsersByIDs(ctx, uids)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get group member users")
+	}
+	usersByID := make(map[int]*store.UserMessage, len(users))
+	for _, user := range users {
+		usersByID[user.ID] = user
+	}
+	return usersByID, nil
+}
+
+func parseMemberUID(memberValue any) (int, error) {
 	var scimMember SCIMMember
 	bytes, err := json.Marshal(memberValue)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	if err := json.Unmarshal(bytes, &scimMember); err != nil {
-		return nil, err
+		return 0, err
 	}
+	// principal.id is a 32-bit column, and one larger ID would fail the whole batch.
+	uid, err := strconv.ParseInt(scimMember.Value, 10, 32)
+	if err != nil {
+		return 0, err
+	}
+	return int(uid), nil
+}
 
-	uid, err := strconv.Atoi(scimMember.Value)
+// getGroupMember converts memberValue using the users from getMemberUsers. Only
+// a removal may name a deactivated user: left in the group, they would regain
+// its access when reactivated.
+func getGroupMember(users map[int]*store.UserMessage, memberValue any, removing bool) (*storepb.GroupMember, error) {
+	uid, err := parseMemberUID(memberValue)
 	if err != nil {
 		return nil, err
 	}
-	user, err := s.store.GetUserByID(ctx, uid)
-	if err != nil {
-		return nil, err
-	}
+	user := users[uid]
 	if user == nil {
 		return nil, errors.Errorf("cannot find user %v", uid)
+	}
+	if user.MemberDeleted && !removing {
+		return nil, errors.Errorf("user %v is deactivated", uid)
 	}
 
 	return &storepb.GroupMember{
 		Member: common.FormatUserEmail(user.Email),
 		Role:   storepb.GroupMember_MEMBER,
 	}, nil
+}
+
+// updateUser applies patch and the SCIM active state in one write. A nil active
+// leaves the state as it is.
+func (s *Service) updateUser(ctx context.Context, user *store.UserMessage, patch *store.UpdateUserMessage, active *bool) (*store.UserMessage, error) {
+	switch {
+	case active == nil:
+		return s.store.UpdateUser(ctx, user, patch)
+	case *active:
+		return s.store.ReactivateUser(ctx, user, patch)
+	default:
+		return s.store.DeactivateUser(ctx, user, patch, s.profile.SaaS)
+	}
+}
+
+// updateUserError responds to a failed user update. RFC 7644 Section 3.12 defines
+// the uniqueness error.
+func updateUserError(c *echo.Context, err error) error {
+	if common.ErrorCode(err) == common.Conflict {
+		return c.JSON(http.StatusConflict, map[string]any{
+			"schemas":  []string{"urn:ietf:params:scim:api:messages:2.0:Error"},
+			"status":   "409",
+			"scimType": "uniqueness",
+			"detail":   err.Error(),
+		})
+	}
+	return scimMembershipError(c, errors.Wrap(err, "failed to update user"))
 }
 
 // updateUserFromSCIM updates an existing user with data from SCIMUser.
@@ -933,26 +1028,26 @@ func (s *Service) updateUserFromSCIM(ctx context.Context, user *store.UserMessag
 		return nil, errors.Errorf("email %q contains non-ASCII characters", scimUser.UserName)
 	}
 	patch := &store.UpdateUserMessage{
-		Delete:  new(!scimUser.Active),
 		Name:    &scimUser.DisplayName,
-		Email:   &normalizedEmail,
-		Profile: user.Profile,
+		Profile: proto.CloneOf(user.Profile),
 	}
 	patch.Profile.Source = source
-	return s.store.UpdateUser(ctx, user, patch)
+	updatedUser, err := s.updateUser(ctx, user, patch, &scimUser.Active)
+	if err != nil {
+		return nil, err
+	}
+	if normalizedEmail == updatedUser.Email {
+		return updatedUser, nil
+	}
+	return s.store.UpdateUserEmail(ctx, updatedUser, normalizedEmail)
 }
 
 // updateGroupFromSCIM updates an existing group with data from SCIMGroup.
 // Used by both POST (when group exists) and PUT operations.
 func (s *Service) updateGroupFromSCIM(ctx context.Context, group *store.GroupMessage, scimGroup *SCIMGroup, source string) (*store.GroupMessage, error) {
-	var members []*storepb.GroupMember
-	for _, scimMember := range scimGroup.Members {
-		member, err := s.getGroupMember(ctx, scimMember)
-		if err != nil {
-			slog.Error("failed to get scim group member", slog.Any("member", scimMember), log.BBError(err))
-			continue
-		}
-		members = append(members, member)
+	members, err := s.getGroupMembers(ctx, scimGroup.Members)
+	if err != nil {
+		return nil, err
 	}
 
 	return s.store.UpdateGroup(ctx, &store.UpdateGroupMessage{

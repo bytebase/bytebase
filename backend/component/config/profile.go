@@ -71,6 +71,11 @@ func (prof *Profile) UseEmbedDB() bool {
 	return len(prof.PgURL) == 0
 }
 
+// StripeEnabled requires both checkout and payment confirmation to be configured.
+func (prof *Profile) StripeEnabled() bool {
+	return prof.SaaS && prof.StripeAPISecret != "" && prof.StripeWebhookSecret != ""
+}
+
 var saasFeatureControlMap = map[string]bool{}
 
 // IsFeatureUnavailable returns if the feature is unavailable in SaaS mode.

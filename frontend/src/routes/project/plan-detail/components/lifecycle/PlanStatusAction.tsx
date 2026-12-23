@@ -14,6 +14,7 @@ import {
   ChevronRight,
   CircleAlert,
   CircleCheck,
+  CircleSlash,
   CircleX,
   Clock3,
   Loader2,
@@ -32,6 +33,7 @@ import {
 } from "@/components/ui/popover";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { principalLabel, usePrincipal } from "@/hooks/usePrincipal";
+import type { PlanCheckDisplay } from "@/lib/plan/check";
 import { displayRoleTitleFromList } from "@/lib/role";
 import { cn } from "@/lib/utils";
 import { AgentDiagnosticHelpButton } from "@/modules/agent/components/AgentDiagnosticHelpButton";
@@ -48,9 +50,12 @@ import {
 } from "../../hooks/usePlanReviewState";
 import { focusPlanPhase } from "../../shell/focusPhase";
 import { usePlanDetailContext } from "../../shell/PlanDetailContext";
-import type { PlanCheckSummary } from "../../utils/phaseSummary";
 import { rowNeedsAttention } from "../../utils/planGates";
-import { reviewerLabel } from "../../utils/reviewLabels";
+import { reviewerLabel, reviewSummaryPart } from "../../utils/reviewLabels";
+import {
+  PlanCheckDisplayIcon,
+  usePlanCheckDisplayText,
+} from "../PlanCheckDisplaySummary";
 import { BypassAndDeploySheet, useBypassDeploy } from "../review/bypassDeploy";
 import { deriveSteps, ReviewApprovalFlow } from "../review/ReviewApprovalFlow";
 import { ReviewGateLabel } from "../review/ReviewGateLabel";
@@ -162,7 +167,7 @@ export function PlanStatusAction({
                   setOpen(false);
                   setChecksDrawerOpen(true);
                 }}
-                summary={bypass.planCheckSummary}
+                display={bypass.checksDisplay}
               />
             )}
           </div>
@@ -346,46 +351,24 @@ function ReviewGateRow({
 // Static (non-expandable) row: the header already summarizes the checks, so the
 // only affordance is a View Details link into the full drawer.
 function ChecksGateRow({
-  summary,
+  display,
   onViewDetails,
 }: {
-  summary: PlanCheckSummary;
+  display: PlanCheckDisplay;
   onViewDetails: () => void;
 }) {
   const { t } = useTranslation();
-
-  let icon: ReactNode;
-  let title: string;
-  let subtitle: string;
-  if (summary.error > 0) {
-    icon = <CircleX className="size-5 shrink-0 text-error" />;
-    title = t("plan.lifecycle.gate-checks-failed");
-    subtitle = t("plan.lifecycle.gate-checks-failed-sub", {
-      failing: summary.error,
-      passed: summary.success,
-    });
-  } else if (summary.running > 0) {
-    icon = (
-      <Loader2 className="size-5 shrink-0 animate-spin text-control-light" />
-    );
-    title = t("plan.lifecycle.gate-checks-running");
-    subtitle = t("plan.lifecycle.gate-checks-running-sub", {
-      running: summary.running,
-      passed: summary.success,
-    });
-  } else {
-    icon = <CircleCheck className="size-5 shrink-0 text-success" />;
-    title = t("plan.lifecycle.gate-checks-passed");
-    subtitle = t("plan.lifecycle.gate-checks-passed-sub", {
-      count: summary.success,
-    });
-  }
+  const text = usePlanCheckDisplayText(display);
+  const hasDetails = display.state !== "none";
 
   return (
-    <div className="flex items-center gap-3 px-4 py-3">
-      {icon}
-      <GateLabel subtitle={subtitle} title={title} />
-      {summary.total > 0 && (
+    <div
+      className="flex items-center gap-3 px-4 py-3"
+      data-testid="checks-gate-row"
+    >
+      <PlanCheckDisplayIcon className="size-5" display={display} />
+      <GateLabel subtitle={text} title={t("plan.checks.self")} />
+      {hasDetails && (
         <Button
           appearance="secondary"
           size="xs"
@@ -532,6 +515,12 @@ function AutomatedReviewGateRow({
   const { t } = useTranslation();
   const held = state.rows.filter((row) => row.holdsRollout);
   const overridden = state.rows.find((row) => row.findings.overridden > 0);
+  // With nothing held, what the rows found still sets the icon: an open row
+  // (a rule-based P1), then a SQL review that reviewed nothing.
+  const open = state.rows.find((row) => row.conclusion === "open");
+  const unsupported = state.rows.find(
+    (row) => row.conclusion === "unsupported"
+  );
   const attention = state.rows.filter(rowNeedsAttention).length;
   let icon: ReactNode;
   if (held.some((row) => row.conclusion === "failed")) {
@@ -549,6 +538,10 @@ function AutomatedReviewGateRow({
     icon = <CircleAlert className="size-5 shrink-0 text-warning" />;
   } else if (overridden) {
     icon = <TriangleAlert className="size-5 shrink-0 text-warning" />;
+  } else if (open) {
+    icon = <CircleAlert className="size-5 shrink-0 text-warning" />;
+  } else if (unsupported) {
+    icon = <CircleSlash className="size-5 shrink-0 text-control-light" />;
   } else {
     icon = <CircleCheck className="size-5 shrink-0 text-success" />;
   }
@@ -560,11 +553,18 @@ function AutomatedReviewGateRow({
       count: overridden.findings.overridden,
       reviewer: reviewerLabel(t, overridden.reviewer),
     });
+  } else if (open) {
+    title = <ReviewGateLabel row={open} />;
+  } else if (unsupported) {
+    title = reviewSummaryPart(t, unsupported) as string;
   } else {
     title = t("plan.lifecycle.gate-automated-review-passed");
   }
   return (
-    <div className="flex items-center gap-3 px-4 py-3">
+    <div
+      className="flex items-center gap-3 px-4 py-3"
+      data-testid="automated-review-gate-row"
+    >
       {icon}
       <GateLabel
         subtitle={

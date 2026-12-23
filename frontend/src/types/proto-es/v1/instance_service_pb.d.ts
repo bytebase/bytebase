@@ -2261,7 +2261,7 @@ export declare const InstanceService: GenService<{
     output: typeof InstanceSchema;
   },
   /**
-   * Discovers Neon branches without persisting the management API key.
+   * Discovers each Neon project's default branch without persisting the management API key.
    * Permissions required: bb.instances.create
    *
    * @generated from rpc bytebase.v1.InstanceService.DiscoverNeonBranches

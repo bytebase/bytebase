@@ -7,6 +7,7 @@ import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
 import { useServerState } from "@/hooks/useAppState";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { pushNotification } from "@/stores";
+import { useAppStore } from "@/stores/app";
 import { hasWorkspacePermissionV2 } from "@/utils";
 import { AccountSection } from "./AccountSection";
 import { AIAugmentationSection } from "./AIAugmentationSection";
@@ -18,7 +19,14 @@ import { GeneralSection } from "./GeneralSection";
 import { ProductImprovementSection } from "./ProductImprovementSection";
 import { SecuritySection } from "./SecuritySection";
 import { SQLEditorSection } from "./SQLEditorSection";
+import { TaskRunLogSection } from "./TaskRunLogSection";
 import type { SectionHandle } from "./useSettingSection";
+
+interface SavedSection {
+  name: string;
+  handle: SectionHandle;
+  isLog?: boolean;
+}
 
 export function GeneralPage() {
   const { t } = useTranslation();
@@ -36,6 +44,7 @@ export function GeneralPage() {
   const announcementRef = useRef<SectionHandle>(null);
   const productImprovementRef = useRef<SectionHandle>(null);
   const auditLogRef = useRef<SectionHandle>(null);
+  const taskRunLogRef = useRef<SectionHandle>(null);
 
   // Dirty state: sections call onDirtyChange to trigger a re-render,
   // which re-evaluates isDirty from all refs.
@@ -50,6 +59,7 @@ export function GeneralPage() {
     sqlEditorRef,
     aiRef,
     announcementRef,
+    taskRunLogRef,
     productImprovementRef,
     auditLogRef,
   ];
@@ -64,7 +74,7 @@ export function GeneralPage() {
   }, []);
 
   const handleUpdate = useCallback(async () => {
-    const sections: { name: string; handle: SectionHandle }[] = [
+    const sections: SavedSection[] = [
       { name: t("common.general"), handle: generalRef.current! },
       {
         name: t("settings.general.workspace.branding"),
@@ -88,6 +98,12 @@ export function GeneralPage() {
         handle: announcementRef.current!,
       },
     ];
+    if (taskRunLogRef.current) {
+      sections.push({
+        name: t("settings.general.workspace.task-run-log.self"),
+        handle: taskRunLogRef.current,
+      });
+    }
     if (productImprovementRef.current) {
       sections.push({
         name: t("settings.general.workspace.product-improvement.self"),
@@ -98,16 +114,19 @@ export function GeneralPage() {
       sections.push({
         name: t("settings.general.workspace.log"),
         handle: auditLogRef.current,
+        isLog: true,
       });
     }
 
     let failedCount = 0;
     let totalCount = 0;
-    for (const { name, handle } of sections) {
+    let logSaved = false;
+    for (const { name, handle, isLog } of sections) {
       if (handle.isDirty()) {
         totalCount++;
         try {
           await handle.update();
+          logSaved ||= !!isLog;
         } catch (e) {
           console.error(e);
           failedCount++;
@@ -122,6 +141,8 @@ export function GeneralPage() {
       }
     }
     if (totalCount > 0 && totalCount !== failedCount) {
+      // Log settings apply only on the replica that served the update.
+      const needRestart = logSaved && !!useAppStore.getState().subscription?.ha;
       pushNotification({
         module: "bytebase",
         style: failedCount === 0 ? "SUCCESS" : "WARN",
@@ -129,6 +150,10 @@ export function GeneralPage() {
           failedCount === 0
             ? t("settings.general.workspace.config-updated")
             : t("settings.general.workspace.config-partly-updated"),
+        description: needRestart
+          ? t("settings.general.workspace.log-replica-restart")
+          : undefined,
+        manualHide: needRestart,
       });
     }
     setDirtyKey((k) => k + 1);
@@ -181,6 +206,16 @@ export function GeneralPage() {
         title={t("settings.general.workspace.announcement.self")}
         onDirtyChange={onDirtyChange}
       />
+      <PermissionGuard
+        permissions={["bb.settings.setWorkspaceProfile"]}
+        display="block"
+      >
+        <TaskRunLogSection
+          ref={taskRunLogRef}
+          allowEdit={canEditProfile}
+          onDirtyChange={onDirtyChange}
+        />
+      </PermissionGuard>
       {!isSaaSMode && (
         <PermissionGuard
           permissions={["bb.settings.setWorkspaceProfile"]}

@@ -13,9 +13,12 @@ import {
   type WorkspaceApprovalSetting_Rule,
 } from "@/types/proto-es/v1/setting_service_pb";
 import { agentApiErrorResult } from "../apiResponse";
+import {
+  checkApprovalConfigurationHealth,
+  MAX_APPROVAL_HEALTH_RULES,
+} from "../approvalRuleHealth";
 
 const SETTING_NAME = "settings/WORKSPACE_APPROVAL";
-const MAX_RULES = 50;
 const MAX_STEPS = 20;
 const MAX_ROLE_NAME = 200;
 const MAX_CONDITION = 2000;
@@ -120,7 +123,7 @@ export function createApprovalOverviewTool({
           provenance: "saved",
           totalRules: rules.length,
           partial:
-            rules.length > MAX_RULES ||
+            rules.length > MAX_APPROVAL_HEALTH_RULES ||
             rules.some(
               (rule) =>
                 (rule.condition?.expression.length ?? 0) > MAX_CONDITION ||
@@ -131,7 +134,8 @@ export function createApprovalOverviewTool({
                 (rule.template?.title.length ?? 0) > MAX_TEXT ||
                 (rule.template?.description.length ?? 0) > MAX_TEXT
             ),
-          rules: rules.slice(0, MAX_RULES).map(summarizeRule),
+          rules: rules.slice(0, MAX_APPROVAL_HEALTH_RULES).map(summarizeRule),
+          healthCheck: checkApprovalConfigurationHealth(rules),
         }
       : unavailable(
           settingResult.status === "rejected" ? settingResult.reason : undefined

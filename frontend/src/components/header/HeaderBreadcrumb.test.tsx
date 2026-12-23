@@ -355,6 +355,7 @@ describe("HeaderBreadcrumb", () => {
       container.querySelectorAll("button")
     ).find((button) => button.textContent?.includes("Default Workspace"));
     expect(workspaceButton).not.toBeUndefined();
+    expect(workspaceButton).not.toHaveTextContent("Free");
     expect(workspaceButton?.classList.contains("h-7")).toBe(true);
     expect(workspaceButton?.classList.contains("h-auto")).toBe(false);
 

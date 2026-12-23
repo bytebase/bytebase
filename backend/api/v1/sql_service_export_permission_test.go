@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -15,7 +16,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -78,8 +78,7 @@ func newExportAccessFixture(ctx context.Context, t *testing.T) *exportAccessFixt
 		InstanceID: "test", DatabaseName: "db", ProjectID: "project-a", Metadata: &storepb.DatabaseMetadata{},
 	})
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	return &exportAccessFixture{
 		service:  &SQLService{store: stores, iamManager: iamManager},
 		instance: instance,
@@ -87,13 +86,13 @@ func newExportAccessFixture(ctx context.Context, t *testing.T) *exportAccessFixt
 	}
 }
 
-func (f *exportAccessFixture) check(ctx context.Context, email string, export bool, grant *store.AccessGrantMessage, statement string, spans ...*parserbase.QuerySpan) error {
+func (f *exportAccessFixture) check(ctx context.Context, email string, export bool, grant *store.AccessGrantMessage, statement string, spans ...*omnianalysis.ResolvedSpan) error {
 	user := &store.UserMessage{Email: email}
-	return f.service.accessCheckWithGrant(grant, export)(ctx, f.instance, f.database, user, spans, false, []parserbase.Statement{{Text: statement}}, "", false)
+	return f.service.accessCheckWithGrant(grant, export)(ctx, f.instance, f.database, user, spans, false, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
 }
 
-func readsTable(database, table string) *parserbase.QuerySpan {
-	return &parserbase.QuerySpan{Type: parserbase.Select, SourceColumns: parserbase.SourceColumnSet{{Database: database, Table: table}: true}}
+func readsTable(database, table string) *omnianalysis.ResolvedSpan {
+	return &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: database, Table: table}: true}}
 }
 
 func requireDenied(t *testing.T, err error, perm permission.Permission, resources ...string) {
@@ -133,7 +132,7 @@ func TestExportRequiresExportPermission(t *testing.T) {
 
 	t.Run("info schema and engines without spans", func(t *testing.T) {
 		t.Parallel()
-		info := &parserbase.QuerySpan{Type: parserbase.SelectInfoSchema}
+		info := &omnianalysis.ResolvedSpan{Type: omnianalysis.SelectInfoSchema}
 		require.NoError(t, f.check(ctx, "reader@example.com", query, nil, "SHOW TABLES", info))
 		requireDenied(t, f.check(ctx, "reader@example.com", export, nil, "SHOW TABLES", info), permission.SQLExport, db)
 		require.NoError(t, f.check(ctx, "exporter@example.com", export, nil, "SHOW TABLES", info))
@@ -145,7 +144,7 @@ func TestExportRequiresExportPermission(t *testing.T) {
 
 	t.Run("explain keeps bb.sql.explain", func(t *testing.T) {
 		t.Parallel()
-		plan := &parserbase.QuerySpan{Type: parserbase.Explain, SourceColumns: parserbase.SourceColumnSet{{Database: "db", Table: "t1"}: true}}
+		plan := &omnianalysis.ResolvedSpan{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "db", Table: "t1"}: true}}
 		require.NoError(t, f.check(ctx, "reader@example.com", export, nil, "EXPLAIN SELECT * FROM t1", plan))
 		requireDenied(t, f.check(ctx, "exporter@example.com", export, nil, "EXPLAIN SELECT * FROM t1", plan), permission.SQLExplain, db)
 
@@ -168,12 +167,93 @@ func TestExportRequiresExportPermission(t *testing.T) {
 	t.Run("DML keeps bb.sql.dml", func(t *testing.T) {
 		t.Parallel()
 		const insert = "INSERT INTO t1 VALUES (1)"
-		write := &parserbase.QuerySpan{Type: parserbase.DML}
+		write := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}
 		requireDenied(t, f.check(ctx, "exporter@example.com", export, nil, insert, write), permission.SQLDml, db)
 		require.NoError(t, f.check(ctx, "writer@example.com", export, nil, insert, write))
 		grant := &store.AccessGrantMessage{Payload: &storepb.AccessGrantPayload{Targets: []string{db}, Export: true}}
 		requireDenied(t, f.check(ctx, "grantee@example.com", export, grant, insert, write), permission.SQLDml, db)
 	})
+}
+
+// A statement is authorized against access the user held at one moment: a role or
+// group changed after the binding was removed must not add to that binding.
+func TestLaterStatementKeepsFirstStatementAccess(t *testing.T) {
+	t.Parallel()
+	const email = "reader@example.com"
+	member := common.FormatUserEmail(email)
+	read := readsTable("db", "t1")
+	write := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}
+	for _, tc := range []struct {
+		name   string
+		change func(context.Context, *testing.T, *store.Store)
+	}{
+		{
+			name: "the role gains the permission",
+			change: func(ctx context.Context, t *testing.T, stores *store.Store) {
+				_, err := stores.UpdateRole(ctx, &store.UpdateRoleMessage{
+					ResourceID: "reader", Workspace: "default",
+					Permissions: &map[permission.Permission]bool{permission.SQLSelect: true, permission.SQLDml: true},
+				})
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "the user joins the group",
+			change: func(ctx context.Context, t *testing.T, stores *store.Store) {
+				_, err := stores.UpdateGroup(ctx, &store.UpdateGroupMessage{
+					ID: "writers", Workspace: "default",
+					Payload: &storepb.GroupPayload{Members: []*storepb.GroupMember{{Member: member}}},
+				})
+				require.NoError(t, err)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+			f := newExportAccessFixture(ctx, t)
+			stores := f.service.store
+			group, err := stores.CreateGroup(ctx, &store.GroupMessage{ID: "writers", Workspace: "default", Title: "writers", Payload: &storepb.GroupPayload{}})
+			require.NoError(t, err)
+			_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject("project-a"), func(policy *storepb.IamPolicy) error {
+				policy.Bindings = append(policy.Bindings, &storepb.Binding{Role: "roles/writer", Members: []string{common.FormatGroupEmail(group.ID)}})
+				return nil
+			})
+			require.NoError(t, err)
+
+			access := f.service.accessCheckWithGrant(nil, false)
+			check := func(statement string, span *omnianalysis.ResolvedSpan) error {
+				return access(ctx, f.instance, f.database, &store.UserMessage{Email: email}, []*omnianalysis.ResolvedSpan{span}, false, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", true)
+			}
+			require.NoError(t, check("SELECT * FROM t1", read))
+			_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject("project-a"), func(policy *storepb.IamPolicy) error {
+				policy.Bindings = nil
+				return nil
+			})
+			require.NoError(t, err)
+			tc.change(ctx, t, stores)
+			requireDenied(t, check("INSERT INTO t1 VALUES (1)", write), permission.SQLDml, "instances/test/databases/db")
+			require.NoError(t, check("SELECT * FROM t1", read), "the removal applies from the next request")
+			requireDenied(t, f.check(ctx, email, false, nil, "SELECT * FROM t1", read), permission.SQLSelect, "instances/test/databases/db/tables/t1")
+		})
+	}
+}
+
+func TestExplainOfWriteOnLegacyACLEngine(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	f := newExportAccessFixture(ctx, t)
+	instance := *f.instance
+	instance.Metadata = &storepb.Instance{Engine: storepb.Engine_MARIADB, Activation: true}
+	const statement = "DELETE FROM t1"
+	write := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}
+	check := func(email string, isExplain bool) error {
+		return f.service.accessCheckWithGrant(nil, false)(ctx, &instance, f.database, &store.UserMessage{Email: email}, []*omnianalysis.ResolvedSpan{write}, isExplain, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
+	}
+
+	require.ErrorIs(t, check("reader@example.com", false), errReadOnlyStatementsOnly)
+	require.NoError(t, check("reader@example.com", true))
+	requireDenied(t, check("writer@example.com", true), permission.SQLExplain, "instances/test/databases/db")
 }
 
 func TestExportRefusalIsPermissionDenied(t *testing.T) {
@@ -182,7 +262,7 @@ func TestExportRefusalIsPermissionDenied(t *testing.T) {
 	f := newExportAccessFixture(ctx, t)
 
 	denied := false
-	ctx = withSetPermissionDenied(ctx, func() { denied = true })
+	ctx = common.WithSetPermissionDenied(ctx, func() { denied = true })
 	refusal := f.check(ctx, "reader@example.com", true /* export */, nil, "SELECT * FROM t1", readsTable("db", "t1"))
 	require.Error(t, refusal)
 	require.True(t, denied, "the refusal marks the request for the audit log")

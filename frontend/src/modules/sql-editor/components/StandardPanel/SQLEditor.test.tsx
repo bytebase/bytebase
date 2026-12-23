@@ -29,6 +29,7 @@ import { WorkspaceSchema } from "@/types/proto-es/v1/workspace_service_pb";
 import { SQLEditorAgentHost } from "../SQLEditorAgentHost";
 import { useSQLEditorAutoSave } from "../useSQLEditorAutoSave";
 import { SQLEditor } from "./SQLEditor";
+import { requestSQLEditorFocus } from "./state";
 
 const mocks = vi.hoisted(() => ({
   createSavedQuery: vi.fn(),
@@ -81,6 +82,7 @@ vi.mock("@/components/monaco/MonacoEditor", () => {
       };
       const editor = {
         getDomNode: () => node.current,
+        focus: () => node.current?.querySelector("textarea")?.focus(),
         getValue: model.getValue,
         getModel: () => model,
         getOption: () => false,
@@ -184,6 +186,7 @@ function Editor() {
 }
 afterEach(() => {
   cleanup();
+  requestSQLEditorFocus({ tabId: "discard", isCurrent: () => false });
   useAppStore.setState(useAppStore.getInitialState(), true);
   useAgentStore.getState().setWorkspaceName(undefined, "");
   useSQLEditorEditorStore.setState(useSQLEditorEditorStore.getInitialState(), true);
@@ -212,6 +215,16 @@ function getNativeTarget() {
   const context = getRegisteredAgentSqlEditorHost()?.captureContext();
   return context?.kind === "ready" ? context.snapshot.editorTarget : undefined;
 }
+
+test("fulfills a pending drawer focus request when the native worksheet becomes ready", () => {
+  bindOwner();
+  useSQLEditorEditorStore.getState().setProject("");
+  const tab = getSQLEditorTabsState().addTab();
+  requestSQLEditorFocus({ tabId: tab.id, isCurrent: () => true });
+  const view = render(<SQLEditor onExecute={vi.fn()} />);
+  expect(view.getByRole("textbox", { name: "SQL" })).toHaveFocus();
+  expect(getSQLEditorTabsState().tabsById.get(tab.id)?.statement).toBe("");
+});
 
 test("a mounted Saved Query native insertion dirties the exact tab and runs its usual autosave without moving focus", async () => {
   vi.useFakeTimers();

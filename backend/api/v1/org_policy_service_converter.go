@@ -3,9 +3,10 @@ package v1
 import (
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
-	"google.golang.org/genproto/googleapis/type/expr"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -231,44 +232,30 @@ func convertToStorePBReviewAIPolicy(policy *v1pb.ReviewAIPolicy) *storepb.Review
 	return &storepb.ReviewAIPolicy{Content: policy.GetContent()}
 }
 
-func convertToStorePBMskingRulePolicy(policy *v1pb.MaskingRulePolicy) *storepb.MaskingRulePolicy {
+func convertToStorePBMaskingRulePolicy(policy *v1pb.MaskingRulePolicy) *storepb.MaskingRulePolicy {
 	var rules []*storepb.MaskingRulePolicy_MaskingRule
 	for _, rule := range policy.Rules {
 		rules = append(rules, &storepb.MaskingRulePolicy_MaskingRule{
-			Id: rule.Id,
-			Condition: &expr.Expr{
-				Title:       rule.Condition.Title,
-				Expression:  rule.Condition.Expression,
-				Description: rule.Condition.Description,
-				Location:    rule.Condition.Location,
-			},
-			SemanticType: rule.SemanticType,
+			Id:           rule.Id,
+			Condition:    proto.CloneOf(rule.Condition),
+			SemanticType: rule.SemanticType, //nolint:staticcheck // verbatim round-trip for legacy semantic_type rules
+			Algorithm:    masker.AlgorithmFromV1(rule.Algorithm),
 		})
 	}
-
-	return &storepb.MaskingRulePolicy{
-		Rules: rules,
-	}
+	return &storepb.MaskingRulePolicy{Rules: rules}
 }
 
 func convertToV1PBMaskingRulePolicy(policy *storepb.MaskingRulePolicy) *v1pb.MaskingRulePolicy {
 	var rules []*v1pb.MaskingRulePolicy_MaskingRule
 	for _, rule := range policy.Rules {
 		rules = append(rules, &v1pb.MaskingRulePolicy_MaskingRule{
-			Id: rule.Id,
-			Condition: &expr.Expr{
-				Title:       rule.Condition.Title,
-				Expression:  rule.Condition.Expression,
-				Description: rule.Condition.Description,
-				Location:    rule.Condition.Location,
-			},
-			SemanticType: rule.SemanticType,
+			Id:           rule.Id,
+			Condition:    proto.CloneOf(rule.Condition),
+			SemanticType: rule.SemanticType, //nolint:staticcheck // verbatim round-trip for legacy semantic_type rules
+			Algorithm:    masker.AlgorithmToV1(rule.Algorithm),
 		})
 	}
-
-	return &v1pb.MaskingRulePolicy{
-		Rules: rules,
-	}
+	return &v1pb.MaskingRulePolicy{Rules: rules}
 }
 
 func convertToStorePBMaskingExemptionPolicyPayload(policy *v1pb.MaskingExemptionPolicy) (*storepb.MaskingExemptionPolicy, error) {
@@ -283,19 +270,11 @@ func convertToStorePBMaskingExemptionPolicyPayload(policy *v1pb.MaskingExemption
 			members = append(members, member)
 		}
 		exemptions = append(exemptions, &storepb.MaskingExemptionPolicy_Exemption{
-			Members: members,
-			Condition: &expr.Expr{
-				Title:       exemption.Condition.Title,
-				Expression:  exemption.Condition.Expression,
-				Description: exemption.Condition.Description,
-				Location:    exemption.Condition.Location,
-			},
+			Members:   members,
+			Condition: proto.CloneOf(exemption.Condition),
 		})
 	}
-
-	return &storepb.MaskingExemptionPolicy{
-		Exemptions: exemptions,
-	}, nil
+	return &storepb.MaskingExemptionPolicy{Exemptions: exemptions}, nil
 }
 
 func convertToV1PBMaskingExemptionPolicyPayload(policy *storepb.MaskingExemptionPolicy) *v1pb.MaskingExemptionPolicy {
@@ -303,31 +282,19 @@ func convertToV1PBMaskingExemptionPolicyPayload(policy *storepb.MaskingExemption
 	for _, exemption := range policy.Exemptions {
 		var members []string
 		for _, storeMember := range exemption.Members {
-			memberInBinding := convertToV1MemberInBinding(storeMember)
-			if memberInBinding == "" {
-				continue
+			if memberInBinding := convertToV1MemberInBinding(storeMember); memberInBinding != "" {
+				members = append(members, memberInBinding)
 			}
-			members = append(members, memberInBinding)
 		}
-
 		if len(members) == 0 {
 			continue
 		}
-
 		exemptions = append(exemptions, &v1pb.MaskingExemptionPolicy_Exemption{
-			Members: members,
-			Condition: &expr.Expr{
-				Title:       exemption.Condition.Title,
-				Expression:  exemption.Condition.Expression,
-				Description: exemption.Condition.Description,
-				Location:    exemption.Condition.Location,
-			},
+			Members:   members,
+			Condition: proto.CloneOf(exemption.Condition),
 		})
 	}
-
-	return &v1pb.MaskingExemptionPolicy{
-		Exemptions: exemptions,
-	}
+	return &v1pb.MaskingExemptionPolicy{Exemptions: exemptions}
 }
 
 func convertV1PBToStorePBPolicyType(pType v1pb.PolicyType) (storepb.Policy_Type, error) {

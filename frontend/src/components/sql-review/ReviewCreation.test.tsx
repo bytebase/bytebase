@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   ruleTableProps: [] as unknown[],
   rulesSelectPanelProps: [] as unknown[],
   tabsByEngineProps: [] as unknown[],
+  selectTemplate: undefined as ((template: { id: string; ruleList: RuleTemplateV2[] }) => void) | undefined,
 }));
 
 let ReviewCreation: typeof import("./ReviewCreation").ReviewCreation;
@@ -114,7 +115,10 @@ vi.mock("@/components/ui/input", () => ({
 }));
 
 vi.mock("./TemplateSelector", () => ({
-  TemplateSelector: () => <div data-testid="template-selector" />,
+  TemplateSelector: ({ onSelectTemplate }: { onSelectTemplate: typeof mocks.selectTemplate }) => {
+    mocks.selectTemplate = onSelectTemplate;
+    return <div data-testid="template-selector" />;
+  },
 }));
 
 vi.mock("./TabsByEngine", () => ({
@@ -202,6 +206,28 @@ const validMySQLRule: RuleTemplateV2 = {
 };
 
 describe("ReviewCreation", () => {
+  test("reviews pending template replacement in an ordinary dialog before changing steps", () => {
+    const { container, render, unmount } = renderIntoContainer(<ReviewCreation policy={{ id: "reviewConfigs/existing", name: "Existing", enforce: true, resources: [], ruleList: [] }} selectedRuleList={[validMySQLRule]} />);
+    render();
+    const nativeConfirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    act(() => mocks.selectTemplate?.({ id: "replacement", ruleList: [] }));
+    act(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "common.next")?.click());
+    const dialog = document.querySelector('[role="dialog"]');
+    const nativeCalls = nativeConfirm.mock.calls.length;
+    const ruleTables = mocks.ruleTableProps.length;
+    act(() => [...dialog?.querySelectorAll("button") ?? []].find((button) => button.textContent === "common.cancel")?.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.querySelector('[data-testid="template-selector"]')).not.toBeNull();
+    act(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "common.next")?.click());
+    act(() => [...document.querySelector('[role="dialog"]')?.querySelectorAll("button") ?? []].find((button) => button.textContent === "common.apply")?.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain("common.no-data");
+    unmount();
+    nativeConfirm.mockRestore();
+    expect(nativeCalls).toBe(0);
+    expect(dialog).not.toBeNull();
+    expect(ruleTables).toBe(0);
+  });
   test("uses shared form fields for basic information", () => {
     const { container, render, unmount } = renderIntoContainer(
       <ReviewCreation selectedRuleList={[]} selectedResources={[]} />

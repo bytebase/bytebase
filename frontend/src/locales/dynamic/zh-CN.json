@@ -3,6 +3,22 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
+          "bb-address": {
+            "description": "物理街道或邮寄地址",
+            "title": "地址"
+          },
+          "bb-bank_account": {
+            "description": "银行账号或 IBAN 号码",
+            "title": "银行账号"
+          },
+          "bb-birth_date": {
+            "description": "个人出生日期",
+            "title": "出生日期"
+          },
+          "bb-credit_card": {
+            "description": "信用卡或借记卡号",
+            "title": "银行卡号"
+          },
           "bb-default": {
             "algorithm": {
               "description": "所有值都将被屏蔽为“******”",
@@ -18,6 +34,34 @@
             },
             "description": "遮掩部分数据",
             "title": "半遮掩"
+          },
+          "bb-email": {
+            "description": "电子邮件地址",
+            "title": "电子邮箱"
+          },
+          "bb-ip_address": {
+            "description": "IPv4 或 IPv6 网络地址",
+            "title": "IP 地址"
+          },
+          "bb-national_id": {
+            "description": "国家身份证号或社会保障号",
+            "title": "身份证号"
+          },
+          "bb-person_name": {
+            "description": "个人真实姓名",
+            "title": "姓名"
+          },
+          "bb-phone": {
+            "description": "电话或手机号码",
+            "title": "手机号"
+          },
+          "bb-secret": {
+            "description": "密码、API 密钥、令牌或其他私密凭据",
+            "title": "密钥"
+          },
+          "bb-sensitive": {
+            "description": "通用敏感数据",
+            "title": "敏感数据"
           }
         }
       }
@@ -32,10 +76,6 @@
       "FEATURE_AI_QUERY_SUGGESTIONS": {
         "desc": "获得 AI 驱动的查询建议和索引建议。",
         "title": "AI 查询建议"
-      },
-      "FEATURE_AI_SQL_REVIEW": {
-        "desc": "AI 模型按你的策略审核每个工单的 SQL，并就发现的风险发表评论。",
-        "title": "AI SQL 审核"
       },
       "FEATURE_API_INTEGRATION_GUIDANCE": {
         "desc": "API 集成的文档和指南。",
@@ -317,42 +357,15 @@
     "purchase": {
       "features": {
         "enterprise": {
-          "2fa": "双因素认证和高级认证策略",
           "approval": "风险评估和审批工作流",
           "audit-log": "完整审计日志",
-          "branding": "自定义品牌和水印",
-          "custom-limits": "自定义用户和实例限制",
-          "everything": "包含专业版所有功能，另外：",
-          "limits": "按需自定义限制",
-          "masking": "数据脱敏和分类",
-          "roles": "自定义角色和角色申请工作流",
-          "scim": "SCIM 用户配置和目录同步",
-          "secret": "外部密钥管理器集成",
-          "sso": "企业级 SSO（自定义 OAuth2、OIDC、LDAP）",
           "support": "专属 SLA 支持"
         },
         "free": {
           "backup": "自动备份和一键回滚",
           "dcm": "完整的数据库变更管理",
           "git": "基于 Git 的版本控制和 Schema 迁移",
-          "iam": "基本 IAM 和安全功能",
-          "limits": "最多 20 个用户和 10 个实例",
-          "schema": "Schema 图表和数据导出",
-          "sql-editor": "基于 Web 的 SQL 编辑器（含 AI 辅助）",
-          "sql-review": "200+ 条 SQL 审查规则",
           "support": "社区支持"
-        },
-        "pro": {
-          "audit-log": "有限审计日志",
-          "batch-query": "批量查询功能",
-          "db-groups": "数据库分组",
-          "everything": "包含免费版所有功能，另外：",
-          "groups": "用户组管理",
-          "limits": "无限用户，$20/用户/月，10 个实例",
-          "query-policy": "查询治理策略",
-          "read-only": "实例只读连接",
-          "sso": "Google 和 GitHub SSO",
-          "support": "邮件支持"
         }
       }
     }

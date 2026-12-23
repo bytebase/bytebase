@@ -39,6 +39,7 @@
     "label-project": "La política de revisión de SQL afectará a todas las bases de datos que pertenecen al proyecto seleccionado. Se ignorará la política de revisión de SQL para el entorno.",
     "no-linked-resources": "Sin recursos adjuntos",
     "override-warning": "Siguiendo los recursos ya vinculados con otras políticas de revisión de SQL. Haga clic en \"{{button}}\" para anular la configuración.",
+    "overwrite-bindings": "Sobrescribir vinculaciones de recursos",
     "self": "Adjuntar a recursos"
   },
   "category": {
@@ -66,6 +67,7 @@
     "configure-rule": {
       "change-template": "Cambiar plantilla",
       "confirm-override-description": "Sus reglas serán anuladas",
+      "confirm-override-title": "¿Reemplazar las reglas actuales?",
       "name": "Configurar regla"
     }
   },
@@ -74,8 +76,8 @@
   "delete-policy-title": "¿Eliminar {{name}}?",
   "description": "Reglas que revisan cada cambio de SQL y cada consulta del Editor SQL. Una política se aplica a los entornos o proyectos a los que está asociada.",
   "disable-description": "Deshabilitar esta política dejará de aplicar sus reglas a los recursos adjuntos. Puede volver a habilitarla más tarde.",
+  "disable-policy-title": "¿Desactivar la política de revisión SQL \"{{name}}\"?",
   "disabled": "La revisión de SQL está deshabilitada",
-  "enable-description": "Habilitar esta política comenzará a aplicar sus reglas a los recursos adjuntos.",
   "enabled-rules": "Reglas habilitadas",
   "finding-code": {
     "dc101": "Elimina una restricción",

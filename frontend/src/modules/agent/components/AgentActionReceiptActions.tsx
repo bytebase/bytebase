@@ -1,13 +1,12 @@
 import { isEqual } from "lodash-es";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Circle, CircleAlert, CircleCheck, CircleX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_ISSUE_DETAIL } from "@/app/router/handles";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { useTimeReading } from "@/hooks/useTimeReading";
-import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import {
   getAccessGrantDisplayStatusText,
@@ -32,6 +31,7 @@ import type {
   AgentActionReceipt,
 } from "../logic/types";
 import { useAgentStore } from "../store/agent";
+import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentPrimaryAction } from "./AgentPrimaryAction";
 
 interface Props {
@@ -66,9 +66,12 @@ export function AgentActionReceiptActions({
   const liveReceipt = {
     ...receipt,
     observation:
-      observation && isActionObservationNewer(observation, receipt.observation)
-        ? observation
-        : receipt.observation,
+      receipt.kind === "approval-rule"
+        ? undefined
+        : observation &&
+            isActionObservationNewer(observation, receipt.observation)
+          ? observation
+          : receipt.observation,
   };
   const status = useTimeReading(actionReceiptStatusReading, liveReceipt);
   const isGrant = receipt.kind === "access-grant";
@@ -112,7 +115,12 @@ export function AgentActionReceiptActions({
     );
   };
   const checkStatus = async () => {
-    if (checkingRef.current || !ownsSource()) return;
+    if (
+      receipt.kind === "approval-rule" ||
+      checkingRef.current ||
+      !ownsSource()
+    )
+      return;
     const scopeCurrent = useAgentStore.getState().captureApiScope();
     const isCurrent = () => scopeCurrent() && ownsSource();
     checkingRef.current = true;
@@ -208,7 +216,6 @@ export function AgentActionReceiptActions({
     !message
   )
     return null;
-  const CheckIcon = checking ? Loader2 : RefreshCw;
   const customStatus = {
     SAVED: t("agent.action-receipt.saved"),
     MATCHING: t("agent.action-receipt.matching"),
@@ -229,12 +236,23 @@ export function AgentActionReceiptActions({
     : status === "SAVED" || status === "MATCHING"
       ? "success"
       : "warning";
+  const StatusIcon =
+    tagType === "success"
+      ? CircleCheck
+      : tagType === "warning"
+        ? CircleAlert
+        : tagType === "error"
+          ? CircleX
+          : Circle;
+  const savedTitle =
+    receipt.kind === "approval-rule"
+      ? receipt.rule.template
+      : receipt.kind === "masking-rule"
+        ? receipt.rule.condition
+        : undefined;
   const title =
-    receipt.kind === "masking-rule" &&
-    typeof receipt.rule.condition === "object" &&
-    receipt.rule.condition &&
-    "title" in receipt.rule.condition
-      ? String(receipt.rule.condition.title ?? "")
+    typeof savedTitle === "object" && savedTitle && "title" in savedTitle
+      ? String(savedTitle.title ?? "")
       : undefined;
   return (
     <div
@@ -244,7 +262,7 @@ export function AgentActionReceiptActions({
     >
       {title && <p className="text-xs font-medium wrap-anywhere">{title}</p>}
       {openFailed || status === "UNAVAILABLE" || status === "UNKNOWN" ? (
-        <p role="alert" className="text-xs text-warning wrap-anywhere">
+        <Alert variant="warning">
           {openFailed
             ? isGrant
               ? t("agent.submitted-access-grant.open-unavailable")
@@ -252,7 +270,7 @@ export function AgentActionReceiptActions({
             : isGrant
               ? t("agent.submitted-access-grant.status-unavailable")
               : t("agent.action-receipt.status-unavailable")}
-        </p>
+        </Alert>
       ) : (
         <div
           className="flex max-w-full flex-wrap items-center gap-2"
@@ -260,9 +278,11 @@ export function AgentActionReceiptActions({
         >
           <Badge
             variant={tagType === "error" ? "destructive" : tagType}
+            className="rounded-full"
             data-agent-action-status={status}
             data-agent-access-grant-status={isGrant ? status : undefined}
           >
+            <StatusIcon className="size-3 shrink-0" aria-hidden="true" />
             {statusText}
           </Badge>
           <span className="text-xs text-control-placeholder wrap-anywhere">
@@ -274,38 +294,32 @@ export function AgentActionReceiptActions({
           </span>
         </div>
       )}
-      <div className="-ml-2 flex max-w-full flex-wrap items-center gap-2">
-        <AgentPrimaryAction
-          loading={opening}
-          onClick={() => void openResource()}
-          data-agent-action-open-access-grant={isGrant ? "" : undefined}
-          data-agent-action-open-receipt
-        >
-          {isGrant
-            ? t("agent.submitted-access-grant.open")
-            : receipt.kind === "masking-rule"
-              ? t("agent.action-receipt.open-rule")
-              : t("agent.action-receipt.open-exemption")}
-        </AgentPrimaryAction>
-        <Button
-          appearance="ghost"
-          size="sm"
-          className="max-w-full min-w-0 gap-1.5"
-          disabled={checking}
-          aria-busy={checking || undefined}
-          onClick={() => void checkStatus()}
-          data-agent-action-check-access-grant={isGrant ? "" : undefined}
-          data-agent-action-check-receipt
-        >
-          <CheckIcon
-            className={cn("size-4 shrink-0", checking && "animate-spin")}
-            aria-hidden="true"
-          />
-          <span className="min-w-0 truncate">
+      {receipt.kind !== "approval-rule" && (
+        <AgentActionGroup align="start">
+          <AgentPrimaryAction
+            loading={opening}
+            onClick={() => void openResource()}
+            data-agent-action-open-access-grant={isGrant ? "" : undefined}
+            data-agent-action-open-receipt
+          >
+            {isGrant
+              ? t("agent.submitted-access-grant.open")
+              : receipt.kind === "masking-rule"
+                ? t("agent.action-receipt.open-rule")
+                : t("agent.action-receipt.open-exemption")}
+          </AgentPrimaryAction>
+          <AgentPrimaryAction
+            emphasis="secondary"
+            actionKind="retry"
+            loading={checking}
+            onClick={() => void checkStatus()}
+            data-agent-action-check-access-grant={isGrant ? "" : undefined}
+            data-agent-action-check-receipt
+          >
             {t("agent.submitted-access-grant.check-status")}
-          </span>
-        </Button>
-      </div>
+          </AgentPrimaryAction>
+        </AgentActionGroup>
+      )}
     </div>
   );
 }

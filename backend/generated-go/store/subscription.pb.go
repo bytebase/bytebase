@@ -80,6 +80,8 @@ const (
 	SubscriptionPayload_PLAN_UNSPECIFIED SubscriptionPayload_Plan = 0
 	SubscriptionPayload_TEAM             SubscriptionPayload_Plan = 1
 	SubscriptionPayload_ENTERPRISE       SubscriptionPayload_Plan = 2
+	// Paid seat capacity, not a license or a change of feature tier.
+	SubscriptionPayload_CLOUD SubscriptionPayload_Plan = 3
 )
 
 // Enum value maps for SubscriptionPayload_Plan.
@@ -88,11 +90,13 @@ var (
 		0: "PLAN_UNSPECIFIED",
 		1: "TEAM",
 		2: "ENTERPRISE",
+		3: "CLOUD",
 	}
 	SubscriptionPayload_Plan_value = map[string]int32{
 		"PLAN_UNSPECIFIED": 0,
 		"TEAM":             1,
 		"ENTERPRISE":       2,
+		"CLOUD":            3,
 	}
 )
 
@@ -188,8 +192,26 @@ type SubscriptionPayload struct {
 	// Stripe integration
 	StripeSubscriptionId string `protobuf:"bytes,8,opt,name=stripe_subscription_id,json=stripeSubscriptionId,proto3" json:"stripe_subscription_id,omitempty"`
 	StripeCustomerId     string `protobuf:"bytes,9,opt,name=stripe_customer_id,json=stripeCustomerId,proto3" json:"stripe_customer_id,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// A Cloud checkout reserves the row before contacting Stripe. Its ID binds
+	// retries and payment events to a single checkout, even across replicas.
+	CloudCheckoutId string `protobuf:"bytes,10,opt,name=cloud_checkout_id,json=cloudCheckoutId,proto3" json:"cloud_checkout_id,omitempty"`
+	// Only present during checkout. While pending, status is unspecified,
+	// seat is the requested total and expires_at is the session deadline.
+	StripeCheckoutSessionId string `protobuf:"bytes,11,opt,name=stripe_checkout_session_id,json=stripeCheckoutSessionId,proto3" json:"stripe_checkout_session_id,omitempty"`
+	// Requested total for an edit, including the allowance. The confirmed seat
+	// count stays in seat until payment, or the end of the paid term for a reduction.
+	PendingSeat int32                           `protobuf:"varint,12,opt,name=pending_seat,json=pendingSeat,proto3" json:"pending_seat,omitempty"`
+	CloudOrder  *SubscriptionPayload_CloudOrder `protobuf:"bytes,13,opt,name=cloud_order,json=cloudOrder,proto3" json:"cloud_order,omitempty"`
+	// Keep the confirmed order intact until the provider settles a seat edit.
+	PreviousCloudOrder *SubscriptionPayload_CloudOrder `protobuf:"bytes,14,opt,name=previous_cloud_order,json=previousCloudOrder,proto3" json:"previous_cloud_order,omitempty"`
+	// Price per additional seat in USD cents per month at the time of purchase.
+	CloudSeatPrice int64 `protobuf:"varint,15,opt,name=cloud_seat_price,json=cloudSeatPrice,proto3" json:"cloud_seat_price,omitempty"`
+	// Blocks competing edits while cancellation is awaiting a provider response.
+	CloudCancelPending bool `protobuf:"varint,16,opt,name=cloud_cancel_pending,json=cloudCancelPending,proto3" json:"cloud_cancel_pending,omitempty"`
+	// Scheduling cancellation must not erase a seat change if cancellation is reversed.
+	CloudCancelAtPeriodEnd bool `protobuf:"varint,17,opt,name=cloud_cancel_at_period_end,json=cloudCancelAtPeriodEnd,proto3" json:"cloud_cancel_at_period_end,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *SubscriptionPayload) Reset() {
@@ -285,11 +307,138 @@ func (x *SubscriptionPayload) GetStripeCustomerId() string {
 	return ""
 }
 
+func (x *SubscriptionPayload) GetCloudCheckoutId() string {
+	if x != nil {
+		return x.CloudCheckoutId
+	}
+	return ""
+}
+
+func (x *SubscriptionPayload) GetStripeCheckoutSessionId() string {
+	if x != nil {
+		return x.StripeCheckoutSessionId
+	}
+	return ""
+}
+
+func (x *SubscriptionPayload) GetPendingSeat() int32 {
+	if x != nil {
+		return x.PendingSeat
+	}
+	return 0
+}
+
+func (x *SubscriptionPayload) GetCloudOrder() *SubscriptionPayload_CloudOrder {
+	if x != nil {
+		return x.CloudOrder
+	}
+	return nil
+}
+
+func (x *SubscriptionPayload) GetPreviousCloudOrder() *SubscriptionPayload_CloudOrder {
+	if x != nil {
+		return x.PreviousCloudOrder
+	}
+	return nil
+}
+
+func (x *SubscriptionPayload) GetCloudSeatPrice() int64 {
+	if x != nil {
+		return x.CloudSeatPrice
+	}
+	return 0
+}
+
+func (x *SubscriptionPayload) GetCloudCancelPending() bool {
+	if x != nil {
+		return x.CloudCancelPending
+	}
+	return false
+}
+
+func (x *SubscriptionPayload) GetCloudCancelAtPeriodEnd() bool {
+	if x != nil {
+		return x.CloudCancelAtPeriodEnd
+	}
+	return false
+}
+
+type SubscriptionPayload_CloudOrder struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Retry key linking an invoice to the checkout or a particular seat edit.
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Buyer      string                 `protobuf:"bytes,2,opt,name=buyer,proto3" json:"buyer,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// A pending reduction has no effective time until Stripe accepts the change.
+	EffectiveTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=effective_time,json=effectiveTime,proto3" json:"effective_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubscriptionPayload_CloudOrder) Reset() {
+	*x = SubscriptionPayload_CloudOrder{}
+	mi := &file_store_subscription_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubscriptionPayload_CloudOrder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubscriptionPayload_CloudOrder) ProtoMessage() {}
+
+func (x *SubscriptionPayload_CloudOrder) ProtoReflect() protoreflect.Message {
+	mi := &file_store_subscription_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubscriptionPayload_CloudOrder.ProtoReflect.Descriptor instead.
+func (*SubscriptionPayload_CloudOrder) Descriptor() ([]byte, []int) {
+	return file_store_subscription_proto_rawDescGZIP(), []int{0, 0}
+}
+
+func (x *SubscriptionPayload_CloudOrder) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SubscriptionPayload_CloudOrder) GetBuyer() string {
+	if x != nil {
+		return x.Buyer
+	}
+	return ""
+}
+
+func (x *SubscriptionPayload_CloudOrder) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *SubscriptionPayload_CloudOrder) GetEffectiveTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EffectiveTime
+	}
+	return nil
+}
+
 var File_store_subscription_proto protoreflect.FileDescriptor
 
 const file_store_subscription_proto_rawDesc = "" +
 	"\n" +
-	"\x18store/subscription.proto\x12\x0ebytebase.store\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc7\x05\n" +
+	"\x18store/subscription.proto\x12\x0ebytebase.store\x1a\x1fgoogle/protobuf/timestamp.proto\"\xde\n" +
+	"\n" +
 	"\x13SubscriptionPayload\x12B\n" +
 	"\x06status\x18\x01 \x01(\x0e2*.bytebase.store.SubscriptionPayload.StatusR\x06status\x129\n" +
 	"\n" +
@@ -301,19 +450,37 @@ const file_store_subscription_proto_rawDesc = "" +
 	"\x04seat\x18\x06 \x01(\x05R\x04seat\x12%\n" +
 	"\x0einstance_count\x18\a \x01(\x05R\rinstanceCount\x124\n" +
 	"\x16stripe_subscription_id\x18\b \x01(\tR\x14stripeSubscriptionId\x12,\n" +
-	"\x12stripe_customer_id\x18\t \x01(\tR\x10stripeCustomerId\"F\n" +
+	"\x12stripe_customer_id\x18\t \x01(\tR\x10stripeCustomerId\x12*\n" +
+	"\x11cloud_checkout_id\x18\n" +
+	" \x01(\tR\x0fcloudCheckoutId\x12;\n" +
+	"\x1astripe_checkout_session_id\x18\v \x01(\tR\x17stripeCheckoutSessionId\x12!\n" +
+	"\fpending_seat\x18\f \x01(\x05R\vpendingSeat\x12O\n" +
+	"\vcloud_order\x18\r \x01(\v2..bytebase.store.SubscriptionPayload.CloudOrderR\n" +
+	"cloudOrder\x12`\n" +
+	"\x14previous_cloud_order\x18\x0e \x01(\v2..bytebase.store.SubscriptionPayload.CloudOrderR\x12previousCloudOrder\x12(\n" +
+	"\x10cloud_seat_price\x18\x0f \x01(\x03R\x0ecloudSeatPrice\x120\n" +
+	"\x14cloud_cancel_pending\x18\x10 \x01(\bR\x12cloudCancelPending\x12:\n" +
+	"\x1acloud_cancel_at_period_end\x18\x11 \x01(\bR\x16cloudCancelAtPeriodEnd\x1a\xb2\x01\n" +
+	"\n" +
+	"CloudOrder\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05buyer\x18\x02 \x01(\tR\x05buyer\x12;\n" +
+	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12A\n" +
+	"\x0eeffective_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\reffectiveTime\"F\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
 	"\x06ACTIVE\x10\x01\x12\n" +
 	"\n" +
 	"\x06PAUSED\x10\x02\x12\f\n" +
-	"\bCANCELED\x10\x03\"6\n" +
+	"\bCANCELED\x10\x03\"A\n" +
 	"\x04Plan\x12\x14\n" +
 	"\x10PLAN_UNSPECIFIED\x10\x00\x12\b\n" +
 	"\x04TEAM\x10\x01\x12\x0e\n" +
 	"\n" +
-	"ENTERPRISE\x10\x02\"H\n" +
+	"ENTERPRISE\x10\x02\x12\t\n" +
+	"\x05CLOUD\x10\x03\"H\n" +
 	"\x0fBillingInterval\x12 \n" +
 	"\x1cBILLING_INTERVAL_UNSPECIFIED\x10\x00\x12\t\n" +
 	"\x05MONTH\x10\x01\x12\b\n" +
@@ -333,25 +500,30 @@ func file_store_subscription_proto_rawDescGZIP() []byte {
 }
 
 var file_store_subscription_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_store_subscription_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_store_subscription_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_store_subscription_proto_goTypes = []any{
 	(SubscriptionPayload_Status)(0),          // 0: bytebase.store.SubscriptionPayload.Status
 	(SubscriptionPayload_Plan)(0),            // 1: bytebase.store.SubscriptionPayload.Plan
 	(SubscriptionPayload_BillingInterval)(0), // 2: bytebase.store.SubscriptionPayload.BillingInterval
 	(*SubscriptionPayload)(nil),              // 3: bytebase.store.SubscriptionPayload
-	(*timestamppb.Timestamp)(nil),            // 4: google.protobuf.Timestamp
+	(*SubscriptionPayload_CloudOrder)(nil),   // 4: bytebase.store.SubscriptionPayload.CloudOrder
+	(*timestamppb.Timestamp)(nil),            // 5: google.protobuf.Timestamp
 }
 var file_store_subscription_proto_depIdxs = []int32{
 	0, // 0: bytebase.store.SubscriptionPayload.status:type_name -> bytebase.store.SubscriptionPayload.Status
-	4, // 1: bytebase.store.SubscriptionPayload.started_at:type_name -> google.protobuf.Timestamp
-	4, // 2: bytebase.store.SubscriptionPayload.expires_at:type_name -> google.protobuf.Timestamp
+	5, // 1: bytebase.store.SubscriptionPayload.started_at:type_name -> google.protobuf.Timestamp
+	5, // 2: bytebase.store.SubscriptionPayload.expires_at:type_name -> google.protobuf.Timestamp
 	1, // 3: bytebase.store.SubscriptionPayload.plan:type_name -> bytebase.store.SubscriptionPayload.Plan
 	2, // 4: bytebase.store.SubscriptionPayload.interval:type_name -> bytebase.store.SubscriptionPayload.BillingInterval
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	4, // 5: bytebase.store.SubscriptionPayload.cloud_order:type_name -> bytebase.store.SubscriptionPayload.CloudOrder
+	4, // 6: bytebase.store.SubscriptionPayload.previous_cloud_order:type_name -> bytebase.store.SubscriptionPayload.CloudOrder
+	5, // 7: bytebase.store.SubscriptionPayload.CloudOrder.create_time:type_name -> google.protobuf.Timestamp
+	5, // 8: bytebase.store.SubscriptionPayload.CloudOrder.effective_time:type_name -> google.protobuf.Timestamp
+	9, // [9:9] is the sub-list for method output_type
+	9, // [9:9] is the sub-list for method input_type
+	9, // [9:9] is the sub-list for extension type_name
+	9, // [9:9] is the sub-list for extension extendee
+	0, // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_store_subscription_proto_init() }
@@ -365,7 +537,7 @@ func file_store_subscription_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_subscription_proto_rawDesc), len(file_store_subscription_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   1,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

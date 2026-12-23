@@ -3,6 +3,28 @@
 
 package store
 
+func (x *SubscriptionPayload_CloudOrder) Equal(y *SubscriptionPayload_CloudOrder) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Id != y.Id {
+		return false
+	}
+	if x.Buyer != y.Buyer {
+		return false
+	}
+	if p, q := x.CreateTime, y.CreateTime; (p == nil && q != nil) || (p != nil && (q == nil || p.Seconds != q.Seconds || p.Nanos != q.Nanos)) {
+		return false
+	}
+	if p, q := x.EffectiveTime, y.EffectiveTime; (p == nil && q != nil) || (p != nil && (q == nil || p.Seconds != q.Seconds || p.Nanos != q.Nanos)) {
+		return false
+	}
+	return true
+}
+
 func (x *SubscriptionPayload) Equal(y *SubscriptionPayload) bool {
 	if x == y {
 		return true
@@ -35,6 +57,30 @@ func (x *SubscriptionPayload) Equal(y *SubscriptionPayload) bool {
 		return false
 	}
 	if x.StripeCustomerId != y.StripeCustomerId {
+		return false
+	}
+	if x.CloudCheckoutId != y.CloudCheckoutId {
+		return false
+	}
+	if x.StripeCheckoutSessionId != y.StripeCheckoutSessionId {
+		return false
+	}
+	if x.PendingSeat != y.PendingSeat {
+		return false
+	}
+	if !x.CloudOrder.Equal(y.CloudOrder) {
+		return false
+	}
+	if !x.PreviousCloudOrder.Equal(y.PreviousCloudOrder) {
+		return false
+	}
+	if x.CloudSeatPrice != y.CloudSeatPrice {
+		return false
+	}
+	if x.CloudCancelPending != y.CloudCancelPending {
+		return false
+	}
+	if x.CloudCancelAtPeriodEnd != y.CloudCancelAtPeriodEnd {
 		return false
 	}
 	return true

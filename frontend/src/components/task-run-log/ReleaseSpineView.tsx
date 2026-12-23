@@ -1,6 +1,7 @@
-import { ChevronDown, ChevronRight, Info } from "lucide-react";
+import { ChevronRight, Info } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -314,7 +315,12 @@ export function ReleaseSpineView({
               : undefined
           }
         />
-        {section.path ? <CopyButton content={section.path} /> : null}
+        {section.path ? (
+          <CopyButton
+            content={section.path}
+            label={t("common.copy-file-path")}
+          />
+        ) : null}
       </span>
     );
     if (section.status === "pending") {
@@ -467,19 +473,19 @@ export function ReleaseSpineView({
   const renderRunFailure = (error: string, help?: ReactNode) => (
     <div
       key="run-failed"
-      className={cn(ROW_DIVIDER, "px-3 py-1.5")}
+      className={cn(ROW_DIVIDER, "p-2 font-sans")}
       data-testid="spine-run-failed"
     >
-      <div className="flex items-center gap-x-2">
-        <ChevronDown className="size-3.5 shrink-0 text-control-placeholder" />
-        <span className="text-control">{t("task-run.spine.run-failed")}</span>
-        {help ? <div className="ml-auto shrink-0 font-sans">{help}</div> : null}
-      </div>
-      {error ? (
-        <div className="whitespace-pre-wrap break-words px-6 pt-1 text-error">
-          {error}
-        </div>
-      ) : null}
+      <Alert
+        variant="error"
+        title={t("task-run.spine.run-failed")}
+        description={
+          error ? (
+            <span className="whitespace-pre-wrap">{error}</span>
+          ) : undefined
+        }
+        actions={help ? <AlertActions>{help}</AlertActions> : undefined}
+      />
     </div>
   );
 
@@ -533,7 +539,12 @@ export function ReleaseSpineView({
                             : undefined
                         }
                       />
-                      {file.path ? <CopyButton content={file.path} /> : null}
+                      {file.path ? (
+                        <CopyButton
+                          content={file.path}
+                          label={t("common.copy-file-path")}
+                        />
+                      ) : null}
                     </span>
                   </div>
                 ))}

@@ -1,16 +1,14 @@
 import {
   Ban,
-  ChevronDown,
-  ChevronRight,
   CircleCheck,
   CircleDashed,
+  GitBranch,
   LoaderCircle,
   RotateCw,
-  TriangleAlert,
 } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/ui/search-input";
@@ -34,6 +32,7 @@ import {
   formatClock,
   type NeonImportDraft,
   type NeonRequestFailure,
+  neonLimitWarning,
   neonReasonText,
   statusReason,
 } from "./neon-import";
@@ -56,32 +55,10 @@ export type NeonDiscoveryStatus = {
   retryAt?: number;
 };
 
-type ProjectGroup = {
-  projectId: string;
-  projectTitle: string;
-  rows: NeonImportDraft[];
-};
-
-export function groupByNeonProject(
-  rows: readonly NeonImportDraft[]
-): ProjectGroup[] {
-  const groups = new Map<string, ProjectGroup>();
-  for (const row of rows) {
-    const { projectId, projectTitle } = row.branch;
-    let group = groups.get(projectId);
-    if (!group) {
-      group = { projectId, projectTitle: projectTitle || projectId, rows: [] };
-      groups.set(projectId, group);
-    }
-    group.rows.push(row);
-  }
-  return [...groups.values()];
-}
-
 const checkedState = (selected: number, total: number) =>
   selected === 0 ? false : selected === total ? true : "indeterminate";
 
-const COLUMN_COUNT = 5;
+const COLUMN_COUNT = 6;
 
 // Widens a table checkbox's tap target to about 44px without moving it.
 export const CHECKBOX_HIT_AREA =
@@ -89,11 +66,15 @@ export const CHECKBOX_HIT_AREA =
 export const CHECKBOX_HIT_AREA_DENSE =
   "relative after:absolute after:-inset-x-3.5 after:-inset-y-2 after:content-['']";
 
+export const NEON_CHILD_ROW_CLASS =
+  "data-[state=selected]:!bg-accent/5 data-[state=selected]:hover:!bg-accent/10";
+
 export function NeonSelectStep({
   drafts,
   status,
   failures,
   capacity,
+  activationLimited = false,
   onSelect,
   onLoadMore,
   onLoadAll,
@@ -105,6 +86,7 @@ export function NeonSelectStep({
   failures: readonly NeonProjectFailure[];
   // The number of instances the workspace can still add; undefined is no limit.
   capacity?: number;
+  activationLimited?: boolean;
   onSelect: (keys: readonly string[], selected: boolean) => void;
   onLoadMore: () => void;
   onLoadAll: () => void;
@@ -115,51 +97,36 @@ export function NeonSelectStep({
   const id = useId();
   const [view, setView] = useState<"loaded" | "selected">("loaded");
   const [filter, setFilter] = useState("");
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 
   const selectedCount = drafts.filter((row) => row.selected).length;
-  const projectCount = useMemo(
-    () => new Set(drafts.map((row) => row.branch.projectId)).size,
-    [drafts]
-  );
-  // Filtering before every page is loaded would hide branches Neon has not
-  // returned yet behind what looks like a complete search.
+
+  // Filtering before every page is loaded would hide Neon projects that have
+  // not been returned yet behind what looks like a complete search.
   const query = status.complete ? filter.trim().toLowerCase() : "";
   const shown = drafts.filter(
     (row) =>
       (view === "loaded" || row.selected) &&
       (!query ||
-        [row.branch.projectTitle, row.branch.branchTitle, row.branch.branchId]
+        [
+          row.branch.projectTitle,
+          row.branch.projectId,
+          row.branch.branchTitle,
+          row.branch.branchId,
+        ]
           .join(" ")
           .toLowerCase()
           .includes(query))
   );
-  // Per Neon project, over every loaded row, so a filter or the selected view
-  // cannot make a project look smaller than it is.
-  const projectTotals = useMemo(() => {
-    const totals = new Map<string, { loaded: number; selected: number }>();
-    for (const row of drafts) {
-      const total = totals.get(row.branch.projectId) ?? {
-        loaded: 0,
-        selected: 0,
-      };
-      total.loaded++;
-      if (row.selected) total.selected++;
-      totals.set(row.branch.projectId, total);
-    }
-    return totals;
-  }, [drafts]);
-  const narrowed = view === "selected" || !!query;
+
   const shownAvailable = shown.filter((row) => branchAvailable(row.branch));
   const shownSelected = shownAvailable.filter((row) => row.selected).length;
   const allSelected =
     shownAvailable.length > 0 && shownSelected === shownAvailable.length;
   const overLimit =
     capacity === undefined ? 0 : Math.max(0, selectedCount - capacity);
+
   const neonProjects = (count: number) =>
     t("instance.neon.count.neon-projects", { count });
-  const branches = (count: number) =>
-    t("instance.neon.count.branches", { count });
 
   const selectAllLabel = !status.started
     ? t("instance.neon.select.select-all-label")
@@ -167,28 +134,23 @@ export function NeonSelectStep({
       ? t("instance.neon.select.selected-shown", {
           count: shownAvailable.length,
         })
-      : query
-        ? allSelected
-          ? t("instance.neon.select.all-selected-matching", {
-              count: shownAvailable.length,
-            })
-          : t("instance.neon.select.select-all-matching", {
-              count: shownAvailable.length,
-            })
-        : allSelected
-          ? t("instance.neon.select.all-selected", {
-              count: shownAvailable.length,
-            })
-          : t("instance.neon.select.select-all", {
-              count: shownAvailable.length,
-            });
-
-  const toggleCollapsed = (projectId: string) =>
-    setCollapsed((previous) => {
-      const next = new Set(previous);
-      if (!next.delete(projectId)) next.add(projectId);
-      return next;
-    });
+      : shownAvailable.length === 0
+        ? ""
+        : query
+          ? allSelected
+            ? t("instance.neon.select.all-selected-matching", {
+                count: shownAvailable.length,
+              })
+            : t("instance.neon.select.select-all-matching", {
+                count: shownAvailable.length,
+              })
+          : allSelected
+            ? t("instance.neon.select.all-selected", {
+                count: shownAvailable.length,
+              })
+            : t("instance.neon.select.select-all", {
+                count: shownAvailable.length,
+              });
 
   const unavailableReason = (branch: NeonBranch) =>
     branch.discoveryError
@@ -199,14 +161,14 @@ export function NeonSelectStep({
         )
       : t("instance.neon.reason.no-databases");
 
-  const pageFailureText = (failure: NeonRequestFailure) => {
+  const pageFailureText = (failure: NeonRequestFailure, retryAt?: number) => {
     switch (failure.kind) {
       case "rate-limited":
         return [
           t("instance.neon.select.page-error-rate"),
-          status.retryAt !== undefined
+          retryAt !== undefined && retryAt > Date.now()
             ? t("instance.neon.select.page-error-retry-in", {
-                time: formatClock(new Date(status.retryAt)),
+                time: formatClock(new Date(retryAt)),
               })
             : t("instance.neon.select.page-error-retry-now"),
         ].join(" ");
@@ -277,7 +239,7 @@ export function NeonSelectStep({
             disabled={status.loading}
             onClick={onRestart}
           >
-            <RotateCw className="size-3.5" />
+            <RotateCw className="size-3.5" aria-hidden="true" />
             {t("instance.neon.select.restart")}
           </Button>
         </Tooltip>
@@ -289,25 +251,29 @@ export function NeonSelectStep({
       >
         {!status.started ? (
           <span className="inline-flex items-center gap-1.5">
-            <LoaderCircle className="size-4 motion-safe:animate-spin" />
+            <LoaderCircle
+              className="size-4 motion-safe:animate-spin"
+              aria-hidden="true"
+            />
             {t("instance.neon.select.status.listing")}
           </span>
         ) : status.complete ? (
           <span className="inline-flex items-center gap-1.5 text-main">
             {failures.length === 0 && (
-              <CircleCheck className="size-4 text-success" />
+              <CircleCheck className="size-4 text-success" aria-hidden="true" />
             )}
             {t("instance.neon.select.status.complete", {
-              count: drafts.length,
-              projects: neonProjects(projectCount),
+              projects: neonProjects(drafts.length),
             })}
           </span>
         ) : (
           <span className="inline-flex items-center gap-1.5 text-main">
-            <CircleDashed className="size-4 text-control-light" />
+            <CircleDashed
+              className="size-4 text-control-light"
+              aria-hidden="true"
+            />
             {t("instance.neon.select.status.partial", {
-              count: drafts.length,
-              projects: neonProjects(projectCount),
+              projects: neonProjects(drafts.length),
             })}
           </span>
         )}
@@ -321,25 +287,26 @@ export function NeonSelectStep({
       </div>
 
       {capacity === 0 ? (
-        <Alert
-          variant="error"
-          title={t("instance.neon.limit-reached.title")}
-          description={t("instance.neon.limit-reached.body")}
-        />
+        <Alert variant="error" {...neonLimitWarning(t, activationLimited)} />
       ) : (
         overLimit > 0 &&
         capacity !== undefined && (
           <Alert
             variant="error"
             title={t("instance.neon.select.over-limit-title", {
-              branches: branches(selectedCount),
+              projects: neonProjects(selectedCount),
               instances: t("instance.neon.count.more-instances", {
                 count: capacity,
               }),
             })}
-            description={t("instance.neon.select.over-limit-body", {
-              branches: branches(overLimit),
-            })}
+            description={[
+              t("instance.neon.select.over-limit-body", {
+                projects: neonProjects(overLimit),
+              }),
+              activationLimited && t("subscription.usage.free-activations"),
+            ]
+              .filter(Boolean)
+              .join(" ")}
           />
         )
       )}
@@ -355,7 +322,8 @@ export function NeonSelectStep({
                     aria-label={
                       view === "selected"
                         ? t("instance.neon.select.deselect-shown")
-                        : selectAllLabel
+                        : selectAllLabel ||
+                          t("instance.neon.select.select-all-label")
                     }
                     checked={checkedState(shownSelected, shownAvailable.length)}
                     disabled={shownAvailable.length === 0}
@@ -369,12 +337,15 @@ export function NeonSelectStep({
                 )}
               </TableHead>
               <TableHead>
-                <span>{t("instance.neon.select.col.branch")}</span>
-                {status.started && (
+                <span>{t("instance.neon.select.col.project")}</span>
+                {status.started && selectAllLabel && (
                   <span className="ml-2 text-xs font-normal tabular-nums text-control-light">
                     {selectAllLabel}
                   </span>
                 )}
+              </TableHead>
+              <TableHead className="hidden whitespace-nowrap sm:table-cell">
+                {t("instance.neon.select.col.default-branch")}
               </TableHead>
               <TableHead className="hidden whitespace-nowrap md:table-cell">
                 {t("instance.neon.select.col.databases")}
@@ -397,7 +368,10 @@ export function NeonSelectStep({
                   </TableCell>
                   <TableCell>
                     <div className="h-4 w-40 max-w-full rounded-xs bg-control-bg" />
-                    <div className="mt-1.5 h-3 w-56 max-w-full rounded-xs bg-control-bg" />
+                    <div className="mt-1.5 h-3 w-48 max-w-full rounded-xs bg-control-bg" />
+                  </TableCell>
+                  <TableCell className="hidden sm:table-cell">
+                    <div className="h-4 w-20 rounded-xs bg-control-bg" />
                   </TableCell>
                   <TableCell className="hidden md:table-cell">
                     <div className="h-4 w-32 rounded-xs bg-control-bg" />
@@ -416,225 +390,167 @@ export function NeonSelectStep({
           {failures.length > 0 && (
             <TableBody striped={false}>
               {failures.map((failure) => (
-                <TableRow
-                  key={failure.projectId}
-                  className="bg-error/5 hover:bg-error/5"
-                >
-                  <TableCell className="align-top">
-                    <TriangleAlert className="size-4 text-error" />
-                  </TableCell>
-                  <TableCell colSpan={COLUMN_COUNT - 1}>
-                    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                      <div className="min-w-0">
-                        <div className="font-medium text-main break-words">
-                          {t("instance.neon.select.project-failed", {
-                            id: failure.projectId,
-                          })}
-                        </div>
-                        <p className="max-w-2xl text-xs leading-4 text-control">
-                          {neonReasonText(t, failure.reason, failure.message)}
-                        </p>
-                      </div>
-                      <Button
-                        appearance="outline"
-                        size="sm"
-                        disabled={failure.retrying}
-                        aria-label={t("instance.neon.select.retry-project", {
-                          id: failure.projectId,
-                        })}
-                        onClick={() => onRetryProject(failure.projectId)}
-                      >
-                        {failure.retrying ? (
-                          <LoaderCircle className="size-3.5 motion-safe:animate-spin" />
-                        ) : (
-                          <RotateCw className="size-3.5" />
-                        )}
-                        {failure.retrying
-                          ? t("instance.neon.select.retrying")
-                          : t("instance.neon.select.retry")}
-                      </Button>
-                    </div>
+                <TableRow key={failure.projectId}>
+                  <TableCell colSpan={COLUMN_COUNT}>
+                    <Alert
+                      variant="error"
+                      title={t("instance.neon.select.project-failed", {
+                        id: failure.projectId,
+                      })}
+                      description={neonReasonText(
+                        t,
+                        failure.reason,
+                        failure.message
+                      )}
+                      actions={
+                        <AlertActions>
+                          <AlertRetryButton
+                            aria-label={t(
+                              "instance.neon.select.retry-project",
+                              {
+                                id: failure.projectId,
+                              }
+                            )}
+                            aria-busy={failure.retrying}
+                            disabled={failure.retrying}
+                            onClick={() => onRetryProject(failure.projectId)}
+                          >
+                            {failure.retrying
+                              ? t("instance.neon.select.retrying")
+                              : t("instance.neon.select.retry")}
+                          </AlertRetryButton>
+                        </AlertActions>
+                      }
+                    />
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           )}
 
-          {groupByNeonProject(shown).map((group) => {
-            const available = group.rows.filter((row) =>
-              branchAvailable(row.branch)
-            );
-            const selected = available.filter((row) => row.selected).length;
-            const unavailable = group.rows.length - available.length;
-            const closed = collapsed.has(group.projectId);
-            const totals = projectTotals.get(group.projectId);
-            return (
-              <TableBody key={group.projectId} striped={false}>
-                <TableRow className="bg-control-bg/70 hover:bg-control-bg/70">
-                  <TableCell className="w-10 py-2">
-                    <Checkbox
-                      className={CHECKBOX_HIT_AREA_DENSE}
-                      aria-label={
-                        narrowed
-                          ? t("instance.neon.select.group-select-shown-label", {
-                              project: group.projectTitle,
-                            })
-                          : t("instance.neon.select.group-select-label", {
-                              project: group.projectTitle,
-                            })
-                      }
-                      checked={checkedState(selected, available.length)}
-                      disabled={available.length === 0}
-                      onCheckedChange={(checked) =>
-                        onSelect(
-                          available.map((row) => branchKey(row.branch)),
-                          checked
-                        )
-                      }
-                    />
-                  </TableCell>
-                  <TableCell
-                    colSpan={COLUMN_COUNT - 1}
-                    className="max-w-0 py-2"
+          {shown.length > 0 && (
+            <TableBody striped={false}>
+              {shown.map((row) => {
+                const { branch } = row;
+                const available = branchAvailable(branch);
+                const checkboxId = `${id}-${branchKey(branch)}`;
+                const branchName = branch.branchTitle || branch.branchId;
+                return (
+                  <TableRow
+                    key={branchKey(branch)}
+                    className={NEON_CHILD_ROW_CLASS}
+                    data-state={row.selected ? "selected" : undefined}
                   >
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <Button
-                        appearance="secondary"
-                        size="sm"
-                        className="relative h-auto min-w-0 items-start px-0 text-left text-sm whitespace-normal hover:bg-transparent after:absolute after:-inset-y-2 after:inset-x-0 after:content-['']"
-                        aria-expanded={!closed}
-                        onClick={() => toggleCollapsed(group.projectId)}
-                      >
-                        {closed ? (
-                          <ChevronRight className="mt-0.5 size-4 shrink-0 text-control-light" />
-                        ) : (
-                          <ChevronDown className="mt-0.5 size-4 shrink-0 text-control-light" />
-                        )}
-                        <span className="mt-0.5 shrink-0 text-xs font-normal text-control-light">
-                          {t("instance.neon.neon-project")}
-                        </span>
-                        <span className="min-w-0 font-medium wrap-anywhere text-main">
-                          {group.projectTitle}
-                        </span>
-                      </Button>
-                      <span className="hidden font-mono text-xs text-control-light sm:inline">
-                        {group.projectId}
-                      </span>
-                      <span className="ml-auto text-xs tabular-nums text-control-light">
-                        {t("instance.neon.select.group-summary", {
-                          selected: totals?.selected ?? selected,
-                          count: totals?.loaded ?? group.rows.length,
+                    <TableCell className="align-top">
+                      <Checkbox
+                        id={checkboxId}
+                        className={CHECKBOX_HIT_AREA}
+                        aria-label={t("instance.neon.select.row-select-label", {
+                          name: row.title,
                         })}
-                        {narrowed &&
-                          ` · ${t("instance.neon.select.group-shown", { count: group.rows.length })}`}
-                        {unavailable > 0 &&
-                          ` · ${t("instance.neon.select.group-unavailable", { count: unavailable })}`}
-                      </span>
-                    </div>
-                  </TableCell>
-                </TableRow>
-                {!closed &&
-                  group.rows.map((row) => {
-                    const { branch } = row;
-                    const available = branchAvailable(branch);
-                    const checkboxId = `${id}-${branchKey(branch)}`;
-                    return (
-                      <TableRow
-                        key={branchKey(branch)}
-                        data-state={row.selected ? "selected" : undefined}
+                        checked={row.selected}
+                        disabled={!available}
+                        onCheckedChange={(checked) =>
+                          onSelect([branchKey(branch)], checked)
+                        }
+                      />
+                    </TableCell>
+                    <TableCell className="w-full max-w-0 align-top">
+                      <label
+                        htmlFor={checkboxId}
+                        className={cn("block", available && "cursor-pointer")}
                       >
-                        <TableCell className="align-top">
-                          <Checkbox
-                            id={checkboxId}
-                            className={CHECKBOX_HIT_AREA}
-                            aria-label={t(
-                              "instance.neon.select.row-select-label",
-                              { name: row.title }
+                        <div
+                          className={cn(
+                            "truncate font-medium",
+                            available ? "text-main" : "text-control-light"
+                          )}
+                        >
+                          {branch.projectTitle || branch.projectId}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-xs leading-4 text-control-light">
+                          {branch.projectTitle && (
+                            <span className="truncate font-mono">
+                              {branch.projectId}
+                            </span>
+                          )}
+                          <span className="inline-flex min-w-0 items-center gap-1 sm:hidden">
+                            {branch.projectTitle && (
+                              <span aria-hidden="true">·</span>
                             )}
-                            checked={row.selected}
-                            disabled={!available}
-                            onCheckedChange={(checked) =>
-                              onSelect([branchKey(branch)], checked)
-                            }
-                          />
-                        </TableCell>
-                        <TableCell className="w-full max-w-0 align-top">
-                          <label
-                            htmlFor={checkboxId}
-                            className={cn(
-                              "block",
-                              available && "cursor-pointer"
-                            )}
-                          >
-                            <div
-                              className={cn(
-                                "truncate font-medium",
-                                available ? "text-main" : "text-control-light"
-                              )}
-                            >
-                              {branch.branchTitle || branch.branchId}
-                            </div>
-                            <div className="truncate font-mono text-xs leading-4 text-control-light">
-                              {branch.branchId}
-                            </div>
-                          </label>
-                          {branch.databases.length > 0 && (
-                            <div className="mt-1 truncate text-xs leading-4 md:hidden">
-                              {branch.databases.map((db) => db.name).join(", ")}
-                            </div>
-                          )}
-                          {!available && (
-                            <div className="mt-1 text-xs leading-4 text-control sm:hidden">
-                              <span className="inline-flex items-center gap-1 font-medium">
-                                <Ban className="size-3.5" />
-                                {t("instance.neon.select.cannot-import")}
-                              </span>
-                              {" · "}
-                              {unavailableReason(branch)}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell className="hidden align-top whitespace-nowrap md:table-cell">
-                          {branch.databases.length > 0 ? (
-                            branch.databases.map((db) => db.name).join(", ")
-                          ) : (
-                            <span className="text-control-light">
-                              {t("instance.neon.select.not-available")}
-                            </span>
-                          )}
-                        </TableCell>
-                        <TableCell className="hidden align-top whitespace-nowrap lg:table-cell">
-                          {branch.roles.length > 0 ? (
-                            branch.roles.join(", ")
-                          ) : (
-                            <span className="text-control-light">
-                              {t("instance.neon.select.not-available")}
-                            </span>
-                          )}
-                        </TableCell>
-                        <TableCell className="hidden align-top sm:table-cell">
-                          {available ? (
-                            <span className="whitespace-nowrap text-control-light">
-                              {t("instance.neon.select.available")}
-                            </span>
-                          ) : (
-                            <>
-                              <div className="inline-flex items-center gap-1 font-medium whitespace-nowrap text-control">
-                                <Ban className="size-3.5" />
-                                {t("instance.neon.select.cannot-import")}
-                              </div>
-                              <div className="w-40 text-xs leading-4 text-control-light">
-                                {unavailableReason(branch)}
-                              </div>
-                            </>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-              </TableBody>
-            );
-          })}
+                            <GitBranch
+                              className="size-3 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">{branchName}</span>
+                          </span>
+                        </div>
+                      </label>
+                      {branch.databases.length > 0 && (
+                        <div className="mt-1 truncate text-xs leading-4 md:hidden">
+                          {branch.databases.map((db) => db.name).join(", ")}
+                        </div>
+                      )}
+                      {!available && (
+                        <div className="mt-1 text-xs leading-4 text-control sm:hidden">
+                          <span className="inline-flex items-center gap-1 font-medium">
+                            <Ban className="size-3.5" aria-hidden="true" />
+                            {t("instance.neon.select.cannot-import")}
+                          </span>
+                          {" · "}
+                          {unavailableReason(branch)}
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden align-top whitespace-nowrap sm:table-cell">
+                      <span className="inline-flex max-w-44 items-center gap-1.5">
+                        <GitBranch
+                          className="size-3.5 shrink-0 text-control-light"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{branchName}</span>
+                      </span>
+                    </TableCell>
+                    <TableCell className="hidden align-top whitespace-nowrap md:table-cell">
+                      {branch.databases.length > 0 ? (
+                        branch.databases.map((db) => db.name).join(", ")
+                      ) : (
+                        <span className="text-control-light">
+                          {t("instance.neon.select.not-available")}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden align-top whitespace-nowrap lg:table-cell">
+                      {branch.roles.length > 0 ? (
+                        branch.roles.join(", ")
+                      ) : (
+                        <span className="text-control-light">
+                          {t("instance.neon.select.not-available")}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden align-top sm:table-cell">
+                      {available ? (
+                        <span className="whitespace-nowrap text-control-light">
+                          {t("instance.neon.select.available")}
+                        </span>
+                      ) : (
+                        <>
+                          <div className="inline-flex items-center gap-1 font-medium whitespace-nowrap text-control">
+                            <Ban className="size-3.5" aria-hidden="true" />
+                            {t("instance.neon.select.cannot-import")}
+                          </div>
+                          <div className="w-40 text-xs leading-4 text-control-light">
+                            {unavailableReason(branch)}
+                          </div>
+                        </>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          )}
 
           {status.started &&
             shown.length === 0 &&
@@ -680,7 +596,10 @@ export function NeonSelectStep({
               onClick={onLoadMore}
             >
               {status.loading && (
-                <LoaderCircle className="size-3.5 motion-safe:animate-spin" />
+                <LoaderCircle
+                  className="size-3.5 motion-safe:animate-spin"
+                  aria-hidden="true"
+                />
               )}
               {status.loading
                 ? t("instance.neon.select.loading")
@@ -700,19 +619,18 @@ export function NeonSelectStep({
           <div className="border-t border-block-border p-3">
             <NeonWarning
               title={t("instance.neon.select.page-error-title")}
-              description={pageFailureText(status.pageFailure)}
-            >
-              <Button
-                appearance="outline"
-                size="sm"
-                className="mt-2"
-                disabled={status.loading || status.retryInSeconds > 0}
-                onClick={onLoadMore}
-              >
-                <RotateCw className="size-3.5" />
-                {t("instance.neon.select.retry-page")}
-              </Button>
-            </NeonWarning>
+              description={pageFailureText(status.pageFailure, status.retryAt)}
+              actions={
+                <AlertActions>
+                  <AlertRetryButton
+                    disabled={status.loading || status.retryInSeconds > 0}
+                    onClick={onLoadMore}
+                  >
+                    {t("instance.neon.select.retry-page")}
+                  </AlertRetryButton>
+                </AlertActions>
+              }
+            />
           </div>
         )}
       </div>

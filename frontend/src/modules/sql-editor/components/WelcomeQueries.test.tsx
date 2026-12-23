@@ -79,7 +79,12 @@ describe("WelcomeQueries", () => {
     mocks.searchHistories.mockRejectedValueOnce(new Error("Temporary failure")).mockResolvedValue({ queryHistories: [history("h1", "SELECT 1")] });
     const view = render(<WelcomeQueries project={project} />);
     await within(historyRegion()).findByText("sql-editor.landing.history-error");
-    fireEvent.click(within(historyRegion()).getByRole("button", { name: "common.retry" }));
+    expect(within(historyRegion()).getByRole("alert")).toHaveClass("border-error/40");
+    const retry = within(historyRegion()).getByRole("button", { name: "common.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry).toHaveClass("h-auto", "min-h-7", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+    expect(retry.lastChild).toHaveClass("lucide-refresh-cw", "size-3.5", "shrink-0");
+    fireEvent.click(retry);
     await screen.findByText("SELECT 1");
     const nextProject = create(ProjectSchema, { name: "projects/next" });
     mocks.currentUser = { name: "users/bob", email: "bob@example.com", workspace: "workspaces/next" };

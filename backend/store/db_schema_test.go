@@ -9,6 +9,7 @@ import (
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -202,7 +203,13 @@ func TestUpsertDBSchemaKeepsCatalogConfig(t *testing.T) {
 	require.True(t, stored)
 
 	config := &storepb.DatabaseConfig{
-		Schemas: []*storepb.SchemaCatalog{{Name: "public", Tables: []*storepb.TableCatalog{{Name: "t", Classification: "1-1"}}}},
+		Schemas: []*storepb.SchemaCatalog{{
+			Name: "public",
+			Tables: []*storepb.TableCatalog{{
+				Name:    "t",
+				Columns: []*storepb.ColumnCatalog{{Name: "email", Classification: "1-1"}},
+			}},
+		}},
 	}
 	require.NoError(t, s.UpdateDBSchema(ctx, "instance-a", "db", &store.UpdateDBSchemaMessage{Config: config}))
 
@@ -212,7 +219,13 @@ func TestUpsertDBSchemaKeepsCatalogConfig(t *testing.T) {
 
 	schema, err := s.GetDBSchema(ctx, &store.FindDBSchemaMessage{Workspace: "default", InstanceID: "instance-a", DatabaseName: "db"})
 	require.NoError(t, err)
-	require.Equal(t, "1-1", schema.GetConfig().GetSchemas()[0].GetTables()[0].GetClassification())
+	require.Equal(t, "1-1", schema.GetConfig().GetSchemas()[0].GetTables()[0].GetColumns()[0].GetClassification())
+
+	// Legacy JSONB rows containing removed TableCatalog.classification and ColumnCatalog.labels keys still unmarshal cleanly.
+	var legacyCfg storepb.DatabaseConfig
+	err = common.ProtojsonUnmarshaler.Unmarshal([]byte(`{"schemas":[{"name":"public","tables":[{"name":"t","classification":"1-3","columns":[{"name":"email","classification":"1-1","labels":{"owner":"sales"}}]}]}]}`), &legacyCfg)
+	require.NoError(t, err)
+	require.Equal(t, "1-1", legacyCfg.GetSchemas()[0].GetTables()[0].GetColumns()[0].GetClassification())
 }
 
 func schemaWithTable(table string) *metadatapb.DatabaseSchemaMetadata {
@@ -241,7 +254,7 @@ func requireStoredSchema(ctx context.Context, t *testing.T, fixture *storePostgr
 		DatabaseName: databaseName,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, schema.GetSchemaMetadata("public").GetTable(table))
+	require.NotNil(t, schema.Schema("public").Table(table))
 	require.Equal(t, table, string(schema.GetRawDump()))
 }
 
@@ -287,4 +300,49 @@ func TestListDatabasesWithCrossDatabaseForeignKeys(t *testing.T) {
 	names, err = s.ListDatabasesWithCrossDatabaseForeignKeys(ctx, "instance-b")
 	require.NoError(t, err)
 	require.Equal(t, []string{"local"}, names)
+}
+
+// A replica that parsed a schema must not serve it after any replica changed the row.
+func TestGetDBSchemaSnapshotSeesAnotherReplicasWrites(t *testing.T) {
+	t.Parallel()
+	// The same database name in two instances: db_schema is keyed by (instance, db_name).
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default'), ('instance-b', 'default');
+		INSERT INTO db (instance, name, project) VALUES ('instance-a', 'shared', 'default'), ('instance-b', 'shared', 'default');
+	`)
+	ctx, writer := fixture.ctx, fixture.store
+	reader, err := store.New(ctx, fixture.pgURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reader.Close()) })
+	upsert := func(instanceID, table string) {
+		t.Helper()
+		_, err := writer.UpsertDBSchema(ctx, instanceID, "shared", schemaWithTable(table), nil, time.Now())
+		require.NoError(t, err)
+	}
+	snapshot := func(instanceID, table string) *store.DatabaseMetadata {
+		t.Helper()
+		schema, err := reader.GetDBSchemaSnapshot(ctx, "default", instanceID, "shared")
+		require.NoError(t, err)
+		require.NotNil(t, schema)
+		require.Equal(t, table, schema.GetProto().Schemas[0].Tables[0].Name)
+		return schema
+	}
+
+	upsert("instance-a", "before")
+	upsert("instance-b", "other")
+	parsedA, parsedB := snapshot("instance-a", "before"), snapshot("instance-b", "other")
+	require.Same(t, parsedA, snapshot("instance-a", "before"), "an unchanged schema is not parsed again")
+
+	upsert("instance-a", "after")
+	parsedA = snapshot("instance-a", "after")
+	require.Same(t, parsedB, snapshot("instance-b", "other"))
+
+	require.NoError(t, writer.UpdateDBSchema(ctx, "instance-a", "shared", &store.UpdateDBSchemaMessage{
+		Config: &storepb.DatabaseConfig{Name: "shared"},
+	}))
+	require.NotSame(t, parsedA, snapshot("instance-a", "after"), "a catalog change is a new version")
+
+	other, err := reader.GetDBSchemaSnapshot(ctx, "other-workspace", "instance-a", "shared")
+	require.NoError(t, err)
+	require.Nil(t, other)
 }

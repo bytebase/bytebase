@@ -933,6 +933,33 @@ func TestSheetStatements(t *testing.T) {
 	require.Equal(t, statementSegment("spec-1", strings.TrimSpace(sheet), 1), whole.Segments[0], "a sheet that cannot be split is one statement")
 }
 
+func TestAIReviewCommentsCiteNoRuleOfTheReview(t *testing.T) {
+	t.Parallel()
+
+	const policy = "No column is dropped while a view reads it."
+	finding := func(target, rule string, severity aireview.Severity) *aiReviewFinding {
+		return &aiReviewFinding{
+			Unit:    &aiReviewUnit{Check: &plancheck.CheckTarget{SpecID: "spec-1", SheetSha256: "sha", Target: target}, Policies: []string{"", policy}},
+			Finding: aireview.Finding{Title: "t", Severity: severity, Line: 1, Rule: rule, Evidence: "e", Fix: "f"},
+		}
+	}
+	commentOf := func(findings ...*aiReviewFinding) string {
+		problem := &aiReviewProblem{Findings: findings}
+		for _, finding := range findings {
+			problem.Reviewed = append(problem.Reviewed, finding.Unit.Check.Target)
+		}
+		return aiReviewComments("p", 7, []*aiReviewProblem{problem})[0].Payload.Comment
+	}
+	const db1, db2 = "instances/prod/databases/db1", "instances/prod/databases/db2"
+
+	require.Equal(t, "e\n\nSuggested fix: f", commentOf(finding(db1, breakageSentence, aireview.SeverityP1)), "a sentence of the review's own prompt")
+	require.Equal(t, "e\n\nSuggested fix: f", commentOf(finding(db1, dropRuleSentence, aireview.SeverityP1)), "a standard rule")
+	require.Equal(t, "e\n\nRule: "+policy+"\n\nSuggested fix: f", commentOf(finding(db1, policy, aireview.SeverityP1)))
+	require.Equal(t, "db1: e\n\n- db1, db2\n\nRule: "+policy+"\n\nSuggested fix: f",
+		commentOf(finding(db1, breakageSentence, aireview.SeverityP0), finding(db2, policy, aireview.SeverityP1)),
+		"the policy sentence of a finding that does not lead")
+}
+
 func TestAIReviewCommentParts(t *testing.T) {
 	t.Parallel()
 
@@ -1258,4 +1285,22 @@ func TestReviewUnitsStopWaitingForASlotWhenTheRunEnds(t *testing.T) {
 	errs := receive(t, done)
 	require.ErrorIs(t, errs[0], context.Canceled)
 	require.Zero(t, reviews.Load(), "no review starts without a slot")
+}
+
+func TestAIReviewStandardRulesFollowTheEngine(t *testing.T) {
+	t.Parallel()
+	policy := &storepb.ReviewRulePolicy{Rules: []storepb.ReviewRuleType{storepb.ReviewRuleType_SYNTAX, storepb.ReviewRuleType_WALK_THROUGH}}
+	reviewed := func(engine storepb.Engine) []bool {
+		var got []bool
+		for _, rule := range aiReviewStandardRules(policy, engine, ReviewsEngine(engine)) {
+			require.Equal(t, aireview.SeverityP0, rule.Severity, rule.Type)
+			got = append(got, rule.Reviewed)
+		}
+		return got
+	}
+	require.Equal(t, []bool{true, false}, reviewed(storepb.Engine_POSTGRES), "the walk can stop early, so the model checks WALK_THROUGH too")
+	require.Equal(t, []bool{false, false}, reviewed(storepb.Engine_CLICKHOUSE), "no standard review runs on ClickHouse")
+	for _, rule := range aiReviewStandardRules(policy, storepb.Engine_POSTGRES, false) {
+		require.False(t, rule.Reviewed, "%s: no standard review runs where SQL Review V2 is off", rule.Type)
+	}
 }

@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -249,7 +249,7 @@ function RuleSelectList({
       {visibleRuleList.map((category) => (
         <div key={category.value}>
           <div className="flex my-3 items-center">
-            <span className="text-xl text-main font-semibold">
+            <span className="text-base font-semibold text-main">
               {category.label}
             </span>
             <span className="text-control-light text-md ml-1">
@@ -365,6 +365,10 @@ interface AttachResourcesPanelProps {
   onClose: () => void;
 }
 
+function revealBindingAlert(alert: HTMLDivElement | null) {
+  alert?.scrollIntoView?.({ block: "start" });
+}
+
 export function AttachResourcesPanel({
   show,
   review,
@@ -386,6 +390,16 @@ export function AttachResourcesPanel({
   );
 
   const [resources, setResources] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [saveError, setSaveError] = useState<string>();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // Fetch projects on mount so the checkbox list is populated
   useEffect(() => {
@@ -407,7 +421,10 @@ export function AttachResourcesPanel({
     setResources([...review.resources]);
   }, [review.resources]);
 
-  useEscapeKey(show, onClose);
+  const requestClose = useCallback(() => {
+    if (!savingRef.current) onClose();
+  }, [onClose]);
+  useEscapeKey(show && !saving, requestClose);
 
   const hasPermission = hasWorkspacePermissionV2("bb.policies.update");
 
@@ -422,6 +439,10 @@ export function AttachResourcesPanel({
   );
 
   const toggleResource = (name: string) => {
+    if (savingRef.current || !hasWorkspacePermissionV2("bb.policies.update"))
+      return;
+    setShowOverrideConfirm(false);
+    setSaveError(undefined);
     setResources((prev) =>
       prev.includes(name) ? prev.filter((r) => r !== name) : [...prev, name]
     );
@@ -455,45 +476,67 @@ export function AttachResourcesPanel({
   }, [resourcesBindingWithOtherPolicy]);
 
   const [showOverrideConfirm, setShowOverrideConfirm] = useState(false);
+  const showOverrideWarning =
+    showOverrideConfirm && conflictingResources.length > 0;
 
   const onConfirm = () => {
+    if (savingRef.current) return;
+    if (!hasWorkspacePermissionV2("bb.policies.update")) {
+      setSaveError(t("sql-review.no-permission"));
+      return;
+    }
     if (conflictingResources.length > 0) {
       setShowOverrideConfirm(true);
     } else {
-      doSave();
+      void doSave();
     }
   };
 
   const doSave = async () => {
-    const conflictMap = new Map(resourcesBindingWithOtherPolicy);
-    await sqlReviewStore.upsertReviewConfigTag({
-      oldResources: review.resources,
-      newResources: resources,
-      review: review.id,
-    });
-    if (conflictMap.size > 0) {
-      sqlReviewStore.removeResourceForReview(conflictMap);
+    if (savingRef.current) return;
+    if (!hasWorkspacePermissionV2("bb.policies.update")) {
+      setSaveError(t("sql-review.no-permission"));
+      return;
     }
-    setShowOverrideConfirm(false);
-    pushNotification({
-      module: "bytebase",
-      style: "SUCCESS",
-      title: t("sql-review.policy-updated"),
-    });
-    onClose();
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError(undefined);
+    const conflictMap = new Map(resourcesBindingWithOtherPolicy);
+    try {
+      await sqlReviewStore.upsertReviewConfigTag({
+        oldResources: review.resources,
+        newResources: [...resources],
+        review: review.id,
+      });
+      if (conflictMap.size > 0)
+        sqlReviewStore.removeResourceForReview(conflictMap);
+      if (!mountedRef.current) return;
+      setShowOverrideConfirm(false);
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("sql-review.policy-updated"),
+      });
+      onClose();
+    } catch {
+      if (mountedRef.current) setSaveError(t("common.failed"));
+    } finally {
+      savingRef.current = false;
+      if (mountedRef.current) setSaving(false);
+    }
   };
 
   if (!show) return null;
 
   return (
-    <Sheet open={show} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+    <Sheet open={show} onOpenChange={(nextOpen) => !nextOpen && requestClose()}>
       <SheetContent width="medium">
-        <SheetHeader className="px-4 py-3">
+        <SheetHeader className="px-4 py-3" closeDisabled={saving}>
           <SheetTitle>{t("sql-review.attach-resource.self")}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody className="p-4">
-          <div className="flex flex-col gap-y-6">
+        <SheetBody className="gap-4 p-4">
+          <div className="flex shrink-0 flex-col gap-y-6">
             <p className="textinfolabel">
               {t("sql-review.attach-resource.label")}
             </p>
@@ -515,6 +558,7 @@ export function AttachResourcesPanel({
                       className="flex items-center gap-x-2 cursor-pointer"
                     >
                       <Checkbox
+                        disabled={saving || !hasPermission}
                         checked={checked}
                         onCheckedChange={() => toggleResource(name)}
                       />
@@ -553,6 +597,7 @@ export function AttachResourcesPanel({
                       className="flex items-center gap-x-2 cursor-pointer"
                     >
                       <Checkbox
+                        disabled={saving || !hasPermission}
                         checked={checked}
                         onCheckedChange={() => toggleResource(name)}
                       />
@@ -568,17 +613,18 @@ export function AttachResourcesPanel({
               </div>
             </div>
           </div>
-        </SheetBody>
-
-        {showOverrideConfirm && conflictingResources.length > 0 && (
-          <div className="px-4 py-3 border-t">
+          {showOverrideWarning && (
             <Alert
+              ref={revealBindingAlert}
+              className="shrink-0 scroll-mt-4"
               variant="warning"
               description={
                 <>
                   <p className="mb-2">
                     {t("sql-review.attach-resource.override-warning", {
-                      button: t("common.confirm"),
+                      button: t(
+                        "sql-review.attach-resource.overwrite-bindings"
+                      ),
                     })}
                   </p>
                   <ul className="list-disc list-inside text-sm">
@@ -589,20 +635,33 @@ export function AttachResourcesPanel({
                 </>
               }
             />
-          </div>
-        )}
+          )}
+          {saveError && (
+            <Alert
+              ref={revealBindingAlert}
+              className="shrink-0 scroll-mt-4"
+              variant="error"
+            >
+              {saveError}
+            </Alert>
+          )}
+        </SheetBody>
 
         <SheetFooter className="px-4 py-3">
-          <Button appearance="outline" onClick={onClose}>
+          <Button appearance="outline" disabled={saving} onClick={requestClose}>
             {t("common.cancel")}
           </Button>
           {showOverrideConfirm ? (
-            <Button variant="destructive" onClick={doSave}>
-              {t("common.confirm")}
+            <Button
+              variant="destructive"
+              disabled={saving || !hasPermission}
+              onClick={() => void doSave()}
+            >
+              {t("sql-review.attach-resource.overwrite-bindings")}
             </Button>
           ) : (
-            <Button disabled={!hasPermission} onClick={onConfirm}>
-              {t("common.confirm")}
+            <Button disabled={saving || !hasPermission} onClick={onConfirm}>
+              {t("common.save")}
             </Button>
           )}
         </SheetFooter>

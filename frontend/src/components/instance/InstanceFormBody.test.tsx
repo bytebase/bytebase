@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { Engine, State } from "@/types/proto-es/v1/common_pb";
+import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   DataSource_AuthenticationType,
   DataSource_RedisType,
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   pushNotification: vi.fn(),
   createInstance: vi.fn(),
   isSaaSMode: false,
+  secretPlan: undefined as PlanType | undefined,
   hasSSL: false,
   hasExtraParameters: false,
   RealDataSourceForm: null as
@@ -164,6 +166,8 @@ vi.mock("@/stores/app", () => {
     updateDataSource: vi.fn(),
     getEnvironmentByName: (name: string) => ({ name }),
     hasInstanceFeature: () => false,
+    hasFeature: () => false,
+    getMinimumRequiredPlan: () => mocks.secretPlan ?? PlanType.ENTERPRISE,
     hasUnifiedInstanceLicense: () => false,
     instanceLicenseCount: () => 1,
     activatedInstanceCount: () => 0,
@@ -341,7 +345,7 @@ test("places general Agent help beside the connection section heading", () => {
   ).toBeTruthy();
   expect(connectionTitle).toHaveStyle({ width: "fit-content" });
   expect(askAgentButton.querySelector(".lucide-bot")).not.toBeNull();
-  expect(askAgentButton).toHaveClass("h-7", "bg-transparent", "text-accent");
+  expect(askAgentButton).toHaveClass("h-7", "bg-transparent", "text-control");
   expect(askAgentButton.querySelector(".truncate")).toHaveTextContent(
     "instance.ask-agent"
   );
@@ -1233,6 +1237,33 @@ test("Import from URL trigger is hidden for unsupported engines and edit mode", 
     })
   ).not.toBeInTheDocument();
 });
+
+test.each([PlanType.ENTERPRISE, PlanType.PLAN_TYPE_UNSPECIFIED])(
+  "only offers external secrets with the suggested upgrade target %s",
+  async (target) => {
+    try {
+      mocks.secretPlan = target;
+      const { DataSourceForm } = await vi.importActual<
+        typeof import("./DataSourceForm")
+      >("./DataSourceForm");
+      mocks.RealDataSourceForm = DataSourceForm;
+      mountCreate(Engine.MYSQL);
+      fireEvent.click(screen.getByRole("combobox", { name: "instance.authentication" }));
+      await screen.findByRole("option", { name: "common.password" });
+      const secret = screen.queryByRole("option", {
+        name: /instance.password-type.external-secret-aws/,
+      });
+      if (target) {
+        expect(secret).toHaveTextContent("subscription.plan.enterprise.title");
+      } else {
+        expect(secret).toBeNull();
+      }
+    } finally {
+      mocks.secretPlan = undefined;
+      mocks.RealDataSourceForm = null;
+    }
+  }
+);
 
 test("importing an Oracle SID URL updates OracleConnectionFields, TLS controls, and focuses password when omitted", async () => {
   mocks.hasSSL = true;

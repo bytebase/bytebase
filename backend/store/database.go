@@ -70,6 +70,12 @@ type BatchUpdateDatabases struct {
 	EnvironmentID *string
 }
 
+// DatabaseKey is the primary key of a database.
+type DatabaseKey struct {
+	InstanceID   string
+	DatabaseName string
+}
+
 // FindDatabaseMessage is the message for finding databases.
 type FindDatabaseMessage struct {
 	// Workspace filters databases by the parent instance's workspace.
@@ -82,6 +88,8 @@ type FindDatabaseMessage struct {
 	DatabaseName           *string
 	DatabaseNames          []string
 	Engine                 *storepb.Engine
+	// Keys finds databases by primary key. An empty set matches no database.
+	Keys *[]DatabaseKey
 	// When this is used, we will return databases from archived instances or environments.
 	// This is used for existing tasks with archived databases.
 	ShowDeleted bool
@@ -92,29 +100,8 @@ type FindDatabaseMessage struct {
 	OrderByKeys []*OrderByKey
 }
 
-// removeDatabaseCache invalidates both workspace-scoped and unscoped cache entries for a database.
-func (s *Store) removeDatabaseCache(ctx context.Context, instanceID, databaseName string) {
-	// Remove unscoped (runner) cache entry.
-	s.databaseCache.Remove(getDatabaseCacheKey("", instanceID, databaseName))
-	// Remove workspace-scoped (API) cache entry.
-	// Query workspace directly from instance table to avoid workspace-filtering issues with GetInstance.
-	var workspace string
-	if err := s.GetDB().QueryRowContext(ctx,
-		"SELECT workspace FROM instance WHERE resource_id = $1", instanceID,
-	).Scan(&workspace); err != nil {
-		return
-	}
-	s.databaseCache.Remove(getDatabaseCacheKey(workspace, instanceID, databaseName))
-}
-
 // GetDatabase gets a database.
 func (s *Store) GetDatabase(ctx context.Context, find *FindDatabaseMessage) (*DatabaseMessage, error) {
-	if find.InstanceID != nil && find.DatabaseName != nil {
-		if v, ok := s.databaseCache.Get(getDatabaseCacheKey(find.Workspace, *find.InstanceID, *find.DatabaseName)); ok && s.enableCache {
-			return v, nil
-		}
-	}
-
 	databases, err := s.ListDatabases(ctx, find)
 	if err != nil {
 		return nil, err
@@ -125,10 +112,7 @@ func (s *Store) GetDatabase(ctx context.Context, find *FindDatabaseMessage) (*Da
 	if len(databases) > 1 {
 		return nil, &common.Error{Code: common.Conflict, Err: errors.Errorf("found %d database with filter %+v, expect 1", len(databases), find)}
 	}
-	database := databases[0]
-
-	s.databaseCache.Add(getDatabaseCacheKey(find.Workspace, database.InstanceID, database.DatabaseName), database)
-	return database, nil
+	return databases[0], nil
 }
 
 // ListDatabases lists all databases.
@@ -172,6 +156,13 @@ func (s *Store) ListDatabases(ctx context.Context, find *FindDatabaseMessage) ([
 	}
 	if len(find.DatabaseNames) > 0 {
 		where.And("db.name = ANY(?)", find.DatabaseNames)
+	}
+	if v := find.Keys; v != nil {
+		instances, names := make([]string, 0, len(*v)), make([]string, 0, len(*v))
+		for _, key := range *v {
+			instances, names = append(instances, key.InstanceID), append(names, key.DatabaseName)
+		}
+		where.And("(db.instance, db.name) IN (SELECT * FROM unnest(?::TEXT[], ?::TEXT[]))", instances, names)
 	}
 	if v := find.Engine; v != nil {
 		where.And("instance.metadata->>'engine' = ?", v.String())
@@ -279,9 +270,6 @@ func (s *Store) ListDatabases(ctx context.Context, find *FindDatabaseMessage) ([
 		return nil, err
 	}
 
-	for _, database := range databases {
-		s.databaseCache.Add(getDatabaseCacheKey(find.Workspace, database.InstanceID, database.DatabaseName), database)
-	}
 	return databases, nil
 }
 
@@ -305,7 +293,6 @@ func (s *Store) CreateDatabaseDefault(ctx context.Context, create *DatabaseMessa
 	if err != nil {
 		return nil, err
 	}
-	s.removeDatabaseCache(ctx, create.InstanceID, create.DatabaseName)
 	return s.GetDatabase(ctx, &FindDatabaseMessage{InstanceID: &create.InstanceID, DatabaseName: &create.DatabaseName, ShowDeleted: true})
 }
 
@@ -353,7 +340,6 @@ func (s *Store) UpsertDatabase(ctx context.Context, create *DatabaseMessage) (*D
 	if err != nil {
 		return nil, err
 	}
-	s.removeDatabaseCache(ctx, create.InstanceID, create.DatabaseName)
 	return s.GetDatabase(ctx, &FindDatabaseMessage{InstanceID: &create.InstanceID, DatabaseName: &create.DatabaseName, ShowDeleted: true})
 }
 
@@ -408,7 +394,6 @@ func (s *Store) UpdateDatabase(ctx context.Context, patch *UpdateDatabaseMessage
 	if err != nil {
 		return nil, err
 	}
-	s.removeDatabaseCache(ctx, patch.InstanceID, patch.DatabaseName)
 	return s.GetDatabase(ctx, &FindDatabaseMessage{InstanceID: &patch.InstanceID, DatabaseName: &patch.DatabaseName, ShowDeleted: true})
 }
 
@@ -449,8 +434,7 @@ func (s *Store) BatchUpdateDatabases(ctx context.Context, databases []*DatabaseM
 		where.And("db.instance IN (SELECT resource_id FROM instance WHERE workspace = ?)", update.Workspace)
 	}
 
-	var updated []databaseBatchTarget
-	err := s.withDatabaseBatchWrite(ctx, func(tx *sql.Tx) error {
+	return s.withDatabaseBatchWrite(ctx, func(tx *sql.Tx) error {
 		locked, err := lockDatabaseBatchTargets(ctx, tx, where)
 		if err != nil {
 			return err
@@ -497,16 +481,8 @@ func (s *Store) BatchUpdateDatabases(ctx context.Context, databases []*DatabaseM
 		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 			return errors.Wrap(err, "failed to update databases")
 		}
-		updated = locked
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	for _, target := range updated {
-		s.removeDatabaseCache(ctx, target.instanceID, target.databaseName)
-	}
-	return nil
 }
 
 type databaseBatchTarget struct {
@@ -765,6 +741,37 @@ func GetListDatabaseFilter(workspace, filter string) (*qb.Query, error) {
 		return qb.Q().Space("instance.metadata->>'engine' = ANY(?)", engineList), nil
 	}
 
+	parseToNamesSQL := func(value any) (*qb.Query, error) {
+		rawNames, ok := value.([]any)
+		if !ok {
+			return nil, errors.Errorf("invalid name filter %v", value)
+		}
+		if len(rawNames) == 0 {
+			return nil, errors.Errorf("empty name filter")
+		}
+		var projectIDs, instanceIDs, databaseNames []string
+		for _, rawName := range rawNames {
+			name, ok := rawName.(string)
+			if !ok {
+				return nil, errors.Errorf("invalid name filter %v", rawName)
+			}
+			projectID, instanceID, databaseName, err := common.GetDatabaseResourceName(name)
+			if err != nil {
+				return nil, errors.Errorf("invalid name filter %q", name)
+			}
+			owner := ""
+			if projectID != nil {
+				owner = *projectID
+			}
+			projectIDs, instanceIDs, databaseNames = append(projectIDs, owner), append(instanceIDs, instanceID), append(databaseNames, databaseName)
+		}
+		// The owner is compared too: a database answers only to its canonical name.
+		return qb.Q().Space(
+			"(db.instance, db.name, COALESCE(instance.project, '')) IN (SELECT * FROM unnest(?::TEXT[], ?::TEXT[], ?::TEXT[]))",
+			instanceIDs, databaseNames, projectIDs,
+		), nil
+	}
+
 	parseToSQL := func(variable, value any) (*qb.Query, error) {
 		switch variable {
 		case "project":
@@ -890,6 +897,8 @@ func GetListDatabaseFilter(workspace, filter string) (*qb.Query, error) {
 				variable, value := getVariableAndValueFromExpr(expr)
 				if variable == "engine" {
 					return parseToEngineSQL(expr)
+				} else if variable == "name" {
+					return parseToNamesSQL(value)
 				} else if labelKey, ok := strings.CutPrefix(variable, "labels."); ok {
 					return buildLabelFilterSQL("db.metadata", labelKey, value)
 				}

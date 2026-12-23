@@ -1456,6 +1456,17 @@ func TestFindUnapprovableStep(t *testing.T) {
 			require.NoError(t, err)
 		}
 	}
+	createApprovers := func(member string) func(context.Context, *testing.T, *store.Store) {
+		return func(ctx context.Context, t *testing.T, stores *store.Store) {
+			_, err := stores.CreateGroup(ctx, &store.GroupMessage{
+				Workspace: "default",
+				Email:     "approvers@example.com",
+				Title:     "Approvers",
+				Payload:   &storepb.GroupPayload{Members: []*storepb.GroupMember{{Member: member, Role: storepb.GroupMember_MEMBER}}},
+			})
+			require.NoError(t, err)
+		}
+	}
 	for _, test := range []struct {
 		name  string
 		flow  []string
@@ -1491,17 +1502,18 @@ func TestFindUnapprovableStep(t *testing.T) {
 			name: "another person holds the role through a group",
 			flow: []string{owner},
 			setup: []func(context.Context, *testing.T, *store.Store){
-				func(ctx context.Context, t *testing.T, stores *store.Store) {
-					_, err := stores.CreateGroup(ctx, &store.GroupMessage{
-						Workspace: "default",
-						Email:     "approvers@example.com",
-						Title:     "Approvers",
-						Payload:   &storepb.GroupPayload{Members: []*storepb.GroupMember{{Member: "users/reviewer@example.com", Role: storepb.GroupMember_MEMBER}}},
-					})
-					require.NoError(t, err)
-				},
+				createApprovers("users/reviewer@example.com"),
 				grant("groups/approvers@example.com", owner),
 			},
+		},
+		{
+			name: "a group lists the other person in another case, which the approval check does not match",
+			flow: []string{owner},
+			setup: []func(context.Context, *testing.T, *store.Store){
+				createApprovers("users/Reviewer@example.com"),
+				grant("groups/approvers@example.com", owner),
+			},
+			want: &UnapprovableStep{Position: 1, Role: owner},
 		},
 		{
 			name: "no person holds the role",
@@ -1529,7 +1541,7 @@ func TestFindUnapprovableStep(t *testing.T) {
 				func(ctx context.Context, t *testing.T, stores *store.Store) {
 					reviewer, err := stores.GetUserByEmail(ctx, "reviewer@example.com")
 					require.NoError(t, err)
-					_, err = stores.UpdateUser(ctx, reviewer, &store.UpdateUserMessage{Delete: new(true)})
+					_, err = stores.DeactivateUser(ctx, reviewer, &store.UpdateUserMessage{}, false)
 					require.NoError(t, err)
 				},
 			},

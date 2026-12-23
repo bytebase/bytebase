@@ -23,7 +23,12 @@ import {
 } from "@/components/ResourceIdField";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
-import { FormField, FormFieldGroup, FormTitle } from "@/components/ui/form";
+import {
+  FormField,
+  FormFieldGroup,
+  FormTitle,
+  ResponsiveFormLayout,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -86,6 +91,7 @@ import {
   identityProviderTypeToString,
 } from "@/utils";
 import { TestConnectionButton } from "./IdpTestConnection";
+import { useIdentityFeatureVisible } from "./identityFeatures";
 
 // ============================================================
 // Escape key stack
@@ -192,8 +198,9 @@ function ExternalURLInfo({ type }: { type: IdentityProviderType }) {
               />
               <CopyButton
                 content={redirectUrl}
+                label={t("sql-editor.copy-url")}
                 appearance="outline"
-                size="sm"
+                size="md"
               />
             </div>
           </div>
@@ -209,6 +216,7 @@ function ExternalURLInfo({ type }: { type: IdentityProviderType }) {
 
 function ProviderConfigForm({
   providerType,
+  fixedOAuthEndpoints,
   configForOAuth2,
   configForOIDC,
   configForLDAP,
@@ -219,6 +227,7 @@ function ProviderConfigForm({
   onUpdateScopes,
 }: {
   providerType: IdentityProviderType;
+  fixedOAuthEndpoints: boolean;
   configForOAuth2: OAuth2IdentityProviderConfig;
   configForOIDC: OIDCIdentityProviderConfig;
   configForLDAP: LDAPIdentityProviderConfig;
@@ -280,6 +289,7 @@ function ProviderConfigForm({
             id="sso-oauth2-auth-url"
             aria-labelledby="sso-oauth2-auth-url-title"
             value={configForOAuth2.authUrl}
+            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({ ...configForOAuth2, authUrl: e.target.value })
             }
@@ -299,6 +309,7 @@ function ProviderConfigForm({
             id="sso-oauth2-token-url"
             aria-labelledby="sso-oauth2-token-url-title"
             value={configForOAuth2.tokenUrl}
+            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({ ...configForOAuth2, tokenUrl: e.target.value })
             }
@@ -318,6 +329,7 @@ function ProviderConfigForm({
             id="sso-oauth2-user-info-url"
             aria-labelledby="sso-oauth2-user-info-url-title"
             value={configForOAuth2.userInfoUrl}
+            disabled={fixedOAuthEndpoints}
             onChange={(e) =>
               onUpdateOAuth2({
                 ...configForOAuth2,
@@ -1039,7 +1051,11 @@ function CreateWizardDrawer({
     s.hasFeature(PlanFeature.FEATURE_ENTERPRISE_SSO)
   );
 
-  const [currentStep, setCurrentStep] = useState(1);
+  const showEnterpriseSSO = useIdentityFeatureVisible(
+    PlanFeature.FEATURE_ENTERPRISE_SSO
+  );
+  const firstStep = showEnterpriseSSO ? 1 : 2;
+  const [currentStep, setCurrentStep] = useState(firstStep);
   const [selectedType, setSelectedType] = useState<IdentityProviderType>(
     IdentityProviderType.OAUTH2
   );
@@ -1078,8 +1094,13 @@ function CreateWizardDrawer({
   });
 
   const templateList = useMemo(
-    () => getTemplateList(hasEnterpriseSSOFeature),
-    [hasEnterpriseSSOFeature]
+    () =>
+      getTemplateList(hasEnterpriseSSOFeature).filter(
+        (template) =>
+          showEnterpriseSSO ||
+          template.feature === PlanFeature.FEATURE_GOOGLE_AND_GITHUB_SSO
+      ),
+    [hasEnterpriseSSOFeature, showEnterpriseSSO]
   );
 
   // Initialize with first template on mount
@@ -1272,7 +1293,7 @@ function CreateWizardDrawer({
   };
 
   const handlePrev = () => {
-    if (currentStep > 1) setCurrentStep(currentStep - 1);
+    if (currentStep > firstStep) setCurrentStep(currentStep - 1);
   };
 
   const handleNext = () => {
@@ -1333,7 +1354,7 @@ function CreateWizardDrawer({
 
   // Step labels
   const stepLabels = useMemo(() => {
-    const labels = [t("settings.sso.form.type")];
+    const labels = showEnterpriseSSO ? [t("settings.sso.form.type")] : [];
     if (selectedType === IdentityProviderType.OAUTH2) {
       labels.push(t("settings.sso.form.use-template"));
     }
@@ -1341,7 +1362,7 @@ function CreateWizardDrawer({
     labels.push(t("settings.sso.form.configuration"));
     labels.push(t("settings.sso.form.user-information-mapping"));
     return labels;
-  }, [selectedType, t]);
+  }, [selectedType, showEnterpriseSSO, t]);
 
   const getProviderDescription = (type: IdentityProviderType) => {
     switch (type) {
@@ -1392,16 +1413,20 @@ function CreateWizardDrawer({
             {/* Step indicators */}
             <StepIndicator
               steps={stepLabels.map((title) => ({ title }))}
-              currentIndex={currentStep - 1}
+              currentIndex={currentStep - firstStep}
             />
 
             {/* Step content */}
-            <div className="rounded-sm border border-block-border bg-background px-6 pt-6 pb-10">
+            <ResponsiveFormLayout
+              layout="vertical"
+              density="compact"
+              className="rounded-sm border border-block-border bg-background px-6 pt-6 pb-10"
+            >
               {/* Step 1: Select provider type */}
               {currentStep === 1 && (
                 <div className="flex flex-col gap-y-6">
                   <div className="text-center flex flex-col gap-y-2">
-                    <h2 className="font-bold text-2xl text-main">
+                    <h2 className="text-base font-semibold text-main">
                       {t("settings.sso.form.type")}
                     </h2>
                     <p className="text-control-light">
@@ -1456,7 +1481,7 @@ function CreateWizardDrawer({
                             />
                             <div className="flex-1">
                               <div className="flex items-center gap-x-2">
-                                <span className="font-medium text-lg text-main">
+                                <span className="text-sm font-medium text-main">
                                   {identityProviderTypeToString(item.type)}
                                 </span>
                               </div>
@@ -1476,12 +1501,14 @@ function CreateWizardDrawer({
               {currentStep === 2 && isOAuth2 && (
                 <div className="flex flex-col gap-y-6">
                   <div className="text-center flex flex-col gap-y-2">
-                    <h2 className="font-bold text-2xl text-main">
+                    <h2 className="text-base font-semibold text-main">
                       {t("settings.sso.form.use-template")}
                     </h2>
-                    <p className="text-control-light">
-                      {t("settings.sso.form.template-description")}
-                    </p>
+                    {showEnterpriseSSO && (
+                      <p className="text-control-light">
+                        {t("settings.sso.form.template-description")}
+                      </p>
+                    )}
                   </div>
                   <Select
                     value={selectedTemplate?.title ?? ""}
@@ -1528,7 +1555,7 @@ function CreateWizardDrawer({
               {currentStep === basicInfoStep && (
                 <div className="flex flex-col gap-y-6">
                   <div className="text-center flex flex-col gap-y-2">
-                    <h2 className="font-bold text-2xl text-main">
+                    <h2 className="text-base font-semibold text-main">
                       {t("common.general")}
                     </h2>
                     <p className="text-control-light">
@@ -1584,7 +1611,7 @@ function CreateWizardDrawer({
               {currentStep === configStep && (
                 <div className="flex flex-col gap-y-6">
                   <div className="text-center flex flex-col gap-y-2">
-                    <h2 className="font-bold text-2xl text-main">
+                    <h2 className="text-base font-semibold text-main">
                       {t("settings.sso.form.configuration")}
                     </h2>
                     <p className="text-control-light">
@@ -1600,6 +1627,7 @@ function CreateWizardDrawer({
                     )}
                     <ProviderConfigForm
                       providerType={selectedType}
+                      fixedOAuthEndpoints={!showEnterpriseSSO}
                       configForOAuth2={configForOAuth2}
                       configForOIDC={configForOIDC}
                       configForLDAP={configForLDAP}
@@ -1617,7 +1645,7 @@ function CreateWizardDrawer({
               {currentStep === mappingStep && (
                 <div className="flex flex-col gap-y-6">
                   <div className="text-center flex flex-col gap-y-2">
-                    <h2 className="font-bold text-2xl text-main">
+                    <h2 className="text-base font-semibold text-main">
                       {t("settings.sso.form.user-information-mapping")}
                     </h2>
                     <p className="text-control-light">
@@ -1643,13 +1671,13 @@ function CreateWizardDrawer({
                   </div>
                 </div>
               )}
-            </div>
+            </ResponsiveFormLayout>
           </div>
         </SheetBody>
 
         {/* Footer */}
         <SheetFooter>
-          {currentStep === 1 ? (
+          {currentStep === firstStep ? (
             <Button appearance="outline" onClick={onClose}>
               {t("common.cancel")}
             </Button>
@@ -1747,7 +1775,7 @@ export function IDPsPage() {
             <FeatureBadge
               feature={PlanFeature.FEATURE_GOOGLE_AND_GITHUB_SSO}
               clickable={false}
-              className="inline-flex text-accent-text"
+              className="inline-flex text-inherit"
               fallback={<Plus className="size-4" />}
             />
             {t("common.create")}

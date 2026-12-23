@@ -169,6 +169,7 @@ interface Props {
   planSource: string;
   textPlanSource?: string;
   note?: ReactNode;
+  actions?: ReactNode;
   describeTable?: PlanTableLookup;
   translate?: QueryPlanTranslate;
   disallowCopyingData?: boolean;
@@ -179,6 +180,7 @@ function QueryPlanViewContent({
   planSource,
   textPlanSource,
   note,
+  actions,
   describeTable,
   disallowCopyingData = false,
 }: Props) {
@@ -213,6 +215,7 @@ function QueryPlanViewContent({
       rawPlan={planSource}
       textPlan={textPlanSource}
       note={note}
+      actions={actions}
       describeTable={describeTable}
       disallowCopyingData={disallowCopyingData}
     />

@@ -89,6 +89,9 @@ func (x *Instance) Equal(y *Instance) bool {
 	if x.CaseSensitiveDatabaseNames != y.CaseSensitiveDatabaseNames {
 		return false
 	}
+	if p, q := x.MysqlForeignKeyChecks, y.MysqlForeignKeyChecks; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
+		return false
+	}
 	return true
 }
 

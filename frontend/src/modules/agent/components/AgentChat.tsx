@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Folder,
   Repeat2,
-  RotateCcw,
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import {
@@ -16,7 +15,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { router } from "@/app/router";
 import {
@@ -26,6 +25,7 @@ import {
 } from "@/app/router/handles";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { RouterLink } from "@/components/RouterLink";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -33,6 +33,8 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { CopyButton } from "@/components/ui/copy-button";
+import { IconButton } from "@/components/ui/icon-button";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { Table } from "@/components/ui/table";
 import { useReactiveRoute } from "@/hooks/useReactiveRoute";
 import {
@@ -67,8 +69,13 @@ import {
   prepareAgentDeniedQueryRequestRoute,
   validateDeniedQueryRequestDraft,
 } from "../logic/deniedQueryAccess";
+import {
+  DraftHandoffBlockedError,
+  type DraftHandoffFailure,
+} from "../logic/draftHandoffError";
 import { getAgentErrorSummary } from "../logic/errorDisplay";
 import {
+  type AgentExpressionDraftMode,
   applyAgentExpressionDraft,
   extractAgentExpressionDraft,
 } from "../logic/expressionDraft";
@@ -101,6 +108,7 @@ import {
   bindAgentCompletedQueryActions,
   bindAgentSqlBlockActions,
   isAgentSqlActionChat,
+  isAgentSqlExecutionSource,
   readAgentSqlBlocks,
 } from "../logic/sqlResponse";
 import { getApiMethodDescriptor } from "../logic/tools/apiMethodClass";
@@ -114,6 +122,7 @@ import type {
   AgentResponseAction,
   ToolCall,
 } from "../logic/types";
+import { useAgentRunLeasePending } from "../logic/useAgentRunLeasePending";
 import {
   selectCurrentChat,
   selectCurrentChatRequiresAIConfiguration,
@@ -127,6 +136,11 @@ import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentActionReceiptActions } from "./AgentActionReceiptActions";
 import { AgentAIConfigurationRecovery } from "./AgentAIConfigurationRecovery";
 import { AgentApiRecovery } from "./AgentApiRecovery";
+import {
+  AgentDraftActionControl,
+  AgentDraftRetryAlert,
+  useDraftRetryFocus,
+} from "./AgentDraftAction";
 import { AgentErrorDetails } from "./AgentErrorDetails";
 import {
   AgentPrimaryAction,
@@ -134,13 +148,17 @@ import {
 } from "./AgentPrimaryAction";
 import { AgentQueryResult } from "./AgentQueryResult";
 import { AgentSqlBlock } from "./AgentSqlBlock";
+import { AgentSqlCode } from "./AgentSqlCode";
 import { AgentSqlFixReviewAction } from "./AgentSqlFixReviewAction";
+import { AgentSqlReviewAction } from "./AgentSqlReviewAction";
 import { AgentStorageStatus } from "./AgentStorageStatus";
+import { ApprovalRuleDraftButton } from "./ApprovalRuleDraftButton";
 import { MaskingExemptionDraftButton } from "./MaskingExemptionDraftButton";
 import { MaskingRuleDraftButton } from "./MaskingRuleDraftButton";
 import { SemanticTypeDraftButton } from "./SemanticTypeDraftButton";
 import { ToolCallCard } from "./ToolCallCard";
 import { AgentTooltip } from "./ui/AgentTooltip";
+import { useAgentDraftFailure } from "./useAgentDraftFailure";
 
 interface AgentChatProps {
   onOpenAccessGrantDraft?: (
@@ -180,19 +198,98 @@ const EMPTY_CHAT_STARTERS: Record<"workspace" | "project", LandingStarterId[]> =
 
 const AgentCodeBlockContext = createContext(false);
 
+interface AgentMarkdownSqlBlocks {
+  positions: Map<number, ReturnType<typeof readAgentSqlBlocks>[number]>;
+  sources: Map<number, AgentSqlActionSource>;
+  executionReviews: AgentSqlActionSource[];
+}
+
+const AgentMarkdownSqlContext = createContext<{
+  sqlBlocks?: AgentMarkdownSqlBlocks;
+  completedQueries: ReturnType<typeof getAgentCompletedQueries>;
+  currentChat: ReturnType<typeof selectCurrentChat>;
+  workspaceName: string | null;
+  onRun?: AgentChatProps["onRun"];
+}>({ completedQueries: [], currentChat: null, workspaceName: null });
+
+function AgentMarkdownPre({
+  children,
+  node,
+}: ComponentProps<"pre"> & ExtraProps) {
+  const { sqlBlocks, completedQueries, currentChat, workspaceName, onRun } =
+    useContext(AgentMarkdownSqlContext);
+  const start = node?.position?.start.offset;
+  const block =
+    start === undefined ? undefined : sqlBlocks?.positions.get(start);
+  const isSqlBlock = !!block && block.end === node?.position?.end.offset;
+  if (
+    isSqlBlock &&
+    completedQueries.some(
+      (query) => query.statement.trim() === block.sql.trim()
+    )
+  )
+    return null;
+  const pre = (
+    <AgentCodeBlockContext.Provider value={true}>
+      <pre
+        className={cn(
+          "max-w-full overflow-x-auto p-2 text-xs whitespace-pre",
+          isSqlBlock
+            ? "m-0 bg-background"
+            : "my-1 rounded-xs bg-control-bg-hover"
+        )}
+      >
+        {children}
+      </pre>
+    </AgentCodeBlockContext.Provider>
+  );
+  if (!block || block.end !== node?.position?.end.offset) return pre;
+  const source = sqlBlocks?.sources.get(block.blockIndex);
+  const boundSource =
+    source &&
+    currentChat &&
+    source.chatId === currentChat.id &&
+    isAgentSqlActionChat(currentChat, source.snapshot, workspaceName)
+      ? source
+      : undefined;
+  return (
+    <AgentSqlBlock
+      key={
+        source
+          ? `${source.chatId}:${source.messageId}:${source.blockIndex}:${source.sourceHash}`
+          : block.sql
+      }
+      sql={block.sql}
+      source={boundSource}
+      proposalNumber={
+        boundSource &&
+        isAgentSqlExecutionSource(boundSource) &&
+        (sqlBlocks?.executionReviews.length ?? 0) > 1
+          ? boundSource.blockIndex + 1
+          : undefined
+      }
+      onRun={onRun}
+    >
+      {pre}
+    </AgentSqlBlock>
+  );
+}
+
 function AgentMarkdownCode({ children, className }: ComponentProps<"code">) {
   const block = useContext(AgentCodeBlockContext);
-  return (
-    <code
-      className={cn(
-        "font-mono text-xs",
-        block ? "block" : "break-all rounded-xs bg-control-bg-hover px-1",
-        className
-      )}
-    >
-      {children}
-    </code>
+  const codeClassName = cn(
+    "font-mono text-xs",
+    block ? "block" : "break-all rounded-xs bg-control-bg-hover px-1",
+    className
   );
+  if (
+    block &&
+    className?.toLowerCase().split(/\s+/).includes("language-sql") &&
+    typeof children === "string"
+  ) {
+    return <AgentSqlCode sql={children} className={codeClassName} />;
+  }
+  return <code className={codeClassName}>{children}</code>;
 }
 
 const ISSUE_NAME_PATTERN = /^projects\/([^/]+)\/issues\/([^/]+)$/;
@@ -684,43 +781,116 @@ function AccessRequestDraftButton({
 
 function AgentExpressionDraftActions({
   chatId,
+  messageId,
   expression,
 }: {
   chatId: string;
+  messageId: string;
   expression: string;
 }) {
   const { t } = useTranslation();
   const [applyingMode, setApplyingMode] = useState<"selector" | "raw">();
   const [appliedMode, setAppliedMode] = useState<"selector" | "raw">();
-  const [failed, setFailed] = useState(false);
+  const [selectorFailure, setSelectorFailure] = useAgentDraftFailure(
+    chatId,
+    messageId,
+    JSON.stringify(["cel", expression, "selector"])
+  );
+  const [rawFailure, setRawFailure] = useAgentDraftFailure(
+    chatId,
+    messageId,
+    JSON.stringify(["cel", expression, "raw"])
+  );
+  const failures = { selector: selectorFailure, raw: rawFailure };
+  const setFailure = (
+    mode: AgentExpressionDraftMode,
+    next?: DraftHandoffFailure
+  ) => {
+    if (mode === "selector") setSelectorFailure(next);
+    else setRawFailure(next);
+  };
   const canApplySelector = useAgentStore((state) =>
     state.canApplyExpressionDraft(chatId, "selector")
   );
   const canApplyRaw = useAgentStore((state) =>
     state.canApplyExpressionDraft(chatId, "raw")
   );
+  const retrySelector =
+    canApplySelector && !appliedMode && selectorFailure === "retryable";
+  const retryRaw = canApplyRaw && !appliedMode && rawFailure === "retryable";
+  const selectorFocus = useDraftRetryFocus(
+    retrySelector,
+    applyingMode === "selector"
+  );
+  const rawFocus = useDraftRetryFocus(retryRaw, applyingMode === "raw");
 
   if (!canApplySelector && !canApplyRaw) return null;
 
-  const apply = async (mode: "selector" | "raw") => {
-    if (applyingMode || appliedMode) return;
+  const apply = async (mode: AgentExpressionDraftMode) => {
+    if (applyingMode || appliedMode || failures[mode] === "blocked") return;
     const handoffContext = captureAgentPageHandoffContext(chatId);
     setApplyingMode(mode);
-    setFailed(false);
     try {
       if (await applyAgentExpressionDraft(chatId, expression, mode)) {
+        setFailure(mode);
         setAppliedMode(mode);
         minimizeAgentAfterPageHandoff(handoffContext);
       } else {
-        setFailed(true);
+        setFailure(mode, "retryable");
       }
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailure(
+        mode,
+        error instanceof DraftHandoffBlockedError ? "blocked" : "retryable"
+      );
     } finally {
       setApplyingMode(undefined);
     }
   };
 
+  const blocked =
+    !appliedMode &&
+    ((canApplySelector && selectorFailure === "blocked") ||
+      (canApplyRaw && rawFailure === "blocked"));
+  const selector = canApplySelector && (
+    <AgentDraftActionControl
+      {...selectorFocus}
+      type="button"
+      actionKind="apply"
+      data-agent-expression-draft="selector"
+      failure={appliedMode ? undefined : selectorFailure}
+      blockedMessage={t("cel.agent-help.invalid")}
+      retryLabel={t("cel.agent-help.retry-selector")}
+      disabled={Boolean(applyingMode || appliedMode)}
+      loading={applyingMode === "selector"}
+      completed={appliedMode === "selector"}
+      onClick={() => void apply("selector")}
+    >
+      {appliedMode === "selector"
+        ? t("cel.agent-help.applied-selector")
+        : t("cel.agent-help.apply-selector")}
+    </AgentDraftActionControl>
+  );
+  const raw = canApplyRaw && (
+    <AgentDraftActionControl
+      {...rawFocus}
+      type="button"
+      actionKind="apply"
+      data-agent-expression-draft="raw"
+      emphasis={canApplySelector ? "secondary" : "primary"}
+      failure={appliedMode ? undefined : rawFailure}
+      blockedMessage={t("cel.agent-help.invalid")}
+      retryLabel={t("cel.agent-help.retry-raw")}
+      disabled={Boolean(applyingMode || appliedMode)}
+      loading={applyingMode === "raw"}
+      completed={appliedMode === "raw"}
+      onClick={() => void apply("raw")}
+    >
+      {appliedMode === "raw"
+        ? t("cel.agent-help.applied-raw")
+        : t("cel.agent-help.apply-raw")}
+    </AgentDraftActionControl>
+  );
   return (
     <div
       className="mt-2 flex w-full min-w-0 flex-col gap-2"
@@ -731,43 +901,21 @@ function AgentExpressionDraftActions({
       <p className="text-xs text-control-light">
         {t("cel.agent-help.unsaved")}
       </p>
-      {failed && (
-        <p className="text-xs text-error" role="alert">
-          {t("cel.agent-help.invalid")}
-        </p>
+      {(retrySelector || retryRaw) && (
+        <AgentDraftRetryAlert>
+          {retryRaw && raw}
+          {retrySelector && selector}
+        </AgentDraftRetryAlert>
       )}
-      <AgentActionGroup align="start">
-        {canApplySelector && (
-          <AgentPrimaryAction
-            type="button"
-            actionKind="apply"
-            data-agent-expression-draft="selector"
-            disabled={Boolean(applyingMode || appliedMode)}
-            loading={applyingMode === "selector"}
-            completed={appliedMode === "selector"}
-            onClick={() => void apply("selector")}
-          >
-            {appliedMode === "selector"
-              ? t("cel.agent-help.applied-selector")
-              : t("cel.agent-help.apply-selector")}
-          </AgentPrimaryAction>
-        )}
-        {canApplyRaw && (
-          <AgentPrimaryAction
-            type="button"
-            actionKind="apply"
-            data-agent-expression-draft="raw"
-            disabled={Boolean(applyingMode || appliedMode)}
-            loading={applyingMode === "raw"}
-            completed={appliedMode === "raw"}
-            onClick={() => void apply("raw")}
-          >
-            {appliedMode === "raw"
-              ? t("cel.agent-help.applied-raw")
-              : t("cel.agent-help.apply-raw")}
-          </AgentPrimaryAction>
-        )}
-      </AgentActionGroup>
+      {blocked && (
+        <Alert variant="warning">{t("cel.agent-help.invalid")}</Alert>
+      )}
+      {((selector && !retrySelector) || (raw && !retryRaw)) && (
+        <AgentActionGroup align="start">
+          {!retrySelector && selector}
+          {!retryRaw && raw}
+        </AgentActionGroup>
+      )}
     </div>
   );
 }
@@ -954,6 +1102,7 @@ export function AgentChat({
   );
   const workspaceName = useAgentStore((state) => state.workspaceName);
   const loading = useAgentStore((s) => !passive && selectLoading(s));
+  const runLeasePending = useAgentRunLeasePending(currentChat?.id);
   const error = useAgentStore((s) => (passive ? null : selectError(s)));
   const storagePressure = useAgentStore((state) => state.storagePressure);
   const storageStatusKey = useAgentStore((state) =>
@@ -1012,13 +1161,7 @@ export function AgentChat({
     return accepted;
   }, [messages, currentChat?.capability, t]);
   const sqlBlocksByMessageId = useMemo(() => {
-    const answers = new Map<
-      string,
-      {
-        positions: Map<number, ReturnType<typeof readAgentSqlBlocks>[number]>;
-        sources: Map<number, AgentSqlActionSource>;
-      }
-    >();
+    const answers = new Map<string, AgentMarkdownSqlBlocks>();
     for (const message of messages) {
       if (
         message.role !== "assistant" ||
@@ -1028,14 +1171,11 @@ export function AgentChat({
         continue;
       const blocks = readAgentSqlBlocks(message.content);
       if (!blocks.length) continue;
+      const sources = bindAgentSqlBlockActions(message, messages);
       answers.set(message.id, {
         positions: new Map(blocks.map((block) => [block.start, block])),
-        sources: new Map(
-          bindAgentSqlBlockActions(message, messages).map((source) => [
-            source.blockIndex,
-            source,
-          ])
-        ),
+        sources: new Map(sources.map((source) => [source.blockIndex, source])),
+        executionReviews: sources.filter(isAgentSqlExecutionSource),
       });
     }
     return answers;
@@ -1179,6 +1319,7 @@ export function AgentChat({
   );
   const isResendBlocked =
     loading ||
+    runLeasePending ||
     hasActiveController ||
     currentChat?.status === "awaiting_user" ||
     Boolean(pendingAsk) ||
@@ -1403,7 +1544,7 @@ export function AgentChat({
               {contextLabel ?? emptyChatContext ?? t("agent.context-workspace")}
             </span>
           </div>
-          <h2 className="mt-3 text-xl font-semibold text-main">
+          <h2 className="mt-3 text-base font-semibold text-main">
             {emptyChatScope === "project"
               ? t("agent.empty-chat.project-heading")
               : t("agent.empty-chat.workspace-heading")}
@@ -1419,7 +1560,7 @@ export function AgentChat({
                     key={starterId}
                     appearance="secondary"
                     size="sm"
-                    className="h-auto w-full min-w-0 justify-between rounded-xs py-1.5 text-left whitespace-normal hover:text-accent"
+                    className="h-auto min-h-7 w-full min-w-0 justify-between gap-1.5 rounded-xs bg-transparent py-1 text-left whitespace-normal hover:text-accent"
                     onClick={() => onSelectSuggestion?.(starterId)}
                     data-agent-empty-suggestion
                     data-starter-id={starterId}
@@ -1428,7 +1569,8 @@ export function AgentChat({
                       {t(`agent.landing-starters.${starterId}`)}
                     </span>
                     <ArrowUpRight
-                      className="size-4 shrink-0"
+                      size={agentControlIconSize.compactLabel}
+                      className="shrink-0"
                       aria-hidden="true"
                     />
                   </Button>
@@ -1460,6 +1602,17 @@ export function AgentChat({
           onRetry;
         const isPending = msg.metadata?.pending === true;
         const sqlBlocks = sqlBlocksByMessageId.get(msg.id);
+        const sqlReviewSources = currentChat
+          ? (sqlBlocks?.executionReviews.filter(
+              (source) =>
+                source.chatId === currentChat.id &&
+                isAgentSqlActionChat(
+                  currentChat,
+                  source.snapshot,
+                  workspaceName
+                )
+            ) ?? [])
+          : [];
         const completedQueries =
           completedQueryViews.byAnswerId.get(msg.id) ?? [];
         const actions = responseActionsByMessageId.get(msg.id) ?? [];
@@ -1497,11 +1650,26 @@ export function AgentChat({
         const maskingRuleDraftAction = actions.find(
           (action) => action.kind === "draft-masking-rule"
         );
+        const approvalRuleDraftAction = actions.find(
+          (action) => action.kind === "draft-approval-rule"
+        );
         const maskingExemptionDraftAction = actions.find(
           (action) => action.kind === "draft-masking-exemption"
         );
         const semanticTypeDraftAction = actions.find(
           (action) => action.kind === "draft-semantic-type"
+        );
+        const hasResponseAction = Boolean(
+          handoff ||
+            sqlFixAction ||
+            planDraftAction ||
+            issueCommentDraftAction ||
+            maskingRuleDraftAction ||
+            approvalRuleDraftAction ||
+            maskingExemptionDraftAction ||
+            semanticTypeDraftAction ||
+            msg.metadata?.accessRequestDraft ||
+            actionReceipts?.length
         );
         const boundReferences = normalizeAgentResourceReferences(
           msg.metadata?.resourceReferences,
@@ -1560,31 +1728,30 @@ export function AgentChat({
                     )}
                 </div>
                 <div
-                  className="mt-1 flex max-w-full items-center justify-end gap-0"
+                  className="mt-1 flex max-w-full items-center justify-end gap-2"
                   data-agent-message-actions
                 >
                   <CopyButton
                     content={content}
-                    size="xs"
+                    label={t("common.copy-message")}
+                    size="sm"
                     tooltipLayer="agent"
-                    className="px-1.5"
                   />
                   {onResend &&
                     !currentChat?.archived &&
                     !msg.metadata?.sqlExecutionAction && (
                       <AgentTooltip content={t("agent.resend-message")}>
-                        <Button
+                        <IconButton
+                          icon={Repeat2}
                           appearance="secondary"
-                          size="xs"
+                          size="sm"
                           aria-label={t("agent.resend-message")}
                           disabled={
                             isResendBlocked ||
                             msg.metadata?.sqlEditorContextInvalid
                           }
                           onClick={() => onResend(msg.id)}
-                        >
-                          <Repeat2 className="size-3.5" />
-                        </Button>
+                        />
                       </AgentTooltip>
                     )}
                   {showTimestamp && timestamp}
@@ -1603,132 +1770,85 @@ export function AgentChat({
                     </div>
                   ) : msg.content ? (
                     <div
-                      className="w-fit min-w-0 max-w-full rounded-sm bg-control-bg px-3 py-2 text-sm wrap-anywhere"
+                      className="w-fit min-w-0 max-w-full rounded-sm bg-control-bg px-3 py-2 text-sm wrap-anywhere has-[pre]:w-full has-[table]:w-full has-[dl]:w-full has-[details]:w-full"
                       data-agent-answer
                     >
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm]}
-                        components={{
-                          p: ({ children }) => (
-                            <p className="my-1 first:mt-0 last:mb-0">
-                              {children}
-                            </p>
-                          ),
-                          pre: ({ children, node }) => {
-                            const start = node?.position?.start.offset;
-                            const block =
-                              start === undefined
-                                ? undefined
-                                : sqlBlocks?.positions.get(start);
-                            const isSqlBlock =
-                              !!block &&
-                              block.end === node?.position?.end.offset;
-                            if (
-                              isSqlBlock &&
-                              completedQueries.some(
-                                (query) =>
-                                  query.statement.trim() === block.sql.trim()
-                              )
-                            )
-                              return null;
-                            const pre = (
-                              <AgentCodeBlockContext.Provider value={true}>
-                                <pre
-                                  className={cn(
-                                    "max-w-full overflow-x-auto p-2 text-xs whitespace-pre",
-                                    isSqlBlock
-                                      ? "m-0 bg-background"
-                                      : "my-1 rounded-xs bg-control-bg-hover"
-                                  )}
-                                >
-                                  {children}
-                                </pre>
-                              </AgentCodeBlockContext.Provider>
-                            );
-                            if (
-                              !block ||
-                              block.end !== node?.position?.end.offset
-                            )
-                              return pre;
-                            const source = sqlBlocks?.sources.get(
-                              block.blockIndex
-                            );
-                            return (
-                              <AgentSqlBlock
-                                sql={block.sql}
-                                source={
-                                  source &&
-                                  currentChat &&
-                                  source.chatId === currentChat.id &&
-                                  isAgentSqlActionChat(
-                                    currentChat,
-                                    source.snapshot,
-                                    workspaceName
-                                  )
-                                    ? source
-                                    : undefined
-                                }
-                                onRun={onRun}
-                              >
-                                {pre}
-                              </AgentSqlBlock>
-                            );
-                          },
-                          code: AgentMarkdownCode,
-                          ul: ({ children }) => (
-                            <ul className="my-1 list-disc pl-5">{children}</ul>
-                          ),
-                          ol: ({ children }) => (
-                            <ol className="my-1 list-decimal pl-5">
-                              {children}
-                            </ol>
-                          ),
-                          li: ({ children }) => (
-                            <li className="my-0.5">{children}</li>
-                          ),
-                          h1: ({ children }) => (
-                            <h1 className="my-1 font-semibold">{children}</h1>
-                          ),
-                          h2: ({ children }) => (
-                            <h2 className="my-1 font-semibold">{children}</h2>
-                          ),
-                          h3: ({ children }) => (
-                            <h3 className="my-1 font-semibold">{children}</h3>
-                          ),
-                          a: ({ children, href }) => (
-                            <a
-                              className="break-all text-accent underline"
-                              href={href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              {children}
-                            </a>
-                          ),
-                          blockquote: ({ children }) => (
-                            <blockquote className="my-1 border-l-2 border-control-border pl-2 text-control-light">
-                              {children}
-                            </blockquote>
-                          ),
-                          table: ({ children }) => (
-                            <Table className="my-1 border-collapse text-xs">
-                              {children}
-                            </Table>
-                          ),
-                          th: ({ children }) => (
-                            <th className="border border-control-border px-2 py-1">
-                              {children}
-                            </th>
-                          ),
-                          td: ({ children }) => (
-                            <td className="border border-control-border px-2 py-1">
-                              {children}
-                            </td>
-                          ),
+                      <AgentMarkdownSqlContext.Provider
+                        value={{
+                          sqlBlocks,
+                          completedQueries,
+                          currentChat,
+                          workspaceName,
+                          onRun,
                         }}
                       >
-                        {msg.content}
-                      </ReactMarkdown>
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{
+                            p: ({ children }) => (
+                              <p className="my-1 first:mt-0 last:mb-0">
+                                {children}
+                              </p>
+                            ),
+                            pre: AgentMarkdownPre,
+                            code: AgentMarkdownCode,
+                            ul: ({ children }) => (
+                              <ul className="my-1 list-disc pl-5">
+                                {children}
+                              </ul>
+                            ),
+                            ol: ({ children }) => (
+                              <ol className="my-1 list-decimal pl-5">
+                                {children}
+                              </ol>
+                            ),
+                            li: ({ children }) => (
+                              <li className="my-0.5">{children}</li>
+                            ),
+                            h1: ({ children }) => (
+                              <h1 className="my-1 font-semibold">{children}</h1>
+                            ),
+                            h2: ({ children }) => (
+                              <h2 className="my-1 font-semibold">{children}</h2>
+                            ),
+                            h3: ({ children }) => (
+                              <h3 className="my-1 font-semibold">{children}</h3>
+                            ),
+                            a: ({ children, href }) => (
+                              <a
+                                className="break-all text-accent underline"
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                {children}
+                              </a>
+                            ),
+                            blockquote: ({ children }) => (
+                              <blockquote className="my-1 border-l-2 border-control-border pl-2 text-control-light">
+                                {children}
+                              </blockquote>
+                            ),
+                            table: ({ children }) => (
+                              <Table className="my-1 border-collapse text-xs">
+                                {children}
+                              </Table>
+                            ),
+                            th: ({ children }) => (
+                              <th className="border border-control-border px-2 py-1 text-xs font-medium">
+                                {children}
+                              </th>
+                            ),
+                            td: ({ children }) => (
+                              <td className="border border-control-border px-2 py-1">
+                                {children}
+                              </td>
+                            ),
+                          }}
+                        >
+                          {msg.content}
+                        </ReactMarkdown>
+                      </AgentMarkdownSqlContext.Provider>
                       {completedQueries.map((query) => {
                         const source = completedQueryViews.sourcesByAnswerId
                           .get(msg.id)
@@ -1767,7 +1887,7 @@ export function AgentChat({
                               onRun={onRun}
                             >
                               <pre className="m-0 max-w-full overflow-x-auto bg-background p-2 text-xs whitespace-pre">
-                                <code>{query.statement}</code>
+                                <AgentSqlCode sql={query.statement} />
                               </pre>
                             </AgentSqlBlock>
                           </div>
@@ -1777,74 +1897,99 @@ export function AgentChat({
                       {!currentChat?.archived &&
                         !msg.metadata?.pending &&
                         !msg.metadata?.error &&
-                        (handoff ||
-                          sqlFixAction ||
-                          planDraftAction ||
-                          issueCommentDraftAction ||
-                          maskingRuleDraftAction ||
-                          maskingExemptionDraftAction ||
-                          semanticTypeDraftAction ||
-                          msg.metadata?.accessRequestDraft ||
-                          actionReceipts?.length) && (
-                          <AgentActionGroup align="start" className="mt-2">
-                            {actionReceipts?.length ? (
-                              <div className="flex min-w-0 flex-col gap-2">
-                                {actionReceipts.map((receipt) => (
-                                  <AgentActionReceiptActions
-                                    key={actionReceiptKey(receipt)}
-                                    chatId={msg.chatId}
-                                    messageId={msg.id}
-                                    receipt={receipt}
-                                  />
-                                ))}
-                              </div>
-                            ) : sqlFixAction ? (
-                              <AgentSqlFixReviewAction
-                                action={sqlFixAction}
-                                chatId={msg.chatId}
+                        (hasResponseAction || sqlReviewSources.length > 0) && (
+                          <AgentActionGroup
+                            align="start"
+                            className="mt-2"
+                            data-agent-response-actions
+                          >
+                            {sqlReviewSources.map((source) => (
+                              <AgentSqlReviewAction
+                                key={`${source.chatId}:${source.messageId}:${source.blockIndex}:${source.sourceHash}`}
+                                source={source}
+                                proposalNumber={
+                                  sqlReviewSources.length > 1
+                                    ? source.blockIndex + 1
+                                    : undefined
+                                }
+                                emphasis={
+                                  hasResponseAction ||
+                                  expressionDraft ||
+                                  sqlReviewSources.length > 1
+                                    ? "secondary"
+                                    : "primary"
+                                }
                               />
-                            ) : semanticTypeDraftAction ? (
-                              <SemanticTypeDraftButton
-                                draftId={semanticTypeDraftAction.draftId}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                              />
-                            ) : maskingExemptionDraftAction ? (
-                              <MaskingExemptionDraftButton
-                                draftId={maskingExemptionDraftAction.draftId}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                              />
-                            ) : maskingRuleDraftAction ? (
-                              <MaskingRuleDraftButton
-                                draftId={maskingRuleDraftAction.draftId}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                              />
-                            ) : planDraftAction ? (
-                              <PlanDraftButton
-                                action={planDraftAction}
-                                answer={msg.content}
-                              />
-                            ) : issueCommentDraftAction ? (
-                              <IssueCommentDraftButton
-                                action={issueCommentDraftAction}
-                              />
-                            ) : msg.metadata?.accessRequestDraft ? (
-                              <AccessRequestDraftButton
-                                draft={msg.metadata.accessRequestDraft}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                                onOpenAccessGrantDraft={onOpenAccessGrantDraft}
-                              />
-                            ) : (
-                              <HandoffLink handoff={handoff} />
-                            )}
+                            ))}
+                            {hasResponseAction &&
+                              (actionReceipts?.length ? (
+                                <div className="flex min-w-0 flex-col gap-2">
+                                  {actionReceipts.map((receipt) => (
+                                    <AgentActionReceiptActions
+                                      key={actionReceiptKey(receipt)}
+                                      chatId={msg.chatId}
+                                      messageId={msg.id}
+                                      receipt={receipt}
+                                    />
+                                  ))}
+                                </div>
+                              ) : sqlFixAction ? (
+                                <AgentSqlFixReviewAction
+                                  action={sqlFixAction}
+                                  chatId={msg.chatId}
+                                />
+                              ) : approvalRuleDraftAction ? (
+                                <ApprovalRuleDraftButton
+                                  draftId={approvalRuleDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : semanticTypeDraftAction ? (
+                                <SemanticTypeDraftButton
+                                  draftId={semanticTypeDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : maskingExemptionDraftAction ? (
+                                <MaskingExemptionDraftButton
+                                  draftId={maskingExemptionDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : maskingRuleDraftAction ? (
+                                <MaskingRuleDraftButton
+                                  draftId={maskingRuleDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : planDraftAction ? (
+                                <PlanDraftButton
+                                  action={planDraftAction}
+                                  answer={msg.content}
+                                />
+                              ) : issueCommentDraftAction ? (
+                                <IssueCommentDraftButton
+                                  action={issueCommentDraftAction}
+                                />
+                              ) : msg.metadata?.accessRequestDraft ? (
+                                <AccessRequestDraftButton
+                                  draft={msg.metadata.accessRequestDraft}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                  onOpenAccessGrantDraft={
+                                    onOpenAccessGrantDraft
+                                  }
+                                />
+                              ) : (
+                                <HandoffLink handoff={handoff} />
+                              ))}
                           </AgentActionGroup>
                         )}
                       {expressionDraft && !currentChat?.archived && (
                         <AgentExpressionDraftActions
+                          key={expressionDraft}
                           chatId={msg.chatId}
+                          messageId={msg.id}
                           expression={expressionDraft}
                         />
                       )}
@@ -1891,9 +2036,9 @@ export function AgentChat({
                         <Button
                           key={action.prompt}
                           type="button"
-                          appearance="secondary"
+                          appearance="outline"
                           size="sm"
-                          className="h-auto max-w-full justify-start bg-control-bg py-1.5 text-left whitespace-normal text-main hover:bg-control-bg-hover"
+                          className="h-auto min-h-7 max-w-full justify-start gap-1.5 py-1 text-left whitespace-normal"
                           data-agent-action-continue
                           disabled={
                             !onContinueAction ||
@@ -1926,60 +2071,50 @@ export function AgentChat({
               (msg.metadata?.error ||
                 (msg.metadata?.legacySqlStatus &&
                   msg.metadata.legacySqlStatus !== "DONE")) && (
-                <p className="mt-1 text-xs text-error">
-                  {[
+                <Alert
+                  role="note"
+                  className="mt-3"
+                  variant="error"
+                  title={
                     msg.metadata.legacySqlStatus === "LOADING"
                       ? t("agent.interrupted")
                       : msg.metadata.legacySqlStatus === "FAILED"
                         ? t("agent.request-failed")
-                        : "",
-                    msg.metadata.error,
-                  ]
-                    .filter(Boolean)
-                    .join(": ")}
-                </p>
+                        : undefined
+                  }
+                  description={msg.metadata.error}
+                />
               )}
             {showInterruption && (
-              <div
+              <Alert
                 role="status"
                 data-agent-interruption-status
-                className="mt-3 rounded-sm border border-block-border bg-control-bg px-2 py-1.5 text-xs"
-              >
-                <div>
-                  <span
-                    className={cn(
-                      "min-w-0 break-words font-medium",
-                      interruption.reason === "user"
-                        ? "text-warning"
-                        : "text-error"
-                    )}
-                  >
-                    {interruption.reason === "user"
-                      ? t("agent.request-stopped-by-user")
-                      : t("agent.interrupted")}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-control-light">
-                  {interruption.reason === "user"
+                className="mt-3"
+                variant={interruption.reason === "user" ? "warning" : "error"}
+                title={
+                  interruption.reason === "user"
+                    ? t("agent.request-stopped-by-user")
+                    : t("agent.interrupted")
+                }
+                description={
+                  interruption.reason === "user"
                     ? t("agent.request-stopped-retry-hint")
-                    : t("agent.interrupted-retry-hint")}
-                </div>
-                {canRetry && (
-                  <AgentActionGroup
-                    className="mt-2"
-                    data-agent-interruption-actions
-                  >
-                    <Button
-                      appearance="outline"
-                      size="sm"
-                      className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
-                      onClick={onRetry}
-                    >
-                      {t("agent.retry-last-chat-turn")}
-                    </Button>
-                  </AgentActionGroup>
-                )}
-              </div>
+                    : t("agent.interrupted-retry-hint")
+                }
+                actions={
+                  canRetry ? (
+                    <AlertActions data-agent-interruption-actions>
+                      <AgentPrimaryAction
+                        actionKind="retry"
+                        disabled={runLeasePending}
+                        onClick={onRetry}
+                      >
+                        {t("agent.retry-last-chat-turn")}
+                      </AgentPrimaryAction>
+                    </AlertActions>
+                  ) : undefined
+                }
+              />
             )}
           </div>
         );
@@ -2022,31 +2157,28 @@ export function AgentChat({
       ) : (
         feedback === "error" &&
         error && (
-          <div
-            className="rounded-sm bg-error/10 px-3 py-2 text-sm text-error"
-            role="alert"
+          <Alert
+            variant="error"
+            actions={
+              canRetryError ? (
+                <AlertActions data-agent-error-actions>
+                  <AgentPrimaryAction
+                    actionKind="retry"
+                    data-agent-retry
+                    disabled={runLeasePending}
+                    onClick={onRetry}
+                  >
+                    {t("agent.retry-last-chat-turn")}
+                  </AgentPrimaryAction>
+                </AlertActions>
+              ) : undefined
+            }
           >
             <div className="min-w-0 break-words" data-agent-error-summary>
               {getAgentErrorSummary(error) ?? t("agent.request-failed")}
             </div>
-            <AgentErrorDetails
-              error={error}
-              actions={
-                canRetryError ? (
-                  <Button
-                    appearance="outline"
-                    size="sm"
-                    className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
-                    data-agent-retry
-                    onClick={onRetry}
-                  >
-                    <RotateCcw className="size-4" />
-                    {t("agent.retry-last-chat-turn")}
-                  </Button>
-                ) : undefined
-              }
-            />
-          </div>
+            <AgentErrorDetails error={error} />
+          </Alert>
         )
       )}
     </div>

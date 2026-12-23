@@ -927,6 +927,10 @@ describe("TaskRunLogViewer row folds", () => {
     expect(view.container.textContent).toContain(
       "Logs are grouped by replica"
     );
+    const notice = within(view.container).getByText(/Logs are grouped by replica/).parentElement!;
+    expect(notice).toHaveClass("text-main", "border-warning/40", "bg-warning/10", "text-sm");
+    expect(notice).not.toHaveClass("text-warning");
+    expect(notice.querySelector("svg")).toHaveClass("text-warning-hover");
     expect(view.block()?.textContent).toContain("ADD COLUMN c int;");
 
     view.unmount();
@@ -1108,6 +1112,41 @@ describe("TaskRunLogViewer release spine", () => {
     }
   );
 
+  test.each(["spine", "plain", "empty"] as const)(
+    "says that the log has expired above the %s layout",
+    (layout) => {
+      const render = (commandsPurged: boolean) => {
+        const entries = layout === "empty" ? [] : [marker(1, "008")];
+        useRelease(entries);
+        const data = mocks.useTaskRunLogData();
+        mocks.useTaskRunLogData.mockReturnValue({
+          ...data,
+          release: layout === "spine" ? data.release : undefined,
+          commandsPurged,
+        });
+        const view = renderViewer({ taskRunStatus: TaskRun_Status.DONE });
+        const text = view.container.textContent;
+        view.unmount();
+        return text;
+      };
+      expect(render(true)).toMatch(/^This log has expired/);
+      expect(render(false)).not.toContain("expired");
+    }
+  );
+
+  test("a failed run whose log has expired still shows the failed file and its error", () => {
+    useRelease([marker(1, "007"), marker(4, "008")]);
+    mocks.useTaskRunLogData.mockReturnValue({
+      ...mocks.useTaskRunLogData(),
+      commandsPurged: true,
+    });
+    const view = renderViewer({ taskRunStatus: TaskRun_Status.FAILED, runError: failedError });
+    expect(view.container.textContent).toContain("This log has expired");
+    expect(within(view.container).getByTestId("spine-file-008").textContent).toContain("Failed");
+    expect(view.container.textContent).toContain('ERROR: column "c" already exists');
+    view.unmount();
+  });
+
   test("the failed section opens on its failed row; collapsed, its header carries the error's first line", () => {
     failedRun();
     const view = renderViewer({ taskRunStatus: TaskRun_Status.FAILED, runError: failedError });
@@ -1212,14 +1251,25 @@ describe("TaskRunLogViewer release spine", () => {
     revisionPage.unmount();
   });
 
-  test("an error that names no file ends the spine with an open Run failed section holding it", () => {
+  test("a run-level error and its optional diagnostic share one alert after the files", () => {
     useRelease([marker(1, "008"), run(2, "")]);
     const error = "failed to create revision for version 008: duplicate key";
     const view = renderViewer({ taskRunStatus: TaskRun_Status.FAILED, runError: error });
     const section = within(view.container).getByTestId("spine-run-failed");
-    expect(section.textContent).toContain("Run failed");
-    expect(section.textContent).toContain(error);
+    const alert = within(section).getByRole("alert");
+    expect(alert).toHaveTextContent("Run failed");
+    expect(alert).toHaveTextContent(error);
+    expect(alert.querySelector('[data-slot="alert-actions"]')).toBeNull();
     view.unmount();
+
+    const withHelp = renderViewer({ ...diagnosticProps, runError: error });
+    const failure = within(withHelp.container).getByRole("alert");
+    expect(failure).toHaveTextContent(error);
+    expect(failure.querySelector('[data-slot="alert-actions"]')).toContainElement(
+      within(failure).getByRole("button", { name: "Ask Agent" })
+    );
+    expect(diagnosticHelp(withHelp.container)).toHaveLength(1);
+    withHelp.unmount();
   });
 
   test("a failed file with no command response says no statement was identified and carries the run's error", () => {

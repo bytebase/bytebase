@@ -11,70 +11,34 @@ import (
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
-	metadatapb "github.com/bytebase/omni/metadata"
-	mysqlcatalog "github.com/bytebase/omni/mysql/catalog"
+	odriver "github.com/bytebase/omni/driver"
+	"github.com/bytebase/omni/v1review"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
+	"github.com/bytebase/bytebase/backend/common/engines"
+	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/schema"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
-type releaseCheckTarget struct {
-	database *store.DatabaseMessage
-	name     string
-}
-
-// checkReleaseTargetProject refuses a database target that spells another
-// project: it asks for nothing this project could hold, so it is malformed
-// for this request rather than merely absent.
-func checkReleaseTargetProject(projectID, target string, targetProjectID *string) error {
-	if targetProjectID != nil && *targetProjectID != projectID {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database target %q does not belong to project %q", target, projectID))
-	}
-	return nil
-}
-
-// checkReleaseDatabase refuses a target whose database is missing or belongs
-// to another project. One error for both: a distinct one would confirm what
-// lives in a project the caller cannot see.
-func checkReleaseDatabase(projectID, target string, database *store.DatabaseMessage) error {
-	if database == nil || database.ProjectID != projectID {
-		return connect.NewError(connect.CodeNotFound, errors.Errorf("database %v not found", target))
-	}
-	return nil
-}
-
-// checkReleaseDatabaseInstance refuses a target whose instance is gone or whose
-// name is not the database's own canonical one — a project instance's database
-// is not reachable through the workspace form. The same error as
-// checkReleaseDatabase, for the same reason.
-func checkReleaseDatabaseInstance(target string, database *store.DatabaseMessage, instance *store.InstanceMessage) error {
-	if instance == nil || instance.Deleted || database.ResourceName() != target {
-		return connect.NewError(connect.CodeNotFound, errors.Errorf("database %v not found", target))
-	}
-	return nil
-}
-
+// CheckRelease checks the release files against every target database.
 func (s *ReleaseService) CheckRelease(ctx context.Context, req *connect.Request[v1pb.CheckReleaseRequest]) (*connect.Response[v1pb.CheckReleaseResponse], error) {
 	request := req.Msg
-	projectID, err := common.GetProjectID(request.GetParent())
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	projectID, err := common.GetProjectID(request.Parent)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:   workspaceID,
 		ResourceID:  &projectID,
@@ -90,187 +54,502 @@ func (s *ReleaseService) CheckRelease(ctx context.Context, req *connect.Request[
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("project %q is archived", projectID))
 	}
 
-	if request.GetRelease() == nil {
+	release := request.Release
+	if release == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("release is required"))
 	}
-	releaseType := request.Release.Type
-	if releaseType != v1pb.Release_DECLARATIVE && releaseType != v1pb.Release_VERSIONED {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected release type %q", releaseType.String()))
+	if release.Type != v1pb.Release_DECLARATIVE && release.Type != v1pb.Release_VERSIONED {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected release type %q", release.Type))
 	}
-
-	if err := validateVCSProviderUser(request.GetVcsUser()); err != nil {
+	if err := validateVCSProviderUser(request.VcsUser); err != nil {
 		return nil, err
 	}
-
 	if len(request.Targets) == 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("targets cannot be empty"))
 	}
 
-	var targets []*releaseCheckTarget
-	for _, target := range request.Targets {
-		// Handle database target.
+	databases, err := s.listReleaseTargets(ctx, projectID, request.Targets)
+	if err != nil {
+		return nil, err
+	}
+	if size := int(project.Setting.GetCiSamplingSize()); size > 0 && len(databases) > size {
+		databases = databases[:size]
+	}
+
+	files, err := validateAndSanitizeReleaseFiles(release.Files, release.Type)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid release files"))
+	}
+	if err := loadReleaseFileStatements(ctx, s.store, projectID, files); err != nil {
+		return nil, err
+	}
+
+	if err := s.touchVCSProviderUser(ctx, workspaceID, request.VcsUser); err != nil {
+		return nil, err
+	}
+
+	instances, err := listDatabaseInstances(ctx, s.store, databases)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	results := &releaseCheckResults{response: &v1pb.CheckReleaseResponse{}}
+	for _, database := range databases {
+		instance := instances[database.InstanceID]
+		if release.Type == v1pb.Release_DECLARATIVE {
+			err = s.checkDeclarativeFiles(ctx, instance, database, files, request.CustomRules, results)
+		} else {
+			err = s.checkVersionedFiles(ctx, project, instance, database, files, request.CustomRules, results)
+		}
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check release on %s", database.ResourceName()))
+		}
+		if results.full() {
+			break
+		}
+	}
+	return connect.NewResponse(results.response), nil
+}
+
+// listReleaseTargets returns the databases the targets name, with each database
+// group replaced by its databases.
+func (s *ReleaseService) listReleaseTargets(ctx context.Context, projectID string, targets []string) ([]*store.DatabaseMessage, error) {
+	databaseByKey, err := listDatabasesByName(ctx, s.store, targets, false /* showDeleted */)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	var databases []*store.DatabaseMessage
+	for _, target := range targets {
 		if targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target); err == nil {
-			if err := checkReleaseTargetProject(projectID, target, targetProjectID); err != nil {
-				return nil, err
+			if targetProjectID != nil && *targetProjectID != projectID {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database target %q does not belong to project %q", target, projectID))
 			}
-			database, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
-				Workspace:    workspaceID,
-				InstanceID:   &instanceID,
-				DatabaseName: &databaseName,
-			})
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to found database %v", target))
+			database := databaseByKey[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseName}]
+			// One error for a database that is missing, in another project, or not under its
+			// canonical name: a distinct one would reveal what another project holds.
+			if database == nil || database.ProjectID != projectID || database.ResourceName() != target {
+				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %v not found", target))
 			}
-			if err := checkReleaseDatabase(projectID, target, database); err != nil {
-				return nil, err
-			}
-			instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{
-				Workspace:  workspaceID,
-				ResourceID: &instanceID,
-			})
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, err)
-			}
-			if err := checkReleaseDatabaseInstance(target, database, instance); err != nil {
-				return nil, err
-			}
-			targets = append(targets, &releaseCheckTarget{database: database, name: target})
+			databases = append(databases, database)
 			continue
 		}
 
-		// Handle database group target. Extract all matched databases in the database group.
-		if projectResourceID, databaseGroupResourceID, err := common.GetProjectIDDatabaseGroupID(target); err == nil {
-			if projectResourceID != projectID {
+		if targetProjectID, groupID, err := common.GetProjectIDDatabaseGroupID(target); err == nil {
+			if targetProjectID != projectID {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database group target %q does not belong to project %q", target, projectID))
 			}
-			existedDatabaseGroup, err := s.store.GetDatabaseGroup(ctx, &store.FindDatabaseGroupMessage{
-				ProjectIDs: []string{projectID},
-				ResourceID: &databaseGroupResourceID,
-			})
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, err)
-			}
-			if existedDatabaseGroup == nil {
-				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database group %q not found", databaseGroupResourceID))
-			}
-			groupDatabases, err := s.store.ListDatabases(ctx, &store.FindDatabaseMessage{
-				Workspace: common.GetWorkspaceIDFromContext(ctx),
-				ProjectID: &projectResourceID,
-			})
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, err)
-			}
-			// Filter out databases that are matched with the database group.
-			matches, err := utils.GetMatchedDatabasesInDatabaseGroup(ctx, existedDatabaseGroup, groupDatabases)
+			groupDatabases, err := s.listGroupDatabases(ctx, projectID, groupID)
 			if err != nil {
 				return nil, err
 			}
-			for _, database := range matches {
-				targets = append(targets, &releaseCheckTarget{
-					database: database,
-					name:     database.ResourceName(),
-				})
-			}
+			databases = append(databases, groupDatabases...)
 			continue
 		}
 
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported target %q", target))
 	}
-
-	if project.Setting.GetCiSamplingSize() > 0 && len(targets) > int(project.Setting.GetCiSamplingSize()) {
-		targets = targets[:project.Setting.GetCiSamplingSize()]
-	}
-
-	// Validate and sanitize release files.
-	sanitizedFiles, err := validateAndSanitizeReleaseFiles(request.Release.Files, request.Release.Type)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid release files"))
-	}
-	if len(sanitizedFiles) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("release files cannot be empty"))
-	}
-	// The checks below run over the SQL itself, so load sheet content here.
-	if err := loadReleaseFileStatements(ctx, s.store, projectID, sanitizedFiles); err != nil {
-		return nil, err
-	}
-
-	if err := s.touchVCSProviderUser(ctx, workspaceID, request.GetVcsUser()); err != nil {
-		return nil, err
-	}
-
-	var response *v1pb.CheckReleaseResponse
-	switch releaseType {
-	case v1pb.Release_DECLARATIVE:
-		resp, err := s.checkReleaseDeclarative(ctx, sanitizedFiles, targets, request.CustomRules)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check release declarative"))
-		}
-		response = resp
-	case v1pb.Release_VERSIONED:
-		resp, err := s.checkReleaseVersioned(ctx, project, sanitizedFiles, targets, request.CustomRules)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check release versioned"))
-		}
-		response = resp
-	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected release type %q", releaseType.String()))
-	}
-
-	return connect.NewResponse(response), nil
+	return databases, nil
 }
 
-// loadReleaseFileStatements populates Statement for files that reference a
-// sheet, reading full content through the project-scoped accessor. The scoped
-// read is also what scopes CheckRelease: a sheet without this project's ref
-// comes back absent and errors as not found.
+func (s *ReleaseService) listGroupDatabases(ctx context.Context, projectID, groupID string) ([]*store.DatabaseMessage, error) {
+	group, err := s.store.GetDatabaseGroup(ctx, &store.FindDatabaseGroupMessage{
+		ProjectIDs: []string{projectID},
+		ResourceID: &groupID,
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if group == nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database group %q not found", groupID))
+	}
+	databases, err := s.store.ListDatabases(ctx, &store.FindDatabaseMessage{
+		Workspace: common.GetWorkspaceIDFromContext(ctx),
+		ProjectID: &projectID,
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return utils.GetMatchedDatabasesInDatabaseGroup(ctx, group, databases)
+}
+
+// loadReleaseFileStatements sets the Statement of the files that reference a
+// sheet. The read is scoped to the project, so a sheet the project does not
+// reference is not found.
 func loadReleaseFileStatements(ctx context.Context, s *store.Store, projectID string, files []*v1pb.Release_File) error {
-	var sheetSha256s []string
-	for _, f := range files {
-		if f.Sheet != "" {
-			sheetSha256s = append(sheetSha256s, f.SheetSha256)
+	var sha256s []string
+	for _, file := range files {
+		if file.Sheet != "" {
+			sha256s = append(sha256s, file.SheetSha256)
 		}
 	}
-	if len(sheetSha256s) == 0 {
+	if len(sha256s) == 0 {
 		return nil
 	}
-	sheets, err := s.GetSheetsForProject(ctx, projectID, sheetSha256s, true)
+	sheets, err := s.GetSheetsForProject(ctx, projectID, sha256s, true /* raw */)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get sheets"))
+		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get sheets"))
 	}
-	for _, f := range files {
-		if f.Sheet == "" {
+	for _, file := range files {
+		if file.Sheet == "" {
 			continue
 		}
-		sheet, ok := sheets[f.SheetSha256]
+		sheet, ok := sheets[file.SheetSha256]
 		if !ok {
-			return connect.NewError(connect.CodeNotFound, errors.Errorf("sheet %q not found", f.Sheet))
+			return connect.NewError(connect.CodeNotFound, errors.Errorf("sheet %q not found", file.Sheet))
 		}
-		f.Statement = []byte(sheet.Statement)
+		file.Statement = []byte(sheet.Statement)
 	}
 	return nil
 }
 
-func (s *ReleaseService) touchVCSProviderUser(ctx context.Context, workspaceID string, vcsUser *v1pb.VCSUser) error {
-	if vcsUser == nil {
-		return nil
+// releaseCheckResults collects the results of a release check, which stops once they are full.
+type releaseCheckResults struct {
+	response              *v1pb.CheckReleaseResponse
+	errorCount, warnCount int
+}
+
+func (r *releaseCheckResults) add(result *v1pb.CheckReleaseResponse_CheckResult) {
+	r.response.Results = append(r.response.Results, result)
+	r.response.AffectedRows = common.AddRows(r.response.AffectedRows, result.AffectedRows)
+	r.response.RiskLevel = max(r.response.RiskLevel, result.RiskLevel)
+	for _, advice := range result.Advices {
+		switch advice.Status {
+		case v1pb.Advice_ERROR:
+			r.errorCount++
+		case v1pb.Advice_WARNING:
+			r.warnCount++
+		default:
+		}
 	}
-	userName := truncateVCSProviderUserMetadata(vcsUser.GetUserName())
-	displayName := truncateVCSProviderUserMetadata(vcsUser.GetDisplayName())
-	ok, err := s.store.TouchVCSProviderUser(ctx, workspaceID, &store.VCSProviderUserMessage{
-		VCSType: vcsUser.GetVcsType(),
-		UserID:  vcsUser.GetUserId(),
-		Payload: &storepb.VCSProviderUserPayload{
-			UserName:    userName,
-			DisplayName: displayName,
-		},
-	}, vcsProviderUserActiveWindow, s.license.GetUserLimit(ctx, workspaceID))
+}
+
+// full reports whether there are enough errors and enough warnings to stop the check.
+func (r *releaseCheckResults) full() bool {
+	return r.errorCount >= common.MaximumAdvicePerStatus && r.warnCount >= common.MaximumAdvicePerStatus
+}
+
+// checkVersionedFiles checks the files that are not applied to the database
+// yet, and warns about the applied files whose content has changed since.
+func (s *ReleaseService) checkVersionedFiles(ctx context.Context, project *store.ProjectMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string, results *releaseCheckResults) error {
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	schema, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
+		Workspace:    workspaceID,
+		InstanceID:   database.InstanceID,
+		DatabaseName: database.DatabaseName,
+	})
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to touch VCS provider user"))
+		return errors.Wrap(err, "failed to get database schema")
 	}
-	if !ok {
-		return connect.NewError(connect.CodeResourceExhausted, errors.Errorf("new VCS user would exceed the license user limit; increase the license user limit or wait for inactive VCS users to age out of the %d-day window", vcsProviderUserActiveWindowDays))
+	if schema == nil {
+		return errors.New("database schema not found")
+	}
+
+	var versions []string
+	for _, file := range files {
+		versions = append(versions, file.Version)
+	}
+	revisions, err := s.store.ListRevisions(ctx, &store.FindRevisionMessage{
+		InstanceID:   database.InstanceID,
+		DatabaseName: &database.DatabaseName,
+		Type:         new(storepb.SchemaChangeType_VERSIONED),
+		Versions:     &versions,
+	})
+	if err != nil {
+		return errors.Wrap(err, "failed to list revisions")
+	}
+	appliedSha256 := map[string]string{}
+	for _, revision := range revisions {
+		appliedSha256[revision.Version] = revision.Payload.SheetSha256
+	}
+	var unappliedFiles []*v1pb.Release_File
+	for _, file := range files {
+		if _, ok := appliedSha256[file.Version]; !ok {
+			unappliedFiles = append(unappliedFiles, file)
+		}
+	}
+
+	// Without a review config, the review still runs the builtin rules.
+	reviewConfig, err := s.store.GetReviewConfigForDatabase(ctx, workspaceID, database)
+	if err != nil && common.ErrorCode(err) != common.NotFound {
+		return errors.Wrap(err, "failed to get SQL review config")
+	}
+	checker := &versionedFileChecker{
+		instance:    instance,
+		database:    database,
+		schema:      schema,
+		reviewRules: reviewConfig.GetSqlReviewRules(),
+		aiAdvices:   s.lintReleaseFiles(ctx, database, unappliedFiles, customRules),
+	}
+	engine := instance.Metadata.GetEngine()
+	_, hasReviewer := parser.Capability[v1review.Reviewer](engine)
+	needsDriver := hasReviewer || engines.Supports(engine, engines.StatementReport)
+	if needsDriver && len(unappliedFiles) > 0 {
+		checker.driver, checker.driverErr = s.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
+			// A live rule's probe switches to the database owner inside the driver, so the
+			// driver, not only the review context, must know the project is in tenant mode.
+			TenantMode: project.Setting.GetPostgresDatabaseTenantMode(),
+		})
+		if checker.driverErr == nil {
+			defer checker.driver.Close(ctx)
+		}
+	}
+	prober, _ := db.As[odriver.Prober](checker.driver)
+	// The review applies each file to the final schema, so that one is a copy.
+	finalSchema := store.NewDatabaseMetadata(proto.CloneOf(schema.GetProto()), nil, nil, engine, store.IsObjectCaseSensitive(instance))
+	checker.reviewContext = plancheck.ReviewContext(s.store, project, instance, database, schema, finalSchema, prober)
+
+	for _, file := range files {
+		result := &v1pb.CheckReleaseResponse_CheckResult{File: file.Path, Target: database.ResourceName()}
+		if sha256, ok := appliedSha256[file.Version]; ok {
+			if sha256 == file.SheetSha256 {
+				continue
+			}
+			result.Advices = []*v1pb.Advice{{
+				Status:  v1pb.Advice_WARNING,
+				Code:    int32(code.Internal),
+				Title:   "Applied file has been modified",
+				Content: fmt.Sprintf("The file %q with version %q has already been applied to the database, but its content has been modified. Applied SHA256: %s, Release SHA256: %s", file.Path, file.Version, sha256, file.SheetSha256),
+			}}
+		} else if err := checker.check(ctx, file, result); err != nil {
+			result.Advices = []*v1pb.Advice{{
+				Status:  v1pb.Advice_ERROR,
+				Code:    int32(code.Internal),
+				Title:   "Failed to check",
+				Content: err.Error(),
+			}}
+		}
+		results.add(result)
+		if results.full() {
+			return nil
+		}
 	}
 	return nil
+}
+
+// versionedFileChecker checks versioned files, in order, against one database.
+type versionedFileChecker struct {
+	instance *store.InstanceMessage
+	database *store.DatabaseMessage
+	schema   *store.DatabaseMetadata
+	// driver is shared by the files, and nil for an engine whose checks need none.
+	// If it failed to open, driverErr fails each file that needs it.
+	driver        db.Driver
+	driverErr     error
+	reviewContext parser.Context
+	reviewRules   []*storepb.SQLReviewRule
+	// aiAdvices is keyed by file path.
+	aiAdvices map[string][]*v1pb.Advice
+}
+
+// check fills result with the file's risk level, affected rows and advices.
+func (c *versionedFileChecker) check(ctx context.Context, file *v1pb.Release_File, result *v1pb.CheckReleaseResponse_CheckResult) error {
+	engine := c.instance.Metadata.GetEngine()
+	statement := string(file.Statement)
+	if engines.Supports(engine, engines.SyntaxCheck) {
+		if _, advices := parser.StatementsForChecks(engine, statement); len(advices) > 0 {
+			result.Advices = convertParserAdvices(advices)
+			return nil
+		}
+	}
+
+	if c.driverErr != nil {
+		return errors.Wrap(c.driverErr, "failed to get SQL summary report")
+	}
+	report, estimateWarning, err := plancheck.GetSQLSummaryReport(ctx, c.instance, c.database, c.schema, c.driver, statement)
+	if err != nil {
+		return errors.Wrap(err, "failed to get SQL summary report")
+	}
+	if report != nil {
+		result.AffectedRows = report.AffectedRows
+		var types []string
+		for _, statementType := range report.StatementTypes {
+			types = append(types, statementType.String())
+		}
+		result.RiskLevel = convertToIssueRiskLevel(review.GetRiskLevelFromStatementTypes(types))
+	}
+	if estimateWarning != "" {
+		result.Advices = append(result.Advices, &v1pb.Advice{
+			Status:  v1pb.Advice_WARNING,
+			Code:    int32(code.StatementExplainQueryFailed),
+			Title:   plancheck.AffectedRowsEstimateIncompleteTitle,
+			Content: estimateWarning,
+		})
+	}
+
+	if !plancheck.SQLReviewed(engine) {
+		notReviewed := plancheck.NotReviewedResult(engine)
+		result.Advices = append(result.Advices, &v1pb.Advice{
+			Status: v1pb.Advice_SUCCESS,
+			Code:   notReviewed.Code,
+			Title:  notReviewed.Title,
+		})
+	} else {
+		advices, err := parser.SQLReviewCheck(ctx, statement, c.reviewRules, c.reviewContext)
+		if err != nil {
+			return errors.Wrap(err, "failed to check SQL review")
+		}
+		result.Advices = append(result.Advices, convertParserAdvices(advices)...)
+	}
+	result.Advices = append(result.Advices, c.aiAdvices[file.Path]...)
+	return nil
+}
+
+// checkDeclarativeFiles checks the files, which together declare the whole
+// schema of the database. Only files with advices get a result.
+func (s *ReleaseService) checkDeclarativeFiles(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string, results *releaseCheckResults) error {
+	revisions, err := s.store.ListRevisions(ctx, &store.FindRevisionMessage{
+		InstanceID:   database.InstanceID,
+		DatabaseName: &database.DatabaseName,
+		Type:         new(storepb.SchemaChangeType_DECLARATIVE),
+		Limit:        new(1),
+	})
+	if err != nil {
+		return errors.Wrap(err, "failed to list revisions")
+	}
+	if len(revisions) > 0 {
+		applied := revisions[0].Version
+		appliedVersion, err := parseVersion(applied)
+		if err != nil {
+			return err
+		}
+		for _, file := range files {
+			version, err := parseVersion(file.Version)
+			if err != nil {
+				return err
+			}
+			if slices.Compare(version, appliedVersion) <= 0 {
+				results.add(&v1pb.CheckReleaseResponse_CheckResult{
+					File:   file.Path,
+					Target: database.ResourceName(),
+					Advices: []*v1pb.Advice{{
+						Status:  v1pb.Advice_WARNING,
+						Code:    int32(code.Internal),
+						Title:   "Applied file has been modified",
+						Content: fmt.Sprintf("The file %q has version %q, but there is an equal or higher version %q applied", file.Path, file.Version, applied),
+					}},
+				})
+				if results.full() {
+					return nil
+				}
+			}
+		}
+	}
+
+	engine := instance.Metadata.GetEngine()
+	var targetSDL strings.Builder
+	var sdlFiles []omnianalysis.SDLFile
+	for _, file := range files {
+		targetSDL.Write(file.Statement)
+		targetSDL.WriteString("\n\n")
+		sdlFiles = append(sdlFiles, omnianalysis.SDLFile{Path: file.Path, Text: string(file.Statement)})
+	}
+	syntaxAdvices := releaseSyntaxAdvices(engine, files)
+	sdlAdvices := parser.CheckSDL(engine, sdlFiles)
+	if sdlAdvices == nil {
+		sdlAdvices = make([][]*storepb.Advice, len(files))
+	} else if !slices.ContainsFunc(sdlAdvices[0], func(advice *storepb.Advice) bool { return advice.Code == int32(code.StatementDisallowedInSDL) }) {
+		schema, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
+			Workspace:    common.GetWorkspaceIDFromContext(ctx),
+			InstanceID:   database.InstanceID,
+			DatabaseName: database.DatabaseName,
+		})
+		if err != nil {
+			return errors.Wrap(err, "failed to get database schema")
+		}
+		// The DROP warnings are about the whole migration, so they go to the first file.
+		sdlAdvices[0] = append(sdlAdvices[0], releaseSDLDropAdvices(engine, targetSDL.String(), syntaxAdvices, schema, instance.Metadata.GetVersion())...)
+	}
+	aiAdvices := s.lintReleaseFiles(ctx, database, files, customRules)
+
+	for i, file := range files {
+		advices := syntaxAdvices[i]
+		if len(advices) == 0 {
+			advices = sdlAdvices[i]
+		}
+		result := &v1pb.CheckReleaseResponse_CheckResult{
+			File:    file.Path,
+			Target:  database.ResourceName(),
+			Advices: append(convertParserAdvices(advices), aiAdvices[file.Path]...),
+		}
+		if len(result.Advices) == 0 {
+			continue
+		}
+		results.add(result)
+		if results.full() {
+			return nil
+		}
+	}
+	return nil
+}
+
+// releaseSyntaxAdvices returns each file's syntax errors, none for an engine
+// without a syntax check.
+func releaseSyntaxAdvices(engine storepb.Engine, files []*v1pb.Release_File) [][]*storepb.Advice {
+	advices := make([][]*storepb.Advice, len(files))
+	if !engines.Supports(engine, engines.SyntaxCheck) {
+		return advices
+	}
+	texter, hasTexter := parser.Capability[omnianalysis.SDLParseTexter](engine)
+	for i, file := range files {
+		statement := string(file.Statement)
+		if hasTexter {
+			statement = texter.SDLParseText(statement)
+		}
+		_, advices[i] = parser.StatementsForChecks(engine, statement)
+	}
+	return advices
+}
+
+// releaseSDLDropAdvices warns about the data a declarative release would drop
+// from current. It adds nothing when a file has a syntax error, since that
+// error is already reported, and reports a schema change it cannot compute as
+// an error because rollout computes the same migration and would fail.
+func releaseSDLDropAdvices(engine storepb.Engine, targetSDL string, syntaxAdvices [][]*storepb.Advice, current *store.DatabaseMetadata, engineVersion string) []*storepb.Advice {
+	if slices.ContainsFunc(syntaxAdvices, func(advices []*storepb.Advice) bool { return len(advices) > 0 }) {
+		return nil
+	}
+	if current == nil {
+		return []*storepb.Advice{{
+			Status:  storepb.Advice_WARNING,
+			Code:    int32(code.Internal),
+			Title:   "DROP check skipped",
+			Content: "Bytebase has not synced this database yet. Sync it, then run the check again.",
+		}}
+	}
+	advices, err := parser.SDLDropAdvices(engine, targetSDL, current, engineVersion)
+	if err != nil {
+		return []*storepb.Advice{{
+			Status:  storepb.Advice_ERROR,
+			Code:    int32(code.Internal),
+			Title:   "Schema change cannot be computed",
+			Content: "Bytebase cannot compute the schema change for this release, so its rollout would fail: " + err.Error(),
+		}}
+	}
+	return advices
+}
+
+// lintReleaseFiles returns the AI-powered lint's advices by file path. A
+// failed lint is only logged.
+func (s *ReleaseService) lintReleaseFiles(ctx context.Context, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string) map[string][]*v1pb.Advice {
+	var schemas []fileSchema
+	for _, file := range files {
+		schemas = append(schemas, fileSchema{Path: file.Path, Content: string(file.Statement)})
+	}
+	advices, err := s.runAIPoweredLintBatch(ctx, schemas, customRules)
+	if err != nil {
+		slog.Error("failed to run AI lint on release files", slog.String("database", database.ResourceName()), log.BBError(err))
+	}
+	return advices
+}
+
+func convertParserAdvices(advices []*storepb.Advice) []*v1pb.Advice {
+	var converted []*v1pb.Advice
+	for _, advice := range advices {
+		v1Advice := convertToV1Advice(advice)
+		v1Advice.RuleType = v1pb.Advice_PARSER_BASED
+		converted = append(converted, v1Advice)
+	}
+	return converted
 }
 
 const maxVCSProviderUserFieldLength = 256
@@ -279,25 +558,22 @@ func validateVCSProviderUser(vcsUser *v1pb.VCSUser) error {
 	if vcsUser == nil {
 		return nil
 	}
-	if vcsUser.GetVcsType() == v1pb.VCSType_VCS_TYPE_UNSPECIFIED {
+	if vcsUser.VcsType == v1pb.VCSType_VCS_TYPE_UNSPECIFIED {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("vcs_user.vcs_type is required"))
 	}
-	if _, ok := v1pb.VCSType_name[int32(vcsUser.GetVcsType())]; !ok {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("vcs_user.vcs_type %d is invalid", vcsUser.GetVcsType()))
+	if _, ok := v1pb.VCSType_name[int32(vcsUser.VcsType)]; !ok {
+		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("vcs_user.vcs_type %d is invalid", vcsUser.VcsType))
 	}
-	if vcsUser.GetUserId() == "" {
+	if vcsUser.UserId == "" {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("vcs_user.user_id is required"))
 	}
-	if utf8.RuneCountInString(vcsUser.GetUserId()) > maxVCSProviderUserFieldLength {
+	if utf8.RuneCountInString(vcsUser.UserId) > maxVCSProviderUserFieldLength {
 		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("vcs_user.user_id exceeds maximum length %d", maxVCSProviderUserFieldLength))
 	}
-	for _, field := range []struct {
-		name  string
-		value string
-	}{
-		{name: "user_id", value: vcsUser.GetUserId()},
-		{name: "user_name", value: vcsUser.GetUserName()},
-		{name: "display_name", value: vcsUser.GetDisplayName()},
+	for _, field := range []struct{ name, value string }{
+		{"user_id", vcsUser.UserId},
+		{"user_name", vcsUser.UserName},
+		{"display_name", vcsUser.DisplayName},
 	} {
 		if strings.ContainsFunc(field.value, unicode.IsControl) {
 			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("vcs_user.%s contains control characters", field.name))
@@ -306,471 +582,27 @@ func validateVCSProviderUser(vcsUser *v1pb.VCSUser) error {
 	return nil
 }
 
-func truncateVCSProviderUserMetadata(value string) string {
-	if utf8.RuneCountInString(value) <= maxVCSProviderUserFieldLength {
-		return value
-	}
-	return string([]rune(value)[:maxVCSProviderUserFieldLength])
-}
-
-func (s *ReleaseService) checkReleaseVersioned(ctx context.Context, project *store.ProjectMessage, files []*v1pb.Release_File, targets []*releaseCheckTarget, customRules string) (*v1pb.CheckReleaseResponse, error) {
-	resp := &v1pb.CheckReleaseResponse{}
-	var errorAdviceCount, warningAdviceCount int
-
-	releaseFileVersions := make([]string, 0, len(files))
-	for _, file := range files {
-		releaseFileVersions = append(releaseFileVersions, file.Version)
-	}
-
-loop:
-	for _, target := range targets {
-		database := target.database
-		instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{
-			Workspace:  common.GetWorkspaceIDFromContext(ctx),
-			ResourceID: &database.InstanceID,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get instance"))
-		}
-		if instance == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", database.InstanceID))
-		}
-
-		engine := instance.Metadata.GetEngine()
-		// Get the database metadata
-		dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-			Workspace:    common.GetWorkspaceIDFromContext(ctx),
-			InstanceID:   database.InstanceID,
-			DatabaseName: database.DatabaseName,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database schema"))
-		}
-		if dbMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database schema not found for %s", database.DatabaseName))
-		}
-		// Create original metadata as read-only
-		originMetadata := model.NewDatabaseMetadata(dbMetadata.GetProto(), nil, nil, engine, store.IsObjectCaseSensitive(instance))
-
-		// Clone metadata for final to avoid modifying the original
-		clonedMetadata, ok := proto.Clone(dbMetadata.GetProto()).(*metadatapb.DatabaseSchemaMetadata)
-		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.New("failed to clone database schema metadata"))
-		}
-		finalMetadata := model.NewDatabaseMetadata(clonedMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
-		// Batch fetch all revisions for this database
-		revisions, err := s.store.ListRevisions(ctx, &store.FindRevisionMessage{
-			InstanceID:   database.InstanceID,
-			DatabaseName: &database.DatabaseName,
-			Type:         new(storepb.SchemaChangeType_VERSIONED),
-			Versions:     &releaseFileVersions,
-			ShowDeleted:  false,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list revisions"))
-		}
-
-		// Create a map for quick lookup
-		revisionMap := make(map[string]*store.RevisionMessage)
-		for _, revision := range revisions {
-			revisionMap[revision.Version] = revision
-		}
-
-		// Batch AI linting for all files in this database (if custom rules provided)
-		unappliedFiles := slices.DeleteFunc(slices.Clone(files), func(file *v1pb.Release_File) bool { return revisionMap[file.Version] != nil })
-		aiAdvicesMap := s.lintReleaseFiles(ctx, "versioned", database, unappliedFiles, customRules)
-
-		for _, file := range files {
-			// Check if file has been applied to database.
-			if appliedRevision, ok := revisionMap[file.Version]; ok {
-				// Check if the SHA256 matches
-				if appliedRevision.Payload.SheetSha256 != file.SheetSha256 {
-					// Add a warning advice if SHA256 mismatch
-					checkResult := &v1pb.CheckReleaseResponse_CheckResult{
-						File:   file.Path,
-						Target: target.name,
-						Advices: []*v1pb.Advice{
-							{
-								Status:  v1pb.Advice_WARNING,
-								Code:    int32(code.Internal),
-								Title:   "Applied file has been modified",
-								Content: fmt.Sprintf("The file %q with version %q has already been applied to the database, but its content has been modified. Applied SHA256: %s, Release SHA256: %s", file.Path, file.Version, appliedRevision.Payload.SheetSha256, file.SheetSha256),
-							},
-						},
-					}
-					resp.Results = append(resp.Results, checkResult)
-					warningAdviceCount++
-				}
-				// Skip the file since it has been applied to the database.
-				continue
-			}
-
-			checkResult, err := func() (*v1pb.CheckReleaseResponse_CheckResult, error) {
-				checkResult := &v1pb.CheckReleaseResponse_CheckResult{
-					File:   file.Path,
-					Target: target.name,
-				}
-				// statement is guaranteed to be populated by loadReleaseFileStatements
-				statement := string(file.Statement)
-				// Check if any syntax error in the statement.
-				if common.EngineSupportSyntaxCheck(engine) {
-					_, syntaxAdvices := s.sheetManager.GetStatementsForChecks(engine, statement)
-					if len(syntaxAdvices) > 0 {
-						for _, advice := range syntaxAdvices {
-							checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
-						}
-						return checkResult, nil
-					}
-				}
-
-				// Get SQL summary report for the statement and target database.
-				// Including affected rows.
-				summaryReport, estimateWarning, err := plancheck.GetSQLSummaryReport(ctx, s.store, s.sheetManager, s.dbFactory, database, statement)
-				if err != nil {
-					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get SQL summary report"))
-				}
-				if summaryReport != nil {
-					checkResult.AffectedRows = summaryReport.AffectedRows
-					checkResult.RiskLevel = getRiskLevelFromStatementTypes(summaryReport.StatementTypes)
-					resp.AffectedRows = common.AddRows(resp.AffectedRows, summaryReport.AffectedRows)
-					if checkResult.RiskLevel > resp.RiskLevel {
-						resp.RiskLevel = checkResult.RiskLevel
-					}
-				}
-				if estimateWarning != "" {
-					checkResult.Advices = append(checkResult.Advices, &v1pb.Advice{
-						Status:  v1pb.Advice_WARNING,
-						Code:    int32(code.StatementExplainQueryFailed),
-						Title:   plancheck.AffectedRowsEstimateIncompleteTitle,
-						Content: estimateWarning,
-					})
-				}
-				if common.EngineSupportSQLReview(engine) {
-					adviceStatus, sqlReviewAdvices, err := s.runSQLReviewCheckForFile(ctx, project, originMetadata, finalMetadata, instance, database, statement)
-					if err != nil {
-						return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check SQL review"))
-					}
-					// If the advice status is not SUCCESS, we will add the file and advices to the response.
-					if adviceStatus != storepb.Advice_SUCCESS {
-						// Mark parser-based advices
-						for _, advice := range sqlReviewAdvices {
-							advice.RuleType = v1pb.Advice_PARSER_BASED
-						}
-						checkResult.Advices = append(checkResult.Advices, sqlReviewAdvices...)
-					}
-				}
-
-				// Add AI-powered linting results from batch processing (if available)
-				if aiAdvices := aiAdvicesMap[file.Path]; len(aiAdvices) > 0 {
-					slog.Info("Adding AI linting results for versioned file", "file", file.Path, "advicesCount", len(aiAdvices))
-					checkResult.Advices = append(checkResult.Advices, aiAdvices...)
-				}
-
-				return checkResult, nil
-			}()
-
-			if err != nil {
-				checkResult = &v1pb.CheckReleaseResponse_CheckResult{
-					File:   file.Path,
-					Target: target.name,
-					Advices: []*v1pb.Advice{
-						{
-							Status:  v1pb.Advice_ERROR,
-							Code:    int32(code.Internal),
-							Title:   "Failed to check",
-							Content: err.Error(),
-						},
-					},
-				}
-			}
-
-			resp.Results = append(resp.Results, checkResult)
-			countAdvices(checkResult.Advices, &errorAdviceCount, &warningAdviceCount)
-			// Check if we need to stop checking for the rest of files.
-			// If we have reached the maximum number of advices for both error and warning, we will stop checking.
-			if errorAdviceCount >= common.MaximumAdvicePerStatus && warningAdviceCount >= common.MaximumAdvicePerStatus {
-				break loop
-			}
-		}
-	}
-
-	return resp, nil
-}
-
-func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v1pb.Release_File, targets []*releaseCheckTarget, customRules string) (*v1pb.CheckReleaseResponse, error) {
-	var results []*v1pb.CheckReleaseResponse_CheckResult
-	var errorAdviceCount, warningAdviceCount int
-
-	// The declarative target text is loop-invariant: every database is checked against
-	// the same combined release files, so build it once.
-	var combinedSDLBuilder strings.Builder
-	for _, file := range files {
-		combinedSDLBuilder.Write(file.Statement)
-		combinedSDLBuilder.WriteString("\n\n")
-	}
-	combinedTargetSDL := combinedSDLBuilder.String()
-
-	for _, target := range targets {
-		database := target.database
-		instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{
-			Workspace:  common.GetWorkspaceIDFromContext(ctx),
-			ResourceID: &database.InstanceID,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get instance"))
-		}
-		if instance == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", database.InstanceID))
-		}
-
-		engine := instance.Metadata.GetEngine()
-		revisions, err := s.store.ListRevisions(ctx, &store.FindRevisionMessage{
-			InstanceID:   database.InstanceID,
-			DatabaseName: &database.DatabaseName,
-			Type:         new(storepb.SchemaChangeType_DECLARATIVE),
-			Limit:        new(1),
-			ShowDeleted:  false,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list revisions"))
-		}
-		if len(revisions) > 0 {
-			rv, err := model.NewVersion(revisions[0].Version)
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to parse version %q", revisions[0].Version))
-			}
-			for _, file := range files {
-				fv, err := model.NewVersion(file.Version)
-				if err != nil {
-					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to parse version %q", file.Version))
-				}
-				if fv.LessThanOrEqual(rv) {
-					checkResult := &v1pb.CheckReleaseResponse_CheckResult{
-						File:   file.Path,
-						Target: target.name,
-						Advices: []*v1pb.Advice{
-							{
-								Status:  v1pb.Advice_WARNING,
-								Code:    int32(code.Internal),
-								Title:   "Applied file has been modified",
-								Content: fmt.Sprintf("The file %q has version %q, but there is an equal or higher version %q applied", file.Path, file.Version, revisions[0].Version),
-							},
-						},
-					}
-					results = append(results, checkResult)
-					warningAdviceCount++
-				}
-			}
-		}
-
-		var sdlFiles []omnianalysis.SDLFile
-		for _, file := range files {
-			sdlFiles = append(sdlFiles, omnianalysis.SDLFile{Path: file.Path, Text: string(file.Statement)})
-		}
-		sdlAdvices := schema.CheckSDL(engine, sdlFiles)
-		var sdlDropAdvices []*storepb.Advice
-		if sdlAdvices != nil {
-			// Run SDL DROP operation checks (all supported engines).
-			// This checks for data loss risks from DROP operations by analyzing the schema diff
-			dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-				Workspace:    common.GetWorkspaceIDFromContext(ctx),
-				InstanceID:   database.InstanceID,
-				DatabaseName: database.DatabaseName,
-			})
-			if err == nil && dbMetadata != nil {
-				// MySQL reports a server older than 8.0 as an error advice.
-				advices, err := schema.SDLDropAdvices(engine, combinedTargetSDL, dbMetadata, instance.Metadata.GetVersion())
-				if err == nil {
-					sdlDropAdvices = advices
-				}
-			}
-		}
-
-		// Batch AI linting for all declarative files (if custom rules provided)
-		aiAdvicesMap := s.lintReleaseFiles(ctx, "declarative", database, files, customRules)
-
-		// Perform syntax check and statement type check for declarative files
-		for i, file := range files {
-			checkResult := &v1pb.CheckReleaseResponse_CheckResult{
-				File:   file.Path,
-				Target: target.name,
-			}
-
-			// statement is guaranteed to be populated by loadReleaseFileStatements
-			statement := string(file.Statement)
-			if engine == storepb.Engine_MYSQL {
-				statement = mysqlcatalog.SDLParseText(statement)
-			}
-
-			// Check if any syntax error in the statement.
-			if common.EngineSupportSyntaxCheck(engine) {
-				_, advices := s.sheetManager.GetStatementsForChecks(engine, statement)
-				if len(advices) == 0 && sdlAdvices != nil {
-					advices = sdlAdvices[i]
-					// The DROP warnings are about the whole migration, so they go to the first file.
-					if file.Path == files[0].Path && !slices.ContainsFunc(advices, func(a *storepb.Advice) bool { return a.Code == int32(code.StatementDisallowedInSDL) }) {
-						advices = append(advices, sdlDropAdvices...)
-					}
-				}
-				for _, advice := range advices {
-					checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
-				}
-			}
-
-			// Mark parser-based advices
-			for _, advice := range checkResult.Advices {
-				if advice.RuleType == v1pb.Advice_RULE_TYPE_UNSPECIFIED {
-					advice.RuleType = v1pb.Advice_PARSER_BASED
-				}
-			}
-
-			// Add AI-powered linting results from batch processing (if available)
-			if aiAdvices := aiAdvicesMap[file.Path]; len(aiAdvices) > 0 {
-				slog.Info("Adding AI linting results for declarative file", "file", file.Path, "advicesCount", len(aiAdvices))
-				checkResult.Advices = append(checkResult.Advices, aiAdvices...)
-			}
-
-			// Only add to results if there are advices
-			if len(checkResult.Advices) > 0 {
-				results = append(results, checkResult)
-				countAdvices(checkResult.Advices, &errorAdviceCount, &warningAdviceCount)
-				// Check if we need to stop checking for the rest of files.
-				// If we have reached the maximum number of advices for both error and warning, we will stop checking.
-				if errorAdviceCount >= common.MaximumAdvicePerStatus && warningAdviceCount >= common.MaximumAdvicePerStatus {
-					break
-				}
-			}
-		}
-	}
-	return &v1pb.CheckReleaseResponse{
-		Results: results,
-	}, nil
-}
-
-// lintReleaseFiles returns the AI-powered lint's advices by file path. A failed lint is logged.
-func (s *ReleaseService) lintReleaseFiles(ctx context.Context, releaseType string, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string) map[string][]*v1pb.Advice {
-	if customRules == "" || len(files) == 0 {
+// touchVCSProviderUser records the VCS user as active. It fails when a new
+// user would exceed the license's user limit.
+func (s *ReleaseService) touchVCSProviderUser(ctx context.Context, workspaceID string, vcsUser *v1pb.VCSUser) error {
+	if vcsUser == nil {
 		return nil
 	}
-	var filesToLint []fileSchema
-	for _, file := range files {
-		filesToLint = append(filesToLint, fileSchema{Path: file.Path, Content: string(file.Statement)})
-	}
-	slog.Info("Running batch AI-powered linting for "+releaseType+" files", "database", database.DatabaseName, "filesCount", len(filesToLint))
-	advices, err := s.runAIPoweredLintBatch(ctx, filesToLint, customRules)
+	userName, _ := common.TruncateString(vcsUser.UserName, maxVCSProviderUserFieldLength)
+	displayName, _ := common.TruncateString(vcsUser.DisplayName, maxVCSProviderUserFieldLength)
+	ok, err := s.store.TouchVCSProviderUser(ctx, workspaceID, &store.VCSProviderUserMessage{
+		VCSType: vcsUser.VcsType,
+		UserID:  vcsUser.UserId,
+		Payload: &storepb.VCSProviderUserPayload{UserName: userName, DisplayName: displayName},
+	}, vcsProviderUserActiveWindow)
 	if err != nil {
-		slog.Error("Batch AI linting failed for "+releaseType+" files", "database", database.DatabaseName, "error", err)
-		return nil
-	}
-	slog.Info("Batch AI linting completed for "+releaseType+" files", "database", database.DatabaseName, "filesWithAdvices", len(advices))
-	return advices
-}
-
-// countAdvices adds the advices to the counts of their status, up to the maximum.
-func countAdvices(advices []*v1pb.Advice, errorCount, warningCount *int) {
-	for _, advice := range advices {
-		switch advice.Status {
-		case v1pb.Advice_ERROR:
-			*errorCount = min(*errorCount+1, common.MaximumAdvicePerStatus)
-		case v1pb.Advice_WARNING:
-			*warningCount = min(*warningCount+1, common.MaximumAdvicePerStatus)
-		default:
+		if mapped := capacityError(err); mapped != nil {
+			return mapped
 		}
+		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to touch VCS provider user"))
 	}
-}
-
-func getRiskLevelFromStatementTypes(statementTypes []storepb.StatementType) v1pb.RiskLevel {
-	statementTypeStrings := make([]string, 0, len(statementTypes))
-	for _, statementType := range statementTypes {
-		statementTypeStrings = append(statementTypeStrings, statementType.String())
+	if !ok {
+		return connect.NewError(connect.CodeResourceExhausted, errors.Errorf("new VCS user would exceed the license user limit; increase the license user limit or wait for inactive VCS users to age out of the %d-day window", vcsProviderUserActiveWindowDays))
 	}
-	switch review.GetRiskLevelFromStatementTypes(statementTypeStrings) {
-	case storepb.RiskLevel_LOW:
-		return v1pb.RiskLevel_LOW
-	case storepb.RiskLevel_MODERATE:
-		return v1pb.RiskLevel_MODERATE
-	case storepb.RiskLevel_HIGH:
-		return v1pb.RiskLevel_HIGH
-	default:
-		return v1pb.RiskLevel_RISK_LEVEL_UNSPECIFIED
-	}
-}
-
-func (s *ReleaseService) runSQLReviewCheckForFile(
-	ctx context.Context,
-	project *store.ProjectMessage,
-	originMetadata *model.DatabaseMetadata,
-	finalMetadata *model.DatabaseMetadata,
-	instance *store.InstanceMessage,
-	database *store.DatabaseMessage,
-	statement string,
-) (storepb.Advice_Status, []*v1pb.Advice, error) {
-	dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    instance.Workspace,
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-	})
-	if err != nil {
-		return storepb.Advice_ERROR, nil, errors.Wrapf(err, "failed to fetch database schema for database %s", database.String())
-	}
-	if dbMetadata == nil {
-		return storepb.Advice_ERROR, nil, errors.Wrapf(err, "cannot found schema for database %s", database.String())
-	}
-
-	dbMetadataProto := dbMetadata.GetProto()
-	driver, err := s.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
-		// A live rule's probe switches to the database owner inside the driver, so the
-		// driver, not only the advisor context, must know the project is in tenant mode.
-		TenantMode: project.Setting.GetPostgresDatabaseTenantMode(),
-	})
-	if err != nil {
-		return storepb.Advice_ERROR, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database driver"))
-	}
-	defer driver.Close(ctx)
-
-	context := advisor.Context{
-		DBSchema:              dbMetadataProto,
-		DBType:                instance.Metadata.GetEngine(),
-		OriginalMetadata:      originMetadata,
-		FinalMetadata:         finalMetadata,
-		Prober:                db.ProberOf(driver),
-		CurrentDatabase:       database.DatabaseName,
-		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(s.store, instance.ResourceID),
-		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
-	}
-
-	reviewConfig, err := s.store.GetReviewConfigForDatabase(ctx, common.GetWorkspaceIDFromContext(ctx), database)
-	if err != nil {
-		if e, ok := err.(*common.Error); ok && e.Code == common.NotFound {
-			// Continue to check the builtin rules.
-			reviewConfig = &storepb.ReviewConfigPayload{}
-		} else {
-			return storepb.Advice_ERROR, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get SQL review policy"))
-		}
-	}
-
-	res, err := advisor.SQLReviewCheck(ctx, s.sheetManager, statement, reviewConfig.SqlReviewRules, context)
-	if err != nil {
-		return storepb.Advice_ERROR, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to exec SQL review"))
-	}
-
-	adviceLevel := storepb.Advice_SUCCESS
-	var advices []*v1pb.Advice
-	for _, advice := range res {
-		switch advice.Status {
-		case storepb.Advice_WARNING:
-			if adviceLevel != storepb.Advice_ERROR {
-				adviceLevel = storepb.Advice_WARNING
-			}
-		case storepb.Advice_ERROR:
-			adviceLevel = storepb.Advice_ERROR
-		case storepb.Advice_SUCCESS, storepb.Advice_STATUS_UNSPECIFIED:
-			continue
-		default:
-			// Other advice statuses
-		}
-		advices = append(advices, convertToV1Advice(advice))
-	}
-	return adviceLevel, advices, nil
+	return nil
 }

@@ -55,10 +55,10 @@ const fixture = (
     Array.from({ length: 25 }, (_, index) => ({
       ...makeDraft(
         create(NeonBranchSchema, {
-          projectId: "project",
-          projectTitle: "storefront",
+          projectId: `project-${index}`,
+          projectTitle: `storefront-${index}`,
           branchId: `br-${index}`,
-          branchTitle: `preview-${index}`,
+          branchTitle: "main",
           databases: [{ name: "app", owner: "app_owner" }],
           roles: ["app_owner", "migrator"],
         })
@@ -152,9 +152,11 @@ test("shows batch progress and one shared state for the active batch", () => {
   expect(screen.getByText(/awaiting.description.*"count":5/)).toBeVisible();
   // The entries of the active batch are named together, with no per-entry state.
   expect(
-    screen.getByText(/storefront \/ preview-20 · storefront \/ preview-21/)
+    screen.getByText(/storefront-20 · storefront-21/)
   ).toBeVisible();
-  expect(screen.getByText("instance.neon.import.banner.running")).toBeVisible();
+  const notice = screen.getByRole("note");
+  expect(notice).toHaveClass("bg-info/10");
+  expect(notice).toHaveTextContent("instance.neon.import.banner.running");
 });
 
 test("orders the groups unknown, not created, awaiting, not sent, created", () => {
@@ -284,7 +286,7 @@ test("an edited instance ID that another entry uses is flagged and held back fro
     screen.getByRole("button", { name: "instance.neon.import.failed.retry-none" })
   ).toBeDisabled();
   // An ID a created entry already holds collides the same way.
-  fireEvent.change(second, { target: { value: "neon-storefront-preview-0" } });
+  fireEvent.change(second, { target: { value: "neon-storefront-0" } });
   expect(second).toHaveAccessibleDescription(
     "instance.neon.sheet.id-duplicate"
   );
@@ -312,6 +314,7 @@ test("entries rejected by the instance limit share one explanation and need no c
   expect(
     screen.getByText("instance.neon.import.banner.finished-title")
   ).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveClass("bg-error/10");
 });
 
 test("another reason shows its structured wording and opens the row sheet", () => {
@@ -335,6 +338,7 @@ test("a rejected batch says why, and that nothing in it was created", () => {
     20: { state: "unsent" },
   });
   render(<Harness initial={run} />);
+  expect(screen.getByRole("alert")).toHaveClass("bg-error/10");
   expect(
     screen.getByText("instance.neon.import.banner.rejected-title")
   ).toBeVisible();
@@ -357,6 +361,7 @@ test("a rejected batch is still named once nothing is left to send", () => {
     0: { state: "failed", rejection: "unauthenticated", reason: "", message: "" },
   });
   render(<Harness initial={run} />);
+  expect(screen.getByRole("alert")).toHaveClass("bg-error/10");
   expect(
     screen.getByText("instance.neon.import.banner.rejected-title")
   ).toBeVisible();
@@ -371,6 +376,7 @@ test("a rejected batch is still named once nothing is left to send", () => {
 test("a pause with nothing left to send does not promise to wait for a continue", () => {
   const lost = { state: "unknown", unknownCause: "lost" } as const;
   const { unmount } = render(<Harness initial={fixture({ 0: lost })} />);
+  expect(screen.getByRole("alert")).toHaveClass("bg-warning/10");
   expect(screen.getByText(/banner.paused-note-all-sent/)).toBeVisible();
   unmount();
   render(<Harness initial={fixture({ 0: lost, 20: { state: "unsent" } })} />);
@@ -402,8 +408,8 @@ test("created entries are labeled Created with a link and their sync expectation
     screen.getByText('instance.neon.import.created.manual-help{"count":1}')
   ).toBeVisible();
   expect(
-    screen.getByRole("link", { name: /created.open.*storefront \/ preview-0/ })
-  ).toHaveAttribute("href", "/instances/neon-storefront-preview-0");
+    screen.getByRole("link", { name: /created.open.*storefront-0/ })
+  ).toHaveAttribute("href", "/instances/neon-storefront-0");
   expect(screen.queryByText(/ready|synchronized|download/i)).toBeNull();
   fireEvent.click(
     screen.getByRole("button", { name: /created.show-all.*"count":25/ })
@@ -417,6 +423,7 @@ test("states what happened after a stop", () => {
     20: { state: "unsent" },
   });
   render(<Harness initial={run} stopped />);
+  expect(screen.getByRole("alert")).toHaveClass("bg-warning/10");
   expect(screen.getByText("instance.neon.import.title.stopped")).toBeVisible();
   expect(
     screen.getByText(/banner.stopped-created.*stopped-unknown.*stopped-unsent/)

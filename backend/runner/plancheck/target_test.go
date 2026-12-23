@@ -34,6 +34,7 @@ func TestResolveDatabaseTarget(t *testing.T) {
 	}
 	for _, database := range []*store.DatabaseMessage{
 		{ProjectID: projectID, InstanceID: "workspace-instance", DatabaseName: "workspace-db", Metadata: &storepb.DatabaseMetadata{}},
+		{ProjectID: "project-b", InstanceID: "workspace-instance", DatabaseName: "moved-db", Metadata: &storepb.DatabaseMetadata{}},
 		{ProjectID: projectID, InstanceID: "project-instance", DatabaseName: "project-db", Metadata: &storepb.DatabaseMetadata{}},
 	} {
 		_, err := stores.UpsertDatabase(ctx, database)
@@ -60,6 +61,11 @@ func TestResolveDatabaseTarget(t *testing.T) {
 			databaseID: "project-db",
 		},
 		{
+			name:    "database moved to another project",
+			target:  common.FormatDatabase("workspace-instance", "moved-db"),
+			wantErr: `database "moved-db" not found in project "project-a"`,
+		},
+		{
 			name:    "project instance rejects workspace alias",
 			target:  common.FormatDatabase("project-instance", "project-db"),
 			wantErr: "must be addressed through its project",
@@ -78,7 +84,7 @@ func TestResolveDatabaseTarget(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			instance, database, err := ResolveDatabaseTarget(ctx, stores, tt.target)
+			instance, database, err := ResolveDatabaseTarget(ctx, stores, projectID, tt.target)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				require.Nil(t, instance)

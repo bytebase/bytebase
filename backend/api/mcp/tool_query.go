@@ -463,7 +463,7 @@ func queryFailure(results []queryResult, failed int, database string) *queryErro
 // maskedColumns pairs each masked column with its reason. Query aligns masked
 // with the columns by index and sends {} for an unmasked column, and the list
 // can be shorter than the columns, leaving the rest unmasked (doMaskResult in
-// backend/api/v1/query_result_masker.go).
+// backend/component/query/result_masker.go).
 func maskedColumns(columns []string, reasons []maskingReason) []MaskedColumn {
 	var masked []MaskedColumn
 	for i := range min(len(columns), len(reasons)) {

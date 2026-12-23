@@ -131,9 +131,7 @@ export function SQLEditorHeader() {
         return;
       }
 
-      void switchWorkspace(workspaceName, false, true).then(() => {
-        globalThis.location.assign(route.fullPath);
-      });
+      void switchWorkspace(workspaceName, route.fullPath);
     },
     [navigate, record, switchWorkspace, workspace?.name]
   );

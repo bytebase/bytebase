@@ -1,6 +1,12 @@
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { IStandaloneCodeEditor } from "@/components/monaco/types";
+import {
+  activeSQLEditorRef,
+  registerSQLEditorFocusTarget,
+  requestSQLEditorFocus,
+} from "./StandardPanel/state";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -18,6 +24,21 @@ const mocks = vi.hoisted(() => {
   };
   return {
     state,
+    project: "projects/sample",
+    tabs: {
+      currentTabId: "",
+      tabsById: new Map<string, { id: string; mode: string }>(),
+    },
+    app: {
+      serverInfo: { workspace: "workspaces/demo" },
+      currentUser: {
+        name: "users/member@example.com",
+        email: "member@example.com",
+        workspace: "workspaces/demo",
+      },
+    },
+    finalFocus: undefined as (() => boolean) | undefined,
+    openChangeComplete: undefined as ((open: boolean) => void) | undefined,
     setShowConnectionPanel,
     hasWorkspacePermissionV2: vi.fn(),
     routerPush: vi.fn(),
@@ -34,7 +55,7 @@ vi.mock("@/app/router", async (importOriginal) => ({
 }));
 
 vi.mock("@/modules/sql-editor/store", () => ({
-  useSQLEditorStore: (
+  useSQLEditorStore: Object.assign((
     selector: (s: {
       showConnectionPanel: boolean;
       setShowConnectionPanel: (v: boolean) => void;
@@ -43,7 +64,19 @@ vi.mock("@/modules/sql-editor/store", () => ({
     selector({
       showConnectionPanel: mocks.state.showConnectionPanel,
       setShowConnectionPanel: mocks.setShowConnectionPanel,
+    }), {
+      getState: () => ({ ...mocks.state, setShowConnectionPanel: mocks.setShowConnectionPanel }),
     }),
+}));
+
+vi.mock("@/modules/sql-editor/store/tab", () => ({
+  getSQLEditorTabsState: () => mocks.tabs,
+}));
+vi.mock("@/modules/sql-editor/store/editor", () => ({
+  getSQLEditorEditorState: () => ({ project: mocks.project }),
+}));
+vi.mock("@/stores/app", () => ({
+  useAppStore: { getState: () => mocks.app },
 }));
 
 vi.mock("@/utils", () => ({
@@ -55,12 +88,15 @@ vi.mock("@/components/ui/sheet", () => ({
     open,
     children,
     onOpenChange,
+    onOpenChangeComplete,
   }: {
     open: boolean;
     children: React.ReactNode;
     onOpenChange: (v: boolean) => void;
-  }) =>
-    open ? (
+    onOpenChangeComplete?: (v: boolean) => void;
+  }) => {
+    mocks.openChangeComplete = onOpenChangeComplete;
+    return open ? (
       <div data-testid="sheet" data-open="true">
         {children}
         <button
@@ -69,10 +105,12 @@ vi.mock("@/components/ui/sheet", () => ({
           onClick={() => onOpenChange(false)}
         />
       </div>
-    ) : null,
-  SheetContent: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
+    ) : null;
+  },
+  SheetContent: ({ children, finalFocus }: { children: React.ReactNode; finalFocus?: () => boolean }) => {
+    mocks.finalFocus = finalFocus;
+    return <div>{children}</div>;
+  },
   SheetHeader: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="sheet-header">{children}</div>
   ),
@@ -145,11 +183,119 @@ const renderIntoContainer = (element: ReactElement) => {
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.state.showConnectionPanel = false;
+  mocks.project = "projects/sample";
+  mocks.tabs.currentTabId = "";
+  mocks.tabs.tabsById.clear();
+  mocks.app.currentUser.email = "member@example.com";
+  mocks.finalFocus = undefined;
+  mocks.openChangeComplete = undefined;
   mocks.hasWorkspacePermissionV2.mockReturnValue(true);
   ({ ConnectionPanel } = await import("./ConnectionPanel"));
 });
 
+const focusCleanup: (() => void)[] = [];
+afterEach(() => {
+  requestSQLEditorFocus({ tabId: "discard", isCurrent: () => false });
+  for (const cleanup of focusCleanup.splice(0)) cleanup();
+  activeSQLEditorRef.value = undefined;
+});
+
+function mountFocusTarget(tabId = "draft") {
+  const node = document.createElement("div");
+  document.body.appendChild(node);
+  focusCleanup.push(() => node.remove());
+  const focus = vi.fn();
+  const editor = { getDomNode: () => node, focus } as unknown as IStandaloneCodeEditor;
+  activeSQLEditorRef.value = editor;
+  focusCleanup.push(registerSQLEditorFocusTarget(tabId, editor));
+  return focus;
+}
+
+function openDraftDrawer() {
+  mocks.tabs.currentTabId = "draft";
+  mocks.tabs.tabsById.set("draft", { id: "draft", mode: "SAVED_QUERY" });
+  mocks.state.showConnectionPanel = true;
+  const view = renderIntoContainer(<ConnectionPanel />);
+  view.render();
+  const close = () => {
+    mocks.state.showConnectionPanel = false;
+    view.render();
+    const restoreDefault = mocks.finalFocus?.();
+    act(() => mocks.openChangeComplete?.(false));
+    return restoreDefault;
+  };
+  return { ...view, close };
+}
+
 describe("ConnectionPanel", () => {
+  test("returns focus to the ready worksheet when the connection drawer closes", () => {
+    const view = openDraftDrawer();
+    try {
+      const focus = mountFocusTarget();
+      expect(view.close()).toBe(false);
+      expect(focus).toHaveBeenCalledOnce();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("returns focus after a connected worksheet's replacement Monaco mounts", () => {
+    const view = openDraftDrawer();
+    try {
+      expect(view.close()).toBe(false);
+      const focus = mountFocusTarget();
+      expect(focus).toHaveBeenCalledOnce();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test.each(["tab", "project", "actor", "reopened"])("does not focus after the drawer's %s scope changes", (changed) => {
+    const view = openDraftDrawer();
+    try {
+      mocks.state.showConnectionPanel = false;
+      view.render();
+      if (changed === "tab") mocks.tabs.currentTabId = "other";
+      if (changed === "project") mocks.project = "projects/other";
+      if (changed === "actor") mocks.app.currentUser.email = "other@example.com";
+      if (changed === "reopened") mocks.state.showConnectionPanel = true;
+      expect(mocks.finalFocus?.()).toBe(false);
+      act(() => mocks.openChangeComplete?.(false));
+      const focus = mountFocusTarget();
+      expect(focus).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("does not restore editor focus after the drawer owner unmounts", () => {
+    const view = openDraftDrawer();
+    mocks.state.showConnectionPanel = false;
+    view.render();
+    const finalFocus = mocks.finalFocus;
+    const openChangeComplete = mocks.openChangeComplete;
+    view.unmount();
+    expect(finalFocus?.()).toBe(false);
+    act(() => openChangeComplete?.(false));
+    const focus = mountFocusTarget();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  test("keeps the default focus fallback for non-worksheet connections", () => {
+    mocks.tabs.currentTabId = "admin";
+    mocks.tabs.tabsById.set("admin", { id: "admin", mode: "ADMIN" });
+    mocks.state.showConnectionPanel = true;
+    const view = renderIntoContainer(<ConnectionPanel />);
+    view.render();
+    try {
+      mocks.state.showConnectionPanel = false;
+      view.render();
+      expect(mocks.finalFocus?.()).toBe(true);
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("renders nothing when uiStore.showConnectionPanel is false", () => {
     mocks.state.showConnectionPanel = false;
     const { container, render, unmount } = renderIntoContainer(

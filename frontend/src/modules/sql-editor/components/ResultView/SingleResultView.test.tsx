@@ -2,10 +2,12 @@ import { create } from "@bufbuild/protobuf";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { Alert } from "@/components/ui/alert";
 import type { SQLEditorQueryParams } from "@/types";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import {
+  MaskingReasonSchema,
   QueryOption_ExplainFormat,
   QueryResult_QueryPlanSchema,
   QueryResultSchema,
@@ -106,41 +108,21 @@ vi.mock("@/components/monaco/MonacoEditor", () => ({
   },
 }));
 
-const { runQuery } = vi.hoisted(() => ({ runQuery: vi.fn() }));
+const { runQuery, handoffSqlEditorExecution } = vi.hoisted(() => ({
+  runQuery: vi.fn(),
+  handoffSqlEditorExecution: vi.fn(() => true),
+}));
 
 vi.mock("@/hooks/useExecuteSQL", () => ({
   useExecuteSQL: () => ({ runQuery }),
 }));
 
+vi.mock("@/modules/sql-editor/model/agentHandoff", () => ({
+  handoffSqlEditorExecution,
+}));
+
 vi.mock("@/lib/clipboard", () => ({
   writeTextToClipboard,
-}));
-
-vi.mock("@/components/ui/alert", () => ({
-  Alert: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock("@/components/ui/button", () => ({
-  Button: ({
-    children,
-    onClick,
-    disabled,
-    "aria-label": ariaLabel,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-    "aria-label"?: string;
-  }) => (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  ),
 }));
 
 vi.mock("@/components/ui/dropdown-menu", () => ({
@@ -203,7 +185,7 @@ vi.mock("@/modules/sql-editor/store/tab", () => ({
     selector({
       currentTabId: "tab-1",
       tabsById: new Map([
-        ["tab-1", { mode: "READ_ONLY", resultLayout: tabState.resultLayout }],
+        ["tab-1", { mode: "SAVED_QUERY", resultLayout: tabState.resultLayout }],
       ]),
       updateCurrentTab,
     }),
@@ -279,7 +261,7 @@ vi.mock("./EmptyView", () => ({
 }));
 
 vi.mock("./ErrorView", () => ({
-  ErrorView: () => <div data-testid="error-view" />,
+  ErrorView: ({ result }: { result: { error: string } }) => <Alert variant="error" data-testid="error-view">{result.error}</Alert>,
 }));
 
 vi.mock("./ResultStatusBar", () => ({
@@ -294,6 +276,7 @@ vi.mock("./QueryPlanResultView", () => ({
     loadPlan,
     estimated,
     disallowCopyingData,
+    onAnalyze,
   }: {
     rawPlan: string;
     initialPlan?: { source: string };
@@ -302,8 +285,10 @@ vi.mock("./QueryPlanResultView", () => ({
     >;
     estimated?: boolean;
     disallowCopyingData?: boolean;
+    onAnalyze?: (source: string, origin: "execution" | "on-demand") => void;
   }) => {
     const [plan, setPlan] = useState(initialPlan);
+    const source = plan?.source || rawPlan;
     return (
       <div
         data-testid="query-plan-result"
@@ -318,6 +303,11 @@ vi.mock("./QueryPlanResultView", () => ({
             onClick={() => void loadPlan().then(setPlan)}
           >
             common.plan
+          </button>
+        ) : null}
+        {onAnalyze && source ? (
+          <button type="button" onClick={() => onAnalyze(source, plan !== initialPlan || estimated ? "on-demand" : "execution")}>
+            analyze
           </button>
         ) : null}
       </div>
@@ -337,6 +327,7 @@ vi.mock("./VirtualDataTable", () => ({
   VirtualDataTable: ({
     rows,
     columns,
+    getMaskingReason,
   }: {
     rows: Array<{
       item: {
@@ -344,6 +335,7 @@ vi.mock("./VirtualDataTable", () => ({
       };
     }>;
     columns: Array<{ name: string }>;
+    getMaskingReason?: (index: number) => { context: string } | undefined;
   }) => (
     <div data-testid="result-table">
       {columns.map((column) => column.name).join(",")}
@@ -351,6 +343,14 @@ vi.mock("./VirtualDataTable", () => ({
         .flatMap((row) => row.item.values)
         .map((value) => String(value.kind.value ?? ""))
         .join(",")}
+      {columns.map((column, index) => {
+        const reason = getMaskingReason?.(index);
+        return reason ? (
+          <span key={column.name} data-testid={`masked-${column.name}`}>
+            {reason.context}
+          </span>
+        ) : null;
+      })}
     </div>
   ),
 }));
@@ -404,6 +404,50 @@ describe("SingleResultView document view", () => {
     writeTextToClipboard.mockClear();
   });
 
+  test("does not nest another alert around a partially failed result's ErrorView", () => {
+    const result = documentResult();
+    result.error = "Synthetic statement failure";
+    const { container } = render(<SingleResultView disallowCopyingData={false} params={{ ...params, engine: Engine.POSTGRES }} database={databaseForEngine(Engine.POSTGRES)} result={result} showExport={false} />);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(result.error);
+    expect(container.querySelector('[role="alert"] [role="alert"]')).toBeNull();
+    expect(screen.getByTestId("result-table")).toBeInTheDocument();
+  });
+
+  test("keeps export recovery outside the non-wrapping result toolbar", () => {
+    const { container } = render(
+      <SingleResultView
+        disallowCopyingData={false}
+        params={{ ...params, engine: Engine.POSTGRES }}
+        database={databaseForEngine(Engine.POSTGRES)}
+        result={documentResult()}
+        showExport={false}
+        exportGrantError={<div role="alert">Export lookup failed</div>}
+      />
+    );
+    const toolbar = container.querySelector(".result-toolbar");
+    expect(toolbar).not.toBeNull();
+    expect(toolbar?.previousElementSibling).toBe(screen.getByRole("alert"));
+    expect(screen.getByTestId("result-table").parentElement).toHaveClass("min-h-32");
+  });
+
+  test("preserves the JSON viewport when tabs own the export alert", () => {
+    render(
+      <SingleResultView
+        disallowCopyingData={false}
+        params={{ ...params, engine: Engine.MONGODB }}
+        database={databaseForEngine(Engine.MONGODB)}
+        result={documentResult()}
+        showExport={false}
+        exportGrantErrorInTabs
+      />
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "sql-editor.json-view" })
+    ).toHaveClass("min-h-32");
+  });
+
   test.each([Engine.COSMOSDB, Engine.MONGODB])(
     "defaults %s results to native JSON and switches to the table",
     (engine) => {
@@ -419,9 +463,12 @@ describe("SingleResultView document view", () => {
 
       expect(screen.getByText("sql-editor.table-view")).toBeInTheDocument();
       expect(screen.getByText("sql-editor.json-view")).toBeInTheDocument();
+      expect(screen.getByRole("radiogroup", {
+        name: "sql-editor.result-view-mode",
+      })).toHaveClass("min-h-7", "flex-nowrap");
       expect(
         screen.getByText("sql-editor.json-view").closest("label")
-      ).toHaveClass("bg-accent/10", "text-accent");
+      ).toHaveClass("bg-selected", "text-selected-text");
       expect(
         screen.getByText("sql-editor.json-view").closest("label")
       ).not.toHaveClass("bg-accent", "text-accent-text");
@@ -671,6 +718,7 @@ const textPlanResult = (statement: string) =>
 describe("SingleResultView explain visualizer", () => {
   beforeEach(() => {
     runQuery.mockReset();
+    handoffSqlEditorExecution.mockClear();
   });
 
   test("PostgreSQL asks for the JSON plan instead of reusing the text plan", async () => {
@@ -940,6 +988,73 @@ describe("SingleResultView explain visualizer", () => {
 
     expect(runQuery).not.toHaveBeenCalled();
     expect(screen.getByTestId("inline-plan")).toHaveTextContent(plan);
+  });
+
+  test("hands off rendered execution plan evidence without executing SQL", () => {
+    updateCurrentTab.mockClear();
+    const source = '[{"Plan":{"Node Type":"Result"}}]';
+    const database = databaseForEngine(Engine.POSTGRES);
+    const submitted = {
+      ...params,
+      engine: Engine.POSTGRES,
+      statement: "EXPLAIN (ANALYZE, FORMAT JSON) SELECT 1 LIMIT 7",
+    };
+    const result = create(QueryResultSchema, {
+      columnNames: ["QUERY PLAN"],
+      statement: "EXPLAIN (ANALYZE, FORMAT JSON) SELECT 1 LIMIT 7",
+      queryPlan: create(QueryResult_QueryPlanSchema, {
+        format: QueryOption_ExplainFormat.JSON,
+        executed: true,
+      }),
+      rows: [create(QueryRowSchema, {
+        values: [create(RowValueSchema, { kind: { case: "stringValue", value: source } })],
+      })],
+    });
+    const execution = { id: "execution", beginTimestampMS: 123 };
+    render(
+      <SingleResultView
+        disallowCopyingData={false}
+        params={submitted}
+        database={database}
+        result={result}
+        execution={execution}
+        showExport={false}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "analyze" }));
+
+    expect(handoffSqlEditorExecution).toHaveBeenCalledExactlyOnceWith(
+      {
+        kind: "execution-plan",
+        database,
+        params: submitted,
+        execution,
+        result,
+        resultIndex: 0,
+        resultCount: 1,
+        plan: { source, origin: "execution", executed: true, format: "JSON" },
+      },
+      "sql-editor.agent.plan-prompt"
+    );
+    expect(runQuery).not.toHaveBeenCalled();
+    expect(updateCurrentTab).not.toHaveBeenCalled();
+  });
+
+  test.each([false, true])("keeps analysis absent with missing execution or copy protection (%s)", (disallowCopyingData) => {
+    render(
+      <SingleResultView
+        disallowCopyingData={disallowCopyingData}
+        params={{ ...params, engine: Engine.POSTGRES }}
+        database={databaseForEngine(Engine.POSTGRES)}
+        result={textPlanResult("EXPLAIN SELECT 1")}
+        execution={disallowCopyingData ? { id: "execution" } : undefined}
+        showExport={false}
+      />
+    );
+
+    expect(screen.getByTestId("query-plan-result")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "analyze" })).toBeNull();
   });
 
   test("does not offer a re-explain after the plan executed the query", () => {
@@ -1241,6 +1356,16 @@ describe("SingleResultView plan view", () => {
     expect(runQuery).not.toHaveBeenCalled();
   });
 
+  test("keeps the bordered view selector aligned with compact toolbar commands", () => {
+    renderRows(Engine.POSTGRES);
+
+    expect(screen.getByRole("radiogroup", {
+      name: "sql-editor.result-view-mode",
+    })).toHaveClass("min-h-7", "flex-nowrap");
+    expect(screen.getByRole("button", { name: "common.copy-all" })).toHaveClass("h-7");
+    expect(screen.getByRole("button", { name: "common.copy-format" })).toHaveClass("h-7");
+  });
+
   test("offers Plan beside Table and Vertical and shows the plan in place", () => {
     renderRows(Engine.POSTGRES);
 
@@ -1303,5 +1428,63 @@ describe("SingleResultView plan view", () => {
     expect(
       screen.getByRole("radio", { name: "sql-editor.table-view" })
     ).toHaveAttribute("aria-checked", "true");
+  });
+});
+
+describe("SingleResultView masking indicators", () => {
+  test("marks every masked column, including ones masked without a semantic type", () => {
+    const columnNames = ["email", "phone", "full_name", "id"];
+    const result = create(QueryResultSchema, {
+      columnNames,
+      columnTypeNames: columnNames.map(() => "TEXT"),
+      rows: [
+        create(QueryRowSchema, {
+          values: columnNames.map(() =>
+            create(RowValueSchema, {
+              kind: { case: "stringValue", value: "******" },
+            })
+          ),
+        }),
+      ],
+      masked: [
+        create(MaskingReasonSchema, {
+          semanticTypeId: "email",
+          semanticTypeTitle: "Email",
+          algorithm: "Partial mask",
+          context: "Column-level semantic type: prod.main.public.users.email",
+        }),
+        create(MaskingReasonSchema, {
+          maskingRuleId: "rule-1",
+          algorithm: "Full mask",
+          context: "Global masking rule: Mask phone numbers",
+        }),
+        create(MaskingReasonSchema, {
+          algorithm: "Full mask",
+          context: "Multiple source columns",
+        }),
+        create(MaskingReasonSchema, {}),
+      ],
+    });
+
+    render(
+      <SingleResultView
+        disallowCopyingData={false}
+        params={{ ...params, engine: Engine.POSTGRES }}
+        database={databaseForEngine(Engine.POSTGRES)}
+        result={result}
+        showExport={false}
+      />
+    );
+
+    expect(screen.getByTestId("masked-email")).toHaveTextContent(
+      "Column-level semantic type: prod.main.public.users.email"
+    );
+    expect(screen.getByTestId("masked-phone")).toHaveTextContent(
+      "Global masking rule: Mask phone numbers"
+    );
+    expect(screen.getByTestId("masked-full_name")).toHaveTextContent(
+      "Multiple source columns"
+    );
+    expect(screen.queryByTestId("masked-id")).not.toBeInTheDocument();
   });
 });

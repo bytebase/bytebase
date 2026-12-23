@@ -67,15 +67,18 @@ export function AgentMentionTextarea({
 
   useEffect(() => {
     const textarea = textareaRef.current;
-    if (
-      !textarea ||
-      mentions.length === 0 ||
+    if (!textarea || mentions.length === 0) return;
+    const observer =
       typeof ResizeObserver === "undefined"
-    )
-      return;
-    const observer = new ResizeObserver(syncMirror);
-    observer.observe(textarea);
-    return () => observer.disconnect();
+        ? null
+        : new ResizeObserver(syncMirror);
+    observer?.observe(textarea);
+    // A font swap can rewrap text inside a height-capped composer without resizing it.
+    document.fonts?.addEventListener("loadingdone", syncMirror);
+    return () => {
+      observer?.disconnect();
+      document.fonts?.removeEventListener("loadingdone", syncMirror);
+    };
   }, [mentions.length, syncMirror, textareaRef]);
 
   return (

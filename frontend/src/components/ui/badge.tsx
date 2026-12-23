@@ -1,14 +1,18 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
+import { typography } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-x-1 rounded-xs border border-transparent font-medium",
+  [
+    "inline-flex items-center gap-x-1 rounded-xs border border-transparent",
+    typography.groupLabel,
+  ],
   {
     variants: {
       size: {
-        xs: "px-1.5 py-0.5 text-xs",
-        sm: "h-7 px-2 text-sm",
+        xs: "px-1.5 py-0.5",
+        sm: "h-7 px-2",
       },
       variant: {
         default: "bg-control-bg text-control",

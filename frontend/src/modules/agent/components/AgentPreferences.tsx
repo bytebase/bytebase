@@ -1,6 +1,7 @@
 import { RotateCcw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   FormControlGroup,
@@ -11,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { Switch } from "@/components/ui/switch";
 import { formatTokenLimit, parseTokenLimit } from "../logic/tokenLimit";
 import { useAgentStore } from "../store/agent";
@@ -58,7 +60,7 @@ export function AgentPreferences() {
     >
       <div className="mx-auto w-full max-w-172 px-4 pt-2 pb-4 @min-[540px]/agent-preferences:px-6 @min-[540px]/agent-preferences:pb-6">
         <header className="flex min-w-0 flex-col gap-2 py-6">
-          <h3 id={`${id}-title`} className="text-2xl font-bold text-main">
+          <h3 id={`${id}-title`} className="text-lg font-semibold text-main">
             {t("agent.preferences.title")}
           </h3>
           <p className="text-sm text-control-light">
@@ -199,13 +201,17 @@ export function AgentPreferences() {
               render={
                 <Button
                   ref={resetTriggerRef}
-                  appearance="secondary"
+                  appearance="outline"
                   size="sm"
-                  className="-ml-2 text-control-light pointer-coarse:min-h-11"
+                  className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
                 />
               }
             >
-              <RotateCcw className="size-4" aria-hidden="true" />
+              <RotateCcw
+                size={agentControlIconSize.compactLabel}
+                className="shrink-0"
+                aria-hidden="true"
+              />
               {t("agent.preferences.reset")}
             </AgentPopoverTrigger>
             <AgentPopoverContent
@@ -218,16 +224,18 @@ export function AgentPreferences() {
               <AgentPopoverTitle className="mb-3 font-normal">
                 {t("agent.preferences.reset-confirmation")}
               </AgentPopoverTitle>
-              <div className="flex justify-end gap-2">
+              <div className="flex min-w-0 flex-wrap justify-end gap-2">
                 <Button
                   appearance="outline"
-                  size="sm"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   onClick={() => setResetOpen(false)}
                 >
                   {t("common.cancel")}
                 </Button>
                 <Button
-                  size="sm"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   onClick={() => {
                     setResetOpen(false);
                     useAgentStore.getState().resetPreferences();
@@ -244,7 +252,9 @@ export function AgentPreferences() {
             </AgentPopoverContent>
           </AgentPopover>
           {storageError && (
-            <FormError>{t("agent.preferences.storage-failed")}</FormError>
+            <Alert variant="error">
+              {t("agent.preferences.storage-failed")}
+            </Alert>
           )}
         </div>
       </div>

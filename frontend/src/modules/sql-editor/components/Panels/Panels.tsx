@@ -1,4 +1,3 @@
-import { ShieldAlert } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
@@ -82,7 +81,6 @@ export function Panels() {
     }
     return (
       <Alert variant="error" className="m-2" key={`no-permission-${tab.id}`}>
-        <ShieldAlert className="size-5 shrink-0 mt-0.5" />
         <div>{t("database.access-denied")}</div>
       </Alert>
     );

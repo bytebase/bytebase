@@ -35,7 +35,7 @@ import {
   PROJECT_V1_ROUTE_WORKLOAD_IDENTITIES,
 } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useRecentVisit } from "@/hooks/useRecentVisit";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
@@ -76,7 +76,7 @@ function getItemClass(item: SidebarItem, currentRouteName: string): string[] {
       matchesRoute(route, currentRouteName)
     );
   if (isActive) {
-    return ["router-link-active", "bg-link-hover"];
+    return ["router-link-active", "bg-link-hover", "font-medium"];
   }
   return [];
 }
@@ -265,10 +265,14 @@ function filterSidebarList(items: SidebarItem[]): SidebarItem[] {
 // Component
 // ---------------------------------------------------------------------------
 
-const parentRouteClass =
-  "group flex w-full items-center px-4 py-1.5 leading-normal font-medium rounded-xs text-main outline-item whitespace-nowrap text-sm!";
+const parentRouteClass = buttonVariants({
+  appearance: "secondary",
+  size: "md",
+  className:
+    "group w-full shrink-0 justify-start text-left font-normal text-main hover:bg-link-hover",
+});
 const childRouteClass =
-  "group flex w-full items-center pl-11 pr-4 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap";
+  "group flex w-full items-center pl-9 pr-3 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap font-normal text-control";
 
 export function ProjectSidebar() {
   const { t } = useTranslation();
@@ -390,11 +394,16 @@ export function ProjectSidebar() {
                   name: child.path,
                   params: { projectId },
                 }}
-                className={`${childRouteClass} cursor-pointer no-underline text-inherit ${classes.join(" ")}`}
+                className={cn(
+                  childRouteClass,
+                  "cursor-pointer no-underline",
+                  classes
+                )}
                 aria-current={classes.length > 0 ? "page" : undefined}
+                title={child.title}
                 onClick={() => recordItemVisit(child.path!)}
               >
-                {child.title}
+                <span className="truncate">{child.title}</span>
               </RouterLink>
             );
           }
@@ -420,12 +429,18 @@ export function ProjectSidebar() {
             name: item.path,
             params: { projectId },
           }}
-          className={`${parentRouteClass} cursor-pointer no-underline text-inherit ${classes.join(" ")}`}
+          className={cn(parentRouteClass, "no-underline", classes)}
           aria-current={classes.length > 0 ? "page" : undefined}
+          title={item.title}
           onClick={() => recordItemVisit(item.path!)}
         >
-          {Icon && <Icon className="mr-2 w-5 h-5 text-control-light" />}
-          {item.title}
+          {Icon && (
+            <Icon
+              className="size-4 shrink-0 text-control-light"
+              aria-hidden="true"
+            />
+          )}
+          <span className="truncate">{item.title}</span>
         </RouterLink>
       );
     }
@@ -438,7 +453,7 @@ export function ProjectSidebar() {
           type="button"
           size="md"
           appearance="secondary"
-          className={cn("w-full justify-start text-left text-main", classes)}
+          className={cn(parentRouteClass, classes)}
           title={item.title}
           aria-expanded={isExpanded}
           onClick={() => onGroupClick(item, key)}

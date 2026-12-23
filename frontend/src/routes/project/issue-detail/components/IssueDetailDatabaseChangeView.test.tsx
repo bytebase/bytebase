@@ -150,7 +150,8 @@ type IssueDetailDatabaseChangeViewComponent =
   typeof import("./IssueDetailDatabaseChangeView").IssueDetailDatabaseChangeView;
 let IssueDetailDatabaseChangeView: IssueDetailDatabaseChangeViewComponent;
 
-vi.mock("lucide-react", () => ({
+vi.mock("lucide-react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("lucide-react")>()),
   ChevronRight: mocks.ChevronRight,
   ExternalLink: mocks.ExternalLink,
   FolderTree: mocks.FolderTree,
@@ -283,7 +284,9 @@ vi.mock("@/utils/v1/databaseGroup", () => ({
 
 vi.mock("@/utils/v1/instance", () => ({
   BACKUP_AVAILABLE_ENGINES: [],
+  ISOLATION_LEVELS: [],
   instanceV1SupportsTransactionMode: mocks.instanceV1SupportsTransactionMode,
+  isolationLevelsForEngines: () => [],
 }));
 
 vi.mock("@/utils/v1/issue/plan", () => ({
@@ -398,6 +401,25 @@ beforeEach(async () => {
 });
 
 describe("IssueDetailDatabaseChangeView", () => {
+  test("uses a neutral shared warning for databases without an environment", async () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <IssueDetailDatabaseChangeView onSelectedSpecIdChange={mocks.onSelectedSpecIdChange} selectedSpecId="spec-1" />
+    );
+    render();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const warning = container.querySelector('[role="alert"]');
+    expect(warning?.textContent).toContain("plan.targets.non-env-warning.one");
+    expect(warning?.classList.contains("text-main")).toBe(true);
+    expect(warning?.classList.contains("text-warning")).toBe(false);
+    expect(warning?.classList.contains("px-4")).toBe(true);
+    expect(warning?.classList.contains("py-3")).toBe(true);
+    expect(warning?.querySelectorAll("svg")).toHaveLength(1);
+    unmount();
+  });
+
   test("renders a database change issue without entering an update loop", () => {
     const { render, unmount } = renderIntoContainer(
       <IssueDetailDatabaseChangeView

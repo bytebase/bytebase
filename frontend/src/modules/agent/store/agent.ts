@@ -31,6 +31,7 @@ import {
   agentApiExecutionEvidence,
   isAgentApiEvidenceForEnvelope,
 } from "../logic/apiExecution";
+import { normalizeApprovalReviewerFlow } from "../logic/approvalPageContext";
 import { parseCallApiResult } from "../logic/callApiResult";
 import {
   createAgentChatProtection,
@@ -42,6 +43,7 @@ import {
   normalizeAgentDiagnosticCapability,
   sameAgentDiagnosticCapability,
 } from "../logic/diagnosticCapability";
+import type { DraftHandoffFailure } from "../logic/draftHandoffError";
 import type {
   AgentExpressionDraftMode,
   AgentExpressionDraftTarget,
@@ -215,6 +217,8 @@ export interface PersistedAgentState {
 }
 
 interface CreateChatOptions {
+  approvalReviewerLookup?: true;
+  approvalReviewerFlow?: AgentChat["approvalReviewerFlow"];
   page?: AgentChatSnapshot;
   context?: string;
   workspaceName?: string;
@@ -311,6 +315,17 @@ const createChatRecord = (options: CreateChatOptions = {}): AgentChat => {
     requiresAIConfiguration: false,
     interrupted: false,
     runId: null,
+    ...(options.approvalReviewerLookup ||
+    options.approvalReviewerFlow !== undefined
+      ? { approvalReviewerLookup: true }
+      : {}),
+    ...(options.approvalReviewerFlow !== undefined
+      ? {
+          approvalReviewerFlow: normalizeApprovalReviewerFlow(
+            options.approvalReviewerFlow
+          ),
+        }
+      : {}),
     ...(capability ? { capability } : {}),
   };
 };
@@ -507,6 +522,7 @@ const restorePromotedFollowUp = (
 };
 
 type DraftHandoffKind =
+  | "draft-approval-rule"
   | "draft-masking-rule"
   | "draft-masking-exemption"
   | "draft-semantic-type";
@@ -528,7 +544,9 @@ const normalizeDraftHandoff = (
     ? {
         draftId: receipt.draftId,
         outcome: receipt.outcome,
-        ...(kind !== "draft-masking-rule" && receipt.created === true
+        ...((kind === "draft-masking-exemption" ||
+          kind === "draft-semantic-type") &&
+        receipt.created === true
           ? { created: true as const }
           : {}),
       }
@@ -538,12 +556,14 @@ const actionReceiptMatchesChat = (
   receipt: AgentActionReceipt,
   chat: Pick<AgentChat, "workspaceName" | "context"> | undefined
 ) =>
-  receipt.kind === "masking-rule" && chat?.workspaceName
-    ? receipt.policy === `${chat.workspaceName}/policies/MASKING_RULE`
-    : receipt.kind === "masking-exemption" &&
-        chat?.context?.startsWith("projects/")
-      ? receipt.policy === `${chat.context}/policies/MASKING_EXEMPTION`
-      : true;
+  receipt.kind === "approval-rule"
+    ? receipt.workspaceName === chat?.workspaceName
+    : receipt.kind === "masking-rule" && chat?.workspaceName
+      ? receipt.policy === `${chat.workspaceName}/policies/MASKING_RULE`
+      : receipt.kind === "masking-exemption" &&
+          chat?.context?.startsWith("projects/")
+        ? receipt.policy === `${chat.context}/policies/MASKING_EXEMPTION`
+        : true;
 
 const normalizeMessage = (
   raw: unknown,
@@ -660,6 +680,12 @@ const normalizeMessage = (
           maskingRuleDraftHandoff: normalizeDraftHandoff(
             metadata.maskingRuleDraftHandoff,
             "draft-masking-rule",
+            message.role,
+            actions
+          ),
+          approvalRuleDraftHandoff: normalizeDraftHandoff(
+            metadata.approvalRuleDraftHandoff,
+            "draft-approval-rule",
             message.role,
             actions
           ),
@@ -806,6 +832,18 @@ const normalizePendingAsk = (
   const defaultResource = normalizeAgentResourceReference(
     pendingAsk.defaultResource
   );
+  const projectInput =
+    pendingAsk.inputResourceKind === "project" &&
+    (pendingAsk.kind === undefined || pendingAsk.kind === "input") &&
+    pendingAsk.options === undefined &&
+    pendingAsk.defaultValue === undefined &&
+    pendingAsk.defaultResource === undefined &&
+    pendingAsk.resourceProject === undefined &&
+    pendingAsk.apiPermission === undefined &&
+    (pendingAsk.resourceKind === undefined ||
+      pendingAsk.resourceKind === "none") &&
+    pendingAsk.confirmLabel === undefined &&
+    pendingAsk.cancelLabel === undefined;
   const hasBoundDefault =
     kind === "input" &&
     defaultResource?.kind === "database" &&
@@ -828,6 +866,7 @@ const normalizePendingAsk = (
     toolCallId: pendingAsk.toolCallId,
     prompt: pendingAsk.prompt,
     kind,
+    ...(projectInput ? { inputResourceKind: "project" as const } : {}),
     ...(resourceProject ? { resourceProject } : {}),
     ...(kind === "confirm" &&
     typeof apiPermission?.actionId === "string" &&
@@ -968,6 +1007,19 @@ const normalizeChat = (raw: unknown): AgentChat => {
       chat.runMode === "read-only" || chat.runMode === "default"
         ? chat.runMode
         : undefined,
+    ...(chat.approvalReviewerLookup !== undefined ||
+    chat.approvalReviewerFlow !== undefined ||
+    chat.approvalReviewerEditor !== undefined
+      ? { approvalReviewerLookup: true }
+      : {}),
+    ...(chat.approvalReviewerFlow !== undefined ||
+    chat.approvalReviewerEditor !== undefined
+      ? {
+          approvalReviewerFlow: normalizeApprovalReviewerFlow(
+            chat.approvalReviewerFlow
+          ),
+        }
+      : {}),
     ...(chat.capability !== undefined
       ? { capability: normalizeAgentDiagnosticCapability(chat.capability) }
       : {}),
@@ -1524,6 +1576,16 @@ export interface AgentState {
   userEmail: string | null;
   chats: AgentChat[];
   messagesByChatId: Record<string, AgentMessage[]>;
+  // Volatile feedback survives response remounts without entering chat history.
+  draftActionFailuresByChatId: Record<
+    string,
+    Record<string, DraftHandoffFailure>
+  >;
+  setDraftActionFailure: (
+    chatId: string,
+    key: string,
+    failure?: DraftHandoffFailure
+  ) => void;
   pendingAskByChatId: Record<string, AgentPendingAsk>;
   draftsByChatId: Record<string, AgentDraft>;
   landingDraft: AgentDraft;
@@ -1646,6 +1708,7 @@ export interface AgentState {
     outcome: "opened" | "applied"
   ) => AgentMessage | null;
   recordMaskingExemptionDraftHandoff: AgentState["recordMaskingRuleDraftHandoff"];
+  recordApprovalRuleDraftHandoff: AgentState["recordMaskingRuleDraftHandoff"];
   recordSemanticTypeDraftHandoff: (
     chatId: string,
     messageId: string,
@@ -2373,6 +2436,7 @@ const mergeDraftHandoffs = (
     return message;
   let metadata = message.metadata;
   for (const [key, kind] of [
+    ["approvalRuleDraftHandoff", "draft-approval-rule"],
     ["maskingRuleDraftHandoff", "draft-masking-rule"],
     ["maskingExemptionDraftHandoff", "draft-masking-exemption"],
     ["semanticTypeDraftHandoff", "draft-semantic-type"],
@@ -2474,6 +2538,7 @@ const chatExecution = (state: PersistedAgentState, chat: AgentChat) => {
         if (!message.metadata) return message;
         const {
           maskingRuleDraftHandoff: _ruleReceipt,
+          approvalRuleDraftHandoff: _approvalReceipt,
           maskingExemptionDraftHandoff: _exemptionReceipt,
           semanticTypeDraftHandoff: _typeReceipt,
           submittedAccessGrants: _accessGrantReceipts,
@@ -2606,6 +2671,28 @@ const rebasePersistedChanges = (
     }
     if (current?.capability || incoming?.capability) {
       chat.capability = current?.capability ?? incoming?.capability;
+    }
+    if (current?.approvalReviewerLookup || incoming?.approvalReviewerLookup) {
+      chat.approvalReviewerLookup = true;
+    }
+    if (
+      current?.approvalReviewerFlow !== undefined ||
+      incoming?.approvalReviewerFlow !== undefined
+    ) {
+      chat.approvalReviewerLookup = true;
+      chat.approvalReviewerFlow =
+        current?.approvalReviewerFlow !== undefined &&
+        incoming?.approvalReviewerFlow !== undefined &&
+        !samePersistedValue(
+          current.approvalReviewerFlow,
+          incoming.approvalReviewerFlow
+        )
+          ? null
+          : normalizeApprovalReviewerFlow(
+              current?.approvalReviewerFlow !== undefined
+                ? current.approvalReviewerFlow
+                : incoming?.approvalReviewerFlow
+            );
     }
     if (current && incoming && previous) {
       for (const key of [
@@ -2841,8 +2928,14 @@ export const createAgentStore = () => {
       };
 
       const recordMaskingDraftHandoff = (
-        kind: "draft-masking-rule" | "draft-masking-exemption",
-        key: "maskingRuleDraftHandoff" | "maskingExemptionDraftHandoff",
+        kind:
+          | "draft-masking-rule"
+          | "draft-masking-exemption"
+          | "draft-approval-rule",
+        key:
+          | "maskingRuleDraftHandoff"
+          | "maskingExemptionDraftHandoff"
+          | "approvalRuleDraftHandoff",
         chatId: string,
         messageId: string,
         draftId: string,
@@ -2928,6 +3021,7 @@ export const createAgentStore = () => {
         userEmail: null,
         chats: initial.chats,
         messagesByChatId: initial.messagesByChatId,
+        draftActionFailuresByChatId: {},
         pendingAskByChatId: initial.pendingAskByChatId,
         draftsByChatId: initial.draftsByChatId,
         landingDraft: { text: "" },
@@ -3459,6 +3553,7 @@ export const createAgentStore = () => {
 
           const isReusable = (chat: AgentChat) =>
             !chat.legacySqlImport &&
+            !chat.approvalReviewerLookup &&
             !chat.archived &&
             !get().remoteBusyChatIds[chat.id] &&
             chat.capability === undefined &&
@@ -3704,6 +3799,7 @@ export const createAgentStore = () => {
           set((state) => {
             state.chats = state.chats.filter((c) => c.id !== chatId);
             delete state.messagesByChatId[chatId];
+            delete state.draftActionFailuresByChatId[chatId];
             delete state.pendingAskByChatId[chatId];
             delete state.draftsByChatId[chatId];
             delete state.abortControllersByChatId[chatId];
@@ -3763,6 +3859,7 @@ export const createAgentStore = () => {
             );
             for (const chatId of deletedChatIds) {
               delete state.messagesByChatId[chatId];
+              delete state.draftActionFailuresByChatId[chatId];
               delete state.pendingAskByChatId[chatId];
               delete state.draftsByChatId[chatId];
               delete state.abortControllersByChatId[chatId];
@@ -3788,6 +3885,39 @@ export const createAgentStore = () => {
             }
           });
           return deletedCount;
+        },
+
+        setDraftActionFailure: (chatId, key, failure) => {
+          const state = get();
+          const scope = currentScopeKey(state);
+          const chat = _getChat(chatId);
+          if (
+            !scope ||
+            !ownsApiScope(state, scope) ||
+            !chat ||
+            chat.archived ||
+            chat.legacySqlImport ||
+            (chat.workspaceName &&
+              chat.workspaceName !== state.workspaceName) ||
+            !key ||
+            (failure !== undefined &&
+              failure !== "blocked" &&
+              failure !== "retryable") ||
+            state.draftActionFailuresByChatId[chatId]?.[key] === failure
+          )
+            return;
+          set((draft) => {
+            if (failure) {
+              draft.draftActionFailuresByChatId[chatId] ??= {};
+              draft.draftActionFailuresByChatId[chatId][key] = failure;
+            } else {
+              const entries = draft.draftActionFailuresByChatId[chatId];
+              if (!entries) return;
+              delete entries[key];
+              if (!Object.keys(entries).length)
+                delete draft.draftActionFailuresByChatId[chatId];
+            }
+          });
         },
 
         setSqlFixSource: (chatId, source) => {
@@ -4170,6 +4300,15 @@ export const createAgentStore = () => {
             ) ?? null
           );
         },
+        recordApprovalRuleDraftHandoff: (chatId, messageId, draftId, outcome) =>
+          recordMaskingDraftHandoff(
+            "draft-approval-rule",
+            "approvalRuleDraftHandoff",
+            chatId,
+            messageId,
+            draftId,
+            outcome
+          ),
         recordMaskingRuleDraftHandoff: (chatId, messageId, draftId, outcome) =>
           recordMaskingDraftHandoff(
             "draft-masking-rule",
@@ -5422,6 +5561,7 @@ export const createAgentStore = () => {
               draft.chats = empty.chats;
               draft.legacySqlSourceIds = undefined;
               draft.messagesByChatId = empty.messagesByChatId;
+              draft.draftActionFailuresByChatId = {};
               draft.pendingAskByChatId = empty.pendingAskByChatId;
               draft.draftsByChatId = empty.draftsByChatId;
               draft.landingDraft = { text: "" };
@@ -5551,6 +5691,7 @@ export const createAgentStore = () => {
             draft.chats = persistedState.chats;
             draft.legacySqlSourceIds = persistedState.legacySqlSourceIds;
             draft.messagesByChatId = persistedState.messagesByChatId;
+            draft.draftActionFailuresByChatId = {};
             draft.pendingAskByChatId = persistedState.pendingAskByChatId;
             draft.draftsByChatId = persistedState.draftsByChatId;
             draft.landingDraft = { text: "" };
@@ -5693,6 +5834,7 @@ export const createAgentStore = () => {
           const state = ensureCurrentChat(
             loadedState ?? createEmptyPersistedState()
           );
+          const chatIds = new Set(state.chats.map((chat) => chat.id));
           snapshotsByScope.set(key, state);
           storageSnapshotsByScope.delete(key);
           lastSerializedByScope.delete(key);
@@ -5701,6 +5843,9 @@ export const createAgentStore = () => {
             if (serialized) lastSerializedByScope.set(key, serialized);
           }
           set((draft) => {
+            for (const chatId of Object.keys(draft.draftActionFailuresByChatId))
+              if (!chatIds.has(chatId))
+                delete draft.draftActionFailuresByChatId[chatId];
             draft.chats = state.chats;
             draft.legacySqlSourceIds = state.legacySqlSourceIds;
             draft.messagesByChatId = state.messagesByChatId;
@@ -6685,6 +6830,9 @@ export const createAgentStore = () => {
     applyingSnapshot = true;
     try {
       store.setState((draft) => {
+        for (const chatId of Object.keys(draft.draftActionFailuresByChatId))
+          if (!ids.has(chatId) || chatId === reclamation?.resetChatId)
+            delete draft.draftActionFailuresByChatId[chatId];
         if (
           !samePersistedValue(
             draft.legacySqlSourceIds,

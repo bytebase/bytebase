@@ -9,14 +9,8 @@ import {
   ProjectPageToolbar,
 } from "@/components/ProjectPageLayout";
 import { RoleSelect } from "@/components/RoleSelect";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
@@ -27,6 +21,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { copyControlIconSize } from "@/components/ui/styles.stylex";
 import {
   Table,
   TableBody,
@@ -42,6 +37,7 @@ import {
 import { PagedTableFooter, usePagedData } from "@/hooks/usePagedData";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { writeTextToClipboard } from "@/lib/clipboard";
+import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { projectNamePrefix } from "@/stores/modules/v1/common";
@@ -123,7 +119,7 @@ function ServiceAccountTable({
   const [deactivating, setDeactivating] = useState<ServiceAccount>();
   const [isDeactivating, setIsDeactivating] = useState(false);
   const handleDeactivate = async () => {
-    if (!deactivating) return;
+    if (!deactivating) return false;
     setIsDeactivating(true);
     try {
       await deleteServiceAccount(deactivating.name);
@@ -136,8 +132,6 @@ function ServiceAccountTable({
         style: "SUCCESS",
         title: t("common.updated"),
       });
-    } catch {
-      // error already shown by store
     } finally {
       setIsDeactivating(false);
     }
@@ -160,6 +154,7 @@ function ServiceAccountTable({
   const [resetConfirmSa, setResetConfirmSa] = useState<
     ServiceAccount | undefined
   >();
+  const [actionAnchor, setActionAnchor] = useState<HTMLElement | null>(null);
   const [isResetting, setIsResetting] = useState(false);
   const [keyFeedback, setKeyFeedback] = useState<Map<string, "reset" | "copy">>(
     new Map()
@@ -203,7 +198,6 @@ function ServiceAccountTable({
         { name: sa.name },
         create(FieldMaskSchema, { paths: ["service_key"] })
       );
-      setResetConfirmSa(undefined);
       const copied =
         !!updated.serviceKey &&
         (await writeTextToClipboard(updated.serviceKey));
@@ -225,7 +219,7 @@ function ServiceAccountTable({
         title: t("common.copy-failed"),
       });
     } catch {
-      // error shown by store
+      return false;
     } finally {
       setIsResetting(false);
     }
@@ -253,18 +247,41 @@ function ServiceAccountTable({
   // returned once.
   const renderKeyAction = (sa: ServiceAccount) => {
     const feedback = keyFeedback.get(sa.name);
+    const labels = [
+      t("settings.members.copy-service-key"),
+      t("settings.members.service-key-reset-and-copied"),
+      t("common.copied"),
+    ];
+    const renderLabel = (activeLabel: string) => (
+      <span className="inline-grid">
+        {labels.map((label) => (
+          <span
+            key={label}
+            className={cn(
+              "col-start-1 row-start-1",
+              label !== activeLabel && "invisible"
+            )}
+            aria-hidden={label !== activeLabel}
+          >
+            {label}
+          </span>
+        ))}
+      </span>
+    );
     if (feedback) {
       return (
         <Button
           appearance="outline"
-          size="xs"
+          size="sm"
           disabled
           className="text-success disabled:opacity-100"
         >
-          <Check className="size-3" />
-          {feedback === "reset"
-            ? t("settings.members.service-key-reset-and-copied")
-            : t("common.copied")}
+          <Check size={copyControlIconSize.compactLabel} />
+          {renderLabel(
+            feedback === "reset"
+              ? t("settings.members.service-key-reset-and-copied")
+              : t("common.copied")
+          )}
         </Button>
       );
     }
@@ -272,11 +289,11 @@ function ServiceAccountTable({
     return (
       <Button
         appearance="outline"
-        size="xs"
+        size="sm"
         onClick={() => void handleCopyKey(sa)}
       >
-        <Copy className="size-3" />
-        {t("settings.members.copy-service-key")}
+        <Copy size={copyControlIconSize.compactLabel} />
+        {renderLabel(t("settings.members.copy-service-key"))}
       </Button>
     );
   };
@@ -298,7 +315,10 @@ function ServiceAccountTable({
       items.push({
         key: "reset-key",
         label: t("settings.members.reset-service-key"),
-        onSelect: () => setResetConfirmSa(sa),
+        onSelect: (anchor) => {
+          setActionAnchor(anchor);
+          setResetConfirmSa(sa);
+        },
       });
     }
     if (canOpenDetail) {
@@ -313,7 +333,10 @@ function ServiceAccountTable({
         key: "deactivate",
         label: t("common.deactivate"),
         destructive: true,
-        onSelect: () => setDeactivating(sa),
+        onSelect: (anchor) => {
+          setActionAnchor(anchor);
+          setDeactivating(sa);
+        },
       });
     }
     return items;
@@ -389,45 +412,28 @@ function ServiceAccountTable({
         </TableBody>
       </Table>
 
-      <AlertDialog
+      <ConfirmationPopover
         open={!!resetConfirmSa}
         onOpenChange={(open) => {
           if (!open && !isResetting) setResetConfirmSa(undefined);
         }}
-      >
-        <AlertDialogContent className="max-w-lg">
-          <AlertDialogTitle>
-            {t("settings.members.reset-service-key")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("settings.members.reset-service-key-alert")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button
-              appearance="outline"
-              disabled={isResetting}
-              onClick={() => setResetConfirmSa(undefined)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={isResetting}
-              onClick={() => {
-                if (resetConfirmSa) void handleResetKey(resetConfirmSa);
-              }}
-            >
-              {t("common.reset")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        anchor={actionAnchor}
+        finalFocus={actionAnchor ? { current: actionAnchor } : undefined}
+        title={t("settings.members.reset-service-key")}
+        description={t("settings.members.reset-service-key-alert")}
+        confirmLabel={t("common.reset")}
+        disabled={isResetting}
+        onConfirm={() =>
+          resetConfirmSa ? handleResetKey(resetConfirmSa) : false
+        }
+      />
 
       <DeactivateAccountDialog
         account={deactivating}
         pending={isDeactivating}
         onCancel={() => setDeactivating(undefined)}
-        onConfirm={() => void handleDeactivate()}
+        onConfirm={handleDeactivate}
+        anchor={actionAnchor}
       />
     </div>
   );

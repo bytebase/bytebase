@@ -1,6 +1,11 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
+import {
+  type AgentPageHandoffContext,
+  minimizeAgentAfterPageHandoff,
+  takeAgentPageNavigation,
+} from "@/modules/agent/logic/pageHandoff";
 import {
   usePlanDetailStore,
   usePlanDetailStoreApi,
@@ -10,6 +15,9 @@ import { decideLeaveAction } from "../leaveGuard";
 export function useLeaveGuard() {
   const { t } = useTranslation();
   const storeApi = usePlanDetailStoreApi();
+  const pendingAgentHandoff = useRef<AgentPageHandoffContext | undefined>(
+    undefined
+  );
   const editingScopes = usePlanDetailStore((s) => s.editingScopes);
   const setPendingLeaveTarget = usePlanDetailStore(
     (s) => s.setPendingLeaveTarget
@@ -24,6 +32,8 @@ export function useLeaveGuard() {
     (confirmed: boolean) => {
       const state = storeApi.getState();
       const target = confirmed ? state.pendingLeaveTarget : null;
+      const handoff = pendingAgentHandoff.current;
+      pendingAgentHandoff.current = undefined;
       setPendingLeaveTarget(null);
       setPendingLeaveConfirm(false);
       // A thread focus still pending was waiting on the cancelled navigation;
@@ -37,7 +47,13 @@ export function useLeaveGuard() {
         // an extra entry that lets Back return to the discarded plan. Works
         // correctly whether the original navigation was push, replace, or
         // browser back/forward.
-        void router.replace(target);
+        void router
+          .replace(target)
+          .then(() => {
+            if (handoff && router.currentRoute.value.fullPath === target)
+              minimizeAgentAfterPageHandoff(handoff);
+          })
+          .catch(() => undefined);
       }
     },
     [setPendingLeaveConfirm, setPendingLeaveTarget, storeApi]
@@ -74,7 +90,9 @@ export function useLeaveGuard() {
       // can re-issue it from resolveLeaveConfirm after the user confirms.
       // Always overwrite the pending target — the latest navigation wins.
       setPendingLeaveTarget(decision.pendingTarget);
-      setPendingLeaveConfirm(true);
+      const handoff = takeAgentPageNavigation(to.fullPath);
+      pendingAgentHandoff.current = handoff;
+      setPendingLeaveConfirm(true, handoff ? "agent" : "overlay");
       next(false);
     });
 

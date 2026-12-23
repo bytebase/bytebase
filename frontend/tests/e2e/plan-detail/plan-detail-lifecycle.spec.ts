@@ -448,12 +448,14 @@ test.describe("Failed checks resolve to a blocker or one explicit override (S2)"
     await page.waitForLoadState("networkidle");
     await planPage.headerReadyForReviewButton.click();
 
-    const submitAnyway = page.getByRole("button", {
+    const decision = page.getByRole("note").filter({
+      hasText: "Some checks were not successful",
+    });
+    const submitAnyway = decision.getByRole("button", {
       name: "Submit anyway",
       exact: true,
     });
     await expect(submitAnyway).toBeVisible();
-    const decision = submitAnyway.locator("..").locator("..");
     await expect(
       decision.getByText("Some checks were not successful", { exact: true }),
     ).toBeVisible();
@@ -468,14 +470,12 @@ test.describe("Failed checks resolve to a blocker or one explicit override (S2)"
     ).toHaveCount(0);
     await expect(decision.getByRole("checkbox")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await decision.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(submitAnyway).toHaveCount(0);
     await waitForIssueDraft(seeded.issueName, true);
 
     await planPage.headerReadyForReviewButton.click();
-    await page
-      .getByRole("button", { name: "Submit anyway", exact: true })
-      .click();
+    await submitAnyway.click();
     await waitForIssueDraft(seeded.issueName, false);
     await expect(planPage.headerStatusPill("Under review")).toBeVisible({
       timeout: 15_000,
@@ -691,9 +691,9 @@ test.describe("Review advance is persona-scoped (R1/R2)", () => {
     await expect(
       dbaPage.getByText("Review in progress", { exact: true }),
     ).toBeVisible({ timeout: 10_000 });
-    await expect(
-      dbaPage.getByText("All checks passed", { exact: true }),
-    ).toBeVisible();
+    await expect(dbaPage.getByTestId("checks-gate-row")).toContainText(
+      "No findings",
+    );
   });
 });
 
@@ -764,9 +764,9 @@ test.describe("Approved with a failing ERROR check shows the checks-failing pill
     const pill = planPage.headerStatusPill(/check(s)? failing/i);
     await expect(pill).toBeVisible({ timeout: 15_000 });
     await pill.click();
-    await expect(
-      page.getByText("Some checks were not successful", { exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("checks-gate-row")).toContainText(/1 P0/, {
+      timeout: 10_000,
+    });
   });
 });
 
@@ -890,7 +890,6 @@ test.describe("A multi-stage rollout advances the header stage by stage to Deplo
 
 test.describe("Close and reopen the review from the ⋯ overflow menu (T1)", () => {
   const titlePrefix = "E2E Hdr T1";
-  const acceptDialogs = (d: import("@playwright/test").Dialog) => d.accept();
 
   test.beforeAll(async () => {
     // Open review, no rollout yet (self-approval off → observer, unapproved).
@@ -901,12 +900,6 @@ test.describe("Close and reopen the review from the ⋯ overflow menu (T1)", () 
       runChecks: true,
     });
     await waitForApprovalStatus(env.api, seeded.issueName, ["PENDING"]);
-    // Close/reopen confirm via window.confirm — auto-accept for this block.
-    page.on("dialog", acceptDialogs);
-  });
-
-  test.afterAll(async () => {
-    page.off("dialog", acceptDialogs);
   });
 
   test("Close and Reopen update both Plan Detail and the restored Plan List row", async () => {
@@ -930,6 +923,7 @@ test.describe("Close and reopen the review from the ⋯ overflow menu (T1)", () 
     // Close lives in the ⋯ overflow (the slot's primary is the status pill).
     await planPage.openOverflow();
     await planPage.overflowItem("Close").click();
+    await planPage.confirmLifecycleAction("Close");
     await expect(planPage.headerStamp("Closed")).toBeVisible({ timeout: 15_000 });
 
     // Back must not restore the stale under-review cache (#21017).
@@ -941,6 +935,7 @@ test.describe("Close and reopen the review from the ⋯ overflow menu (T1)", () 
     // With a terminal slot (no primary), Reopen is promoted to a direct button.
     await expect(planPage.headerReopenButton).toBeVisible({ timeout: 10_000 });
     await planPage.headerReopenButton.click();
+    await planPage.confirmLifecycleAction("Reopen");
     await expect(planPage.headerStatusPill("Under review")).toBeVisible({
       timeout: 15_000,
     });
@@ -956,7 +951,6 @@ test.describe("Close and reopen the review from the ⋯ overflow menu (T1)", () 
 
 test.describe("Close and reopen a draft plan from the ⋯ overflow menu (T2)", () => {
   let planId = "";
-  const acceptDialogs = (d: import("@playwright/test").Dialog) => d.accept();
 
   test.beforeAll(async () => {
     await setApproval(false);
@@ -968,11 +962,6 @@ test.describe("Close and reopen a draft plan from the ⋯ overflow menu (T2)", (
       sql: "SELECT 1;",
     });
     planId = seeded.planId;
-    page.on("dialog", acceptDialogs);
-  });
-
-  test.afterAll(async () => {
-    page.off("dialog", acceptDialogs);
   });
 
   test("Close deletes the draft plan (Closed stamp); Reopen restores it", async () => {
@@ -985,10 +974,12 @@ test.describe("Close and reopen a draft plan from the ⋯ overflow menu (T2)", (
 
     await planPage.openOverflow();
     await planPage.overflowItem("Close").click();
+    await planPage.confirmLifecycleAction("Close");
     await expect(planPage.headerStamp("Closed")).toBeVisible({ timeout: 15_000 });
 
     await expect(planPage.headerReopenButton).toBeVisible({ timeout: 10_000 });
     await planPage.headerReopenButton.click();
+    await planPage.confirmLifecycleAction("Reopen");
     await expect(planPage.headerReadyForReviewButton).toBeVisible({
       timeout: 15_000,
     });

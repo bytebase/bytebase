@@ -184,7 +184,12 @@ export const BrandingSection = forwardRef<SectionHandle, BrandingSectionProps>(
                   value={workspaceID}
                   disabled
                 />
-                <CopyButton content={workspaceID} />
+                <CopyButton
+                  content={workspaceID}
+                  size="md"
+                  appearance="outline"
+                  label={t("common.copy-workspace-id")}
+                />
               </div>
             </FormField>
 
@@ -239,7 +244,7 @@ export const BrandingSection = forwardRef<SectionHandle, BrandingSectionProps>(
                     }`}
                   >
                     <div className="text-sm text-control inline-flex pointer-events-none">
-                      <span className="relative cursor-pointer rounded-xs font-medium text-accent hover:text-accent-hover">
+                      <span className="relative cursor-pointer rounded-xs font-medium text-accent hover:text-main">
                         {t("settings.general.workspace.select-logo")}
                       </span>
                       <p className="pl-1">

@@ -561,7 +561,7 @@ func TestReviewRunsWithoutToolsWhenTheEndpointRefusesThem(t *testing.T) {
 	t.Parallel()
 
 	refused := modelStep{err: &ai.HTTPError{Provider: "OpenAI", StatusCode: 400, RefusesTools: true}}
-	blocked := modelStep{err: &ai.HTTPError{Provider: "OpenAI", StatusCode: 400, Body: `{"error": {"code": "content_filter"}}`}}
+	blocked := modelStep{err: &ai.HTTPError{Provider: "OpenAI", StatusCode: 400, Message: "The response was filtered due to the prompt triggering content management policy."}}
 	unauthorized := modelStep{err: &ai.HTTPError{Provider: "OpenAI", StatusCode: 401}}
 	search := toolCallReply(&v1pb.AIChatToolCall{Id: "call-1", Name: "search", Arguments: `{"text": "orders"}`})
 

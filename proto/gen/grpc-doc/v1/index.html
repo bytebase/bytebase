@@ -1054,6 +1054,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.Algorithm.SHA256Mask"><span class="badge">M</span>Algorithm.SHA256Mask</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.Announcement"><span class="badge">M</span>Announcement</a>
                 </li>
               
@@ -1240,6 +1244,10 @@
               
                 <li>
                   <a href="#bytebase.v1.MCPSetting.Capability"><span class="badge">E</span>MCPSetting.Capability</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.MCPSetting.ProjectScope"><span class="badge">E</span>MCPSetting.ProjectScope</a>
                 </li>
               
                 <li>
@@ -1809,10 +1817,6 @@
               
                 <li>
                   <a href="#bytebase.v1.ColumnCatalog"><span class="badge">M</span>ColumnCatalog</a>
-                </li>
-              
-                <li>
-                  <a href="#bytebase.v1.ColumnCatalog.LabelsEntry"><span class="badge">M</span>ColumnCatalog.LabelsEntry</a>
                 </li>
               
                 <li>
@@ -2396,6 +2400,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.NotNullConstraintMetadata"><span class="badge">M</span>NotNullConstraintMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.PackageBodyMetadata"><span class="badge">M</span>PackageBodyMetadata</a>
                 </li>
               
@@ -2592,6 +2600,14 @@
               
                 <li>
                   <a href="#bytebase.v1.ListGroupsResponse"><span class="badge">M</span>ListGroupsResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.SearchGroupsRequest"><span class="badge">M</span>SearchGroupsRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.SearchGroupsResponse"><span class="badge">M</span>SearchGroupsResponse</a>
                 </li>
               
                 <li>
@@ -3281,6 +3297,14 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.FeatureGroup"><span class="badge">M</span>FeatureGroup</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.FeatureRequirement"><span class="badge">M</span>FeatureRequirement</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.GetPaymentInfoRequest"><span class="badge">M</span>GetPaymentInfoRequest</a>
                 </li>
               
@@ -3305,7 +3329,15 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.PlanConfig.FeatureGroupsEntry"><span class="badge">M</span>PlanConfig.FeatureGroupsEntry</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.PlanLimitConfig"><span class="badge">M</span>PlanLimitConfig</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.PlanOffer"><span class="badge">M</span>PlanOffer</a>
                 </li>
               
                 <li>
@@ -3329,11 +3361,11 @@
                 </li>
               
                 <li>
-                  <a href="#bytebase.v1.StartTrialRequest"><span class="badge">M</span>StartTrialRequest</a>
+                  <a href="#bytebase.v1.Subscription"><span class="badge">M</span>Subscription</a>
                 </li>
               
                 <li>
-                  <a href="#bytebase.v1.Subscription"><span class="badge">M</span>Subscription</a>
+                  <a href="#bytebase.v1.SubscriptionEntitlements"><span class="badge">M</span>SubscriptionEntitlements</a>
                 </li>
               
                 <li>
@@ -3355,6 +3387,10 @@
               
                 <li>
                   <a href="#bytebase.v1.BillingInterval"><span class="badge">E</span>BillingInterval</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.PaymentInfo.Status"><span class="badge">E</span>PaymentInfo.Status</a>
                 </li>
               
                 <li>
@@ -6428,6 +6464,14 @@ This can only be set when creating the task run calling BatchRunTasks. </p></td>
                   <td><p>The log entries for this task run. </p></td>
                 </tr>
               
+                <tr>
+                  <td>commands_purged</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the executed statements were deleted from this log under the
+workspace&#39;s log retention policy. The entries left do not tell what ran. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -6566,7 +6610,17 @@ Example: For &#34;SELECT 你好;&#34; in a UTF-8 sheet, range [0, 13) represents
                   <td>statement</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The executed statement. </p></td>
+                  <td><p>The full text of the executed statement, with no length limit. Set instead
+of `range` when Bytebase generated the SQL, as for a declarative release,
+because no sheet contains it. Empty otherwise. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>grouped_statements</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The number of statements in the range, when several fast ones were logged
+as one group. Unset otherwise. </p></td>
                 </tr>
               
                 <tr>
@@ -8442,7 +8496,7 @@ https://… for SharePoint or s3://bucket/prefix for S3. content is then empty. 
                   <td>semantic_type_id</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The semantic type that triggered masking (e.g., &#34;SSN&#34;, &#34;email&#34;, &#34;phone&#34;). </p></td>
+                  <td><p>The semantic type that triggered masking (e.g., &#34;bb.national_id&#34;, &#34;bb.email&#34;, &#34;bb.phone&#34;). </p></td>
                 </tr>
               
                 <tr>
@@ -13084,6 +13138,13 @@ table statistics. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>sha256_mask</td>
+                  <td><a href="#bytebase.v1.Algorithm.SHA256Mask">Algorithm.SHA256Mask</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -13151,7 +13212,8 @@ max length of the string is 16 bytes. </p></td>
                   <td>substitution</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>substitution is the string used to replace the masked portion, the
+max length of the string is 16 bytes. </p></td>
                 </tr>
               
             </tbody>
@@ -13162,7 +13224,7 @@ max length of the string is 16 bytes. </p></td>
         
       
         <h3 id="bytebase.v1.Algorithm.MD5Mask">Algorithm.MD5Mask</h3>
-        <p></p>
+        <p>Deprecated for new rules; retained for backward compatibility.</p>
 
         
           <table class="field-table">
@@ -13248,6 +13310,13 @@ Uses character indices (not byte offsets) for display-oriented masking. </p></td
           </table>
 
           
+
+        
+      
+        <h3 id="bytebase.v1.Algorithm.SHA256Mask">Algorithm.SHA256Mask</h3>
+        <p>Replaces values with their lowercase hex-encoded SHA-256 digest using a</p><p>cryptographically random salt generated once per query execution.</p>
+
+        
 
         
       
@@ -14121,6 +14190,24 @@ served, and under READ_ONLY the SQL clamp decides, per statement, whether
 it only reads. </p></td>
                 </tr>
               
+                <tr>
+                  <td>project_scope</td>
+                  <td><a href="#bytebase.v1.MCPSetting.ProjectScope">MCPSetting.ProjectScope</a></td>
+                  <td></td>
+                  <td><p>Read as ALL_PROJECTS or SELECTED_PROJECTS, never PROJECT_SCOPE_UNSPECIFIED.
+Writing PROJECT_SCOPE_UNSPECIFIED is rejected. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>allowed_projects</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The projects MCP may reach under SELECTED_PROJECTS.
+Format: projects/{project}
+Saving SELECTED_PROJECTS needs at least one, and every project added must
+be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -14263,7 +14350,8 @@ it only reads. </p></td>
                   <td>algorithm</td>
                   <td><a href="#bytebase.v1.Algorithm">Algorithm</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead.
+Retained as an optional fallback for backward compatibility. </p></td>
                 </tr>
               
                 <tr>
@@ -14769,7 +14857,7 @@ Requires ENTERPRISE license. </p></td>
                   <td>access_token_duration</td>
                   <td><a href="#google.protobuf.Duration">google.protobuf.Duration</a></td>
                   <td></td>
-                  <td><p>The duration for access token. Default is 1 hour. </p></td>
+                  <td><p><strong>Deprecated.</strong> Deprecated: access tokens always last 1 hour, and the server ignores this field. </p></td>
                 </tr>
               
                 <tr>
@@ -14835,9 +14923,39 @@ The token itself is never returned; this only lets the UI decide between
 offering &#34;generate&#34; and &#34;regenerate&#34;. </p></td>
                 </tr>
               
+                <tr>
+                  <td>task_run_log_retention_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The number of days to keep the executed statements in the logs of
+finished task runs. Older ones are deleted permanently, including those
+logged before this was set. 0 keeps them forever. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>access_token_duration</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
@@ -15143,6 +15261,36 @@ database session is opened read-only as well.</p></td>
                 <td>READ_WRITE</td>
                 <td>4</td>
                 <td><p>MCP may perform mutations, still bounded by the user&#39;s RBAC.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="bytebase.v1.MCPSetting.ProjectScope">MCPSetting.ProjectScope</h3>
+        <p>Which projects MCP may reach.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>PROJECT_SCOPE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>ALL_PROJECTS</td>
+                <td>1</td>
+                <td><p>Every project, including projects created later.</p></td>
+              </tr>
+            
+              <tr>
+                <td>SELECTED_PROJECTS</td>
+                <td>2</td>
+                <td><p>Only the projects in allowed_projects. A project created later is
+excluded until an admin adds it.</p></td>
               </tr>
             
           </tbody>
@@ -18412,7 +18560,7 @@ The syntax and semantics of CEL are documented at https://github.com/google/cel-
 
 Supported filter:
 - name: the user name, support &#34;==&#34; and &#34;.contains()&#34; operator.
-- email: the user email, support &#34;==&#34; and &#34;.contains()&#34; operator.
+- email: the user email, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator.
 - state: check State enum for values, support &#34;==&#34; operator.
 - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
 
@@ -18420,6 +18568,7 @@ For example:
 name == &#34;ed&#34;
 name.contains(&#34;ed&#34;)
 email == &#34;ed@bytebase.com&#34;
+email in [&#34;ed@bytebase.com&#34;]
 email.contains(&#34;ed&#34;)
 state == &#34;DELETED&#34;
 project == &#34;projects/sample-project&#34;
@@ -20721,13 +20870,6 @@ Permissions required: bb.changelogs.get</p></td>
                 </tr>
               
                 <tr>
-                  <td>labels</td>
-                  <td><a href="#bytebase.v1.ColumnCatalog.LabelsEntry">ColumnCatalog.LabelsEntry</a></td>
-                  <td>repeated</td>
-                  <td><p>User-defined labels for this column. </p></td>
-                </tr>
-              
-                <tr>
                   <td>classification</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
@@ -20739,37 +20881,6 @@ Permissions required: bb.changelogs.get</p></td>
                   <td><a href="#bytebase.v1.ObjectSchema">ObjectSchema</a></td>
                   <td>optional</td>
                   <td><p>Object schema for complex column types like JSON. </p></td>
-                </tr>
-              
-            </tbody>
-          </table>
-
-          
-
-        
-      
-        <h3 id="bytebase.v1.ColumnCatalog.LabelsEntry">ColumnCatalog.LabelsEntry</h3>
-        <p></p>
-
-        
-          <table class="field-table">
-            <thead>
-              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
-            </thead>
-            <tbody>
-              
-                <tr>
-                  <td>key</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>value</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -21022,13 +21133,6 @@ Format: instances/{instance}/databases/{database}/catalog or projects/{project}/
                   <td><p>Object schema for JSON/XML columns. </p></td>
                 </tr>
               
-                <tr>
-                  <td>classification</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>The data classification level for this table. </p></td>
-                </tr>
-              
             </tbody>
           </table>
 
@@ -21162,7 +21266,7 @@ Permissions required: bb.databaseCatalogs.get</p></td>
                 <td>UpdateDatabaseCatalog</td>
                 <td><a href="#bytebase.v1.UpdateDatabaseCatalogRequest">UpdateDatabaseCatalogRequest</a></td>
                 <td><a href="#bytebase.v1.DatabaseCatalog">DatabaseCatalog</a></td>
-                <td><p>Updates catalog metadata such as classifications and labels.
+                <td><p>Updates catalog metadata such as classifications and semantic types.
 Permissions required: bb.databaseCatalogs.update</p></td>
               </tr>
             
@@ -24499,7 +24603,7 @@ Permissions required: bb.instances.create</p></td>
                 <td>DiscoverNeonBranches</td>
                 <td><a href="#bytebase.v1.DiscoverNeonBranchesRequest">DiscoverNeonBranchesRequest</a></td>
                 <td><a href="#bytebase.v1.DiscoverNeonBranchesResponse">DiscoverNeonBranchesResponse</a></td>
-                <td><p>Discovers Neon branches without persisting the management API key.
+                <td><p>Discovers each Neon project&#39;s default branch without persisting the management API key.
 Permissions required: bb.instances.create</p></td>
               </tr>
             
@@ -25542,6 +25646,45 @@ VERSIONING. MariaDB specific field. </p></td>
 does. PostgreSQL specific field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>not_null_constraint_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name of the column&#39;s NOT NULL constraint. Empty when the column is
+nullable or the server catalogs no such constraint. PostgreSQL 18 and later. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_null_no_inherit</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the column&#39;s NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+later. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_null_not_validated</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the column&#39;s NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+later. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_null_inherited</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the table has the column&#39;s NOT NULL constraint only because a
+table it inherits from does. PostgreSQL 18 and later. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_null_constraint_comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment on the column&#39;s NOT NULL constraint. PostgreSQL 18 and later. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -26139,19 +26282,20 @@ changelog: instances/{instance}/databases/{database}/changelogs/{changelog} or p
                 </tr>
               
                 <tr>
-                  <td>schema</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>The target schema. </p></td>
-                </tr>
-              
-                <tr>
                   <td>changelog</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The resource name of the changelog
 Format:
 instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{project}/instances/{instance}/databases/{database}/changelogs/{changelog} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>database</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The database whose latest synced schema is the target.
+Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database} </p></td>
                 </tr>
               
             </tbody>
@@ -26951,6 +27095,14 @@ added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>period</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
+and later. </p></td>
                 </tr>
               
             </tbody>
@@ -27782,7 +27934,7 @@ The syntax and semantics of CEL are documented at https://github.com/google/cel-
 
 Supported filter:
 - environment: the environment full name in &#34;environments/{id}&#34; format, support &#34;==&#34; operator.
-- name: the database name, support &#34;.contains()&#34; operator.
+- name: the database name, support &#34;.contains()&#34; operator; or the full name in &#34;instances/{id}/databases/{name}&#34; or &#34;projects/{project}/instances/{id}/databases/{name}&#34; format, support &#34;in [xx]&#34; operator.
 - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
 - instance: the instance full name in &#34;instances/{id}&#34; or &#34;projects/{project}/instances/{id}&#34; format, support &#34;==&#34; operator.
 - engine: the database engine, check Engine enum for values. Support &#34;==&#34;, &#34;in [xx]&#34;, &#34;!(in [xx])&#34; operator.
@@ -27797,6 +27949,7 @@ project == &#34;projects/{project resource id}&#34;
 instance == &#34;instances/{instance resource id}&#34;
 instance == &#34;projects/{project resource id}/instances/{instance resource id}&#34;
 name.contains(&#34;database name&#34;)
+name in [&#34;instances/{instance resource id}/databases/{database name}&#34;]
 engine == &#34;MYSQL&#34;
 engine in [&#34;MYSQL&#34;, &#34;POSTGRES&#34;]
 !(engine in [&#34;MYSQL&#34;, &#34;POSTGRES&#34;])
@@ -27958,6 +28111,58 @@ container. Oracle specific field. </p></td>
                   <td>repeated</td>
                   <td><p>The storage_parameters are the materialized view&#39;s storage parameters,
 as TableMetadata states a table&#39;s. PostgreSQL specific field. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.NotNullConstraintMetadata">NotNullConstraintMetadata</h3>
+        <p>NotNullConstraintMetadata is a NOT NULL constraint of a PostgreSQL 18 and</p><p>later partition.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>column</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The column the constraint holds. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name of the constraint. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>no_inherit</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the constraint is NO INHERIT. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_validated</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the constraint is NOT VALID. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment on the constraint. </p></td>
                 </tr>
               
             </tbody>
@@ -29847,6 +30052,15 @@ table&#39;s. PostgreSQL specific field. </p></td>
 empty when the partition follows its table&#39;s. TiDB specific field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>not_null_constraints</td>
+                  <td><a href="#bytebase.v1.NotNullConstraintMetadata">NotNullConstraintMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The NOT NULL constraints of a partition. On a column the list leaves out,
+the partition holds its parent&#39;s NOT NULL constraint, if any, under the
+parent&#39;s name. PostgreSQL 18 and later. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -31303,11 +31517,13 @@ the call that provided the page token. </p></td>
 The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
 Supported filter:
+- name: the group full name in &#34;groups/{email}&#34; or &#34;groups/{id}&#34; format, support &#34;in [xx]&#34; operator.
 - title: the group title, support &#34;==&#34; and &#34;.contains()&#34; operator.
 - email: the group email, support &#34;==&#34; and &#34;.contains()&#34; operator.
 - project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
 
 For example:
+name in [&#34;groups/dba@bytebase.com&#34;, &#34;groups/{id}&#34;]
 title == &#34;dba&#34;
 email == &#34;dba@bytebase.com&#34;
 title.contains(&#34;dba&#34;)
@@ -31326,6 +31542,100 @@ title.contains(&#34;dba&#34;) || email.contains(&#34;dba&#34;) </p></td>
       
         <h3 id="bytebase.v1.ListGroupsResponse">ListGroupsResponse</h3>
         <p>Response message for listing groups.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>groups</td>
+                  <td><a href="#bytebase.v1.Group">Group</a></td>
+                  <td>repeated</td>
+                  <td><p>The groups from the specified request. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>next_page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A token, which can be sent as `page_token` to retrieve the next page.
+If this field is omitted, there are no subsequent pages. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.SearchGroupsRequest">SearchGroupsRequest</h3>
+        <p>Request message for searching groups.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>page_size</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The maximum number of groups to return. The service may return fewer than
+this value.
+If unspecified, at most 10 groups will be returned.
+The maximum value is 1000; values above 1000 will be coerced to 1000. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A page token, received from a previous `SearchGroups` call.
+Provide this to retrieve the subsequent page.
+
+When paginating, all other parameters provided to `SearchGroups` must match
+the call that provided the page token. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>filter</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Filter is used to filter groups returned in the search.
+The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
+
+Supported filter:
+- name: the group full name in &#34;groups/{email}&#34; or &#34;groups/{id}&#34; format, support &#34;in [xx]&#34; operator.
+- title: the group title, support &#34;==&#34; and &#34;.contains()&#34; operator.
+- email: the group email, support &#34;==&#34; and &#34;.contains()&#34; operator.
+- project: the project full name in &#34;projects/{id}&#34; format, support &#34;==&#34; operator.
+
+For example:
+name in [&#34;groups/dba@bytebase.com&#34;, &#34;groups/{id}&#34;]
+title == &#34;dba&#34;
+email == &#34;dba@bytebase.com&#34;
+title.contains(&#34;dba&#34;)
+email.contains(&#34;dba&#34;)
+project == &#34;projects/sample-project&#34;
+You can combine filter conditions like:
+title.contains(&#34;dba&#34;) || email.contains(&#34;dba&#34;) </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.SearchGroupsResponse">SearchGroupsResponse</h3>
+        <p>Response message for searching groups.</p>
 
         
           <table class="field-table">
@@ -31470,6 +31780,16 @@ Permissions required: bb.groups.list</p></td>
               </tr>
             
               <tr>
+                <td>SearchGroups</td>
+                <td><a href="#bytebase.v1.SearchGroupsRequest">SearchGroupsRequest</a></td>
+                <td><a href="#bytebase.v1.SearchGroupsResponse">SearchGroupsResponse</a></td>
+                <td><p>Searches the groups the caller can read: every group with the bb.groups.get
+permission, otherwise the groups the caller is a member of. A group the
+caller cannot read is left out, as if it did not exist.
+Permissions required: bb.groups.get OR caller is the group member</p></td>
+              </tr>
+            
+              <tr>
                 <td>CreateGroup</td>
                 <td><a href="#bytebase.v1.CreateGroupRequest">CreateGroupRequest</a></td>
                 <td><a href="#bytebase.v1.Group">Group</a></td>
@@ -31539,6 +31859,16 @@ Permissions required: bb.groups.delete OR caller is group owner</p></td>
                 <td>GET</td>
                 <td>/v1/groups</td>
                 <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>SearchGroups</td>
+                <td>POST</td>
+                <td>/v1/groups:search</td>
+                <td>*</td>
               </tr>
               
             
@@ -31792,18 +32122,29 @@ For workload identities, the member should be: workloadIdentity:{email} </p></td
 The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 If the condition is empty, means the user can access all databases without expiration.
 
+The condition must evaluate to a bool.
+
 Support variables:
-resource.instance_id: the instance resource id. Only support &#34;==&#34; operation.
-resource.database_name: the database name. Only support &#34;==&#34; operation.
-resource.schema_name: the schema name. Only support &#34;==&#34; operation.
-resource.table_name: the table name. Only support &#34;==&#34; operation.
-resource.column_name: the column name. Only support &#34;==&#34; operation.
-request.time: the expiration. Only support &#34;&lt;&#34; operation in `request.time &lt; timestamp(&#34;{ISO datetime string format}&#34;)`
-All variables should join with &#34;&amp;&amp;&#34; condition.
+resource.instance_id: the instance resource id.
+resource.database_name: the database name.
+resource.schema_name: the schema name.
+resource.table_name: the table name.
+resource.column_name: the column name.
+resource.semantic_type: the column semantic type id.
+resource.classification_level: the classification level (integer).
+request.time: the request time, compared against a timestamp to set an expiration.
+
+Supported operations:
+==, !=: the value equals or not equals the target.
+in: the value matches one of the targets.
+&lt;, &lt;=, &gt;, &gt;=: numeric or timestamp comparison (classification_level and request.time).
+&amp;&amp;, ||, !: combine conditions.
+String helpers such as startsWith, endsWith, contains, matches, and the CEL strings extension.
 
 For example:
 resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; request.time &lt; timestamp(&#34;2025-04-30T11:10:39.000Z&#34;)
-resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; </p></td>
+resource.semantic_type in [&#34;bb.email&#34;, &#34;bb.phone&#34;] &amp;&amp; resource.classification_level &gt;= 3
+resource.instance_id == &#34;local&#34; &amp;&amp; resource.table_name.startsWith(&#34;user_&#34;) </p></td>
                 </tr>
               
             </tbody>
@@ -31866,8 +32207,10 @@ resource.environment_id: the environment resource id.
 resource.project_id: the project resource id.
 resource.instance_id: the instance resource id.
 resource.database_name: the database name.
+resource.schema_name: the schema name.
 resource.table_name: the table name.
 resource.column_name: the column name.
+resource.semantic_type: the column semantic type id.
 resource.classification_level: the classification level (integer).
 
 Each variable support following operations:
@@ -31888,12 +32231,40 @@ resource.instance_id == &#34;sample-instance&#34; &amp;&amp; (resource.database_
                   <td>semantic_type</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The semantic type of data to mask (e.g., &#34;SSN&#34;, &#34;EMAIL&#34;). </p></td>
+                  <td><p><strong>Deprecated.</strong> Deprecated: use algorithm instead. Retained for backward compatibility. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>algorithm</td>
+                  <td><a href="#bytebase.v1.Algorithm">Algorithm</a></td>
+                  <td></td>
+                  <td><p>The algorithm applied when condition matches. </p></td>
                 </tr>
               
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>semantic_type</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
@@ -33221,7 +33592,7 @@ The syntax and semantics of CEL are documented at https://github.com/google/cel-
 
 Supported filters:
 - name: the project name, support &#34;==&#34; and &#34;.contains()&#34; operator.
-- resource_id: the project id, support &#34;==&#34; and &#34;.contains()&#34; operator.
+- resource_id: the project id, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator.
 - exclude_default: if not include the default project, should be &#34;true&#34; or &#34;false&#34;, support &#34;==&#34; operator.
 - state: check the State enum for the values, support &#34;==&#34; operator.
 - labels.{key}: the project label, support &#34;==&#34; and &#34;in&#34; operators.
@@ -33230,6 +33601,7 @@ For example:
 name == &#34;project name&#34;
 name.contains(&#34;project name&#34;)
 resource_id == &#34;project id&#34;
+resource_id in [&#34;project id 1&#34;, &#34;project id 2&#34;]
 resource_id.contains(&#34;project id&#34;)
 exclude_default == true
 state == &#34;DELETED&#34;
@@ -38178,7 +38550,7 @@ The syntax and semantics of CEL are documented at https://github.com/google/cel-
 
 Supported filter:
 - name: the service account name, support &#34;==&#34; and &#34;.contains()&#34; operator.
-- email: the service account email, support &#34;==&#34; and &#34;.contains()&#34; operator.
+- email: the service account email, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator.
 - state: check State enum for values, support &#34;==&#34; operator.
 
 For example:
@@ -38186,6 +38558,7 @@ name == &#34;ed&#34;
 name.contains(&#34;ed&#34;)
 state == &#34;DELETED&#34;
 email == &#34;ed@service.bytebase.com&#34;
+email in [&#34;ed@service.bytebase.com&#34;]
 email.contains(&#34;ed&#34;) </p></td>
                 </tr>
               
@@ -38805,6 +39178,13 @@ Required. </p></td>
                   <td><p>Optional free-form comment. Max 500 chars (Stripe limit). </p></td>
                 </tr>
               
+                <tr>
+                  <td>etag</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Required for CLOUD. Cancel only the subscription the caller reviewed. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -38840,7 +39220,7 @@ Required. </p></td>
                   <td>seats</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Total seats, including the plan&#39;s free allowance. CLOUD bills only the excess. </p></td>
                 </tr>
               
             </tbody>
@@ -38872,6 +39252,61 @@ Required. </p></td>
                   <td><a href="#bytes">bytes</a></td>
                   <td></td>
                   <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.FeatureGroup">FeatureGroup</h3>
+        <p>A set of features that a plan can include by name.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>features</td>
+                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.FeatureRequirement">FeatureRequirement</h3>
+        <p>A display hint, not an access check. Plans need not inherit each other's features.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>feature</td>
+                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>minimum_plan</td>
+                  <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
+                  <td></td>
+                  <td><p>First eligible upgrade target that includes this feature. </p></td>
                 </tr>
               
             </tbody>
@@ -38986,6 +39421,50 @@ Required. </p></td>
 Empty when the subscription will not renew (e.g. scheduled to cancel at period end). </p></td>
                 </tr>
               
+                <tr>
+                  <td>status</td>
+                  <td><a href="#bytebase.v1.PaymentInfo.Status">PaymentInfo.Status</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>seats</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Effective and requested total seats, including the free allowance.
+Zero pending seats means there is no outstanding change. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>pending_seats</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>etag</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Pass this revision to UpdatePurchase or CancelPurchase. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>effective_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>When a scheduled reduction or cancellation will take effect. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>renewal_pending</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The last confirmed Cloud term ended and renewal is not yet confirmed.
+Seats can remain active during grace, but the term no longer accepts edits. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -38994,7 +39473,7 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
         
       
         <h3 id="bytebase.v1.PlanConfig">PlanConfig</h3>
-        <p>PlanConfig represents the configuration for all plans loaded from plan.yaml</p>
+        <p>Shared catalog loaded from plan.yaml. These are configuration inputs, not</p><p>the resolved entitlements returned for an individual workspace.</p>
 
         
           <table class="field-table">
@@ -39007,13 +39486,51 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                   <td>plans</td>
                   <td><a href="#bytebase.v1.PlanLimitConfig">PlanLimitConfig</a></td>
                   <td>repeated</td>
-                  <td><p> </p></td>
+                  <td><p>Declaration order controls the order of purchase offers only. </p></td>
                 </tr>
               
                 <tr>
                   <td>instance_features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
                   <td>repeated</td>
+                  <td><p>Features that can require activation of the target instance. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>feature_groups</td>
+                  <td><a href="#bytebase.v1.PlanConfig.FeatureGroupsEntry">PlanConfig.FeatureGroupsEntry</a></td>
+                  <td>repeated</td>
+                  <td><p>Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.PlanConfig.FeatureGroupsEntry">PlanConfig.FeatureGroupsEntry</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>key</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>value</td>
+                  <td><a href="#bytebase.v1.FeatureGroup">FeatureGroup</a></td>
+                  <td></td>
                   <td><p> </p></td>
                 </tr>
               
@@ -39025,7 +39542,7 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
         
       
         <h3 id="bytebase.v1.PlanLimitConfig">PlanLimitConfig</h3>
-        <p>PlanLimitConfig represents a single plan's configuration</p>
+        <p>Defaults for one plan before license overrides.</p>
 
         
           <table class="field-table">
@@ -39045,21 +39562,113 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                   <td>maximum_instance_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Default registration limit: a positive instance count or -1 for unlimited. </p></td>
                 </tr>
               
                 <tr>
                   <td>maximum_seat_count</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+caps the purchasable total; the base allowance is offer.free_seat_count. </p></td>
                 </tr>
               
                 <tr>
                   <td>features</td>
                   <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
                   <td>repeated</td>
-                  <td><p> </p></td>
+                  <td><p>Additional grants specific to this plan, such as a support entitlement. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>groups</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>Named groups to include. Each feature must occur only once across all
+referenced groups and the plan-specific features. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>audit_log_retention_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Audit log visibility in days. Zero means no access, -1 means unlimited. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>requires_instance_activation</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether instance features require assignment when activation capacity
+is lower than registration capacity. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>offer</td>
+                  <td><a href="#bytebase.v1.PlanOffer">PlanOffer</a></td>
+                  <td></td>
+                  <td><p>Omit to exclude the plan from the purchase catalog. An empty offer lists
+the plan without enabling self-service purchase. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>upgrade_targets</td>
+                  <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
+                  <td>repeated</td>
+                  <td><p>Eligible feature upgrades in preference order, independent of checkout. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>activate_all_instances</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Every registration is active, regardless of the stored activation bit. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.PlanOffer">PlanOffer</h3>
+        <p>Purchase terms, independent of the features and limits a workspace receives.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>self_service_purchase</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the plan can be purchased directly through checkout. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>free_seat_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Seats deducted from the purchased quantity when calculating the price.
+This does not increase the workspace&#39;s seat limit. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>price_per_seat_per_month</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Monthly price per billable seat in USD cents, even for annual billing. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>intervals</td>
+                  <td><a href="#bytebase.v1.BillingInterval">BillingInterval</a></td>
+                  <td>repeated</td>
+                  <td><p>Billing intervals offered at checkout. Self-service plans require at least one. </p></td>
                 </tr>
               
             </tbody>
@@ -39243,7 +39852,8 @@ Empty when the subscription will not renew (e.g. scheduled to cancel at period e
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>If set, redirect to this Stripe Checkout URL.
-If empty, the update was applied directly using the existing payment method. </p></td>
+An empty URL does not confirm payment. Refresh the subscription to see
+effective capacity and GetPaymentInfo for any pending change. </p></td>
                 </tr>
               
                 <tr>
@@ -39260,15 +39870,8 @@ If empty, the update was applied directly using the existing payment method. </p
 
         
       
-        <h3 id="bytebase.v1.StartTrialRequest">StartTrialRequest</h3>
-        <p></p>
-
-        
-
-        
-      
         <h3 id="bytebase.v1.Subscription">Subscription</h3>
-        <p></p>
+        <p>A workspace's subscription. Use entitlements for feature checks and limits</p><p>rather than inferring them from the plan or the license claims below.</p>
 
         
           <table class="field-table">
@@ -39281,35 +39884,39 @@ If empty, the update was applied directly using the existing payment method. </p
                   <td>plan</td>
                   <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Effective plan after license validation and deployment-specific fallback. </p></td>
                 </tr>
               
                 <tr>
                   <td>seats</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Effective total seats on CLOUD, otherwise the licensed seat limit.
+Zero or negative values use the plan default. </p></td>
                 </tr>
               
                 <tr>
                   <td>instances</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Instance registration limit from the license. Only positive values override
+the plan default. </p></td>
                 </tr>
               
                 <tr>
                   <td>active_instances</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Licensed activation limit, not the number of instances currently activated.
+Zero means no activation slots; a negative value means unlimited. </p></td>
                 </tr>
               
                 <tr>
                   <td>expires_time</td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>License expiration, retained on fallback to FREE. For Stripe-managed
+subscriptions, use GetPaymentInfo for the billing period instead. </p></td>
                 </tr>
               
                 <tr>
@@ -39334,10 +39941,88 @@ If empty, the update was applied directly using the existing payment method. </p
                 </tr>
               
                 <tr>
-                  <td>etag</td>
-                  <td><a href="#string">string</a></td>
+                  <td>entitlements</td>
+                  <td><a href="#bytebase.v1.SubscriptionEntitlements">SubscriptionEntitlements</a></td>
                   <td></td>
-                  <td><p>Etag for optimistic concurrency on purchase updates. Only set in SaaS mode. </p></td>
+                  <td><p>Plan defaults with license overrides applied. Older servers may omit this
+field. A present but empty policy grants no features. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.SubscriptionEntitlements">SubscriptionEntitlements</h3>
+        <p>Product access for this workspace. It does not grant the caller IAM permissions.</p><p>Each maximum is a capacity, not current usage; -1 means unlimited.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>features</td>
+                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
+                  <td>repeated</td>
+                  <td><p>Features included in the subscription, before any per-instance checks. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>instance_features</td>
+                  <td><a href="#bytebase.v1.PlanFeature">PlanFeature</a></td>
+                  <td>repeated</td>
+                  <td><p>Catalog-wide list of features subject to instance activation. Membership
+here does not grant access: the feature must also appear in features. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>maximum_seat_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Maximum number of seat-occupying users in the workspace. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>maximum_instance_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Maximum number of instances the workspace can register. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>maximum_active_instance_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Maximum number of activated instances. This can be lower than the
+registration limit when licenses are assigned to individual instances. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>audit_log_retention_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How far back audit logs are visible: 0 for no access, -1 for all history. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>requirements</td>
+                  <td><a href="#bytebase.v1.FeatureRequirement">FeatureRequirement</a></td>
+                  <td>repeated</td>
+                  <td><p>Suggested upgrades for features missing from this workspace. A missing
+entry means there is no upgrade to suggest, not that access was granted. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>requires_instance_activation</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>When true, an included instance feature also requires an activated target.
+False means the plan skips this check or every registrable instance is covered. </p></td>
                 </tr>
               
             </tbody>
@@ -39375,7 +40060,7 @@ If empty, the update was applied directly using the existing payment method. </p
                   <td>seats</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>New total seat count, not a delta. Cancel to return to the included allowance. </p></td>
                 </tr>
               
                 <tr>
@@ -39493,6 +40178,47 @@ the response that produced it was redacted. </p></td>
               <tr>
                 <td>YEAR</td>
                 <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="bytebase.v1.PaymentInfo.Status">PaymentInfo.Status</h3>
+        <p>Cloud billing details are available to subscription managers only.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>CHECKOUT_PENDING</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>ACTIVE</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>PAUSED</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>CANCELED</td>
+                <td>4</td>
                 <td><p></p></td>
               </tr>
             
@@ -39948,14 +40674,14 @@ the response that produced it was redacted. </p></td>
               <tr>
                 <td>FEATURE_AI_SQL_REVIEW</td>
                 <td>73</td>
-                <td><p>An AI model reviews the SQL of an issue.</p></td>
+                <td><p>Unused: the AI SQL review needs no license.</p></td>
               </tr>
             
           </tbody>
         </table>
       
         <h3 id="bytebase.v1.PlanType">PlanType</h3>
-        <p></p>
+        <p>Identifies a subscription plan. Enum values do not define a feature hierarchy.</p>
         <table class="enum-table">
           <thead>
             <tr><td>Name</td><td>Number</td><td>Description</td></tr>
@@ -39977,13 +40703,20 @@ the response that produced it was redacted. </p></td>
               <tr>
                 <td>TEAM</td>
                 <td>2</td>
-                <td><p>Team plan with collaboration features for small to medium teams.</p></td>
+                <td><p>Existing signed Team licenses only. Not available for purchase.</p></td>
               </tr>
             
               <tr>
                 <td>ENTERPRISE</td>
                 <td>3</td>
                 <td><p>Enterprise plan with advanced features and dedicated support.</p></td>
+              </tr>
+            
+              <tr>
+                <td>CLOUD</td>
+                <td>4</td>
+                <td><p>Cloud seat purchases change capacity only. This plan has no feature
+upgrades and is not a valid self-hosted license.</p></td>
               </tr>
             
           </tbody>
@@ -40063,9 +40796,8 @@ the response that produced it was redacted. </p></td>
                 <td>GetSubscription</td>
                 <td><a href="#bytebase.v1.GetSubscriptionRequest">GetSubscriptionRequest</a></td>
                 <td><a href="#bytebase.v1.Subscription">Subscription</a></td>
-                <td><p>GetSubscription returns the current subscription.
-If there is no license, we will return a free plan subscription without expiration time.
-If there is expired license, we will return a free plan subscription with the expiration time of the expired license.</p></td>
+                <td><p>Returns the workspace policy. Without an active license, self-hosted
+workspaces use FREE and Cloud workspaces use the included CLOUD allowance.</p></td>
               </tr>
             
               <tr>
@@ -40080,13 +40812,6 @@ If there is expired license, we will return a free plan subscription with the ex
                 <td><a href="#bytebase.v1.UploadLicenseRequest">UploadLicenseRequest</a></td>
                 <td><a href="#bytebase.v1.Subscription">Subscription</a></td>
                 <td><p>Uploads an enterprise license (self-hosted only).</p></td>
-              </tr>
-            
-              <tr>
-                <td>StartTrial</td>
-                <td><a href="#bytebase.v1.StartTrialRequest">StartTrialRequest</a></td>
-                <td><a href="#bytebase.v1.Subscription">Subscription</a></td>
-                <td><p>StartTrial starts a free trial for an eligible SaaS workspace.</p></td>
               </tr>
             
               <tr>
@@ -40177,16 +40902,6 @@ May return a Stripe Checkout URL if payment method change is needed.</p></td>
                 <td>UploadLicense</td>
                 <td>PATCH</td>
                 <td>/v1/subscription/license</td>
-                <td>*</td>
-              </tr>
-              
-            
-              
-              
-              <tr>
-                <td>StartTrial</td>
-                <td>POST</td>
-                <td>/v1/subscription:startTrial</td>
                 <td>*</td>
               </tr>
               
@@ -40409,7 +41124,7 @@ The syntax and semantics of CEL are documented at https://github.com/google/cel-
 
 Supported filter:
 - name: the workload identity name, support &#34;==&#34; and &#34;.contains()&#34; operator.
-- email: the workload identity email, support &#34;==&#34; and &#34;.contains()&#34; operator.
+- email: the workload identity email, support &#34;==&#34;, &#34;in [xx]&#34; and &#34;.contains()&#34; operator.
 - state: check State enum for values, support &#34;==&#34; operator.
 
 For example:
@@ -40417,6 +41132,7 @@ name == &#34;ed&#34;
 name.contains(&#34;ed&#34;)
 state == &#34;DELETED&#34;
 email == &#34;ed@workload.bytebase.com&#34;
+email in [&#34;ed@workload.bytebase.com&#34;]
 email.contains(&#34;ed&#34;) </p></td>
                 </tr>
               

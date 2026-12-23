@@ -4,10 +4,18 @@ import { useTranslation } from "react-i18next";
 import { RulesSection } from "@/components/CustomApproval/RulesSection";
 import { APPROVAL_SOURCES } from "@/components/CustomApproval/utils";
 import { FeatureAttention } from "@/components/FeatureAttention";
+import { usePermissionCheck } from "@/components/PermissionGuard";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import {
   WorkspacePageInfo,
   WorkspacePageLayout,
 } from "@/components/WorkspacePageLayout";
+import { useAgentDiagnosticHelpAvailable } from "@/modules/agent/components/AgentDiagnosticHelpButton";
+import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
+import {
+  APPROVAL_REVIEWER_PERMISSIONS,
+  startApprovalReviewerHelp,
+} from "@/modules/agent/logic/approvalReviewerHelp";
 import { useAppStore } from "@/stores/app";
 import {
   useWorkspaceApprovalSettingStore,
@@ -22,11 +30,26 @@ export function CustomApprovalPage() {
   const featureAttentionRef = useRef<HTMLDivElement>(null);
 
   const [ready, setReady] = useState(false);
+  const [helpError, setHelpError] = useState(false);
+  const workspaceName = useAppStore((state) => state.workspaceResourceName());
+  const userName = useAppStore((state) => state.currentUser?.name);
+  const [canReadReviewers] = usePermissionCheck(APPROVAL_REVIEWER_PERMISSIONS);
+  const agentAvailable = useAgentDiagnosticHelpAvailable();
 
   const hasFeature = useAppStore((s) =>
     s.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
   );
   const allowAdmin = hasWorkspacePermissionV2("bb.settings.set");
+
+  const handleReviewerHelp = () => {
+    if (!userName || !workspaceName) return;
+    setHelpError(
+      !startApprovalReviewerHelp(
+        { userName, workspaceName },
+        t("custom-approval.reviewers.help-prompt")
+      )
+    );
+  };
 
   const handleShowFeatureModal = useCallback(() => {
     featureAttentionRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -39,6 +62,7 @@ export function CustomApprovalPage() {
       .catch(() => setReady(true));
   }, []);
 
+  const showReviewerHelp = ready && canReadReviewers && agentAvailable;
   return (
     <WorkspacePageLayout className="gap-y-4 text-sm">
       <div ref={featureAttentionRef} className="empty:hidden">
@@ -46,7 +70,21 @@ export function CustomApprovalPage() {
       </div>
 
       {hasFeature && (
-        <WorkspacePageInfo>
+        <WorkspacePageInfo
+          actions={
+            showReviewerHelp ? (
+              <AlertActions>
+                <AgentHelpButton
+                  appearance="outline"
+                  size="md"
+                  onClick={handleReviewerHelp}
+                >
+                  {t("custom-approval.reviewers.ask-agent")}
+                </AgentHelpButton>
+              </AlertActions>
+            ) : undefined
+          }
+        >
           <ul className="flex flex-col gap-y-1 list-disc pl-5">
             <li>
               {t(
@@ -59,6 +97,11 @@ export function CustomApprovalPage() {
             <li>{t("custom-approval.rule.approval-rule-matching.priority")}</li>
           </ul>
         </WorkspacePageInfo>
+      )}
+      {hasFeature && showReviewerHelp && helpError && (
+        <Alert variant="error">
+          {t("custom-approval.reviewers.help-unavailable")}
+        </Alert>
       )}
 
       {!ready ? (

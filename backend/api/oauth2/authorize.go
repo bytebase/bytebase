@@ -225,6 +225,9 @@ func (s *Service) resolveConsentingUser(c *echo.Context, client *store.OAuth2Cli
 	if user == nil {
 		return consentingUser{}, &oauth2Failure{code: "access_denied", description: "user not found"}
 	}
+	if user.MemberDeleted {
+		return consentingUser{}, &oauth2Failure{code: "access_denied", description: "user has been deactivated"}
+	}
 	return consentingUser{email: user.Email, workspaceID: workspaceID}, nil
 }
 
@@ -248,6 +251,9 @@ func (s *Service) parseSessionClaims(accessToken string) (*sessionClaims, *oauth
 	}
 	if !audienceContains(claims.Audience, auth.AccessTokenAudience) {
 		return nil, &oauth2Failure{code: "access_denied", description: "invalid token audience"}
+	}
+	if _, err := auth.AccessTokenExpiry(claims); err != nil {
+		return nil, &oauth2Failure{code: "access_denied", description: "invalid session"}
 	}
 	return claims, nil
 }

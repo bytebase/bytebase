@@ -42,6 +42,12 @@ export interface AgentSqlFixTargetState {
     | "permission-denied"
     | "unavailable";
   currentSql?: string;
+  staleReason?:
+    | "context-mismatch"
+    | "spec-mismatch"
+    | "revision-mismatch"
+    | "targets-mismatch"
+    | "sql-mismatch";
 }
 
 export interface AgentSqlFixTargetAdapter {

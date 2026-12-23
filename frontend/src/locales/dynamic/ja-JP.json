@@ -3,6 +3,22 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
+          "bb-address": {
+            "description": "所在地または郵送先住所",
+            "title": "住所"
+          },
+          "bb-bank_account": {
+            "description": "銀行口座番号または IBAN",
+            "title": "銀行口座"
+          },
+          "bb-birth_date": {
+            "description": "個人の生年月日",
+            "title": "生年月日"
+          },
+          "bb-credit_card": {
+            "description": "決済用カード番号",
+            "title": "クレジットカード"
+          },
           "bb-default": {
             "algorithm": {
               "description": "すべての値は「******」としてマスクされます",
@@ -18,6 +34,34 @@
             },
             "description": "部分マスク付きのデフォルトの部分タイプ",
             "title": "デフォルト 部分的"
+          },
+          "bb-email": {
+            "description": "電子メールアドレス",
+            "title": "メールアドレス"
+          },
+          "bb-ip_address": {
+            "description": "IPv4 または IPv6 ネットワークアドレス",
+            "title": "IP アドレス"
+          },
+          "bb-national_id": {
+            "description": "国民識別番号または社会保障番号",
+            "title": "国民識別番号"
+          },
+          "bb-person_name": {
+            "description": "個人の氏名",
+            "title": "氏名"
+          },
+          "bb-phone": {
+            "description": "固定電話または携帯電話番号",
+            "title": "電話番号"
+          },
+          "bb-secret": {
+            "description": "パスワード、API キー、トークン、認証情報",
+            "title": "シークレット"
+          },
+          "bb-sensitive": {
+            "description": "一般的な機密データ",
+            "title": "機密データ"
           }
         }
       }
@@ -32,10 +76,6 @@
       "FEATURE_AI_QUERY_SUGGESTIONS": {
         "desc": "AI駆動のクエリ提案とインデックス推奨を取得します。",
         "title": "AIクエリ提案"
-      },
-      "FEATURE_AI_SQL_REVIEW": {
-        "desc": "AI モデルがポリシーに沿って各 Issue の SQL をレビューし、見つけたリスクをコメントします。",
-        "title": "AI SQL レビュー"
       },
       "FEATURE_API_INTEGRATION_GUIDANCE": {
         "desc": "API統合のドキュメントとガイダンス。",
@@ -317,42 +357,15 @@
     "purchase": {
       "features": {
         "enterprise": {
-          "2fa": "二要素認証と高度な認証ポリシー",
           "approval": "リスク評価と承認ワークフロー",
           "audit-log": "完全な監査ログ",
-          "branding": "カスタムブランディングとウォーターマーク",
-          "custom-limits": "カスタムユーザーとインスタンス制限",
-          "everything": "プロ版のすべてに加えて：",
-          "limits": "ニーズに基づくカスタム制限",
-          "masking": "データマスキングと分類",
-          "roles": "カスタムロールとロール申請ワークフロー",
-          "scim": "SCIMユーザープロビジョニングとディレクトリ同期",
-          "secret": "外部シークレットマネージャー統合",
-          "sso": "エンタープライズSSO（カスタムOAuth2、OIDC、LDAP）",
           "support": "SLA付き専用サポート"
         },
         "free": {
           "backup": "自動バックアップとワンクリックロールバック",
           "dcm": "完全なデータベース変更管理",
           "git": "Gitベースのバージョン管理とスキーマ移行",
-          "iam": "基本的なIAMとセキュリティ機能",
-          "limits": "最大20ユーザー、10インスタンス",
-          "schema": "スキーマ図とデータエクスポート",
-          "sql-editor": "AI支援付きWebベースSQLエディタ",
-          "sql-review": "200以上のルールによるSQLレビュー",
           "support": "コミュニティサポート"
-        },
-        "pro": {
-          "audit-log": "限定的な監査ログ",
-          "batch-query": "バッチクエリ機能",
-          "db-groups": "データベースグループ",
-          "everything": "無料版のすべてに加えて：",
-          "groups": "ユーザーグループ管理",
-          "limits": "無制限ユーザー（$20/ユーザー/月）、10インスタンス",
-          "query-policy": "ガバナンスのためのクエリポリシー",
-          "read-only": "インスタンス読み取り専用接続",
-          "sso": "Google & GitHub SSO",
-          "support": "メールサポート"
         }
       }
     }

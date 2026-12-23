@@ -35,6 +35,19 @@ const setting = (rules = [rule()]) =>
   });
 const read = async (projectName?: string) =>
   JSON.parse(await createApprovalOverviewTool({ projectName })());
+const ruleWithCondition = (
+  expression: string,
+  source = Source.CHANGE_DATABASE
+) => {
+  const value = rule(source);
+  value.condition!.expression = expression;
+  return value;
+};
+const healthChecks = [
+  "empty_condition",
+  "shadowed_by_catch_all",
+  "duplicate_condition",
+];
 
 describe("approvalOverview", () => {
   beforeEach(() => {
@@ -102,6 +115,232 @@ describe("approvalOverview", () => {
     });
   });
 
+  test("reports the limited checks for an empty saved policy", async () => {
+    mocks.getSetting.mockResolvedValueOnce(setting([]));
+
+    expect((await read()).policy.healthCheck).toEqual({
+      checks: healthChecks,
+      checkedRules: 0,
+      partial: false,
+      findings: [],
+    });
+  });
+
+  test("checks saved configuration without selecting a Project or mutating the setting", async () => {
+    const saved = setting();
+    const before = structuredClone(saved);
+    mocks.getSetting.mockResolvedValueOnce(saved);
+
+    const result = await read();
+
+    expect(result.policy.healthCheck).toEqual({
+      checks: healthChecks,
+      checkedRules: 1,
+      partial: false,
+      findings: [],
+    });
+    expect(mocks.getProject).not.toHaveBeenCalled();
+    expect(saved).toEqual(before);
+    expect(result).not.toHaveProperty("matchedRule");
+  });
+
+  test("flags absent and empty conditions without treating whitespace as skipped or a catch-all", async () => {
+    const absent = rule();
+    absent.condition = undefined;
+    mocks.getSetting.mockResolvedValueOnce(
+      setting([
+        absent,
+        ruleWithCondition(""),
+        ruleWithCondition(" "),
+        ruleWithCondition(" true "),
+        rule(),
+      ])
+    );
+
+    expect((await read()).policy.healthCheck).toEqual({
+      checks: healthChecks,
+      checkedRules: 5,
+      partial: false,
+      findings: [
+        { kind: "empty_condition", rulePosition: 1 },
+        { kind: "empty_condition", rulePosition: 2 },
+      ],
+    });
+  });
+
+  test("identifies same-source catch-all shadowing in original order without crossing fallback phases", async () => {
+    const condition = 'resource.project_id == "demo"';
+    const rules = [
+      ruleWithCondition(condition),
+      ruleWithCondition("true", Source.SOURCE_UNSPECIFIED),
+      ruleWithCondition("true"),
+      ruleWithCondition(condition, Source.REQUEST_ACCESS),
+      ruleWithCondition(condition),
+      ruleWithCondition(condition, Source.SOURCE_UNSPECIFIED),
+      ruleWithCondition("true"),
+      ruleWithCondition(""),
+    ];
+    const saved = setting(rules);
+    const before = structuredClone(saved);
+    mocks.getSetting.mockResolvedValueOnce(saved);
+
+    const result = await read();
+
+    expect(result.policy.healthCheck).toEqual({
+      checks: healthChecks,
+      checkedRules: 8,
+      partial: false,
+      findings: [
+        {
+          kind: "shadowed_by_catch_all",
+          rulePosition: 5,
+          earlierRulePosition: 3,
+        },
+        {
+          kind: "shadowed_by_catch_all",
+          rulePosition: 6,
+          earlierRulePosition: 2,
+        },
+        {
+          kind: "shadowed_by_catch_all",
+          rulePosition: 7,
+          earlierRulePosition: 3,
+        },
+        { kind: "empty_condition", rulePosition: 8 },
+      ],
+    });
+    expect(
+      result.policy.rules.map((value: { position: number }) => value.position)
+    ).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(saved).toEqual(before);
+  });
+
+  test("identifies exact same-source duplicates using the earliest occurrence without normalizing CEL", async () => {
+    const condition = 'resource.project_id == "demo"';
+    mocks.getSetting.mockResolvedValueOnce(
+      setting([
+        ruleWithCondition(condition),
+        ruleWithCondition(condition, Source.REQUEST_ROLE),
+        ruleWithCondition(`${condition} `),
+        ruleWithCondition(condition),
+        ruleWithCondition(condition),
+        ruleWithCondition(condition, Source.SOURCE_UNSPECIFIED),
+      ])
+    );
+
+    expect((await read()).policy.healthCheck.findings).toEqual([
+      {
+        kind: "duplicate_condition",
+        rulePosition: 4,
+        earlierRulePosition: 1,
+      },
+      {
+        kind: "duplicate_condition",
+        rulePosition: 5,
+        earlierRulePosition: 1,
+      },
+    ]);
+  });
+
+  test("compares full conditions rather than identical truncated summary prefixes", async () => {
+    const prefix = `resource.project_id == "${"a".repeat(2100)}`;
+    const first = `${prefix}1"`;
+    const second = `${prefix}2"`;
+    mocks.getSetting.mockResolvedValueOnce(
+      setting([
+        ruleWithCondition(first),
+        ruleWithCondition(second),
+        ruleWithCondition(first),
+      ])
+    );
+
+    const result = await read();
+
+    expect(result.policy.rules[0].condition).toBe(
+      result.policy.rules[1].condition
+    );
+    expect(result.policy.partial).toBe(true);
+    expect(result.policy.healthCheck).toEqual({
+      checks: healthChecks,
+      checkedRules: 3,
+      partial: false,
+      findings: [
+        {
+          kind: "duplicate_condition",
+          rulePosition: 3,
+          earlierRulePosition: 1,
+        },
+      ],
+    });
+  });
+
+  test("keeps missing-template catch-all shadowing separate from valid no-approval flows", async () => {
+    const malformed = ruleWithCondition("true");
+    malformed.template = undefined;
+    mocks.getSetting.mockResolvedValueOnce(setting([malformed, rule()]));
+
+    const result = await read();
+
+    expect(result.policy.rules[0].flow).toEqual({ status: "unavailable" });
+    expect(result.policy.healthCheck.findings).toEqual([
+      {
+        kind: "shadowed_by_catch_all",
+        rulePosition: 2,
+        earlierRulePosition: 1,
+      },
+    ]);
+  });
+
+  test("bounds inspected rules and findings while marking omitted rules as partial", async () => {
+    mocks.getSetting.mockResolvedValueOnce(
+      setting(Array.from({ length: 60 }, () => ruleWithCondition("")))
+    );
+
+    const result = await read();
+
+    expect(result.policy.healthCheck).toEqual({
+      checks: healthChecks,
+      checkedRules: 50,
+      partial: true,
+      findings: Array.from({ length: 50 }, (_, index) => ({
+        kind: "empty_condition",
+        rulePosition: index + 1,
+      })),
+    });
+  });
+
+  test("skips unknown sources without losing original positions or implying complete coverage", async () => {
+    const unknownSource = 999 as Source;
+    mocks.getSetting.mockResolvedValueOnce(
+      setting([
+        ruleWithCondition("true", unknownSource),
+        rule(),
+        ruleWithCondition("", unknownSource),
+        ruleWithCondition(""),
+        ruleWithCondition(
+          'resource.project_id == "demo"',
+          Source.CREATE_DATABASE
+        ),
+        ruleWithCondition('resource.project_id == "demo"', Source.REQUEST_ROLE),
+        ruleWithCondition(
+          'resource.project_id == "demo"',
+          Source.REQUEST_ACCESS
+        ),
+        ruleWithCondition(
+          'resource.project_id == "demo"',
+          Source.SOURCE_UNSPECIFIED
+        ),
+      ])
+    );
+
+    expect((await read()).policy.healthCheck).toEqual({
+      checks: healthChecks,
+      checkedRules: 6,
+      partial: true,
+      findings: [{ kind: "empty_condition", rulePosition: 4 }],
+    });
+  });
+
   test.each(["projects/-", "projects/demo/extra", "workspaces/demo"])(
     "rejects invalid bound Project %s without reading configuration",
     async (projectName) => {
@@ -132,11 +371,14 @@ describe("approvalOverview", () => {
     const denied = await read("projects/demo");
     expect(denied.policy).toMatchObject({ status: "unavailable" });
     expect(denied.policy).not.toHaveProperty("rules");
+    expect(denied.policy).not.toHaveProperty("healthCheck");
     expect(denied.project.status).toBe("available");
     mocks.getSetting.mockResolvedValueOnce(
       create(SettingSchema, { name: "settings/OTHER" })
     );
-    expect((await read()).policy.status).toBe("unavailable");
+    const malformed = await read();
+    expect(malformed.policy.status).toBe("unavailable");
+    expect(malformed.policy).not.toHaveProperty("healthCheck");
   });
 
   test("does not treat a missing template as a no-approval rule", async () => {
@@ -197,5 +439,6 @@ describe("approvalOverview", () => {
     );
     expect(result).toHaveProperty("error");
     expect(result).not.toHaveProperty("policy");
+    expect(result).not.toHaveProperty("healthCheck");
   });
 });

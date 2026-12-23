@@ -128,7 +128,7 @@ message WorkspaceProfileSetting {
   // Requires ENTERPRISE license.
   bool watermark = 14;
 
-  reserved 16;
+  reserved 16, 18;
 
   message PasswordRestriction {
     // min_length is the minimum password length. It must be at least 8.
@@ -149,9 +149,6 @@ message WorkspaceProfileSetting {
 
   // Password restriction settings.
   PasswordRestriction password_restriction = 17;
-
-  // The duration for access token. Default is 1 hour.
-  google.protobuf.Duration access_token_duration = 18;
 
   // Whether debug mode is enabled.
   bool enable_debug = 19;
@@ -182,6 +179,11 @@ message WorkspaceProfileSetting {
   // once at rotation and never stored. SHA-256 rather than a slow KDF because the
   // token is 122 bits of crypto/rand, not a human-chosen secret.
   string directory_sync_token_hash = 27;
+
+  // The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and
+  // TRANSACTION_CONTROL entries in the logs of DONE, FAILED and CANCELED task
+  // runs. 0 keeps them forever.
+  int32 task_run_log_retention_days = 28;
 }
 
 // MCPSetting is what an MCP (Model Context Protocol) session may do in this
@@ -201,6 +203,10 @@ message MCPSetting {
     READ_ONLY = 3;
     // MCP may perform mutations, still bounded by the user's RBAC.
     READ_WRITE = 4;
+    // Stored in place of the mode when project_limit is set, which then holds
+    // the mode. Releases before the limit do not know this value and refuse
+    // MCP instead of serving every project. Never a mode the API accepts.
+    PROJECT_LIMITED = 5;
   }
 
   // The maximum capability available to MCP sessions in this workspace, acting
@@ -208,8 +214,19 @@ message MCPSetting {
   // endpoint decides whether a connection is admitted at all, the ceiling gate
   // on the internal MCP chain decides, per request, which method classes are
   // served, and under READ_ONLY the SQL clamp decides, per statement, whether
-  // it only reads.
+  // it only reads. Read the mode through store.MCPMode, never directly.
   Capability capability = 1;
+
+  // Present exactly when capability is PROJECT_LIMITED: MCP may reach only
+  // the listed projects.
+  ProjectLimit project_limit = 2;
+
+  message ProjectLimit {
+    // The mode: DISABLED, READ_ONLY or READ_WRITE.
+    Capability capability = 1;
+    // Project resource IDs.
+    repeated string projects = 2;
+  }
 }
 
 message SQLEditorThemeSetting {
@@ -295,6 +312,7 @@ message Algorithm {
     repeated Slice slices = 1;
   }
 
+  // Deprecated for new rules; retained for backward compatibility.
   message MD5Mask {
     // salt is the salt value to generate a different hash that with the word alone.
     string salt = 1;
@@ -311,14 +329,21 @@ message Algorithm {
     }
 
     MaskType type = 3;
+    // substitution is the string used to replace the masked portion, the
+    // max length of the string is 16 bytes.
     string substitution = 4;
   }
+
+  // Replaces values with their lowercase hex-encoded SHA-256 digest using a
+  // cryptographically random salt generated once per query execution.
+  message SHA256Mask {}
 
   oneof mask {
     FullMask full_mask = 1;
     RangeMask range_mask = 2;
     MD5Mask md5_mask = 3;
     InnerOuterMask inner_outer_mask = 4;
+    SHA256Mask sha256_mask = 5;
   }
 }
 
@@ -332,6 +357,8 @@ message SemanticTypeSetting {
     // the description of the semantic type, it can be empty.
     string description = 3;
 
+    // Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead.
+    // Retained as an optional fallback for backward compatibility.
     Algorithm algorithm = 6;
 
     // icon is the icon for semantic type, it can be emoji or base64 encoded image.

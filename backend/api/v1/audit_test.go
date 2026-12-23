@@ -682,7 +682,7 @@ func TestAuditSinks(t *testing.T) {
 		return func(ctx context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
 			switch outcome {
 			case outcomeRefusedInHandler:
-				setPermissionDenied(ctx)
+				common.SetPermissionDenied(ctx)
 				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
 			case outcomeFailedInHandler:
 				return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("setting is locked"))

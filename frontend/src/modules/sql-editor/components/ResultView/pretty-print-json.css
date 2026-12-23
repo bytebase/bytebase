@@ -2,7 +2,7 @@
 
 /* Layout */
 .json-container {
-  font-family: menlo, consolas, monospace;
+  font-family: var(--font-mono);
   font-style: normal;
   font-weight: bold;
   line-height: 1.4em;
@@ -30,7 +30,7 @@ ol.json-lines > li {
   padding: 0px;
 }
 ol.json-lines > li::marker {
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-weight: normal;
 }
 .json-key,
@@ -54,8 +54,9 @@ ol.json-lines > li {
 .json-mark {
   color: rgb(var(--color-control));
 }
-.json-key {
-  color: rgb(var(--color-accent));
+.json-key,
+a.json-link {
+  color: rgb(var(--color-link));
 }
 .json-string {
   color: rgb(var(--color-success));
@@ -69,14 +70,11 @@ ol.json-lines > li {
 .json-null {
   color: rgb(var(--color-control-light));
 }
-a.json-link {
-  color: rgb(var(--color-accent));
-}
 a.json-link:visited {
   color: rgb(var(--color-control-light));
 }
 a.json-link:hover {
-  color: rgb(var(--color-accent-hover));
+  color: rgb(var(--color-main));
 }
 a.json-link:active {
   color: rgb(var(--color-control-light));

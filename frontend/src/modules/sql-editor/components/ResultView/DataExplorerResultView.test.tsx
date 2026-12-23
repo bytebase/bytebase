@@ -204,9 +204,14 @@ describe("DataExplorerResultView", () => {
     const copyAllButton = screen.getByRole("button", {
       name: "common.copy-all",
     });
-    expect(copyAllButton).toHaveClass("h-9");
-    expect(screen.getByRole("button", { name: "common.copy" })).toHaveClass(
-      "h-9"
+    expect(copyAllButton).toHaveClass(
+      "h-9", "px-3", "text-sm", "leading-5", "gap-2"
+    );
+    expect(copyAllButton.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(screen.getByRole("button", { name: "common.copy-format" })).toHaveClass(
+      "h-9",
+      "w-8",
+      "px-0"
     );
     fireEvent.click(copyAllButton);
     await waitFor(() => {

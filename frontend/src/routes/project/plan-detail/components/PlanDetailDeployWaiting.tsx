@@ -27,7 +27,11 @@ import { usePlanDetailStoreApi } from "../shared/stores/usePlanDetailStore";
 import { focusPlanPhase } from "../shell/focusPhase";
 import { usePlanDetailContext } from "../shell/PlanDetailContext";
 import { supportsAutomaticRollout } from "../utils/phaseSummary";
-import type { AutomatedReviewRow, PlanGate } from "../utils/planGates";
+import {
+  type AutomatedReviewRow,
+  everyReviewerPassed,
+  type PlanGate,
+} from "../utils/planGates";
 import { reviewerLabel } from "../utils/reviewLabels";
 import { BypassAndDeploySheet, useBypassDeploy } from "./review/bypassDeploy";
 import { ReviewGateLabel } from "./review/ReviewGateLabel";
@@ -53,6 +57,7 @@ export function PlanDetailDeployWaiting({
   // Not a gate: the server rolls out past it, so it sits apart from what the
   // rollout waits on, but an approver should look at it.
   const overridden = state.rows.filter((row) => row.findings.overridden > 0);
+  const passed = everyReviewerPassed(state.rows);
   return (
     <div
       className="mt-1.5 flex flex-col gap-y-2 rounded-sm border bg-background px-3 py-2.5"
@@ -62,12 +67,16 @@ export function PlanDetailDeployWaiting({
         automatic ? (
           <div className="flex items-center gap-x-2 text-sm text-control">
             <Loader2 className="size-4 animate-spin text-control-light" />
-            {t("plan.deploy-waiting.creating-rollout")}
+            {passed
+              ? t("plan.deploy-waiting.creating-rollout")
+              : t("plan.deploy-waiting.creating-rollout-only")}
           </div>
         ) : (
           <div className="flex items-center gap-x-2 text-sm text-control">
-            <CircleCheck className="size-4 text-success" />
-            {t("plan.deploy-waiting.ready-to-deploy")}
+            {passed && <CircleCheck className="size-4 text-success" />}
+            {passed
+              ? t("plan.deploy-waiting.ready-to-deploy")
+              : t("plan.deploy-waiting.ready-to-deploy-only")}
           </div>
         )
       ) : (

@@ -2,7 +2,7 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { forwardRef, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QueryResultVerticalBody } from "@/components/QueryResultVerticalBody";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
@@ -100,7 +100,7 @@ export const VirtualDataBlock = forwardRef<
               actions={
                 <CopyJSONButton
                   getContent={() => buildRowJSON(rowIndex)}
-                  label={t("common.copy")}
+                  label={t("common.copy-row")}
                 />
               }
               renderValue={(column, columnIndex) => (
@@ -153,20 +153,18 @@ function CopyJSONButton({
   };
   return (
     <div className="absolute right-2 top-2 z-10 opacity-70 hover:opacity-100">
-      <Tooltip content={label}>
-        <Button
-          size="sm"
-          appearance="secondary"
-          aria-label={label}
-          className="w-7 p-0"
-          onClick={handleCopy}
-        >
-          {copied ? (
-            <CheckIcon className="size-4" />
-          ) : (
-            <CopyIcon className="size-4" />
-          )}
-        </Button>
+      <Tooltip
+        content={label}
+        render={
+          <IconButton
+            icon={copied ? CheckIcon : CopyIcon}
+            size="sm"
+            aria-label={label}
+            onClick={handleCopy}
+          />
+        }
+      >
+        {null}
       </Tooltip>
     </div>
   );

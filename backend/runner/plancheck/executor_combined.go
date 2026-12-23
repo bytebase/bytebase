@@ -7,16 +7,14 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
-	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
 // CombinedExecutor processes all plan check types.
 type CombinedExecutor struct {
-	store        *store.Store
-	sheetManager *sheet.Manager
-	dbFactory    *dbfactory.DBFactory
+	store     *store.Store
+	dbFactory *dbfactory.DBFactory
 	// ruleReviewCovers reports whether SQL Review V2's standard rule review
 	// covers an engine; nil where SQL Review V2 is off.
 	ruleReviewCovers func(storepb.Engine) bool
@@ -29,14 +27,12 @@ type CombinedExecutor struct {
 // NewCombinedExecutor creates a combined executor.
 func NewCombinedExecutor(
 	store *store.Store,
-	sheetManager *sheet.Manager,
 	dbFactory *dbfactory.DBFactory,
 	ruleReviewCovers func(storepb.Engine) bool,
 	rulesOffMeansV1 bool,
 ) *CombinedExecutor {
 	return &CombinedExecutor{
 		store:            store,
-		sheetManager:     sheetManager,
 		dbFactory:        dbFactory,
 		ruleReviewCovers: ruleReviewCovers,
 		rulesOffMeansV1:  rulesOffMeansV1,
@@ -87,7 +83,7 @@ func (e *CombinedExecutor) supersededBySQLReviewV2(ctx context.Context, target *
 	if e.ruleReviewCovers == nil || checkType != storepb.PlanCheckType_PLAN_CHECK_TYPE_STATEMENT_ADVISE {
 		return false
 	}
-	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.Target)
+	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.ProjectID, target.Target)
 	if err != nil {
 		// The advice runs, and reports the target it cannot resolve.
 		return false
@@ -123,18 +119,16 @@ func (e *CombinedExecutor) runCheck(ctx context.Context, target *CheckTarget, ch
 
 func (e *CombinedExecutor) runStatementAdvise(ctx context.Context, target *CheckTarget) ([]*storepb.PlanCheckRunResult_Result, error) {
 	executor := &StatementAdviseExecutor{
-		store:        e.store,
-		sheetManager: e.sheetManager,
-		dbFactory:    e.dbFactory,
+		store:     e.store,
+		dbFactory: e.dbFactory,
 	}
 	return executor.RunForTarget(ctx, target)
 }
 
 func (e *CombinedExecutor) runStatementReport(ctx context.Context, target *CheckTarget) ([]*storepb.PlanCheckRunResult_Result, error) {
 	executor := &StatementReportExecutor{
-		store:        e.store,
-		sheetManager: e.sheetManager,
-		dbFactory:    e.dbFactory,
+		store:     e.store,
+		dbFactory: e.dbFactory,
 	}
 	return executor.RunForTarget(ctx, target)
 }

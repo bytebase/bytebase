@@ -1,7 +1,16 @@
 import { describe, expect, test } from "vitest";
-import { TableBody, TableEmptyView, TableRow } from "./table";
+import { TableBody, TableCell, TableEmptyView, TableHead, TableRow } from "./table";
 
 describe("table primitives", () => {
+  test("uses caption labels above body-sized values", () => {
+    const header = TableHead({ children: "Name", sortable: true });
+    const cell = TableCell({ children: "Sample Project" });
+    expect(header.props.className.split(" ")).toEqual(
+      expect.arrayContaining(["text-xs", "font-medium"])
+    );
+    expect(cell.props.className.split(" ")).toContain("text-sm");
+  });
+
   test("TableBody stripes rows by default", () => {
     const element = TableBody({ children: null });
 

@@ -4,27 +4,27 @@ import (
 	"context"
 	"fmt"
 
-	metadatapb "github.com/bytebase/omni/metadata"
+	odriver "github.com/bytebase/omni/driver"
+	"github.com/bytebase/omni/v1review"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
-	"github.com/bytebase/bytebase/backend/component/sheet"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
+	"github.com/bytebase/bytebase/backend/utils"
 )
 
 // StatementAdviseExecutor is the plan check statement advise executor.
 type StatementAdviseExecutor struct {
-	store        *store.Store
-	sheetManager *sheet.Manager
-	dbFactory    *dbfactory.DBFactory
+	store     *store.Store
+	dbFactory *dbfactory.DBFactory
 }
 
 // RunForTarget runs the statement advise check for a single target.
@@ -39,38 +39,84 @@ func (e *StatementAdviseExecutor) RunForTarget(ctx context.Context, target *Chec
 	enablePriorBackup := target.EnablePriorBackup
 	enableGhost := target.EnableGhost
 
-	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.Target)
+	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.ProjectID, target.Target)
 	if err != nil {
 		return nil, err
 	}
-	if !common.EngineSupportStatementAdvise(instance.Metadata.GetEngine()) {
-		return []*storepb.PlanCheckRunResult_Result{
-			{
-				Status:  storepb.Advice_SUCCESS,
-				Code:    common.Ok.Int32(),
-				Title:   fmt.Sprintf("Statement advise is not supported for %s", instance.Metadata.GetEngine()),
-				Content: "",
-			},
-		}, nil
+	engine := instance.Metadata.GetEngine()
+	if !engines.Supports(engine, engines.StatementAdvise) {
+		return adviseResults(engine, nil), nil
 	}
 
-	results, err := e.runReview(ctx, instance, database, fullSheet.Statement, enablePriorBackup, enableGhost)
+	adviceList, err := e.runReview(ctx, instance, database, fullSheet.Statement, enablePriorBackup, enableGhost)
 	if err != nil {
 		return nil, err
 	}
+	return adviseResults(engine, adviceList), nil
+}
 
-	if len(results) == 0 {
-		return []*storepb.PlanCheckRunResult_Result{
-			{
-				Status:  storepb.Advice_SUCCESS,
-				Title:   "OK",
-				Content: "",
-				Code:    common.Ok.Int32(),
-				Report:  nil,
-			},
-		}, nil
+// SQLReviewed reports whether the engine runs the advise check with a
+// rule-based SQL reviewer. Where it does not, the plan check and CheckRelease
+// both report that the SQL review did not run.
+func SQLReviewed(engine storepb.Engine) bool {
+	if !engines.Supports(engine, engines.StatementAdvise) {
+		return false
 	}
-	return results, nil
+	_, ok := parser.Capability[v1review.Reviewer](engine)
+	return ok
+}
+
+// adviseResults is what the advise check stores for a database: its WARNING
+// and ERROR advices, or one SUCCESS result whose code tells a clean review
+// from an engine without a rule-based reviewer.
+func adviseResults(engine storepb.Engine, adviceList []*storepb.Advice) []*storepb.PlanCheckRunResult_Result {
+	var results []*storepb.PlanCheckRunResult_Result
+	for _, advice := range adviceList {
+		status := storepb.Advice_SUCCESS
+		switch advice.Status {
+		case storepb.Advice_SUCCESS:
+			continue
+		case storepb.Advice_WARNING:
+			status = storepb.Advice_WARNING
+		case storepb.Advice_ERROR:
+			status = storepb.Advice_ERROR
+		default:
+			// Other status types
+		}
+		results = append(results, &storepb.PlanCheckRunResult_Result{
+			Status:  status,
+			Title:   advice.Title,
+			Content: advice.Content,
+			Code:    advice.Code,
+			Report: &storepb.PlanCheckRunResult_Result_SqlReviewReport_{
+				SqlReviewReport: &storepb.PlanCheckRunResult_Result_SqlReviewReport{
+					StartPosition: advice.StartPosition,
+					EndPosition:   advice.EndPosition,
+				},
+			},
+		})
+	}
+	if len(results) > 0 {
+		return results
+	}
+	if !SQLReviewed(engine) {
+		return []*storepb.PlanCheckRunResult_Result{NotReviewedResult(engine)}
+	}
+	return []*storepb.PlanCheckRunResult_Result{{
+		Status: storepb.Advice_SUCCESS,
+		Title:  "OK",
+		Code:   common.Ok.Int32(),
+	}}
+}
+
+// NotReviewedResult is the advise result for a database whose engine has no
+// rule-based SQL review. CheckRelease reports it as an advice too.
+func NotReviewedResult(engine storepb.Engine) *storepb.PlanCheckRunResult_Result {
+	return &storepb.PlanCheckRunResult_Result{
+		Status: storepb.Advice_SUCCESS,
+		Title:  fmt.Sprintf("SQL review is not supported for %s", engine),
+		Code:   int32(code.Unsupported),
+	}
 }
 
 func (e *StatementAdviseExecutor) runReview(
@@ -80,7 +126,7 @@ func (e *StatementAdviseExecutor) runReview(
 	statement string,
 	enablePriorBackup bool,
 	enableGhost bool,
-) ([]*storepb.PlanCheckRunResult_Result, error) {
+) ([]*storepb.Advice, error) {
 	dbMetadata, err := e.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 		Workspace:    instance.Workspace,
 		InstanceID:   database.InstanceID,
@@ -106,15 +152,8 @@ func (e *StatementAdviseExecutor) runReview(
 		}
 	}
 
-	// Create original metadata as read-only
-	originMetadata := model.NewDatabaseMetadata(dbMetadata.GetProto(), nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
-
-	// Clone metadata for final to avoid modifying the original
-	clonedMetadata, ok := proto.Clone(dbMetadata.GetProto()).(*metadatapb.DatabaseSchemaMetadata)
-	if !ok {
-		return nil, common.Wrapf(errors.New("failed to clone database schema metadata"), common.Internal, "failed to create a catalog")
-	}
-	finalMetadata := model.NewDatabaseMetadata(clonedMetadata, nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
+	// The review walks the statements through the final metadata, so it gets a copy.
+	finalMetadata := store.NewDatabaseMetadata(proto.CloneOf(dbMetadata.GetProto()), nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
 
 	project, err := e.store.GetProject(ctx, &store.FindProjectMessage{Workspace: instance.Workspace, ResourceID: &database.ProjectID})
 	if err != nil {
@@ -125,62 +164,49 @@ func (e *StatementAdviseExecutor) runReview(
 		return nil, err
 	}
 	defer driver.Close(ctx)
+	prober, _ := db.As[odriver.Prober](driver)
 
-	adviceList, err := advisor.SQLReviewCheck(ctx, e.sheetManager, statement, reviewConfig.SqlReviewRules, advisor.Context{
-		DBSchema:              dbMetadata.GetProto(),
+	checkContext := ReviewContext(e.store, project, instance, database, dbMetadata, finalMetadata, prober)
+	checkContext.EnablePriorBackup = enablePriorBackup
+	checkContext.EnableGhost = enableGhost
+	return parser.SQLReviewCheck(ctx, statement, reviewConfig.SqlReviewRules, checkContext)
+}
+
+// ReviewContext is the SQL review context of a change to database: its synced
+// schema before and after the change, and the database and user the change
+// runs as.
+func ReviewContext(
+	s *store.Store,
+	project *store.ProjectMessage,
+	instance *store.InstanceMessage,
+	database *store.DatabaseMessage,
+	original, final *store.DatabaseMetadata,
+	prober odriver.Prober,
+) parser.Context {
+	return parser.Context{
+		DBSchema:              original.GetProto(),
 		DBType:                instance.Metadata.GetEngine(),
-		OriginalMetadata:      originMetadata,
-		FinalMetadata:         finalMetadata,
-		Prober:                db.ProberOf(driver),
-		EnablePriorBackup:     enablePriorBackup,
-		EnableGhost:           enableGhost,
+		OriginalMetadata:      original,
+		FinalMetadata:         final,
+		Prober:                prober,
+		CurrentDatabase:       database.DatabaseName,
+		SessionUser:           SessionUser(project, instance, original.GetProto().GetOwner()),
+		EngineVersion:         instance.Metadata.GetVersion(),
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(e.store, instance.ResourceID),
-		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
-	})
-	if err != nil {
-		return nil, err
+		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(s, instance.ResourceID),
+		IsObjectCaseSensitive: original.GetIsObjectCaseSensitive(),
 	}
+}
 
-	var results []*storepb.PlanCheckRunResult_Result
-	for _, advice := range adviceList {
-		status := storepb.Advice_SUCCESS
-		switch advice.Status {
-		case storepb.Advice_SUCCESS:
-			continue
-		case storepb.Advice_WARNING:
-			status = storepb.Advice_WARNING
-		case storepb.Advice_ERROR:
-			status = storepb.Advice_ERROR
-		default:
-			// Other status types
-		}
-
-		results = append(results, &storepb.PlanCheckRunResult_Result{
-			Status:  status,
-			Title:   advice.Title,
-			Content: advice.Content,
-			Code:    advice.Code,
-			Report: &storepb.PlanCheckRunResult_Result_SqlReviewReport_{
-				SqlReviewReport: &storepb.PlanCheckRunResult_Result_SqlReviewReport{
-					StartPosition: advice.StartPosition,
-					EndPosition:   advice.EndPosition,
-				},
-			},
-		})
+// SessionUser is the role the change runs as: the database owner when the
+// project's PostgreSQL tenant mode switches to it, else the admin data
+// source's login user. Empty opts out of the engine's ownership checks.
+func SessionUser(project *store.ProjectMessage, instance *store.InstanceMessage, owner string) string {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.OwnershipChecks) {
+		return ""
 	}
-
-	if len(results) == 0 {
-		return []*storepb.PlanCheckRunResult_Result{
-			{
-				Status:  storepb.Advice_SUCCESS,
-				Title:   "OK",
-				Content: "",
-				Code:    common.Ok.Int32(),
-				Report:  nil,
-			},
-		}, nil
+	if project.Setting.GetPostgresDatabaseTenantMode() {
+		return owner
 	}
-
-	return results, nil
+	return utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN).GetUsername()
 }

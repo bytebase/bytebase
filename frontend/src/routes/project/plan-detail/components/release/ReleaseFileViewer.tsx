@@ -191,7 +191,10 @@ function ReleaseFileViewerContent({
         >
           {target.file.path}
         </span>
-        <CopyButton content={target.file.path} />
+        <CopyButton
+          content={target.file.path}
+          label={t("common.copy-file-path")}
+        />
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-control-light">
         {loaded ? (
@@ -236,7 +239,11 @@ function ReleaseFileViewerContent({
       {loaded ? (
         <div className="relative">
           <div className="absolute right-1 top-1">
-            <CopyButton content={statement} />
+            <CopyButton
+              content={statement}
+              size="sm"
+              label={t("common.copy-sql")}
+            />
           </div>
           <ReadonlyMonaco
             key={openingKey}
@@ -253,14 +260,16 @@ function ReleaseFileViewerContent({
             }}
           />
         </div>
+      ) : settled ? (
+        <Alert variant="error" data-testid="release-file-statement-state">
+          {t("release.viewer.statement-unavailable")}
+        </Alert>
       ) : (
         <div
           className="text-sm text-control-light"
           data-testid="release-file-statement-state"
         >
-          {settled
-            ? t("release.viewer.statement-unavailable")
-            : t("common.loading")}
+          {t("common.loading")}
         </div>
       )}
     </>

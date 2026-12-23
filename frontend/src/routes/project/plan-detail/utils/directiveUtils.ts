@@ -9,6 +9,8 @@
  * - SET ROLE statement: Can appear anywhere but is handled specially by backend
  */
 
+import type { IsolationLevel } from "@/utils/v1/instance";
+
 // Transaction mode directive pattern
 const TXN_MODE_REGEX = /^\s*--\s*txn-mode\s*=\s*(on|off)\s*$/i;
 
@@ -25,12 +27,6 @@ const ROLE_SETTER_REGEX =
 // Matches: -- gh-ost = {"key":"value",...} or -- gh-ost = {} /*comment*/
 const GHOST_DIRECTIVE_REGEX =
   /^\s*--\s*gh-ost\s*=\s*(\{[^}]*\})\s*(?:\/\*.*\*\/)?\s*$/i;
-
-export type IsolationLevel =
-  | "READ_UNCOMMITTED"
-  | "READ_COMMITTED"
-  | "REPEATABLE_READ"
-  | "SERIALIZABLE";
 
 export interface ParsedStatement {
   // Line 1 directive (currently only transaction mode)

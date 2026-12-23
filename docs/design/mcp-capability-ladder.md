@@ -84,8 +84,8 @@ the product.
 | Databases | read | Read database schemas and data | Schemas, tables, columns and their definitions · Run read-only queries · Under Read-only, a request is refused whole unless every statement is shown to be a read that returns data; how deeply that can be checked varies by engine, and on some engines no statement can be shown to be a read at all · Each instance's database roles · Your own query history · Saved queries you have access to | 13 READ methods: schema reads (4: `GetDatabaseMetadata`, `GetDatabaseSchema`, `GetDatabaseSDLSchema`, `GetSchemaString`), `SQLService/Query`, query history (4), saved-query reads (3), `InstanceRoleService/ListInstanceRoles` |
 | Changes and access | read | Read plans, rollouts, issues and access grants | Plans and plan checks · Rollouts, task runs and logs · Issues and comments · Releases · Rollback previews · Changelogs and revisions · SQL sheets you have access to, which hold the statements of plans, releases and revisions · Access grants, including pending requests | 26 READ methods: issue (6), plan (3), rollout (6) and release (3) reads, changelog reads (2), revision reads (2), `GetSheet`, access-grant reads (3, with `SearchMyAccessGrants`) |
 | Workspace | read | Read projects, instances and databases | Projects · Instances · Databases and database groups · Workload identities and who can sign in as them · Your own session and workspace facts | 19 READ methods: project reads (4), instance reads (2), database reads (4: `GetDatabase`, `BatchGetDatabases`, `ListDatabases`, `SearchDatabases`), database-group reads (2), workload identity reads (2), session facts (5: `GetActuatorInfo`, `GetAuthenticationInfo`, `GetCurrentUser`, `GetWorkspace`, `ListWorkspaces`) |
-| Policies | read | Read members, roles and policies | Who holds which role in the workspace and its projects · Groups and their members · Roles and their permissions · Masking rules and exemptions · Rollout, data query, tag and review policies · Approval rules, environments, semantic types and data classification · Each database's column classification · SQL review configs | 15 READ methods: `GetIamPolicy` on projects and the workspace, group reads (3), role reads (2), `GetPolicy`, `ListPolicies`, `GetSetting`, which the gate serves for those four settings only, review-config reads (2), `GetDatabaseCatalog`, and `CelService/BatchParse` and `BatchDeparse`, which parse the conditions rules are written in |
-| — | — | *Read-only serves the rows above* | | 73 methods |
+| Policies | read | Read members, roles and policies | Who holds which role in the workspace and its projects · Groups and their members · Roles and their permissions · Masking rules and exemptions · Rollout, data query, tag and review policies · Approval rules, environments, semantic types and data classification · Each database's column classification · SQL review configs | 16 READ methods: `GetIamPolicy` on projects and the workspace, group reads (4), role reads (2), `GetPolicy`, `ListPolicies`, `GetSetting`, which the gate serves for those four settings only, review-config reads (2), `GetDatabaseCatalog`, and `CelService/BatchParse` and `BatchDeparse`, which parse the conditions rules are written in |
+| — | — | *Read-only serves the rows above* | | 74 methods |
 | Databases | write | Run DML and DDL statements | INSERT, UPDATE, DELETE, CREATE, ALTER, DROP through queries, as far as the engine and the user's own permissions allow · Where the user's MCP client supports confirmations, a query that is not a read as far as the engine can check it runs only after the user confirms it · In other clients such a query can run without asking | Not a method: the statement clamp in `mcp_sql_clamp.go`, which Read-write lifts. A statement Bytebase cannot show is a read runs only through the `query_database` tool, which asks the user to confirm it when the client can show the form (`mcp_sql_write.go`) |
 | Databases | write | Export query results | Export results as files. Data leaves Bytebase · Only statements Bytebase can show are reads | 1 WRITE method: `SQLService/Export`, which requires the user's own `bb.sql.export` on the data it reads, from a role or a matching export grant, and runs only statements Bytebase can show are reads |
 | Databases | write | Manage saved queries | Create, edit, move, star and delete saved queries | 5 WRITE methods: `CreateSavedQuery`, `UpdateSavedQuery`, `UpdateSavedQueryStar`, `MoveMySavedQueries`, `DeleteSavedQuery` |
@@ -95,7 +95,7 @@ the product.
 | Workspace | write | Add and sync instances and databases | *Add:* Add a PostgreSQL instance to a project, signed in with a user name and password · Each instance is confirmed in the user's MCP client before it is added · Its databases join that project for good · *Sync:* Sync instances and databases · A database found on an instance's server since the last sync joins the instance's project, or the default project | 5 WRITE methods. Add: `InstanceService/CreateInstance`, which the gate serves only with a confirmation that `administer_workspace` attaches for the new instance; the tool confirms only a PostgreSQL instance in a project that signs in with a password (D13). `UpdateInstance`, whose `allow_missing` also creates an instance, stays EXCLUDED with the other instance writes. Sync: `SyncInstance`, `BatchSyncInstances`, `SyncDatabase`, `BatchSyncDatabases` |
 | Workspace | write | Create workload identities for GitOps | Create a workload identity that GitHub Actions or GitLab CI jobs in one repository sign in as, with the GitOps Service Agent role in one project, so it can roll out without approval · Each identity is confirmed in the user's MCP client before it is created · This policy does not limit what it does, and it lasts until it is removed | 2 WRITE methods: `WorkloadIdentityService/CreateWorkloadIdentity` and `ProjectService/SetIamPolicy`, which the gate serves only with the confirmations `administer_workspace` attaches: one for the new identity, and one for the project whose policy then gains it, in the GitOps Service Agent role (D13). The tool takes the provider's own issuer and a pattern that admits every job of one repository. `UpdateWorkloadIdentity` stays FORBIDDEN, and the other identity writes and `WorkspaceService/SetIamPolicy` stay EXCLUDED |
 | Policies | write | Change policies: approval rules, masking rules and access-grant settings | Each change is confirmed in the user's MCP client before it is made · *Approval rules:* Add, remove, reorder or change the rules that decide who approves a database change · The fallback rules and the rules for other kinds of issues stay as they are · *Masking rules:* Add, remove, reorder or change the rules that decide which columns are masked and how · Removing, reordering or loosening a rule can show a column's data unmasked in later query and export results · Semantic types stay as they are · *Access-grant settings:* Turn a project's "Allow access grants" on or off | 2 WRITE methods and one use of a third. Approval rules: `SettingService/UpdateSetting`, which the gate serves only with a confirmation that `administer_workspace` attaches, for the approval rules alone (D13). Access-grant settings: `ProjectService/UpdateProject`, served only through the `set_just_in_time_access` tool, which asks the user to confirm and changes only that setting. Masking rules: `OrgPolicyService/UpdatePolicy`, served for the workspace masking rule policy only through `administer_workspace`, which asks the user to confirm. On a workspace with no rules stored, `allowMissing` makes the handler create the policy; `CreatePolicy` itself stays refused |
-| — | — | *Read-write serves the rows above* | | 119 methods |
+| — | — | *Read-write serves the rows above* | | 120 methods |
 | — | floor | Change the MCP access policy, create a service account key, change a user's password, email or MFA, show a stored secret, open an Admin mode session, read or export the audit log, or read other users' query history | | 104 methods: 32 FORBIDDEN, 72 EXCLUDED |
 
 Every row is displayed under every mode — served, or muted with a ✕ — and against every engine a
@@ -118,10 +118,11 @@ carve-out and was outright false where an engine has no query validator: `refuse
 bails before classification and refuses *every* statement, so Read-only serves no query there rather
 than a shallowly-checked one. Replacing that with a universal — "queries stay read-only where
 Bytebase does not gate per statement" — was false in the permissive direction, because the real
-predicate is a conjunction (`HasQueryValidator && !EngineSupportQueryNewACL`) that the sentence
+predicate is a conjunction (`HasQueryValidator && !engines.QueryNewACL`) that the sentence
 collapsed: on Databricks, outside the ACL set and with no validator, `ValidateSQLForEditor` returns
 its permissive default and the write executes. `mcp_sql_clamp.go` carries a comment warning against
-exactly that call, eight lines from where the clamp reads it.
+exactly that call, eight lines from where the clamp reads it. (Since fixed: Databricks registers a
+validator, and every read gate asks `classifyRead`, which has no permissive default.)
 
 So: **state the bound, never the behavior.** Where a claim's truth varies along an axis the card
 cannot enumerate, say what limits it — "as far as the engine and the user's own permissions allow",
@@ -155,7 +156,7 @@ mode, which really is refused.
 the reassuring half. "Where Bytebase cannot check a statement, it is not verified before it runs" is
 true as written and implies that where Bytebase can check, it does — but Read-write leaves
 `mcpReadOnlyClampApplies` false and skips `validateQueryRequest` for every engine in
-`EngineSupportQueryNewACL`, so on PostgreSQL, the engine with the most complete parser, nothing
+`engines.QueryNewACL`, so on PostgreSQL, the engine with the most complete parser, nothing
 checks the statement at all. The conditional pointed its reassurance exactly where the product is
 weakest. **If negating the condition yields a promise the product does not keep, drop the condition
 or state the bound unconditionally.**
@@ -163,7 +164,7 @@ or state the bound unconditionally.**
 Dropping it unconditionally was the next round's defect, and the two rounds after that are the more
 useful half of this entry. "This mode does not require a statement to be a read" is what the MCP
 ceiling does — the clamp is off — but not what the product does: `Query` runs `validateQueryRequest`
-under every mode for engines outside `EngineSupportQueryNewACL`, and 13 of those 14 have a
+under every mode for engines outside `engines.QueryNewACL`, and 13 of those 14 have a
 registered validator, so a Read-write session there is still refused a write. The repair for the
 complement axis had removed the engine axis from the one line that carried it, on a screen that
 renders no row details. **A line being fixed on one axis is still a line, and has to be rechecked
@@ -171,13 +172,13 @@ against every axis — the one being repaired crowds out the rest.**
 
 **Method.** The replacement kept the engine axis and named a consequence — lifted where Bytebase can
 check, refused where it cannot — and that is still one variable too few. `Query` and `Export` do not
-share a gate: `Query` skips the check for the ten `EngineSupportQueryNewACL` engines, while `Export`
+share a gate: `Query` skips the check for the ten `engines.QueryNewACL` engines, while `Export`
 skips it only for MySQL. So on PostgreSQL under Read-write the same write runs through `Query` and is
 refused through `Export`, and Export is a served row on the same card. The fourteenth engine breaks
 it the other way: Databricks is outside the ACL set *and* registers no validator, so
 `ValidateSQLForEditor` returns its permissive default, `GetQuerySpan` returns no spans, and the
 access check falls back to `bb.sql.select` — a `DELETE` that runs unrefused, unclassified, and
-authorized by a read permission. **The same statement, mode and engine can get different answers from
+authorized by a read permission (since fixed, as above). **The same statement, mode and engine can get different answers from
 different RPCs; a claim about what runs has to name the operation as well as the engine.**
 
 Four wordings later, the Read-write consent line stated the bound and stopped: "Capped by your own Bytebase permissions, and by what Bytebase supports for each database engine and each operation".
@@ -250,25 +251,46 @@ and runs it at once in one that cannot, where `decide_issue` and the other confi
 The confirmation covers queries only. A statement filed as an issue runs as a rollout task, under
 the project's approval policy, as the propose and roll out row says.
 
-A confirmed tool answers three questions in a fixed order: does the ceiling serve the write, can the
-client show the form, does the user agree. The earlier answer decides what the later one means: while
-the ceiling refuses the write, another client would not help and a user's yes would change nothing.
-So the tool reads the ceiling live and refuses as the gate would, in the gate's words, before it
-sends a form and before it says that a client cannot show one; `auth.RefuseMCPMethodByCeiling` is the
-one rule and the one sentence both use. Six things follow (BYT-10623):
+A confirmed tool answers four questions in a fixed order: does the license include the write, does
+the ceiling serve it, can the client show the form, does the user agree. The earlier answer decides
+what the later one means: while the license or the ceiling refuses the write, another client would
+not help and a user's yes would change nothing. The license goes first because it limits the console
+too, while the ceiling limits MCP only: on a workspace without the license, raising the ceiling or
+going to the console, which the ceiling's refusal advises, would not help. So the tool checks both
+before it sends a form and before it says that a client cannot show one. It refuses as the handler
+and the gate would, in their words: `LicenseService.IsFeatureEnabled` and
+`auth.RefuseMCPMethodByCeiling` are the one rule and the one sentence for each. These follow
+(BYT-10623):
 
-- The gate still decides every write. The early read only improves the answer, and the ceiling can
-  be lowered while the form is open.
-- For a client that can show the form, the read is the last step before the form. A request the tool
-  refuses, a change already in place and a role request keep their own answers, and the ceiling
-  cannot change unseen while the tool prepares the form.
-- For a client that cannot, the read stands where the form check does. What a tool checks before that
-  keeps its own answer.
-- A call that carries an answer to a form this server signed shows no form, so nothing is read early:
-  a decline is reported as a decline, and a write it sends meets the gate.
+- The handler and the gate still decide every write. The early checks only improve the answer, and
+  the license can lapse or the ceiling be lowered while the form is open.
+- For a client that can show the form, the checks are the last step before the form. A request the
+  tool refuses, a change already in place and a role request keep their own answers. The ceiling is
+  read live, so it cannot change unseen while the tool prepares the form. The license comes through
+  the cache the handler uses, so a change made through another replica can reach both late.
+- For a client that cannot, the checks stand where the form check does. What a tool checks before
+  that keeps its own answer.
+- A call that carries an answer to a form this server signed shows no form, so nothing is checked
+  early: a decline is reported as a decline, and a write it sends meets the gate and the handler.
 - A ceiling that cannot be read refuses the call as a retryable outage, never as a policy refusal.
-- The early refusal is streamed as the gate's is, and not stored
-  ([audit-what-produces-a-row.md](audit-what-produces-a-row.md)). An outage is not streamed.
+- A failed subscription policy read returns `LICENSE_UNAVAILABLE`, not a request to upgrade.
+  A verified plan without the required feature returns `LICENSE_REQUIRED`. Neither checks the ceiling.
+- The early ceiling refusal is streamed as the gate's is, and not stored
+  ([audit-what-produces-a-row.md](audit-what-produces-a-row.md)). An outage is not streamed, and
+  neither is a license refusal.
+
+A write declares the plan feature its handler requires. Approval rules need
+`FEATURE_APPROVAL_WORKFLOW`; masking rules, and granting or revoking an exemption, need
+`FEATURE_DATA_MASKING`. A test drives these four writes into the real handlers on Free and holds the
+two refusals to one sentence. An issue decision, the just-in-time access toggle, an added instance
+and a workload identity declare none, because no handler refuses them for a feature; when a
+confirmed write's handler gains a feature check, the write must declare that feature too.
+
+Adding an instance meets the plan's limits instead: how many instances the workspace may hold and
+how many may be activated. They are not checked early. The answer rests on a count that another
+write can change, and the store decides it under a lock at the insert. The plan alone does not
+settle it either, since the user can make room in the console, or add the instance without
+activating it.
 
 `query_database` needs no early read: its form opens only on `Query`'s answer that a statement may
 write, and `Query` applies the read-only clamp before it gives that answer.
@@ -884,7 +906,7 @@ promise. What to do:
    changing to fix one axis still has to hold on the other four; every regression this page has
    shipped came from checking only the axis that prompted the edit.
 4. For any claim of the form "refused where X", check `HasQueryValidator` and
-   `EngineSupportQueryNewACL` as a conjunction rather than either alone, and check each RPC that
+   `engines.QueryNewACL` as a conjunction rather than either alone, and check each RPC that
    executes statements separately — `SQLService/Query` and `SQLService/Export` gate on different
    conditions, so a sentence true of one is not thereby true of the other.
 5. On every reclassification, even one an existing row already covers, check the floor row and the

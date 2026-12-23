@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -8,13 +9,19 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bytebase/bytebase/backend/common"
 )
+
+const maxMessageCharacters = 500
 
 // HTTPError is a provider reply with a status other than 200.
 type HTTPError struct {
 	// Provider is the adapter's name for the vendor: "OpenAI", "Claude", or "Gemini".
 	Provider   string
 	StatusCode int
+	// Message is the provider's own error message, or empty when the reply has none.
+	Message string
 	// RetryAfter is how long the provider asked the caller to wait before the
 	// next call. It is zero when the provider named no wait, or a wait of zero.
 	RetryAfter time.Duration
@@ -30,13 +37,37 @@ type HTTPError struct {
 	// that does not take tools does. A content filter or other safety block
 	// carries another code and never sets it.
 	RefusesTools bool
-	Body         string
+	body         string
 }
 
 // Error keeps a text that callers read: the frontend agent loop looks for the
-// status code in it to decide whether to call again.
+// status code in it to decide whether to call again. The text reaches logs,
+// stored review errors and API replies, so it never carries the raw body.
 func (e *HTTPError) Error() string {
-	return fmt.Sprintf("%s API returned status %d: %s", e.Provider, e.StatusCode, e.Body)
+	text := fmt.Sprintf("%s API returned status %d", e.Provider, e.StatusCode)
+	if e.Message == "" {
+		return text
+	}
+	return text + ": " + errorText(e.Message)
+}
+
+// errorText is a provider's message as it goes into error text: cut to
+// maxMessageCharacters, with each NUL replaced, since PostgreSQL's jsonb
+// rejects \u0000 and a failed review stores its error in jsonb.
+func errorText(message string) string {
+	message, _ = common.TruncateString(message, maxMessageCharacters)
+	return strings.ReplaceAll(message, "\x00", "\uFFFD")
+}
+
+// readMessage reads the message of an error reply. The reply holds it as raw
+// JSON so that a message that is not a string, even a number too large for a
+// float64, cannot fail the decode of the fields beside it.
+func readMessage(raw json.RawMessage) string {
+	var message string
+	if err := json.Unmarshal(raw, &message); err != nil {
+		return ""
+	}
+	return message
 }
 
 // TransportError is a provider call that got no complete reply: the request

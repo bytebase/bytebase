@@ -69,3 +69,43 @@ func TestBatchSkipTasksRecordsSkipperAndTime(t *testing.T) {
 		require.Nil(t, task.Payload.GetSkipTime(), "project-b task %d", id)
 	}
 }
+
+func TestIsPlanComplete(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	db, s, _ := testcontainer.NewMetadataDB(t)
+	// Task 101 is done, so task 102 alone decides.
+	_, err := db.ExecContext(ctx, skipFixtureSQL+`
+		INSERT INTO task_run (id, project, task_id, attempt, status) VALUES
+			(101, 'project-a', 101, 0, 'DONE'),
+			(102, 'project-a', 102, 0, 'FAILED');
+	`)
+	require.NoError(t, err)
+	requireComplete := func(projectID string, planID int64, want bool) {
+		t.Helper()
+		got, err := s.IsPlanComplete(ctx, projectID, planID)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+
+	requireComplete("project-a", 999, true)
+	requireComplete("project-b", 101, false)
+	for _, status := range []string{"PENDING", "AVAILABLE", "RUNNING", "CANCELED", "FAILED"} {
+		_, err := db.ExecContext(ctx, `UPDATE task_run SET status = $1 WHERE project = 'project-a' AND id = 102`, status)
+		require.NoError(t, err)
+		requireComplete("project-a", 101, false)
+	}
+
+	// The latest attempt decides for a retried task.
+	_, err = db.ExecContext(ctx, `INSERT INTO task_run (id, project, task_id, attempt, status) VALUES (103, 'project-a', 102, 1, 'DONE')`)
+	require.NoError(t, err)
+	requireComplete("project-a", 101, true)
+	_, err = db.ExecContext(ctx, `UPDATE task_run SET status = 'FAILED' WHERE project = 'project-a' AND id = 103`)
+	require.NoError(t, err)
+	requireComplete("project-a", 101, false)
+
+	require.NoError(t, s.BatchSkipTasks(ctx, "project-a", []int64{102}, "", "alex@example.com"))
+	requireComplete("project-a", 101, true)
+	requireComplete("project-b", 101, false)
+}

@@ -328,7 +328,12 @@ export function UserRowMenu({
                   className="font-mono"
                   aria-label={t("common.password")}
                 />
-                <CopyButton content={issuedPassword} size="md" />
+                <CopyButton
+                  content={issuedPassword}
+                  size="md"
+                  appearance="outline"
+                  label={t("common.copy-password")}
+                />
               </div>
               <Alert
                 className="mt-4"

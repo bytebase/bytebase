@@ -22,6 +22,7 @@ import {
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
 import { useAppStore } from "@/stores/app";
+import { planTitleKey } from "@/types/plan";
 import {
   PlanFeature,
   PlanType,
@@ -29,16 +30,6 @@ import {
 import { isDev, urlfy } from "@/utils";
 
 const LICENSE_EXPIRATION_THRESHOLD = 7;
-
-const planLabelKey: Partial<Record<PlanType, string>> = {
-  [PlanType.FREE]: "free",
-  [PlanType.TEAM]: "team",
-  [PlanType.ENTERPRISE]: "enterprise",
-};
-
-function planTitleKey(plan: PlanType) {
-  return `subscription.plan.${planLabelKey[plan] ?? "enterprise"}.title`;
-}
 
 function planFeatureFromKey(key: string): PlanFeature {
   const feature = PlanFeature[key as keyof typeof PlanFeature];
@@ -82,7 +73,10 @@ function BannerExternalUrl() {
       <div className="mx-auto px-3 py-3">
         <div className="flex flex-wrap items-center justify-between">
           <div className="flex w-0 flex-1 items-center">
-            <p className="ml-3 truncate font-medium text-accent-text">
+            <p
+              className="ml-3 truncate font-medium text-accent-text"
+              title={t("banner.external-url")}
+            >
               {t("banner.external-url")}
             </p>
           </div>
@@ -100,7 +94,7 @@ function BannerExternalUrl() {
                   appearance: "secondary",
                   size: "lg",
                   className:
-                    "bg-background pr-2 text-base text-accent shadow-xs hover:bg-control-bg",
+                    "max-w-full bg-background pr-2 text-accent shadow-xs hover:bg-control-bg",
                 })}
               >
                 {t("common.configure-now")}
@@ -120,22 +114,16 @@ function BannerExternalUrl() {
   );
 }
 
-function BannerSubscription() {
+function BannerSubscription({ isSaaSMode }: { isSaaSMode: boolean }) {
   const { t } = useTranslation();
-  const { currentPlan, daysBeforeExpire, expireAt, isExpired, isTrialing } =
+  const { currentPlan, daysBeforeExpire, expireAt, isExpired } =
     useSubscriptionState();
 
   const content = useMemo(() => {
-    if (currentPlan === PlanType.FREE) return "";
+    const key = planTitleKey(currentPlan, isSaaSMode);
+    if (!key || currentPlan === PlanType.FREE) return "";
 
-    const plan = t(planTitleKey(currentPlan));
-    if (isTrialing) {
-      return t("banner.trial-expires", {
-        days: daysBeforeExpire,
-        expireAt,
-        plan,
-      });
-    }
+    const plan = t(key);
     if (isExpired) {
       return t("banner.license-expired", { expireAt, plan });
     }
@@ -147,7 +135,7 @@ function BannerSubscription() {
       });
     }
     return "";
-  }, [currentPlan, daysBeforeExpire, expireAt, isExpired, isTrialing, t]);
+  }, [currentPlan, daysBeforeExpire, expireAt, isExpired, isSaaSMode, t]);
 
   if (!content) return null;
 
@@ -155,18 +143,14 @@ function BannerSubscription() {
     <div className="bg-info">
       <div className="mx-auto px-3 py-1">
         <div className="flex flex-wrap items-center justify-center gap-x-2">
-          <p className="ml-3 truncate text-base font-medium text-accent-text">
+          <p className="ml-3 truncate text-sm font-medium text-accent-text">
             {content}
           </p>
           <RouterLink
             to={{ name: SETTING_ROUTE_WORKSPACE_SUBSCRIPTION }}
-            className="flex cursor-pointer items-center justify-center py-1 text-base font-medium text-accent-text underline hover:opacity-80"
+            className="flex cursor-pointer items-center justify-center py-1 text-sm font-medium text-accent-text underline hover:opacity-80"
           >
-            {t(
-              isTrialing
-                ? "subscription.purchase.subscribe"
-                : "subscription.purchase.update"
-            )}
+            {t("subscription.purchase.update")}
             <ShoppingCart className="ml-1 size-5 text-accent-text" />
           </RouterLink>
         </div>
@@ -201,37 +185,43 @@ function BannerAnnouncement() {
 
 function BannerUpgradeSubscription() {
   const { t } = useTranslation();
-  const { serverInfo } = useServerState();
+  const { serverInfo, isSaaSMode } = useServerState();
   const { currentPlan } = useSubscriptionState();
   const getMinimumRequiredPlan = useAppStore(
     (state) => state.getMinimumRequiredPlan
   );
+  const hasFeature = useAppStore((state) => state.hasFeature);
   const [showModal, setShowModal] = useState(false);
-  const unlicensedFeatures = serverInfo?.unlicensedFeatures ?? [];
-  const neededPlan = useMemo(() => {
-    let plan = PlanType.FREE;
-    for (const featureKey of unlicensedFeatures) {
-      const requiredPlan = getMinimumRequiredPlan(
-        planFeatureFromKey(featureKey)
-      );
-      if (requiredPlan > plan) {
-        plan = requiredPlan;
-      }
+  const unlicensedFeatures = (serverInfo?.unlicensedFeatures ?? []).flatMap(
+    (name) => {
+      const feature = planFeatureFromKey(name);
+      const key = planTitleKey(getMinimumRequiredPlan(feature));
+      return key && !hasFeature(feature) ? [{ feature, key }] : [];
     }
-    return plan;
-  }, [getMinimumRequiredPlan, unlicensedFeatures]);
-  const showBanner = unlicensedFeatures.length > 0 && neededPlan > currentPlan;
-  const currentPlanTitle = t(planTitleKey(currentPlan));
-  const neededPlanTitle = t(planTitleKey(neededPlan));
+  );
+  const neededPlan = useAppStore((state) =>
+    state.getMinimumRequiredPlan(
+      ...unlicensedFeatures.map(({ feature }) => feature)
+    )
+  );
+  const currentKey = planTitleKey(currentPlan, isSaaSMode);
+  const neededKey = planTitleKey(neededPlan);
+  if (
+    !unlicensedFeatures.length ||
+    !currentKey ||
+    !neededKey ||
+    neededPlan === currentPlan
+  ) {
+    return null;
+  }
+  const currentPlanTitle = t(currentKey);
   const neededPlanFeatures = t("subscription.plan-features", {
-    plan: neededPlanTitle,
+    plan: t(neededKey),
   });
 
   const gotoSubscriptionPage = () => {
     setShowModal(false);
   };
-
-  if (!showBanner) return null;
 
   return (
     <>
@@ -281,7 +271,7 @@ function BannerUpgradeSubscription() {
       <Dialog open={showModal} onOpenChange={setShowModal}>
         <DialogContent className="max-w-lg">
           <div>
-            <DialogTitle className="mb-4 text-base font-medium">
+            <DialogTitle className="mb-4">
               {t("subscription.upgrade-now")}?
             </DialogTitle>
             <p>
@@ -291,16 +281,14 @@ function BannerUpgradeSubscription() {
             </p>
             <div className="my-2 pl-4">
               <ul className="list-inside list-disc">
-                {unlicensedFeatures.map((featureKey) => {
-                  const feature = planFeatureFromKey(featureKey);
-                  const requiredPlan = getMinimumRequiredPlan(feature);
-                  return (
-                    <li key={featureKey}>
-                      {t(`dynamic.subscription.features.${featureKey}.title`)} (
-                      {t(planTitleKey(requiredPlan))})
-                    </li>
-                  );
-                })}
+                {unlicensedFeatures.map(({ feature, key }) => (
+                  <li key={feature}>
+                    {t(
+                      `dynamic.subscription.features.${PlanFeature[feature]}.title`
+                    )}{" "}
+                    ({t(key)})
+                  </li>
+                ))}
               </ul>
             </div>
             <div className="mt-3 mb-4 w-full">
@@ -320,21 +308,26 @@ function BannerUpgradeSubscription() {
 }
 
 export function BannersWrapper() {
-  const { needConfigureExternalUrl } = useServerState();
+  const { needConfigureExternalUrl, isSaaSMode } = useServerState();
   const { currentPlan, daysBeforeExpire, isExpired, isTrialing } =
     useSubscriptionState();
 
   const shouldShowSubscriptionBanner =
-    isExpired ||
-    isTrialing ||
-    (currentPlan !== PlanType.FREE &&
-      daysBeforeExpire <= LICENSE_EXPIRATION_THRESHOLD);
+    !isTrialing &&
+    currentPlan !== PlanType.FREE &&
+    (isExpired || daysBeforeExpire <= LICENSE_EXPIRATION_THRESHOLD);
   const shouldShowExternalUrlBanner = !isDev() && needConfigureExternalUrl;
 
   return (
     <>
-      <BannerUpgradeSubscription />
-      {shouldShowSubscriptionBanner ? <BannerSubscription /> : null}
+      {currentPlan !== PlanType.CLOUD && (
+        <>
+          <BannerUpgradeSubscription />
+          {shouldShowSubscriptionBanner && (
+            <BannerSubscription isSaaSMode={isSaaSMode} />
+          )}
+        </>
+      )}
       {shouldShowExternalUrlBanner ? <BannerExternalUrl /> : null}
       <BannerAnnouncement />
     </>

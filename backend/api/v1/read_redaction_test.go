@@ -147,25 +147,24 @@ func TestConvertToProjectWithholdsTheWebhookURL(t *testing.T) {
 	project := convertToProject(&store.ProjectMessage{
 		ResourceID: "chat",
 		Setting:    &storepb.Project{},
-		Webhooks: []*store.ProjectWebhookMessage{
-			{
-				ResourceID: "1",
-				Payload: &storepb.ProjectWebhook{
-					Type:       storepb.WebhookType_SLACK,
-					Title:      "release channel",
-					Url:        storedURL,
-					Activities: []storepb.Activity_Type{storepb.Activity_ISSUE_CREATED},
-				},
+	}, []*store.ProjectWebhookMessage{
+		{
+			ResourceID: "1",
+			Payload: &storepb.ProjectWebhook{
+				Type:       storepb.WebhookType_SLACK,
+				Title:      "release channel",
+				Url:        storedURL,
+				Activities: []storepb.Activity_Type{storepb.Activity_ISSUE_CREATED},
 			},
-			{
-				// The one URL form direct messages bypass. The console hides
-				// the option for it and cannot see the URL to know that.
-				ResourceID: "3",
-				Payload: &storepb.ProjectWebhook{
-					Type:  storepb.WebhookType_TEAMS,
-					Title: "power automate flow",
-					Url:   "https://default1234.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke",
-				},
+		},
+		{
+			// The one URL form direct messages bypass. The console hides
+			// the option for it and cannot see the URL to know that.
+			ResourceID: "3",
+			Payload: &storepb.ProjectWebhook{
+				Type:  storepb.WebhookType_TEAMS,
+				Title: "power automate flow",
+				Url:   "https://default1234.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke",
 			},
 		},
 	})

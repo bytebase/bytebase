@@ -3,13 +3,17 @@ package mcp
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+
+	"github.com/bytebase/bytebase/backend/api/auth"
 )
 
 func TestResolve_ProjectPopulated(t *testing.T) {
@@ -248,6 +252,75 @@ func TestResolve_UnreadableProjectIsNotFound(t *testing.T) {
 			require.ErrorAs(t, err, &te)
 			require.Equal(t, "DATABASE_NOT_FOUND", te.Code)
 			require.Contains(t, te.Suggestion, "projects where you lack bb.databases.get")
+		})
+	}
+}
+
+// The project limit leaves databases out of the list and names them in a
+// header. A name is matched against those too, so an allowed database never
+// answers for an excluded one.
+func TestResolve_NameMatchesAnExcludedDatabase(t *testing.T) {
+	const (
+		prod    = "instances/prod/databases/customer_db"
+		staging = "instances/staging/databases/customer_db"
+		archive = "instances/prod/databases/customer_db_archive"
+		chinese = "instances/prod/databases/客户 库"
+	)
+	for _, tc := range []struct {
+		name, database  string
+		allowed, hidden []string
+		want            string
+		candidates      []string
+		refused         bool
+	}{
+		{name: "the exact name is excluded, a longer one is allowed", database: "customer_db", allowed: []string{archive}, hidden: []string{prod}, refused: true},
+		{name: "only an excluded database matches", database: "customer_db", hidden: []string{prod}, refused: true},
+		{name: "part of an excluded name", database: "customer", hidden: []string{prod}, refused: true},
+		{name: "a name that is not ASCII", database: "客户 库", hidden: []string{chinese}, refused: true},
+		{name: "the same name on two instances", database: "customer_db", allowed: []string{staging}, hidden: []string{prod}, candidates: []string{staging}},
+		{name: "part of two names", database: "customer", allowed: []string{archive}, hidden: []string{prod}, candidates: []string{archive}},
+		{name: "the exact name is allowed, a longer one is excluded", database: "customer_db", allowed: []string{prod}, hidden: []string{archive}, want: prod},
+		{name: "part of a name and nothing excluded", database: "archive", allowed: []string{archive}, want: archive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTestServerWithMock(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				var databases []map[string]any
+				for _, name := range tc.allowed {
+					instance, _, _ := strings.Cut(name, "/databases/")
+					databases = append(databases, makeDatabase(name, instance, "projects/billing", "POSTGRES", "ds-1"))
+				}
+				for _, name := range tc.hidden {
+					w.Header().Add(auth.MCPHiddenNameHeader, url.PathEscape(name))
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"databases": databases})
+			}))
+
+			resolved, err := s.resolveDatabase(testContext(), tc.database, "", "")
+			if tc.refused {
+				var te *toolError
+				require.ErrorAs(t, err, &te)
+				require.Equal(t, "PERMISSION_DENIED", te.Code)
+				require.Contains(t, te.Message, "keeps out of MCP")
+				require.Contains(t, te.Suggestion, auth.MCPCeilingLocation)
+				return
+			}
+			require.NoError(t, err)
+			if tc.want != "" {
+				require.False(t, resolved.ambiguous)
+				require.Equal(t, tc.want, resolved.resourceName)
+				return
+			}
+			require.True(t, resolved.ambiguous)
+			require.True(t, resolved.excludedMatch)
+			var got []string
+			for _, candidate := range resolved.candidates {
+				got = append(got, candidate.Database)
+			}
+			require.Equal(t, tc.candidates, got)
+			text := formatAmbiguousResult(tc.database, resolved).Content[0].(*mcp.TextContent).Text
+			require.Contains(t, text, "keeps out of MCP")
+			require.NotContains(t, text, prod+`"`)
 		})
 	}
 }

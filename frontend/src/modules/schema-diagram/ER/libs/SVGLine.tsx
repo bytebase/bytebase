@@ -6,16 +6,6 @@ import type { Path, Point, Rect } from "../../types";
 
 const GLOW_WIDTH = 12;
 const PADDING = GLOW_WIDTH / 2;
-const COLORS = {
-  GLOW: {
-    NORMAL: "transparent",
-    HOVER: "rgba(55,48,163,0.1)",
-  },
-  LINE: {
-    NORMAL: "#1f2937",
-    HOVER: "#4f46e5",
-  },
-};
 
 interface SVGLineProps {
   path: Path;
@@ -85,7 +75,7 @@ export function SVGLine({
       // scanner's high-z threshold (40) and avoids the inline-zIndex ban.
       className={cn(
         "absolute cursor-pointer",
-        hover ? "z-10" : "z-0",
+        hover ? "z-10 stroke-indicator" : "z-0 stroke-control",
         className
       )}
       pointerEvents="none"
@@ -102,26 +92,18 @@ export function SVGLine({
         d={svgLine}
         pointerEvents="visibleStroke"
         fill="none"
-        stroke={hover ? COLORS.GLOW.HOVER : COLORS.GLOW.NORMAL}
+        strokeOpacity={hover ? 0.1 : 0}
         strokeWidth={GLOW_WIDTH}
         onMouseEnter={() => setTrackHover(true)}
         onMouseLeave={() => setTrackHover(false)}
       />
       {svgDecorators.map((d, i) => (
-        <path
-          key={i}
-          d={d}
-          fill="none"
-          stroke={hover ? COLORS.LINE.HOVER : COLORS.LINE.NORMAL}
-          strokeWidth={1}
-          pointerEvents="none"
-        />
+        <path key={i} d={d} fill="none" strokeWidth={1} pointerEvents="none" />
       ))}
       <path
         d={svgLine}
         pointerEvents="visibleStroke"
         fill="none"
-        stroke={hover ? COLORS.LINE.HOVER : COLORS.LINE.NORMAL}
         strokeWidth={hover ? 2 : 1.5}
         onMouseEnter={() => setLineHover(true)}
         onMouseLeave={() => setLineHover(false)}

@@ -66,6 +66,75 @@ function renderChatbox(overrides: Partial<ComponentProps<typeof AgentChatbox>> =
 }
 
 describe("AgentChatbox", () => {
+  test.each([
+    { width: 767, parentHeight: 500, height: 36 },
+    { width: 768, parentHeight: 500, height: 96 },
+    { width: 1200, parentHeight: 102, height: 60 },
+    { width: 1200, parentHeight: 78, height: 36 },
+  ])("reserves $height px for an empty input at $width px within $parentHeight px of height", ({ width, parentHeight, height }) => {
+    let resize: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const { container, textareaRef } = renderChatbox();
+    const composer = container.querySelector<HTMLElement>("[data-agent-composer]")!;
+    const input = textareaRef.current!;
+    input.style.minHeight = "36px";
+    Object.defineProperties(input, { scrollHeight: { value: 36 }, offsetHeight: { value: 36 }, clientHeight: { value: 36 } });
+    Object.defineProperties(composer, { clientWidth: { value: width }, scrollHeight: { value: 78 }, offsetHeight: { value: 78 }, clientHeight: { value: 78 } });
+    Object.defineProperty(composer.parentElement, "clientHeight", { value: parentHeight });
+
+    act(() => resize!([], {} as ResizeObserver));
+
+    expect(input.style.height).toBe(`${height}px`);
+  });
+
+  test("returns to a compact resting height when the composer becomes narrow", () => {
+    let resize: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const { container, textareaRef } = renderChatbox();
+    const composer = container.querySelector<HTMLElement>("[data-agent-composer]")!;
+    const input = textareaRef.current!;
+    let width = 1000;
+    input.style.minHeight = "36px";
+    Object.defineProperties(input, { scrollHeight: { value: 36 }, offsetHeight: { value: 36 }, clientHeight: { value: 36 } });
+    Object.defineProperties(composer, { clientWidth: { get: () => width }, scrollHeight: { value: 78 }, offsetHeight: { value: 78 }, clientHeight: { value: 78 } });
+    Object.defineProperty(composer.parentElement, "clientHeight", { value: 500 });
+
+    act(() => resize!([], {} as ResizeObserver));
+    expect(input.style.height).toBe("96px");
+    width = 390;
+    act(() => resize!([], {} as ResizeObserver));
+    expect(input.style.height).toBe("36px");
+  });
+
+  test.each([
+    { processing: false, allowQueue: false, commands: ["Send"] },
+    { processing: true, allowQueue: false, commands: ["Stop"] },
+    { processing: true, allowQueue: true, commands: ["Stop", "Queue"] },
+  ])("uses compact non-wrapping commands with one filled action for $commands", ({ processing, allowQueue, commands }) => {
+    renderChatbox({ processing, allowQueue, sendLabel: allowQueue ? "Queue" : undefined });
+    const buttons = commands.map(name => screen.getByRole("button", { name }));
+    for (const button of buttons) {
+      expect(button).toHaveClass("h-7", "w-7", "px-0", "text-xs", "leading-4", "@lg/agent-composer:w-auto");
+      expect(button.querySelector("svg")).toHaveAttribute("width", "16");
+      expect(button).not.toHaveClass("h-auto", "whitespace-normal", "wrap-anywhere");
+      expect(button.closest("[data-agent-composer-actions]")).toHaveClass("flex-nowrap");
+    }
+    expect(buttons.filter(button => button.classList.contains("bg-primary") || button.classList.contains("bg-error"))).toHaveLength(1);
+    if (allowQueue) {
+      expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+      expect(buttons[0]).not.toHaveClass("border-error", "text-error");
+      expect(buttons[1]).toHaveClass("bg-primary");
+    }
+  });
+
   test("reserves padded sibling space and intrinsic footer height when a long draft shrinks its container", () => {
     let resize: ResizeObserverCallback | undefined;
     vi.stubGlobal("ResizeObserver", class {
@@ -105,6 +174,7 @@ describe("AgentChatbox", () => {
     expect(input.getAttribute("rows")).toBe("1");
     expect(input.getAttribute("placeholder")).toBeNull();
     expect(container.querySelector("[data-agent-input-placeholder]")?.textContent).toBe("Ask a question · Enter sends");
+    expect(container.querySelector("[data-agent-input-placeholder]")).toHaveClass("items-start", "pt-2");
     expect(container.querySelector("[data-agent-composer-footer]")?.textContent).toContain("Current context");
   });
 
@@ -175,6 +245,37 @@ describe("AgentChatbox", () => {
     expect(onSend).toHaveBeenCalledTimes(sendDisabled ? 0 : 1);
   });
 
+  test("realigns a wrapped mention when fonts change without a resize event", () => {
+    const previous = Object.getOwnPropertyDescriptor(document, "fonts");
+    const fonts = new EventTarget();
+    Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
+    try {
+      const ref = createRef<HTMLTextAreaElement>();
+      const { container } = renderChatbox({
+        textareaProps: {
+          textareaRef: ref,
+          value: "Inspect @Orders",
+          mentions: [{ range: { start: 8, end: 15 }, label: "Orders" }],
+          onChange: vi.fn(),
+        },
+      });
+      const input = ref.current!;
+      input.setSelectionRange(8, 15);
+      input.scrollTop = 20;
+      Object.defineProperty(input, "scrollHeight", { configurable: true, value: 80 });
+      act(() => { fonts.dispatchEvent(new Event("loadingdone")); });
+      const mirror = container.querySelector("[data-agent-inline-mention]")?.parentElement?.parentElement;
+      expect(mirror?.style.transform).toBe("translate(0px, -20px)");
+      expect(input.style.height).toBe("80px");
+      expect([input.selectionStart, input.selectionEnd]).toEqual([8, 15]);
+    } finally {
+      act(() => root?.unmount());
+      root = undefined;
+      if (previous) Object.defineProperty(document, "fonts", previous);
+      else Reflect.deleteProperty(document, "fonts");
+    }
+  });
+
   test("retains native editing, shortcut, and atomic resource-mention deletion handlers", () => {
     const onChange = vi.fn();
     const onKeyDown = vi.fn();
@@ -210,6 +311,24 @@ describe("AgentChatboxFooter", () => {
     status: "idle", archived: false, totalTokensUsed: 150,
   };
 
+  test("gives both footer menus the same compact neutral control contract", () => {
+    const container = render(<AgentChatboxFooter
+      context="projects/orders"
+      contextTitle="Orders"
+      contextDisabled={false}
+      onSelectContext={vi.fn(() => true)}
+      chat={chat}
+    />);
+    const triggers = container.querySelectorAll<HTMLButtonElement>("[data-agent-input-footer] button");
+    expect(triggers).toHaveLength(2);
+    for (const trigger of triggers) {
+      expect(trigger).toHaveClass("h-7", "px-2", "gap-1.5", "text-control", "hover:bg-control-bg");
+      expect(trigger).not.toHaveClass("h-auto", "px-0", "py-0", "hover:bg-transparent");
+      expect(trigger.querySelector("svg")).toHaveAttribute("width", "14");
+      expect(trigger.querySelector("svg")).toHaveAttribute("height", "14");
+    }
+  });
+
   test("renders the context selector and the supplied chat token usage together", async () => {
     const onSelectContext = vi.fn(() => true);
     const container = render(<AgentChatboxFooter
@@ -220,9 +339,10 @@ describe("AgentChatboxFooter", () => {
       onSelectContext={onSelectContext}
       chat={chat}
     />);
-    expect(container.querySelector("[data-agent-input-footer]")?.textContent).toContain("Chat tokens: 150");
+    expect(screen.getByRole("button", { name: "Chat tokens: 150" })).toHaveTextContent("150");
     const trigger = container.querySelector<HTMLButtonElement>("[data-agent-context-trigger]")!;
-    expect(trigger.textContent).toContain("Context: Demo workspace");
+    expect(trigger.querySelector("[data-agent-context]")?.textContent).toBe("Demo workspace");
+    expect(trigger).toHaveAccessibleName("Context: Demo workspace");
     await act(async () => trigger.click());
     const project = document.querySelector<HTMLButtonElement>('[data-agent-context-option="projects/orders"]')!;
     await act(async () => project.click());
@@ -237,7 +357,7 @@ describe("AgentChatboxFooter", () => {
       chat={null}
     />);
     expect(container.querySelector<HTMLButtonElement>("[data-agent-context-trigger]")?.disabled).toBe(true);
-    expect(container.textContent).not.toContain("Chat tokens:");
+    expect(screen.queryByRole("button", { name: /^Chat tokens:/ })).toBeNull();
   });
 
   test("can display empty token usage for a new contextual chat", () => {
@@ -248,6 +368,6 @@ describe("AgentChatboxFooter", () => {
       chat={null}
       showEmptyUsage
     />);
-    expect(container.querySelector("[data-agent-input-footer]")?.textContent).toContain("Chat tokens: 0");
+    expect(screen.getByRole("button", { name: "Chat tokens: 0" })).toHaveTextContent("0");
   });
 });

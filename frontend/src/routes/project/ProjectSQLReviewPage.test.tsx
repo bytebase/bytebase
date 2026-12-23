@@ -19,7 +19,6 @@ import {
   ReviewRulePolicySchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import { ReviewRuleType } from "@/types/proto-es/v1/review_rule_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { formFieldSectionGapStyle } from "@/components/ui/styles.stylex";
 
 const WORKSPACE = "workspaces/ws";
@@ -38,7 +37,6 @@ const mocks = vi.hoisted(() => ({
   fetchPolicy: vi.fn(),
   pushNotification: vi.fn(),
   sqlReviewV2: true,
-  licensed: true,
 }));
 
 vi.mock("react-i18next", () => ({
@@ -47,14 +45,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
-  usePlanFeature: () => mocks.licensed,
   useWorkspaceResourceName: () => "workspaces/ws",
-}));
-
-vi.mock("@/components/FeatureAttention", () => ({
-  FeatureAttention: ({ feature }: { feature: number }) => (
-    <div role="note">feature-attention-{feature}</div>
-  ),
 }));
 
 vi.mock("@/hooks/useProjectByName", () => ({
@@ -265,7 +256,6 @@ describe("ProjectSQLReviewPage", () => {
     mocks.fetchPolicy.mockReset();
     mocks.pushNotification.mockReset();
     mocks.sqlReviewV2 = true;
-    mocks.licensed = true;
     seedPolicies({ [WORKSPACE]: workspacePolicy() });
     seedServerInfo({ aiEnabled: true, aiSqlReviewEnabled: true });
   });
@@ -343,24 +333,6 @@ describe("ProjectSQLReviewPage", () => {
     expect(
       screen.queryByRole("link", {
         name: "sql-review.ai-review.view-workspace-setting",
-      })
-    ).not.toBeInTheDocument();
-  });
-
-  test("without the Enterprise plan the review is off and asks for the plan", async () => {
-    mocks.licensed = false;
-    seedServerInfo({ aiEnabled: true, aiSqlReviewEnabled: true });
-    await renderLoaded();
-
-    expect(
-      screen.getByText(`feature-attention-${PlanFeature.FEATURE_AI_SQL_REVIEW}`)
-    ).toBeInTheDocument();
-    expect(
-      aiReviewRow().getByText("sql-review.standard-rules.off")
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("textbox", {
-        name: "sql-review.ai-review.policy.project-self",
       })
     ).not.toBeInTheDocument();
   });
@@ -557,6 +529,11 @@ describe("ProjectSQLReviewPage", () => {
       "sql-review.standard-rules.load-failed"
     );
     expect(within(rulesSection()).queryAllByRole("switch")).toHaveLength(0);
+
+    const retry = screen.getByRole("button", { name: "sql-review.standard-rules.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.closest('[data-slot="alert-actions"]')).not.toBeNull();
+    expect(retry).toHaveClass("text-xs", "min-h-7", "whitespace-normal", "border-control-border");
 
     mocks.unreadable.clear();
     fireEvent.click(

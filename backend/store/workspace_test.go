@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 
@@ -71,6 +72,13 @@ func TestCreateWorkspaceInitializesDefaults(t *testing.T) {
 	project, err := stores.GetProject(ctx, &store.FindProjectMessage{Workspace: workspaceID, ResourceID: &defaultProjectID})
 	require.NoError(t, err)
 	require.NotNil(t, project)
+
+	maskingRulePolicy, err := stores.GetMaskingRulePolicy(ctx, workspaceID)
+	require.NoError(t, err)
+	require.Len(t, maskingRulePolicy.GetRules(), len(masker.DefaultMaskingRules()))
+	require.Equal(t, masker.DefaultMaskingRules()[0].GetId(), maskingRulePolicy.GetRules()[0].GetId())
+	last := len(masker.DefaultMaskingRules()) - 1
+	require.Equal(t, masker.DefaultMaskingRules()[last].GetCondition().GetExpression(), maskingRulePolicy.GetRules()[last].GetCondition().GetExpression())
 }
 
 // TestCreateWorkspaceSwitchesEveryReviewRuleOn pins that a new workspace has
@@ -200,5 +208,38 @@ func TestListWorkspacesByEmailEvaluatesBindingConditions(t *testing.T) {
 		} else {
 			require.Nil(t, workspace)
 		}
+	}
+}
+
+func TestLookupsHonorWorkspace(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, s, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('ws-a'), ('ws-b');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'ws-a', 'Project A');
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'ws-a');
+		INSERT INTO db (instance, name, project) VALUES ('instance-a', 'db', 'project-a');
+		INSERT INTO db_schema (instance, db_name) VALUES ('instance-a', 'db');
+	`)
+	require.NoError(t, err)
+
+	// The owner's first read caches the schema, which the other workspace must not
+	// be served.
+	for _, tc := range []struct {
+		workspace string
+		found     bool
+	}{{"ws-a", true}, {"ws-b", false}, {"ws-a", true}} {
+		project, err := s.GetProject(ctx, &store.FindProjectMessage{Workspace: tc.workspace, ResourceID: new("project-a")})
+		require.NoError(t, err)
+		require.Equal(t, tc.found, project != nil, "project from %s", tc.workspace)
+
+		instance, err := s.GetInstance(ctx, &store.FindInstanceMessage{Workspace: tc.workspace, ResourceID: new("instance-a")})
+		require.NoError(t, err)
+		require.Equal(t, tc.found, instance != nil, "instance from %s", tc.workspace)
+
+		schema, err := s.GetDBSchemaSnapshot(ctx, tc.workspace, "instance-a", "db")
+		require.NoError(t, err)
+		require.Equal(t, tc.found, schema != nil, "schema from %s", tc.workspace)
 	}
 }

@@ -321,10 +321,10 @@ func (x *DiffSchemaRequest) Equal(y *DiffSchemaRequest) bool {
 	if x.Name != y.Name {
 		return false
 	}
-	if x.GetSchema() != y.GetSchema() {
+	if x.GetChangelog() != y.GetChangelog() {
 		return false
 	}
-	if x.GetChangelog() != y.GetChangelog() {
+	if x.GetDatabase() != y.GetDatabase() {
 		return false
 	}
 	return true
@@ -1710,6 +1710,31 @@ func (x *ExcludeConstraintMetadata) Equal(y *ExcludeConstraintMetadata) bool {
 	return true
 }
 
+func (x *NotNullConstraintMetadata) Equal(y *NotNullConstraintMetadata) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Column != y.Column {
+		return false
+	}
+	if x.Name != y.Name {
+		return false
+	}
+	if x.NoInherit != y.NoInherit {
+		return false
+	}
+	if x.NotValidated != y.NotValidated {
+		return false
+	}
+	if x.Comment != y.Comment {
+		return false
+	}
+	return true
+}
+
 func (x *TablePartitionMetadata) Equal(y *TablePartitionMetadata) bool {
 	if x == y {
 		return true
@@ -1803,6 +1828,14 @@ func (x *TablePartitionMetadata) Equal(y *TablePartitionMetadata) bool {
 	}
 	if x.PlacementPolicy != y.PlacementPolicy {
 		return false
+	}
+	if len(x.NotNullConstraints) != len(y.NotNullConstraints) {
+		return false
+	}
+	for i := 0; i < len(x.NotNullConstraints); i++ {
+		if !x.NotNullConstraints[i].Equal(y.NotNullConstraints[i]) {
+			return false
+		}
 	}
 	return true
 }
@@ -1907,6 +1940,21 @@ func (x *ColumnMetadata) Equal(y *ColumnMetadata) bool {
 		return false
 	}
 	if x.Inherited != y.Inherited {
+		return false
+	}
+	if x.NotNullConstraintName != y.NotNullConstraintName {
+		return false
+	}
+	if x.NotNullNoInherit != y.NotNullNoInherit {
+		return false
+	}
+	if x.NotNullNotValidated != y.NotNullNotValidated {
+		return false
+	}
+	if x.NotNullInherited != y.NotNullInherited {
+		return false
+	}
+	if x.NotNullConstraintComment != y.NotNullConstraintComment {
 		return false
 	}
 	return true
@@ -2782,6 +2830,9 @@ func (x *ForeignKeyMetadata) Equal(y *ForeignKeyMetadata) bool {
 		return false
 	}
 	if x.InitiallyDeferred != y.InitiallyDeferred {
+		return false
+	}
+	if x.Period != y.Period {
 		return false
 	}
 	return true

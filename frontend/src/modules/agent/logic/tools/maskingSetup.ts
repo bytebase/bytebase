@@ -7,10 +7,7 @@ import { useAppStore } from "@/stores/app";
 import type { AppStoreState } from "@/stores/app/types";
 import { projectWideBindings } from "@/stores/app/utils";
 import type { Permission } from "@/types/iam/permission";
-import {
-  getMinimumRequiredPlan,
-  hasFeature as planHasFeature,
-} from "@/types/plan";
+import { minimumPlan, planTitleKey } from "@/types/plan";
 import { State } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { GetIamPolicyRequestSchema } from "@/types/proto-es/v1/iam_policy_pb";
@@ -30,8 +27,8 @@ type FeatureStatus = "available" | "unavailable" | "unknown";
 interface FeatureRequirement {
   feature: string;
   featureTitle: string;
-  minimumPlan: string;
-  minimumPlanTitle: string;
+  minimumPlan?: string;
+  minimumPlanTitle?: string;
   reason?:
     | "subscription-unverified"
     | "subscription-expired"
@@ -211,14 +208,15 @@ export async function getMaskingSetup({
   }
 
   const state = useAppStore.getState();
-  const subscriptionKnown = Boolean(
+  const policy =
     verifiedSubscription &&
-      state.subscription === verifiedSubscription &&
-      [PlanType.FREE, PlanType.TEAM, PlanType.ENTERPRISE].includes(
-        verifiedSubscription.plan
-      ) &&
-      sameContext()
-  );
+    state.subscription === verifiedSubscription &&
+    verifiedSubscription.plan !== PlanType.PLAN_TYPE_UNSPECIFIED &&
+    PlanType[verifiedSubscription.plan] !== undefined &&
+    sameContext()
+      ? verifiedSubscription.entitlements
+      : undefined;
+  const subscriptionKnown = !!policy;
   const currentPlan = subscriptionKnown
     ? verifiedSubscription?.plan
     : undefined;
@@ -229,7 +227,7 @@ export async function getMaskingSetup({
   const expired =
     subscriptionKnown && expiresAt !== undefined && expiresAt < Date.now();
   const planTitle = (plan: PlanType) =>
-    i18n.t(`subscription.plan.${PlanType[plan].toLowerCase()}.title`);
+    i18n.t(planTitleKey(plan, state.isSaaSMode()) ?? "common.unknown");
   workspaceReady &&= sameContext();
   projectReady &&= workspaceReady;
   const rolesByName = new Map(state.roles.map((role) => [role.name, role]));
@@ -319,7 +317,7 @@ export async function getMaskingSetup({
     status: FeatureStatus,
     instanceLicenseRequired = false
   ): FeatureRequirement => {
-    const minimumPlan = getMinimumRequiredPlan(feature);
+    const target = minimumPlan(policy, feature);
     const reason: FeatureRequirement["reason"] =
       status === "available"
         ? undefined
@@ -327,7 +325,7 @@ export async function getMaskingSetup({
           ? "subscription-unverified"
           : expired
             ? "subscription-expired"
-            : currentPlan !== undefined && !planHasFeature(currentPlan, feature)
+            : target
               ? "plan-does-not-include-feature"
               : instanceLicenseRequired
                 ? "instance-license-required"
@@ -339,8 +337,12 @@ export async function getMaskingSetup({
       featureTitle: i18n.t(
         `dynamic.subscription.features.${PlanFeature[feature]}.title`
       ),
-      minimumPlan: PlanType[minimumPlan],
-      minimumPlanTitle: planTitle(minimumPlan),
+      ...(target
+        ? {
+            minimumPlan: PlanType[target],
+            minimumPlanTitle: planTitle(target),
+          }
+        : {}),
       ...(reason ? { reason } : {}),
     };
   };

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	stdsql "database/sql"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,7 +24,6 @@ type ProjectMessage struct {
 	ResourceID string
 	Workspace  string
 	Title      string
-	Webhooks   []*ProjectWebhookMessage
 	Setting    *storepb.Project
 	Deleted    bool
 }
@@ -81,12 +79,6 @@ func (s *Store) GetDefaultProjectID(ctx context.Context, workspace string) (stri
 }
 
 func (s *Store) GetProject(ctx context.Context, find *FindProjectMessage) (*ProjectMessage, error) {
-	if find.ResourceID != nil {
-		if v, ok := s.projectCache.Get(*find.ResourceID); ok && s.enableCache {
-			return v, nil
-		}
-	}
-
 	// We will always return the resource regardless of its deleted state.
 	find.ShowDeleted = true
 
@@ -105,14 +97,6 @@ func (s *Store) GetProject(ctx context.Context, find *FindProjectMessage) (*Proj
 
 // ListProjects lists all projects.
 func (s *Store) ListProjects(ctx context.Context, find *FindProjectMessage) ([]*ProjectMessage, error) {
-	if s.enableCache {
-		// Keep the database read and cache publication ordered with project
-		// invalidation. Otherwise this query can read the pre-update row and
-		// repopulate it after UpdateProjects has already removed the old entry.
-		s.projectPublishMu.Lock()
-		defer s.projectPublishMu.Unlock()
-	}
-
 	q := qb.Q().Space("SELECT resource_id, workspace, name, setting, deleted FROM project WHERE workspace = ?", find.Workspace)
 	if filterQ := find.FilterQ; filterQ != nil {
 		q.And("?", filterQ)
@@ -176,29 +160,6 @@ func (s *Store) ListProjects(ctx context.Context, find *FindProjectMessage) ([]*
 		return nil, err
 	}
 
-	// Batch fetch webhooks for all projects in a single query.
-	if len(projectMessages) > 0 {
-		projectIDs := make([]string, 0, len(projectMessages))
-		for _, p := range projectMessages {
-			projectIDs = append(projectIDs, p.ResourceID)
-		}
-		webhooks, err := s.ListProjectWebhooks(ctx, &FindProjectWebhookMessage{ProjectIDs: projectIDs})
-		if err != nil {
-			return nil, err
-		}
-		// Group webhooks by project ID.
-		webhooksByProject := make(map[string][]*ProjectWebhookMessage)
-		for _, w := range webhooks {
-			webhooksByProject[w.ProjectID] = append(webhooksByProject[w.ProjectID], w)
-		}
-		for _, project := range projectMessages {
-			project.Webhooks = webhooksByProject[project.ResourceID]
-		}
-	}
-
-	for _, project := range projectMessages {
-		s.projectCache.Add(project.ResourceID, project)
-	}
 	return projectMessages, nil
 }
 
@@ -251,7 +212,7 @@ func (s *Store) CreateProject(ctx context.Context, create *ProjectMessage, creat
 	if err != nil {
 		return nil, err
 	}
-	policyMessage, err := upsertPolicyImpl(ctx, tx, &PolicyMessage{
+	_, err = upsertPolicyImpl(ctx, tx, &PolicyMessage{
 		Workspace:         create.Workspace,
 		ResourceType:      storepb.Policy_PROJECT,
 		Resource:          common.FormatProject(project.ResourceID),
@@ -269,8 +230,6 @@ func (s *Store) CreateProject(ctx context.Context, create *ProjectMessage, creat
 		return nil, err
 	}
 
-	s.policyCache.Add(getPolicyCacheKey(policyMessage.Workspace, policyMessage.ResourceType, policyMessage.Resource, policyMessage.Type), policyMessage)
-	s.storeProjectCache(project)
 	return project, nil
 }
 
@@ -278,14 +237,6 @@ func (s *Store) CreateProject(ctx context.Context, create *ProjectMessage, creat
 func (s *Store) UpdateProjects(ctx context.Context, patches ...*UpdateProjectMessage) error {
 	if len(patches) == 0 {
 		return nil
-	}
-
-	// Evict on both sides of the write. Before, so no reader can be served a
-	// cache hit carrying the pre-update row once the write commits; after, so a
-	// reader that refilled the cache from the pre-update row during the write
-	// does not leave that entry behind it.
-	for _, patch := range patches {
-		s.removeProjectCache(patch.ResourceID)
 	}
 
 	// Prepare arrays for batch update
@@ -325,144 +276,7 @@ func (s *Store) UpdateProjects(ctx context.Context, patches ...*UpdateProjectMes
 	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
 		return err
 	}
-
-	// The second eviction: see the comment above. Project settings gate
-	// authorization, so stale entries could preserve revoked permissions. The
-	// publication mutex ensures a pre-update read cannot refill the cache after
-	// this eviction.
-	for _, patch := range patches {
-		s.removeProjectCache(patch.ResourceID)
-	}
-
 	return nil
-}
-
-func (s *Store) storeProjectCache(project *ProjectMessage) {
-	s.projectPublishMu.Lock()
-	defer s.projectPublishMu.Unlock()
-	s.projectCache.Add(project.ResourceID, project)
-}
-
-func (s *Store) removeProjectCache(resourceID string) {
-	s.projectPublishMu.Lock()
-	defer s.projectPublishMu.Unlock()
-	s.projectCache.Remove(resourceID)
-}
-
-// projectDescendantCacheKeys snapshots the cache keys of every instance,
-// database, and schema row that a project purge is about to remove or
-// reassign, so their cache entries can be invalidated after the purge commits.
-type projectDescendantCacheKeys struct {
-	instanceIDs []string
-	databases   []projectDatabaseCacheKey
-	schemas     []projectSchemaCacheKey
-}
-
-type projectDatabaseCacheKey struct {
-	workspace    string
-	instanceID   string
-	databaseName string
-}
-
-type projectSchemaCacheKey struct {
-	instanceID   string
-	databaseName string
-}
-
-// captureProjectDescendantCacheKeys reads the cache keys of every descendant
-// row that DeleteProjects will delete (project instances and their databases
-// and schemas) or reassign (workspace-instance databases owned by the
-// projects). It must run inside the purge transaction before any of those rows
-// are removed.
-func captureProjectDescendantCacheKeys(ctx context.Context, tx *stdsql.Tx, projectIDs []string) (*projectDescendantCacheKeys, error) {
-	keys := &projectDescendantCacheKeys{}
-
-	rows, err := tx.QueryContext(ctx, `
-		SELECT resource_id
-		FROM instance
-		WHERE project = ANY($1)
-		ORDER BY resource_id
-	`, projectIDs)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to capture project instance cache keys for projects %s", strings.Join(projectIDs, ", "))
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var instanceID string
-		if err := rows.Scan(&instanceID); err != nil {
-			return nil, errors.Wrap(err, "failed to scan project instance cache key")
-		}
-		keys.instanceIDs = append(keys.instanceIDs, instanceID)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, errors.Wrap(err, "failed to read project instance cache keys")
-	}
-
-	rows, err = tx.QueryContext(ctx, `
-		SELECT db.instance, db.name, instance.workspace
-		FROM db
-		JOIN instance ON instance.resource_id = db.instance
-		WHERE instance.project = ANY($1) OR db.project = ANY($1)
-		ORDER BY db.instance, db.name
-	`, projectIDs)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to capture project database cache keys for projects %s", strings.Join(projectIDs, ", "))
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var key projectDatabaseCacheKey
-		if err := rows.Scan(&key.instanceID, &key.databaseName, &key.workspace); err != nil {
-			return nil, errors.Wrap(err, "failed to scan project database cache key")
-		}
-		keys.databases = append(keys.databases, key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, errors.Wrap(err, "failed to read project database cache keys")
-	}
-
-	rows, err = tx.QueryContext(ctx, `
-		SELECT db_schema.instance, db_schema.db_name
-		FROM db_schema
-		JOIN instance ON instance.resource_id = db_schema.instance
-		WHERE instance.project = ANY($1)
-		ORDER BY db_schema.instance, db_schema.db_name
-	`, projectIDs)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to capture project schema cache keys for projects %s", strings.Join(projectIDs, ", "))
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var key projectSchemaCacheKey
-		if err := rows.Scan(&key.instanceID, &key.databaseName); err != nil {
-			return nil, errors.Wrap(err, "failed to scan project schema cache key")
-		}
-		keys.schemas = append(keys.schemas, key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, errors.Wrap(err, "failed to read project schema cache keys")
-	}
-
-	return keys, nil
-}
-
-// removeProjectDescendantCaches invalidates the captured descendant cache
-// entries and the project entries themselves. It must only run after the purge
-// transaction commits; a failed purge must not publish invalidation.
-func (s *Store) removeProjectDescendantCaches(keys *projectDescendantCacheKeys, projectIDs []string) {
-	for _, instanceID := range keys.instanceIDs {
-		s.instanceCache.Remove(getInstanceCacheKey(instanceID))
-	}
-	for _, key := range keys.databases {
-		// Remove both the unscoped (runner) and workspace-scoped (API) entries.
-		s.databaseCache.Remove(getDatabaseCacheKey("", key.instanceID, key.databaseName))
-		s.databaseCache.Remove(getDatabaseCacheKey(key.workspace, key.instanceID, key.databaseName))
-	}
-	for _, key := range keys.schemas {
-		s.dbSchemaCache.Remove(getDBSchemaCacheKey(key.instanceID, key.databaseName))
-	}
-	for _, projectID := range projectIDs {
-		s.removeProjectCache(projectID)
-	}
 }
 
 // DeleteProjects permanently purges soft-deleted projects and all related
@@ -487,13 +301,6 @@ func (s *Store) DeleteProjects(ctx context.Context, workspace string, resourceID
 		return errors.Wrap(err, "failed to begin transaction")
 	}
 	defer tx.Rollback()
-	// Capture descendant cache keys before any descendant rows are removed so
-	// the post-commit invalidation is precise and does not require re-reading
-	// rows that no longer exist.
-	cacheKeys, err := captureProjectDescendantCacheKeys(ctx, tx, resourceIDs)
-	if err != nil {
-		return errors.Wrap(err, "failed to capture project descendant cache keys")
-	}
 
 	// Delete query history before database-scoped rows.
 	q := qb.Q().Space("DELETE FROM query_history WHERE project = ANY(?)", resourceIDs)
@@ -727,14 +534,13 @@ func (s *Store) DeleteProjects(ctx context.Context, workspace string, resourceID
 			return errors.Errorf("project %s not found or not marked as deleted", resourceID)
 		}
 	}
+	if err := pruneMCPAllowedProjectsTx(ctx, tx, workspace, purged); err != nil {
+		return err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return errors.Wrap(err, "failed to commit transaction")
 	}
-
-	// Publish invalidation only after the purge commits: every captured
-	// descendant entry is removed while unrelated cache entries survive.
-	s.removeProjectDescendantCaches(cacheKeys, resourceIDs)
 
 	return nil
 }
@@ -750,6 +556,25 @@ func GetListProjectFilter(workspace, filter string) (*qb.Query, error) {
 	}
 
 	var getFilter func(expr celast.Expr) (*qb.Query, error)
+
+	parseToResourceIDsSQL := func(value any) (*qb.Query, error) {
+		rawIDs, ok := value.([]any)
+		if !ok {
+			return nil, errors.Errorf("invalid resource_id filter %v", value)
+		}
+		if len(rawIDs) == 0 {
+			return nil, errors.Errorf("empty resource_id filter")
+		}
+		var ids []string
+		for _, rawID := range rawIDs {
+			id, ok := rawID.(string)
+			if !ok {
+				return nil, errors.Errorf("invalid resource_id filter %v", rawID)
+			}
+			ids = append(ids, id)
+		}
+		return qb.Q().Space("project.resource_id = ANY(?)", ids), nil
+	}
 
 	parseToSQL := func(variable, value any) (*qb.Query, error) {
 		switch variable {
@@ -841,7 +666,9 @@ func GetListProjectFilter(workspace, filter string) (*qb.Query, error) {
 				}
 			case celoperators.In:
 				variable, value := getVariableAndValueFromExpr(expr)
-				if labelKey, ok := strings.CutPrefix(variable, "labels."); ok {
+				if variable == "resource_id" {
+					return parseToResourceIDsSQL(value)
+				} else if labelKey, ok := strings.CutPrefix(variable, "labels."); ok {
 					return buildLabelFilterSQL("project.setting", labelKey, value)
 				}
 				return nil, errors.Errorf("unexpected %v operator for %v", functionName, variable)

@@ -1,6 +1,8 @@
 import { Code, ConnectError, type Interceptor } from "@connectrpc/connect";
 import i18n from "@/lib/i18n";
 import { pushNotification } from "@/stores";
+import { capacityFromError, capacityMessage } from "@/utils/capacity";
+import { hasWorkspacePermissionV2 } from "@/utils/iam/permission";
 import {
   ignoredCodesContextKey,
   silentContextKey,
@@ -13,7 +15,11 @@ export const errorNotificationInterceptor: Interceptor =
       const resp = await next(req);
       return resp;
     } catch (error) {
-      const maybePushNotification = (title: string, description?: string) => {
+      const maybePushNotification = (
+        title: string,
+        description?: string,
+        reviewSeats = false
+      ) => {
         if (
           req.contextValues.get(silentContextKey) ||
           req.contextValues.get(skipErrorNotificationContextKey)
@@ -25,6 +31,10 @@ export const errorNotificationInterceptor: Interceptor =
           style: "CRITICAL",
           title,
           description,
+          ...(reviewSeats && {
+            link: "/setting/subscription",
+            linkTitle: i18n.t("subscription.usage.review-seats"),
+          }),
         });
       };
       if (error instanceof ConnectError) {
@@ -46,11 +56,23 @@ export const errorNotificationInterceptor: Interceptor =
           // Other permission failures navigate to /403, where the route-level
           // guard displays the missing permission details.
         } else {
-          const details = [error.message];
-          maybePushNotification(
-            `Code ${error.code}: ${Code[error.code]}`,
-            details.join("\n")
-          );
+          const capacity = capacityFromError(error);
+          if (capacity) {
+            const seats = capacity.resource === "seats";
+            const manage =
+              seats && hasWorkspacePermissionV2("bb.subscription.manage");
+            const { title, help } = capacityMessage(i18n.t, capacity, manage);
+            maybePushNotification(
+              title,
+              [i18n.t("subscription.usage.exceeded", capacity), help].join(" "),
+              manage
+            );
+          } else {
+            maybePushNotification(
+              `Code ${error.code}: ${Code[error.code]}`,
+              error.message
+            );
+          }
         }
       } else {
         // Other non-grpc errors.
