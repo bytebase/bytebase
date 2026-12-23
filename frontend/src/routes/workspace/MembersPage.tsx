@@ -967,7 +967,7 @@ function ExpirationChip({
       size="xs"
       type="button"
       className={cn(
-        "px-2.5 py-1 text-xs rounded-sm border transition-colors",
+        "px-2.5 py-1 text-xs rounded-xs border transition-colors",
         selected
           ? "bg-accent text-accent-text border-accent hover:bg-accent-hover"
           : "bg-background text-control border-control-border hover:bg-control-bg"
@@ -1937,7 +1937,7 @@ function EditMemberRoleDrawer({
                             <span className="text-sm text-control-light">
                               {t("cel.condition.self")}
                             </span>
-                            <pre className="whitespace-pre-wrap break-all text-sm">
+                            <pre className="whitespace-pre-wrap break-all text-compact">
                               {binding.condition?.expression}
                             </pre>
                           </div>

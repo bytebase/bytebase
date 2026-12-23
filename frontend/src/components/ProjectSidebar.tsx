@@ -269,7 +269,7 @@ const parentRouteClass = buttonVariants({
   appearance: "secondary",
   size: "md",
   className:
-    "group w-full shrink-0 justify-start text-left text-main hover:bg-link-hover",
+    "group h-auto min-h-9 w-full shrink-0 justify-start gap-2 text-left text-sm leading-5 text-main hover:bg-link-hover",
 });
 const childRouteClass =
   "group flex w-full items-center pl-9 pr-3 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap font-normal text-control";

@@ -101,7 +101,7 @@ function getDefaultValue(
 }
 
 const VALUE_MULTI_FIELD_CLASS =
-  "min-h-9 px-3 py-1 text-sm leading-5 rounded-xs border border-control-border bg-background";
+  "min-h-8 px-3 py-1 text-compact leading-5 rounded-xs border border-control-border bg-background";
 const VALUE_TAG_CLASS =
   "inline-flex min-w-0 max-w-full items-center gap-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs";
 
@@ -726,7 +726,7 @@ function TagInput({
       {!disabled && (
         <Input
           size="xs"
-          className="flex-1 min-w-16 h-5 border-0 bg-transparent p-0 text-sm leading-5 shadow-none outline-none placeholder:text-control-placeholder focus:border-0 focus:ring-0"
+          className="flex-1 min-w-16 h-5 border-0 bg-transparent p-0 text-compact leading-5 shadow-none outline-none placeholder:text-control-placeholder focus:border-0 focus:ring-0"
           placeholder={value.length === 0 ? (placeholder ?? "") : ""}
           value={inputValue}
           disabled={disabled}

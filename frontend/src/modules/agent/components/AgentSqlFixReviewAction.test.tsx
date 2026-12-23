@@ -206,7 +206,7 @@ describe("AgentSqlFixReviewAction", () => {
     expect(actions?.previousElementSibling?.textContent).toContain("agent.sql-fix.unsaved-only");
     expect(screen.getByRole("button", { name: "common.cancel" }).parentElement).toBe(actions);
     for (const command of within(actions as HTMLElement).getAllByRole("button")) {
-      expect(command).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "gap-2", "text-sm", "leading-5");
+      expect(command).toHaveClass("h-auto", "min-h-8", "px-3", "py-1.5", "gap-1.5", "text-compact", "leading-5");
       expect(command).not.toHaveClass("min-h-7", "px-2", "py-2", "text-xs", "leading-4");
     }
   });
@@ -218,7 +218,7 @@ describe("AgentSqlFixReviewAction", () => {
     const close = dialog().getAllByRole("button", { name: "common.close" }).at(-1);
     expect(current.closest("[data-agent-action-group]")).toBe(close?.closest("[data-agent-action-group]"));
     for (const command of [current, close!]) {
-      expect(command).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "gap-2", "text-sm", "leading-5");
+      expect(command).toHaveClass("h-auto", "min-h-8", "px-3", "py-1.5", "gap-1.5", "text-compact", "leading-5");
       expect(command).not.toHaveClass("min-h-7", "px-2", "py-2", "text-xs", "leading-4");
     }
     expectPreview();
@@ -300,7 +300,7 @@ describe("AgentSqlFixReviewAction", () => {
     expect(view).not.toHaveClass("bg-control-bg", "hover:underline", "text-accent");
     for (const command of [view, primary]) {
       expect(command).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4", "whitespace-normal", "wrap-anywhere");
-      expect(command).not.toHaveClass("min-h-9", "px-3", "py-1.5", "gap-2", "text-sm", "leading-5");
+      expect(command).not.toHaveClass("min-h-8", "px-3", "py-1.5", "gap-2", "text-compact", "leading-5");
     }
     expect(view.lastChild).toBe(view.lastElementChild);
     expect(view.firstChild).not.toBe(view.lastElementChild);

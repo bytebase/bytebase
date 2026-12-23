@@ -465,7 +465,7 @@ export function DetailPanel({
       <div
         ref={contentRef}
         className={cn(
-          "flex-1 overflow-auto text-sm font-mono border p-2 relative",
+          "flex-1 overflow-auto text-compact font-mono border p-2 relative",
           disallowCopyingData ? "select-none" : "select-text",
           showFormattedJSON && !wrap ? "whitespace-pre" : "whitespace-pre-wrap"
         )}

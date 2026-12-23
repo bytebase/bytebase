@@ -172,7 +172,7 @@ export function ConnectChooser({
       ref={dropdownRef}
       style={dropdownStyle}
       className={cn(
-        "bg-background border border-control-border rounded-sm shadow-lg overflow-hidden",
+        "max-h-(--available-height) overflow-y-auto bg-background border border-control-border rounded-sm shadow-lg",
         LAYER_SURFACE_CLASS,
         dropdownClassName
       )}

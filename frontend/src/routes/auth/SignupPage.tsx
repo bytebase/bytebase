@@ -135,7 +135,7 @@ export function SignupPage() {
                 {t("common.email")}
                 <span className="text-error ml-0.5">*</span>
               </label>
-              <div className="mt-1 rounded-sm shadow-xs">
+              <div className="mt-1 rounded-xs">
                 <Input
                   id="email"
                   type="email"
@@ -163,7 +163,7 @@ export function SignupPage() {
                 {t("settings.profile.display-name")}
                 <span className="text-error ml-0.5">*</span>
               </label>
-              <div className="mt-1 rounded-sm shadow-xs">
+              <div className="mt-1 rounded-xs">
                 <Input
                   id="name"
                   required

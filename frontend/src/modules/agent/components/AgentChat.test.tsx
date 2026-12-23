@@ -325,7 +325,7 @@ const expectPrimaryResponseAction = (
   icon: string | null = "arrow-up-right"
 ) => {
   expect(action).toHaveClass("min-h-7", "h-auto", "px-2", "py-1", "gap-1.5", "whitespace-normal", "text-xs", "leading-4", "text-accent", "bg-accent/10", "max-w-full");
-  expect(action).not.toHaveClass("border", "h-7", "min-h-9", "text-sm");
+  expect(action).not.toHaveClass("border", "h-7", "min-h-8", "text-compact");
   expect(action).toHaveAttribute("title", label);
   expect(action?.firstElementChild?.textContent).toBe(label);
   expect(action?.firstElementChild).toHaveClass("wrap-anywhere");

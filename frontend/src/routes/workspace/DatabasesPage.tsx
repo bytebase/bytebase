@@ -476,9 +476,10 @@ export function DatabasesPage() {
   );
 
   return (
-    <WorkspacePageLayout padding="flush" className="relative">
-      <WorkspacePageToolbar className="px-4 flex-col items-start gap-2 sm:flex-row sm:items-end">
+    <WorkspacePageLayout className="relative">
+      <WorkspacePageToolbar className="flex-col items-start gap-2 sm:flex-row sm:items-end">
         <AdvancedSearch
+          className="sm:grow sm:basis-64"
           params={searchParams}
           onParamsChange={setSearchParams}
           placeholder={t("database.filter-database")}
@@ -506,7 +507,7 @@ export function DatabasesPage() {
       </WorkspacePageToolbar>
 
       {shouldShowTransferIntro && (
-        <Alert className="mx-4 w-auto" variant="info">
+        <Alert variant="info">
           {t("workspace-setup-guide.prepare-database-tip")}
         </Alert>
       )}

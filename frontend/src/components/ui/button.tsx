@@ -4,6 +4,8 @@ import type { ClassValue } from "clsx";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
+const mediumButton = "h-8 px-3 text-compact leading-5 gap-1.5";
+
 const buttonStyles = cva(
   "inline-flex items-center justify-center rounded-xs font-medium whitespace-nowrap cursor-pointer transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
   {
@@ -22,11 +24,10 @@ const buttonStyles = cva(
         link: "underline-offset-4 hover:underline",
       },
       size: {
-        // `default` is an alias for `md` — both render identically.
-        default: "h-9 px-3 text-sm leading-5 gap-2",
+        default: mediumButton,
         xs: "h-6 px-1.5 text-xs leading-4 gap-1.5",
         sm: "h-7 px-2 text-xs leading-4 gap-1.5",
-        md: "h-9 px-3 text-sm leading-5 gap-2",
+        md: mediumButton,
         lg: "h-10 px-4 text-sm leading-5 gap-2",
       },
     },

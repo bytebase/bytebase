@@ -199,7 +199,7 @@ export function SelectionActionBar({
     <div
       className={cn(
         placementClass,
-        "flex items-center justify-center rounded-full bg-background border border-control-border shadow-lg",
+        "flex items-center justify-center rounded-full bg-background border border-control-border",
         placement === "container" ? "flex-wrap" : "flex-nowrap",
         compact ? "gap-x-1.5 gap-y-1 px-2 py-1.5" : "gap-x-3 px-4 py-2"
       )}

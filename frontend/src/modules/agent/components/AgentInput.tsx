@@ -169,7 +169,7 @@ import {
   selectMessages,
   useAgentStore,
 } from "../store/agent";
-import { AgentActionGroup } from "./AgentActionGroup";
+import { AgentActionGroup, agentDecisionClassName } from "./AgentActionGroup";
 import { AgentChatbox, AgentChatboxFooter } from "./AgentChatbox";
 import { AgentErrorDetails } from "./AgentErrorDetails";
 import { AgentFollowUpQueueList } from "./AgentFollowUpQueueList";
@@ -5334,7 +5334,7 @@ export function AgentInput({
                           <div className="mt-2 font-mono wrap-anywhere">
                             {apiPermissionPreview.operationId}
                           </div>
-                          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono wrap-anywhere">
+                          <pre className="text-compact mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono wrap-anywhere">
                             {JSON.stringify(
                               JSON.parse(apiPermissionPreview.body),
                               null,
@@ -5383,7 +5383,7 @@ export function AgentInput({
                             }
                           />
                         )}
-                        <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xs border bg-background p-2 font-mono text-control">
+                        <pre className="text-compact mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xs border bg-background p-2 font-mono text-control">
                           {JSON.stringify(
                             JSON.parse(apiPermissionPreview.body),
                             null,
@@ -5413,7 +5413,7 @@ export function AgentInput({
                       <Button
                         appearance="outline"
                         size="md"
-                        className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                        className={agentDecisionClassName}
                         onClick={cancelPendingRequest}
                       >
                         {t("agent.cancel-request")}
@@ -5431,7 +5431,7 @@ export function AgentInput({
                 <Button
                   appearance="outline"
                   size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                   disabled={isCurrentChatRunning || localLeasePending}
                   onClick={() => submitConfirmation(false)}
                 >
@@ -5443,7 +5443,7 @@ export function AgentInput({
                 </Button>
                 <Button
                   size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                   disabled={
                     isCurrentChatRunning ||
                     localLeasePending ||
@@ -5518,7 +5518,7 @@ export function AgentInput({
                 {inputFooter}
                 <Button
                   size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                   disabled={
                     !selectedChoice ||
                     needsChoiceInput ||

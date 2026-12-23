@@ -144,7 +144,7 @@ export function DeployTaskHeader({
           appearance="secondary"
           size="md"
           aria-expanded={isExpanded}
-          className="h-auto min-w-0 cursor-pointer items-center justify-start gap-x-2 rounded-sm border-0 bg-transparent p-0 text-left whitespace-normal outline-none hover:bg-control-bg/50 focus-visible:ring-2 focus-visible:ring-accent"
+          className="h-auto min-w-0 cursor-pointer items-center justify-start gap-x-2 rounded-xs border-0 bg-transparent p-0 text-left whitespace-normal outline-none hover:bg-control-bg/50 focus-visible:ring-2 focus-visible:ring-accent"
           onClick={onToggleExpand}
           type="button"
         >
@@ -220,7 +220,7 @@ export function DeployTaskHeader({
             appearance="secondary"
             size="xs"
             aria-hidden="true"
-            className="shrink-0 rounded-sm p-1 text-control-light outline-none hover:bg-control-bg/50"
+            className="shrink-0 rounded-xs p-1 text-control-light outline-none hover:bg-control-bg/50"
             onClick={onToggleExpand}
             tabIndex={-1}
             type="button"

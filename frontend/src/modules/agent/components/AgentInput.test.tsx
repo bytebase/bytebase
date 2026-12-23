@@ -5361,11 +5361,11 @@ describe("AgentInput", () => {
         for (const button of [confirm, cancel]) {
           expect(button).toHaveClass(
             "max-w-full", "min-w-0", "whitespace-normal", "wrap-anywhere",
-            "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5",
-            "gap-2"
+            "h-auto", "min-h-8", "px-3", "py-1.5", "text-compact", "leading-5",
+            "gap-1.5"
           );
           expect(button).not.toHaveClass(
-            "whitespace-nowrap", "h-9", "h-7", "min-h-7", "text-xs", "truncate"
+            "whitespace-nowrap", "h-8", "h-7", "min-h-7", "text-xs", "truncate"
           );
         }
         expect(cancel).toHaveClass("border-control-border", "bg-transparent");
@@ -5968,11 +5968,11 @@ describe("AgentInput", () => {
     );
     expect(reply).toBeDefined();
     expect(reply).toHaveClass(
-      "h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5",
-      "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere"
+      "h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5",
+      "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere"
     );
     expect(reply).not.toHaveClass(
-      "h-9", "h-7", "text-xs", "whitespace-nowrap"
+      "h-8", "h-7", "text-xs", "whitespace-nowrap"
     );
     expect(reply?.querySelector("svg")).toHaveClass("size-4", "shrink-0");
     expect(reply?.parentElement).toHaveClass("flex-wrap");
@@ -16315,9 +16315,9 @@ describe("AgentInput", () => {
         (button) => button.textContent === label
       );
       expect(button).toHaveClass(
-        "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2"
+        "h-auto", "min-h-8", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1.5"
       );
-      expect(button).not.toHaveClass("h-9", "h-7", "min-h-7", "text-xs");
+      expect(button).not.toHaveClass("h-8", "h-7", "min-h-7", "text-xs");
     }
 
     unmount();
@@ -16353,12 +16353,12 @@ describe("AgentInput", () => {
       );
       expect(cancel).toBeDefined();
       expect(cancel).toHaveClass(
-        "h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5",
-        "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere",
+        "h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5",
+        "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere",
         "border-control-border", "bg-transparent"
       );
       expect(cancel).not.toHaveClass(
-        "h-9", "h-7", "text-xs", "whitespace-nowrap", "bg-accent", "bg-control-bg"
+        "h-8", "h-7", "text-xs", "whitespace-nowrap", "bg-accent", "bg-control-bg"
       );
       if (kind === "confirm") {
         expect(view.container.textContent).toContain("agent.cancel");
@@ -16529,9 +16529,9 @@ describe("AgentInput", () => {
         (button) => button.textContent === label
       );
       expect(button).toHaveClass(
-        "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2"
+        "h-auto", "min-h-8", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1.5"
       );
-      expect(button).not.toHaveClass("h-9", "h-7", "min-h-7", "text-xs");
+      expect(button).not.toHaveClass("h-8", "h-7", "min-h-7", "text-xs");
     }
     expect(
       screen.getByRole("button", { name: "agent.api-permission-deny" })

@@ -4,7 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { type ControlSize, controlMinHeightStyle } from "./styles.stylex";
+import { type ControlSize, segmentStyle } from "./styles.stylex";
 
 export interface SegmentedControlOption<T extends string> {
   value: T;
@@ -47,14 +47,14 @@ export function SegmentedControl<T extends string>({
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
       className={cn(
-        "inline-flex max-w-full flex-wrap gap-px self-start rounded-xs border border-control-border bg-control-border",
+        "inline-flex max-w-full flex-wrap gap-px self-start overflow-hidden rounded-xs border border-control-border bg-control-border",
         className
       )}
     >
       {options.map((option) => {
         const selected = option.value === value;
         const optionDisabled = disabled || option.disabled;
-        const stylexProps = stylex.props(controlMinHeightStyle(size));
+        const stylexProps = stylex.props(segmentStyle(size));
         const segment = (
           <label
             key={option.value}

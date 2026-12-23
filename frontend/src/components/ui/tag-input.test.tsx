@@ -82,6 +82,19 @@ describe("TagInput", () => {
     act(() => root.unmount());
   });
 
+  test("wraps an unbroken audience without shrinking its remove button", () => {
+    const audience = "a".repeat(100);
+    const { container, root } = render([audience]);
+    const button = container.querySelector("button")!;
+    expect(button.parentElement?.classList.contains("max-w-full")).toBe(true);
+    expect(button.previousElementSibling?.classList.contains("wrap-anywhere")).toBe(true);
+    expect(button.classList.contains("shrink-0")).toBe(true);
+    expect(button.getAttribute("aria-label")).toBe(`Remove ${audience}`);
+    act(() => button.click());
+    expect(latest).toEqual([]);
+    act(() => root.unmount());
+  });
+
   test("removes a value with its button or Backspace", () => {
     const { container, root, press } = render(["a", "b", "c"]);
     act(() => {

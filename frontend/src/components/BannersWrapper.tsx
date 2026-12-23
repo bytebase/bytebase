@@ -91,7 +91,7 @@ function BannerExternalUrl() {
                   appearance: "secondary",
                   size: "lg",
                   className:
-                    "bg-background pr-2 text-base text-accent shadow-xs hover:bg-control-bg",
+                    "bg-background pr-2 text-base text-accent hover:bg-control-bg",
                 })}
               >
                 {t("common.configure-now")}

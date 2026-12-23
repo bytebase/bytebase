@@ -665,7 +665,7 @@ function IssueDetailDatabaseChangeTargets({
               <Button
                 appearance="secondary"
                 size="sm"
-                className="cursor-pointer rounded-sm text-xs text-control transition-colors hover:bg-control-bg"
+                className="cursor-pointer rounded-xs text-xs text-control transition-colors hover:bg-control-bg"
                 onClick={() => setShowAllTargetsDialog(true)}
                 type="button"
               >

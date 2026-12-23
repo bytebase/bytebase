@@ -3,7 +3,11 @@ import * as stylex from "@stylexjs/stylex";
 import { cva } from "class-variance-authority";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { type ControlSize, controlSizeStyle } from "./styles.stylex";
+import {
+  type ControlSize,
+  controlSizeStyle,
+  controlTextStyle,
+} from "./styles.stylex";
 
 // Mirrors the sizing/appearance of ./input.tsx so NumberInput visually matches
 // the regular Input at every size.
@@ -81,11 +85,18 @@ function NumberInput({
     );
   }
 
+  const affixText = stylex.props(controlTextStyle(size));
   return (
     <NumberField.Root {...rootProps} className={className}>
-      <NumberField.Group className="relative inline-flex w-full items-center">
+      <NumberField.Group
+        {...affixText}
+        className={cn(
+          affixText.className,
+          "relative inline-flex w-full items-center"
+        )}
+      >
         {prefix && (
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-control-light">
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-control-light">
             {prefix}
           </span>
         )}
@@ -95,7 +106,7 @@ function NumberInput({
           style={stylexProps.style}
         />
         {suffix && (
-          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-control-light">
+          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-control-light">
             {suffix}
           </span>
         )}

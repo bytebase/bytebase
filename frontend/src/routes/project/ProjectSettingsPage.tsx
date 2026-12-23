@@ -765,7 +765,7 @@ export function ProjectSettingsPage() {
   // Render
   // -----------------------------------------------------------------------
   return (
-    <div className="w-full flex flex-col gap-y-0 px-4">
+    <div className="w-full flex flex-col gap-y-0 px-4 lg:px-6">
       <div className="divide-y divide-block-border">
         {/* ============================================================= */}
         {/* Section 1: General */}
@@ -994,13 +994,13 @@ export function ProjectSettingsPage() {
                 {issueLabels.map((label, index) => (
                   <span
                     key={index}
-                    className="inline-flex h-9 items-center gap-x-2 border border-control-border rounded-sm px-1 py-1"
+                    className="inline-flex h-8 items-center gap-x-1.5 border border-control-border rounded-xs px-1"
                   >
                     <ColorSwatchInput
                       value={label.color ? colorToHex(label.color) : "#4f46e5"}
                       onChange={(value) => updateIssueLabelColor(index, value)}
                       disabled={!canUpdateProject}
-                      className="h-6 w-5 rounded-sm border-0"
+                      className="h-6 w-5 rounded-xs border-0"
                     />
                     <span className="text-sm">{label.value}</span>
                     {canUpdateProject && (

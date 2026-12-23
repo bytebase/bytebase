@@ -700,7 +700,7 @@ function SchemaTreeRow({
       ref={rowRef}
       style={style}
       className={cn(
-        "bb-schema-tree-row flex items-center w-full pr-2 cursor-pointer rounded-sm h-full",
+        "bb-schema-tree-row flex items-center w-full pr-2 cursor-pointer rounded-xs h-full",
         "hover:bg-control-bg/70",
         selected && "bg-accent/10 font-medium",
         node.disabled && "cursor-default opacity-70"

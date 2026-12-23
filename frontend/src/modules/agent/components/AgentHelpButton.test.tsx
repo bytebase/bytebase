@@ -14,7 +14,7 @@ describe("AgentHelpButton", () => {
     </AlertActions>);
     const help = screen.getByRole("button", { name: "Ask Agent about this failure" });
     expect(help).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
-    expect(help).not.toHaveClass("h-7", "min-h-9", "text-sm", "whitespace-nowrap");
+    expect(help).not.toHaveClass("h-7", "min-h-8", "text-compact", "whitespace-nowrap");
     expect(help.querySelector("span")).toHaveClass("wrap-anywhere");
     expect(help.querySelector("span")).not.toHaveClass("truncate");
     expect(help.querySelector("svg")).toHaveAttribute("width", "14");
@@ -68,8 +68,8 @@ describe("AgentHelpButton", () => {
     const click = vi.fn();
     render(<><AgentHelpButton onClick={click}>Ask Agent</AgentHelpButton><Button>Create rule</Button></>);
     const help = screen.getByRole("button", { name: "Ask Agent" });
-    expect(help).toHaveClass("h-9", "px-3", "text-sm", "gap-2", "text-accent", "bg-transparent");
-    expect(screen.getByRole("button", { name: "Create rule" })).toHaveClass("h-9", "px-3", "text-sm", "gap-2");
+    expect(help).toHaveClass("h-8", "px-3", "text-compact", "gap-1.5", "text-accent", "bg-transparent");
+    expect(screen.getByRole("button", { name: "Create rule" })).toHaveClass("h-8", "px-3", "text-compact", "gap-1.5");
     expect(help).not.toHaveClass("border", "h-auto");
     expect(help.querySelector("svg")).toHaveAttribute("width", "16");
     expect(help.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
@@ -81,7 +81,7 @@ describe("AgentHelpButton", () => {
   test.each([
     ["xs", "h-6", "text-xs", "14"],
     ["sm", "h-7", "text-xs", "14"],
-    ["md", "h-9", "text-sm", "16"],
+    ["md", "h-8", "text-compact", "16"],
     ["lg", "h-10", "text-sm", "20"],
   ] as const)("uses the labeled %s icon recipe without changing button size", (size, height, text, icon) => {
     render(<AgentHelpButton size={size}>Ask Agent</AgentHelpButton>);
@@ -95,7 +95,7 @@ describe("AgentHelpButton", () => {
   test.each([
     ["xs", "h-6", "w-6", "14"],
     ["sm", "h-7", "w-7", "16"],
-    ["md", "h-9", "w-9", "16"],
+    ["md", "h-8", "w-8", "16"],
     ["lg", "h-10", "w-10", "20"],
   ] as const)("keeps %s icon-only help square and labeled", (size, height, width, icon) => {
     render(<AgentHelpButton size={size} iconOnly>Help with expression</AgentHelpButton>);

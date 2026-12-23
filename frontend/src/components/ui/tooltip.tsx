@@ -62,7 +62,7 @@ export function Tooltip({
         >
           <BaseTooltip.Popup
             className={cn(
-              "max-w-56 rounded-sm bg-main px-2.5 py-1.5 text-xs text-main-text shadow-md",
+              "max-w-[min(14rem,calc(100vw-1rem))] wrap-anywhere rounded-xs bg-main px-2.5 py-1.5 text-xs text-main-text",
               popupClassName
             )}
           >

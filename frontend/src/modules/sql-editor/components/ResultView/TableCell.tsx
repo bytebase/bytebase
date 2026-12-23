@@ -126,7 +126,7 @@ export function TableCell({
       <div
         ref={wrapperRef}
         className={cn(
-          "font-mono text-start whitespace-pre line-clamp-3",
+          "font-mono text-compact text-start whitespace-pre line-clamp-3",
           (hasByteData || (clickable && showDetailAction)) &&
             "max-w-[calc(100%-1.5rem)]",
           hasByteData &&
@@ -150,7 +150,7 @@ export function TableCell({
           <Button
             size="xs"
             appearance="outline"
-            className="w-6 p-0 rounded-full shadow opacity-90 hover:opacity-100"
+            className="w-6 p-0 rounded-full opacity-90 hover:opacity-100"
             onClick={(e) => {
               e.stopPropagation();
               showDetail();

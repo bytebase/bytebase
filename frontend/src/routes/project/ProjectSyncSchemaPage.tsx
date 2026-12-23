@@ -662,7 +662,7 @@ function ChangelogSelector({
           "w-full flex items-center justify-between gap-2 border border-control-border rounded-xs text-sm bg-background text-left transition-colors",
           "hover:border-control-border",
           "disabled:opacity-50 disabled:pointer-events-none",
-          open && "border-accent shadow-[0_0_0_1px_var(--color-accent)]"
+          open && "border-accent ring-1 ring-accent"
         )}
       >
         <span
@@ -686,7 +686,7 @@ function ChangelogSelector({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-max min-w-(--anchor-width) overflow-hidden border-block-border p-0 shadow-lg"
+        className="w-max min-w-[min(var(--anchor-width),var(--available-width))] border-block-border p-0 shadow-lg"
       >
         <div className="max-h-60 overflow-y-auto">
           {entries.map((entry) => (
@@ -1119,7 +1119,7 @@ function SelectTargetDatabasesView({
                 <Button
                   appearance="secondary"
                   size="xs"
-                  className="p-0.5 rounded-sm bg-control-bg hover:shadow-sm hover:opacity-80"
+                  className="p-0.5 rounded-xs bg-control-bg hover:opacity-80"
                   onClick={() => setShowSelectPanel(true)}
                 >
                   <Plus className="w-4 h-auto" />
@@ -1134,7 +1134,7 @@ function SelectTargetDatabasesView({
                       className={cn(
                         "flex-1 text-xs px-2 py-1 rounded-xs transition-colors",
                         showDatabaseWithDiff
-                          ? "bg-background shadow-sm font-medium"
+                          ? "bg-background font-medium"
                           : "text-control-light hover:text-control"
                       )}
                       onClick={() => setShowDatabaseWithDiff(true)}
@@ -1150,7 +1150,7 @@ function SelectTargetDatabasesView({
                       className={cn(
                         "flex-1 text-xs px-2 py-1 rounded-xs transition-colors",
                         !showDatabaseWithDiff
-                          ? "bg-background shadow-sm font-medium"
+                          ? "bg-background font-medium"
                           : "text-control-light hover:text-control"
                       )}
                       onClick={() => setShowDatabaseWithDiff(false)}
@@ -1169,7 +1169,7 @@ function SelectTargetDatabasesView({
                 <div
                   key={database.name}
                   className={cn(
-                    "w-full group flex flex-row justify-start items-center px-2 py-1 leading-8 cursor-pointer text-sm text-ellipsis whitespace-nowrap rounded-sm hover:bg-control-bg",
+                    "w-full group flex flex-row justify-start items-center px-2 py-1 leading-8 cursor-pointer text-sm text-ellipsis whitespace-nowrap rounded-xs hover:bg-control-bg",
                     database.name === selectedDatabaseName
                       ? "bg-control-bg"
                       : ""
@@ -1195,7 +1195,7 @@ function SelectTargetDatabasesView({
                   <Button
                     appearance="secondary"
                     size="xs"
-                    className="hidden shrink-0 group-hover:block ml-1 p-0.5 rounded-sm bg-background hover:shadow-sm"
+                    className="hidden shrink-0 group-hover:block ml-1 p-0.5 rounded-xs bg-background"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleUnselectDatabase(database);

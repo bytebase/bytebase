@@ -385,7 +385,7 @@ export function ProjectWebhookForm({
 
   return (
     <div className="h-full flex flex-col">
-      <div className="flex-1 mb-6 px-4">
+      <div className="flex-1 mb-6 px-4 sm:px-6">
         {/* Title */}
         {create ? (
           <>

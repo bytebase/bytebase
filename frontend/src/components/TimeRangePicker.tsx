@@ -65,11 +65,9 @@ const QUICK_OPTIONS: readonly QuickOption[] = [...QUICK_RANGE_IDS, ALL_TIME];
 
 const RANGE_SCOPE_ID = "created";
 const COMPACT_MEDIA_QUERY = "(max-width: 639px)";
-// Extends a control's tap area to 44px without changing how it looks.
-const TAP_AREA_MD =
-  "relative before:absolute before:inset-x-0 before:-inset-y-1";
-const TAP_AREA_SM =
-  "relative before:absolute before:inset-x-0 before:-inset-y-2";
+// Center the hit area on the control independently of border and size.
+const TAP_AREA =
+  "relative before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2";
 
 const toDraft = (range: TimeRange | undefined): Draft => ({
   fromDay: range ? dayjs(range.from).startOf("day").toDate() : undefined,
@@ -200,7 +198,7 @@ export function TimeRangePicker({
           !compact && "px-2",
           day ? "text-main" : "text-control-placeholder",
           draft.activeEnd === end && "border-accent ring-1 ring-accent",
-          compact && TAP_AREA_MD
+          compact && TAP_AREA
         )}
       >
         <span className="truncate">{text}</span>
@@ -251,7 +249,7 @@ export function TimeRangePicker({
     <Button
       type="submit"
       disabled={!draftRange || !!error}
-      className={cn("ml-auto", compact && TAP_AREA_MD)}
+      className={cn("ml-auto", compact && TAP_AREA)}
     >
       {t("common.apply")}
     </Button>
@@ -265,10 +263,10 @@ export function TimeRangePicker({
       >
         <PopoverTrigger
           className={cn(
-            "inline-flex min-h-9 min-w-0 cursor-pointer flex-wrap items-center gap-x-2 rounded-xs border border-control-border bg-background px-3 py-1.5 text-sm text-control",
+            "inline-flex min-h-8 min-w-0 cursor-pointer flex-wrap items-center gap-x-1.5 rounded-xs border border-control-border bg-background px-3 py-1 text-compact text-control",
             "hover:bg-control-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
             applied && "rounded-r-none",
-            compact && TAP_AREA_MD
+            compact && TAP_AREA
           )}
         >
           <CalendarIcon className="size-4 shrink-0 text-control-light" />
@@ -282,8 +280,8 @@ export function TimeRangePicker({
             aria-label={t("time-range.clear")}
             onClick={() => commit(undefined)}
             className={cn(
-              "-ml-px self-stretch rounded-l-none px-2 text-control-light max-sm:h-auto",
-              compact && TAP_AREA_MD
+              "-ml-px h-auto w-8 shrink-0 self-stretch rounded-l-none px-0 text-control-light",
+              compact && [TAP_AREA, "w-11"]
             )}
           >
             <X className="size-4" />
@@ -339,7 +337,7 @@ export function TimeRangePicker({
                   type="button"
                   appearance="secondary"
                   onClick={toggleTime}
-                  className={cn("-ml-2 px-2", TAP_AREA_MD)}
+                  className={cn("-ml-2 px-2", TAP_AREA)}
                 >
                   {draft.showTime
                     ? t("time-range.remove-time")
@@ -425,7 +423,7 @@ function QuickRanges({
             onClick={() => onPick(id)}
             className={cn(
               "shrink-0 font-normal",
-              TAP_AREA_SM,
+              TAP_AREA,
               active === id && "border-accent bg-accent/10 text-accent"
             )}
           >

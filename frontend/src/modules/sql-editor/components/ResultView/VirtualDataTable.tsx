@@ -264,7 +264,7 @@ export const VirtualDataTable = forwardRef<
                   <Button
                     size="xs"
                     appearance="outline"
-                    className="rounded-full shadow"
+                    className="rounded-full"
                     aria-label={t("sql-editor.view-detail")}
                     onClick={(event) => {
                       event.stopPropagation();

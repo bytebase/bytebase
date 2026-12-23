@@ -66,7 +66,7 @@ export function EllipsisCell({
               maxWidth: "min(33vw, 320px)",
             }}
             className={cn(
-              "rounded-sm bg-main px-2.5 py-1.5 text-xs font-normal text-main-text shadow-md whitespace-pre-wrap break-all pointer-events-none",
+              "rounded-xs bg-main px-2.5 py-1.5 text-xs font-normal text-main-text whitespace-pre-wrap break-all pointer-events-none",
               LAYER_SURFACE_CLASS
             )}
           >

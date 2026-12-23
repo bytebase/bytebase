@@ -110,7 +110,7 @@ export function DatabaseDetailHeader({ database }: { database: Database }) {
           {isValidEnv ? (
             <RouterLink
               to={{ path: `/${formatEnvironmentName(environment.id)}` }}
-              className="inline-flex cursor-pointer items-center gap-x-1 rounded-sm hover:underline"
+              className="inline-flex cursor-pointer items-center gap-x-1 rounded-xs hover:underline"
               style={environmentBadgeStyle}
               onClick={(e) => e.stopPropagation()}
             >

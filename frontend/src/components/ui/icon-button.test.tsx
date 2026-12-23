@@ -10,7 +10,7 @@ describe("IconButton", () => {
   test.each([
     ["xs", "h-6", 14],
     ["sm", "h-7", 16],
-    ["md", "h-9", 16],
+    ["md", "h-8", 16],
     ["lg", "h-10", 20],
   ] as const)("uses the %s control and glyph contract", (size, height, iconSize) => {
     render(<IconButton icon={X} size={size} aria-label="Close" />);

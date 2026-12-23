@@ -139,7 +139,7 @@ export const QueryResultTableGrid = forwardRef<
       role="table"
     >
       <div
-        className="sticky top-0 z-1 bg-control-bg flex shadow-sm"
+        className="sticky top-0 z-1 bg-control-bg flex border-b border-block-border"
         style={{ minWidth: minRowWidth }}
         role="row"
       >

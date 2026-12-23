@@ -158,13 +158,9 @@ describe("VirtualDataTable row detail action", () => {
     const action = screen.getByRole("button", {
       name: "sql-editor.view-detail",
     });
-    expect(action).toHaveClass(
-      "border",
-      "h-6",
-      "rounded-full",
-      "shadow"
-    );
+    expect(action).toHaveClass("border", "h-6", "rounded-full");
     expect(action).not.toHaveClass("absolute");
+    expect(action).not.toHaveClass("shadow");
     expect(action.parentElement).toHaveClass(
       "absolute",
       "left-3",

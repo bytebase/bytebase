@@ -231,7 +231,7 @@ function PlanCheckFilterPills({
             appearance="secondary"
             size="xs"
             className={cn(
-              "flex cursor-pointer items-center gap-1 rounded-sm px-2 py-1 transition-colors",
+              "flex cursor-pointer items-center gap-1 rounded-xs px-2 py-1 transition-colors",
               textClass,
               isSelected ? "bg-control-bg" : "hover:bg-control-bg"
             )}

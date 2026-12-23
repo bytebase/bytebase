@@ -67,20 +67,21 @@ The product spacing vocabulary is 4, 6, 8, 12, 16, 24, and 32px.
 
 | Relationship | Gap |
 | --- | ---: |
-| Icon and adjacent label | 4-6px, according to control size |
-| Sibling controls and buttons | 8px |
+| Icon and adjacent label | 6-8px, according to control size |
+| Sibling controls and buttons, including wrapped rows | 8px |
 | Field title and its direct description | 0px |
 | Section title and its direct description | 8px |
 | Form label/title and its control | 6px |
 | Controls within one field | 8px |
 | Related content within a section | 16px |
-| Fields in a form group | 24px |
+| Form groups, sections, and fields in a standard group | 24px |
 | Major page regions | 24-32px |
 
 - MUST use `gap-*`, `gap-x-*`, or `gap-y-*` for sibling spacing.
 - MUST NOT use `space-x-*` or `space-y-*`.
 - MUST NOT introduce arbitrary gap values such as `gap-[10px]`.
-- Page layouts use a 16px content rhythm. Use the padding variants provided by
+- Page layouts use a 16px content rhythm and 24px horizontal padding at
+  desktop widths (1024px and up), 16px below. Use the variants provided by
   `WorkspacePageLayout` and `ProjectPageLayout` rather than adding competing
   outer wrappers.
 
@@ -100,13 +101,21 @@ Do not replace the managed height with another fixed `h-*` or `size-*` value.
 | --- | ---: | ---: | --- | ---: | ---: |
 | `xs` | 24px | 6px | 12/16px | 14px | 6px |
 | `sm` | 28px | 8px | 12/16px | 16px | 6px |
-| `md` | 36px | 12px | 14/20px | 16px | 8px |
+| `md` | 32px | 12px | 13/20px | 16px | 6px |
 | `lg` | 40px | 16px | 14/20px | 20px | 8px |
 
 - Agent owners select the labeled or icon-only variant documented in
   [Agent Controls](#agent-controls). Consumers MUST NOT resize those icons
   independently to imitate another button group.
-- `md` is the default for ordinary forms and commands.
+- `md` is the default for ordinary forms and commands. The Button `default`
+  alias MUST match it. Fixed heights include borders. Icon-only buttons are
+  square with no inline padding. Multi-selects and wrapping actions grow from
+  the corresponding minimum. Multiline fields use 4/6/6/8px block padding
+  for `xs`/`sm`/`md`/`lg` respectively.
+- Match joined control heights and round only the outside corners. Keep one
+  divider between controls and leave keyboard focus visible.
+- Wrap ordinary action groups rather than shrinking controls. Preserve 44px
+  touch targets and keep the compact Agent composer actions on one row.
 - `sm` is for dense toolbars, table controls, and repeated row actions.
 - `xs` is for exceptional compact surfaces, not a way to fit too many actions.
 - `lg` is for prominent actions or spacious onboarding flows, not ordinary
@@ -119,7 +128,10 @@ Do not replace the managed height with another fixed `h-*` or `size-*` value.
 | Role | Size / line height | Weight |
 | --- | --- | --- |
 | Caption, error, secondary row text | 12/16px | Regular |
-| Body, label, control text | 14/20px | Regular or medium |
+| Medium control text (`text-compact`) | 13/20px | Regular or medium |
+| Code blocks, SQL and raw values outside Monaco (`text-compact`) | 13/20px | Regular mono |
+| Monaco, including diff editors | 14/24px | Regular mono |
+| Body, label, large control text | 14/20px | Regular or medium |
 | Field title | 16/24px | Semibold |
 | Dialog or sheet title | 18px | Semibold |
 | Page section title | 24/32px | Bold |
@@ -155,14 +167,15 @@ Use semantic utilities backed by CSS custom properties:
 
 ### Borders, Corners, Focus, And Layers
 
-- Use `rounded-xs` for compact controls and textual labels, including status
-  badges, tags, and selected tokens. Use `rounded-sm` for ordinary framed
-  surfaces, and `rounded-full` only for circular controls, avatars, and
-  lifecycle status stamps that must remain distinct from adjacent actions.
-  A comment card, and a group frame that holds comment cards, use
-  `rounded-lg`, so the card reads as laid on the statement rather than as a
-  panel of it. The scanner allows `rounded-lg` only in the files that draw
-  them; every other surface keeps the scale.
+- Use `rounded-xs` (4px) for controls, checkboxes, badges, tags, selected
+  tokens, menu items and tooltips, including Agent. Use `rounded-sm` (6px)
+  for panels, framed tables, popovers and menus. Reserve `rounded-lg` (8px)
+  for dialogs, comment cards and their group frames. Use `rounded-full`
+  only for circular controls, avatars and lifecycle status stamps.
+- Only menus, popovers and dialogs cast shadows. Use borders to separate
+  adjacent panels and sheets. Preserve focus and selection rings.
+- Bound menus to the available viewport and scroll long lists. Compact and
+  regular items have 32px and 36px minimum heights respectively.
 - Use `border-control-border` for controls and `border-block-border` for region
   boundaries. The frame of a comment card is the one region boundary that
   takes `border-control-border`, in the Changes section and in Activity, so
@@ -206,7 +219,7 @@ or icon size at the caller.
 
 The owning surface selects density; the presence of a Copy label does not.
 For example, Data Explorer keeps a regular `md` Copy split command beside its
-36px search field, while the SQL result view uses a compact `sm` action group.
+32px search field, while the SQL result view uses a compact `sm` action group.
 Measure the entire group, including borders and wrappers, against neighboring
 controls. Its local bordered view selector has a 28px outer minimum while
 retaining compact segment content; this is not a global segmented-control size
@@ -219,13 +232,13 @@ contract. Keep square tool dimensions stable when their emphasis changes.
 | --- | --- |
 | Inline identifier, value, or dense metadata/gutter utility | Icon-only CopyButton defaults to `xs`: 24px square, zero inline padding, and a 14px icon. The compact history-metadata pair and document gutter use this contract; standalone row/block toolbars use `sm` instead. |
 | Toolbar, row, message, or block utility | Icon-only `sm`: 28px square, zero inline padding, and a 16px icon. Use neutral `secondary` appearance and match adjacent tools. |
-| Form field suffix | Icon-only `md`: 36px square with a 16px icon when paired with a 36px field. Read-only content does not justify a smaller Copy target. |
-| Standalone labeled or split Copy | Dense action groups use `sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. Regular toolbars may select the full `md` contract: 36px height, 12px padding, 14/20px text, a 16px icon, and an 8px gap. A neutral utility may use the labeled CopyButton's default `outline`; preserve explicit primary emphasis for the main artifact action, such as copying a GitOps setup file. A split format trigger MUST share the command's density and height and use the shared menu. |
+| Form field suffix | Icon-only `md`: 32px square with a 16px icon when paired with a 32px field. Read-only content does not justify a smaller Copy target. |
+| Standalone labeled or split Copy | Dense action groups use `sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. Regular toolbars may select the full `md` contract: 32px height, 12px padding, 13/20px text, a 16px icon, and a 6px gap. A neutral utility may use the labeled CopyButton's default `outline`; preserve explicit primary emphasis for the main artifact action, such as copying a GitOps setup file. A split format trigger MUST share the command's density and height and use the shared menu. |
 | Inline selection-help group | Use `xs`: 24px high, 12/16px text, 14px icons, 6px inline padding on labeled commands, and a 6px icon-label gap. The Copy/caret split retains primary `solid` emphasis, with a subtle contrasting divider; Cancel remains neutral `secondary`. Both commands and the keyboard hint MUST share the 24px height. Keep 16px menu icons; standalone Copy all follows its owning toolbar's density instead. |
 | Menu or context-menu command | Use the shared menu row and a 16px leading icon where an icon is present. Keep copied scope and format explicit in the visible label; a format trigger names the choice, not just Copy. |
-| Compact joined field | The Share link's 28px input and 28px Copy inside a 32px group are a legitimate aligned composition. Preserve this compact contract rather than stretching every joined field to 36px. |
-| Dialog footer | The 2FA Copy command keeps primary `solid` emphasis and the `md` contract: 36px high with a 16px icon, beside neutral-outline Close. Do not shrink it to the compact labeled default or flatten the footer's action hierarchy. |
-| Inline copy link | Preserve a quiet, content-sized `link` matching the surrounding text and line box, with no control padding. The workload-identity email field uses 14/20px text and a 14px icon; its Copy link must fit that line box rather than increase the field's height. Do not introduce a bordered or padded command solely because the action copies text. |
+| Compact joined field | The Share link's 28px input and 28px Copy inside a 32px group are a legitimate aligned composition. Preserve this compact contract rather than applying the ordinary field suffix size to its inner controls. |
+| Dialog footer | The 2FA Copy command keeps primary `solid` emphasis and the `md` contract: 32px high with a 16px icon, beside neutral-outline Close. Do not shrink it to the compact labeled default or flatten the footer's action hierarchy. |
+| Inline copy link | Preserve a quiet, content-sized `link` matching the surrounding text and line box, with no control padding. The workload-identity email field uses 13/20px text and a 14px icon; its Copy link must fit that line box rather than increase the field's height. Do not introduce a bordered or padded command solely because the action copies text. |
 | Diagram image capture | Keep the canvas-owned toolbar contract. Image capture/download is not an ordinary text-copy utility; do not replace its role or geometry with the text-copy default. |
 
 - Icon-only Copy commands MUST have a localized, contextual accessible name
@@ -651,7 +664,8 @@ The required structure is:
 </SheetContent>
 ```
 
-- `SheetHeader` and `SheetFooter` remain visible. Only `SheetBody` scrolls.
+- Cap sheet widths at the viewport. `SheetHeader` and `SheetFooter` remain
+  visible. Only `SheetBody` scrolls.
 - Header, body, and footer use 24px horizontal padding and 16px vertical
   padding. Footer buttons use an 8px gap.
 - Every sheet has an accessible `SheetTitle`. Use a visually hidden title only
@@ -748,6 +762,7 @@ needs a new reusable size.
   authorization check. Do not stack another confirmation over an existing
   workflow that already reviews and acknowledges the same action.
 - Dialog content has 24px padding by default. Do not add an inner padding shell.
+  Leave 16px viewport gutters, allow vertical scrolling and wrap footer actions.
 - The primary action is last in reading order. A destructive action uses the
   destructive variant and names the operation precisely.
 - Dialog and alert-dialog content MUST have an accessible title and a concise

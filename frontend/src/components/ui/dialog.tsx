@@ -53,9 +53,9 @@ function DialogContent({
           // max-w-* fully replaces it via tailwind-merge; a 2xl: variant
           // here would survive the merge and win the cascade on wide
           // screens, silently overriding the caller's width.
-          "w-[calc(100vw-8rem)] max-w-[max(48rem,55vw)]",
-          "max-h-[calc(100vh-10rem)] overflow-y-auto",
-          "rounded-sm bg-background p-6 shadow-lg",
+          "w-[calc(100vw-2rem)] max-w-[max(48rem,55vw)]",
+          "max-h-[calc(100dvh-2rem)] overflow-y-auto",
+          "rounded-lg bg-background p-6 shadow-lg",
           className
         )}
         {...props}

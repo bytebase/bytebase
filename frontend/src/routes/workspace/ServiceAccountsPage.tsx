@@ -676,17 +676,19 @@ function ServiceAccountForm({
             {isEditMode ? (
               <Input value={serviceAccount?.email ?? ""} disabled />
             ) : (
-              <div className="px-1 flex items-center border border-control-border rounded-xs overflow-hidden focus-within:border-accent">
+              <div className="flex min-w-0 items-center">
                 <Input
                   size="md"
                   type="text"
                   autoComplete="off"
                   value={emailPrefix}
                   onChange={(e) => setEmailPrefix(e.target.value)}
-                  className="flex-1 h-9 px-3 py-1 text-sm bg-transparent border-none outline-none ring-0 shadow-none focus:border-none focus:outline-none focus:ring-0 focus:shadow-none"
+                  className="min-w-0 flex-1 rounded-r-none focus:relative"
                 />
-                <span className="px-2 py-1 text-sm text-control-light bg-control-bg whitespace-nowrap">
-                  @{emailSuffix}
+                <span className="flex h-8 max-w-1/2 items-center rounded-r-xs border border-l-0 border-control-border bg-control-bg px-2 text-compact text-control-light">
+                  <span className="truncate" title={emailSuffix}>
+                    @{emailSuffix}
+                  </span>
                 </span>
               </div>
             )}

@@ -544,7 +544,7 @@ export function AccountMultiSelect({
           render={
             <div
               className={cn(
-                "flex flex-wrap items-center gap-1 min-h-[2.25rem] w-full rounded-xs border border-control-border bg-transparent px-2 py-1 text-sm cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
+                "flex min-h-8 w-full flex-wrap items-center gap-1.5 rounded-xs border border-control-border bg-transparent px-3 py-1 text-compact cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
                 disabled && "opacity-50 cursor-not-allowed",
                 open && "border-accent"
               )}
@@ -554,9 +554,9 @@ export function AccountMultiSelect({
           {value.map((binding) => (
             <span
               key={binding}
-              className="inline-flex items-center gap-x-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs"
+              className="inline-flex max-w-full items-center gap-x-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs"
             >
-              {chipLabel(binding)}
+              <span className="wrap-anywhere">{chipLabel(binding)}</span>
               {!disabled && (
                 <Button
                   type="button"
@@ -586,7 +586,7 @@ export function AccountMultiSelect({
         <PopoverContent
           align="start"
           initialFocus={inputRef}
-          className="flex max-h-72 w-(--anchor-width) flex-col overflow-auto p-0 shadow-lg"
+          className="flex max-h-[min(18rem,var(--available-height))] w-(--anchor-width) flex-col overflow-auto p-0 shadow-lg"
         >
           {/* Search input */}
           <SearchInput

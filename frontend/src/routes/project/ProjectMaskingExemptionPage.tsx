@@ -1309,7 +1309,7 @@ function ExemptionGrantSection({
           {grant.databaseResources === undefined ? (
             <div className="flex flex-col gap-1 text-sm">
               <span className="font-medium">{t("cel.condition.self")}</span>
-              <pre className="whitespace-pre-wrap break-all rounded-xs border border-block-border bg-control-bg px-3 py-2 font-mono text-xs">
+              <pre className="whitespace-pre-wrap break-all rounded-xs border border-block-border bg-control-bg px-3 py-2 font-mono text-compact">
                 {grant.rawExpression}
               </pre>
             </div>
@@ -1341,7 +1341,7 @@ function ExemptionGrantSection({
                     : t("project.masking-exemption.show-raw-cel-condition")}
                 </Button>
                 {showRawCondition && (
-                  <pre className="mt-1 whitespace-pre-wrap break-all rounded-xs border border-block-border bg-control-bg px-3 py-2 font-mono text-xs">
+                  <pre className="mt-1 whitespace-pre-wrap break-all rounded-xs border border-block-border bg-control-bg px-3 py-2 font-mono text-compact">
                     {grant.conditionExpression}
                   </pre>
                 )}

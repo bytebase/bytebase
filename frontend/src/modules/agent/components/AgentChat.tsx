@@ -232,7 +232,7 @@ function AgentMarkdownPre({
     <AgentCodeBlockContext.Provider value={true}>
       <pre
         className={cn(
-          "max-w-full overflow-x-auto p-2 text-xs whitespace-pre",
+          "max-w-full overflow-x-auto p-2 text-compact whitespace-pre",
           isSqlBlock
             ? "m-0 bg-background"
             : "my-1 rounded-xs bg-control-bg-hover"
@@ -277,7 +277,7 @@ function AgentMarkdownPre({
 function AgentMarkdownCode({ children, className }: ComponentProps<"code">) {
   const block = useContext(AgentCodeBlockContext);
   const codeClassName = cn(
-    "font-mono text-xs",
+    "font-mono",
     block ? "block" : "break-all rounded-xs bg-control-bg-hover px-1",
     className
   );
@@ -1883,7 +1883,7 @@ export function AgentChat({
                               }
                               onRun={onRun}
                             >
-                              <pre className="m-0 max-w-full overflow-x-auto bg-background p-2 text-xs whitespace-pre">
+                              <pre className="m-0 max-w-full overflow-x-auto bg-background p-2 text-compact whitespace-pre">
                                 <AgentSqlCode sql={query.statement} />
                               </pre>
                             </AgentSqlBlock>

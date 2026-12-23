@@ -13,7 +13,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -107,9 +107,9 @@ function SecretInputControl({
   const showClear = allowEmpty && (unchanged || !!value);
   const inputPadding =
     showReveal && showClear
-      ? "pr-20"
+      ? "pr-18!"
       : showReveal || showClear
-        ? "pr-10"
+        ? "pr-10!"
         : undefined;
 
   useEffect(() => {
@@ -175,27 +175,24 @@ function SecretInputControl({
         />
       )}
       {(showReveal || showClear) && (
-        <div className="absolute right-1 top-1 flex">
+        <div className="absolute right-0 top-0 flex">
           {showReveal && (
-            <Button
+            <IconButton
               type="button"
-              appearance="secondary"
-              size="sm"
-              className="relative after:absolute after:-inset-y-1 after:inset-x-0 after:content-['']"
+              icon={showPassword ? Eye : EyeOff}
+              size="md"
               disabled={disabled}
               aria-label={t("common.toggle-password-visibility")}
+              title={t("common.toggle-password-visibility")}
               aria-pressed={showPassword}
               onClick={() => setShowPassword((visible) => !visible)}
-            >
-              {showPassword ? <Eye size={16} /> : <EyeOff size={16} />}
-            </Button>
+            />
           )}
           {showClear && (
-            <Button
+            <IconButton
               type="button"
-              appearance="secondary"
-              size="sm"
-              className="relative after:absolute after:-inset-y-1 after:inset-x-0 after:content-['']"
+              icon={X}
+              size="md"
               disabled={disabled}
               aria-label={t("common.clear")}
               title={t("common.clear")}
@@ -204,9 +201,7 @@ function SecretInputControl({
                 setShowPassword(false);
                 inputRef.current?.focus();
               }}
-            >
-              <X size={16} />
-            </Button>
+            />
           )}
         </div>
       )}

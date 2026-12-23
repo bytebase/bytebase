@@ -132,7 +132,7 @@ import {
   MIN_WIDTH,
   WINDOW_MARGIN,
 } from "../window";
-import { AgentActionGroup } from "./AgentActionGroup";
+import { AgentActionGroup, agentDecisionClassName } from "./AgentActionGroup";
 import { AgentChat } from "./AgentChat";
 import {
   AgentContextualStart,
@@ -2850,7 +2850,7 @@ export function AgentWindow() {
                 <Button
                   appearance="outline"
                   size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                 >
                   {t("common.close")}
                 </Button>
@@ -2967,7 +2967,7 @@ export function AgentWindow() {
         <div
           className={cn(
             "flex size-full flex-col overflow-hidden border border-block-border bg-background",
-            !dockBounds && "rounded-sm shadow-xl"
+            !dockBounds && "rounded-sm"
           )}
         >
           {/* Header */}
@@ -3280,7 +3280,7 @@ export function AgentWindow() {
                         <aside
                           className={cn(
                             "flex size-full flex-col bg-control-bg",
-                            isCompactWindow && "shadow-lg"
+                            isCompactWindow && "border-r border-block-border"
                           )}
                           data-agent-chat-sidebar={
                             isCompactWindow ? undefined : true
@@ -3681,14 +3681,14 @@ function ChatListMenu({
             <Button
               appearance="outline"
               size="md"
-              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+              className={agentDecisionClassName}
               onClick={() => setPendingAction(null)}
             >
               {t("common.cancel")}
             </Button>
             <Button
               size="md"
-              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+              className={agentDecisionClassName}
               variant="destructive"
               disabled={disabled}
               onClick={() => {
@@ -3837,14 +3837,14 @@ function ChatRowMenu({
             <Button
               appearance="outline"
               size="md"
-              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+              className={agentDecisionClassName}
               onClick={() => setArchiveOpen(false)}
             >
               {t("common.cancel")}
             </Button>
             <Button
               size="md"
-              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+              className={agentDecisionClassName}
               variant="destructive"
               onClick={() => {
                 setArchiveOpen(false);

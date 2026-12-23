@@ -353,7 +353,7 @@ export function DatabaseChangelogDetailPage({
   };
 
   return (
-    <div className="flex min-h-full flex-col gap-y-4 p-4">
+    <div className="flex min-h-full flex-col gap-y-4 p-4 lg:px-6">
       <nav aria-label="Breadcrumb" className="mb-4">
         <ol className="flex flex-wrap items-center gap-x-2 text-sm text-control-light">
           <li>

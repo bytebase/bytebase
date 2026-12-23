@@ -22,7 +22,7 @@ interface DragState {
 }
 
 const HEADER_FONT = "12px ui-sans-serif, system-ui, sans-serif";
-const CELL_FONT = "14px ui-monospace, monospace";
+const CELL_FONT = "13px ui-monospace, monospace";
 // Reserved width inside the header for everything other than the title:
 // px-3 padding (24, both sides) + gap-x-1 (4) + sort icon size-3.5 (14) +
 // gap-x-1 (4) + binary-format button size-5 (20) + a few px breathing
