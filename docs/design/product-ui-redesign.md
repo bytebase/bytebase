@@ -339,6 +339,37 @@ with the matching exception in `check-ui-guideline.mjs`.
 
 ![Components](product-ui-redesign/components.webp)
 
+### Select and Combobox
+
+Choose by how people find a value, then decide how many values they can pick. Both controls
+support single and multiple selection.
+
+| How people choose | One value | Multiple values |
+| --- | --- | --- |
+| Scan a familiar list with [`Select`](../../frontend/src/components/ui/select.tsx) | Export format | Columns to mask in a short list |
+| Search by name or context with [`Combobox`](../../frontend/src/components/ui/combobox.tsx) | A database to query | Databases to deploy to |
+
+**One value.** The field shows the selected value. A checkmark at the end of the row marks
+the current choice. Picking another value replaces it and closes the list. Typing in the
+Combobox filters the list without changing the selection.
+
+![Single-selection mockup: an export format Select and a searchable database Combobox with one checked option each](product-ui-redesign/select-single.webp)
+
+**Multiple values.** Keep the list open so people can pick several items. Show a checkbox
+at the start of each row and a removable chip for each selection. In the mockup below,
+`west / inventory` stays selected while the user searches for `orders`.
+
+**Keep the target recognizable.** Two instances can both have a database named `orders`.
+Show `east / orders` and `west / orders` in the list and in the field, even when the search
+only returns one of them. Removing a chip must never require guessing which target it represents.
+
+![Multi-selection mockup: checked columns and database chips that distinguish east and west instances and retain a selection outside the search results](product-ui-redesign/select-multiple.webp)
+
+See the [selection guidelines](../agents/frontend-ux.md#select-and-combobox) for keyboard
+behavior, long labels and loading states.
+
+### Component changes
+
 | Component | Change |
 | --- | --- |
 | [`badge.tsx`](../../frontend/src/components/ui/badge.tsx) | Default fill is `control-bg-hover`. Status badges keep `bg-<status>/10` with `text-<status>`; `secondary` uses `text-accent`. The mockups' tints are slightly brighter than 10%, and that isn't worth new tokens. |
@@ -351,7 +382,7 @@ with the matching exception in `check-ui-guideline.mjs`.
 | [`AgentHelpButton.tsx`](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in the top bar | Borderless, with a bot icon and the word "Agent". With a border it looked like one more step above Deploy. |
 | [`EngineIcon.tsx`](../../frontend/src/components/EngineIcon.tsx) | Use the engine's own icon wherever one instance or database is named. Keep the line icon for the category, such as the Databases menu item. |
 
-Buttons, checkboxes, radios, focus rings, fields, selects and menus pick up their new look from A and
+Buttons, checkboxes, radios, focus rings, fields and menus pick up their new look from A and
 C. Compare them with the picture, and change them only where they differ.
 
 **One filter row for lists.** Issues, Releases and Audit logs share a table header that holds a status
