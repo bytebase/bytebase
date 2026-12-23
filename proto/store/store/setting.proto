@@ -180,8 +180,9 @@ message WorkspaceProfileSetting {
   // token is 122 bits of crypto/rand, not a human-chosen secret.
   string directory_sync_token_hash = 27;
 
-  // The number of days to keep the COMMAND_EXECUTE and COMMAND_RESPONSE entries
-  // in the logs of DONE task runs. 0 keeps them forever.
+  // The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and
+  // TRANSACTION_CONTROL entries in the logs of DONE task runs. 0 keeps them
+  // forever.
   int32 task_run_log_retention_days = 28;
 }
 

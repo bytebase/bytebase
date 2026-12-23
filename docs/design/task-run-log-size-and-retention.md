@@ -8,7 +8,7 @@ log.
 
 **Fast statements are logged in groups, so the log grows with run time instead of statement count.
 Logs are still kept forever by default. A workspace can set a retention period, after which the
-statement entries of successful runs are deleted. The log stays in PostgreSQL.**
+statement and transaction entries of successful runs are deleted. The log stays in PostgreSQL.**
 
 ## Problem
 
@@ -178,11 +178,12 @@ into groups, and a hung statement takes longer to appear.
 ### What is deleted
 
 Nothing, until a workspace sets a retention period. After that, once a `DONE` run is older than the
-period, its `COMMAND_EXECUTE` and `COMMAND_RESPONSE` rows are deleted.
+period, its `COMMAND_EXECUTE`, `COMMAND_RESPONSE` and `TRANSACTION_CONTROL` rows are deleted. Without
+the statements, a `BEGIN` followed by a `COMMIT` would look like an empty transaction.
 
 | Kept | Why |
 |---|---|
-| Backup, sync, transaction, retry, release file, diff and gh-ost entries | Few per run, and rollback and the changelog page need them |
+| Backup, sync, retry, release file, diff and gh-ost entries | Few per run, and rollback and the changelog page need them |
 | Every entry of `FAILED` and `CANCELED` runs | They show which statement stopped the run |
 | The sheet, task run and changelog | They record what ran, when and with what result |
 
@@ -211,7 +212,7 @@ finds nothing:
 
 1. Pick up to 20 `DONE` task runs that are older than their workspace's period, by `updated_at`, and
    have no `commandLogPurged` mark. Lock them with `FOR UPDATE SKIP LOCKED`.
-2. Delete their `COMMAND_EXECUTE` and `COMMAND_RESPONSE` rows.
+2. Delete their `COMMAND_EXECUTE`, `COMMAND_RESPONSE` and `TRANSACTION_CONTROL` rows.
 3. Set `commandLogPurged` in each run's `payload`: true when rows were deleted, false when there were
    none, as for a gh-ost run.
 
@@ -238,8 +239,8 @@ back runs `VACUUM FULL task_run_log` in a maintenance window, because it locks t
 `TaskRunLog` in the v1 API gets an output-only `commands_purged` field, set from
 `commandLogPurged`. Without it, an old successful run would look as if it ran nothing.
 
-- **Log viewer:** shows an alert above the remaining entries: "This log has expired", and that the
-  executed statements were permanently deleted. It appears wherever a task run's log does.
+- **Log viewer:** shows an alert above the remaining entries, if any: "This log has expired", and that
+  the executed statements were permanently deleted. It appears wherever a task run's log does.
 - **`bytebase-action rollout`:** a job run again on an old rollout reads old logs. It reports a
   cleaned run by status only, as it already does when a log cannot be read, instead of reporting
   that no commands ran.
@@ -289,9 +290,9 @@ timeout retry and a multi-file release.
 
 **Cleanup**, in `backend/store`:
 
-- Only statement rows of old `DONE` runs are deleted. `updated_at` does not change.
+- Only statement and transaction rows of old `DONE` runs are deleted. `updated_at` does not change.
 - A run that another cleanup has locked is skipped, and cleaned later.
-- A run without statement rows is marked, but not as purged.
+- A run without such rows is marked, but not as purged.
 - Two projects with the same task run ID: cleaning one leaves the other unchanged.
 - With no period set, nothing is deleted.
 - A period set in one workspace does not affect another.

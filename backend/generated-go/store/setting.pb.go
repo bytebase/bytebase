@@ -740,8 +740,9 @@ type WorkspaceProfileSetting struct {
 	// once at rotation and never stored. SHA-256 rather than a slow KDF because the
 	// token is 122 bits of crypto/rand, not a human-chosen secret.
 	DirectorySyncTokenHash string `protobuf:"bytes,27,opt,name=directory_sync_token_hash,json=directorySyncTokenHash,proto3" json:"directory_sync_token_hash,omitempty"`
-	// The number of days to keep the COMMAND_EXECUTE and COMMAND_RESPONSE entries
-	// in the logs of DONE task runs. 0 keeps them forever.
+	// The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and
+	// TRANSACTION_CONTROL entries in the logs of DONE task runs. 0 keeps them
+	// forever.
 	TaskRunLogRetentionDays int32 `protobuf:"varint,28,opt,name=task_run_log_retention_days,json=taskRunLogRetentionDays,proto3" json:"task_run_log_retention_days,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache

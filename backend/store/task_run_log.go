@@ -112,10 +112,11 @@ func (s *Store) ListTaskRunLogs(ctx context.Context, projectID string, taskRunUI
 	return logs, nil
 }
 
-// PurgeExpiredCommandLogs permanently deletes the statement entries in the logs
-// of some DONE task runs that are older than their workspace's log retention
-// period, and marks those task runs. It returns how many it marked, which is 0
-// once none are left. Concurrent calls skip each other's task runs.
+// PurgeExpiredCommandLogs permanently deletes the statement and transaction
+// entries in the logs of some DONE task runs that are older than their
+// workspace's log retention period, and marks those task runs. It returns how
+// many it marked, which is 0 once none are left. Concurrent calls skip each
+// other's task runs.
 func (s *Store) PurgeExpiredCommandLogs(ctx context.Context) (int64, error) {
 	// The age is compared as an interval, because subtracting a very long period
 	// from now() is out of range and would fail the query for every workspace.
@@ -136,7 +137,7 @@ func (s *Store) PurgeExpiredCommandLogs(ctx context.Context) (int64, error) {
 			DELETE FROM task_run_log USING expired
 			WHERE task_run_log.project = expired.project
 				AND task_run_log.task_run_id = expired.id
-				AND task_run_log.payload->>'type' IN (?, ?)
+				AND task_run_log.payload->>'type' IN (?, ?, ?)
 			RETURNING task_run_log.project, task_run_log.task_run_id
 		), purged AS (
 			SELECT DISTINCT project, task_run_id FROM deleted
@@ -148,7 +149,9 @@ func (s *Store) PurgeExpiredCommandLogs(ctx context.Context) (int64, error) {
 		FROM expired
 		WHERE task_run.project = expired.project AND task_run.id = expired.id
 	`, storepb.SettingName_WORKSPACE_PROFILE.String(), storepb.TaskRun_DONE.String(), commandLogPurgeBatchSize,
-		storepb.TaskRunLog_COMMAND_EXECUTE.String(), storepb.TaskRunLog_COMMAND_RESPONSE.String())
+		storepb.TaskRunLog_COMMAND_EXECUTE.String(), storepb.TaskRunLog_COMMAND_RESPONSE.String(),
+		// Without the statements, BEGIN and COMMIT would read as an empty transaction.
+		storepb.TaskRunLog_TRANSACTION_CONTROL.String())
 
 	query, args, err := q.ToSQL()
 	if err != nil {

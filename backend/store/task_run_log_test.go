@@ -10,7 +10,7 @@ import (
 
 // newTaskRunLogFixture seeds projects a and b in a workspace that keeps logs for
 // 30 days, and c in one that keeps them forever. Each has a 60-day-old DONE task
-// run 101 with two statement entries and two others.
+// run 101 with a statement in a transaction and two other entries.
 func newTaskRunLogFixture(t *testing.T) *storePostgresFixture {
 	t.Helper()
 	return newStorePostgresFixture(t, `
@@ -31,7 +31,7 @@ func newTaskRunLogFixture(t *testing.T) *storePostgresFixture {
 		INSERT INTO task_run_log (project, task_run_id, payload)
 			SELECT p, 101, jsonb_build_object('type', type)
 			FROM unnest(ARRAY['a', 'b', 'c']) p,
-				unnest(ARRAY['PRIOR_BACKUP_END', 'COMMAND_EXECUTE', 'COMMAND_RESPONSE', 'DATABASE_SYNC_START']) type;
+				unnest(ARRAY['PRIOR_BACKUP_END', 'TRANSACTION_CONTROL', 'COMMAND_EXECUTE', 'COMMAND_RESPONSE', 'TRANSACTION_CONTROL', 'DATABASE_SYNC_START']) type;
 	`)
 }
 
@@ -70,10 +70,10 @@ func (f *storePostgresFixture) exec(t *testing.T, query string) {
 
 func TestPurgeExpiredCommandLogs(t *testing.T) {
 	t.Parallel()
-	all := []string{"PRIOR_BACKUP_END", "COMMAND_EXECUTE", "COMMAND_RESPONSE", "DATABASE_SYNC_START"}
+	all := []string{"PRIOR_BACKUP_END", "TRANSACTION_CONTROL", "COMMAND_EXECUTE", "COMMAND_RESPONSE", "TRANSACTION_CONTROL", "DATABASE_SYNC_START"}
 	kept := []string{"PRIOR_BACKUP_END", "DATABASE_SYNC_START"}
 
-	t.Run("deletes only the statements of expired logs", func(t *testing.T) {
+	t.Run("deletes only the statements and transactions of expired logs", func(t *testing.T) {
 		t.Parallel()
 		f := newTaskRunLogFixture(t)
 		// Project b has a task run with the same ID, inside the period.
@@ -101,7 +101,7 @@ func TestPurgeExpiredCommandLogs(t *testing.T) {
 	t.Run("a log without statements is marked as not purged", func(t *testing.T) {
 		t.Parallel()
 		f := newTaskRunLogFixture(t)
-		f.exec(t, "DELETE FROM task_run_log WHERE project = 'a' AND task_run_id = 101 AND payload->>'type' LIKE 'COMMAND%'")
+		f.exec(t, "DELETE FROM task_run_log WHERE project = 'a' AND task_run_id = 101 AND payload->>'type' IN ('TRANSACTION_CONTROL', 'COMMAND_EXECUTE', 'COMMAND_RESPONSE')")
 
 		require.Equal(t, int64(2), f.purge(t))
 		purged := f.taskRun(t, "a").PayloadProto.CommandLogPurged

@@ -299,7 +299,7 @@ func TestTaskRunLogRetentionKeepsRollback(t *testing.T) {
 	after := taskRunLog(ctx, t, ctl, taskRun)
 	require.True(t, after.CommandsPurged)
 	require.Empty(t, loggedCommands(after.Entries))
-	require.Len(t, after.Entries, len(before.Entries)-1)
+	require.Len(t, after.Entries, len(before.Entries)-3, "only the command, BEGIN and COMMIT are gone")
 	require.Equal(t, rollback, preview())
 	require.Equal(t, updateTime, onlyTaskRun(ctx, t, ctl, rollout).UpdateTime.AsTime())
 }
