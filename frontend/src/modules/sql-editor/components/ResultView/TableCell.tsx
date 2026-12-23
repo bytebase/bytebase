@@ -126,7 +126,7 @@ export function TableCell({
       <div
         ref={wrapperRef}
         className={cn(
-          "font-mono text-compact text-start whitespace-pre line-clamp-3",
+          "font-mono text-start whitespace-pre line-clamp-3",
           (hasByteData || (clickable && showDetailAction)) &&
             "max-w-[calc(100%-1.5rem)]",
           hasByteData &&

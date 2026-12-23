@@ -232,7 +232,7 @@ export const QueryResultTableGrid = forwardRef<
                 <div
                   key={`${rowIndex}-${columnIndex + 1}`}
                   className={cn(
-                    "relative shrink-0 text-sm text-control leading-5 whitespace-nowrap break-all border-block-border border-b group-even:bg-control-bg/40",
+                    "relative shrink-0 text-compact text-control whitespace-nowrap break-all border-block-border border-b group-even:bg-control-bg/40",
                     columnIndex < columns.length - 1 && "border-r",
                     cellClassName?.(rowIndex, columnIndex)
                   )}

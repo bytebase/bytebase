@@ -67,8 +67,11 @@ export function useTableResize({
       let bestSample = 0;
       const sample = getRowCellContent(idx);
       if (sample !== undefined && sample.length > 0) {
+        const divider = idx < columns.length - 1 ? 1 : 0;
         bestSample =
-          Math.ceil(measureTextWidth(sample, CELL_FONT)) + CELL_PADDING;
+          Math.ceil(measureTextWidth(sample, CELL_FONT)) +
+          CELL_PADDING +
+          divider;
       }
       const candidate = Math.max(headerWidth, bestSample);
       if (columns.length === 1) {

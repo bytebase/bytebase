@@ -31,7 +31,7 @@
   /* Only the visible field owns the halo. Nested actions keep their own focus. */
   .field-focus,
   .field-group {
-    --field-ink: var(--color-accent);
+    --field-ink: var(--color-indicator, var(--color-accent));
 
     &:hover:where(
         :not(
@@ -44,7 +44,7 @@
       ) {
       border-color: color-mix(
         in srgb,
-        rgb(var(--color-control-border)),
+        rgb(var(--color-control-outline, var(--color-control-border))),
         rgb(var(--color-control)) 25%
       );
     }

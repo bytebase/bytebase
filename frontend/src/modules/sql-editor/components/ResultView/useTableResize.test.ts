@@ -46,6 +46,15 @@ function moveResize(clientX: number) {
 }
 
 describe("useTableResize", () => {
+  test("reserves the divider without clipping a measured sample", () => {
+    const sizedOptions = {
+      ...options,
+      getRowCellContent: () => "x".repeat(20),
+    };
+    const { result } = renderHook(() => useTableResize(sizedOptions));
+    expect(result.current.widths).toEqual([40, 177, 176]);
+  });
+
   test.each([1, 2])(
     "widens long-value column %i beyond its initial maximum",
     (columnIndex) => {
