@@ -123,7 +123,11 @@ func TestExecuteLoggerGroupsFastStatements(t *testing.T) {
 	})
 
 	t.Run("groups are written by time", func(t *testing.T) {
+		const offset = time.Millisecond / 2
 		logs := runLogger(t, db.ExecuteOptions{}, func(_ *executeLogger, statement func(int, time.Duration, error)) {
+			// Keeps statements from ending at the instant the logger's ticker fires,
+			// where either could come first.
+			time.Sleep(offset)
 			runFast(statement, 0, 25_000, time.Millisecond)
 		})
 		require.Len(t, logs, 2*3, "25 s of statements in 10 s groups")
@@ -131,8 +135,8 @@ func TestExecuteLoggerGroupsFastStatements(t *testing.T) {
 		requireCommand(t, logs[2:], 10*10000, 10*19999+9, 10_000, "")
 		requireCommand(t, logs[4:], 10*20000, 10*24999+9, 5_000, "")
 		// Entries at the same instant are 1 µs apart.
-		require.InDelta(t, 0, logs[0].at, float64(time.Microsecond))
-		require.InDelta(t, 10*time.Second, logs[1].at, float64(time.Microsecond))
+		require.InDelta(t, offset, logs[0].at, float64(time.Microsecond))
+		require.InDelta(t, offset+10*time.Second, logs[1].at, float64(time.Microsecond))
 		require.Empty(t, logs[1].entry.GetCommandResponse().GetAllAffectedRows())
 	})
 
