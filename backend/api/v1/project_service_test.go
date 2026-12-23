@@ -382,6 +382,7 @@ func TestValidateIAMPolicyExpression(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			err := validateExpirationInExpression(tt.expr, tt.maximumExpiration)
 			if tt.wantErr {
 				require.Error(t, err)

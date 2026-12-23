@@ -40,8 +40,8 @@ func endsIn(d time.Duration) string {
 	return fmt.Sprintf(`request.time < timestamp("%s")`, time.Now().Add(d).UTC().Format(time.RFC3339))
 }
 
+// The cases share the workspace's maximum, so they run one at a time.
 func TestRoleGrantRequestEnd(t *testing.T) {
-	t.Parallel()
 	ctx := issueServiceTestContext()
 	stores := setupIssueServiceTestStore(ctx, t)
 	service := newIssueServiceForTest(t, stores)
