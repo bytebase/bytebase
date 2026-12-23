@@ -9,12 +9,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"github.com/pkg/errors"
+
 	omnianalysis "github.com/bytebase/omni/analysis"
 	odriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/v1review"
 	"github.com/bytebase/omni/v1review/code"
-	"github.com/pkg/errors"
 
 	"google.golang.org/protobuf/proto"
 
@@ -32,12 +33,12 @@ import (
 )
 
 // CheckRelease checks the release files against every target database.
-func (s *ReleaseService) CheckRelease(ctx context.Context, req *connect.Request[v1pb.CheckReleaseRequest]) (*connect.Response[v1pb.CheckReleaseResponse], error) {
-	request := req.Msg
+func (s *ReleaseService) CheckRelease(ctx context.Context, req *v1pb.CheckReleaseRequest) (*v1pb.CheckReleaseResponse, error) {
+	request := req
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	projectID, err := common.GetProjectID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:   workspaceID,
@@ -45,27 +46,27 @@ func (s *ReleaseService) CheckRelease(ctx context.Context, req *connect.Request[
 		ShowDeleted: true,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", projectID)
 	}
 	if project.Deleted {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("project %q is archived", projectID))
+		return nil, connect.Errorf(connect.CodeFailedPrecondition, "project %q is archived", projectID)
 	}
 
 	release := request.Release
 	if release == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("release is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "release is required")
 	}
 	if release.Type != v1pb.Release_DECLARATIVE && release.Type != v1pb.Release_VERSIONED {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected release type %q", release.Type))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "unexpected release type %q", release.Type)
 	}
 	if err := validateVCSProviderUser(request.VcsUser); err != nil {
 		return nil, err
 	}
 	if len(request.Targets) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("targets cannot be empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "targets cannot be empty")
 	}
 
 	databases, err := s.listReleaseTargets(ctx, projectID, request.Targets)
@@ -78,7 +79,7 @@ func (s *ReleaseService) CheckRelease(ctx context.Context, req *connect.Request[
 
 	files, err := validateAndSanitizeReleaseFiles(release.Files, release.Type)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid release files"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid release files: %v", err).WithCause(err)
 	}
 	if err := loadReleaseFileStatements(ctx, s.store, projectID, files); err != nil {
 		return nil, err
@@ -90,7 +91,7 @@ func (s *ReleaseService) CheckRelease(ctx context.Context, req *connect.Request[
 
 	instances, err := listDatabaseInstances(ctx, s.store, databases)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	results := &releaseCheckResults{response: &v1pb.CheckReleaseResponse{}}
 	for _, database := range databases {
@@ -101,13 +102,13 @@ func (s *ReleaseService) CheckRelease(ctx context.Context, req *connect.Request[
 			err = s.checkVersionedFiles(ctx, project, instance, database, files, request.CustomRules, results)
 		}
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check release on %s", database.ResourceName()))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to check release on %s: %v", database.ResourceName(), err).WithCause(err)
 		}
 		if results.full() {
 			break
 		}
 	}
-	return connect.NewResponse(results.response), nil
+	return results.response, nil
 }
 
 // listReleaseTargets returns the databases the targets name, with each database
@@ -115,20 +116,20 @@ func (s *ReleaseService) CheckRelease(ctx context.Context, req *connect.Request[
 func (s *ReleaseService) listReleaseTargets(ctx context.Context, projectID string, targets []string) ([]*store.DatabaseMessage, error) {
 	databaseByKey, err := listDatabasesByName(ctx, s.store, targets, false /* showDeleted */)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	var databases []*store.DatabaseMessage
 	for _, target := range targets {
 		if targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target); err == nil {
 			if targetProjectID != nil && *targetProjectID != projectID {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database target %q does not belong to project %q", target, projectID))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "database target %q does not belong to project %q", target, projectID)
 			}
 			database := databaseByKey[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseName}]
 			// One error for a database that is missing, in another project, or not under its
 			// canonical name: a distinct one would reveal what another project holds.
 			if database == nil || database.ProjectID != projectID || database.ResourceName() != target {
-				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %v not found", target))
+				return nil, connect.Errorf(connect.CodeNotFound, "database %v not found", target)
 			}
 			databases = append(databases, database)
 			continue
@@ -136,7 +137,7 @@ func (s *ReleaseService) listReleaseTargets(ctx context.Context, projectID strin
 
 		if targetProjectID, groupID, err := common.GetProjectIDDatabaseGroupID(target); err == nil {
 			if targetProjectID != projectID {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database group target %q does not belong to project %q", target, projectID))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "database group target %q does not belong to project %q", target, projectID)
 			}
 			groupDatabases, err := s.listGroupDatabases(ctx, projectID, groupID)
 			if err != nil {
@@ -146,7 +147,7 @@ func (s *ReleaseService) listReleaseTargets(ctx context.Context, projectID strin
 			continue
 		}
 
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported target %q", target))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "unsupported target %q", target)
 	}
 	return databases, nil
 }
@@ -157,17 +158,17 @@ func (s *ReleaseService) listGroupDatabases(ctx context.Context, projectID, grou
 		ResourceID: &groupID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if group == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database group %q not found", groupID))
+		return nil, connect.Errorf(connect.CodeNotFound, "database group %q not found", groupID)
 	}
 	databases, err := s.store.ListDatabases(ctx, &store.FindDatabaseMessage{
 		Workspace: common.GetWorkspaceIDFromContext(ctx),
 		ProjectID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return utils.GetMatchedDatabasesInDatabaseGroup(ctx, group, databases)
 }
@@ -187,7 +188,7 @@ func loadReleaseFileStatements(ctx context.Context, s *store.Store, projectID st
 	}
 	sheets, err := s.GetSheetsForProject(ctx, projectID, sha256s, true /* raw */)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get sheets"))
+		return connect.Errorf(connect.CodeInternal, "failed to get sheets: %v", err).WithCause(err)
 	}
 	for _, file := range files {
 		if file.Sheet == "" {
@@ -195,7 +196,7 @@ func loadReleaseFileStatements(ctx context.Context, s *store.Store, projectID st
 		}
 		sheet, ok := sheets[file.SheetSha256]
 		if !ok {
-			return connect.NewError(connect.CodeNotFound, errors.Errorf("sheet %q not found", file.Sheet))
+			return connect.Errorf(connect.CodeNotFound, "sheet %q not found", file.Sheet)
 		}
 		file.Statement = []byte(sheet.Statement)
 	}
@@ -552,16 +553,16 @@ func validateVCSProviderUser(vcsUser *v1pb.VCSUser) error {
 		return nil
 	}
 	if vcsUser.VcsType == v1pb.VCSType_VCS_TYPE_UNSPECIFIED {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("vcs_user.vcs_type is required"))
+		return connect.NewError(connect.CodeInvalidArgument, "vcs_user.vcs_type is required")
 	}
 	if _, ok := v1pb.VCSType_name[int32(vcsUser.VcsType)]; !ok {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("vcs_user.vcs_type %d is invalid", vcsUser.VcsType))
+		return connect.Errorf(connect.CodeInvalidArgument, "vcs_user.vcs_type %d is invalid", vcsUser.VcsType)
 	}
 	if vcsUser.UserId == "" {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("vcs_user.user_id is required"))
+		return connect.NewError(connect.CodeInvalidArgument, "vcs_user.user_id is required")
 	}
 	if utf8.RuneCountInString(vcsUser.UserId) > maxVCSProviderUserFieldLength {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("vcs_user.user_id exceeds maximum length %d", maxVCSProviderUserFieldLength))
+		return connect.Errorf(connect.CodeInvalidArgument, "vcs_user.user_id exceeds maximum length %d", maxVCSProviderUserFieldLength)
 	}
 	for _, field := range []struct{ name, value string }{
 		{"user_id", vcsUser.UserId},
@@ -569,7 +570,7 @@ func validateVCSProviderUser(vcsUser *v1pb.VCSUser) error {
 		{"display_name", vcsUser.DisplayName},
 	} {
 		if strings.ContainsFunc(field.value, unicode.IsControl) {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("vcs_user.%s contains control characters", field.name))
+			return connect.Errorf(connect.CodeInvalidArgument, "vcs_user.%s contains control characters", field.name)
 		}
 	}
 	return nil
@@ -592,10 +593,10 @@ func (s *ReleaseService) touchVCSProviderUser(ctx context.Context, workspaceID s
 		if mapped := capacityError(err); mapped != nil {
 			return mapped
 		}
-		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to touch VCS provider user"))
+		return connect.Errorf(connect.CodeInternal, "failed to touch VCS provider user: %v", err).WithCause(err)
 	}
 	if !ok {
-		return connect.NewError(connect.CodeResourceExhausted, errors.Errorf("new VCS user would exceed the license user limit; increase the license user limit or wait for inactive VCS users to age out of the %d-day window", vcsProviderUserActiveWindowDays))
+		return connect.Errorf(connect.CodeResourceExhausted, "new VCS user would exceed the license user limit; increase the license user limit or wait for inactive VCS users to age out of the %d-day window", vcsProviderUserActiveWindowDays)
 	}
 	return nil
 }

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -33,23 +33,23 @@ func TestMCPAuditProvenance(t *testing.T) {
 	// action is genuinely denied by the ACL interceptor, not the handler.
 	const memberEmail = "agent-driver@example.com"
 	const memberPassword = "1024bytebase"
-	memberResp, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	memberResp, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{
 			Title:    "agent driver",
 			Email:    memberEmail,
 			Password: memberPassword,
 		},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, memberResp.Msg.Workspace, "user:"+memberEmail, "roles/workspaceMember")
+	_, err = ctl.addMemberToWorkspaceIAM(ctx, memberResp.Workspace, "user:"+memberEmail, "roles/workspaceMember")
 	a.NoError(err)
 
-	memberLogin, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	memberLogin, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    memberEmail,
 		Password: memberPassword,
-	}))
+	})
 	a.NoError(err)
-	workspace := memberLogin.Msg.GetUser().GetWorkspace()
+	workspace := memberLogin.GetUser().GetWorkspace()
 	a.NotEmpty(workspace)
 
 	// CreateSheet below is a WRITE method. Pinned so this test does not depend
@@ -58,7 +58,7 @@ func TestMCPAuditProvenance(t *testing.T) {
 
 	// The member consents a real OAuth grant; every audit row the session
 	// produces must carry this grant's stored scope and resource verbatim.
-	mcpToken, clientID := mintMCPOAuthToken(t, ctl, memberLogin.Msg.Token)
+	mcpToken, clientID := mintMCPOAuthToken(t, ctl, memberLogin.Token)
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "bb-e2e", Version: "0"}, nil)
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
@@ -92,36 +92,36 @@ func TestMCPAuditProvenance(t *testing.T) {
 	// member's title reads even better and is FORBIDDEN — see
 	// backend/api/v1/mcp_gate.go.)
 	const ownedProjectID = "mcp-audit-owned"
-	ownedProject, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	ownedProject, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: ownedProjectID,
 		Project:   &v1pb.Project{Title: "MCP audit owned"},
-	}))
+	})
 	a.NoError(err)
-	ownedProjectName := ownedProject.Msg.Name
-	ownedPolicy, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+	ownedProjectName := ownedProject.Name
+	ownedPolicy, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 		Resource: ownedProjectName,
-	}))
+	})
 	a.NoError(err)
-	policy := ownedPolicy.Msg
+	policy := ownedPolicy
 	policy.Bindings = append(policy.Bindings, &v1pb.Binding{
 		Role:    "roles/projectOwner",
 		Members: []string{"user:" + memberEmail},
 	})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 		Resource: ownedProjectName,
 		Policy:   policy,
-	}))
+	})
 	a.NoError(err)
 
 	// A second project the member has no role in, so the denial below is the
 	// ACL's and lands on a resource the ACL validated.
 	const otherProjectID = "mcp-audit-other"
-	otherProject, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	otherProject, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: otherProjectID,
 		Project:   &v1pb.Project{Title: "MCP audit other"},
-	}))
+	})
 	a.NoError(err)
-	otherProjectName := otherProject.Msg.Name
+	otherProjectName := otherProject.Name
 
 	// Permitted audited call: creating a sheet needs bb.sheets.create, which
 	// the member holds on the project it owns.
@@ -149,14 +149,14 @@ func TestMCPAuditProvenance(t *testing.T) {
 		return matched[0]
 	}
 	searchMemberRows := func(parent, method string) []*v1pb.AuditLog {
-		resp, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+		resp, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 			Parent:  parent,
 			Filter:  `method == "` + method + `"`,
 			OrderBy: "create_time desc",
-		}))
+		})
 		a.NoError(err)
 		var rows []*v1pb.AuditLog
-		for _, l := range resp.Msg.AuditLogs {
+		for _, l := range resp.AuditLogs {
 			if l.Actor == "users/"+memberEmail {
 				rows = append(rows, l)
 			}
@@ -195,12 +195,12 @@ func TestMCPAuditProvenance(t *testing.T) {
 		"parent": otherProjectName,
 		"plan":   map[string]any{"title": "not mine to make"},
 	}))
-	projectDenied, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	projectDenied, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: otherProjectName,
 		Filter: `method == "/bytebase.v1.PlanService/CreatePlan"`,
-	}))
+	})
 	a.NoError(err)
-	a.Empty(projectDenied.Msg.AuditLogs, "an ACL refusal is never stored")
+	a.Empty(projectDenied.AuditLogs, "an ACL refusal is never stored")
 	projectLine := memberLine("/bytebase.v1.PlanService/CreatePlan")
 	a.Equal(otherProjectName, projectLine["parent"])
 	a.Equal(v1pb.AuditLog_WARNING.String(), projectLine["severity"])
@@ -210,13 +210,13 @@ func TestMCPAuditProvenance(t *testing.T) {
 	// Public-chain rows are untouched: the admin's direct v1 CreateUser (the
 	// member's own creation, same audited method as the denial) carries no
 	// MCP fields.
-	adminRows, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	adminRows, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: workspace,
 		Filter: `method == "/bytebase.v1.UserService/CreateUser"`,
-	}))
+	})
 	a.NoError(err)
 	var adminCreates int
-	for _, row := range adminRows.Msg.AuditLogs {
+	for _, row := range adminRows.AuditLogs {
 		if row.Actor == ctl.principalName {
 			adminCreates++
 			a.Nil(row.McpDelegation, "a public-chain row must never carry MCP provenance")

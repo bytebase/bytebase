@@ -15,7 +15,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -48,12 +48,12 @@ func TestDraftLabelUpdateConflictsWithConcurrentSubmission(t *testing.T) {
 
 	updateResult := make(chan error, 1)
 	go func() {
-		_, err := service.UpdateIssue(ctx, connect.NewRequest(&v1pb.UpdateIssueRequest{
+		_, err := service.UpdateIssue(ctx, &v1pb.UpdateIssueRequest{
 			Issue: &v1pb.Issue{
 				Name: common.FormatIssue(draft.ProjectID, draft.UID), Labels: []string{"environment:staging"},
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"labels"}},
-		}))
+		})
 		updateResult <- err
 	}()
 	waitForTransactionBlock(ctx, t, stores.GetDB(), tx)
@@ -89,7 +89,7 @@ func TestConcurrentSubmissionWithLabelsWritesOneAuditComment(t *testing.T) {
 	draft := createReadyDraftForUpdateTest(ctx, t, stores, service, "concurrent labels")
 
 	type outcome struct {
-		response *connect.Response[v1pb.Issue]
+		response *v1pb.Issue
 		err      error
 	}
 	start := make(chan struct{})
@@ -98,12 +98,12 @@ func TestConcurrentSubmissionWithLabelsWritesOneAuditComment(t *testing.T) {
 	for range 2 {
 		wg.Go(func() {
 			<-start
-			response, err := service.UpdateIssue(ctx, connect.NewRequest(&v1pb.UpdateIssueRequest{
+			response, err := service.UpdateIssue(ctx, &v1pb.UpdateIssueRequest{
 				Issue: &v1pb.Issue{
 					Name: common.FormatIssue(draft.ProjectID, draft.UID), Labels: []string{"environment:prod"},
 				},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"labels", "draft"}},
-			}))
+			})
 			results <- outcome{response: response, err: err}
 		})
 	}
@@ -112,7 +112,7 @@ func TestConcurrentSubmissionWithLabelsWritesOneAuditComment(t *testing.T) {
 	close(results)
 	for result := range results {
 		require.NoError(t, result.err)
-		require.False(t, result.response.Msg.GetDraft())
+		require.False(t, result.response.GetDraft())
 	}
 	comments, err := stores.ListIssueComment(ctx, &store.FindIssueCommentMessage{
 		ProjectID: draft.ProjectID, IssueUID: &draft.UID,
@@ -148,13 +148,13 @@ func TestConcurrentIdenticalLabelUpdatesCreateOneAuditComment(t *testing.T) {
 		for range 2 {
 			wg.Go(func() {
 				<-start
-				_, err := service.UpdateIssue(ctx, connect.NewRequest(&v1pb.UpdateIssueRequest{
+				_, err := service.UpdateIssue(ctx, &v1pb.UpdateIssueRequest{
 					Issue: &v1pb.Issue{
 						Name:   common.FormatIssue(issue.ProjectID, issue.UID),
 						Labels: labels,
 					},
 					UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"labels"}},
-				}))
+				})
 				errs <- err
 			})
 		}
@@ -186,13 +186,13 @@ func TestConcurrentIdenticalTitleUpdatesCreateOneAuditComment(t *testing.T) {
 	for range 2 {
 		wg.Go(func() {
 			<-start
-			_, err := service.UpdateIssue(ctx, connect.NewRequest(&v1pb.UpdateIssueRequest{
+			_, err := service.UpdateIssue(ctx, &v1pb.UpdateIssueRequest{
 				Issue: &v1pb.Issue{
 					Name:  common.FormatIssue(issue.ProjectID, issue.UID),
 					Title: "renamed issue",
 				},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-			}))
+			})
 			errs <- err
 		})
 	}
@@ -225,7 +225,7 @@ func TestMixedIssuePatchRollsBackWhenLabelsFail(t *testing.T) {
 		CHECK (NOT COALESCE(payload->'labels' ? 'reject', false))`)
 	require.NoError(t, err)
 
-	_, err = service.UpdateIssue(ctx, connect.NewRequest(&v1pb.UpdateIssueRequest{
+	_, err = service.UpdateIssue(ctx, &v1pb.UpdateIssueRequest{
 		Issue: &v1pb.Issue{
 			Name:        common.FormatIssue(issue.ProjectID, issue.UID),
 			Title:       "renamed issue",
@@ -233,7 +233,7 @@ func TestMixedIssuePatchRollsBackWhenLabelsFail(t *testing.T) {
 			Labels:      []string{"reject"},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title", "description", "labels"}},
-	}))
+	})
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 
 	got := getIssueForTest(ctx, t, stores, issue.UID)
@@ -277,14 +277,14 @@ func TestCreateDraftAndRolloutAreSerialized(t *testing.T) {
 			rolloutResult := make(chan error, 1)
 			go func() {
 				<-start
-				_, err := service.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+				_, err := service.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 					Parent: "projects/project-a",
 					Issue: &v1pb.Issue{
 						Type:  v1pb.Issue_DATABASE_CHANGE,
 						Plan:  common.FormatPlan("project-a", plan.UID),
 						Draft: true,
 					},
-				}))
+				})
 				draftResult <- err
 			}()
 			go func() {
@@ -350,7 +350,7 @@ func TestCreateDraftIssueIsIdempotent(t *testing.T) {
 	}, "creator@example.com")
 	require.NoError(t, err)
 
-	first, err := service.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	first, err := service.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: "projects/project-a",
 		Issue: &v1pb.Issue{
 			Title:       "original title",
@@ -360,10 +360,10 @@ func TestCreateDraftIssueIsIdempotent(t *testing.T) {
 			Labels:      []string{"original"},
 			Draft:       true,
 		},
-	}))
+	})
 	require.NoError(t, err)
 
-	second, err := service.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	second, err := service.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: "projects/project-a",
 		Issue: &v1pb.Issue{
 			Title:       "replacement title",
@@ -373,9 +373,9 @@ func TestCreateDraftIssueIsIdempotent(t *testing.T) {
 			Labels:      []string{"replacement"},
 			Draft:       true,
 		},
-	}))
+	})
 	require.NoError(t, err)
-	require.Equal(t, first.Msg, second.Msg)
+	require.Equal(t, first, second)
 	require.Empty(t, b.ApprovalCheckChan)
 
 	issues, err := stores.ListIssues(ctx, &store.FindIssueMessage{
@@ -406,7 +406,7 @@ func TestCreateDraftIssueIsIdempotent(t *testing.T) {
 	require.NoError(t, err)
 
 	type createResult struct {
-		response *connect.Response[v1pb.Issue]
+		response *v1pb.Issue
 		err      error
 	}
 	start := make(chan struct{})
@@ -417,7 +417,7 @@ func TestCreateDraftIssueIsIdempotent(t *testing.T) {
 		go func() {
 			defer waitGroup.Done()
 			<-start
-			response, err := service.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+			response, err := service.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 				Parent: "projects/project-a",
 				Issue: &v1pb.Issue{
 					Title: title,
@@ -425,7 +425,7 @@ func TestCreateDraftIssueIsIdempotent(t *testing.T) {
 					Plan:  common.FormatPlan("project-a", concurrentPlan.UID),
 					Draft: true,
 				},
-			}))
+			})
 			results <- createResult{response: response, err: err}
 		}()
 	}
@@ -438,9 +438,9 @@ func TestCreateDraftIssueIsIdempotent(t *testing.T) {
 		require.NoError(t, result.err)
 		require.NotNil(t, result.response)
 		if concurrentIssueName == "" {
-			concurrentIssueName = result.response.Msg.GetName()
+			concurrentIssueName = result.response.GetName()
 		} else {
-			require.Equal(t, concurrentIssueName, result.response.Msg.GetName())
+			require.Equal(t, concurrentIssueName, result.response.GetName())
 		}
 	}
 	concurrentIssues, err := stores.ListIssues(ctx, &store.FindIssueMessage{
@@ -479,23 +479,23 @@ func TestIssueApprovalFiltersRunBeforePaging(t *testing.T) {
 	const filter = `approval_status == "PENDING" && current_approver == "users/creator@example.com"`
 	want := []string{common.FormatIssue("project-a", waiting.UID)}
 
-	list, err := service.ListIssues(ctx, connect.NewRequest(&v1pb.ListIssuesRequest{
+	list, err := service.ListIssues(ctx, &v1pb.ListIssuesRequest{
 		Parent:   "projects/project-a",
 		Filter:   filter,
 		PageSize: 1,
-	}))
+	})
 	require.NoError(t, err)
-	require.Equal(t, want, issueNames(list.Msg.Issues))
-	require.Empty(t, list.Msg.GetNextPageToken())
+	require.Equal(t, want, issueNames(list.Issues))
+	require.Empty(t, list.GetNextPageToken())
 
-	search, err := service.SearchIssues(ctx, connect.NewRequest(&v1pb.SearchIssuesRequest{
+	search, err := service.SearchIssues(ctx, &v1pb.SearchIssuesRequest{
 		Parent:   "projects/project-a",
 		Filter:   filter,
 		PageSize: 1,
-	}))
+	})
 	require.NoError(t, err)
-	require.Equal(t, want, issueNames(search.Msg.Issues))
-	require.Empty(t, search.Msg.GetNextPageToken())
+	require.Equal(t, want, issueNames(search.Issues))
+	require.Empty(t, search.GetNextPageToken())
 }
 
 // The fixture helpers below are duplicated from
@@ -635,15 +635,15 @@ func createReadyDraftForUpdateTest(
 		}}},
 	}, "creator@example.com")
 	require.NoError(t, err)
-	response, err := service.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	response, err := service.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: "projects/project-a",
 		Issue: &v1pb.Issue{
 			Type: v1pb.Issue_DATABASE_CHANGE, Plan: common.FormatPlan("project-a", plan.UID),
 			Labels: []string{"team:database"}, Draft: true,
 		},
-	}))
+	})
 	require.NoError(t, err)
-	_, issueUID, err := common.GetProjectIDIssueUID(response.Msg.GetName())
+	_, issueUID, err := common.GetProjectIDIssueUID(response.GetName())
 	require.NoError(t, err)
 	created, err := stores.CreatePlanCheckRun(ctx, &store.PlanCheckRunMessage{
 		ProjectID: plan.ProjectID, PlanUID: plan.UID,

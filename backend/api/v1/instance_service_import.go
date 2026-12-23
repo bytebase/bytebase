@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/enterprise"
@@ -64,22 +64,22 @@ type importTarget struct {
 // model.
 type importOperations struct {
 	resolve func(context.Context, *v1pb.InstanceImport) (*importTarget, error)
-	create  func(context.Context, *connect.Request[v1pb.CreateInstanceRequest]) (*connect.Response[v1pb.Instance], error)
+	create  func(context.Context, *v1pb.CreateInstanceRequest) (*v1pb.Instance, error)
 }
 
 // ImportInstances returns an error only before any creation starts. The
 // frontend treats INVALID_ARGUMENT, UNAUTHENTICATED, PERMISSION_DENIED, and
 // NOT_FOUND on this method as proof that nothing was created, so no code path
 // after admission may return one of them as an RPC error.
-func (s *InstanceService) ImportInstances(ctx context.Context, req *connect.Request[v1pb.ImportInstancesRequest]) (*connect.Response[v1pb.ImportInstancesResponse], error) {
-	if err := validateImportRequest(req.Msg); err != nil {
+func (s *InstanceService) ImportInstances(ctx context.Context, req *v1pb.ImportInstancesRequest) (*v1pb.ImportInstancesResponse, error) {
+	if err := validateImportRequest(req); err != nil {
 		return nil, err
 	}
-	if _, err := s.getProjectInstanceParent(ctx, req.Msg.Parent); err != nil {
+	if _, err := s.getProjectInstanceParent(ctx, req.Parent); err != nil {
 		return nil, importDestinationError(err)
 	}
 	var resolve func(context.Context, *v1pb.InstanceImport) (*importTarget, error)
-	switch credential := req.Msg.Credential.(type) {
+	switch credential := req.Credential.(type) {
 	case *v1pb.ImportInstancesRequest_NeonCredential:
 		resolve = neonImportResolver(neon.NewClient(credential.NeonCredential.GetApiKey()))
 	default:
@@ -90,16 +90,16 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *connect.Requ
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
 	activation := importActivation(policy.Unified(), policy.ActivatedInstanceLimit)
-	results := runImport(ctx, req.Msg, activation, importOperations{
+	results := runImport(ctx, req, activation, importOperations{
 		resolve: resolve,
-		create: func(ctx context.Context, request *connect.Request[v1pb.CreateInstanceRequest]) (*connect.Response[v1pb.Instance], error) {
+		create: func(ctx context.Context, request *v1pb.CreateInstanceRequest) (*v1pb.Instance, error) {
 			return s.createInstanceWithSync(ctx, request, false)
 		},
 	})
-	return connect.NewResponse(&v1pb.ImportInstancesResponse{Results: results}), nil
+	return &v1pb.ImportInstancesResponse{Results: results}, nil
 }
 
 // importActivation reports whether imported instances request activation.
@@ -236,14 +236,14 @@ func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImp
 	candidate.Vendor = target.vendor
 	candidate.DataSources = []*v1pb.DataSource{target.dataSource}
 	candidate.Activation = activation
-	create := connect.NewRequest(&v1pb.CreateInstanceRequest{Parent: parent, InstanceId: entry.InstanceId, Instance: candidate, ValidateOnly: true})
+	create := &v1pb.CreateInstanceRequest{Parent: parent, InstanceId: entry.InstanceId, Instance: candidate, ValidateOnly: true}
 	if _, err := operations.create(ctx, create); err != nil {
 		return notCreated(instanceCreateError(err))
 	}
 	if err := ctx.Err(); err != nil {
 		return notCreated(requestInterruptedError(err))
 	}
-	create.Msg.ValidateOnly = false
+	create.ValidateOnly = false
 	instance, err := operations.create(ctx, create)
 	if err != nil {
 		// A failed quota check rolls back even after INSERT. Only a failed
@@ -254,7 +254,7 @@ func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImp
 		}
 		return notCreated(instanceCreateError(err))
 	}
-	return &v1pb.InstanceImportResult{Outcome: &v1pb.InstanceImportResult_Imported{Imported: instance.Msg}}
+	return &v1pb.InstanceImportResult{Outcome: &v1pb.InstanceImportResult_Imported{Imported: instance}}
 }
 
 func notCreated(err error) *v1pb.InstanceImportResult {
@@ -273,11 +273,9 @@ func creationUnknown(err error) *v1pb.InstanceImportResult {
 // to the import error model. A connection failure keeps only its category:
 // driver messages can carry the host and user name.
 func instanceCreateError(err error) *connect.Error {
-	var connectErr *connect.Error
-	if errors.As(err, &connectErr) {
-		if category := connectErr.Meta().Get(connectionCategoryHeader); category != "" {
-			return newReasonError(connect.CodeFailedPrecondition, reasonInstanceConnectionFailed, "Bytebase could not connect with these settings", map[string]string{"category": category})
-		}
+	var failure *connectionFailure
+	if errors.As(err, &failure) {
+		return newReasonError(connect.CodeFailedPrecondition, reasonInstanceConnectionFailed, "Bytebase could not connect with these settings", map[string]string{"category": failure.category})
 	}
 	var missingEnvironment *environmentNotFoundError
 	if errors.As(err, &missingEnvironment) {
@@ -296,7 +294,7 @@ func instanceCreateError(err error) *connect.Error {
 	case connect.CodeNotFound:
 		return newReasonError(code, reasonDestinationNotFound, "The destination no longer exists.", nil)
 	case connect.CodeInvalidArgument:
-		return newReasonError(code, reasonInstanceSettingsInvalid, connectErr.Message(), nil)
+		return newReasonError(code, reasonInstanceSettingsInvalid, errorMessage(err), nil)
 	case connect.CodePermissionDenied:
 		return newReasonError(connect.CodeInvalidArgument, reasonInstanceSettingsInvalid, "The instance settings require permissions or subscription features that are unavailable.", nil)
 	case connect.CodeCanceled:
@@ -337,9 +335,9 @@ func errorMessage(err error) string {
 }
 
 func newReasonError(code connect.Code, reason, message string, metadata map[string]string) *connect.Error {
-	err := connect.NewError(code, errors.New(message))
-	if detail, e := connect.NewErrorDetail(&errdetails.ErrorInfo{Reason: reason, Domain: importErrorDomain, Metadata: metadata}); e == nil {
-		err.AddDetail(detail)
+	err := connect.NewError(code, message)
+	if detail, e := connectproto.NewErrorDetail(&errdetails.ErrorInfo{Reason: reason, Domain: importErrorDomain, Metadata: metadata}); e == nil {
+		err = err.WithDetail(detail)
 	}
 	return err
 }
@@ -359,9 +357,9 @@ func newBadRequestError(violations ...*errdetails.BadRequest_FieldViolation) *co
 	if len(violations) > 0 {
 		message = fmt.Sprintf("%s: %s", violations[0].Field, violations[0].Description)
 	}
-	err := connect.NewError(connect.CodeInvalidArgument, errors.New(message))
-	if detail, e := connect.NewErrorDetail(&errdetails.BadRequest{FieldViolations: violations}); e == nil {
-		err.AddDetail(detail)
+	err := connect.NewError(connect.CodeInvalidArgument, message)
+	if detail, e := connectproto.NewErrorDetail(&errdetails.BadRequest{FieldViolations: violations}); e == nil {
+		err = err.WithDetail(detail)
 	}
 	return err
 }
@@ -369,17 +367,11 @@ func newBadRequestError(violations ...*errdetails.BadRequest_FieldViolation) *co
 func importStatus(err error) *statuspb.Status {
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {
-		connectErr = connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		connectErr = connect.NewError(connect.CodeInternal, "internal error")
 	}
 	result := &statuspb.Status{Code: int32(connectErr.Code()), Message: connectErr.Message()}
 	for _, detail := range connectErr.Details() {
-		value, e := detail.Value()
-		if e == nil {
-			packed, e := anypb.New(value)
-			if e == nil {
-				result.Details = append(result.Details, packed)
-			}
-		}
+		result.Details = append(result.Details, connectproto.ErrorDetailToAny(detail))
 	}
 	return result
 }

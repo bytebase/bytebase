@@ -7,15 +7,16 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
-	omnimetadata "github.com/bytebase/omni/metadata"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
+	omnimetadata "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -341,19 +342,19 @@ func TestMCPProjectLimitCheckForTools(t *testing.T) {
 func TestMCPProjectLimitUnderAllProjectsReadsNothing(t *testing.T) {
 	t.Parallel()
 	// A nil store panics on any read.
-	in := &mcpProjectLimitInterceptor{}
+	in := NewMCPProjectLimitInterceptor(nil)
 	reached := false
-	next := func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
+	next := func(context.Context) (proto.Message, error) {
 		reached = true
-		return connect.NewResponse(&v1pb.Database{}), nil
+		return &v1pb.Database{}, nil
 	}
 	ctx := withMCPSettings(context.Background(), &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
-	_, err := in.WrapUnary(next)(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"}))
+	err := callUnary(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"}, next, in)
 	require.NoError(t, err)
 	require.True(t, reached)
 
 	reached = false
-	_, err = in.WrapUnary(next)(context.Background(), connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+	err = callUnary(context.Background(), v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{}, next, in)
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err), "no stamped setting fails closed")
 	require.False(t, reached)
 }
@@ -881,7 +882,7 @@ func TestMCPProjectLimitRefusalWithoutAResult(t *testing.T) {
 		})
 	}
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(queryConnectError(errors.New("driver failed"))))
-	require.Equal(t, connect.CodeNotFound, connect.CodeOf(queryConnectError(connect.NewError(connect.CodeNotFound, errors.New("missing")))))
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(queryConnectError(connect.NewError(connect.CodeNotFound, "missing"))))
 }
 
 func changePlan(targets ...string) *v1pb.Plan {

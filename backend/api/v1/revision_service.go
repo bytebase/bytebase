@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-
-	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -33,9 +31,9 @@ func NewRevisionService(store *store.Store) *RevisionService {
 
 func (s *RevisionService) ListRevisions(
 	ctx context.Context,
-	req *connect.Request[v1pb.ListRevisionsRequest],
-) (*connect.Response[v1pb.ListRevisionsResponse], error) {
-	request := req.Msg
+	req *v1pb.ListRevisionsRequest,
+) (*v1pb.ListRevisionsResponse, error) {
+	request := req
 	instance, database, err := getInstanceDatabaseMessage(ctx, s.store, request.Parent)
 	if err != nil {
 		return nil, err
@@ -61,33 +59,33 @@ func (s *RevisionService) ListRevisions(
 
 	revisions, err := s.store.ListRevisions(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find revisions"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find revisions: %v", err).WithCause(err)
 	}
 
 	var nextPageToken string
 	if len(revisions) == limitPlusOne {
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 		revisions = revisions[:offset.limit]
 	}
 
 	converted := convertToRevisions(formatDatabaseResourceName(instance, database), revisions)
 
-	return connect.NewResponse(&v1pb.ListRevisionsResponse{
+	return &v1pb.ListRevisionsResponse{
 		Revisions:     converted,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
 func (s *RevisionService) GetRevision(
 	ctx context.Context,
-	req *connect.Request[v1pb.GetRevisionRequest],
-) (*connect.Response[v1pb.Revision], error) {
-	request := req.Msg
+	req *v1pb.GetRevisionRequest,
+) (*v1pb.Revision, error) {
+	request := req
 	parent, revisionID, err := getRevisionParentAndID(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get revision ID from %v", request.Name))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get revision ID from %v: %v", request.Name, err).WithCause(err)
 	}
 	instance, database, err := getInstanceDatabaseMessage(ctx, s.store, parent)
 	if err != nil {
@@ -97,19 +95,19 @@ func (s *RevisionService) GetRevision(
 	revision, err := s.store.GetRevision(ctx, revisionID, database.InstanceID, database.DatabaseName)
 	if err != nil {
 		if common.ErrorCode(err) == common.NotFound {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Wrapf(err, "revision %v not found", request.Name))
+			return nil, connect.Errorf(connect.CodeNotFound, "revision %v not found: %v", request.Name, err).WithCause(err)
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get revision %v", request.Name))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get revision %v: %v", request.Name, err).WithCause(err)
 	}
 	converted := convertToRevision(formatDatabaseResourceName(instance, database), revision)
-	return connect.NewResponse(converted), nil
+	return converted, nil
 }
 
 func (s *RevisionService) BatchCreateRevisions(
 	ctx context.Context,
-	req *connect.Request[v1pb.BatchCreateRevisionsRequest],
-) (*connect.Response[v1pb.BatchCreateRevisionsResponse], error) {
-	request := req.Msg
+	req *v1pb.BatchCreateRevisionsRequest,
+) (*v1pb.BatchCreateRevisionsResponse, error) {
+	request := req
 	instance, database, err := getInstanceDatabaseMessage(ctx, s.store, request.Parent)
 	if err != nil {
 		return nil, err
@@ -119,7 +117,7 @@ func (s *RevisionService) BatchCreateRevisions(
 	for _, r := range request.Requests {
 		// Validate parent matches
 		if r.Parent != request.Parent {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("request parent %q does not match batch parent %q", r.Parent, request.Parent))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "request parent %q does not match batch parent %q", r.Parent, request.Parent)
 		}
 		revisions = append(revisions, r.Revision)
 	}
@@ -129,9 +127,9 @@ func (s *RevisionService) BatchCreateRevisions(
 		return nil, err
 	}
 
-	return connect.NewResponse(&v1pb.BatchCreateRevisionsResponse{
+	return &v1pb.BatchCreateRevisionsResponse{
 		Revisions: createdRevisions,
-	}), nil
+	}, nil
 }
 
 func (s *RevisionService) createRevisions(
@@ -143,26 +141,26 @@ func (s *RevisionService) createRevisions(
 	var sheetSha256s []string
 	for _, revisionReq := range revisions {
 		if revisionReq == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("request.Revision is not set"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "request.Revision is not set")
 		}
 		// Validate the version format.
 		if _, err := parseVersion(revisionReq.Version); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse version %q", revisionReq.Version))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse version %q: %v", revisionReq.Version, err).WithCause(err)
 		}
 
 		_, sha, err := common.GetProjectResourceIDSheetSha256(revisionReq.Sheet)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get sheet from %v", revisionReq.Sheet))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get sheet from %v: %v", revisionReq.Sheet, err).WithCause(err)
 		}
 		sheetSha256s = append(sheetSha256s, sha)
 	}
 
 	missing, err := s.store.MissingSheetsForProject(ctx, database.ProjectID, sheetSha256s...)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check sheets: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check sheets: %v", err)
 	}
 	if len(missing) > 0 {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("sheet %q not found", common.FormatSheet(database.ProjectID, missing[0])))
+		return nil, connect.Errorf(connect.CodeNotFound, "sheet %q not found", common.FormatSheet(database.ProjectID, missing[0]))
 	}
 
 	var createdRevisions []*v1pb.Revision
@@ -172,10 +170,10 @@ func (s *RevisionService) createRevisions(
 		if revision.TaskRun != "" {
 			projectID, planID, stageID, taskID, taskRunID, err := common.GetProjectIDPlanIDStageIDTaskIDTaskRunID(revision.TaskRun)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to get taskRun from %q", revision.TaskRun))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get taskRun from %q", revision.TaskRun)
 			}
 			if projectID != database.ProjectID {
-				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("taskRun %q not found", revision.TaskRun))
+				return nil, connect.Errorf(connect.CodeNotFound, "taskRun %q not found", revision.TaskRun)
 			}
 			taskRun, err := s.store.GetTaskRunV1(ctx, &store.FindTaskRunMessage{
 				Workspace: common.GetWorkspaceIDFromContext(ctx),
@@ -183,36 +181,36 @@ func (s *RevisionService) createRevisions(
 				UID:       &taskRunID,
 			})
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get taskRun"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to get taskRun: %v", err).WithCause(err)
 			}
 			if taskRun == nil {
-				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("taskRun %q not found", revision.TaskRun))
+				return nil, connect.Errorf(connect.CodeNotFound, "taskRun %q not found", revision.TaskRun)
 			}
 			if taskRun.ProjectID != projectID ||
 				taskRun.PlanUID != planID ||
 				taskRun.Environment != formatEnvironmentFromStageID(stageID) ||
 				taskRun.TaskUID != taskID {
-				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("taskRun %q not found", revision.TaskRun))
+				return nil, connect.Errorf(connect.CodeNotFound, "taskRun %q not found", revision.TaskRun)
 			}
 		}
 
 		if revision.Type == v1pb.Revision_TYPE_UNSPECIFIED {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("revision.type cannot be TYPE_UNSPECIFIED"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "revision.type cannot be TYPE_UNSPECIFIED")
 		}
 
 		if (revision.Release == "") != (revision.File == "") {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("revision.release and revision.file must be set or unset"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "revision.release and revision.file must be set or unset")
 		}
 		if revision.Release != "" && revision.File != "" {
 			if !strings.HasPrefix(revision.File, revision.Release) {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("file %q is not in release %q", revision.File, revision.Release))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "file %q is not in release %q", revision.File, revision.Release)
 			}
 			projectID, releaseID, fileID, err := common.GetProjectReleaseIDFile(revision.File)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to get release and file from %q", revision.File))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get release and file from %q", revision.File)
 			}
 			if projectID != database.ProjectID {
-				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("release %q not found", revision.Release))
+				return nil, connect.Errorf(connect.CodeNotFound, "release %q not found", revision.Release)
 			}
 			release, ok := releases[releaseID]
 			if !ok {
@@ -221,10 +219,10 @@ func (s *RevisionService) createRevisions(
 					ReleaseID: &releaseID,
 				})
 				if err != nil {
-					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get release"))
+					return nil, connect.Errorf(connect.CodeInternal, "failed to get release: %v", err).WithCause(err)
 				}
 				if release == nil {
-					return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("release %q not found", revision.Release))
+					return nil, connect.Errorf(connect.CodeNotFound, "release %q not found", revision.Release)
 				}
 				releases[releaseID] = release
 			}
@@ -236,20 +234,20 @@ func (s *RevisionService) createRevisions(
 					if fileSheet != revision.Sheet {
 						// Do not echo fileSheet: it embeds the real hash and would
 						// turn this validation into a hash oracle.
-						return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("the sheet in file %q is different from revision.sheet %q", fileID, revision.Sheet))
+						return nil, connect.Errorf(connect.CodeInvalidArgument, "the sheet in file %q is different from revision.sheet %q", fileID, revision.Sheet)
 					}
 					break
 				}
 			}
 			if !foundFile {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("file %q not found in release %q", fileID, revision.Release))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "file %q not found in release %q", fileID, revision.Release)
 			}
 		}
 
 		revisionCreate := convertRevision(revision, database, sheetSha256s[i])
 		revisionM, err := s.store.CreateRevision(ctx, revisionCreate)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create revision"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to create revision: %v", err).WithCause(err)
 		}
 		createdRevisions = append(createdRevisions, convertToRevision(parent, revisionM))
 	}
@@ -258,12 +256,12 @@ func (s *RevisionService) createRevisions(
 
 func (s *RevisionService) DeleteRevision(
 	ctx context.Context,
-	req *connect.Request[v1pb.DeleteRevisionRequest],
-) (*connect.Response[emptypb.Empty], error) {
-	request := req.Msg
+	req *v1pb.DeleteRevisionRequest,
+) (*emptypb.Empty, error) {
+	request := req
 	parent, revisionID, err := getRevisionParentAndID(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse %v", request.Name))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse %v: %v", request.Name, err).WithCause(err)
 	}
 	_, database, err := getInstanceDatabaseMessage(ctx, s.store, parent)
 	if err != nil {
@@ -271,12 +269,12 @@ func (s *RevisionService) DeleteRevision(
 	}
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	if err := s.store.DeleteRevision(ctx, revisionID, database.InstanceID, database.DatabaseName, user.Email); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to delete revision %v", request.Name))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to delete revision %v: %v", request.Name, err).WithCause(err)
 	}
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 func getRevisionParentAndID(name string) (string, string, error) {

@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -36,7 +35,7 @@ func TestSQLReviewForPostgreSQL(t *testing.T) {
 			MaxLength: 64,
 		},
 	}
-	createdConfig, err := ctl.reviewConfigServiceClient.CreateReviewConfig(ctx, connect.NewRequest(&v1pb.CreateReviewConfigRequest{
+	createdConfig, err := ctl.reviewConfigServiceClient.CreateReviewConfig(ctx, &v1pb.CreateReviewConfigRequest{
 		ReviewConfig: &v1pb.ReviewConfig{
 			Name:    common.FormatReviewConfig(generateRandomString("review")),
 			Title:   "Prod",
@@ -52,22 +51,22 @@ func TestSQLReviewForPostgreSQL(t *testing.T) {
 				rule(v1pb.SQLReviewRule_SCHEMA_BACKWARD_COMPATIBILITY, v1pb.SQLReviewRule_WARNING),
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	policy, err := ctl.orgPolicyServiceClient.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
+	policy, err := ctl.orgPolicyServiceClient.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{
 		Parent: "environments/prod",
 		Policy: &v1pb.Policy{
 			Type: v1pb.PolicyType_TAG,
 			Policy: &v1pb.Policy_TagPolicy{
 				TagPolicy: &v1pb.TagPolicy{
 					Tags: map[string]string{
-						common.ReservedTagReviewConfig: createdConfig.Msg.Name,
+						common.ReservedTagReviewConfig: createdConfig.Name,
 					},
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 	database := ctl.createTestDatabase(ctx, t)
 
@@ -121,21 +120,21 @@ func TestSQLReviewForPostgreSQL(t *testing.T) {
 	}
 
 	// A disabled policy runs none of its rules.
-	policy.Msg.Enforce = false
-	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
-		Policy: policy.Msg,
+	policy.Enforce = false
+	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, &v1pb.UpdatePolicyRequest{
+		Policy: policy,
 		UpdateMask: &fieldmaskpb.FieldMask{
 			Paths: []string{"enforce"},
 		},
-	}))
+	})
 	a.NoError(err)
 	result := createIssueAndReturnSQLReviewResult(ctx, a, ctl, ctl.project, database, deleteAll, false)
 	equalReviewResultProtos(a, noAdvice, result, database.Name, "disabled policy")
 
 	// Nor does a deleted one.
-	_, err = ctl.orgPolicyServiceClient.DeletePolicy(ctx, connect.NewRequest(&v1pb.DeletePolicyRequest{
-		Name: policy.Msg.Name,
-	}))
+	_, err = ctl.orgPolicyServiceClient.DeletePolicy(ctx, &v1pb.DeletePolicyRequest{
+		Name: policy.Name,
+	})
 	a.NoError(err)
 	result = createIssueAndReturnSQLReviewResult(ctx, a, ctl, ctl.project, database, deleteAll, false)
 	equalReviewResultProtos(a, noAdvice, result, database.Name, "deleted policy")
@@ -150,15 +149,15 @@ func TestSQLReviewForPostgreSQL(t *testing.T) {
 }
 
 func createIssueAndReturnSQLReviewResult(ctx context.Context, a *require.Assertions, ctl *controller, project *v1pb.Project, database *v1pb.Database, statement string, wait bool) []*v1pb.PlanCheckRun_Result {
-	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
+	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, &v1pb.CreateSheetRequest{
 		Parent: project.Name,
 		Sheet: &v1pb.Sheet{
 			Content: []byte(statement),
 		},
-	}))
+	})
 	a.NoError(err)
 
-	plan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	plan, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: project.Name,
 		Plan: &v1pb.Plan{
 			Specs: []*v1pb.Plan_Spec{
@@ -167,16 +166,16 @@ func createIssueAndReturnSQLReviewResult(ctx context.Context, a *require.Asserti
 					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 							Targets: []string{database.Name},
-							Sheet:   sheet.Msg.Name,
+							Sheet:   sheet.Name,
 						},
 					},
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	result, err := ctl.GetSQLReviewResult(ctx, plan.Msg)
+	result, err := ctl.GetSQLReviewResult(ctx, plan)
 	a.NoError(err)
 
 	var statementAdviseResults []*v1pb.PlanCheckRun_Result
@@ -190,19 +189,19 @@ func createIssueAndReturnSQLReviewResult(ctx context.Context, a *require.Asserti
 		a.NotNil(result)
 		a.Len(statementAdviseResults, 1)
 		a.Equal(v1pb.Advice_SUCCESS, statementAdviseResults[0].Status)
-		issue, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+		issue, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 			Parent: project.Name,
 			Issue: &v1pb.Issue{
 				Type:        v1pb.Issue_DATABASE_CHANGE,
 				Title:       fmt.Sprintf("change database %s", database.Name),
 				Description: fmt.Sprintf("change database %s", database.Name),
-				Plan:        plan.Msg.Name,
+				Plan:        plan.Name,
 			},
-		}))
+		})
 		a.NoError(err)
-		rollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{Parent: plan.Msg.Name}))
+		rollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{Parent: plan.Name})
 		a.NoError(err)
-		err = ctl.waitRollout(ctx, issue.Msg.Name, rollout.Msg.Name)
+		err = ctl.waitRollout(ctx, issue.Name, rollout.Name)
 		a.NoError(err)
 		// Wait some time till written data becomes consistent.
 		time.Sleep(5 * time.Second)

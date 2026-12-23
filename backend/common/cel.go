@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/cel-go/cel"
 	celtypes "github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/ext"
@@ -117,15 +117,15 @@ func ValidateApprovalExprForSource(expression string, source storepb.WorkspaceAp
 	ast, issues := e.Compile(expression)
 	if issues != nil && issues.Err() != nil {
 		if source == storepb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED {
-			return connect.NewError(connect.CodeInvalidArgument,
-				errors.Errorf("fallback rules can only use resource.project_id in conditions: %v", issues.Err()))
+			return connect.Errorf(connect.CodeInvalidArgument,
+				"fallback rules can only use resource.project_id in conditions: %v", issues.Err())
 		}
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid approval rule condition: %v", issues.Err()))
+		return connect.Errorf(connect.CodeInvalidArgument, "invalid approval rule condition: %v", issues.Err())
 	}
 	if source != storepb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED && source != storepb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE {
 		for _, ref := range ast.NativeRep().ReferenceMap() {
 			if ref.Name == CELAttributeIssueLabels {
-				return connect.NewError(connect.CodeInvalidArgument, errors.New("issue.labels is only supported for database change approval rules"))
+				return connect.NewError(connect.CodeInvalidArgument, "issue.labels is only supported for database change approval rules")
 			}
 		}
 	}
@@ -137,18 +137,18 @@ func ValidateApprovalExprForSource(expression string, source storepb.WorkspaceAp
 func compileConnectCEL(envFn func() (*cel.Env, error), expression string, outputType *cel.Type) (cel.Program, error) {
 	e, err := envFn()
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	ast, issues := e.Compile(expression)
 	if issues != nil && issues.Err() != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, issues.Err())
+		return nil, connect.NewError(connect.CodeInvalidArgument, issues.Err().Error())
 	}
 	if outputType != nil && !ast.OutputType().IsExactType(outputType) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("expression must evaluate to %s, got %s", outputType, ast.OutputType()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "expression must evaluate to %s, got %s", outputType, ast.OutputType())
 	}
 	prog, err := e.Program(ast)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	return prog, nil
 }

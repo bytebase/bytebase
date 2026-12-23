@@ -4,9 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/enterprise"

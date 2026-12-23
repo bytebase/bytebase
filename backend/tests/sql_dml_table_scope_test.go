@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -64,24 +63,24 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 
 	// Custom roles used across cases. bb.sql.dml for writes, bb.sql.ddl for schema
 	// changes — each table-scopable via the binding's CEL condition.
-	_, err = ctl.roleServiceClient.CreateRole(ctx, connect.NewRequest(&v1pb.CreateRoleRequest{
+	_, err = ctl.roleServiceClient.CreateRole(ctx, &v1pb.CreateRoleRequest{
 		Role:   &v1pb.Role{Title: "repro-write", Permissions: []string{"bb.sql.dml"}},
 		RoleId: "repro-write",
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.roleServiceClient.CreateRole(ctx, connect.NewRequest(&v1pb.CreateRoleRequest{
+	_, err = ctl.roleServiceClient.CreateRole(ctx, &v1pb.CreateRoleRequest{
 		Role:   &v1pb.Role{Title: "repro-ddl", Permissions: []string{"bb.sql.ddl"}},
 		RoleId: "repro-ddl",
-	}))
+	})
 	a.NoError(err)
 
 	// Capture the baseline project IAM policy so each subtest can reset to it
 	// before layering on its own bindings (no cross-subtest grant leakage).
-	baselineResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+	baselineResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 		Resource: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	baselineBindings := baselineResp.Msg.Bindings
+	baselineBindings := baselineResp.Bindings
 
 	dbFullName := fmt.Sprintf("%s/databases/%s", instance.Name, databaseName)
 
@@ -93,15 +92,15 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		ctl.authInterceptor.token = ownerToken
 		email := fmt.Sprintf("limited-%s@example.com", generateRandomString("u"))
 		password := "1024bytebase"
-		u, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+		u, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 			User: &v1pb.User{Email: email, Password: password, Title: "Limited User"},
-		}))
+		})
 		ra.NoError(err)
-		_, err = ctl.addMemberToWorkspaceIAM(ctx, u.Msg.Workspace, fmt.Sprintf("user:%s", email), "roles/workspaceMember")
+		_, err = ctl.addMemberToWorkspaceIAM(ctx, u.Workspace, fmt.Sprintf("user:%s", email), "roles/workspaceMember")
 		ra.NoError(err)
-		loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{Email: email, Password: password}))
+		loginResp, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{Email: email, Password: password})
 		ra.NoError(err)
-		return email, loginResp.Msg.Token
+		return email, loginResp.Token
 	}
 
 	// setProjectBindings resets the project IAM policy to baseline + the given
@@ -110,16 +109,16 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		t.Helper()
 		ra := require.New(t)
 		ctl.authInterceptor.token = ownerToken
-		policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+		policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 			Resource: ctl.project.Name,
-		}))
+		})
 		ra.NoError(err)
-		policy := policyResp.Msg
+		policy := policyResp
 		policy.Bindings = slices.Concat(baselineBindings, extra)
-		_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+		_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 			Resource: ctl.project.Name,
 			Policy:   policy,
-		}))
+		})
 		ra.NoError(err)
 	}
 
@@ -143,14 +142,14 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 	// runAs swaps to the user token, runs a Query, then restores the owner token.
 	runAs := func(token, statement string) (*v1pb.QueryResponse, error) {
 		ctl.authInterceptor.token = token
-		resp, qErr := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		resp, qErr := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 			Name:      database.Name,
 			Statement: statement,
 			Limit:     1000,
-		}))
+		})
 		ctl.authInterceptor.token = ownerToken
 		if resp != nil {
-			return resp.Msg, qErr
+			return resp, qErr
 		}
 		return nil, qErr
 	}
@@ -193,16 +192,16 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		t.Helper()
 		ra := require.New(t)
 		ctl.authInterceptor.token = ownerToken
-		resp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		resp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 			Name:      database.Name,
 			Statement: fmt.Sprintf("SELECT count(*) FROM %s;", table),
 			Limit:     1,
-		}))
+		})
 		ra.NoError(err)
-		ra.Len(resp.Msg.Results, 1)
-		ra.Empty(resp.Msg.Results[0].Error)
-		ra.Len(resp.Msg.Results[0].Rows, 1)
-		return resp.Msg.Results[0].Rows[0].Values[0].GetInt64Value()
+		ra.Len(resp.Results, 1)
+		ra.Empty(resp.Results[0].Error)
+		ra.Len(resp.Results[0].Rows, 1)
+		return resp.Results[0].Rows[0].Values[0].GetInt64Value()
 	}
 
 	tableScopedDML := func(email, table string) *v1pb.Binding {
@@ -293,11 +292,11 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 
 		// Seed a row to mutate (as the owner).
 		ctl.authInterceptor.token = ownerToken
-		_, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		_, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 			Name:      database.Name,
 			Statement: "INSERT INTO public.t_granted (id) VALUES (1);",
 			Limit:     1,
-		}))
+		})
 		ra.NoError(err)
 
 		resp, qErr := runAs(token, "UPDATE public.t_granted SET id = 2 WHERE id = 1;")
@@ -502,17 +501,17 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		// Unqualified INSERT + Schema="other_schema": Postgres SET search_path routes the
 		// write to other_schema.t_sbx, which the public-scoped grant does not cover.
 		ctl.authInterceptor.token = token
-		resp, qErr := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		resp, qErr := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 			Name:      database.Name,
 			Statement: "INSERT INTO t_sbx VALUES (1)",
 			Schema:    new("other_schema"),
 			Limit:     1000,
-		}))
+		})
 		ctl.authInterceptor.token = ownerToken
 
 		var msg *v1pb.QueryResponse
 		if resp != nil {
-			msg = resp.Msg
+			msg = resp
 		}
 		// DENIED, naming other_schema (the real write target), NOT public.
 		assertDeniedOn(t, msg, qErr, "schemas/other_schema/tables/t_sbx")
@@ -546,16 +545,16 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		// An earlier SET search_path would redirect the later unqualified INSERT to
 		// other_schema; the multi-statement batch must not authorize that write.
 		ctl.authInterceptor.token = token
-		resp, qErr := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		resp, qErr := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 			Name:      database.Name,
 			Statement: "SET search_path = other_schema; INSERT INTO t_sbx2 VALUES (1)",
 			Limit:     1000,
-		}))
+		})
 		ctl.authInterceptor.token = ownerToken
 
 		var msg *v1pb.QueryResponse
 		if resp != nil {
-			msg = resp.Msg
+			msg = resp
 		}
 		// Denied via the database-level fallback (multi-statement) — the bare database, not a
 		// per-target /tables/ resource. The public-scoped grant cannot satisfy it.

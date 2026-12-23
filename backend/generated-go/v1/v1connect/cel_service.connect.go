@@ -5,140 +5,136 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// CelServiceName is the fully-qualified name of the CelService service.
 	CelServiceName = "bytebase.v1.CelService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// CelServiceBatchParseProcedure is the fully-qualified name of the CelService's BatchParse RPC.
+	// CelServiceBatchParseProcedure is the procedure name of the CelService's BatchParse RPC.
 	CelServiceBatchParseProcedure = "/bytebase.v1.CelService/BatchParse"
-	// CelServiceBatchDeparseProcedure is the fully-qualified name of the CelService's BatchDeparse RPC.
+	// CelServiceBatchDeparseProcedure is the procedure name of the CelService's BatchDeparse RPC.
 	CelServiceBatchDeparseProcedure = "/bytebase.v1.CelService/BatchDeparse"
+)
+
+var (
+	celServiceBatchParseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_cel_service_proto.Services().ByName("CelService").Methods().ByName("BatchParse"),
+			Procedure:  CelServiceBatchParseProcedure,
+		}
+	})
+	celServiceBatchDeparseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_cel_service_proto.Services().ByName("CelService").Methods().ByName("BatchDeparse"),
+			Procedure:  CelServiceBatchDeparseProcedure,
+		}
+	})
 )
 
 // CelServiceClient is a client for the bytebase.v1.CelService service.
 type CelServiceClient interface {
 	// Parses multiple CEL expression strings into AST representations.
 	// Permissions required: None
-	BatchParse(context.Context, *connect.Request[v1.BatchParseRequest]) (*connect.Response[v1.BatchParseResponse], error)
+	BatchParse(context.Context, *v1.BatchParseRequest) (*v1.BatchParseResponse, error)
 	// Converts multiple CEL AST representations back into expression strings.
 	// Permissions required: None
-	BatchDeparse(context.Context, *connect.Request[v1.BatchDeparseRequest]) (*connect.Response[v1.BatchDeparseResponse], error)
+	BatchDeparse(context.Context, *v1.BatchDeparseRequest) (*v1.BatchDeparseResponse, error)
 }
 
-// NewCelServiceClient constructs a client for the bytebase.v1.CelService service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
-// connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewCelServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) CelServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	celServiceMethods := v1.File_v1_cel_service_proto.Services().ByName("CelService").Methods()
-	return &celServiceClient{
-		batchParse: connect.NewClient[v1.BatchParseRequest, v1.BatchParseResponse](
-			httpClient,
-			baseURL+CelServiceBatchParseProcedure,
-			connect.WithSchema(celServiceMethods.ByName("BatchParse")),
-			connect.WithClientOptions(opts...),
-		),
-		batchDeparse: connect.NewClient[v1.BatchDeparseRequest, v1.BatchDeparseResponse](
-			httpClient,
-			baseURL+CelServiceBatchDeparseProcedure,
-			connect.WithSchema(celServiceMethods.ByName("BatchDeparse")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// celServiceClient implements CelServiceClient.
-type celServiceClient struct {
-	batchParse   *connect.Client[v1.BatchParseRequest, v1.BatchParseResponse]
-	batchDeparse *connect.Client[v1.BatchDeparseRequest, v1.BatchDeparseResponse]
-}
-
-// BatchParse calls bytebase.v1.CelService.BatchParse.
-func (c *celServiceClient) BatchParse(ctx context.Context, req *connect.Request[v1.BatchParseRequest]) (*connect.Response[v1.BatchParseResponse], error) {
-	return c.batchParse.CallUnary(ctx, req)
-}
-
-// BatchDeparse calls bytebase.v1.CelService.BatchDeparse.
-func (c *celServiceClient) BatchDeparse(ctx context.Context, req *connect.Request[v1.BatchDeparseRequest]) (*connect.Response[v1.BatchDeparseResponse], error) {
-	return c.batchDeparse.CallUnary(ctx, req)
+// NewCelServiceClient constructs a client for the bytebase.v1.CelService service. Multiple service
+// clients may share a single connect.Client.
+func NewCelServiceClient(client *connect.Client) CelServiceClient {
+	return &celServiceClient{client: client}
 }
 
 // CelServiceHandler is an implementation of the bytebase.v1.CelService service.
 type CelServiceHandler interface {
 	// Parses multiple CEL expression strings into AST representations.
 	// Permissions required: None
-	BatchParse(context.Context, *connect.Request[v1.BatchParseRequest]) (*connect.Response[v1.BatchParseResponse], error)
+	BatchParse(context.Context, *v1.BatchParseRequest) (*v1.BatchParseResponse, error)
 	// Converts multiple CEL AST representations back into expression strings.
 	// Permissions required: None
-	BatchDeparse(context.Context, *connect.Request[v1.BatchDeparseRequest]) (*connect.Response[v1.BatchDeparseResponse], error)
+	BatchDeparse(context.Context, *v1.BatchDeparseRequest) (*v1.BatchDeparseResponse, error)
 }
 
-// NewCelServiceHandler builds an HTTP handler from the service implementation. It returns the path
-// on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewCelServiceHandler(svc CelServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	celServiceMethods := v1.File_v1_cel_service_proto.Services().ByName("CelService").Methods()
-	celServiceBatchParseHandler := connect.NewUnaryHandler(
-		CelServiceBatchParseProcedure,
-		svc.BatchParse,
-		connect.WithSchema(celServiceMethods.ByName("BatchParse")),
-		connect.WithHandlerOptions(opts...),
+// RegisterCelServiceHandler registers svc as the bytebase.v1.CelService implementation on server.
+func RegisterCelServiceHandler(server *connect.Server, svc CelServiceHandler) {
+	adapter := celServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: celServiceBatchParseSpec(), Handler: adapter.batchParse},
+		connect.Method{Spec: celServiceBatchDeparseSpec(), Handler: adapter.batchDeparse},
 	)
-	celServiceBatchDeparseHandler := connect.NewUnaryHandler(
-		CelServiceBatchDeparseProcedure,
-		svc.BatchDeparse,
-		connect.WithSchema(celServiceMethods.ByName("BatchDeparse")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.CelService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case CelServiceBatchParseProcedure:
-			celServiceBatchParseHandler.ServeHTTP(w, r)
-		case CelServiceBatchDeparseProcedure:
-			celServiceBatchDeparseHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedCelServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedCelServiceHandler struct{}
 
-func (UnimplementedCelServiceHandler) BatchParse(context.Context, *connect.Request[v1.BatchParseRequest]) (*connect.Response[v1.BatchParseResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.CelService.BatchParse is not implemented"))
+func (UnimplementedCelServiceHandler) BatchParse(context.Context, *v1.BatchParseRequest) (*v1.BatchParseResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.CelService.BatchParse is not implemented")
 }
 
-func (UnimplementedCelServiceHandler) BatchDeparse(context.Context, *connect.Request[v1.BatchDeparseRequest]) (*connect.Response[v1.BatchDeparseResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.CelService.BatchDeparse is not implemented"))
+func (UnimplementedCelServiceHandler) BatchDeparse(context.Context, *v1.BatchDeparseRequest) (*v1.BatchDeparseResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.CelService.BatchDeparse is not implemented")
+}
+
+type celServiceClient struct {
+	client *connect.Client
+}
+
+func (c *celServiceClient) BatchParse(ctx context.Context, req *v1.BatchParseRequest) (*v1.BatchParseResponse, error) {
+	var res v1.BatchParseResponse
+	if err := c.client.CallUnary(ctx, celServiceBatchParseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *celServiceClient) BatchDeparse(ctx context.Context, req *v1.BatchDeparseRequest) (*v1.BatchDeparseResponse, error) {
+	var res v1.BatchDeparseResponse
+	if err := c.client.CallUnary(ctx, celServiceBatchDeparseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type celServiceHandler struct{ svc CelServiceHandler }
+
+func (h celServiceHandler) batchParse(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchParseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchParse(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h celServiceHandler) batchDeparse(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchDeparseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchDeparse(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

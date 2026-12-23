@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -60,15 +60,15 @@ func TestArchiveInstanceRejectsActiveTaskRuns(t *testing.T) {
 			`, status, projectID)
 			require.NoError(t, err)
 
-			_, err = ctl.instanceServiceClient.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{
+			_, err = ctl.instanceServiceClient.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{
 				Name: instance.Name,
-			}))
+			})
 			require.Error(t, err)
 			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 
-			got, err := ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instance.Name}))
+			got, err := ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instance.Name})
 			require.NoError(t, err)
-			require.Equal(t, v1pb.State_ACTIVE, got.Msg.State)
+			require.Equal(t, v1pb.State_ACTIVE, got.State)
 		})
 	}
 
@@ -76,13 +76,13 @@ func TestArchiveInstanceRejectsActiveTaskRuns(t *testing.T) {
 		UPDATE task_run SET status = 'CANCELED' WHERE project = $1 AND id = 101
 	`, projectID)
 	a.NoError(err)
-	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{
+	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{
 		Name: instance.Name,
-	}))
+	})
 	a.NoError(err)
-	archived, err := ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instance.Name}))
+	archived, err := ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instance.Name})
 	a.NoError(err)
-	a.Equal(v1pb.State_DELETED, archived.Msg.State)
+	a.Equal(v1pb.State_DELETED, archived.State)
 
 	// Legacy data may contain an active task run on an already archived
 	// instance. Restoration must not make that work runnable without an
@@ -91,29 +91,29 @@ func TestArchiveInstanceRejectsActiveTaskRuns(t *testing.T) {
 		UPDATE task_run SET status = 'PENDING' WHERE project = $1 AND id = 101
 	`, projectID)
 	a.NoError(err)
-	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{
+	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{
 		Name: instance.Name,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = ctl.instanceServiceClient.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{
+	_, err = ctl.instanceServiceClient.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{
 		Name: instance.Name,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
-	stillArchived, err := ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instance.Name}))
+	stillArchived, err := ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instance.Name})
 	a.NoError(err)
-	a.Equal(v1pb.State_DELETED, stillArchived.Msg.State)
+	a.Equal(v1pb.State_DELETED, stillArchived.State)
 
 	_, err = metadataDB.ExecContext(ctx, `
 		UPDATE task_run SET status = 'CANCELED' WHERE project = $1 AND id = 101
 	`, projectID)
 	a.NoError(err)
-	restored, err := ctl.instanceServiceClient.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{
+	restored, err := ctl.instanceServiceClient.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{
 		Name: instance.Name,
-	}))
+	})
 	a.NoError(err)
-	a.Equal(v1pb.State_ACTIVE, restored.Msg.State)
+	a.Equal(v1pb.State_ACTIVE, restored.State)
 }
 
 func TestForceArchiveInstanceRejectsActiveTaskRunsWithoutTransferringDatabases(t *testing.T) {
@@ -164,10 +164,10 @@ func TestForceArchiveInstanceRejectsActiveTaskRunsWithoutTransferringDatabases(t
 	`, projectID)
 	a.NoError(err)
 
-	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{
+	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{
 		Name:  instance.Name,
 		Force: true,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
 	var databaseProjectID string
@@ -180,10 +180,10 @@ func TestForceArchiveInstanceRejectsActiveTaskRunsWithoutTransferringDatabases(t
 		UPDATE task_run SET status = 'CANCELED' WHERE project = $1 AND id = 101
 	`, projectID)
 	a.NoError(err)
-	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{
+	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{
 		Name:  instance.Name,
 		Force: true,
-	}))
+	})
 	a.NoError(err)
 	a.NoError(metadataDB.QueryRowContext(ctx, `
 		SELECT project FROM db WHERE instance = $1 AND name = 'db-a'

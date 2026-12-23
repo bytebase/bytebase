@@ -8,13 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
-	"github.com/bytebase/omni/document"
-	metadatapb "github.com/bytebase/omni/metadata"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/document"
+	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
@@ -81,7 +82,7 @@ func TestCheckDocumentMaskingAndMappingReader(t *testing.T) {
 	require.EqualError(t, err, "invalid_argument: reads a view")
 	require.False(t, errors.As(err, &refusal))
 
-	precondition := connect.NewError(connect.CodeFailedPrecondition, errors.New("no mapping"))
+	precondition := connect.NewError(connect.CodeFailedPrecondition, "no mapping")
 	require.Equal(t, precondition, checkDocumentMasking(ctx, fakeMasking{check: precondition}))
 	require.EqualError(t, checkDocumentMasking(ctx, fakeMasking{check: errors.New("down")}), "internal: down")
 

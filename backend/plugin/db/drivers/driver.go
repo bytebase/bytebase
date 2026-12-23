@@ -11,12 +11,13 @@ import (
 	"context"
 	"sync"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"github.com/pkg/errors"
+	"go.uber.org/multierr"
+
 	odriver "github.com/bytebase/omni/driver"
 	omnidrivers "github.com/bytebase/omni/engines/drivers"
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/pkg/errors"
-	"go.uber.org/multierr"
 
 	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -111,7 +112,7 @@ func (d *Driver) Close(context.Context) error {
 func (d *Driver) Execute(ctx context.Context, statement string, opts db.ExecuteOptions) (int64, error) {
 	executor, ok := d.Driver.(odriver.Executor)
 	if !ok {
-		return 0, connect.NewError(connect.CodeUnimplemented, errors.New("method Execute unimplemented"))
+		return 0, connect.NewError(connect.CodeUnimplemented, "method Execute unimplemented")
 	}
 	script, execOpts := executeOptions(statement, opts)
 	return executor.Execute(ctx, script, execOpts)

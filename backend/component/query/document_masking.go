@@ -8,10 +8,11 @@ import (
 	"strconv"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"github.com/pkg/errors"
+
 	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/bytebase/omni/document"
-	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
@@ -129,7 +130,7 @@ func prepareDocumentMasking(ctx context.Context, qm *queryMasker, engine storepb
 	}
 	docMasker, ok := parser.Capability[omnianalysis.DocumentMasker](engine)
 	if !ok {
-		return nil, "", connect.NewError(connect.CodeInternal, errors.Errorf("engine %v offers document masking but omni has no DocumentMasker for it", engine))
+		return nil, "", connect.Errorf(connect.CodeInternal, "engine %v offers document masking but omni has no DocumentMasker for it", engine)
 	}
 	maskerSet := newDocumentMaskerSet()
 	req := omnianalysis.DocumentMaskingRequest{
@@ -143,7 +144,7 @@ func prepareDocumentMasking(ctx context.Context, qm *queryMasker, engine storepb
 	}
 	dm, err := docMasker.DocumentMasking(req)
 	if err != nil {
-		return nil, "", connect.NewError(connect.CodeInternal, err)
+		return nil, "", connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if err := checkDocumentMasking(ctx, dm); err != nil {
 		var refusal *document.Refusal
@@ -164,7 +165,7 @@ func (r mappingReader) FieldMappings(ctx context.Context, tables []string) (docu
 		for i, table := range tables {
 			quoted[i] = strconv.Quote(table)
 		}
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Wrapf(err, "data masking is configured and cannot read the field mappings of %s", strings.Join(quoted, ", ")))
+		return nil, connect.Errorf(connect.CodeFailedPrecondition, "data masking is configured and cannot read the field mappings of %s: %v", strings.Join(quoted, ", "), err).WithCause(err)
 	}
 	return mappings, nil
 }
@@ -178,11 +179,11 @@ func checkDocumentMasking(ctx context.Context, masking document.Masking) error {
 	case errors.As(err, &refusal) && refusal.Condition:
 		return refusal
 	case refusal != nil:
-		return connect.NewError(connect.CodeInvalidArgument, errors.New(refusal.Message))
+		return connect.NewError(connect.CodeInvalidArgument, refusal.Message)
 	case connect.CodeOf(err) != connect.CodeUnknown:
 		return err
 	default:
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 }
 
@@ -209,7 +210,7 @@ func (p *documentMaskingPlan) maskResults(results []*v1pb.QueryResult) error {
 			continue
 		}
 		if err != nil {
-			return connect.NewError(connect.CodeInternal, err)
+			return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 		for j, row := range result.Rows {
 			for k, value := range rows[j] {

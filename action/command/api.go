@@ -3,12 +3,14 @@ package command
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/pkg/errors"
 	"golang.org/x/sync/singleflight"
 
@@ -147,7 +149,7 @@ func newClient(url string, cred credential, opts clientOptions) (*client, error)
 	// Create unified interceptor.
 	unifiedInt := newUnifiedInterceptor(opts.retryConfig, tokenRefresher)
 	unifiedInt.who = who
-	interceptors := connect.WithInterceptors(unifiedInt)
+	connectClient := connect.NewClient(newTransport(httpClient, url), unifiedInt.Intercept)
 
 	return &client{
 		httpClient:           httpClient,
@@ -156,12 +158,18 @@ func newClient(url string, cred credential, opts clientOptions) (*client, error)
 		serviceAccountSecret: cred.serviceAccountSecret,
 		options:              opts,
 		auth:                 unifiedInt,
-		releaseClient:        v1connect.NewReleaseServiceClient(httpClient, url, interceptors),
-		planClient:           v1connect.NewPlanServiceClient(httpClient, url, interceptors),
-		rolloutClient:        v1connect.NewRolloutServiceClient(httpClient, url, interceptors),
-		sheetClient:          v1connect.NewSheetServiceClient(httpClient, url, interceptors),
-		actuatorClient:       v1connect.NewActuatorServiceClient(httpClient, url, interceptors),
+		releaseClient:        v1connect.NewReleaseServiceClient(connectClient),
+		planClient:           v1connect.NewPlanServiceClient(connectClient),
+		rolloutClient:        v1connect.NewRolloutServiceClient(connectClient),
+		sheetClient:          v1connect.NewSheetServiceClient(connectClient),
+		actuatorClient:       v1connect.NewActuatorServiceClient(connectClient),
 	}, nil
+}
+
+// newTransport lifts Connect's 4 MiB limit on a response message, which a
+// rollout or a release can exceed.
+func newTransport(httpClient connecthttp.HTTPClient, url string) connect.Transport {
+	return connecthttp.NewTransport(httpClient, url, connecthttp.WithReadMaxBytes(0))
 }
 
 type customHeaderTransport struct {
@@ -195,35 +203,35 @@ func (t *customHeaderTransport) CloseIdleConnections() {
 	}
 }
 
-func getTokenRefresher(httpClient connect.HTTPClient, email, password, url string) func(ctx context.Context) (string, error) {
+func getTokenRefresher(httpClient connecthttp.HTTPClient, email, password, url string) func(ctx context.Context) (string, error) {
 	// Create a separate auth client without interceptors to avoid circular dependencies
-	authClient := v1connect.NewAuthServiceClient(httpClient, url)
+	authClient := v1connect.NewAuthServiceClient(connect.NewClient(newTransport(httpClient, url)))
 	return func(ctx context.Context) (string, error) {
-		req := connect.NewRequest(&v1pb.LoginRequest{
+		req := &v1pb.LoginRequest{
 			Email:    email,
 			Password: password,
-		})
+		}
 
 		resp, err := authClient.Login(ctx, req)
 		if err != nil {
 			return "", err
 		}
 
-		return resp.Msg.Token, nil
+		return resp.Token, nil
 	}
 }
 
-func getWorkloadIdentityRefresher(httpClient connect.HTTPClient, email string, idToken idTokenSource, url string) func(ctx context.Context) (string, error) {
-	authClient := v1connect.NewAuthServiceClient(httpClient, url)
+func getWorkloadIdentityRefresher(httpClient connecthttp.HTTPClient, email string, idToken idTokenSource, url string) func(ctx context.Context) (string, error) {
+	authClient := v1connect.NewAuthServiceClient(connect.NewClient(newTransport(httpClient, url)))
 	return func(ctx context.Context) (string, error) {
 		token, err := idToken(ctx)
 		if err != nil {
 			return "", err
 		}
-		resp, err := authClient.ExchangeToken(ctx, connect.NewRequest(&v1pb.ExchangeTokenRequest{
+		resp, err := authClient.ExchangeToken(ctx, &v1pb.ExchangeTokenRequest{
 			Token: token,
 			Email: email,
-		}))
+		})
 		if err != nil {
 			// The text the server returns when the token's aud is not one the
 			// identity allows.
@@ -232,7 +240,7 @@ func getWorkloadIdentityRefresher(httpClient connect.HTTPClient, email string, i
 			}
 			return "", err
 		}
-		return resp.Msg.AccessToken, nil
+		return resp.AccessToken, nil
 	}
 }
 
@@ -246,105 +254,105 @@ func (c *client) signIn(ctx context.Context) error {
 }
 
 func (c *client) checkRelease(ctx context.Context, r *v1pb.CheckReleaseRequest) (*v1pb.CheckReleaseResponse, error) {
-	resp, err := c.releaseClient.CheckRelease(ctx, connect.NewRequest(r))
+	resp, err := c.releaseClient.CheckRelease(ctx, r)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to check release")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 func (c *client) createRelease(ctx context.Context, project string, r *v1pb.Release, releaseIDTemplate, releaseIDTimezone string) (*v1pb.Release, error) {
-	req := connect.NewRequest(&v1pb.CreateReleaseRequest{
+	req := &v1pb.CreateReleaseRequest{
 		Parent:            project,
 		Release:           r,
 		ReleaseIdTemplate: releaseIDTemplate,
 		ReleaseIdTimezone: releaseIDTimezone,
-	})
+	}
 	resp, err := c.releaseClient.CreateRelease(ctx, req)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create release")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 func (c *client) getRelease(ctx context.Context, releaseName string) (*v1pb.Release, error) {
-	resp, err := c.releaseClient.GetRelease(ctx, connect.NewRequest(&v1pb.GetReleaseRequest{
+	resp, err := c.releaseClient.GetRelease(ctx, &v1pb.GetReleaseRequest{
 		Name: releaseName,
-	}))
+	})
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get release")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 // getSheetContent reads a sheet's whole content.
 func (c *client) getSheetContent(ctx context.Context, sheetName string) ([]byte, error) {
-	resp, err := c.sheetClient.GetSheet(ctx, connect.NewRequest(&v1pb.GetSheetRequest{
+	resp, err := c.sheetClient.GetSheet(ctx, &v1pb.GetSheetRequest{
 		Name: sheetName,
 		Raw:  true,
-	}))
+	})
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get sheet")
 	}
-	return resp.Msg.GetContent(), nil
+	return resp.GetContent(), nil
 }
 
 func (c *client) getPlan(ctx context.Context, planName string) (*v1pb.Plan, error) {
 	resp, err := c.planClient.GetPlan(ctx,
-		connect.NewRequest(&v1pb.GetPlanRequest{
+		&v1pb.GetPlanRequest{
 			Name: planName,
-		}))
+		})
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get plan")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 func (c *client) createPlan(ctx context.Context, project string, r *v1pb.Plan) (*v1pb.Plan, error) {
-	req := connect.NewRequest(&v1pb.CreatePlanRequest{
+	req := &v1pb.CreatePlanRequest{
 		Parent: project,
 		Plan:   r,
-	})
+	}
 	resp, err := c.planClient.CreatePlan(ctx, req)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create plan")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 func (c *client) getRollout(ctx context.Context, rolloutName string) (*v1pb.Rollout, error) {
 	resp, err := c.rolloutClient.GetRollout(ctx,
-		connect.NewRequest(&v1pb.GetRolloutRequest{
+		&v1pb.GetRolloutRequest{
 			Name: rolloutName,
-		}))
+		})
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get rollout")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 func (c *client) createRollout(ctx context.Context, r *v1pb.CreateRolloutRequest) (*v1pb.Rollout, error) {
-	resp, err := c.rolloutClient.CreateRollout(ctx, connect.NewRequest(r))
+	resp, err := c.rolloutClient.CreateRollout(ctx, r)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create rollout")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 func (c *client) batchRunTasks(ctx context.Context, r *v1pb.BatchRunTasksRequest) (*v1pb.BatchRunTasksResponse, error) {
-	resp, err := c.rolloutClient.BatchRunTasks(ctx, connect.NewRequest(r))
+	resp, err := c.rolloutClient.BatchRunTasks(ctx, r)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to batch run tasks")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 func (c *client) listTaskRuns(ctx context.Context, r *v1pb.ListTaskRunsRequest) (*v1pb.ListTaskRunsResponse, error) {
-	resp, err := c.rolloutClient.ListTaskRuns(ctx, connect.NewRequest(r))
+	resp, err := c.rolloutClient.ListTaskRuns(ctx, r)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to list task runs")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 // listAllTaskRuns reads every task run of the rollout, following page tokens.
@@ -375,30 +383,30 @@ func (c *client) listTaskRunsUnder(ctx context.Context, parent string) ([]*v1pb.
 }
 
 func (c *client) getTaskRunLog(ctx context.Context, taskRunName string) (*v1pb.TaskRunLog, error) {
-	resp, err := c.rolloutClient.GetTaskRunLog(ctx, connect.NewRequest(&v1pb.GetTaskRunLogRequest{
+	resp, err := c.rolloutClient.GetTaskRunLog(ctx, &v1pb.GetTaskRunLogRequest{
 		Parent: taskRunName,
-	}))
+	})
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get task run log")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 func (c *client) batchCancelTaskRuns(ctx context.Context, r *v1pb.BatchCancelTaskRunsRequest) (*v1pb.BatchCancelTaskRunsResponse, error) {
-	resp, err := c.rolloutClient.BatchCancelTaskRuns(ctx, connect.NewRequest(r))
+	resp, err := c.rolloutClient.BatchCancelTaskRuns(ctx, r)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to batch cancel task runs")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 func (c *client) getActuatorInfo(ctx context.Context) (*v1pb.ActuatorInfo, error) {
 	resp, err := c.actuatorClient.GetActuatorInfo(ctx,
-		connect.NewRequest(&v1pb.GetActuatorInfoRequest{}))
+		&v1pb.GetActuatorInfoRequest{})
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get actuator info")
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 func (c *client) close() {
@@ -480,91 +488,125 @@ func newUnifiedInterceptor(config *retryConfig, tokenRefresher func(ctx context.
 	return ui
 }
 
-func (ui *unifiedInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		var lastErr error
-		interval := ui.initialInterval
-		reauthenticated := false
-
-		for attempt := 0; attempt < ui.maxAttempts; attempt++ {
-			if attempt > 0 {
-				// Check if context is cancelled before retrying
-				if ctx.Err() != nil {
-					return nil, ctx.Err()
-				}
-
-				// Wait before retry
-				timer := time.NewTimer(interval)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return nil, ctx.Err()
-				case <-timer.C:
-				}
-
-				// Exponential backoff
-				interval *= 2
-				if interval > ui.maxInterval {
-					interval = ui.maxInterval
-				}
-			}
-
-			// Add auth header
-			if req.Spec().IsClient {
-				if token := ui.tokenMgr.getToken(); token != "" {
-					req.Header().Set("Authorization", fmt.Sprintf("Bearer %s", token))
-				}
-			}
-
-			resp, err := next(ctx, req)
-			if err == nil {
-				return resp, nil
-			}
-
-			lastErr = err
-			code := connect.CodeOf(err)
-
-			// Handle authentication errors. A token the server rejects right after
-			// a refresh will keep being rejected, such as a static access token, so
-			// refresh at most once per request.
-			if code == connect.CodeUnauthenticated && ui.tokenRefresher != nil {
-				if reauthenticated {
-					return nil, &SignInError{who: ui.who, err: err}
-				}
-				reauthenticated = true
-				refreshErr := ui.reauthenticateOnce(ctx)
-				if refreshErr != nil {
-					return nil, &SignInError{who: ui.who, err: refreshErr}
-				}
-				// Don't count auth retry against attempt limit
-				attempt--
-				continue
-			}
-
-			// Check if error is retryable
-			if !isRetryableError(err) {
-				return nil, err
-			}
+// Intercept is the [connect.ClientInterceptor] that authenticates and retries
+// unary calls. The client calls no streaming method.
+func (ui *unifiedInterceptor) Intercept(next connect.ClientFunc) connect.ClientFunc {
+	return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
+		if spec.StreamType != connect.StreamTypeUnary {
+			return nil, connect.Errorf(connect.CodeUnimplemented, "%s streams, which this client does not support", spec.Procedure)
 		}
-
-		return nil, lastErr
+		return &retryStream{ui: ui, ctx: ctx, spec: spec, next: next}, nil
 	}
 }
 
-func (ui *unifiedInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return connect.StreamingClientFunc(func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
-		conn := next(ctx, spec)
-		if token := ui.tokenMgr.getToken(); token != "" {
-			conn.RequestHeader().Set("Authorization", fmt.Sprintf("Bearer %s", token))
-		}
-		return conn
-	})
+// retryStream holds a unary call's request until the caller reads the response,
+// so that each attempt can send it on a stream of its own.
+type retryStream struct {
+	ui      *unifiedInterceptor
+	ctx     context.Context
+	spec    connect.Spec
+	next    connect.ClientFunc
+	request any
 }
 
-func (*unifiedInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return connect.StreamingHandlerFunc(func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		return next(ctx, conn)
-	})
+func (*retryStream) SendHeaders() error { return nil }
+
+func (s *retryStream) Send(msg any) error {
+	s.request = msg
+	return nil
+}
+
+func (*retryStream) CloseSend() error { return nil }
+
+func (*retryStream) Close() error { return nil }
+
+func (s *retryStream) Receive(msg any) error {
+	ui, ctx := s.ui, s.ctx
+	var lastErr error
+	interval := ui.initialInterval
+	reauthenticated := false
+
+	for attempt := 0; attempt < ui.maxAttempts; attempt++ {
+		if attempt > 0 {
+			// Check if context is cancelled before retrying
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+
+			// Wait before retry
+			timer := time.NewTimer(interval)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+
+			// Exponential backoff
+			interval *= 2
+			if interval > ui.maxInterval {
+				interval = ui.maxInterval
+			}
+		}
+
+		err := s.attempt(msg)
+		if err == nil {
+			return nil
+		}
+
+		lastErr = err
+		code := connect.CodeOf(err)
+
+		// Handle authentication errors. A token the server rejects right after
+		// a refresh will keep being rejected, such as a static access token, so
+		// refresh at most once per request.
+		if code == connect.CodeUnauthenticated && ui.tokenRefresher != nil {
+			if reauthenticated {
+				return &SignInError{who: ui.who, err: err}
+			}
+			reauthenticated = true
+			refreshErr := ui.reauthenticateOnce(ctx)
+			if refreshErr != nil {
+				return &SignInError{who: ui.who, err: refreshErr}
+			}
+			// Don't count auth retry against attempt limit
+			attempt--
+			continue
+		}
+
+		// Check if error is retryable
+		if !isRetryableError(err) {
+			return err
+		}
+	}
+
+	return lastErr
+}
+
+// attempt makes the call once with the current token.
+func (s *retryStream) attempt(response any) (err error) {
+	token := s.ui.tokenMgr.getToken()
+	if info, ok := connect.CallInfoForClientContext(s.ctx); ok && token != "" {
+		info.RequestHeader().Set("Authorization", fmt.Sprintf("Bearer %s", token))
+	}
+	stream, err := s.next(s.ctx, s.spec)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := stream.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+	// Send reports io.EOF when the server already ended the call, and Receive
+	// then returns the server's error.
+	if err := stream.Send(s.request); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if err := stream.CloseSend(); err != nil {
+		return err
+	}
+	return stream.Receive(response)
 }
 
 func (ui *unifiedInterceptor) reauthenticateOnce(ctx context.Context) error {

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -90,10 +90,10 @@ func TestSendEmailLoginCodeBudgetsEverySender(t *testing.T) {
 	workspaceName := common.FormatWorkspace(workspaceID)
 	spendSendBudget(ctx, t, stores)
 
-	_, err = service.SendEmailLoginCode(ctx, connect.NewRequest(&v1pb.SendEmailLoginCodeRequest{
+	_, err = service.SendEmailLoginCode(ctx, &v1pb.SendEmailLoginCodeRequest{
 		Email:     "stranger@elsewhere.example",
 		Workspace: &workspaceName,
-	}))
+	})
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err),
 		"naming a workspace must not escape the deployment budget")
 }
@@ -107,7 +107,7 @@ func TestSendEmailLoginCodeBudgetsWorkspacelessSends(t *testing.T) {
 	service := newBudgetTestService(t, stores)
 
 	send := func(email string) error {
-		_, err := service.SendEmailLoginCode(ctx, connect.NewRequest(&v1pb.SendEmailLoginCodeRequest{Email: email}))
+		_, err := service.SendEmailLoginCode(ctx, &v1pb.SendEmailLoginCodeRequest{Email: email})
 		return err
 	}
 
@@ -132,7 +132,7 @@ func TestSendEmailLoginCodeBudgetKeepsExistingCode(t *testing.T) {
 	service := newBudgetTestService(t, stores)
 
 	send := func(email string) error {
-		_, err := service.SendEmailLoginCode(ctx, connect.NewRequest(&v1pb.SendEmailLoginCodeRequest{Email: email}))
+		_, err := service.SendEmailLoginCode(ctx, &v1pb.SendEmailLoginCodeRequest{Email: email})
 		return err
 	}
 

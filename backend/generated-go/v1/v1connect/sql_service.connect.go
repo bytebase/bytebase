@@ -5,303 +5,376 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// SQLServiceName is the fully-qualified name of the SQLService service.
 	SQLServiceName = "bytebase.v1.SQLService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// SQLServiceQueryProcedure is the fully-qualified name of the SQLService's Query RPC.
+	// SQLServiceQueryProcedure is the procedure name of the SQLService's Query RPC.
 	SQLServiceQueryProcedure = "/bytebase.v1.SQLService/Query"
-	// SQLServiceAdminExecuteProcedure is the fully-qualified name of the SQLService's AdminExecute RPC.
+	// SQLServiceAdminExecuteProcedure is the procedure name of the SQLService's AdminExecute RPC.
 	SQLServiceAdminExecuteProcedure = "/bytebase.v1.SQLService/AdminExecute"
-	// SQLServiceSearchQueryHistoriesProcedure is the fully-qualified name of the SQLService's
+	// SQLServiceSearchQueryHistoriesProcedure is the procedure name of the SQLService's
 	// SearchQueryHistories RPC.
 	SQLServiceSearchQueryHistoriesProcedure = "/bytebase.v1.SQLService/SearchQueryHistories"
-	// SQLServiceListQueryHistoriesProcedure is the fully-qualified name of the SQLService's
+	// SQLServiceListQueryHistoriesProcedure is the procedure name of the SQLService's
 	// ListQueryHistories RPC.
 	SQLServiceListQueryHistoriesProcedure = "/bytebase.v1.SQLService/ListQueryHistories"
-	// SQLServiceGetQueryHistoryProcedure is the fully-qualified name of the SQLService's
-	// GetQueryHistory RPC.
+	// SQLServiceGetQueryHistoryProcedure is the procedure name of the SQLService's GetQueryHistory RPC.
 	SQLServiceGetQueryHistoryProcedure = "/bytebase.v1.SQLService/GetQueryHistory"
-	// SQLServiceExportProcedure is the fully-qualified name of the SQLService's Export RPC.
+	// SQLServiceExportProcedure is the procedure name of the SQLService's Export RPC.
 	SQLServiceExportProcedure = "/bytebase.v1.SQLService/Export"
+)
+
+var (
+	sQLServiceQuerySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_sql_service_proto.Services().ByName("SQLService").Methods().ByName("Query"),
+			Procedure:  SQLServiceQueryProcedure,
+		}
+	})
+	sQLServiceAdminExecuteSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeBidi,
+			Schema:     v1.File_v1_sql_service_proto.Services().ByName("SQLService").Methods().ByName("AdminExecute"),
+			Procedure:  SQLServiceAdminExecuteProcedure,
+		}
+	})
+	sQLServiceSearchQueryHistoriesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_sql_service_proto.Services().ByName("SQLService").Methods().ByName("SearchQueryHistories"),
+			Procedure:  SQLServiceSearchQueryHistoriesProcedure,
+		}
+	})
+	sQLServiceListQueryHistoriesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_sql_service_proto.Services().ByName("SQLService").Methods().ByName("ListQueryHistories"),
+			Procedure:  SQLServiceListQueryHistoriesProcedure,
+		}
+	})
+	sQLServiceGetQueryHistorySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_sql_service_proto.Services().ByName("SQLService").Methods().ByName("GetQueryHistory"),
+			Procedure:  SQLServiceGetQueryHistoryProcedure,
+		}
+	})
+	sQLServiceExportSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_sql_service_proto.Services().ByName("SQLService").Methods().ByName("Export"),
+			Procedure:  SQLServiceExportProcedure,
+		}
+	})
 )
 
 // SQLServiceClient is a client for the bytebase.v1.SQLService service.
 type SQLServiceClient interface {
 	// Executes a read-only SQL query against a database.
 	// Permissions required: bb.databases.get
-	Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error)
+	Query(context.Context, *v1.QueryRequest) (*v1.QueryResponse, error)
 	// Executes SQL with admin privileges via streaming connection.
 	// Permissions required: bb.sql.admin
-	AdminExecute(context.Context) *connect.BidiStreamForClient[v1.AdminExecuteRequest, v1.AdminExecuteResponse]
+	AdminExecute(context.Context) (SQLServiceAdminExecuteClientStream, error)
 	// Deprecated: use QueryHistoryService.SearchQueryHistories instead.
 	// Delegating alias kept for upgrade transition; will be removed in a future release.
 	// No HTTP binding: the REST route is served by QueryHistoryService.
 	// Permissions required: None (only returns caller's own query histories)
 	//
 	// Deprecated: do not use.
-	SearchQueryHistories(context.Context, *connect.Request[v1.SearchQueryHistoriesRequest]) (*connect.Response[v1.SearchQueryHistoriesResponse], error)
+	SearchQueryHistories(context.Context, *v1.SearchQueryHistoriesRequest) (*v1.SearchQueryHistoriesResponse, error)
 	// Deprecated: use QueryHistoryService.ListQueryHistories instead.
 	// Delegating alias kept for upgrade transition; will be removed in a future release.
 	// No HTTP binding: the REST route is served by QueryHistoryService.
 	// Permissions required: bb.queryHistories.list
 	//
 	// Deprecated: do not use.
-	ListQueryHistories(context.Context, *connect.Request[v1.ListQueryHistoriesRequest]) (*connect.Response[v1.ListQueryHistoriesResponse], error)
+	ListQueryHistories(context.Context, *v1.ListQueryHistoriesRequest) (*v1.ListQueryHistoriesResponse, error)
 	// Deprecated: use QueryHistoryService.GetQueryHistory instead.
 	// Delegating alias kept for upgrade transition; will be removed in a future release.
 	// No HTTP binding: the REST route is served by QueryHistoryService.
 	// Permissions required: None (only returns the caller's own query history)
 	//
 	// Deprecated: do not use.
-	GetQueryHistory(context.Context, *connect.Request[v1.GetQueryHistoryRequest]) (*connect.Response[v1.QueryHistory], error)
+	GetQueryHistory(context.Context, *v1.GetQueryHistoryRequest) (*v1.QueryHistory, error)
 	// Exports query results to a file format.
 	// Permissions required: bb.databases.get, and bb.sql.export on the data the statement reads.
 	// An active access grant with export=true for the statement satisfies bb.sql.export on its target databases.
-	Export(context.Context, *connect.Request[v1.ExportRequest]) (*connect.Response[v1.ExportResponse], error)
+	Export(context.Context, *v1.ExportRequest) (*v1.ExportResponse, error)
 }
 
-// NewSQLServiceClient constructs a client for the bytebase.v1.SQLService service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
-// connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewSQLServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) SQLServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	sQLServiceMethods := v1.File_v1_sql_service_proto.Services().ByName("SQLService").Methods()
-	return &sQLServiceClient{
-		query: connect.NewClient[v1.QueryRequest, v1.QueryResponse](
-			httpClient,
-			baseURL+SQLServiceQueryProcedure,
-			connect.WithSchema(sQLServiceMethods.ByName("Query")),
-			connect.WithClientOptions(opts...),
-		),
-		adminExecute: connect.NewClient[v1.AdminExecuteRequest, v1.AdminExecuteResponse](
-			httpClient,
-			baseURL+SQLServiceAdminExecuteProcedure,
-			connect.WithSchema(sQLServiceMethods.ByName("AdminExecute")),
-			connect.WithClientOptions(opts...),
-		),
-		searchQueryHistories: connect.NewClient[v1.SearchQueryHistoriesRequest, v1.SearchQueryHistoriesResponse](
-			httpClient,
-			baseURL+SQLServiceSearchQueryHistoriesProcedure,
-			connect.WithSchema(sQLServiceMethods.ByName("SearchQueryHistories")),
-			connect.WithClientOptions(opts...),
-		),
-		listQueryHistories: connect.NewClient[v1.ListQueryHistoriesRequest, v1.ListQueryHistoriesResponse](
-			httpClient,
-			baseURL+SQLServiceListQueryHistoriesProcedure,
-			connect.WithSchema(sQLServiceMethods.ByName("ListQueryHistories")),
-			connect.WithClientOptions(opts...),
-		),
-		getQueryHistory: connect.NewClient[v1.GetQueryHistoryRequest, v1.QueryHistory](
-			httpClient,
-			baseURL+SQLServiceGetQueryHistoryProcedure,
-			connect.WithSchema(sQLServiceMethods.ByName("GetQueryHistory")),
-			connect.WithClientOptions(opts...),
-		),
-		export: connect.NewClient[v1.ExportRequest, v1.ExportResponse](
-			httpClient,
-			baseURL+SQLServiceExportProcedure,
-			connect.WithSchema(sQLServiceMethods.ByName("Export")),
-			connect.WithClientOptions(opts...),
-		),
+// NewSQLServiceClient constructs a client for the bytebase.v1.SQLService service. Multiple service
+// clients may share a single connect.Client.
+func NewSQLServiceClient(client *connect.Client) SQLServiceClient {
+	return &sQLServiceClient{client: client}
+}
+
+// SQLServiceAdminExecuteClientStream is the client stream for the SQLService's AdminExecute RPC.
+type SQLServiceAdminExecuteClientStream struct {
+	stream connect.ClientStream
+}
+
+// SendHeaders opens the stream and flushes the request headers without a message. The first Send or
+// Receive does this implicitly.
+func (s SQLServiceAdminExecuteClientStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a request message to the server.
+func (s SQLServiceAdminExecuteClientStream) Send(req *v1.AdminExecuteRequest) error {
+	return s.stream.Send(req)
+}
+
+// CloseSend closes the request side of the stream.
+func (s SQLServiceAdminExecuteClientStream) CloseSend() error {
+	return s.stream.CloseSend()
+}
+
+// Receive returns the next response message from the server.
+func (s SQLServiceAdminExecuteClientStream) Receive() (*v1.AdminExecuteResponse, error) {
+	var res v1.AdminExecuteResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
 	}
+	return &res, nil
 }
 
-// sQLServiceClient implements SQLServiceClient.
-type sQLServiceClient struct {
-	query                *connect.Client[v1.QueryRequest, v1.QueryResponse]
-	adminExecute         *connect.Client[v1.AdminExecuteRequest, v1.AdminExecuteResponse]
-	searchQueryHistories *connect.Client[v1.SearchQueryHistoriesRequest, v1.SearchQueryHistoriesResponse]
-	listQueryHistories   *connect.Client[v1.ListQueryHistoriesRequest, v1.ListQueryHistoriesResponse]
-	getQueryHistory      *connect.Client[v1.GetQueryHistoryRequest, v1.QueryHistory]
-	export               *connect.Client[v1.ExportRequest, v1.ExportResponse]
-}
-
-// Query calls bytebase.v1.SQLService.Query.
-func (c *sQLServiceClient) Query(ctx context.Context, req *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error) {
-	return c.query.CallUnary(ctx, req)
-}
-
-// AdminExecute calls bytebase.v1.SQLService.AdminExecute.
-func (c *sQLServiceClient) AdminExecute(ctx context.Context) *connect.BidiStreamForClient[v1.AdminExecuteRequest, v1.AdminExecuteResponse] {
-	return c.adminExecute.CallBidiStream(ctx)
-}
-
-// SearchQueryHistories calls bytebase.v1.SQLService.SearchQueryHistories.
-//
-// Deprecated: do not use.
-func (c *sQLServiceClient) SearchQueryHistories(ctx context.Context, req *connect.Request[v1.SearchQueryHistoriesRequest]) (*connect.Response[v1.SearchQueryHistoriesResponse], error) {
-	return c.searchQueryHistories.CallUnary(ctx, req)
-}
-
-// ListQueryHistories calls bytebase.v1.SQLService.ListQueryHistories.
-//
-// Deprecated: do not use.
-func (c *sQLServiceClient) ListQueryHistories(ctx context.Context, req *connect.Request[v1.ListQueryHistoriesRequest]) (*connect.Response[v1.ListQueryHistoriesResponse], error) {
-	return c.listQueryHistories.CallUnary(ctx, req)
-}
-
-// GetQueryHistory calls bytebase.v1.SQLService.GetQueryHistory.
-//
-// Deprecated: do not use.
-func (c *sQLServiceClient) GetQueryHistory(ctx context.Context, req *connect.Request[v1.GetQueryHistoryRequest]) (*connect.Response[v1.QueryHistory], error) {
-	return c.getQueryHistory.CallUnary(ctx, req)
-}
-
-// Export calls bytebase.v1.SQLService.Export.
-func (c *sQLServiceClient) Export(ctx context.Context, req *connect.Request[v1.ExportRequest]) (*connect.Response[v1.ExportResponse], error) {
-	return c.export.CallUnary(ctx, req)
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s SQLServiceAdminExecuteClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // SQLServiceHandler is an implementation of the bytebase.v1.SQLService service.
 type SQLServiceHandler interface {
 	// Executes a read-only SQL query against a database.
 	// Permissions required: bb.databases.get
-	Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error)
+	Query(context.Context, *v1.QueryRequest) (*v1.QueryResponse, error)
 	// Executes SQL with admin privileges via streaming connection.
 	// Permissions required: bb.sql.admin
-	AdminExecute(context.Context, *connect.BidiStream[v1.AdminExecuteRequest, v1.AdminExecuteResponse]) error
+	AdminExecute(context.Context, SQLServiceAdminExecuteServerStream) error
 	// Deprecated: use QueryHistoryService.SearchQueryHistories instead.
 	// Delegating alias kept for upgrade transition; will be removed in a future release.
 	// No HTTP binding: the REST route is served by QueryHistoryService.
 	// Permissions required: None (only returns caller's own query histories)
 	//
 	// Deprecated: do not use.
-	SearchQueryHistories(context.Context, *connect.Request[v1.SearchQueryHistoriesRequest]) (*connect.Response[v1.SearchQueryHistoriesResponse], error)
+	SearchQueryHistories(context.Context, *v1.SearchQueryHistoriesRequest) (*v1.SearchQueryHistoriesResponse, error)
 	// Deprecated: use QueryHistoryService.ListQueryHistories instead.
 	// Delegating alias kept for upgrade transition; will be removed in a future release.
 	// No HTTP binding: the REST route is served by QueryHistoryService.
 	// Permissions required: bb.queryHistories.list
 	//
 	// Deprecated: do not use.
-	ListQueryHistories(context.Context, *connect.Request[v1.ListQueryHistoriesRequest]) (*connect.Response[v1.ListQueryHistoriesResponse], error)
+	ListQueryHistories(context.Context, *v1.ListQueryHistoriesRequest) (*v1.ListQueryHistoriesResponse, error)
 	// Deprecated: use QueryHistoryService.GetQueryHistory instead.
 	// Delegating alias kept for upgrade transition; will be removed in a future release.
 	// No HTTP binding: the REST route is served by QueryHistoryService.
 	// Permissions required: None (only returns the caller's own query history)
 	//
 	// Deprecated: do not use.
-	GetQueryHistory(context.Context, *connect.Request[v1.GetQueryHistoryRequest]) (*connect.Response[v1.QueryHistory], error)
+	GetQueryHistory(context.Context, *v1.GetQueryHistoryRequest) (*v1.QueryHistory, error)
 	// Exports query results to a file format.
 	// Permissions required: bb.databases.get, and bb.sql.export on the data the statement reads.
 	// An active access grant with export=true for the statement satisfies bb.sql.export on its target databases.
-	Export(context.Context, *connect.Request[v1.ExportRequest]) (*connect.Response[v1.ExportResponse], error)
+	Export(context.Context, *v1.ExportRequest) (*v1.ExportResponse, error)
 }
 
-// NewSQLServiceHandler builds an HTTP handler from the service implementation. It returns the path
-// on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewSQLServiceHandler(svc SQLServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	sQLServiceMethods := v1.File_v1_sql_service_proto.Services().ByName("SQLService").Methods()
-	sQLServiceQueryHandler := connect.NewUnaryHandler(
-		SQLServiceQueryProcedure,
-		svc.Query,
-		connect.WithSchema(sQLServiceMethods.ByName("Query")),
-		connect.WithHandlerOptions(opts...),
+// RegisterSQLServiceHandler registers svc as the bytebase.v1.SQLService implementation on server.
+func RegisterSQLServiceHandler(server *connect.Server, svc SQLServiceHandler) {
+	adapter := sQLServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: sQLServiceQuerySpec(), Handler: adapter.query},
+		connect.Method{Spec: sQLServiceAdminExecuteSpec(), Handler: adapter.adminExecute},
+		connect.Method{Spec: sQLServiceSearchQueryHistoriesSpec(), Handler: adapter.searchQueryHistories},
+		connect.Method{Spec: sQLServiceListQueryHistoriesSpec(), Handler: adapter.listQueryHistories},
+		connect.Method{Spec: sQLServiceGetQueryHistorySpec(), Handler: adapter.getQueryHistory},
+		connect.Method{Spec: sQLServiceExportSpec(), Handler: adapter.export},
 	)
-	sQLServiceAdminExecuteHandler := connect.NewBidiStreamHandler(
-		SQLServiceAdminExecuteProcedure,
-		svc.AdminExecute,
-		connect.WithSchema(sQLServiceMethods.ByName("AdminExecute")),
-		connect.WithHandlerOptions(opts...),
-	)
-	sQLServiceSearchQueryHistoriesHandler := connect.NewUnaryHandler(
-		SQLServiceSearchQueryHistoriesProcedure,
-		svc.SearchQueryHistories,
-		connect.WithSchema(sQLServiceMethods.ByName("SearchQueryHistories")),
-		connect.WithHandlerOptions(opts...),
-	)
-	sQLServiceListQueryHistoriesHandler := connect.NewUnaryHandler(
-		SQLServiceListQueryHistoriesProcedure,
-		svc.ListQueryHistories,
-		connect.WithSchema(sQLServiceMethods.ByName("ListQueryHistories")),
-		connect.WithHandlerOptions(opts...),
-	)
-	sQLServiceGetQueryHistoryHandler := connect.NewUnaryHandler(
-		SQLServiceGetQueryHistoryProcedure,
-		svc.GetQueryHistory,
-		connect.WithSchema(sQLServiceMethods.ByName("GetQueryHistory")),
-		connect.WithHandlerOptions(opts...),
-	)
-	sQLServiceExportHandler := connect.NewUnaryHandler(
-		SQLServiceExportProcedure,
-		svc.Export,
-		connect.WithSchema(sQLServiceMethods.ByName("Export")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.SQLService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case SQLServiceQueryProcedure:
-			sQLServiceQueryHandler.ServeHTTP(w, r)
-		case SQLServiceAdminExecuteProcedure:
-			sQLServiceAdminExecuteHandler.ServeHTTP(w, r)
-		case SQLServiceSearchQueryHistoriesProcedure:
-			sQLServiceSearchQueryHistoriesHandler.ServeHTTP(w, r)
-		case SQLServiceListQueryHistoriesProcedure:
-			sQLServiceListQueryHistoriesHandler.ServeHTTP(w, r)
-		case SQLServiceGetQueryHistoryProcedure:
-			sQLServiceGetQueryHistoryHandler.ServeHTTP(w, r)
-		case SQLServiceExportProcedure:
-			sQLServiceExportHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
+}
+
+// SQLServiceAdminExecuteServerStream is the server stream for the SQLService's AdminExecute RPC.
+type SQLServiceAdminExecuteServerStream struct {
+	stream connect.ServerStream
+}
+
+// Receive returns the next request message from the client.
+func (s SQLServiceAdminExecuteServerStream) Receive() (*v1.AdminExecuteRequest, error) {
+	var req v1.AdminExecuteRequest
+	if err := s.stream.Receive(&req); err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s SQLServiceAdminExecuteServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s SQLServiceAdminExecuteServerStream) Send(res *v1.AdminExecuteResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedSQLServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSQLServiceHandler struct{}
 
-func (UnimplementedSQLServiceHandler) Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SQLService.Query is not implemented"))
+func (UnimplementedSQLServiceHandler) Query(context.Context, *v1.QueryRequest) (*v1.QueryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SQLService.Query is not implemented")
 }
 
-func (UnimplementedSQLServiceHandler) AdminExecute(context.Context, *connect.BidiStream[v1.AdminExecuteRequest, v1.AdminExecuteResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SQLService.AdminExecute is not implemented"))
+func (UnimplementedSQLServiceHandler) AdminExecute(context.Context, SQLServiceAdminExecuteServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SQLService.AdminExecute is not implemented")
 }
 
-func (UnimplementedSQLServiceHandler) SearchQueryHistories(context.Context, *connect.Request[v1.SearchQueryHistoriesRequest]) (*connect.Response[v1.SearchQueryHistoriesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SQLService.SearchQueryHistories is not implemented"))
+func (UnimplementedSQLServiceHandler) SearchQueryHistories(context.Context, *v1.SearchQueryHistoriesRequest) (*v1.SearchQueryHistoriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SQLService.SearchQueryHistories is not implemented")
 }
 
-func (UnimplementedSQLServiceHandler) ListQueryHistories(context.Context, *connect.Request[v1.ListQueryHistoriesRequest]) (*connect.Response[v1.ListQueryHistoriesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SQLService.ListQueryHistories is not implemented"))
+func (UnimplementedSQLServiceHandler) ListQueryHistories(context.Context, *v1.ListQueryHistoriesRequest) (*v1.ListQueryHistoriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SQLService.ListQueryHistories is not implemented")
 }
 
-func (UnimplementedSQLServiceHandler) GetQueryHistory(context.Context, *connect.Request[v1.GetQueryHistoryRequest]) (*connect.Response[v1.QueryHistory], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SQLService.GetQueryHistory is not implemented"))
+func (UnimplementedSQLServiceHandler) GetQueryHistory(context.Context, *v1.GetQueryHistoryRequest) (*v1.QueryHistory, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SQLService.GetQueryHistory is not implemented")
 }
 
-func (UnimplementedSQLServiceHandler) Export(context.Context, *connect.Request[v1.ExportRequest]) (*connect.Response[v1.ExportResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.SQLService.Export is not implemented"))
+func (UnimplementedSQLServiceHandler) Export(context.Context, *v1.ExportRequest) (*v1.ExportResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.SQLService.Export is not implemented")
+}
+
+type sQLServiceClient struct {
+	client *connect.Client
+}
+
+func (c *sQLServiceClient) Query(ctx context.Context, req *v1.QueryRequest) (*v1.QueryResponse, error) {
+	var res v1.QueryResponse
+	if err := c.client.CallUnary(ctx, sQLServiceQuerySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sQLServiceClient) AdminExecute(ctx context.Context) (SQLServiceAdminExecuteClientStream, error) {
+	stream, err := c.client.CallClientStream(ctx, sQLServiceAdminExecuteSpec())
+	if err != nil {
+		return SQLServiceAdminExecuteClientStream{}, err
+	}
+	return SQLServiceAdminExecuteClientStream{stream: stream}, nil
+}
+
+func (c *sQLServiceClient) SearchQueryHistories(ctx context.Context, req *v1.SearchQueryHistoriesRequest) (*v1.SearchQueryHistoriesResponse, error) {
+	var res v1.SearchQueryHistoriesResponse
+	if err := c.client.CallUnary(ctx, sQLServiceSearchQueryHistoriesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sQLServiceClient) ListQueryHistories(ctx context.Context, req *v1.ListQueryHistoriesRequest) (*v1.ListQueryHistoriesResponse, error) {
+	var res v1.ListQueryHistoriesResponse
+	if err := c.client.CallUnary(ctx, sQLServiceListQueryHistoriesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sQLServiceClient) GetQueryHistory(ctx context.Context, req *v1.GetQueryHistoryRequest) (*v1.QueryHistory, error) {
+	var res v1.QueryHistory
+	if err := c.client.CallUnary(ctx, sQLServiceGetQueryHistorySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sQLServiceClient) Export(ctx context.Context, req *v1.ExportRequest) (*v1.ExportResponse, error) {
+	var res v1.ExportResponse
+	if err := c.client.CallUnary(ctx, sQLServiceExportSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type sQLServiceHandler struct{ svc SQLServiceHandler }
+
+func (h sQLServiceHandler) query(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.QueryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Query(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sQLServiceHandler) adminExecute(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	return h.svc.AdminExecute(ctx, SQLServiceAdminExecuteServerStream{stream: stream})
+}
+
+func (h sQLServiceHandler) searchQueryHistories(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchQueryHistoriesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchQueryHistories(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sQLServiceHandler) listQueryHistories(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListQueryHistoriesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListQueryHistories(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sQLServiceHandler) getQueryHistory(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetQueryHistoryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetQueryHistory(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sQLServiceHandler) export(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ExportRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Export(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

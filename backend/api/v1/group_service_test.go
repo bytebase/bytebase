@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -71,28 +71,28 @@ func TestSearchGroups(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			resp, err := service.SearchGroups(as(tc.caller), connect.NewRequest(&v1pb.SearchGroupsRequest{Filter: tc.filter, PageSize: 100}))
+			resp, err := service.SearchGroups(as(tc.caller), &v1pb.SearchGroupsRequest{Filter: tc.filter, PageSize: 100})
 			require.NoError(t, err)
-			require.Equal(t, tc.want, titles(resp.Msg.Groups))
-			require.Empty(t, resp.Msg.NextPageToken)
+			require.Equal(t, tc.want, titles(resp.Groups))
+			require.Empty(t, resp.NextPageToken)
 		})
 	}
 
 	t.Run("a member's pages hold only readable groups and stay full", func(t *testing.T) {
 		t.Parallel()
-		first, err := service.SearchGroups(as("dev@example.com"), connect.NewRequest(&v1pb.SearchGroupsRequest{PageSize: 1}))
+		first, err := service.SearchGroups(as("dev@example.com"), &v1pb.SearchGroupsRequest{PageSize: 1})
 		require.NoError(t, err)
-		require.Equal(t, []string{"Dev"}, titles(first.Msg.Groups))
-		require.NotEmpty(t, first.Msg.NextPageToken)
-		second, err := service.SearchGroups(as("dev@example.com"), connect.NewRequest(&v1pb.SearchGroupsRequest{PageSize: 1, PageToken: first.Msg.NextPageToken}))
+		require.Equal(t, []string{"Dev"}, titles(first.Groups))
+		require.NotEmpty(t, first.NextPageToken)
+		second, err := service.SearchGroups(as("dev@example.com"), &v1pb.SearchGroupsRequest{PageSize: 1, PageToken: first.NextPageToken})
 		require.NoError(t, err)
-		require.Equal(t, []string{"No email"}, titles(second.Msg.Groups))
-		require.Empty(t, second.Msg.NextPageToken)
+		require.Equal(t, []string{"No email"}, titles(second.Groups))
+		require.Empty(t, second.NextPageToken)
 	})
 
 	t.Run("an invalid filter is the request's error", func(t *testing.T) {
 		t.Parallel()
-		_, err := service.SearchGroups(as("reader@example.com"), connect.NewRequest(&v1pb.SearchGroupsRequest{Filter: `name in ["dev@example.com"]`}))
+		_, err := service.SearchGroups(as("reader@example.com"), &v1pb.SearchGroupsRequest{Filter: `name in ["dev@example.com"]`})
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	})
 }
@@ -145,7 +145,7 @@ func TestBatchGetGroups(t *testing.T) {
 		callerCtx = common.WithSetPermissionDenied(callerCtx, func() { denied = true })
 		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: tc.caller})
 		before := groupLoads()
-		resp, err := service.BatchGetGroups(callerCtx, connect.NewRequest(&v1pb.BatchGetGroupsRequest{Names: tc.names}))
+		resp, err := service.BatchGetGroups(callerCtx, &v1pb.BatchGetGroupsRequest{Names: tc.names})
 		require.Equal(t, 1, groupLoads()-before, "%s: the groups are read in one query", tc.name)
 		require.Equal(t, tc.denied, denied, tc.name)
 		if tc.want == nil {
@@ -155,7 +155,7 @@ func TestBatchGetGroups(t *testing.T) {
 		}
 		require.NoError(t, err, tc.name)
 		var titles []string
-		for _, group := range resp.Msg.Groups {
+		for _, group := range resp.Groups {
 			titles = append(titles, group.Title)
 		}
 		require.Equal(t, tc.want, titles, tc.name)

@@ -5,61 +5,123 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// AuthServiceName is the fully-qualified name of the AuthService service.
 	AuthServiceName = "bytebase.v1.AuthService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// AuthServiceGetAuthenticationInfoProcedure is the fully-qualified name of the AuthService's
+	// AuthServiceGetAuthenticationInfoProcedure is the procedure name of the AuthService's
 	// GetAuthenticationInfo RPC.
 	AuthServiceGetAuthenticationInfoProcedure = "/bytebase.v1.AuthService/GetAuthenticationInfo"
-	// AuthServiceLoginProcedure is the fully-qualified name of the AuthService's Login RPC.
+	// AuthServiceLoginProcedure is the procedure name of the AuthService's Login RPC.
 	AuthServiceLoginProcedure = "/bytebase.v1.AuthService/Login"
-	// AuthServiceLogoutProcedure is the fully-qualified name of the AuthService's Logout RPC.
+	// AuthServiceLogoutProcedure is the procedure name of the AuthService's Logout RPC.
 	AuthServiceLogoutProcedure = "/bytebase.v1.AuthService/Logout"
-	// AuthServiceExchangeTokenProcedure is the fully-qualified name of the AuthService's ExchangeToken
-	// RPC.
+	// AuthServiceExchangeTokenProcedure is the procedure name of the AuthService's ExchangeToken RPC.
 	AuthServiceExchangeTokenProcedure = "/bytebase.v1.AuthService/ExchangeToken"
-	// AuthServiceSignupProcedure is the fully-qualified name of the AuthService's Signup RPC.
+	// AuthServiceSignupProcedure is the procedure name of the AuthService's Signup RPC.
 	AuthServiceSignupProcedure = "/bytebase.v1.AuthService/Signup"
-	// AuthServiceRefreshProcedure is the fully-qualified name of the AuthService's Refresh RPC.
+	// AuthServiceRefreshProcedure is the procedure name of the AuthService's Refresh RPC.
 	AuthServiceRefreshProcedure = "/bytebase.v1.AuthService/Refresh"
-	// AuthServiceSwitchWorkspaceProcedure is the fully-qualified name of the AuthService's
-	// SwitchWorkspace RPC.
+	// AuthServiceSwitchWorkspaceProcedure is the procedure name of the AuthService's SwitchWorkspace
+	// RPC.
 	AuthServiceSwitchWorkspaceProcedure = "/bytebase.v1.AuthService/SwitchWorkspace"
-	// AuthServiceRequestPasswordResetProcedure is the fully-qualified name of the AuthService's
+	// AuthServiceRequestPasswordResetProcedure is the procedure name of the AuthService's
 	// RequestPasswordReset RPC.
 	AuthServiceRequestPasswordResetProcedure = "/bytebase.v1.AuthService/RequestPasswordReset"
-	// AuthServiceResetPasswordProcedure is the fully-qualified name of the AuthService's ResetPassword
-	// RPC.
+	// AuthServiceResetPasswordProcedure is the procedure name of the AuthService's ResetPassword RPC.
 	AuthServiceResetPasswordProcedure = "/bytebase.v1.AuthService/ResetPassword"
-	// AuthServiceSendEmailLoginCodeProcedure is the fully-qualified name of the AuthService's
+	// AuthServiceSendEmailLoginCodeProcedure is the procedure name of the AuthService's
 	// SendEmailLoginCode RPC.
 	AuthServiceSendEmailLoginCodeProcedure = "/bytebase.v1.AuthService/SendEmailLoginCode"
+)
+
+var (
+	authServiceGetAuthenticationInfoSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods().ByName("GetAuthenticationInfo"),
+			Procedure:  AuthServiceGetAuthenticationInfoProcedure,
+		}
+	})
+	authServiceLoginSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods().ByName("Login"),
+			Procedure:  AuthServiceLoginProcedure,
+		}
+	})
+	authServiceLogoutSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods().ByName("Logout"),
+			Procedure:  AuthServiceLogoutProcedure,
+		}
+	})
+	authServiceExchangeTokenSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods().ByName("ExchangeToken"),
+			Procedure:  AuthServiceExchangeTokenProcedure,
+		}
+	})
+	authServiceSignupSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods().ByName("Signup"),
+			Procedure:  AuthServiceSignupProcedure,
+		}
+	})
+	authServiceRefreshSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods().ByName("Refresh"),
+			Procedure:  AuthServiceRefreshProcedure,
+		}
+	})
+	authServiceSwitchWorkspaceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods().ByName("SwitchWorkspace"),
+			Procedure:  AuthServiceSwitchWorkspaceProcedure,
+		}
+	})
+	authServiceRequestPasswordResetSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods().ByName("RequestPasswordReset"),
+			Procedure:  AuthServiceRequestPasswordResetProcedure,
+		}
+	})
+	authServiceResetPasswordSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods().ByName("ResetPassword"),
+			Procedure:  AuthServiceResetPasswordProcedure,
+		}
+	})
+	authServiceSendEmailLoginCodeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods().ByName("SendEmailLoginCode"),
+			Procedure:  AuthServiceSendEmailLoginCodeProcedure,
+		}
+	})
 )
 
 // AuthServiceClient is a client for the bytebase.v1.AuthService service.
@@ -67,181 +129,49 @@ type AuthServiceClient interface {
 	// Gets everything the login page renders: the sign-in restrictions and the
 	// identity providers it offers.
 	// Permissions required: None
-	GetAuthenticationInfo(context.Context, *connect.Request[v1.GetAuthenticationInfoRequest]) (*connect.Response[v1.AuthenticationInfo], error)
+	GetAuthenticationInfo(context.Context, *v1.GetAuthenticationInfoRequest) (*v1.AuthenticationInfo, error)
 	// Authenticates a user and returns access tokens.
 	// Permissions required: None
-	Login(context.Context, *connect.Request[v1.LoginRequest]) (*connect.Response[v1.LoginResponse], error)
+	Login(context.Context, *v1.LoginRequest) (*v1.LoginResponse, error)
 	// Logs out the current user session.
 	// Permissions required: None
-	Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[emptypb.Empty], error)
+	Logout(context.Context, *v1.LogoutRequest) (*emptypb.Empty, error)
 	// Exchanges an external OIDC token for a Bytebase access token.
 	// Used by CI/CD pipelines with Workload Identity Federation.
 	// Permissions required: None (validates via OIDC token)
-	ExchangeToken(context.Context, *connect.Request[v1.ExchangeTokenRequest]) (*connect.Response[v1.ExchangeTokenResponse], error)
+	ExchangeToken(context.Context, *v1.ExchangeTokenRequest) (*v1.ExchangeTokenResponse, error)
 	// Registers a new user account. Creates a principal and assigns a workspace:
 	// - If the user's email was pre-invited to a workspace, joins that workspace.
 	// - Otherwise, creates a new workspace with the user as admin.
 	// Returns access tokens so the user is logged in immediately after signup.
-	Signup(context.Context, *connect.Request[v1.SignupRequest]) (*connect.Response[v1.LoginResponse], error)
+	Signup(context.Context, *v1.SignupRequest) (*v1.LoginResponse, error)
 	// Refreshes the access token using the refresh token cookie.
 	// Permissions required: None (validates via refresh token cookie)
-	Refresh(context.Context, *connect.Request[v1.RefreshRequest]) (*connect.Response[v1.RefreshResponse], error)
+	Refresh(context.Context, *v1.RefreshRequest) (*v1.RefreshResponse, error)
 	// Switches the current user's active workspace and issues new tokens.
 	// The user must be a member of the target workspace.
-	SwitchWorkspace(context.Context, *connect.Request[v1.SwitchWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error)
+	SwitchWorkspace(context.Context, *v1.SwitchWorkspaceRequest) (*v1.LoginResponse, error)
 	// Requests a password reset email for the given email address.
 	// Always returns success to avoid leaking whether the email exists.
 	// Requires the workspace's SMTP mail delivery setting; without it the
 	// recovery route is an admin password reset.
 	// Permissions required: None
-	RequestPasswordReset(context.Context, *connect.Request[v1.RequestPasswordResetRequest]) (*connect.Response[emptypb.Empty], error)
+	RequestPasswordReset(context.Context, *v1.RequestPasswordResetRequest) (*emptypb.Empty, error)
 	// Resets the user's password using a password reset token from email.
 	// Permissions required: None (validates via token)
-	ResetPassword(context.Context, *connect.Request[v1.ResetPasswordRequest]) (*connect.Response[emptypb.Empty], error)
+	ResetPassword(context.Context, *v1.ResetPasswordRequest) (*emptypb.Empty, error)
 	// Sends a 6-digit verification code to the email for login/signup.
 	// Always returns success (no email enumeration). Enforces 60-sec resend cooldown.
 	// The signed-in counterpart is UserService.RequestReauthCode; LOGIN and
 	// REAUTH codes are not interchangeable.
 	// Permissions required: None
-	SendEmailLoginCode(context.Context, *connect.Request[v1.SendEmailLoginCodeRequest]) (*connect.Response[emptypb.Empty], error)
+	SendEmailLoginCode(context.Context, *v1.SendEmailLoginCodeRequest) (*emptypb.Empty, error)
 }
 
-// NewAuthServiceClient constructs a client for the bytebase.v1.AuthService service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
-// connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) AuthServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	authServiceMethods := v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods()
-	return &authServiceClient{
-		getAuthenticationInfo: connect.NewClient[v1.GetAuthenticationInfoRequest, v1.AuthenticationInfo](
-			httpClient,
-			baseURL+AuthServiceGetAuthenticationInfoProcedure,
-			connect.WithSchema(authServiceMethods.ByName("GetAuthenticationInfo")),
-			connect.WithClientOptions(opts...),
-		),
-		login: connect.NewClient[v1.LoginRequest, v1.LoginResponse](
-			httpClient,
-			baseURL+AuthServiceLoginProcedure,
-			connect.WithSchema(authServiceMethods.ByName("Login")),
-			connect.WithClientOptions(opts...),
-		),
-		logout: connect.NewClient[v1.LogoutRequest, emptypb.Empty](
-			httpClient,
-			baseURL+AuthServiceLogoutProcedure,
-			connect.WithSchema(authServiceMethods.ByName("Logout")),
-			connect.WithClientOptions(opts...),
-		),
-		exchangeToken: connect.NewClient[v1.ExchangeTokenRequest, v1.ExchangeTokenResponse](
-			httpClient,
-			baseURL+AuthServiceExchangeTokenProcedure,
-			connect.WithSchema(authServiceMethods.ByName("ExchangeToken")),
-			connect.WithClientOptions(opts...),
-		),
-		signup: connect.NewClient[v1.SignupRequest, v1.LoginResponse](
-			httpClient,
-			baseURL+AuthServiceSignupProcedure,
-			connect.WithSchema(authServiceMethods.ByName("Signup")),
-			connect.WithClientOptions(opts...),
-		),
-		refresh: connect.NewClient[v1.RefreshRequest, v1.RefreshResponse](
-			httpClient,
-			baseURL+AuthServiceRefreshProcedure,
-			connect.WithSchema(authServiceMethods.ByName("Refresh")),
-			connect.WithClientOptions(opts...),
-		),
-		switchWorkspace: connect.NewClient[v1.SwitchWorkspaceRequest, v1.LoginResponse](
-			httpClient,
-			baseURL+AuthServiceSwitchWorkspaceProcedure,
-			connect.WithSchema(authServiceMethods.ByName("SwitchWorkspace")),
-			connect.WithClientOptions(opts...),
-		),
-		requestPasswordReset: connect.NewClient[v1.RequestPasswordResetRequest, emptypb.Empty](
-			httpClient,
-			baseURL+AuthServiceRequestPasswordResetProcedure,
-			connect.WithSchema(authServiceMethods.ByName("RequestPasswordReset")),
-			connect.WithClientOptions(opts...),
-		),
-		resetPassword: connect.NewClient[v1.ResetPasswordRequest, emptypb.Empty](
-			httpClient,
-			baseURL+AuthServiceResetPasswordProcedure,
-			connect.WithSchema(authServiceMethods.ByName("ResetPassword")),
-			connect.WithClientOptions(opts...),
-		),
-		sendEmailLoginCode: connect.NewClient[v1.SendEmailLoginCodeRequest, emptypb.Empty](
-			httpClient,
-			baseURL+AuthServiceSendEmailLoginCodeProcedure,
-			connect.WithSchema(authServiceMethods.ByName("SendEmailLoginCode")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// authServiceClient implements AuthServiceClient.
-type authServiceClient struct {
-	getAuthenticationInfo *connect.Client[v1.GetAuthenticationInfoRequest, v1.AuthenticationInfo]
-	login                 *connect.Client[v1.LoginRequest, v1.LoginResponse]
-	logout                *connect.Client[v1.LogoutRequest, emptypb.Empty]
-	exchangeToken         *connect.Client[v1.ExchangeTokenRequest, v1.ExchangeTokenResponse]
-	signup                *connect.Client[v1.SignupRequest, v1.LoginResponse]
-	refresh               *connect.Client[v1.RefreshRequest, v1.RefreshResponse]
-	switchWorkspace       *connect.Client[v1.SwitchWorkspaceRequest, v1.LoginResponse]
-	requestPasswordReset  *connect.Client[v1.RequestPasswordResetRequest, emptypb.Empty]
-	resetPassword         *connect.Client[v1.ResetPasswordRequest, emptypb.Empty]
-	sendEmailLoginCode    *connect.Client[v1.SendEmailLoginCodeRequest, emptypb.Empty]
-}
-
-// GetAuthenticationInfo calls bytebase.v1.AuthService.GetAuthenticationInfo.
-func (c *authServiceClient) GetAuthenticationInfo(ctx context.Context, req *connect.Request[v1.GetAuthenticationInfoRequest]) (*connect.Response[v1.AuthenticationInfo], error) {
-	return c.getAuthenticationInfo.CallUnary(ctx, req)
-}
-
-// Login calls bytebase.v1.AuthService.Login.
-func (c *authServiceClient) Login(ctx context.Context, req *connect.Request[v1.LoginRequest]) (*connect.Response[v1.LoginResponse], error) {
-	return c.login.CallUnary(ctx, req)
-}
-
-// Logout calls bytebase.v1.AuthService.Logout.
-func (c *authServiceClient) Logout(ctx context.Context, req *connect.Request[v1.LogoutRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.logout.CallUnary(ctx, req)
-}
-
-// ExchangeToken calls bytebase.v1.AuthService.ExchangeToken.
-func (c *authServiceClient) ExchangeToken(ctx context.Context, req *connect.Request[v1.ExchangeTokenRequest]) (*connect.Response[v1.ExchangeTokenResponse], error) {
-	return c.exchangeToken.CallUnary(ctx, req)
-}
-
-// Signup calls bytebase.v1.AuthService.Signup.
-func (c *authServiceClient) Signup(ctx context.Context, req *connect.Request[v1.SignupRequest]) (*connect.Response[v1.LoginResponse], error) {
-	return c.signup.CallUnary(ctx, req)
-}
-
-// Refresh calls bytebase.v1.AuthService.Refresh.
-func (c *authServiceClient) Refresh(ctx context.Context, req *connect.Request[v1.RefreshRequest]) (*connect.Response[v1.RefreshResponse], error) {
-	return c.refresh.CallUnary(ctx, req)
-}
-
-// SwitchWorkspace calls bytebase.v1.AuthService.SwitchWorkspace.
-func (c *authServiceClient) SwitchWorkspace(ctx context.Context, req *connect.Request[v1.SwitchWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error) {
-	return c.switchWorkspace.CallUnary(ctx, req)
-}
-
-// RequestPasswordReset calls bytebase.v1.AuthService.RequestPasswordReset.
-func (c *authServiceClient) RequestPasswordReset(ctx context.Context, req *connect.Request[v1.RequestPasswordResetRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.requestPasswordReset.CallUnary(ctx, req)
-}
-
-// ResetPassword calls bytebase.v1.AuthService.ResetPassword.
-func (c *authServiceClient) ResetPassword(ctx context.Context, req *connect.Request[v1.ResetPasswordRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.resetPassword.CallUnary(ctx, req)
-}
-
-// SendEmailLoginCode calls bytebase.v1.AuthService.SendEmailLoginCode.
-func (c *authServiceClient) SendEmailLoginCode(ctx context.Context, req *connect.Request[v1.SendEmailLoginCodeRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.sendEmailLoginCode.CallUnary(ctx, req)
+// NewAuthServiceClient constructs a client for the bytebase.v1.AuthService service. Multiple
+// service clients may share a single connect.Client.
+func NewAuthServiceClient(client *connect.Client) AuthServiceClient {
+	return &authServiceClient{client: client}
 }
 
 // AuthServiceHandler is an implementation of the bytebase.v1.AuthService service.
@@ -249,179 +179,307 @@ type AuthServiceHandler interface {
 	// Gets everything the login page renders: the sign-in restrictions and the
 	// identity providers it offers.
 	// Permissions required: None
-	GetAuthenticationInfo(context.Context, *connect.Request[v1.GetAuthenticationInfoRequest]) (*connect.Response[v1.AuthenticationInfo], error)
+	GetAuthenticationInfo(context.Context, *v1.GetAuthenticationInfoRequest) (*v1.AuthenticationInfo, error)
 	// Authenticates a user and returns access tokens.
 	// Permissions required: None
-	Login(context.Context, *connect.Request[v1.LoginRequest]) (*connect.Response[v1.LoginResponse], error)
+	Login(context.Context, *v1.LoginRequest) (*v1.LoginResponse, error)
 	// Logs out the current user session.
 	// Permissions required: None
-	Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[emptypb.Empty], error)
+	Logout(context.Context, *v1.LogoutRequest) (*emptypb.Empty, error)
 	// Exchanges an external OIDC token for a Bytebase access token.
 	// Used by CI/CD pipelines with Workload Identity Federation.
 	// Permissions required: None (validates via OIDC token)
-	ExchangeToken(context.Context, *connect.Request[v1.ExchangeTokenRequest]) (*connect.Response[v1.ExchangeTokenResponse], error)
+	ExchangeToken(context.Context, *v1.ExchangeTokenRequest) (*v1.ExchangeTokenResponse, error)
 	// Registers a new user account. Creates a principal and assigns a workspace:
 	// - If the user's email was pre-invited to a workspace, joins that workspace.
 	// - Otherwise, creates a new workspace with the user as admin.
 	// Returns access tokens so the user is logged in immediately after signup.
-	Signup(context.Context, *connect.Request[v1.SignupRequest]) (*connect.Response[v1.LoginResponse], error)
+	Signup(context.Context, *v1.SignupRequest) (*v1.LoginResponse, error)
 	// Refreshes the access token using the refresh token cookie.
 	// Permissions required: None (validates via refresh token cookie)
-	Refresh(context.Context, *connect.Request[v1.RefreshRequest]) (*connect.Response[v1.RefreshResponse], error)
+	Refresh(context.Context, *v1.RefreshRequest) (*v1.RefreshResponse, error)
 	// Switches the current user's active workspace and issues new tokens.
 	// The user must be a member of the target workspace.
-	SwitchWorkspace(context.Context, *connect.Request[v1.SwitchWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error)
+	SwitchWorkspace(context.Context, *v1.SwitchWorkspaceRequest) (*v1.LoginResponse, error)
 	// Requests a password reset email for the given email address.
 	// Always returns success to avoid leaking whether the email exists.
 	// Requires the workspace's SMTP mail delivery setting; without it the
 	// recovery route is an admin password reset.
 	// Permissions required: None
-	RequestPasswordReset(context.Context, *connect.Request[v1.RequestPasswordResetRequest]) (*connect.Response[emptypb.Empty], error)
+	RequestPasswordReset(context.Context, *v1.RequestPasswordResetRequest) (*emptypb.Empty, error)
 	// Resets the user's password using a password reset token from email.
 	// Permissions required: None (validates via token)
-	ResetPassword(context.Context, *connect.Request[v1.ResetPasswordRequest]) (*connect.Response[emptypb.Empty], error)
+	ResetPassword(context.Context, *v1.ResetPasswordRequest) (*emptypb.Empty, error)
 	// Sends a 6-digit verification code to the email for login/signup.
 	// Always returns success (no email enumeration). Enforces 60-sec resend cooldown.
 	// The signed-in counterpart is UserService.RequestReauthCode; LOGIN and
 	// REAUTH codes are not interchangeable.
 	// Permissions required: None
-	SendEmailLoginCode(context.Context, *connect.Request[v1.SendEmailLoginCodeRequest]) (*connect.Response[emptypb.Empty], error)
+	SendEmailLoginCode(context.Context, *v1.SendEmailLoginCodeRequest) (*emptypb.Empty, error)
 }
 
-// NewAuthServiceHandler builds an HTTP handler from the service implementation. It returns the path
-// on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	authServiceMethods := v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods()
-	authServiceGetAuthenticationInfoHandler := connect.NewUnaryHandler(
-		AuthServiceGetAuthenticationInfoProcedure,
-		svc.GetAuthenticationInfo,
-		connect.WithSchema(authServiceMethods.ByName("GetAuthenticationInfo")),
-		connect.WithHandlerOptions(opts...),
+// RegisterAuthServiceHandler registers svc as the bytebase.v1.AuthService implementation on server.
+func RegisterAuthServiceHandler(server *connect.Server, svc AuthServiceHandler) {
+	adapter := authServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: authServiceGetAuthenticationInfoSpec(), Handler: adapter.getAuthenticationInfo},
+		connect.Method{Spec: authServiceLoginSpec(), Handler: adapter.login},
+		connect.Method{Spec: authServiceLogoutSpec(), Handler: adapter.logout},
+		connect.Method{Spec: authServiceExchangeTokenSpec(), Handler: adapter.exchangeToken},
+		connect.Method{Spec: authServiceSignupSpec(), Handler: adapter.signup},
+		connect.Method{Spec: authServiceRefreshSpec(), Handler: adapter.refresh},
+		connect.Method{Spec: authServiceSwitchWorkspaceSpec(), Handler: adapter.switchWorkspace},
+		connect.Method{Spec: authServiceRequestPasswordResetSpec(), Handler: adapter.requestPasswordReset},
+		connect.Method{Spec: authServiceResetPasswordSpec(), Handler: adapter.resetPassword},
+		connect.Method{Spec: authServiceSendEmailLoginCodeSpec(), Handler: adapter.sendEmailLoginCode},
 	)
-	authServiceLoginHandler := connect.NewUnaryHandler(
-		AuthServiceLoginProcedure,
-		svc.Login,
-		connect.WithSchema(authServiceMethods.ByName("Login")),
-		connect.WithHandlerOptions(opts...),
-	)
-	authServiceLogoutHandler := connect.NewUnaryHandler(
-		AuthServiceLogoutProcedure,
-		svc.Logout,
-		connect.WithSchema(authServiceMethods.ByName("Logout")),
-		connect.WithHandlerOptions(opts...),
-	)
-	authServiceExchangeTokenHandler := connect.NewUnaryHandler(
-		AuthServiceExchangeTokenProcedure,
-		svc.ExchangeToken,
-		connect.WithSchema(authServiceMethods.ByName("ExchangeToken")),
-		connect.WithHandlerOptions(opts...),
-	)
-	authServiceSignupHandler := connect.NewUnaryHandler(
-		AuthServiceSignupProcedure,
-		svc.Signup,
-		connect.WithSchema(authServiceMethods.ByName("Signup")),
-		connect.WithHandlerOptions(opts...),
-	)
-	authServiceRefreshHandler := connect.NewUnaryHandler(
-		AuthServiceRefreshProcedure,
-		svc.Refresh,
-		connect.WithSchema(authServiceMethods.ByName("Refresh")),
-		connect.WithHandlerOptions(opts...),
-	)
-	authServiceSwitchWorkspaceHandler := connect.NewUnaryHandler(
-		AuthServiceSwitchWorkspaceProcedure,
-		svc.SwitchWorkspace,
-		connect.WithSchema(authServiceMethods.ByName("SwitchWorkspace")),
-		connect.WithHandlerOptions(opts...),
-	)
-	authServiceRequestPasswordResetHandler := connect.NewUnaryHandler(
-		AuthServiceRequestPasswordResetProcedure,
-		svc.RequestPasswordReset,
-		connect.WithSchema(authServiceMethods.ByName("RequestPasswordReset")),
-		connect.WithHandlerOptions(opts...),
-	)
-	authServiceResetPasswordHandler := connect.NewUnaryHandler(
-		AuthServiceResetPasswordProcedure,
-		svc.ResetPassword,
-		connect.WithSchema(authServiceMethods.ByName("ResetPassword")),
-		connect.WithHandlerOptions(opts...),
-	)
-	authServiceSendEmailLoginCodeHandler := connect.NewUnaryHandler(
-		AuthServiceSendEmailLoginCodeProcedure,
-		svc.SendEmailLoginCode,
-		connect.WithSchema(authServiceMethods.ByName("SendEmailLoginCode")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.AuthService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case AuthServiceGetAuthenticationInfoProcedure:
-			authServiceGetAuthenticationInfoHandler.ServeHTTP(w, r)
-		case AuthServiceLoginProcedure:
-			authServiceLoginHandler.ServeHTTP(w, r)
-		case AuthServiceLogoutProcedure:
-			authServiceLogoutHandler.ServeHTTP(w, r)
-		case AuthServiceExchangeTokenProcedure:
-			authServiceExchangeTokenHandler.ServeHTTP(w, r)
-		case AuthServiceSignupProcedure:
-			authServiceSignupHandler.ServeHTTP(w, r)
-		case AuthServiceRefreshProcedure:
-			authServiceRefreshHandler.ServeHTTP(w, r)
-		case AuthServiceSwitchWorkspaceProcedure:
-			authServiceSwitchWorkspaceHandler.ServeHTTP(w, r)
-		case AuthServiceRequestPasswordResetProcedure:
-			authServiceRequestPasswordResetHandler.ServeHTTP(w, r)
-		case AuthServiceResetPasswordProcedure:
-			authServiceResetPasswordHandler.ServeHTTP(w, r)
-		case AuthServiceSendEmailLoginCodeProcedure:
-			authServiceSendEmailLoginCodeHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedAuthServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAuthServiceHandler struct{}
 
-func (UnimplementedAuthServiceHandler) GetAuthenticationInfo(context.Context, *connect.Request[v1.GetAuthenticationInfoRequest]) (*connect.Response[v1.AuthenticationInfo], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuthService.GetAuthenticationInfo is not implemented"))
+func (UnimplementedAuthServiceHandler) GetAuthenticationInfo(context.Context, *v1.GetAuthenticationInfoRequest) (*v1.AuthenticationInfo, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.GetAuthenticationInfo is not implemented")
 }
 
-func (UnimplementedAuthServiceHandler) Login(context.Context, *connect.Request[v1.LoginRequest]) (*connect.Response[v1.LoginResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuthService.Login is not implemented"))
+func (UnimplementedAuthServiceHandler) Login(context.Context, *v1.LoginRequest) (*v1.LoginResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.Login is not implemented")
 }
 
-func (UnimplementedAuthServiceHandler) Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuthService.Logout is not implemented"))
+func (UnimplementedAuthServiceHandler) Logout(context.Context, *v1.LogoutRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.Logout is not implemented")
 }
 
-func (UnimplementedAuthServiceHandler) ExchangeToken(context.Context, *connect.Request[v1.ExchangeTokenRequest]) (*connect.Response[v1.ExchangeTokenResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuthService.ExchangeToken is not implemented"))
+func (UnimplementedAuthServiceHandler) ExchangeToken(context.Context, *v1.ExchangeTokenRequest) (*v1.ExchangeTokenResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.ExchangeToken is not implemented")
 }
 
-func (UnimplementedAuthServiceHandler) Signup(context.Context, *connect.Request[v1.SignupRequest]) (*connect.Response[v1.LoginResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuthService.Signup is not implemented"))
+func (UnimplementedAuthServiceHandler) Signup(context.Context, *v1.SignupRequest) (*v1.LoginResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.Signup is not implemented")
 }
 
-func (UnimplementedAuthServiceHandler) Refresh(context.Context, *connect.Request[v1.RefreshRequest]) (*connect.Response[v1.RefreshResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuthService.Refresh is not implemented"))
+func (UnimplementedAuthServiceHandler) Refresh(context.Context, *v1.RefreshRequest) (*v1.RefreshResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.Refresh is not implemented")
 }
 
-func (UnimplementedAuthServiceHandler) SwitchWorkspace(context.Context, *connect.Request[v1.SwitchWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuthService.SwitchWorkspace is not implemented"))
+func (UnimplementedAuthServiceHandler) SwitchWorkspace(context.Context, *v1.SwitchWorkspaceRequest) (*v1.LoginResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.SwitchWorkspace is not implemented")
 }
 
-func (UnimplementedAuthServiceHandler) RequestPasswordReset(context.Context, *connect.Request[v1.RequestPasswordResetRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuthService.RequestPasswordReset is not implemented"))
+func (UnimplementedAuthServiceHandler) RequestPasswordReset(context.Context, *v1.RequestPasswordResetRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.RequestPasswordReset is not implemented")
 }
 
-func (UnimplementedAuthServiceHandler) ResetPassword(context.Context, *connect.Request[v1.ResetPasswordRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuthService.ResetPassword is not implemented"))
+func (UnimplementedAuthServiceHandler) ResetPassword(context.Context, *v1.ResetPasswordRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.ResetPassword is not implemented")
 }
 
-func (UnimplementedAuthServiceHandler) SendEmailLoginCode(context.Context, *connect.Request[v1.SendEmailLoginCodeRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AuthService.SendEmailLoginCode is not implemented"))
+func (UnimplementedAuthServiceHandler) SendEmailLoginCode(context.Context, *v1.SendEmailLoginCodeRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.SendEmailLoginCode is not implemented")
+}
+
+type authServiceClient struct {
+	client *connect.Client
+}
+
+func (c *authServiceClient) GetAuthenticationInfo(ctx context.Context, req *v1.GetAuthenticationInfoRequest) (*v1.AuthenticationInfo, error) {
+	var res v1.AuthenticationInfo
+	if err := c.client.CallUnary(ctx, authServiceGetAuthenticationInfoSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *authServiceClient) Login(ctx context.Context, req *v1.LoginRequest) (*v1.LoginResponse, error) {
+	var res v1.LoginResponse
+	if err := c.client.CallUnary(ctx, authServiceLoginSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *authServiceClient) Logout(ctx context.Context, req *v1.LogoutRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, authServiceLogoutSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *authServiceClient) ExchangeToken(ctx context.Context, req *v1.ExchangeTokenRequest) (*v1.ExchangeTokenResponse, error) {
+	var res v1.ExchangeTokenResponse
+	if err := c.client.CallUnary(ctx, authServiceExchangeTokenSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *authServiceClient) Signup(ctx context.Context, req *v1.SignupRequest) (*v1.LoginResponse, error) {
+	var res v1.LoginResponse
+	if err := c.client.CallUnary(ctx, authServiceSignupSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *authServiceClient) Refresh(ctx context.Context, req *v1.RefreshRequest) (*v1.RefreshResponse, error) {
+	var res v1.RefreshResponse
+	if err := c.client.CallUnary(ctx, authServiceRefreshSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *authServiceClient) SwitchWorkspace(ctx context.Context, req *v1.SwitchWorkspaceRequest) (*v1.LoginResponse, error) {
+	var res v1.LoginResponse
+	if err := c.client.CallUnary(ctx, authServiceSwitchWorkspaceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *authServiceClient) RequestPasswordReset(ctx context.Context, req *v1.RequestPasswordResetRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, authServiceRequestPasswordResetSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *authServiceClient) ResetPassword(ctx context.Context, req *v1.ResetPasswordRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, authServiceResetPasswordSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *authServiceClient) SendEmailLoginCode(ctx context.Context, req *v1.SendEmailLoginCodeRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, authServiceSendEmailLoginCodeSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type authServiceHandler struct{ svc AuthServiceHandler }
+
+func (h authServiceHandler) getAuthenticationInfo(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetAuthenticationInfoRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetAuthenticationInfo(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h authServiceHandler) login(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.LoginRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Login(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h authServiceHandler) logout(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.LogoutRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Logout(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h authServiceHandler) exchangeToken(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ExchangeTokenRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ExchangeToken(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h authServiceHandler) signup(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SignupRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Signup(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h authServiceHandler) refresh(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RefreshRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Refresh(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h authServiceHandler) switchWorkspace(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SwitchWorkspaceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SwitchWorkspace(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h authServiceHandler) requestPasswordReset(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RequestPasswordResetRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RequestPasswordReset(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h authServiceHandler) resetPassword(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ResetPasswordRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ResetPassword(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h authServiceHandler) sendEmailLoginCode(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SendEmailLoginCodeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SendEmailLoginCode(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

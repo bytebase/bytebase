@@ -5,177 +5,182 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// QueryHistoryServiceName is the fully-qualified name of the QueryHistoryService service.
 	QueryHistoryServiceName = "bytebase.v1.QueryHistoryService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// QueryHistoryServiceSearchQueryHistoriesProcedure is the fully-qualified name of the
+	// QueryHistoryServiceSearchQueryHistoriesProcedure is the procedure name of the
 	// QueryHistoryService's SearchQueryHistories RPC.
 	QueryHistoryServiceSearchQueryHistoriesProcedure = "/bytebase.v1.QueryHistoryService/SearchQueryHistories"
-	// QueryHistoryServiceListQueryHistoriesProcedure is the fully-qualified name of the
-	// QueryHistoryService's ListQueryHistories RPC.
+	// QueryHistoryServiceListQueryHistoriesProcedure is the procedure name of the QueryHistoryService's
+	// ListQueryHistories RPC.
 	QueryHistoryServiceListQueryHistoriesProcedure = "/bytebase.v1.QueryHistoryService/ListQueryHistories"
-	// QueryHistoryServiceGetQueryHistoryProcedure is the fully-qualified name of the
-	// QueryHistoryService's GetQueryHistory RPC.
+	// QueryHistoryServiceGetQueryHistoryProcedure is the procedure name of the QueryHistoryService's
+	// GetQueryHistory RPC.
 	QueryHistoryServiceGetQueryHistoryProcedure = "/bytebase.v1.QueryHistoryService/GetQueryHistory"
+)
+
+var (
+	queryHistoryServiceSearchQueryHistoriesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_query_history_service_proto.Services().ByName("QueryHistoryService").Methods().ByName("SearchQueryHistories"),
+			Procedure:  QueryHistoryServiceSearchQueryHistoriesProcedure,
+		}
+	})
+	queryHistoryServiceListQueryHistoriesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_query_history_service_proto.Services().ByName("QueryHistoryService").Methods().ByName("ListQueryHistories"),
+			Procedure:  QueryHistoryServiceListQueryHistoriesProcedure,
+		}
+	})
+	queryHistoryServiceGetQueryHistorySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_query_history_service_proto.Services().ByName("QueryHistoryService").Methods().ByName("GetQueryHistory"),
+			Procedure:  QueryHistoryServiceGetQueryHistoryProcedure,
+		}
+	})
 )
 
 // QueryHistoryServiceClient is a client for the bytebase.v1.QueryHistoryService service.
 type QueryHistoryServiceClient interface {
 	// SearchQueryHistories searches query histories for the caller.
 	// Permissions required: None (only returns caller's own query histories)
-	SearchQueryHistories(context.Context, *connect.Request[v1.SearchQueryHistoriesRequest]) (*connect.Response[v1.SearchQueryHistoriesResponse], error)
+	SearchQueryHistories(context.Context, *v1.SearchQueryHistoriesRequest) (*v1.SearchQueryHistoriesResponse, error)
 	// ListQueryHistories lists query histories of all users in a project.
 	// Results are ordered by create time descending (newest first).
 	// Permissions required: bb.queryHistories.list
-	ListQueryHistories(context.Context, *connect.Request[v1.ListQueryHistoriesRequest]) (*connect.Response[v1.ListQueryHistoriesResponse], error)
+	ListQueryHistories(context.Context, *v1.ListQueryHistoriesRequest) (*v1.ListQueryHistoriesResponse, error)
 	// GetQueryHistory gets a single query history for the caller.
 	// Permissions required: None (only returns the caller's own query history)
-	GetQueryHistory(context.Context, *connect.Request[v1.GetQueryHistoryRequest]) (*connect.Response[v1.QueryHistory], error)
+	GetQueryHistory(context.Context, *v1.GetQueryHistoryRequest) (*v1.QueryHistory, error)
 }
 
 // NewQueryHistoryServiceClient constructs a client for the bytebase.v1.QueryHistoryService service.
-// By default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped
-// responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewQueryHistoryServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) QueryHistoryServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	queryHistoryServiceMethods := v1.File_v1_query_history_service_proto.Services().ByName("QueryHistoryService").Methods()
-	return &queryHistoryServiceClient{
-		searchQueryHistories: connect.NewClient[v1.SearchQueryHistoriesRequest, v1.SearchQueryHistoriesResponse](
-			httpClient,
-			baseURL+QueryHistoryServiceSearchQueryHistoriesProcedure,
-			connect.WithSchema(queryHistoryServiceMethods.ByName("SearchQueryHistories")),
-			connect.WithClientOptions(opts...),
-		),
-		listQueryHistories: connect.NewClient[v1.ListQueryHistoriesRequest, v1.ListQueryHistoriesResponse](
-			httpClient,
-			baseURL+QueryHistoryServiceListQueryHistoriesProcedure,
-			connect.WithSchema(queryHistoryServiceMethods.ByName("ListQueryHistories")),
-			connect.WithClientOptions(opts...),
-		),
-		getQueryHistory: connect.NewClient[v1.GetQueryHistoryRequest, v1.QueryHistory](
-			httpClient,
-			baseURL+QueryHistoryServiceGetQueryHistoryProcedure,
-			connect.WithSchema(queryHistoryServiceMethods.ByName("GetQueryHistory")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// queryHistoryServiceClient implements QueryHistoryServiceClient.
-type queryHistoryServiceClient struct {
-	searchQueryHistories *connect.Client[v1.SearchQueryHistoriesRequest, v1.SearchQueryHistoriesResponse]
-	listQueryHistories   *connect.Client[v1.ListQueryHistoriesRequest, v1.ListQueryHistoriesResponse]
-	getQueryHistory      *connect.Client[v1.GetQueryHistoryRequest, v1.QueryHistory]
-}
-
-// SearchQueryHistories calls bytebase.v1.QueryHistoryService.SearchQueryHistories.
-func (c *queryHistoryServiceClient) SearchQueryHistories(ctx context.Context, req *connect.Request[v1.SearchQueryHistoriesRequest]) (*connect.Response[v1.SearchQueryHistoriesResponse], error) {
-	return c.searchQueryHistories.CallUnary(ctx, req)
-}
-
-// ListQueryHistories calls bytebase.v1.QueryHistoryService.ListQueryHistories.
-func (c *queryHistoryServiceClient) ListQueryHistories(ctx context.Context, req *connect.Request[v1.ListQueryHistoriesRequest]) (*connect.Response[v1.ListQueryHistoriesResponse], error) {
-	return c.listQueryHistories.CallUnary(ctx, req)
-}
-
-// GetQueryHistory calls bytebase.v1.QueryHistoryService.GetQueryHistory.
-func (c *queryHistoryServiceClient) GetQueryHistory(ctx context.Context, req *connect.Request[v1.GetQueryHistoryRequest]) (*connect.Response[v1.QueryHistory], error) {
-	return c.getQueryHistory.CallUnary(ctx, req)
+// Multiple service clients may share a single connect.Client.
+func NewQueryHistoryServiceClient(client *connect.Client) QueryHistoryServiceClient {
+	return &queryHistoryServiceClient{client: client}
 }
 
 // QueryHistoryServiceHandler is an implementation of the bytebase.v1.QueryHistoryService service.
 type QueryHistoryServiceHandler interface {
 	// SearchQueryHistories searches query histories for the caller.
 	// Permissions required: None (only returns caller's own query histories)
-	SearchQueryHistories(context.Context, *connect.Request[v1.SearchQueryHistoriesRequest]) (*connect.Response[v1.SearchQueryHistoriesResponse], error)
+	SearchQueryHistories(context.Context, *v1.SearchQueryHistoriesRequest) (*v1.SearchQueryHistoriesResponse, error)
 	// ListQueryHistories lists query histories of all users in a project.
 	// Results are ordered by create time descending (newest first).
 	// Permissions required: bb.queryHistories.list
-	ListQueryHistories(context.Context, *connect.Request[v1.ListQueryHistoriesRequest]) (*connect.Response[v1.ListQueryHistoriesResponse], error)
+	ListQueryHistories(context.Context, *v1.ListQueryHistoriesRequest) (*v1.ListQueryHistoriesResponse, error)
 	// GetQueryHistory gets a single query history for the caller.
 	// Permissions required: None (only returns the caller's own query history)
-	GetQueryHistory(context.Context, *connect.Request[v1.GetQueryHistoryRequest]) (*connect.Response[v1.QueryHistory], error)
+	GetQueryHistory(context.Context, *v1.GetQueryHistoryRequest) (*v1.QueryHistory, error)
 }
 
-// NewQueryHistoryServiceHandler builds an HTTP handler from the service implementation. It returns
-// the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewQueryHistoryServiceHandler(svc QueryHistoryServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	queryHistoryServiceMethods := v1.File_v1_query_history_service_proto.Services().ByName("QueryHistoryService").Methods()
-	queryHistoryServiceSearchQueryHistoriesHandler := connect.NewUnaryHandler(
-		QueryHistoryServiceSearchQueryHistoriesProcedure,
-		svc.SearchQueryHistories,
-		connect.WithSchema(queryHistoryServiceMethods.ByName("SearchQueryHistories")),
-		connect.WithHandlerOptions(opts...),
+// RegisterQueryHistoryServiceHandler registers svc as the bytebase.v1.QueryHistoryService
+// implementation on server.
+func RegisterQueryHistoryServiceHandler(server *connect.Server, svc QueryHistoryServiceHandler) {
+	adapter := queryHistoryServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: queryHistoryServiceSearchQueryHistoriesSpec(), Handler: adapter.searchQueryHistories},
+		connect.Method{Spec: queryHistoryServiceListQueryHistoriesSpec(), Handler: adapter.listQueryHistories},
+		connect.Method{Spec: queryHistoryServiceGetQueryHistorySpec(), Handler: adapter.getQueryHistory},
 	)
-	queryHistoryServiceListQueryHistoriesHandler := connect.NewUnaryHandler(
-		QueryHistoryServiceListQueryHistoriesProcedure,
-		svc.ListQueryHistories,
-		connect.WithSchema(queryHistoryServiceMethods.ByName("ListQueryHistories")),
-		connect.WithHandlerOptions(opts...),
-	)
-	queryHistoryServiceGetQueryHistoryHandler := connect.NewUnaryHandler(
-		QueryHistoryServiceGetQueryHistoryProcedure,
-		svc.GetQueryHistory,
-		connect.WithSchema(queryHistoryServiceMethods.ByName("GetQueryHistory")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.QueryHistoryService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case QueryHistoryServiceSearchQueryHistoriesProcedure:
-			queryHistoryServiceSearchQueryHistoriesHandler.ServeHTTP(w, r)
-		case QueryHistoryServiceListQueryHistoriesProcedure:
-			queryHistoryServiceListQueryHistoriesHandler.ServeHTTP(w, r)
-		case QueryHistoryServiceGetQueryHistoryProcedure:
-			queryHistoryServiceGetQueryHistoryHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedQueryHistoryServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedQueryHistoryServiceHandler struct{}
 
-func (UnimplementedQueryHistoryServiceHandler) SearchQueryHistories(context.Context, *connect.Request[v1.SearchQueryHistoriesRequest]) (*connect.Response[v1.SearchQueryHistoriesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.QueryHistoryService.SearchQueryHistories is not implemented"))
+func (UnimplementedQueryHistoryServiceHandler) SearchQueryHistories(context.Context, *v1.SearchQueryHistoriesRequest) (*v1.SearchQueryHistoriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.QueryHistoryService.SearchQueryHistories is not implemented")
 }
 
-func (UnimplementedQueryHistoryServiceHandler) ListQueryHistories(context.Context, *connect.Request[v1.ListQueryHistoriesRequest]) (*connect.Response[v1.ListQueryHistoriesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.QueryHistoryService.ListQueryHistories is not implemented"))
+func (UnimplementedQueryHistoryServiceHandler) ListQueryHistories(context.Context, *v1.ListQueryHistoriesRequest) (*v1.ListQueryHistoriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.QueryHistoryService.ListQueryHistories is not implemented")
 }
 
-func (UnimplementedQueryHistoryServiceHandler) GetQueryHistory(context.Context, *connect.Request[v1.GetQueryHistoryRequest]) (*connect.Response[v1.QueryHistory], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.QueryHistoryService.GetQueryHistory is not implemented"))
+func (UnimplementedQueryHistoryServiceHandler) GetQueryHistory(context.Context, *v1.GetQueryHistoryRequest) (*v1.QueryHistory, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.QueryHistoryService.GetQueryHistory is not implemented")
+}
+
+type queryHistoryServiceClient struct {
+	client *connect.Client
+}
+
+func (c *queryHistoryServiceClient) SearchQueryHistories(ctx context.Context, req *v1.SearchQueryHistoriesRequest) (*v1.SearchQueryHistoriesResponse, error) {
+	var res v1.SearchQueryHistoriesResponse
+	if err := c.client.CallUnary(ctx, queryHistoryServiceSearchQueryHistoriesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *queryHistoryServiceClient) ListQueryHistories(ctx context.Context, req *v1.ListQueryHistoriesRequest) (*v1.ListQueryHistoriesResponse, error) {
+	var res v1.ListQueryHistoriesResponse
+	if err := c.client.CallUnary(ctx, queryHistoryServiceListQueryHistoriesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *queryHistoryServiceClient) GetQueryHistory(ctx context.Context, req *v1.GetQueryHistoryRequest) (*v1.QueryHistory, error) {
+	var res v1.QueryHistory
+	if err := c.client.CallUnary(ctx, queryHistoryServiceGetQueryHistorySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type queryHistoryServiceHandler struct{ svc QueryHistoryServiceHandler }
+
+func (h queryHistoryServiceHandler) searchQueryHistories(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchQueryHistoriesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchQueryHistories(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h queryHistoryServiceHandler) listQueryHistories(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListQueryHistoriesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListQueryHistories(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h queryHistoryServiceHandler) getQueryHistory(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetQueryHistoryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetQueryHistory(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

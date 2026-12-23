@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -39,17 +39,17 @@ func TestCloudIdentityProviders(t *testing.T) {
 	}
 	createWorkspaceWithProvider(t, stores, "cloud")
 	global := globalSSOSignupRequest(t, stores, "member@example.com")
-	list := connect.NewRequest(&v1pb.ListIdentityProvidersRequest{Parent: "workspaces/cloud"})
+	list := &v1pb.ListIdentityProvidersRequest{Parent: "workspaces/cloud"}
 
 	t.Run("stored custom providers cannot displace global sign-in or authenticate by ID", func(t *testing.T) {
 		resp, err := service.ListIdentityProviders(ctx, list)
 		require.NoError(t, err)
-		require.Empty(t, resp.Msg.IdentityProviders)
+		require.Empty(t, resp.IdentityProviders)
 		login, err := auth.listLoginIdentityProviders(ctx, "cloud")
 		require.NoError(t, err)
 		require.Len(t, login, 1)
 		require.Equal(t, global.IdpName, login[0].Name)
-		_, err = service.GetIdentityProvider(ctx, connect.NewRequest(&v1pb.GetIdentityProviderRequest{Name: "idps/cloud-custom"}))
+		_, err = service.GetIdentityProvider(ctx, &v1pb.GetIdentityProviderRequest{Name: "idps/cloud-custom"})
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		_, err = auth.getOrCreateUserWithIDP(t.Context(), &v1pb.LoginRequest{IdpName: "idps/cloud-custom"})
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
@@ -97,7 +97,7 @@ func TestCloudIdentityProviders(t *testing.T) {
 		const name = "idps/future-google"
 		_, err = auth.getOrCreateUserWithIDP(t.Context(), &v1pb.LoginRequest{IdpName: name})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
-		_, err = service.GetIdentityProvider(ctx, connect.NewRequest(&v1pb.GetIdentityProviderRequest{Name: name}))
+		_, err = service.GetIdentityProvider(ctx, &v1pb.GetIdentityProviderRequest{Name: name})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	})
 
@@ -107,9 +107,9 @@ func TestCloudIdentityProviders(t *testing.T) {
 			{Type: v1pb.IdentityProviderType_LDAP},
 			{Type: v1pb.IdentityProviderType_OAUTH2, Domain: "example.com"},
 		} {
-			_, err := service.CreateIdentityProvider(ctx, connect.NewRequest(&v1pb.CreateIdentityProviderRequest{IdentityProvider: idp}))
+			_, err := service.CreateIdentityProvider(ctx, &v1pb.CreateIdentityProviderRequest{IdentityProvider: idp})
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-			_, err = service.TestIdentityProvider(ctx, connect.NewRequest(&v1pb.TestIdentityProviderRequest{IdentityProvider: idp}))
+			_, err = service.TestIdentityProvider(ctx, &v1pb.TestIdentityProviderRequest{IdentityProvider: idp})
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		}
 		for _, tc := range []struct{ id, domain, authURL, tokenURL, userInfoURL string }{
@@ -121,35 +121,35 @@ func TestCloudIdentityProviders(t *testing.T) {
 				Type: v1pb.IdentityProviderType_OAUTH2, Domain: tc.domain,
 				Config: &v1pb.IdentityProviderConfig{Config: &v1pb.IdentityProviderConfig_Oauth2Config{Oauth2Config: oauth}},
 			}
-			created, err := service.CreateIdentityProvider(ctx, connect.NewRequest(&v1pb.CreateIdentityProviderRequest{
+			created, err := service.CreateIdentityProvider(ctx, &v1pb.CreateIdentityProviderRequest{
 				IdentityProviderId: tc.id, IdentityProvider: idp,
-			}))
-			require.NoError(t, err)
-			renamed, err := service.UpdateIdentityProvider(ctx, connect.NewRequest(&v1pb.UpdateIdentityProviderRequest{
-				IdentityProvider: &v1pb.IdentityProvider{Name: created.Msg.Name, Title: "Sign in"},
-				UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-			}))
-			require.NoError(t, err)
-			require.Equal(t, "Sign in", renamed.Msg.Title)
-			idp.Name = "idps/cloud-custom"
-			update := connect.NewRequest(&v1pb.UpdateIdentityProviderRequest{
-				IdentityProvider: idp, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"config"}},
 			})
+			require.NoError(t, err)
+			renamed, err := service.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+				IdentityProvider: &v1pb.IdentityProvider{Name: created.Name, Title: "Sign in"},
+				UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+			})
+			require.NoError(t, err)
+			require.Equal(t, "Sign in", renamed.Title)
+			idp.Name = "idps/cloud-custom"
+			update := &v1pb.UpdateIdentityProviderRequest{
+				IdentityProvider: idp, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"config"}},
+			}
 			_, err = service.UpdateIdentityProvider(ctx, update)
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-			idp.Name = created.Msg.Name
+			idp.Name = created.Name
 			idp.Domain = "github.com"
-			update.Msg.UpdateMask.Paths = []string{"domain"}
+			update.UpdateMask.Paths = []string{"domain"}
 			if tc.id == "google" {
 				_, err = service.UpdateIdentityProvider(ctx, update)
 				require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 			}
 			idp.Domain = tc.domain
-			update.Msg.UpdateMask.Paths = []string{"config"}
+			update.UpdateMask.Paths = []string{"config"}
 			oauth.TokenUrl = "https://example.com/token"
 			_, err = service.UpdateIdentityProvider(ctx, update)
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-			_, err = service.TestIdentityProvider(ctx, connect.NewRequest(&v1pb.TestIdentityProviderRequest{IdentityProvider: idp}))
+			_, err = service.TestIdentityProvider(ctx, &v1pb.TestIdentityProviderRequest{IdentityProvider: idp})
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		}
 		login, err := auth.listLoginIdentityProviders(ctx, "cloud")

@@ -5,209 +5,222 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// RevisionServiceName is the fully-qualified name of the RevisionService service.
 	RevisionServiceName = "bytebase.v1.RevisionService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// RevisionServiceListRevisionsProcedure is the fully-qualified name of the RevisionService's
+	// RevisionServiceListRevisionsProcedure is the procedure name of the RevisionService's
 	// ListRevisions RPC.
 	RevisionServiceListRevisionsProcedure = "/bytebase.v1.RevisionService/ListRevisions"
-	// RevisionServiceGetRevisionProcedure is the fully-qualified name of the RevisionService's
-	// GetRevision RPC.
+	// RevisionServiceGetRevisionProcedure is the procedure name of the RevisionService's GetRevision
+	// RPC.
 	RevisionServiceGetRevisionProcedure = "/bytebase.v1.RevisionService/GetRevision"
-	// RevisionServiceBatchCreateRevisionsProcedure is the fully-qualified name of the RevisionService's
+	// RevisionServiceBatchCreateRevisionsProcedure is the procedure name of the RevisionService's
 	// BatchCreateRevisions RPC.
 	RevisionServiceBatchCreateRevisionsProcedure = "/bytebase.v1.RevisionService/BatchCreateRevisions"
-	// RevisionServiceDeleteRevisionProcedure is the fully-qualified name of the RevisionService's
+	// RevisionServiceDeleteRevisionProcedure is the procedure name of the RevisionService's
 	// DeleteRevision RPC.
 	RevisionServiceDeleteRevisionProcedure = "/bytebase.v1.RevisionService/DeleteRevision"
+)
+
+var (
+	revisionServiceListRevisionsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_revision_service_proto.Services().ByName("RevisionService").Methods().ByName("ListRevisions"),
+			Procedure:  RevisionServiceListRevisionsProcedure,
+		}
+	})
+	revisionServiceGetRevisionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_revision_service_proto.Services().ByName("RevisionService").Methods().ByName("GetRevision"),
+			Procedure:  RevisionServiceGetRevisionProcedure,
+		}
+	})
+	revisionServiceBatchCreateRevisionsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_revision_service_proto.Services().ByName("RevisionService").Methods().ByName("BatchCreateRevisions"),
+			Procedure:  RevisionServiceBatchCreateRevisionsProcedure,
+		}
+	})
+	revisionServiceDeleteRevisionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_revision_service_proto.Services().ByName("RevisionService").Methods().ByName("DeleteRevision"),
+			Procedure:  RevisionServiceDeleteRevisionProcedure,
+		}
+	})
 )
 
 // RevisionServiceClient is a client for the bytebase.v1.RevisionService service.
 type RevisionServiceClient interface {
 	// Lists schema revisions for a database.
 	// Permissions required: bb.revisions.list
-	ListRevisions(context.Context, *connect.Request[v1.ListRevisionsRequest]) (*connect.Response[v1.ListRevisionsResponse], error)
+	ListRevisions(context.Context, *v1.ListRevisionsRequest) (*v1.ListRevisionsResponse, error)
 	// Retrieves a schema revision by name.
 	// Permissions required: bb.revisions.get
-	GetRevision(context.Context, *connect.Request[v1.GetRevisionRequest]) (*connect.Response[v1.Revision], error)
+	GetRevision(context.Context, *v1.GetRevisionRequest) (*v1.Revision, error)
 	// Creates multiple schema revisions in a single operation.
 	// Permissions required: bb.revisions.create
-	BatchCreateRevisions(context.Context, *connect.Request[v1.BatchCreateRevisionsRequest]) (*connect.Response[v1.BatchCreateRevisionsResponse], error)
+	BatchCreateRevisions(context.Context, *v1.BatchCreateRevisionsRequest) (*v1.BatchCreateRevisionsResponse, error)
 	// Deletes a schema revision.
 	// Permissions required: bb.revisions.delete
-	DeleteRevision(context.Context, *connect.Request[v1.DeleteRevisionRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteRevision(context.Context, *v1.DeleteRevisionRequest) (*emptypb.Empty, error)
 }
 
-// NewRevisionServiceClient constructs a client for the bytebase.v1.RevisionService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewRevisionServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) RevisionServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	revisionServiceMethods := v1.File_v1_revision_service_proto.Services().ByName("RevisionService").Methods()
-	return &revisionServiceClient{
-		listRevisions: connect.NewClient[v1.ListRevisionsRequest, v1.ListRevisionsResponse](
-			httpClient,
-			baseURL+RevisionServiceListRevisionsProcedure,
-			connect.WithSchema(revisionServiceMethods.ByName("ListRevisions")),
-			connect.WithClientOptions(opts...),
-		),
-		getRevision: connect.NewClient[v1.GetRevisionRequest, v1.Revision](
-			httpClient,
-			baseURL+RevisionServiceGetRevisionProcedure,
-			connect.WithSchema(revisionServiceMethods.ByName("GetRevision")),
-			connect.WithClientOptions(opts...),
-		),
-		batchCreateRevisions: connect.NewClient[v1.BatchCreateRevisionsRequest, v1.BatchCreateRevisionsResponse](
-			httpClient,
-			baseURL+RevisionServiceBatchCreateRevisionsProcedure,
-			connect.WithSchema(revisionServiceMethods.ByName("BatchCreateRevisions")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteRevision: connect.NewClient[v1.DeleteRevisionRequest, emptypb.Empty](
-			httpClient,
-			baseURL+RevisionServiceDeleteRevisionProcedure,
-			connect.WithSchema(revisionServiceMethods.ByName("DeleteRevision")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// revisionServiceClient implements RevisionServiceClient.
-type revisionServiceClient struct {
-	listRevisions        *connect.Client[v1.ListRevisionsRequest, v1.ListRevisionsResponse]
-	getRevision          *connect.Client[v1.GetRevisionRequest, v1.Revision]
-	batchCreateRevisions *connect.Client[v1.BatchCreateRevisionsRequest, v1.BatchCreateRevisionsResponse]
-	deleteRevision       *connect.Client[v1.DeleteRevisionRequest, emptypb.Empty]
-}
-
-// ListRevisions calls bytebase.v1.RevisionService.ListRevisions.
-func (c *revisionServiceClient) ListRevisions(ctx context.Context, req *connect.Request[v1.ListRevisionsRequest]) (*connect.Response[v1.ListRevisionsResponse], error) {
-	return c.listRevisions.CallUnary(ctx, req)
-}
-
-// GetRevision calls bytebase.v1.RevisionService.GetRevision.
-func (c *revisionServiceClient) GetRevision(ctx context.Context, req *connect.Request[v1.GetRevisionRequest]) (*connect.Response[v1.Revision], error) {
-	return c.getRevision.CallUnary(ctx, req)
-}
-
-// BatchCreateRevisions calls bytebase.v1.RevisionService.BatchCreateRevisions.
-func (c *revisionServiceClient) BatchCreateRevisions(ctx context.Context, req *connect.Request[v1.BatchCreateRevisionsRequest]) (*connect.Response[v1.BatchCreateRevisionsResponse], error) {
-	return c.batchCreateRevisions.CallUnary(ctx, req)
-}
-
-// DeleteRevision calls bytebase.v1.RevisionService.DeleteRevision.
-func (c *revisionServiceClient) DeleteRevision(ctx context.Context, req *connect.Request[v1.DeleteRevisionRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteRevision.CallUnary(ctx, req)
+// NewRevisionServiceClient constructs a client for the bytebase.v1.RevisionService service.
+// Multiple service clients may share a single connect.Client.
+func NewRevisionServiceClient(client *connect.Client) RevisionServiceClient {
+	return &revisionServiceClient{client: client}
 }
 
 // RevisionServiceHandler is an implementation of the bytebase.v1.RevisionService service.
 type RevisionServiceHandler interface {
 	// Lists schema revisions for a database.
 	// Permissions required: bb.revisions.list
-	ListRevisions(context.Context, *connect.Request[v1.ListRevisionsRequest]) (*connect.Response[v1.ListRevisionsResponse], error)
+	ListRevisions(context.Context, *v1.ListRevisionsRequest) (*v1.ListRevisionsResponse, error)
 	// Retrieves a schema revision by name.
 	// Permissions required: bb.revisions.get
-	GetRevision(context.Context, *connect.Request[v1.GetRevisionRequest]) (*connect.Response[v1.Revision], error)
+	GetRevision(context.Context, *v1.GetRevisionRequest) (*v1.Revision, error)
 	// Creates multiple schema revisions in a single operation.
 	// Permissions required: bb.revisions.create
-	BatchCreateRevisions(context.Context, *connect.Request[v1.BatchCreateRevisionsRequest]) (*connect.Response[v1.BatchCreateRevisionsResponse], error)
+	BatchCreateRevisions(context.Context, *v1.BatchCreateRevisionsRequest) (*v1.BatchCreateRevisionsResponse, error)
 	// Deletes a schema revision.
 	// Permissions required: bb.revisions.delete
-	DeleteRevision(context.Context, *connect.Request[v1.DeleteRevisionRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteRevision(context.Context, *v1.DeleteRevisionRequest) (*emptypb.Empty, error)
 }
 
-// NewRevisionServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewRevisionServiceHandler(svc RevisionServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	revisionServiceMethods := v1.File_v1_revision_service_proto.Services().ByName("RevisionService").Methods()
-	revisionServiceListRevisionsHandler := connect.NewUnaryHandler(
-		RevisionServiceListRevisionsProcedure,
-		svc.ListRevisions,
-		connect.WithSchema(revisionServiceMethods.ByName("ListRevisions")),
-		connect.WithHandlerOptions(opts...),
+// RegisterRevisionServiceHandler registers svc as the bytebase.v1.RevisionService implementation on
+// server.
+func RegisterRevisionServiceHandler(server *connect.Server, svc RevisionServiceHandler) {
+	adapter := revisionServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: revisionServiceListRevisionsSpec(), Handler: adapter.listRevisions},
+		connect.Method{Spec: revisionServiceGetRevisionSpec(), Handler: adapter.getRevision},
+		connect.Method{Spec: revisionServiceBatchCreateRevisionsSpec(), Handler: adapter.batchCreateRevisions},
+		connect.Method{Spec: revisionServiceDeleteRevisionSpec(), Handler: adapter.deleteRevision},
 	)
-	revisionServiceGetRevisionHandler := connect.NewUnaryHandler(
-		RevisionServiceGetRevisionProcedure,
-		svc.GetRevision,
-		connect.WithSchema(revisionServiceMethods.ByName("GetRevision")),
-		connect.WithHandlerOptions(opts...),
-	)
-	revisionServiceBatchCreateRevisionsHandler := connect.NewUnaryHandler(
-		RevisionServiceBatchCreateRevisionsProcedure,
-		svc.BatchCreateRevisions,
-		connect.WithSchema(revisionServiceMethods.ByName("BatchCreateRevisions")),
-		connect.WithHandlerOptions(opts...),
-	)
-	revisionServiceDeleteRevisionHandler := connect.NewUnaryHandler(
-		RevisionServiceDeleteRevisionProcedure,
-		svc.DeleteRevision,
-		connect.WithSchema(revisionServiceMethods.ByName("DeleteRevision")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.RevisionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case RevisionServiceListRevisionsProcedure:
-			revisionServiceListRevisionsHandler.ServeHTTP(w, r)
-		case RevisionServiceGetRevisionProcedure:
-			revisionServiceGetRevisionHandler.ServeHTTP(w, r)
-		case RevisionServiceBatchCreateRevisionsProcedure:
-			revisionServiceBatchCreateRevisionsHandler.ServeHTTP(w, r)
-		case RevisionServiceDeleteRevisionProcedure:
-			revisionServiceDeleteRevisionHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedRevisionServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedRevisionServiceHandler struct{}
 
-func (UnimplementedRevisionServiceHandler) ListRevisions(context.Context, *connect.Request[v1.ListRevisionsRequest]) (*connect.Response[v1.ListRevisionsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RevisionService.ListRevisions is not implemented"))
+func (UnimplementedRevisionServiceHandler) ListRevisions(context.Context, *v1.ListRevisionsRequest) (*v1.ListRevisionsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RevisionService.ListRevisions is not implemented")
 }
 
-func (UnimplementedRevisionServiceHandler) GetRevision(context.Context, *connect.Request[v1.GetRevisionRequest]) (*connect.Response[v1.Revision], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RevisionService.GetRevision is not implemented"))
+func (UnimplementedRevisionServiceHandler) GetRevision(context.Context, *v1.GetRevisionRequest) (*v1.Revision, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RevisionService.GetRevision is not implemented")
 }
 
-func (UnimplementedRevisionServiceHandler) BatchCreateRevisions(context.Context, *connect.Request[v1.BatchCreateRevisionsRequest]) (*connect.Response[v1.BatchCreateRevisionsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RevisionService.BatchCreateRevisions is not implemented"))
+func (UnimplementedRevisionServiceHandler) BatchCreateRevisions(context.Context, *v1.BatchCreateRevisionsRequest) (*v1.BatchCreateRevisionsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RevisionService.BatchCreateRevisions is not implemented")
 }
 
-func (UnimplementedRevisionServiceHandler) DeleteRevision(context.Context, *connect.Request[v1.DeleteRevisionRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RevisionService.DeleteRevision is not implemented"))
+func (UnimplementedRevisionServiceHandler) DeleteRevision(context.Context, *v1.DeleteRevisionRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RevisionService.DeleteRevision is not implemented")
+}
+
+type revisionServiceClient struct {
+	client *connect.Client
+}
+
+func (c *revisionServiceClient) ListRevisions(ctx context.Context, req *v1.ListRevisionsRequest) (*v1.ListRevisionsResponse, error) {
+	var res v1.ListRevisionsResponse
+	if err := c.client.CallUnary(ctx, revisionServiceListRevisionsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *revisionServiceClient) GetRevision(ctx context.Context, req *v1.GetRevisionRequest) (*v1.Revision, error) {
+	var res v1.Revision
+	if err := c.client.CallUnary(ctx, revisionServiceGetRevisionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *revisionServiceClient) BatchCreateRevisions(ctx context.Context, req *v1.BatchCreateRevisionsRequest) (*v1.BatchCreateRevisionsResponse, error) {
+	var res v1.BatchCreateRevisionsResponse
+	if err := c.client.CallUnary(ctx, revisionServiceBatchCreateRevisionsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *revisionServiceClient) DeleteRevision(ctx context.Context, req *v1.DeleteRevisionRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, revisionServiceDeleteRevisionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type revisionServiceHandler struct{ svc RevisionServiceHandler }
+
+func (h revisionServiceHandler) listRevisions(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListRevisionsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListRevisions(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h revisionServiceHandler) getRevision(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetRevisionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetRevision(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h revisionServiceHandler) batchCreateRevisions(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchCreateRevisionsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchCreateRevisions(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h revisionServiceHandler) deleteRevision(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteRevisionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteRevision(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

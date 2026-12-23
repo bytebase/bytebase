@@ -2,11 +2,11 @@ package v1
 
 import (
 	"context"
-	"net/http"
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectinprocess"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 
@@ -15,6 +15,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/config"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -240,6 +241,21 @@ func TestLegacyMFATempTokenDefaultsToPasswordLoginAuthMethod(t *testing.T) {
 	require.True(t, method.requiresPasswordReset())
 }
 
+// newAuthClient calls s through Connect, which gives a handler the headers it
+// reads and sets cookies on.
+func newAuthClient(s *AuthService) v1connect.AuthServiceClient {
+	server := connect.NewServer()
+	v1connect.RegisterAuthServiceHandler(server, s)
+	return v1connect.NewAuthServiceClient(connect.NewClient(connectinprocess.New(server)))
+}
+
+// newWorkspaceClient is newAuthClient for the workspace service.
+func newWorkspaceClient(s *WorkspaceService) v1connect.WorkspaceServiceClient {
+	server := connect.NewServer()
+	v1connect.RegisterWorkspaceServiceHandler(server, s)
+	return v1connect.NewWorkspaceServiceClient(connect.NewClient(connectinprocess.New(server)))
+}
+
 // TestSwitchWorkspaceInternalRefusesMCPCaller pins the refusal at the mint.
 // The three handlers that reach switchWorkspaceInternal each refuse
 // MCP-originated callers up front, where the refusal still precedes their
@@ -263,10 +279,10 @@ func TestSwitchWorkspaceInternalRefusesMCPCaller(t *testing.T) {
 		ClientID:    "client-A",
 	}, secret)
 	require.NoError(t, err)
-	mcpHeaders := http.Header{}
-	mcpHeaders.Set("Authorization", "Bearer "+delegated)
+	mcpCall := &connect.CallInfo{}
+	mcpCall.RequestHeader().Set("Authorization", "Bearer "+delegated)
 
-	resp, err := s.switchWorkspaceInternal(context.Background(), user, "ws-test", false, mcpHeaders)
+	resp, err := s.switchWorkspaceInternal(context.Background(), user, "ws-test", false, mcpCall)
 	require.Nil(t, resp, "an MCP-originated caller must never reach the mint")
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
@@ -275,7 +291,7 @@ func TestSwitchWorkspaceInternalRefusesMCPCaller(t *testing.T) {
 	// presence — not any field value — marks the request MCP-originated.
 	ctx := context.WithValue(context.Background(), common.AuthContextKey,
 		&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
-	resp, err = s.switchWorkspaceInternal(ctx, user, "ws-test", false, http.Header{})
+	resp, err = s.switchWorkspaceInternal(ctx, user, "ws-test", false, &connect.CallInfo{})
 	require.Nil(t, resp, "the grant in the AuthContext must refuse on its own")
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
@@ -283,7 +299,7 @@ func TestSwitchWorkspaceInternalRefusesMCPCaller(t *testing.T) {
 	// not MCP-originated, so the guard lets it through to the mint.
 	webToken, err := auth.GenerateAccessToken("demo@example.com", "ws-test", secret, time.Hour)
 	require.NoError(t, err)
-	webHeaders := http.Header{}
+	webHeaders := &connect.Header{}
 	webHeaders.Set("Authorization", "Bearer "+webToken)
 	require.NoError(t, s.rejectMCPOriginatedTokenMint(context.Background(), webHeaders, "obtain a workspace token"))
 }
@@ -297,13 +313,13 @@ func TestSwitchWorkspaceInternalRefusesMCPCaller(t *testing.T) {
 // policy — is pinned on a live server in backend/tests.
 func TestSignupOnSaaSDeniesBeforeAnyLookup(t *testing.T) {
 	t.Parallel()
-	service := &AuthService{profile: &config.Profile{SaaS: true}}
+	service := newAuthClient(&AuthService{profile: &config.Profile{SaaS: true}})
 	signup := func(email string) error {
-		_, err := service.Signup(context.Background(), connect.NewRequest(&v1pb.SignupRequest{
+		_, err := service.Signup(context.Background(), &v1pb.SignupRequest{
 			Email:    email,
 			Title:    "Signup test",
 			Password: "password-long-enough",
-		}))
+		})
 		return err
 	}
 	takenErr := signup("taken@example.com")

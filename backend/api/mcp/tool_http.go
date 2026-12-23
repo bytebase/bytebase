@@ -160,7 +160,7 @@ func (t *internalRoundTripper) RoundTrip(req *http.Request) (*http.Response, err
 	// Recover here as well: on a real listener net/http contains a panic that
 	// escapes the handler, and the retired loopback transport had echo's
 	// recover middleware on top of that. Without this, such a panic would take
-	// the process down. connect's own WithRecover handles panics inside the
+	// the process down. apiv1.ErrorInterceptor handles panics inside the
 	// RPC; this covers everything outside it (routing, unknown paths).
 	done := make(chan struct{})
 	go func() {

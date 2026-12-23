@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -36,7 +36,7 @@ func TestSQLQueryDataSourceResolution(t *testing.T) {
 	_, err = pgContainer.GetDB().Exec("CREATE ROLE query_ro LOGIN PASSWORD 'query_ro_password'")
 	a.NoError(err)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("instance"),
 		Instance: &v1pb.Instance{
 			Title:       "pgInstance",
@@ -45,9 +45,9 @@ func TestSQLQueryDataSourceResolution(t *testing.T) {
 			Activation:  true,
 			DataSources: []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres", Password: "root-password", Id: "admin"}},
 		},
-	}))
+	})
 	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := instanceResp
 
 	const databaseName = "QueryDataSourceResolution"
 	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, databaseName)
@@ -66,15 +66,15 @@ func TestSQLQueryDataSourceResolution(t *testing.T) {
 		a.NoError(err)
 	}
 
-	queryResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+	queryResp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 		Name:      database.Name,
 		Statement: "SELECT name FROM books;",
-	}))
+	})
 	a.NoError(err)
-	a.Len(queryResp.Msg.Results, 1)
-	a.Empty(queryResp.Msg.Results[0].Error)
+	a.Len(queryResp.Results, 1)
+	a.Empty(queryResp.Results[0].Error)
 
-	_, err = ctl.instanceServiceClient.AddDataSource(ctx, connect.NewRequest(&v1pb.AddDataSourceRequest{
+	_, err = ctl.instanceServiceClient.AddDataSource(ctx, &v1pb.AddDataSourceRequest{
 		Name: instance.Name,
 		DataSource: &v1pb.DataSource{
 			Id:       "readonly",
@@ -84,18 +84,18 @@ func TestSQLQueryDataSourceResolution(t *testing.T) {
 			Username: "query_ro",
 			Password: "query_ro_password",
 		},
-	}))
+	})
 	a.NoError(err)
 
-	queryResp, err = ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+	queryResp, err = ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 		Name:      database.Name,
 		Statement: "SELECT name FROM books;",
-	}))
+	})
 	a.NoError(err)
-	a.Len(queryResp.Msg.Results, 1)
-	a.Empty(queryResp.Msg.Results[0].Error)
-	a.Len(queryResp.Msg.Results[0].Rows, 1)
-	a.Equal("Bytebase", queryResp.Msg.Results[0].Rows[0].Values[0].GetStringValue())
+	a.Len(queryResp.Results, 1)
+	a.Empty(queryResp.Results[0].Error)
+	a.Len(queryResp.Results[0].Rows, 1)
+	a.Equal("Bytebase", queryResp.Results[0].Rows[0].Values[0].GetStringValue())
 
 	instanceID, err := common.GetInstanceID(instance.Name)
 	a.NoError(err)
@@ -103,7 +103,7 @@ func TestSQLQueryDataSourceResolution(t *testing.T) {
 	workspaceID, err := stores.GetWorkspaceID(ctx)
 	a.NoError(err)
 	a.NotEmpty(workspaceID)
-	_, err = ctl.orgPolicyServiceClient.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
+	_, err = ctl.orgPolicyServiceClient.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{
 		Parent: common.FormatWorkspace(workspaceID),
 		Policy: &v1pb.Policy{
 			Type: v1pb.PolicyType_DATA_QUERY,
@@ -113,16 +113,16 @@ func TestSQLQueryDataSourceResolution(t *testing.T) {
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	queryResp, err = ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+	queryResp, err = ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 		Name:      database.Name,
 		Statement: "INSERT INTO books VALUES (2, 'Bytebase Admin');",
-	}))
+	})
 	a.NoError(err)
-	a.Len(queryResp.Msg.Results, 1)
-	a.Empty(queryResp.Msg.Results[0].Error)
+	a.Len(queryResp.Results, 1)
+	a.Empty(queryResp.Results[0].Error)
 
 	instanceMessage, err := stores.GetInstance(ctx, &store.FindInstanceMessage{Workspace: workspaceID, ResourceID: &instanceID})
 	a.NoError(err)
@@ -146,10 +146,10 @@ func TestSQLQueryDataSourceResolution(t *testing.T) {
 	})
 	a.NoError(err)
 
-	_, err = ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+	_, err = ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 		Name:      database.Name,
 		Statement: "SELECT name FROM books;",
-	}))
+	})
 	a.Error(err)
 	var connectErr *connect.Error
 	a.True(errors.As(err, &connectErr))

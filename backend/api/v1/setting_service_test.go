@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	colorpb "google.golang.org/genproto/googleapis/type/color"
 	"google.golang.org/protobuf/proto"
@@ -375,10 +375,10 @@ func TestValidateEnvironmentsColor(t *testing.T) {
 // workspace admin change process-wide behavior affecting other workspaces.
 func TestPreflightWorkspaceProfileSaaSRestrictedPaths(t *testing.T) {
 	t.Parallel()
-	newRequest := func(path string) *connect.Request[v1pb.UpdateSettingRequest] {
-		return connect.NewRequest(&v1pb.UpdateSettingRequest{
+	newRequest := func(path string) *v1pb.UpdateSettingRequest {
+		return &v1pb.UpdateSettingRequest{
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{path}},
-		})
+		}
 	}
 	saas := &SettingService{profile: &config.Profile{SaaS: true}}
 	selfHosted := &SettingService{profile: &config.Profile{}}
@@ -558,10 +558,10 @@ func TestMergeExportSetting(t *testing.T) {
 func TestUpdateExportSettingRejectedInSaaS(t *testing.T) {
 	t.Parallel()
 	saas := &SettingService{profile: &config.Profile{SaaS: true}}
-	_, err := saas.updateExportSetting(context.Background(), connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err := saas.updateExportSetting(context.Background(), &v1pb.UpdateSettingRequest{
 		Setting:    &v1pb.Setting{Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Export{Export: &v1pb.ExportSetting{Sharepoint: &v1pb.SharePointSetting{}}}}},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.export.sharepoint.tenant_id"}},
-	}), "ws")
+	}, "ws")
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 

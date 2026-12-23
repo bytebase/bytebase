@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -85,11 +85,11 @@ func workspaceHasMember(ctx context.Context, t *testing.T, ctl *controller, bear
 	ctl.authInterceptor.token = bearer
 	defer func() { ctl.authInterceptor.token = previous }()
 
-	policy, err := ctl.workspaceServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+	policy, err := ctl.workspaceServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 		Resource: workspace,
-	}))
+	})
 	require.NoError(t, err)
-	for _, binding := range policy.Msg.Bindings {
+	for _, binding := range policy.Bindings {
 		for _, member := range binding.Members {
 			if strings.Contains(member, email) {
 				return true
@@ -126,24 +126,24 @@ func TestMCPCannotLeaveWorkspace(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
-	workspaceName := workspace.Msg.Name
+	workspaceName := workspace.Name
 
 	// LeaveWorkspace refuses the last admin. Seating a second admin is what
 	// makes the guard — rather than that precondition — the reason the MCP
 	// call fails: with the guard removed the leave goes through.
 	const secondAdminEmail = "second-admin@example.com"
 	const secondAdminPassword = "1024bytebase"
-	_, err = ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	_, err = ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{
 			Email:    secondAdminEmail,
 			Password: secondAdminPassword,
 			Title:    "second admin",
 		},
-	}))
+	})
 	a.NoError(err)
 	_, err = ctl.addMemberToWorkspaceIAM(ctx, workspaceName, "user:"+secondAdminEmail, "roles/workspaceAdmin")
 	a.NoError(err)
@@ -151,12 +151,12 @@ func TestMCPCannotLeaveWorkspace(t *testing.T) {
 	// The second admin's own session probes the IAM policy: it survives the
 	// unguarded outcome, where the caller has just deleted its own membership
 	// and can no longer read anything.
-	loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	loginResp, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    secondAdminEmail,
 		Password: secondAdminPassword,
-	}))
+	})
 	a.NoError(err)
-	secondAdminToken := loginResp.Msg.Token
+	secondAdminToken := loginResp.Token
 	demoToken := ctl.authInterceptor.token
 
 	a.True(workspaceHasMember(ctx, t, ctl, secondAdminToken, workspaceName, "demo@example.com"),
@@ -184,9 +184,9 @@ func TestMCPCannotLeaveWorkspace(t *testing.T) {
 	// The guard must not cost a normal caller the ability to leave. The second
 	// admin holds an ordinary session token, so this is the non-MCP path.
 	ctl.authInterceptor.token = secondAdminToken
-	_, err = ctl.workspaceServiceClient.LeaveWorkspace(ctx, connect.NewRequest(&v1pb.LeaveWorkspaceRequest{
+	_, err = ctl.workspaceServiceClient.LeaveWorkspace(ctx, &v1pb.LeaveWorkspaceRequest{
 		Name: workspaceName,
-	}))
+	})
 	ctl.authInterceptor.token = demoToken
 	a.NoError(err, "a normal session must still be able to leave the workspace")
 	a.False(workspaceHasMember(ctx, t, ctl, demoToken, workspaceName, secondAdminEmail),
@@ -206,11 +206,11 @@ func TestMCPCannotDeleteWorkspace(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
-	workspaceName := workspace.Msg.Name
+	workspaceName := workspace.Name
 
 	out := callAPIViaMCP(ctx, t, ctl, ctl.authInterceptor.token,
 		"WorkspaceService/DeleteWorkspace", map[string]any{"name": workspaceName})
@@ -228,9 +228,9 @@ func TestMCPCannotDeleteWorkspace(t *testing.T) {
 
 	// A normal caller is not intercepted by the guard: it reaches the handler
 	// and is turned away by the deployment-mode check instead.
-	_, err = ctl.workspaceServiceClient.DeleteWorkspace(ctx, connect.NewRequest(&v1pb.DeleteWorkspaceRequest{
+	_, err = ctl.workspaceServiceClient.DeleteWorkspace(ctx, &v1pb.DeleteWorkspaceRequest{
 		Name: workspaceName,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err),
 		"a normal session must reach the handler, not the MCP guard")
@@ -252,9 +252,9 @@ func TestMCPOAuthSessionCannotLeaveOrDeleteWorkspace(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
 
 	oauthToken, _ := mintMCPOAuthToken(t, ctl, ctl.authInterceptor.token)
@@ -264,7 +264,7 @@ func TestMCPOAuthSessionCannotLeaveOrDeleteWorkspace(t *testing.T) {
 		"WorkspaceService/DeleteWorkspace",
 	} {
 		out := callAPIViaMCP(ctx, t, ctl, oauthToken, operation,
-			map[string]any{"name": workspace.Msg.Name})
+			map[string]any{"name": workspace.Name})
 		t.Logf("MCP OAuth %s → status=%d error=%q", operation, out.Status, out.Error)
 
 		a.Equal(http.StatusForbidden, out.Status,

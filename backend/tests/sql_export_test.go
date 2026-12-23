@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/alexmullins/zip"
 
 	"github.com/stretchr/testify/require"
@@ -115,9 +114,9 @@ func TestSQLExport(t *testing.T) {
 				Password:     exportTest.password,
 				DataSourceId: dataSource.Id,
 			}
-			exportResp, err := ctl.sqlServiceClient.Export(ctx, connect.NewRequest(request))
+			exportResp, err := ctl.sqlServiceClient.Export(ctx, request)
 			a.NoError(err)
-			export := exportResp.Msg
+			export := exportResp
 
 			reader := bytes.NewReader(export.Content)
 			zipReader, err := zip.NewReader(reader, int64(len(export.Content)))

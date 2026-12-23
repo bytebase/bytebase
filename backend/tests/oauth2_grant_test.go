@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -224,9 +223,9 @@ func TestOAuth2GrantLifecycle(t *testing.T) {
 	a.NoError(err)
 	defer db.Close()
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{Name: "workspaces/-"})
 	a.NoError(err)
-	workspaceID := strings.TrimPrefix(workspace.Msg.Name, "workspaces/")
+	workspaceID := strings.TrimPrefix(workspace.Name, "workspaces/")
 
 	bearer := ctl.authInterceptor.token
 	clientID := registerOAuth2Client(t, ctl)

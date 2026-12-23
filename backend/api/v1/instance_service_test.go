@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -57,11 +57,11 @@ func TestSampleInstanceLifecycleHooksWrapMetadataUpdate(t *testing.T) {
 	}
 	instanceName := common.FormatProjectInstance(projectID, instanceID)
 
-	_, err = service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: instanceName}))
+	_, err = service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: instanceName})
 	require.NoError(t, err)
 	require.Equal(t, []bool{true}, manager.lifecycleCalls)
 
-	_, err = service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: instanceName}))
+	_, err = service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: instanceName})
 	require.NoError(t, err)
 	require.Equal(t, 1, manager.validateCalls)
 	require.Equal(t, []bool{true, false}, manager.lifecycleCalls)
@@ -282,8 +282,8 @@ func TestValidateProjectInstanceListFilter(t *testing.T) {
 
 func TestClassifyConnectionFailure(t *testing.T) {
 	t.Parallel()
-	connectErr := connect.NewError(connect.CodeInvalidArgument, errors.New("generic connect error"))
-	connectErr.Meta().Set(connectionCategoryHeader, connectionCategoryAuthFailed)
+	connectErr := connect.NewError(connect.CodeInvalidArgument, "generic connect error").
+		WithCause(&connectionFailure{category: connectionCategoryAuthFailed, err: errors.New("refused")})
 	var typedNilConnectErr *connect.Error
 
 	testCases := []struct {
@@ -573,7 +573,7 @@ func TestBatchSyncInstancesContinuesAfterFailure(t *testing.T) {
 		schemaSyncer:   schemasync.NewSyncer(stores, factory, licenseService, nil),
 	}
 
-	_, err = service.BatchSyncInstances(ctx, connect.NewRequest(request))
+	_, err = service.BatchSyncInstances(ctx, request)
 
 	synced := map[string]bool{}
 	for _, instanceID := range instanceIDs {

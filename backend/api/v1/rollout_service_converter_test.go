@@ -4,9 +4,10 @@ import (
 	"testing"
 	"time"
 
-	odriver "github.com/bytebase/omni/driver"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	odriver "github.com/bytebase/omni/driver"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"

@@ -4,12 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/pkg/errors"
 	stripego "github.com/stripe/stripe-go/v87"
@@ -60,10 +59,10 @@ func NewWorkspaceService(
 
 // GetWorkspace gets a workspace by name.
 // Supports "workspaces/-" to resolve the current/default workspace.
-func (s *WorkspaceService) GetWorkspace(ctx context.Context, req *connect.Request[v1pb.GetWorkspaceRequest]) (*connect.Response[v1pb.Workspace], error) {
+func (s *WorkspaceService) GetWorkspace(ctx context.Context, req *v1pb.GetWorkspaceRequest) (*v1pb.Workspace, error) {
 	var workspaceID string
 
-	name := req.Msg.Name
+	name := req.Name
 	if name == "workspaces/-" {
 		// "workspaces/-" is allowed without auth (login page logo).
 		// Resolve from context (authenticated) or fall back to default (self-hosted).
@@ -71,7 +70,7 @@ func (s *WorkspaceService) GetWorkspace(ctx context.Context, req *connect.Reques
 		if workspaceID == "" && !s.profile.SaaS {
 			ws, err := s.store.GetWorkspaceID(ctx)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, err)
+				return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 			}
 			workspaceID = ws
 		}
@@ -79,7 +78,7 @@ func (s *WorkspaceService) GetWorkspace(ctx context.Context, req *connect.Reques
 		var err error
 		workspaceID, err = common.GetWorkspaceID(name)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid workspace name"))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid workspace name: %v", err).WithCause(err)
 		}
 
 		// Require authentication for non-saas mode.
@@ -87,7 +86,7 @@ func (s *WorkspaceService) GetWorkspace(ctx context.Context, req *connect.Reques
 			// Specific workspace requires authentication and membership.
 			user, ok := GetUserFromContext(ctx)
 			if !ok || user == nil {
-				return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
+				return nil, connect.NewError(connect.CodeUnauthenticated, "authentication required")
 			}
 
 			// Verify the user is a member of the requested workspace.
@@ -97,10 +96,10 @@ func (s *WorkspaceService) GetWorkspace(ctx context.Context, req *connect.Reques
 				IncludeAllUser: !s.profile.SaaS,
 			})
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to verify workspace membership"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to verify workspace membership: %v", err).WithCause(err)
 			}
 			if ws == nil {
-				return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("failed to verify workspace membership"))
+				return nil, connect.NewError(connect.CodeUnauthenticated, "failed to verify workspace membership")
 			}
 		}
 	}
@@ -109,23 +108,23 @@ func (s *WorkspaceService) GetWorkspace(ctx context.Context, req *connect.Reques
 	if workspaceID != "" {
 		ws, err := s.store.GetWorkspaceByID(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get workspace"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get workspace: %v", err).WithCause(err)
 		}
 		if ws == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("workspace %q not found", name))
+			return nil, connect.Errorf(connect.CodeNotFound, "workspace %q not found", name)
 		}
 		result.Name = common.FormatWorkspace(ws.ResourceID)
 		result.Title = ws.Payload.GetTitle()
 		result.Logo = workspaceLogo(ctx, ws, s.profile.SaaS, s.licenseService)
 	}
 
-	return connect.NewResponse(result), nil
+	return result, nil
 }
 
-func (s *WorkspaceService) ListWorkspaces(ctx context.Context, _ *connect.Request[v1pb.ListWorkspacesRequest]) (*connect.Response[v1pb.ListWorkspacesResponse], error) {
+func (s *WorkspaceService) ListWorkspaces(ctx context.Context, _ *v1pb.ListWorkspacesRequest) (*v1pb.ListWorkspacesResponse, error) {
 	user, ok := GetUserFromContext(ctx)
 	if !ok || user == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeUnauthenticated, "user not found")
 	}
 
 	workspaces, err := s.store.ListWorkspacesByEmail(ctx, &store.FindWorkspaceMessage{
@@ -133,7 +132,7 @@ func (s *WorkspaceService) ListWorkspaces(ctx context.Context, _ *connect.Reques
 		IncludeAllUser: !s.profile.SaaS,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to find workspaces"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find workspaces: %v", err).WithCause(err)
 	}
 
 	var result []*v1pb.Workspace
@@ -144,30 +143,30 @@ func (s *WorkspaceService) ListWorkspaces(ctx context.Context, _ *connect.Reques
 			Logo:  workspaceLogo(ctx, ws, s.profile.SaaS, s.licenseService),
 		})
 	}
-	return connect.NewResponse(&v1pb.ListWorkspacesResponse{Workspaces: result}), nil
+	return &v1pb.ListWorkspacesResponse{Workspaces: result}, nil
 }
 
-func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *connect.Request[v1pb.UpdateWorkspaceRequest]) (*connect.Response[v1pb.Workspace], error) {
-	ws := req.Msg.Workspace
+func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *v1pb.UpdateWorkspaceRequest) (*v1pb.Workspace, error) {
+	ws := req.Workspace
 	if ws == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("workspace is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "workspace is required")
 	}
-	if req.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update_mask must be set"))
+	if req.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
 	}
-	if len(req.Msg.UpdateMask.GetPaths()) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("update_mask is required"))
+	if len(req.UpdateMask.GetPaths()) == 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask is required")
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	patch := &store.UpdateWorkspaceMessage{
 		ResourceID: workspaceID,
 	}
-	for _, path := range req.Msg.UpdateMask.GetPaths() {
+	for _, path := range req.UpdateMask.GetPaths() {
 		switch path {
 		case "title":
 			if ws.Title == "" {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("title cannot be empty"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "title cannot be empty")
 			}
 			patch.Title = &ws.Title
 		case "logo":
@@ -176,24 +175,24 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *connect.Req
 			}
 			patch.Logo = &ws.Logo
 		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported field: %q", path))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "unsupported field: %q", path)
 		}
 	}
 
 	if err := s.store.UpdateWorkspace(ctx, patch); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update workspace"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update workspace: %v", err).WithCause(err)
 	}
 
 	// Read back the updated workspace to return the full state.
 	updated, err := s.store.GetWorkspaceByID(ctx, patch.ResourceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get updated workspace"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get updated workspace: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(&v1pb.Workspace{
+	return &v1pb.Workspace{
 		Name:  ws.Name,
 		Title: updated.Payload.GetTitle(),
 		Logo:  workspaceLogo(ctx, updated, s.profile.SaaS, s.licenseService),
-	}), nil
+	}, nil
 }
 
 func workspaceLogo(ctx context.Context, ws *store.WorkspaceMessage, saas bool, licenses *enterprise.LicenseService) string {
@@ -210,9 +209,9 @@ func workspaceLogo(ctx context.Context, ws *store.WorkspaceMessage, saas bool, l
 
 // RotateDirectorySyncToken mints a new SCIM token and returns it once. Only the
 // hash is persisted, so the plaintext cannot be recovered afterwards.
-func (s *WorkspaceService) RotateDirectorySyncToken(ctx context.Context, req *connect.Request[v1pb.RotateDirectorySyncTokenRequest]) (*connect.Response[v1pb.RotateDirectorySyncTokenResponse], error) {
+func (s *WorkspaceService) RotateDirectorySyncToken(ctx context.Context, req *v1pb.RotateDirectorySyncTokenRequest) (*v1pb.RotateDirectorySyncTokenResponse, error) {
 	if s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.Errorf("directory sync is not available in SaaS mode"))
+		return nil, connect.NewError(connect.CodeUnimplemented, "directory sync is not available in SaaS mode")
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
@@ -224,9 +223,9 @@ func (s *WorkspaceService) RotateDirectorySyncToken(ctx context.Context, req *co
 	// workspace and passes. Rotation is
 	// destructive — it invalidates a live SCIM credential — so a malformed
 	// request must fail rather than quietly break the caller's integration.
-	requested, err := common.GetWorkspaceID(req.Msg.GetName())
+	requested, err := common.GetWorkspaceID(req.GetName())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid workspace name %q", req.Msg.GetName()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid workspace name %q: %v", req.GetName(), err).WithCause(err)
 	}
 	if requested != workspaceID {
 		return nil, permissionDeniedError(ctx, errors.Errorf("workspace mismatch"))
@@ -255,16 +254,16 @@ func (s *WorkspaceService) RotateDirectorySyncToken(ctx context.Context, req *co
 			profile.DirectorySyncTokenHash = common.HashDirectorySyncToken(token)
 			return profile, nil
 		}, nil); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to store directory sync token"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to store directory sync token: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(&v1pb.RotateDirectorySyncTokenResponse{Token: token}), nil
+	return &v1pb.RotateDirectorySyncTokenResponse{Token: token}, nil
 }
 
-func (s *WorkspaceService) GetIamPolicy(ctx context.Context, _ *connect.Request[v1pb.GetIamPolicyRequest]) (*connect.Response[v1pb.IamPolicy], error) {
+func (s *WorkspaceService) GetIamPolicy(ctx context.Context, _ *v1pb.GetIamPolicyRequest) (*v1pb.IamPolicy, error) {
 	policy, err := s.store.GetWorkspaceIamPolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find iam policy"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find iam policy: %v", err).WithCause(err)
 	}
 
 	v1Policy, err := convertToV1IamPolicy(policy)
@@ -272,27 +271,28 @@ func (s *WorkspaceService) GetIamPolicy(ctx context.Context, _ *connect.Request[
 		return nil, err
 	}
 
-	return connect.NewResponse(v1Policy), nil
+	return v1Policy, nil
 }
 
 // DeleteWorkspace soft-deletes a SaaS workspace and switches to the next available one.
-func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Request[v1pb.DeleteWorkspaceRequest]) (*connect.Response[v1pb.LoginResponse], error) {
-	if err := s.authService.rejectMCPOriginatedTokenMint(ctx, req.Header(), "delete workspaces"); err != nil {
+func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *v1pb.DeleteWorkspaceRequest) (*v1pb.LoginResponse, error) {
+	info, _ := connect.CallInfoForServerContext(ctx)
+	if err := s.authService.rejectMCPOriginatedTokenMint(ctx, info.RequestHeader(), "delete workspaces"); err != nil {
 		return nil, err
 	}
 
 	if !s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("workspace deletion is only supported in SaaS mode"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "workspace deletion is only supported in SaaS mode")
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok || user == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeUnauthenticated, "user not found")
 	}
 
-	workspaceID, err := common.GetWorkspaceID(req.Msg.Name)
+	workspaceID, err := common.GetWorkspaceID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if contextWorkspaceID := common.GetWorkspaceIDFromContext(ctx); workspaceID != contextWorkspaceID {
 		return nil, permissionDeniedError(ctx, errors.Errorf("cannot delete workspace %q from workspace %q", workspaceID, contextWorkspaceID))
@@ -300,15 +300,15 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 
 	cloud, err := s.licenseService.IsCloudWorkspace(ctx, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
 	sub, err := s.store.GetSubscriptionByWorkspace(ctx, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check subscription"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check subscription: %v", err).WithCause(err)
 	}
 	if sub != nil && !sub.IsSettled() {
 		if !cloud || !sub.AllowsCloudBilling() {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot cancel a subscription that does not match workspace billing"))
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "cannot cancel a subscription that does not match workspace billing")
 		}
 		if err := s.closeCloudBilling(ctx, user, sub); err != nil {
 			return nil, err
@@ -316,13 +316,13 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 	}
 	err = s.store.DeleteCloudWorkspace(ctx, workspaceID)
 	if errors.Is(err, store.ErrCloudBillingUnresolved) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cancel the subscription and wait for cancellation to complete before deleting this workspace"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "cancel the subscription and wait for cancellation to complete before deleting this workspace")
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete workspace"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to delete workspace: %v", err).WithCause(err)
 	}
 
-	return s.switchAfterWorkspaceExit(ctx, user, workspaceID, req.Header())
+	return s.switchAfterWorkspaceExit(ctx, user, workspaceID, info)
 }
 
 // Workspace deletion and subscription management are separate permissions.
@@ -330,7 +330,7 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 func (s *WorkspaceService) closeCloudBilling(ctx context.Context, user *store.UserMessage, current *store.SubscriptionMessage) error {
 	ok, err := s.iamManager.CheckPermission(ctx, permission.SubscriptionManage, user, current.Workspace)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check billing permission"))
+		return connect.Errorf(connect.CodeInternal, "failed to check billing permission: %v", err).WithCause(err)
 	}
 	if !ok {
 		return permissionDeniedError(ctx, errors.Errorf("missing permission %q", permission.SubscriptionManage))
@@ -341,7 +341,7 @@ func (s *WorkspaceService) closeCloudBilling(ctx context.Context, user *store.Us
 	}
 	if !managedCloudPurchase(current) || p.StripeCustomerId == "" || p.CloudCheckoutId == "" || p.GetCloudOrder().GetId() == "" ||
 		(p.PendingSeat > p.Seat && p.GetPreviousCloudOrder().GetId() == "") {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot cancel an unresolved Cloud purchase"))
+		return connect.NewError(connect.CodeFailedPrecondition, "cannot cancel an unresolved Cloud purchase")
 	}
 	sub, err := stripeplugin.GetSubscription(p.StripeSubscriptionId, nil)
 	if err != nil {
@@ -379,19 +379,20 @@ func (s *WorkspaceService) closeCloudBilling(ctx context.Context, user *store.Us
 
 // LeaveWorkspace removes the calling user from a workspace's IAM bindings,
 // then switches to the next available workspace.
-func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, req *connect.Request[v1pb.LeaveWorkspaceRequest]) (*connect.Response[v1pb.LoginResponse], error) {
-	if err := s.authService.rejectMCPOriginatedTokenMint(ctx, req.Header(), "leave workspaces"); err != nil {
+func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, req *v1pb.LeaveWorkspaceRequest) (*v1pb.LoginResponse, error) {
+	info, _ := connect.CallInfoForServerContext(ctx)
+	if err := s.authService.rejectMCPOriginatedTokenMint(ctx, info.RequestHeader(), "leave workspaces"); err != nil {
 		return nil, err
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok || user == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeUnauthenticated, "user not found")
 	}
 
-	workspaceID, err := common.GetWorkspaceID(req.Msg.Name)
+	workspaceID, err := common.GetWorkspaceID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	// Verify the user is a member of the target workspace.
@@ -400,10 +401,10 @@ func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, req *connect.Requ
 		Email:       user.Email,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to verify workspace membership"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to verify workspace membership: %v", err).WithCause(err)
 	}
 	if ws == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("not a member of workspace %q", workspaceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "not a member of workspace %q", workspaceID)
 	}
 
 	memberIdentifier := common.FormatUserEmail(user.Email)
@@ -413,7 +414,7 @@ func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, req *connect.Requ
 	// from the admin list to also account for admin-via-group bindings.
 	policyMessage, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get workspace IAM policy"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get workspace IAM policy: %v", err).WithCause(err)
 	}
 	simulatedPolicy := &storepb.IamPolicy{}
 	for _, binding := range policyMessage.Policy.Bindings {
@@ -441,12 +442,12 @@ func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, req *connect.Requ
 		}
 	}
 	if !containsActiveEndUser(otherAdmins) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot leave workspace: you are the last admin"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "cannot leave workspace: you are the last admin")
 	}
 
 	// Remove the user from all groups in this workspace.
 	if err := s.store.RemoveMemberFromAllGroups(ctx, workspaceID, memberIdentifier); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to remove user from groups"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to remove user from groups: %v", err).WithCause(err)
 	}
 
 	// Remove the user from all direct IAM bindings.
@@ -455,29 +456,29 @@ func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, req *connect.Requ
 		Member:    memberIdentifier,
 		Roles:     []string{},
 	}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update IAM policy"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update IAM policy: %v", err).WithCause(err)
 	}
 
 	// Only switch workspace if the user is leaving their current workspace.
 	currentWorkspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if workspaceID != currentWorkspaceID {
 		// Leaving a different workspace — no token switch needed.
-		return connect.NewResponse(&v1pb.LoginResponse{}), nil
+		return &v1pb.LoginResponse{}, nil
 	}
 
-	return s.switchAfterWorkspaceExit(ctx, user, workspaceID, req.Header())
+	return s.switchAfterWorkspaceExit(ctx, user, workspaceID, info)
 }
 
-func (s *WorkspaceService) switchAfterWorkspaceExit(ctx context.Context, user *store.UserMessage, workspaceID string, headers http.Header) (*connect.Response[v1pb.LoginResponse], error) {
+func (s *WorkspaceService) switchAfterWorkspaceExit(ctx context.Context, user *store.UserMessage, workspaceID string, info *connect.CallInfo) (*v1pb.LoginResponse, error) {
 	nextWS, err := s.store.FindWorkspace(ctx, &store.FindWorkspaceMessage{
 		Email: user.Email,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to find next workspace"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find next workspace: %v", err).WithCause(err)
 	}
 	if nextWS != nil {
-		isWeb := auth.GetRefreshTokenFromCookie(headers) != ""
-		resp, err := s.authService.switchWorkspaceInternal(ctx, user, nextWS.ResourceID, isWeb, headers)
+		isWeb := auth.GetRefreshTokenFromCookie(info.RequestHeader()) != ""
+		resp, err := s.authService.switchWorkspaceInternal(ctx, user, nextWS.ResourceID, isWeb, info)
 		if !errors.Is(err, enterprise.ErrPolicyUnavailable) {
 			return resp, err
 		}
@@ -485,8 +486,8 @@ func (s *WorkspaceService) switchAfterWorkspaceExit(ctx context.Context, user *s
 
 	// Leaving or deleting already succeeded. If no next workspace can issue
 	// a verified session, send the user back to sign-in.
-	resp := connect.NewResponse(&v1pb.LoginResponse{})
-	s.authService.clearSessionAndSetCookies(ctx, headers, resp.Header(), workspaceID)
+	resp := &v1pb.LoginResponse{}
+	s.authService.clearSessionAndSetCookies(ctx, info, workspaceID)
 	return resp, nil
 }
 
@@ -500,8 +501,8 @@ func workspaceResourceMatches(resource, workspaceID string) bool {
 		resource == common.FormatWorkspace("-")
 }
 
-func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Request[v1pb.SetIamPolicyRequest]) (*connect.Response[v1pb.IamPolicy], error) {
-	request := req.Msg
+func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *v1pb.SetIamPolicyRequest) (*v1pb.IamPolicy, error) {
+	request := req
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	// The write targets the workspace the caller is authenticated to, so a
@@ -510,7 +511,7 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 	// one workspace while recording another attributes a real permission change
 	// to the wrong place.
 	if !workspaceResourceMatches(request.Resource, workspaceID) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("resource %q is not the workspace this request is authenticated to", request.Resource))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "resource %q is not the workspace this request is authenticated to", request.Resource)
 	}
 
 	// The etag is compared only in the write below, against the locked row.
@@ -540,7 +541,7 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 		iamPolicy,
 	)
 	if !containsActiveEndUser(users) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("workspace must have at least one admin"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "workspace must have at least one admin")
 	}
 
 	replaced, policy, err := s.store.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
@@ -553,7 +554,7 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 	})
 	if err != nil {
 		if errors.Is(err, store.ErrIamPolicyEtagMismatch) {
-			return nil, connect.NewError(connect.CodeAborted, errors.New("there is concurrent update to the workspace iam policy, please refresh and try again"))
+			return nil, connect.NewError(connect.CodeAborted, "there is concurrent update to the workspace iam policy, please refresh and try again")
 		}
 		// ValidateReplaced reports its own status; only an unclassified failure
 		// is this handler's to label.
@@ -582,7 +583,7 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 		return nil, err
 	}
 
-	return connect.NewResponse(v1Policy), nil
+	return v1Policy, nil
 }
 
 // sendInviteEmails sends invite emails to newly added members. Errors are logged, never returned.

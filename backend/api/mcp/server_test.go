@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -444,8 +444,8 @@ func TestMCPAuthMiddlewareAudienceMatrix(t *testing.T) {
 // never a verdict against the token.
 func TestDecideAudience(t *testing.T) {
 	const expected = "https://bb.example.com/mcp"
-	unconfigured := connect.NewError(connect.CodeFailedPrecondition, errors.New("external URL isn't setup yet"))
-	infraDown := connect.NewError(connect.CodeInternal, errors.New("failed to get workspace setting: db unreachable"))
+	unconfigured := connect.NewError(connect.CodeFailedPrecondition, "external URL isn't setup yet")
+	infraDown := connect.NewError(connect.CodeInternal, "failed to get workspace setting: db unreachable")
 
 	t.Run("matching expected audience is allowed", func(t *testing.T) {
 		allowed, err := decideAudience(expected, expected, nil)

@@ -2,11 +2,9 @@ package auth
 
 import (
 	"context"
-	"net/http"
 	"time"
 
-	"connectrpc.com/connect"
-	errs "github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
@@ -43,24 +41,29 @@ func NewInternalMCPAuthInterceptor(store *store.Store, secret string, profile *c
 	}
 }
 
-// WrapUnary implements the ConnectRPC interceptor interface for unary RPCs.
-func (in *InternalMCPAuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		cred, authContext, err := authenticateDelegated(req.Header(), req.Spec().Procedure, in.secret)
+// Intercept is the [connect.ServerInterceptor] of the internal MCP chain. It
+// rejects streaming outright: no MCP tool streams, so a streaming call on the
+// internal transport is a bug and fails closed.
+func (in *InternalMCPAuthInterceptor) Intercept(next connect.ServerFunc) connect.ServerFunc {
+	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+		if spec.StreamType != connect.StreamTypeUnary {
+			return connect.NewError(connect.CodeUnimplemented, "streaming is not supported on the internal MCP transport")
+		}
+		cred, authContext, err := authenticateDelegated(requestHeader(ctx), spec.Procedure, in.secret)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		ctx = context.WithValue(ctx, common.AuthContextKey, authContext)
 
 		user, err := resolvePrincipal(ctx, in.store, in.profile, cred.Principal, cred.WorkspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeUnauthenticated, err)
+			return connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
 		}
 
 		in.profile.LastActiveTS.Store(time.Now().Unix())
 		ctx = context.WithValue(ctx, common.UserContextKey, user)
 		ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, cred.WorkspaceID)
-		return next(ctx, req)
+		return next(ctx, spec, stream)
 	}
 }
 
@@ -70,14 +73,14 @@ func (in *InternalMCPAuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.
 // enforcement keys on (see common.DelegatedGrant for the empty-state
 // semantics). Grant state only: the principal is re-resolved by the caller on
 // every request, and RBAC downstream.
-func authenticateDelegated(header http.Header, procedure, secret string) (*DelegatedMCPCredential, *common.AuthContext, error) {
+func authenticateDelegated(header *connect.Header, procedure, secret string) (*DelegatedMCPCredential, *common.AuthContext, error) {
 	tokenStr, err := GetTokenFromHeaders(header)
 	if err != nil {
-		return nil, nil, connect.NewError(connect.CodeUnauthenticated, err)
+		return nil, nil, connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
 	}
 	cred, err := VerifyInternalMCPToken(tokenStr, secret)
 	if err != nil {
-		return nil, nil, connect.NewError(connect.CodeUnauthenticated, err)
+		return nil, nil, connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
 	}
 	authContext, err := getAuthContext(procedure)
 	if err != nil {
@@ -90,19 +93,4 @@ func authenticateDelegated(header http.Header, procedure, secret string) (*Deleg
 		CorrelationID: cred.CorrelationID,
 	}
 	return cred, authContext, nil
-}
-
-// WrapStreamingClient implements the ConnectRPC interceptor interface for streaming clients.
-func (*InternalMCPAuthInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
-		return next(ctx, spec)
-	}
-}
-
-// WrapStreamingHandler rejects streaming outright: no MCP tool streams, so a
-// streaming call on the internal transport is a bug and fails closed.
-func (*InternalMCPAuthInterceptor) WrapStreamingHandler(connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return func(_ context.Context, _ connect.StreamingHandlerConn) error {
-		return connect.NewError(connect.CodeUnimplemented, errs.New("streaming is not supported on the internal MCP transport"))
-	}
 }

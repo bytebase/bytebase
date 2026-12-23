@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -764,7 +764,7 @@ func FormatPlanCheckRun(projectID string, planUID int64) string {
 
 func GetPolicyResourceTypeAndResource(requestName string) (storepb.Policy_Resource, *string, error) {
 	if requestName == "" {
-		return storepb.Policy_RESOURCE_UNSPECIFIED, nil, connect.NewError(connect.CodeInvalidArgument, errors.New("policy parent resource name must not be empty"))
+		return storepb.Policy_RESOURCE_UNSPECIFIED, nil, connect.NewError(connect.CodeInvalidArgument, "policy parent resource name must not be empty")
 	}
 
 	if _, err := GetWorkspaceID(requestName); err == nil {
@@ -774,7 +774,7 @@ func GetPolicyResourceTypeAndResource(requestName string) (storepb.Policy_Resour
 	if strings.HasPrefix(requestName, ProjectNamePrefix) {
 		projectID, err := GetProjectID(requestName)
 		if err != nil {
-			return storepb.Policy_RESOURCE_UNSPECIFIED, nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return storepb.Policy_RESOURCE_UNSPECIFIED, nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		if projectID == "-" {
 			return storepb.Policy_PROJECT, nil, nil

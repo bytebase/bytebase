@@ -4,8 +4,7 @@ package ai
 import (
 	"context"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -21,6 +20,6 @@ func Chat(ctx context.Context, aiSetting *storepb.AISetting, request *v1pb.AICha
 	case storepb.AISetting_CLAUDE:
 		return chatClaude(ctx, aiSetting, request, options...)
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported AI provider %s", aiSetting.Provider))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "unsupported AI provider %s", aiSetting.Provider)
 	}
 }

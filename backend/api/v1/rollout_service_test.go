@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
-	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
+	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -462,13 +462,13 @@ func TestBatchCancelTaskRunsDuringStart(t *testing.T) {
 	callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: "admin@example.com"})
 	result := make(chan error, 1)
 	go func() {
-		_, err := service.BatchCancelTaskRuns(callerCtx, connect.NewRequest(&v1pb.BatchCancelTaskRunsRequest{
+		_, err := service.BatchCancelTaskRuns(callerCtx, &v1pb.BatchCancelTaskRunsRequest{
 			Parent: "projects/project-a/plans/101/rollout/stages/prod/tasks/-",
 			TaskRuns: []string{
 				common.FormatTaskRun("project-a", 101, "prod", 101, 101),
 				common.FormatTaskRun("project-a", 101, "prod", 102, 102),
 			},
-		}))
+		})
 		result <- err
 	}()
 	require.Eventually(t, func() bool {

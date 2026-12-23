@@ -5,15 +5,16 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
-	"github.com/bytebase/omni/document"
-	odriver "github.com/bytebase/omni/driver"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/document"
+	odriver "github.com/bytebase/omni/driver"
 
 	"github.com/bytebase/bytebase/backend/component/export"
 	"github.com/bytebase/bytebase/backend/component/masker"

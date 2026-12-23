@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
@@ -59,18 +59,18 @@ func TestGlobalSSOExistingUserWorkspaceResolution(t *testing.T) {
 				req.Workspace = new(common.FormatWorkspace(tc.preferred))
 				wantCount = 2
 			}
-			resp, err := service.Login(ctx, connect.NewRequest(req))
+			resp, err := newAuthClient(service).Login(ctx, req)
 			switch {
 			case tc.preferred != "":
 				require.NoError(t, err)
-				require.Equal(t, req.GetWorkspace(), resp.Msg.GetUser().GetWorkspace())
+				require.Equal(t, req.GetWorkspace(), resp.GetUser().GetWorkspace())
 			case tc.brokenBinding:
 				require.ErrorContains(t, err, "failed to resolve workspace")
 				require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 				require.Nil(t, resp)
 			default:
 				require.NoError(t, err)
-				require.NotEmpty(t, resp.Msg.GetUser().GetWorkspace())
+				require.NotEmpty(t, resp.GetUser().GetWorkspace())
 			}
 			var count int
 			require.NoError(t, stores.GetDB().QueryRowContext(ctx, "SELECT count(*) FROM workspace").Scan(&count))

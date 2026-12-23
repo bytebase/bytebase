@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
@@ -487,7 +487,7 @@ func TestMCPClampReadsTheCeilingTheGateResolved(t *testing.T) {
 			got := invokeMCPGate(t, row.stores, &common.AuthContext{
 				MCPMethodClass: v1pb.MCPMethodClass_READ,
 				DelegatedGrant: &common.DelegatedGrant{},
-			}, "/bytebase.v1.SQLService/Query", connect.NewRequest(&v1pb.QueryRequest{}))
+			}, "/bytebase.v1.SQLService/Query", &v1pb.QueryRequest{})
 
 			require.NoError(t, got.err)
 			require.True(t, got.dispatched)

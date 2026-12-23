@@ -4,7 +4,8 @@ import (
 	"context"
 	"strconv"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -28,20 +29,20 @@ func NewAIService(store *store.Store) *AIService {
 }
 
 // Chat sends a conversation with tool definitions to the configured AI provider and returns the response.
-func (s *AIService) Chat(ctx context.Context, req *connect.Request[v1pb.AIChatRequest]) (*connect.Response[v1pb.AIChatResponse], error) {
+func (s *AIService) Chat(ctx context.Context, req *v1pb.AIChatRequest) (*v1pb.AIChatResponse, error) {
 	aiSetting, err := s.store.GetAISetting(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
 		return nil, err
 	}
 	if !aiSetting.Enabled {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("AI is not enabled"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "AI is not enabled")
 	}
 
-	resp, err := ai.Chat(ctx, aiSetting, req.Msg)
+	resp, err := ai.Chat(ctx, aiSetting, req)
 	if err != nil {
 		return nil, aiProviderError(err)
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 func aiProviderError(err error) error {
@@ -64,13 +65,13 @@ func aiProviderError(err error) error {
 	}
 
 	// Provider authentication errors must not trigger Bytebase session recovery.
-	result := connect.NewError(connect.CodeUnknown, err)
-	if detail, e := connect.NewErrorDetail(&errdetails.ErrorInfo{Domain: "bytebase.com", Reason: "AI_PROVIDER_ERROR", Metadata: metadata}); e == nil {
-		result.AddDetail(detail)
+	result := connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+	if detail, e := connectproto.NewErrorDetail(&errdetails.ErrorInfo{Domain: "bytebase.com", Reason: "AI_PROVIDER_ERROR", Metadata: metadata}); e == nil {
+		result = result.WithDetail(detail)
 	}
 	if httpErr != nil && httpErr.RetryAfter > 0 {
-		if detail, e := connect.NewErrorDetail(&errdetails.RetryInfo{RetryDelay: durationpb.New(httpErr.RetryAfter)}); e == nil {
-			result.AddDetail(detail)
+		if detail, e := connectproto.NewErrorDetail(&errdetails.RetryInfo{RetryDelay: durationpb.New(httpErr.RetryAfter)}); e == nil {
+			result = result.WithDetail(detail)
 		}
 	}
 	return result

@@ -6,7 +6,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
@@ -148,9 +148,9 @@ func TestApproveIssueRefusesWhenIAMLookupFails(t *testing.T) {
 		Email: "reviewer@example.com",
 		Name:  "reviewer",
 	})
-	_, err = service.ApproveIssue(reviewerCtx, connect.NewRequest(&v1pb.ApproveIssueRequest{
+	_, err = service.ApproveIssue(reviewerCtx, &v1pb.ApproveIssueRequest{
 		Name: common.FormatIssue(issue.ProjectID, issue.UID),
-	}))
+	})
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 
 	after, err := stores.GetIssue(ctx, &store.FindIssueMessage{

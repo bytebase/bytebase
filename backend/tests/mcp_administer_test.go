@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -44,9 +44,9 @@ func TestMCPAdministersTheApprovalRulesAfterAConfirmation(t *testing.T) {
 
 	const approvalName = "settings/WORKSPACE_APPROVAL"
 	stored := func() []*v1pb.WorkspaceApprovalSetting_Rule {
-		setting, err := ctl.settingServiceClient.GetSetting(ctx, connect.NewRequest(&v1pb.GetSettingRequest{Name: approvalName}))
+		setting, err := ctl.settingServiceClient.GetSetting(ctx, &v1pb.GetSettingRequest{Name: approvalName})
 		a.NoError(err)
-		return setting.Msg.GetValue().GetWorkspaceApproval().GetRules()
+		return setting.GetValue().GetWorkspaceApproval().GetRules()
 	}
 	body := func(rules []*v1pb.WorkspaceApprovalSetting_Rule) map[string]any {
 		encoded, err := protojson.Marshal(&v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{
@@ -117,16 +117,16 @@ func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 	})
 	defer session.Close()
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{Name: "workspaces/-"})
 	a.NoError(err)
-	policyName := workspace.Msg.GetName() + "/policies/masking_rule"
+	policyName := workspace.GetName() + "/policies/masking_rule"
 	stored := func() ([]*v1pb.MaskingRulePolicy_MaskingRule, bool) {
-		policy, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+		policy, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			return nil, false
 		}
 		a.NoError(err)
-		return policy.Msg.GetMaskingRulePolicy().GetRules(), true
+		return policy.GetMaskingRulePolicy().GetRules(), true
 	}
 	body := func(allowMissing bool, rules ...*v1pb.MaskingRulePolicy_MaskingRule) map[string]any {
 		encoded, err := protojson.Marshal(&v1pb.UpdatePolicyRequest{
@@ -196,12 +196,12 @@ func TestMCPAdministerMaskingRulesPreservesLegacyMD5Salt(t *testing.T) {
 
 	const secretSalt = "legacy-md5-secret-salt-9b2e"
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{Name: "workspaces/-"})
 	a.NoError(err)
-	policyName := workspace.Msg.GetName() + "/policies/masking_rule"
+	policyName := workspace.GetName() + "/policies/masking_rule"
 
 	// Seed a legacy md5_mask rule with a secret salt via the non-MCP API.
-	existingResp, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	existingResp, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
 	legacyRule := &v1pb.MaskingRulePolicy_MaskingRule{
 		Id:        "11111111-2222-4333-8444-555555555555",
@@ -212,8 +212,8 @@ func TestMCPAdministerMaskingRulesPreservesLegacyMD5Salt(t *testing.T) {
 			},
 		},
 	}
-	seededRules := append(existingResp.Msg.GetMaskingRulePolicy().GetRules(), legacyRule)
-	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+	seededRules := append(existingResp.GetMaskingRulePolicy().GetRules(), legacyRule)
+	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, &v1pb.UpdatePolicyRequest{
 		Policy: &v1pb.Policy{
 			Name: policyName,
 			Type: v1pb.PolicyType_MASKING_RULE,
@@ -222,7 +222,7 @@ func TestMCPAdministerMaskingRulesPreservesLegacyMD5Salt(t *testing.T) {
 			},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
-	}))
+	})
 	a.NoError(err)
 
 	var asked atomic.Int32
@@ -276,9 +276,9 @@ func TestMCPAdministerMaskingRulesPreservesLegacyMD5Salt(t *testing.T) {
 	a.Equal(int32(1), asked.Load())
 
 	// Non-MCP GetPolicy verifies Postgres retained the secret salt on the untouched legacy rule.
-	afterResp, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	afterResp, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	afterRules := afterResp.Msg.GetMaskingRulePolicy().GetRules()
+	afterRules := afterResp.GetMaskingRulePolicy().GetRules()
 	a.Len(afterRules, len(seededRules)+1)
 	a.Equal(legacyRule.Id, afterRules[len(seededRules)-1].GetId())
 	a.Equal(secretSalt, afterRules[len(seededRules)-1].GetAlgorithm().GetMd5Mask().GetSalt())
@@ -340,7 +340,7 @@ func TestMCPAddsAPostgreSQLInstanceAfterAConfirmation(t *testing.T) {
 		})
 	}
 	added := func() bool {
-		_, err := ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instanceName}))
+		_, err := ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instanceName})
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			return false
 		}
@@ -368,10 +368,10 @@ func TestMCPAddsAPostgreSQLInstanceAfterAConfirmation(t *testing.T) {
 	a.NotContains(text, "root-password")
 	a.Equal(int32(2), asked.Load())
 	a.True(added())
-	database, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: instanceName + "/databases/hr_staging"}))
+	database, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{Name: instanceName + "/databases/hr_staging"})
 	a.NoError(err)
-	a.Equal(ctl.project.Name, database.Msg.Project)
-	a.Equal("environments/test", database.Msg.GetEffectiveEnvironment())
+	a.Equal(ctl.project.Name, database.Project)
+	a.Equal("environments/test", database.GetEffectiveEnvironment())
 }
 
 func TestMCPCreatesAWorkloadIdentityAfterAConfirmation(t *testing.T) {
@@ -405,17 +405,17 @@ func TestMCPCreatesAWorkloadIdentityAfterAConfirmation(t *testing.T) {
 		},
 	}
 	created := func() *v1pb.WorkloadIdentity {
-		resp, err := ctl.workloadIdentityServiceClient.GetWorkloadIdentity(ctx, connect.NewRequest(&v1pb.GetWorkloadIdentityRequest{Name: "workloadIdentities/" + email}))
+		resp, err := ctl.workloadIdentityServiceClient.GetWorkloadIdentity(ctx, &v1pb.GetWorkloadIdentityRequest{Name: "workloadIdentities/" + email})
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			return nil
 		}
 		a.NoError(err)
-		return resp.Msg
+		return resp
 	}
 	granted := func() bool {
-		policy, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{Resource: ctl.project.Name}))
+		policy, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{Resource: ctl.project.Name})
 		a.NoError(err)
-		for _, binding := range policy.Msg.Bindings {
+		for _, binding := range policy.Bindings {
 			if binding.Role == "roles/gitopsServiceAgent" && binding.GetCondition().GetExpression() == "" && slices.Contains(binding.Members, member) {
 				return true
 			}
@@ -428,10 +428,10 @@ func TestMCPCreatesAWorkloadIdentityAfterAConfirmation(t *testing.T) {
 	a.Contains(direct.Error, "administer_workspace")
 	a.Nil(created(), "call_api created nothing")
 
-	policy, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{Resource: ctl.project.Name}))
+	policy, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{Resource: ctl.project.Name})
 	a.NoError(err)
-	policy.Msg.Bindings = append(policy.Msg.Bindings, &v1pb.Binding{Role: "roles/projectOwner", Members: []string{member}})
-	encoded, err := protojson.Marshal(&v1pb.SetIamPolicyRequest{Resource: ctl.project.Name, Policy: policy.Msg})
+	policy.Bindings = append(policy.Bindings, &v1pb.Binding{Role: "roles/projectOwner", Members: []string{member}})
+	encoded, err := protojson.Marshal(&v1pb.SetIamPolicyRequest{Resource: ctl.project.Name, Policy: policy})
 	a.NoError(err)
 	var grantBody map[string]any
 	a.NoError(json.Unmarshal(encoded, &grantBody))

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/action/world"
@@ -38,6 +38,8 @@ type signInTestServer struct {
 	exchangeCookies  []string
 	validToken       string
 	actuatorRequests int
+	// failures are returned, in order, by the first authenticated requests.
+	failures []error
 }
 
 func newSignInTestServer(t *testing.T) *signInTestServer {
@@ -45,34 +47,47 @@ func newSignInTestServer(t *testing.T) *signInTestServer {
 
 	s := &signInTestServer{}
 	mux := http.NewServeMux()
-	mux.Handle(v1connect.NewAuthServiceHandler(s))
-	mux.Handle(v1connect.NewActuatorServiceHandler(s))
+	srv := connect.NewServer()
+	v1connect.RegisterAuthServiceHandler(srv, s)
+	v1connect.RegisterActuatorServiceHandler(srv, s)
+	connecthttp.Mount(mux, srv)
+
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	s.url = server.URL
 	return s
 }
 
-func (s *signInTestServer) ExchangeToken(_ context.Context, req *connect.Request[v1pb.ExchangeTokenRequest]) (*connect.Response[v1pb.ExchangeTokenResponse], error) {
+func (s *signInTestServer) ExchangeToken(ctx context.Context, req *v1pb.ExchangeTokenRequest) (*v1pb.ExchangeTokenResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.refuse != nil {
 		return nil, s.refuse
 	}
-	s.exchanges = append(s.exchanges, req.Msg)
-	s.exchangeCookies = append(s.exchangeCookies, req.Header().Get("Cookie"))
+	s.exchanges = append(s.exchanges, req)
+	s.exchangeCookies = append(s.exchangeCookies, requestHeader(ctx, "Cookie"))
 	s.validToken = fmt.Sprintf("bytebase-token-%d", len(s.exchanges))
-	return connect.NewResponse(&v1pb.ExchangeTokenResponse{AccessToken: s.validToken}), nil
+	return &v1pb.ExchangeTokenResponse{AccessToken: s.validToken}, nil
 }
 
-func (s *signInTestServer) GetActuatorInfo(_ context.Context, req *connect.Request[v1pb.GetActuatorInfoRequest]) (*connect.Response[v1pb.ActuatorInfo], error) {
+func (s *signInTestServer) GetActuatorInfo(ctx context.Context, _ *v1pb.GetActuatorInfoRequest) (*v1pb.ActuatorInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.actuatorRequests++
-	if s.validToken == "" || req.Header().Get("Authorization") != "Bearer "+s.validToken {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid token"))
+	if s.validToken == "" || requestHeader(ctx, "Authorization") != "Bearer "+s.validToken {
+		return nil, connect.NewError(connect.CodeUnauthenticated, "invalid token")
 	}
-	return connect.NewResponse(&v1pb.ActuatorInfo{Version: "3.15.0"}), nil
+	if len(s.failures) > 0 {
+		err := s.failures[0]
+		s.failures = s.failures[1:]
+		return nil, err
+	}
+	return &v1pb.ActuatorInfo{Version: "3.15.0"}, nil
+}
+
+func requestHeader(ctx context.Context, name string) string {
+	info, _ := connect.CallInfoForServerContext(ctx)
+	return info.RequestHeader().Get(name)
 }
 
 func (s *signInTestServer) expire() {
@@ -160,6 +175,38 @@ func TestWorkloadIdentityRenewsOnUnauthenticated(t *testing.T) {
 	require.Equal(t, "id-token-2", server.exchanges[1].Token, "the renewal asks GitHub for a new ID token")
 }
 
+func TestRetriesUnavailableRequests(t *testing.T) {
+	t.Parallel()
+	unavailable := connect.NewError(connect.CodeUnavailable, "restarting")
+	for _, tc := range []struct {
+		name     string
+		failures []error
+		want     connect.Code
+		requests int
+	}{
+		{name: "succeeds on the last attempt", failures: []error{unavailable, unavailable}, requests: 3},
+		{name: "gives up", failures: []error{unavailable, unavailable, unavailable}, want: connect.CodeUnavailable, requests: 3},
+		{name: "does not retry a refusal", failures: []error{connect.NewError(connect.CodeInvalidArgument, "bad")}, want: connect.CodeInvalidArgument, requests: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := newSignInTestServer(t)
+			client := newWorkloadIdentityTestClient(t, server, newGitHubTestIssuer(t).env, world.GitHub)
+			require.NoError(t, client.signIn(t.Context()))
+			server.failures = tc.failures
+
+			info, err := client.getActuatorInfo(t.Context())
+			require.Equal(t, tc.requests, server.actuatorRequests)
+			if tc.want != 0 {
+				require.Equal(t, tc.want, connect.CodeOf(err))
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "3.15.0", info.Version)
+		})
+	}
+}
+
 func TestSignInErrors(t *testing.T) {
 	t.Parallel()
 
@@ -171,13 +218,13 @@ func TestSignInErrors(t *testing.T) {
 	}{
 		{
 			name:   "the server's reason is shown",
-			refuse: connect.NewError(connect.CodeUnauthenticated, errors.New(`token validation failed: subject mismatch: expected pattern "repo:my-org/*", got "repo:other/app:ref:refs/heads/main"`)),
+			refuse: connect.NewError(connect.CodeUnauthenticated, `token validation failed: subject mismatch: expected pattern "repo:my-org/*", got "repo:other/app:ref:refs/heads/main"`),
 			env:    map[string]string{"BYTEBASE_ID_TOKEN": "job-id-token"},
 			want:   []string{`sign in as ci@workload.bytebase.com: unauthenticated: token validation failed: subject mismatch: expected pattern "repo:my-org/*"`},
 		},
 		{
 			name:   "an audience mismatch names the override",
-			refuse: connect.NewError(connect.CodeUnauthenticated, errors.New("token validation failed: audience mismatch: token has [other], allowed [bytebase]")),
+			refuse: connect.NewError(connect.CodeUnauthenticated, "token validation failed: audience mismatch: token has [other], allowed [bytebase]"),
 			env:    map[string]string{"BYTEBASE_ID_TOKEN": "job-id-token"},
 			want:   []string{"sign in as ci@workload.bytebase.com: ", "--workload-identity-audience", "audience mismatch: token has [other], allowed [bytebase]"},
 		},
@@ -230,7 +277,7 @@ func TestRefusedSignInEndsTheCommandBeforeAnyOtherRequest(t *testing.T) {
 	t.Setenv("BYTEBASE_ACCESS_TOKEN", "")
 
 	server := newSignInTestServer(t)
-	server.refuse = connect.NewError(connect.CodeNotFound, errors.Errorf("workload identity %q not found", testWorkloadIdentity))
+	server.refuse = connect.Errorf(connect.CodeNotFound, "workload identity %q not found", testWorkloadIdentity)
 
 	w := world.NewWorld()
 	w.Platform = world.LocalPlatform

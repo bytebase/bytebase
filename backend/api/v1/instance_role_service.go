@@ -3,8 +3,6 @@ package v1
 import (
 	"context"
 
-	"connectrpc.com/connect"
-
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
@@ -25,13 +23,13 @@ func NewInstanceRoleService(store *store.Store) *InstanceRoleService {
 
 // ListInstanceRoles retrieves the list of roles for a given instance.
 // Note: Pagination is not implemented in this method as it is not required at the moment.
-func (s *InstanceRoleService) ListInstanceRoles(ctx context.Context, req *connect.Request[v1pb.ListInstanceRolesRequest]) (*connect.Response[v1pb.ListInstanceRolesResponse], error) {
-	instance, err := getInstanceMessage(ctx, s.store, req.Msg.Parent)
+func (s *InstanceRoleService) ListInstanceRoles(ctx context.Context, req *v1pb.ListInstanceRolesRequest) (*v1pb.ListInstanceRolesResponse, error) {
+	instance, err := getInstanceMessage(ctx, s.store, req.Parent)
 	if err != nil {
 		return nil, err
 	}
 	instanceRoles := convertInstanceRoles(instance, instance.Metadata.GetRoles())
-	return connect.NewResponse(&v1pb.ListInstanceRolesResponse{
+	return &v1pb.ListInstanceRolesResponse{
 		Roles: instanceRoles,
-	}), nil
+	}, nil
 }

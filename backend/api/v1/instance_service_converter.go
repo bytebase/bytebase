@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 
@@ -344,28 +344,28 @@ func convertV1DataSourceExternalSecret(externalSecret *v1pb.DataSourceExternalSe
 	switch secret.SecretType {
 	case storepb.DataSourceExternalSecret_VAULT_KV_V2:
 		if secret.Url == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing Vault URL"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing Vault URL")
 		}
 		if secret.EngineName == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing Vault engine name"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing Vault engine name")
 		}
 		if secret.SecretName == "" || secret.PasswordKeyName == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing secret name or key name"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing secret name or key name")
 		}
 	case storepb.DataSourceExternalSecret_AWS_SECRETS_MANAGER:
 		if secret.SecretName == "" || secret.PasswordKeyName == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing secret name or key name"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing secret name or key name")
 		}
 	case storepb.DataSourceExternalSecret_GCP_SECRET_MANAGER:
 		if secret.SecretName == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing GCP secret name"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing GCP secret name")
 		}
 	case storepb.DataSourceExternalSecret_AZURE_KEY_VAULT:
 		if secret.Url == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing Azure Key Vault URL"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing Azure Key Vault URL")
 		}
 		if secret.SecretName == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing Azure Key Vault secret name"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing Azure Key Vault secret name")
 		}
 	default:
 	}
@@ -373,11 +373,11 @@ func convertV1DataSourceExternalSecret(externalSecret *v1pb.DataSourceExternalSe
 	switch secret.AuthType {
 	case storepb.DataSourceExternalSecret_TOKEN:
 		if secret.GetToken() == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing token"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing token")
 		}
 	case storepb.DataSourceExternalSecret_VAULT_APP_ROLE:
 		if secret.GetAppRole() == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("missing Vault approle"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing Vault approle")
 		}
 	default:
 	}

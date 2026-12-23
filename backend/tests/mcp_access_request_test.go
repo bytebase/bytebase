@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -19,10 +18,10 @@ func TestMCPRequestsAccessWithTheDedicatedTool(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	project, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	project, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: "mcp-request-tool",
 		Project:   &v1pb.Project{Title: "MCP request tool"},
-	}))
+	})
 	a.NoError(err)
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
@@ -30,7 +29,7 @@ func TestMCPRequestsAccessWithTheDedicatedTool(t *testing.T) {
 
 	instance := createPgInstance(ctx, t, ctl, "instance")
 	dbName := generateRandomString("db")
-	a.NoError(ctl.createDatabase(ctx, project.Msg, instance, nil, dbName, ""))
+	a.NoError(ctl.createDatabase(ctx, project, instance, nil, dbName, ""))
 	// A database on a workspace instance, whose name carries no project.
 	target := fmt.Sprintf("%s/databases/%s", instance.Name, dbName)
 	request := map[string]any{
@@ -56,18 +55,18 @@ func TestMCPRequestsAccessWithTheDedicatedTool(t *testing.T) {
 	a.True(refused, text)
 	a.Contains(text, `just-in-time access is off for project "mcp-request-tool"`)
 
-	_, err = ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
-		Project:    &v1pb.Project{Name: project.Msg.Name, AllowJustInTimeAccess: true},
+	_, err = ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
+		Project:    &v1pb.Project{Name: project.Name, AllowJustInTimeAccess: true},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_just_in_time_access"}},
-	}))
+	})
 	a.NoError(err)
 
 	failed, text := callToolOnSession(ctx, t, session, "request_access_grant", request)
 	a.False(failed, text)
-	grants, err := ctl.accessGrantServiceClient.ListAccessGrants(ctx, connect.NewRequest(&v1pb.ListAccessGrantsRequest{Parent: project.Msg.Name}))
+	grants, err := ctl.accessGrantServiceClient.ListAccessGrants(ctx, &v1pb.ListAccessGrantsRequest{Parent: project.Name})
 	a.NoError(err)
-	a.Len(grants.Msg.AccessGrants, 1)
-	grant := grants.Msg.AccessGrants[0]
+	a.Len(grants.AccessGrants, 1)
+	grant := grants.AccessGrants[0]
 	a.Equal(v1pb.AccessGrant_PENDING, grant.Status)
 	a.Equal([]string{target}, grant.Targets)
 	a.Equal("SELECT 1", grant.Query)
