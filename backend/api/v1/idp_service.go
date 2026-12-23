@@ -64,7 +64,7 @@ func (s *IdentityProviderService) ListIdentityProviders(ctx context.Context, req
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("cannot list the identity providers of another workspace"))
 	}
 
-	identityProviders, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, workspaceID)
+	identityProviders, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -79,6 +79,9 @@ func (s *IdentityProviderService) ListIdentityProviders(ctx context.Context, req
 
 // CreateIdentityProvider creates an identity provider.
 func (s *IdentityProviderService) CreateIdentityProvider(ctx context.Context, req *connect.Request[v1pb.CreateIdentityProviderRequest]) (*connect.Response[v1pb.IdentityProvider], error) {
+	if s.profile.SaaS {
+		return nil, workspaceSSOUnavailable()
+	}
 	if req.Msg.IdentityProvider == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("identity provider must be set"))
 	}
@@ -277,7 +280,14 @@ func checkSSOAccess(ctx context.Context, licenses *enterprise.LicenseService, wo
 	return nil
 }
 
-func listAvailableIdentityProviders(ctx context.Context, stores *store.Store, licenses *enterprise.LicenseService, workspaceID string) ([]*store.IdentityProviderMessage, error) {
+func workspaceSSOUnavailable() error {
+	return connect.NewError(connect.CodePermissionDenied, errors.New("workspace identity providers are not available in SaaS mode"))
+}
+
+func listAvailableIdentityProviders(ctx context.Context, stores *store.Store, licenses *enterprise.LicenseService, saas bool, workspaceID string) ([]*store.IdentityProviderMessage, error) {
+	if saas && workspaceID != "" {
+		return nil, nil
+	}
 	find := &store.FindIdentityProviderMessage{}
 	if workspaceID != "" {
 		find.Workspace = &workspaceID
@@ -311,6 +321,9 @@ func (s *IdentityProviderService) checkFeatureAvailable(ctx context.Context, kin
 
 // TestIdentityProvider tests an identity provider connection.
 func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req *connect.Request[v1pb.TestIdentityProviderRequest]) (*connect.Response[v1pb.TestIdentityProviderResponse], error) {
+	if s.profile.SaaS {
+		return nil, workspaceSSOUnavailable()
+	}
 	identityProvider := req.Msg.IdentityProvider
 	if identityProvider == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("identity provider not found"))
@@ -497,6 +510,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 }
 
 func (s *IdentityProviderService) getIdentityProviderMessage(ctx context.Context, name string) (*store.IdentityProviderMessage, error) {
+	if s.profile.SaaS {
+		return nil, workspaceSSOUnavailable()
+	}
 	identityProviderID, err := common.GetIdentityProviderID(name)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)

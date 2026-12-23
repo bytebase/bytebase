@@ -200,6 +200,7 @@ function useFullQuickLinkList(): QuickLinkDef[] {
         id: WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
         titleKey: "settings.sidebar.sso",
         icon: Users,
+        hide: isSaaSMode,
       },
       {
         id: WORKSPACE_ROUTE_AUDIT_LOG,

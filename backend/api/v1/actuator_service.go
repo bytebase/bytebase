@@ -228,7 +228,7 @@ func (s *ActuatorService) getActiveVCSUserCount(ctx context.Context, workspaceID
 func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID string) ([]v1pb.PlanFeature, error) {
 	var features []v1pb.PlanFeature
 
-	idps, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, workspaceID)
+	idps, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to list identity providers")
 	}
